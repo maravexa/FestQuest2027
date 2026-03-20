@@ -1,51 +1,150 @@
 ## TCGBoardState — tracks the current state of a match in progress.
 ## Match-scoped: created fresh each game, never persisted.
-## Does NOT resolve effects — just tracks card positions.
+## Board has spatial layout: front row (5 slots) and back row (3 slots) per side.
 class_name TCGBoardState
 extends RefCounted
 
-## Cards in the player's hand.
+const FRONT_ROW_SIZE: int = 5
+const BACK_ROW_SIZE: int = 3
+
+# ---------------------------------------------------------------------------
+# Player side
+# ---------------------------------------------------------------------------
+var player_front_row: Array = []  ## Size FRONT_ROW_SIZE, entries are TCGCardInstance or null
+var player_back_row: Array = []   ## Size BACK_ROW_SIZE, entries are TCGCardInstance or null
 var player_hand: Array[TCGCardInstance] = []
-## Creatures the player has in play.
-var player_board: Array[TCGCardInstance] = []
-## Cards removed from play on the player's side.
 var player_graveyard: Array[TCGCardInstance] = []
+var player_deck: Array[TCGCardInstance] = []  ## Shuffled draw pile
+var player_hp: int = Constants.PLAYER_MAX_HP
+var player_shield: int = 0  ## Player-level shield from gear/specials
 
-## Cards in the opponent's hand.
+# ---------------------------------------------------------------------------
+# Opponent side
+# ---------------------------------------------------------------------------
+var opponent_front_row: Array = []
+var opponent_back_row: Array = []
 var opponent_hand: Array[TCGCardInstance] = []
-## Creatures the opponent has in play.
-var opponent_board: Array[TCGCardInstance] = []
-## Cards removed from play on the opponent's side.
 var opponent_graveyard: Array[TCGCardInstance] = []
+var opponent_deck: Array[TCGCardInstance] = []
+var opponent_hp: int = Constants.PLAYER_MAX_HP
+var opponent_shield: int = 0
 
 # ---------------------------------------------------------------------------
-# Card movement
+# Initialization
 # ---------------------------------------------------------------------------
 
-## Plays a card from hand onto the board for the given side.
-func play_card(card: TCGCardInstance, is_player: bool) -> void:
+func _init() -> void:
+	player_front_row.resize(FRONT_ROW_SIZE)
+	player_front_row.fill(null)
+	player_back_row.resize(BACK_ROW_SIZE)
+	player_back_row.fill(null)
+	opponent_front_row.resize(FRONT_ROW_SIZE)
+	opponent_front_row.fill(null)
+	opponent_back_row.resize(BACK_ROW_SIZE)
+	opponent_back_row.fill(null)
+
+# ---------------------------------------------------------------------------
+# Row accessors
+# ---------------------------------------------------------------------------
+
+func get_front_row(is_player: bool) -> Array:
+	return player_front_row if is_player else opponent_front_row
+
+func get_back_row(is_player: bool) -> Array:
+	return player_back_row if is_player else opponent_back_row
+
+func get_hand(is_player: bool) -> Array[TCGCardInstance]:
+	return player_hand if is_player else opponent_hand
+
+func get_deck(is_player: bool) -> Array[TCGCardInstance]:
+	return player_deck if is_player else opponent_deck
+
+func get_graveyard(is_player: bool) -> Array[TCGCardInstance]:
+	return player_graveyard if is_player else opponent_graveyard
+
+# ---------------------------------------------------------------------------
+# HP management
+# ---------------------------------------------------------------------------
+
+func get_hp(is_player: bool) -> int:
+	return player_hp if is_player else opponent_hp
+
+func set_hp(is_player: bool, value: int) -> void:
 	if is_player:
-		var idx: int = player_hand.find(card)
-		if idx >= 0:
-			player_hand.remove_at(idx)
-		player_board.append(card)
+		player_hp = value
 	else:
-		var idx: int = opponent_hand.find(card)
-		if idx >= 0:
-			opponent_hand.remove_at(idx)
-		opponent_board.append(card)
+		opponent_hp = value
 
-## Removes a card from whichever board it is on.
+## Applies damage to player HP (after shield). Returns actual damage dealt.
+func damage_player(is_player: bool, amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var shield: int = player_shield if is_player else opponent_shield
+	var absorbed: int = mini(shield, amount)
+	var remaining: int = amount - absorbed
+	if is_player:
+		player_shield -= absorbed
+		player_hp -= remaining
+	else:
+		opponent_shield -= absorbed
+		opponent_hp -= remaining
+	return remaining
+
+# ---------------------------------------------------------------------------
+# Slot queries
+# ---------------------------------------------------------------------------
+
+## Returns indices of occupied slots in the front row.
+func get_occupied_front_slots(is_player: bool) -> Array[int]:
+	var row: Array = get_front_row(is_player)
+	var result: Array[int] = []
+	for i: int in range(row.size()):
+		if row[i] != null:
+			result.append(i)
+	return result
+
+## Returns indices of occupied slots in the back row.
+func get_occupied_back_slots(is_player: bool) -> Array[int]:
+	var row: Array = get_back_row(is_player)
+	var result: Array[int] = []
+	for i: int in range(row.size()):
+		if row[i] != null:
+			result.append(i)
+	return result
+
+## Returns the first empty slot index in the given row, or -1 if full.
+func get_first_empty_slot(is_player: bool, row: Constants.BoardRow) -> int:
+	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	for i: int in range(slots.size()):
+		if slots[i] == null:
+			return i
+	return -1
+
+# ---------------------------------------------------------------------------
+# Creature placement and removal
+# ---------------------------------------------------------------------------
+
+## Places a creature in the specified row and slot. Returns true on success.
+func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, is_player: bool) -> bool:
+	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	if slot < 0 or slot >= slots.size():
+		push_warning("TCGBoardState.place_creature: slot %d out of range for row %d" % [slot, row])
+		return false
+	if slots[slot] != null:
+		push_warning("TCGBoardState.place_creature: slot %d already occupied" % slot)
+		return false
+	slots[slot] = card
+	return true
+
+## Finds and removes a card from any row on either side, setting its slot to null.
 func remove_from_board(card: TCGCardInstance) -> void:
-	var idx: int = player_board.find(card)
-	if idx >= 0:
-		player_board.remove_at(idx)
-		return
-	idx = opponent_board.find(card)
-	if idx >= 0:
-		opponent_board.remove_at(idx)
+	for row: Array in [player_front_row, player_back_row, opponent_front_row, opponent_back_row]:
+		for i: int in range(row.size()):
+			if row[i] == card:
+				row[i] = null
+				return
 
-## Moves a card to its original owner's graveyard.
+## Removes from board and adds to the card's owner's graveyard.
 func move_to_graveyard(card: TCGCardInstance) -> void:
 	remove_from_board(card)
 	if card.owner_is_player:
@@ -53,30 +152,74 @@ func move_to_graveyard(card: TCGCardInstance) -> void:
 	else:
 		opponent_graveyard.append(card)
 
-## Transfers a card between boards (used by steal effects).
-func transfer_control(card: TCGCardInstance) -> void:
-	if card.controller_is_player:
-		var idx: int = player_board.find(card)
-		if idx >= 0:
-			player_board.remove_at(idx)
-		opponent_board.append(card)
-		card.controller_is_player = false
-	else:
-		var idx: int = opponent_board.find(card)
-		if idx >= 0:
-			opponent_board.remove_at(idx)
-		player_board.append(card)
-		card.controller_is_player = true
+## Returns {row: Constants.BoardRow, slot: int, is_player: bool} or empty dict if not found.
+func find_card_position(card: TCGCardInstance) -> Dictionary:
+	for is_player: bool in [true, false]:
+		var front: Array = get_front_row(is_player)
+		for i: int in range(front.size()):
+			if front[i] == card:
+				return {"row": Constants.BoardRow.FRONT, "slot": i, "is_player": is_player}
+		var back: Array = get_back_row(is_player)
+		for i: int in range(back.size()):
+			if back[i] == card:
+				return {"row": Constants.BoardRow.BACK, "slot": i, "is_player": is_player}
+	return {}
 
 # ---------------------------------------------------------------------------
-# Queries
+# Targeting
 # ---------------------------------------------------------------------------
+
+## Returns valid attack targets for the given attacker.
+## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
+## SLEEPING creatures are invisible to targeting.
+func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
+	var defending_player: bool = not is_player_attacking
+	var has_direct: bool = attacker.definition.keywords.has(&"DIRECT")
+
+	var front: Array = get_front_row(defending_player)
+	var back: Array = get_back_row(defending_player)
+
+	var front_targets: Array[TCGCardInstance] = []
+	for card in front:
+		if card != null and card.creature_state != Constants.CreatureState.SLEEPING:
+			front_targets.append(card)
+
+	var back_targets: Array[TCGCardInstance] = []
+	for card in back:
+		if card != null and card.creature_state != Constants.CreatureState.SLEEPING:
+			back_targets.append(card)
+
+	# DIRECT keyword bypasses front-row-first rule
+	if has_direct:
+		var all_targets: Array[TCGCardInstance] = []
+		all_targets.append_array(front_targets)
+		all_targets.append_array(back_targets)
+		return all_targets
+
+	# Front row first: only target back row if front is empty
+	if not front_targets.is_empty():
+		return front_targets
+	return back_targets
+
+# ---------------------------------------------------------------------------
+# Aggregate queries
+# ---------------------------------------------------------------------------
+
+## Returns all non-null creatures on a side, both rows.
+func get_all_creatures(is_player: bool) -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for card in get_front_row(is_player):
+		if card != null:
+			result.append(card)
+	for card in get_back_row(is_player):
+		if card != null:
+			result.append(card)
+	return result
 
 ## Returns a Vector3i counting [Living, Undead, Mech] on the given side's board.
 func get_board_type_vector(is_player: bool) -> Vector3i:
-	var board: Array[TCGCardInstance] = player_board if is_player else opponent_board
 	var vec: Vector3i = Vector3i.ZERO
-	for card: TCGCardInstance in board:
+	for card: TCGCardInstance in get_all_creatures(is_player):
 		match card.definition.living_type:
 			Constants.LivingType.LIVING:
 				vec.x += 1
@@ -86,32 +229,43 @@ func get_board_type_vector(is_player: bool) -> Vector3i:
 				vec.z += 1
 	return vec
 
-## Returns the board for the given side.
-func get_board(is_player: bool) -> Array[TCGCardInstance]:
-	return player_board if is_player else opponent_board
+## Returns the count of non-null creatures on a side's board.
+func get_creature_count(is_player: bool) -> int:
+	var count: int = 0
+	for card in get_front_row(is_player):
+		if card != null:
+			count += 1
+	for card in get_back_row(is_player):
+		if card != null:
+			count += 1
+	return count
 
-## Returns the hand for the given side.
-func get_hand(is_player: bool) -> Array[TCGCardInstance]:
-	return player_hand if is_player else opponent_hand
+# ---------------------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------------------
 
-## Returns the graveyard for the given side.
-func get_graveyard(is_player: bool) -> Array[TCGCardInstance]:
-	return player_graveyard if is_player else opponent_graveyard
+## Draws cards from the deck into the hand.
+## Returns {cards_drawn: Array[TCGCardInstance], deckout_damage_taken: int}.
+## If deck is empty when drawing, applies DECKOUT_DAMAGE per missing card.
+func draw_cards(is_player: bool, count: int) -> Dictionary:
+	var deck: Array[TCGCardInstance] = get_deck(is_player)
+	var hand: Array[TCGCardInstance] = get_hand(is_player)
+	var drawn: Array[TCGCardInstance] = []
+	var deckout_damage: int = 0
 
-## Returns total HP across all cards on a side's board.
-func get_total_board_hp(is_player: bool) -> int:
-	var total: int = 0
-	for card: TCGCardInstance in get_board(is_player):
-		total += card.current_hp
-	return total
+	for i: int in range(count):
+		if deck.is_empty():
+			deckout_damage += damage_player(is_player, Constants.DECKOUT_DAMAGE)
+		else:
+			var card: TCGCardInstance = deck.pop_back()
+			if hand.size() < Constants.MAX_HAND_SIZE:
+				hand.append(card)
+				drawn.append(card)
+			else:
+				# Hand full — card is discarded to graveyard
+				if is_player:
+					player_graveyard.append(card)
+				else:
+					opponent_graveyard.append(card)
 
-## Returns total attack across all cards on a side's board.
-func get_total_board_attack(is_player: bool) -> int:
-	var total: int = 0
-	for card: TCGCardInstance in get_board(is_player):
-		total += card.current_attack
-	return total
-
-## Returns the count of alive cards on a side's board.
-func get_board_count(is_player: bool) -> int:
-	return get_board(is_player).size()
+	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
