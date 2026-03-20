@@ -53,3 +53,64 @@ func get_season_set(card_db: Node) -> Array:
 func is_legal(min_cards: int, max_cards: int) -> bool:
 	var count: int = card_ids.size()
 	return count >= min_cards and count <= max_cards
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+## Validates the deck against a specific mode's rules.
+## Returns {valid: bool, errors: Array[String]}.
+## Checks: deck size, guild count, copy limits, Icon uniqueness, card ID validity.
+func validate(mode: Constants.DeckMode, card_db: Node) -> Dictionary:
+	var errors: Array[String] = []
+	var rules: Dictionary = Constants.DECK_RULES.get(mode, {})
+
+	# --- Deck size check ---
+	var deck_size: int = card_ids.size()
+	if rules.has("size"):
+		var required_size: int = rules["size"]
+		if deck_size != required_size:
+			errors.append("Deck size %d does not match required %d for mode %s" % [deck_size, required_size, Constants.DeckMode.keys()[mode]])
+	elif rules.has("size_options"):
+		var size_options: Array = rules["size_options"]
+		if deck_size not in size_options:
+			errors.append("Deck size %d not in allowed sizes %s for mode %s" % [deck_size, str(size_options), Constants.DeckMode.keys()[mode]])
+
+	# --- Resolve all cards and track counts ---
+	var card_counts: Dictionary = {}  # StringName → int
+	var guild_set: Dictionary = {}    # GuildFaction → bool
+	var icon_counts: Dictionary = {}  # StringName → int (Icon IDs only)
+
+	for cid: StringName in card_ids:
+		var card: CardDefinition = card_db.get_card(cid)
+		if card == null:
+			errors.append("Card ID '%s' not found in CardDatabase" % cid)
+			continue
+
+		card_counts[cid] = card_counts.get(cid, 0) + 1
+		guild_set[card.faction] = true
+
+		if card.card_class == Constants.CardClass.ICON:
+			icon_counts[cid] = icon_counts.get(cid, 0) + 1
+
+	# --- Guild count check ---
+	var max_guilds: int = rules.get("max_guilds", 6)
+	if guild_set.size() > max_guilds:
+		errors.append("Deck uses %d guilds, max allowed is %d for mode %s" % [guild_set.size(), max_guilds, Constants.DeckMode.keys()[mode]])
+
+	# --- Copy count checks ---
+	for cid: StringName in card_counts:
+		var card: CardDefinition = card_db.get_card(cid)
+		if card == null:
+			continue
+		var count: int = card_counts[cid]
+		var max_copies: int = Constants.MAX_COPIES.get(card.rarity, 1)
+		if count > max_copies:
+			errors.append("Card '%s' (%s) has %d copies, max allowed is %d" % [cid, Constants.Rarity.keys()[card.rarity], count, max_copies])
+
+	# --- Icon uniqueness: 1 copy each regardless of rarity ---
+	for icon_id: StringName in icon_counts:
+		if icon_counts[icon_id] > 1:
+			errors.append("Icon '%s' has %d copies, Icons are limited to 1 copy each" % [icon_id, icon_counts[icon_id]])
+
+	return {"valid": errors.is_empty(), "errors": errors}

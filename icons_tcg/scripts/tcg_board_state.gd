@@ -269,3 +269,60 @@ func draw_cards(is_player: bool, count: int) -> Dictionary:
 					opponent_graveyard.append(card)
 
 	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
+
+# ---------------------------------------------------------------------------
+# Legacy / compatibility accessors
+# ---------------------------------------------------------------------------
+
+## Returns total attack power on a side's board.
+func get_total_board_attack(is_player: bool) -> int:
+	var total: int = 0
+	for card: TCGCardInstance in get_all_creatures(is_player):
+		total += card.get_effective_attack()
+	return total
+
+## Returns total HP on a side's board.
+func get_total_board_hp(is_player: bool) -> int:
+	var total: int = 0
+	for card: TCGCardInstance in get_all_creatures(is_player):
+		total += card.current_hp
+	return total
+
+## Returns creature count on a side's board (alias for get_creature_count).
+func get_board_count(is_player: bool) -> int:
+	return get_creature_count(is_player)
+
+## Transfers control of a card: removes from current side's row, places on new side.
+func transfer_control(card: TCGCardInstance) -> void:
+	var pos: Dictionary = find_card_position(card)
+	if pos.is_empty():
+		return
+	# Remove from current position
+	var current_row: Array = get_front_row(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else get_back_row(pos["is_player"])
+	current_row[pos["slot"]] = null
+	# Flip controller
+	card.controller_is_player = not card.controller_is_player
+	# Place on new side — try same row type first
+	var new_is_player: bool = card.controller_is_player
+	var target_row: Constants.BoardRow = pos["row"]
+	var new_slot: int = get_first_empty_slot(new_is_player, target_row)
+	if new_slot < 0:
+		# Try other row
+		var alt_row: Constants.BoardRow = Constants.BoardRow.BACK if target_row == Constants.BoardRow.FRONT else Constants.BoardRow.FRONT
+		new_slot = get_first_empty_slot(new_is_player, alt_row)
+		if new_slot >= 0:
+			target_row = alt_row
+	if new_slot >= 0:
+		place_creature(card, target_row, new_slot, new_is_player)
+
+# ---------------------------------------------------------------------------
+# Total element stacks on a side (for AI awareness)
+# ---------------------------------------------------------------------------
+
+## Returns the sum of all element stacks on creatures of a side.
+func get_total_element_stacks(is_player: bool) -> Dictionary:
+	var totals: Dictionary = {}
+	for card: TCGCardInstance in get_all_creatures(is_player):
+		for element: Constants.ElementType in card.element_stacks:
+			totals[element] = totals.get(element, 0) + card.element_stacks[element]
+	return totals

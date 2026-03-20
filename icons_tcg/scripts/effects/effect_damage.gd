@@ -1,5 +1,5 @@
 ## EffectDamage — damage effect handler for the Icons TCG engine.
-## Applies element-based damage with defense reduction.
+## Applies element-based damage with shield absorption (via take_damage).
 class_name EffectDamage
 extends RefCounted
 
@@ -27,8 +27,9 @@ static func get_element_multiplier(attacker_element: Constants.ElementType, defe
 			return matchups[defender_element]
 	return 1.0
 
-## Resolves damage from source to target.
-## Returns {success: bool, actual_amount: int, description: String}.
+## Resolves damage from source to target using the new take_damage pipeline.
+## Returns {success: bool, actual_amount: int, shield_absorbed: int,
+##          killed: bool, overkill: int, description: String}.
 static func resolve(
 	base_power: int,
 	source: TCGCardInstance,
@@ -37,19 +38,24 @@ static func resolve(
 ) -> Dictionary:
 	var multiplier: float = get_element_multiplier(source.definition.get_attack_element(), target.definition.get_defense_element())
 	var raw_damage: int = int(float(base_power) * multiplier)
-	var dealt: int = target.take_damage(raw_damage)
-	var desc: String = "%s deals %d damage to %s" % [source.definition.card_name, dealt, target.definition.card_name]
+	var result: Dictionary = target.take_damage(raw_damage)
+	var desc: String = "%s deals %d damage to %s" % [source.definition.card_name, result["hp_lost"], target.definition.card_name]
+	if result["shield_absorbed"] > 0:
+		desc += " (%d absorbed by shield)" % result["shield_absorbed"]
 	if multiplier > 1.0:
 		desc += " (super effective!)"
 	elif multiplier < 1.0:
 		desc += " (not very effective)"
 	return {
 		"success": true,
-		"actual_amount": dealt,
+		"actual_amount": result["hp_lost"],
+		"shield_absorbed": result["shield_absorbed"],
+		"killed": result["killed"],
+		"overkill": result["overkill"],
 		"description": desc,
 	}
 
-## Resolves AoE damage to all cards on a board side.
+## Resolves AoE damage to all creatures on a board side.
 static func resolve_aoe(
 	base_power: int,
 	source: TCGCardInstance,
@@ -57,7 +63,7 @@ static func resolve_aoe(
 	target_is_player: bool
 ) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
-	var targets: Array[TCGCardInstance] = board_state.get_board(target_is_player)
+	var targets: Array[TCGCardInstance] = board_state.get_all_creatures(target_is_player)
 	for target: TCGCardInstance in targets:
 		results.append(resolve(base_power, source, target, board_state))
 	return results

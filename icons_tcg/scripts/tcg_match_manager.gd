@@ -387,43 +387,58 @@ func request_end_play_phase() -> void:
 		return
 	_execute_combat_phase()
 
-## AI executes its play phase.
+## AI executes its play phase using decide_play_phase for personality-driven decisions.
 func _run_ai_play_phase() -> void:
-	var max_actions: int = 20
-	var actions_taken: int = 0
+	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	var actions: Array[Dictionary] = ai_controller.decide_play_phase(
+		hand, active_spawn_points, active_specials_played, board_state
+	)
 
-	while actions_taken < max_actions:
-		var decision: Dictionary = ai_controller.decide_play()
-		var action: String = decision.get("action", "end_turn")
+	for action: Dictionary in actions:
+		var action_type: String = action.get("type", "")
+		var card: TCGCardInstance = action.get("card")
+		if card == null:
+			continue
 
-		match action:
-			"play_card":
-				var card: TCGCardInstance = decision.get("card")
-				if card == null:
-					break
+		match action_type:
+			"spawn":
 				var cost: int = card.get_spawn_cost()
 				if cost > active_spawn_points:
-					break
-				# Determine row and slot
-				var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
-				if card.definition.card_class == Constants.CardClass.ICON:
-					target_row = Constants.BoardRow.BACK
-				var slot: int = board_state.get_first_empty_slot(false, target_row)
+					continue
+				var target_row: Constants.BoardRow = action.get("row", Constants.BoardRow.FRONT)
+				var slot: int = action.get("slot", board_state.get_first_empty_slot(false, target_row))
 				if slot < 0:
-					break
-				var hand: Array[TCGCardInstance] = board_state.get_hand(false)
-				var idx: int = hand.find(card)
+					continue
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var idx: int = ai_hand.find(card)
 				if idx < 0:
-					break
+					continue
 				if board_state.place_creature(card, target_row, slot, false):
-					hand.remove_at(idx)
+					ai_hand.remove_at(idx)
 					active_spawn_points -= cost
 					creature_spawned.emit(card, target_row, slot)
-					actions_taken += 1
-				else:
-					break
-			_:
-				break
+			"equip":
+				var target_creature: TCGCardInstance = action.get("target")
+				if target_creature == null:
+					continue
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var idx: int = ai_hand.find(card)
+				if idx < 0:
+					continue
+				if target_creature.equip_gear(card):
+					ai_hand.remove_at(idx)
+					gear_equipped.emit(target_creature, card)
+			"special":
+				if active_specials_played >= 1:
+					continue
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var idx: int = ai_hand.find(card)
+				if idx < 0:
+					continue
+				ai_hand.remove_at(idx)
+				active_specials_played += 1
+				board_state.move_to_graveyard(card)
+				special_played.emit(card, {})
 
 	_execute_combat_phase()
 
@@ -552,7 +567,7 @@ func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: T
 
 	_execute_end_phase()
 
-## Runs AI combat — fully automated.
+## Runs AI combat — fully automated, using ai_controller.decide_combat_action().
 func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 	for attacker: TCGCardInstance in attackers:
 		while attacker.can_attack():
@@ -564,9 +579,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					return
 				continue
 
-			# AI picks stance and target
-			attacker.switch_stance(Constants.Stance.ATTACK)
-			var target: TCGCardInstance = targets[0]
+			# AI decides stance + target via personality-driven logic
+			var decision: Dictionary = ai_controller.decide_combat_action(attacker, targets)
+			var chosen_stance: Constants.Stance = decision.get("stance", Constants.Stance.ATTACK)
+			var target: TCGCardInstance = decision.get("target", targets[0])
+			if target == null:
+				target = targets[0]
+
+			attacker.switch_stance(chosen_stance)
 			_resolve_attack(attacker, target)
 			attacker.combat_turns_remaining -= 1
 			_cleanup_dead_creatures()
@@ -587,14 +607,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 	var damage_result: Dictionary = target.take_damage(effective_attack)
 	attack_resolved.emit(attacker, target, damage_result)
 
-	# Elemental proc
+	# Elemental proc via EffectElements
 	if attacker.definition.attack_ability != null:
-		var chance: int = attacker.definition.attack_ability.elemental_chance
-		if chance > 0 and randi() % 100 < chance:
-			if attack_element in Constants.STACKING_ELEMENTS:
-				target.apply_element_stack(attack_element, 1)
-				var new_count: int = target.element_stacks.get(attack_element, 0)
-				element_stack_applied.emit(target, attack_element, new_count)
+		var proc_chance: int = attacker.definition.attack_ability.elemental_chance
+		var elem_result: Dictionary = EffectElements.apply_element_on_hit(
+			attacker, target, attack_element, proc_chance
+		)
+		if elem_result["applied"]:
+			element_stack_applied.emit(target, elem_result["element"], elem_result["new_count"])
 
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
@@ -602,68 +622,21 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 			target.is_stunned = true
 			creature_stunned.emit(target)
 
-	# Momentum chain on kill with overkill
+	# Momentum chain on kill with overkill — delegates to EffectMomentum
 	if damage_result["killed"] and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
-		_resolve_momentum_chain(attacker, target, damage_result["overkill"])
+		var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(
+			attacker, target, damage_result["overkill"], board_state
+		)
+		for cr: Dictionary in chain_results:
+			if cr.get("killed", false) and cr["target"] != null:
+				_handle_creature_death(cr["target"])
+		momentum_chain.emit(attacker, chain_results)
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> void:
 	var effective_attack: int = attacker.get_effective_attack()
 	board_state.damage_player(target_is_player, effective_attack)
 
-## Resolves momentum chain overkill damage.
-func _resolve_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, overkill: int) -> void:
-	var chain_results: Array[Dictionary] = []
-	var remaining_damage: int = overkill
-	var target_is_player: bool = not attacker.controller_is_player
-
-	# Find the killed target's position to determine chain order
-	var killed_pos: Dictionary = board_state.find_card_position(killed_target)
-	if killed_pos.is_empty():
-		# Already removed, chain to player HP
-		var dealt: int = board_state.damage_player(target_is_player, remaining_damage)
-		chain_results.append({"target": null, "damage": dealt, "type": "player_hp"})
-		momentum_chain.emit(attacker, chain_results)
-		return
-
-	# Chain order: front row slots RIGHT of killed, then back row nearest Icon, then player HP
-	var front: Array = board_state.get_front_row(target_is_player)
-	var back: Array = board_state.get_back_row(target_is_player)
-
-	# 1. Front row — slots to the RIGHT of killed slot
-	if killed_pos["row"] == Constants.BoardRow.FRONT:
-		for i: int in range(killed_pos["slot"] + 1, front.size()):
-			if remaining_damage <= 0:
-				break
-			var chain_target: TCGCardInstance = front[i]
-			if chain_target == null or not chain_target.is_alive():
-				continue
-			var result: Dictionary = chain_target.take_damage(remaining_damage)
-			chain_results.append({"target": chain_target, "damage": result["hp_lost"] + result["shield_absorbed"], "type": "creature"})
-			remaining_damage = result["overkill"]
-			if result["killed"]:
-				_handle_creature_death(chain_target)
-
-	# 2. Back row — nearest Icon by slot proximity
-	if remaining_damage > 0:
-		for i: int in range(back.size()):
-			if remaining_damage <= 0:
-				break
-			var chain_target: TCGCardInstance = back[i]
-			if chain_target == null or not chain_target.is_alive():
-				continue
-			var result: Dictionary = chain_target.take_damage(remaining_damage)
-			chain_results.append({"target": chain_target, "damage": result["hp_lost"] + result["shield_absorbed"], "type": "creature"})
-			remaining_damage = result["overkill"]
-			if result["killed"]:
-				_handle_creature_death(chain_target)
-
-	# 3. Player HP — remaining overkill
-	if remaining_damage > 0:
-		var dealt: int = board_state.damage_player(target_is_player, remaining_damage)
-		chain_results.append({"target": null, "damage": dealt, "type": "player_hp"})
-
-	momentum_chain.emit(attacker, chain_results)
 
 # ---------------------------------------------------------------------------
 # END phase — automatic
@@ -678,24 +651,31 @@ func _execute_end_phase() -> void:
 	all_creatures.append_array(board_state.get_all_creatures(true))
 	all_creatures.append_array(board_state.get_all_creatures(false))
 
-	# 1. Element stack effects tick
+	# 1. Element stack effects tick (via EffectElements)
 	for card: TCGCardInstance in all_creatures:
 		if not card.is_alive():
 			continue
-		_process_element_effects(card)
+		var tick_results: Dictionary = EffectElements.resolve_element_ticks(card)
+		if tick_results.has("fire"):
+			burn_tick.emit(card, tick_results["fire"]["stacks"], tick_results["fire"])
+		if tick_results.has("sanguine"):
+			sanguine_drain.emit(card, tick_results["sanguine"]["stacks"])
+		if tick_results.has("frost") and tick_results["frost"].get("frozen", false):
+			creature_frozen.emit(card)
+		if tick_results.has("storm") and tick_results["storm"].get("stunned", false):
+			creature_stunned.emit(card)
 
-	# 2. Poison ticks (true damage)
+	# 2. Poison ticks (true damage, via EffectElements)
 	for card: TCGCardInstance in all_creatures:
 		if not card.is_alive():
 			continue
-		var poison_stacks: int = card.element_stacks.get(Constants.ElementType.POISON, 0)
-		if poison_stacks > 0:
-			var result: Dictionary = card.take_true_damage(poison_stacks)
-			poison_tick.emit(card, poison_stacks, result)
+		var poison_result: Dictionary = EffectElements.resolve_poison_tick(card)
+		if poison_result["stacks"] > 0:
+			poison_tick.emit(card, poison_result["stacks"], poison_result)
 
 	# 3. Decay all element stacks
 	for card: TCGCardInstance in all_creatures:
-		card.decay_element_stacks()
+		EffectElements.decay_all_stacks(card)
 
 	# 4. Tick buffs
 	for card: TCGCardInstance in all_creatures:
@@ -716,37 +696,6 @@ func _execute_end_phase() -> void:
 	# 7. Pass turn
 	is_player_turn = not is_player_turn
 	_begin_turn()
-
-## Processes element stack effects for a single creature.
-func _process_element_effects(card: TCGCardInstance) -> void:
-	# FIRE: burn damage = stack count
-	var fire_stacks: int = card.element_stacks.get(Constants.ElementType.FIRE, 0)
-	if fire_stacks > 0:
-		var result: Dictionary = card.take_damage(fire_stacks)
-		burn_tick.emit(card, fire_stacks, result)
-
-	# SANGUINE: drain max_hp by stack count, clamp current_hp
-	var sang_stacks: int = card.element_stacks.get(Constants.ElementType.SANGUINE, 0)
-	if sang_stacks > 0:
-		card.max_hp = maxi(1, card.max_hp - sang_stacks)
-		card.current_hp = mini(card.current_hp, card.max_hp)
-		sanguine_drain.emit(card, sang_stacks)
-
-	# FROST: if stacks >= 3 → freeze creature
-	var frost_stacks: int = card.element_stacks.get(Constants.ElementType.FROST, 0)
-	if frost_stacks >= 3:
-		card.is_frozen = true
-		creature_frozen.emit(card)
-
-	# STORM: shock chance = stacks * 15% → stun
-	var storm_stacks: int = card.element_stacks.get(Constants.ElementType.STORM, 0)
-	if storm_stacks > 0:
-		var shock_chance: int = storm_stacks * 15
-		if randi() % 100 < shock_chance:
-			card.is_stunned = true
-			creature_stunned.emit(card)
-
-	# HEX and SKEWER are passive — handled in get_effective_attack/get_effective_shield
 
 # ---------------------------------------------------------------------------
 # Death and cleanup

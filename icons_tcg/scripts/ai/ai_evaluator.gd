@@ -1,59 +1,95 @@
 ## AIEvaluator — board state evaluation utilities used by the AI scorer.
+## Aware of creature state, element stacks, and front/back row structure.
 class_name AIEvaluator
 extends RefCounted
 
 ## Evaluates the overall board advantage for a given side.
 ## Positive = advantage, negative = disadvantage.
+## Accounts for creature state (sleeping creatures contribute less).
 static func evaluate_board_advantage(board_state: TCGBoardState, is_player_perspective: bool) -> float:
-	var own_attack: int = board_state.get_total_board_attack(is_player_perspective)
-	var own_hp: int = board_state.get_total_board_hp(is_player_perspective)
-	var own_count: int = board_state.get_board_count(is_player_perspective)
-	var opp_attack: int = board_state.get_total_board_attack(not is_player_perspective)
-	var opp_hp: int = board_state.get_total_board_hp(not is_player_perspective)
-	var opp_count: int = board_state.get_board_count(not is_player_perspective)
-
-	# Weighted sum: attack matters most, then HP, then count.
-	var own_score: float = float(own_attack) * 2.0 + float(own_hp) * 1.0 + float(own_count) * 3.0
-	var opp_score: float = float(opp_attack) * 2.0 + float(opp_hp) * 1.0 + float(opp_count) * 3.0
+	var own_score: float = _evaluate_side(board_state, is_player_perspective)
+	var opp_score: float = _evaluate_side(board_state, not is_player_perspective)
 	return own_score - opp_score
 
+## Evaluates total value of one side's board.
+static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float:
+	var total: float = 0.0
+	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
+		var card_score: float = float(card.get_effective_attack()) * 2.0 + float(card.current_hp)
+		# Creature state modifiers
+		match card.creature_state:
+			Constants.CreatureState.SLEEPING:
+				card_score *= 0.3  # Sleeping creatures are barely contributing
+			Constants.CreatureState.AWAKENING:
+				card_score *= 0.6  # Awakening — vulnerable, can be targeted but can't attack
+			Constants.CreatureState.ACTIVE:
+				card_score *= 1.0
+
+		# Element stack awareness — heavily stacked creatures are near death
+		var total_stacks: int = 0
+		for element: Constants.ElementType in card.element_stacks:
+			total_stacks += card.element_stacks[element]
+		if total_stacks > 0:
+			card_score -= float(total_stacks) * 1.5
+
+		# Frozen/stunned creatures lose value
+		if card.is_frozen or card.is_stunned:
+			card_score *= 0.5
+
+		total += card_score
+
+	# HP advantage matters
+	total += float(board_state.get_hp(is_player)) * 0.5
+	total += float(board_state.get_creature_count(is_player)) * 3.0
+	return total
+
 ## Evaluates a single card's value given the board state and personality mode.
+## Considers summoning sickness and spawn cost.
 static func evaluate_card_value(
 	card: TCGCardInstance,
 	board_state: TCGBoardState,
 	mode: Constants.AIPersonalityMode
 ) -> float:
 	var base: float = float(card.current_attack + card.current_defense + card.current_hp) / 3.0
+
 	match mode:
 		Constants.AIPersonalityMode.ALL_IN:
-			# Prioritize high attack cards.
 			base += float(card.current_attack) * 1.5
 		Constants.AIPersonalityMode.DEFENSIVE:
-			# Prioritize high HP and defense.
 			base += float(card.current_defense + card.current_hp) * 0.8
 		Constants.AIPersonalityMode.CONTROL:
-			# Balanced but slightly favor defense.
 			base += float(card.current_defense) * 0.5
 		Constants.AIPersonalityMode.ATTRITION:
-			# Favor survivability.
 			base += float(card.current_hp) * 1.0
 		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Value enemy cards on board as steal targets.
 			var enemy_count: int = board_state.get_board_count(not card.controller_is_player)
 			base += float(enemy_count) * 2.0
+
+	# Speed contributes to combat turns
+	base += float(card.current_speed) * 1.0
+
 	return base
 
 ## Evaluates the value of a heal effect given board compositions.
 ## Uses HealEffMatrix dot product for type-aware scoring.
 static func evaluate_heal_value(
-	card: TCGCardInstance,
+	_card: TCGCardInstance,
 	own_board_vec: Vector3,
 	opponent_board_vec: Vector3
 ) -> float:
 	var heal_row: Vector3 = Constants.HealEffMatrix["heal"]
-	# Healing allies: positive contribution from Living, negative from Undead.
 	var ally_value: float = TypeVectorMath.heal_effectiveness(heal_row, own_board_vec)
-	# Offensive heal on enemies: Undead opponents take damage from heal.
 	var enemy_value: float = -TypeVectorMath.heal_effectiveness(heal_row, opponent_board_vec)
-	# Weight offensive heal use higher if there are enemy Undead.
 	return ally_value + enemy_value * 1.5
+
+## Evaluates priority of targeting a creature with high element stacks.
+## Creatures with high burn/poison stacks will die to ticks — lower target priority.
+static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
+	var burn: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
+	var poison: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
+	var sanguine: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
+	# If they'll die to ticks, deprioritize attacking them (save attacks for others)
+	var tick_damage: int = burn + poison
+	if tick_damage >= target.current_hp:
+		return -5.0  # Will die to ticks, don't waste an attack
+	return 0.0

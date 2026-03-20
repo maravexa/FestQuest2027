@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1_deckdef")
 deck_name = "Test Player Deck"
-card_ids = Array[StringName]([&"scraphopper", &"tidecaller", &"bonewraith", &"chrome_sentinel", &"void_knight", &"scraphopper", &"tidecaller", &"bonewraith"])
+card_ids = Array[StringName]([&"scraphopper", &"tidecaller", &"bonewraith", &"chrome_sentinel", &"void_knight", &"embersprite", &"scraphopper", &"tidecaller", &"rusty_blade", &"war_cry"])

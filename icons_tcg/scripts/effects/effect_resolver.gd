@@ -1,6 +1,9 @@
 ## EffectResolver — main dispatch for card effects during a match.
-## Effect dictionaries have keys: type, element, base_power, target_type.
+## Reads element from the ability being used (attack_ability.element or
+## defense_ability.element), not a top-level card field.
+## Effect dictionaries have keys: type, base_power, target_type, ability_slot.
 ## target_type: "single", "all_enemies", "all_allies", "self"
+## ability_slot: "attack", "defense", "class" (determines which ability's element to use)
 class_name EffectResolver
 extends RefCounted
 
@@ -17,6 +20,10 @@ static func resolve_effect(
 	var base_power: int = effect.get("base_power", 0)
 	var target_type: String = effect.get("target_type", "single")
 
+	# Resolve element from ability slot
+	var ability_slot: String = effect.get("ability_slot", "attack")
+	var element: Constants.ElementType = _get_element_from_ability(source, ability_slot)
+
 	# AoE dispatch.
 	if target_type == "all_enemies" or target_type == "all_allies":
 		var is_player_target: bool
@@ -24,8 +31,7 @@ static func resolve_effect(
 			is_player_target = source.controller_is_player
 		else:
 			is_player_target = not source.controller_is_player
-		var results: Array[Dictionary] = _resolve_aoe(effect_type, base_power, source, board_state, is_player_target)
-		# Summarize into a single result.
+		var results: Array[Dictionary] = _resolve_aoe(effect_type, base_power, element, source, board_state, is_player_target)
 		var total: int = 0
 		var descs: Array[String] = []
 		for r: Dictionary in results:
@@ -74,10 +80,25 @@ static func resolve_effect(
 			push_warning("EffectResolver: unknown effect type '%s'" % effect_type)
 			return {"success": false, "actual_amount": 0, "description": "Unknown effect: %s" % effect_type}
 
+## Reads element from the source card's ability based on slot name.
+static func _get_element_from_ability(source: TCGCardInstance, ability_slot: String) -> Constants.ElementType:
+	var ability: CardAbility = null
+	match ability_slot:
+		"attack":
+			ability = source.definition.attack_ability
+		"defense":
+			ability = source.definition.defense_ability
+		"class":
+			ability = source.definition.class_ability
+	if ability != null:
+		return ability.element
+	return Constants.ElementType.PHYSICAL
+
 ## Internal AoE dispatcher.
 static func _resolve_aoe(
 	effect_type: String,
 	base_power: int,
+	_element: Constants.ElementType,
 	source: TCGCardInstance,
 	board_state: TCGBoardState,
 	target_is_player: bool

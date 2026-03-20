@@ -5,4 +5,4 @@
 [resource]
 script = ExtResource("1_deckdef")
 deck_name = "Test Opponent Deck"
-card_ids = Array[StringName]([&"bonewraith", &"shadow_imp", &"scraphopper", &"tidecaller", &"void_knight", &"chrome_sentinel", &"bonewraith", &"shadow_imp"])
+card_ids = Array[StringName]([&"bonewraith", &"shadow_imp", &"scraphopper", &"tidecaller", &"void_knight", &"chrome_sentinel", &"spectral_thief", &"bonewraith", &"rusty_blade", &"war_cry"])
