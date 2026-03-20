@@ -1,64 +1,220 @@
 ## TCGCardInstance — a runtime card with mutable state.
-## Wraps an immutable CardDefinition with current HP, buffs, debuffs,
-## equipped gear, and owner/controller tracking.
+## Wraps an immutable CardDefinition with current HP, shields, element stacks,
+## equipped gear, creature state, stance, and owner/controller tracking.
 class_name TCGCardInstance
 extends RefCounted
 
 ## The immutable card template this instance is based on.
 var definition: CardDefinition = null
 
-## Current and maximum hit points.
+# ---------------------------------------------------------------------------
+# Stats
+# ---------------------------------------------------------------------------
+
 var current_hp: int = 0
 var max_hp: int = 0
-
-## Current combat stats (may be modified by buffs/debuffs).
 var current_attack: int = 0
 var current_defense: int = 0
+var current_speed: int = 0
+var current_shield: int = 0  ## Shield buffer, absorbs damage before HP
+var base_shield: int = 0     ## Resets to this each draw phase
 
-## Active buffs: Array of {buff_id: StringName, stat: String, amount: int, turns_remaining: int}
-var buffs: Array[Dictionary] = []
+# ---------------------------------------------------------------------------
+# Creature state
+# ---------------------------------------------------------------------------
 
-## Gear card instances equipped in slots.
-var equipped_gear: Array = []
+var creature_state: Constants.CreatureState = Constants.CreatureState.SLEEPING
+var stance: Constants.Stance = Constants.Stance.ATTACK
+var turns_until_active: int = 0
 
-## True if this card was stolen via CounterSteal.
+# ---------------------------------------------------------------------------
+# Ownership
+# ---------------------------------------------------------------------------
+
 var is_stolen: bool = false
-
-## Original owner (does not change on steal).
 var owner_is_player: bool = true
-
-## Current controller (changes on steal).
 var controller_is_player: bool = true
+
+# ---------------------------------------------------------------------------
+# Element stacks
+# ---------------------------------------------------------------------------
+
+## {Constants.ElementType: int} — only for STACKING_ELEMENTS
+var element_stacks: Dictionary = {}
+
+# ---------------------------------------------------------------------------
+# Gear slots — each holds a TCGCardInstance (gear card) or null
+# ---------------------------------------------------------------------------
+
+var equipped_weapon: TCGCardInstance = null
+var equipped_shield_gear: TCGCardInstance = null
+var equipped_armor: TCGCardInstance = null
+var equipped_amulet: TCGCardInstance = null
+var gear_equipped_this_turn: bool = false    ## 1 permanent gear per creature per turn
+var consumable_used_this_turn: bool = false   ## 1 consumable per creature per turn
+
+# ---------------------------------------------------------------------------
+# Combat phase tracking
+# ---------------------------------------------------------------------------
+
+var combat_turns_remaining: int = 0  ## Set from speed stat at start of COMBAT phase
+
+# ---------------------------------------------------------------------------
+# Buffs & status
+# ---------------------------------------------------------------------------
+
+## Array of {id: StringName, stat: String, amount: int, turns_remaining: int}
+var buffs: Array[Dictionary] = []
+var is_stunned: bool = false
+var is_frozen: bool = false
 
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
 
 ## Creates a new TCGCardInstance from a CardDefinition.
-static func from_definition(card_def: CardDefinition, is_player: bool) -> TCGCardInstance:
+static func create_from_definition(card_def: CardDefinition, is_player: bool) -> TCGCardInstance:
 	var inst: TCGCardInstance = TCGCardInstance.new()
 	inst.definition = card_def
 	inst.current_hp = card_def.hp
 	inst.max_hp = card_def.hp
 	inst.current_attack = card_def.attack
 	inst.current_defense = card_def.defense
+	inst.current_speed = card_def.speed
+	inst.base_shield = card_def.defense
+	inst.current_shield = inst.base_shield
 	inst.owner_is_player = is_player
 	inst.controller_is_player = is_player
+
+	# Summoning sickness based on card class
+	var sickness: int = Constants.SUMMON_SICKNESS.get(card_def.card_class, 1)
+	inst.turns_until_active = sickness
+	if sickness >= 2:
+		inst.creature_state = Constants.CreatureState.SLEEPING
+	else:
+		inst.creature_state = Constants.CreatureState.AWAKENING
+
 	return inst
 
 # ---------------------------------------------------------------------------
-# Combat
+# State progression
 # ---------------------------------------------------------------------------
 
-## Applies damage after defense reduction. Returns actual damage dealt.
-func take_damage(amount: int) -> int:
-	var effective: int = maxi(amount - current_defense, 0)
-	current_hp -= effective
-	return effective
+## Advances creature state toward ACTIVE. Returns the new state.
+func advance_state() -> Constants.CreatureState:
+	if creature_state == Constants.CreatureState.ACTIVE:
+		return creature_state
+	turns_until_active -= 1
+	if turns_until_active <= 0:
+		creature_state = Constants.CreatureState.ACTIVE
+	elif creature_state == Constants.CreatureState.SLEEPING:
+		creature_state = Constants.CreatureState.AWAKENING
+	return creature_state
 
-## Returns true if the card still has positive HP.
-func is_alive() -> bool:
-	return current_hp > 0
+## Clears per-turn flags for gear and consumable usage.
+func reset_turn_flags() -> void:
+	gear_equipped_this_turn = false
+	consumable_used_this_turn = false
+
+## Resets current_shield to base_shield + shield gear bonus.
+func reset_shields() -> void:
+	var gear_bonus: int = 0
+	if equipped_shield_gear != null and equipped_shield_gear.definition != null:
+		if equipped_shield_gear.definition.defense_ability != null:
+			gear_bonus = equipped_shield_gear.definition.defense_ability.shield_modifier
+	current_shield = base_shield + gear_bonus
+
+## Sets combat_turns_remaining from current speed.
+func prepare_for_combat() -> void:
+	combat_turns_remaining = current_speed
+
+## Switches stance to the given value.
+func switch_stance(new_stance: Constants.Stance) -> void:
+	stance = new_stance
+
+# ---------------------------------------------------------------------------
+# Effective stats (include gear, stance, element stacks)
+# ---------------------------------------------------------------------------
+
+## Effective attack = base + weapon + stance modifier + buffs - hex_stacks. Floor at 0.
+func get_effective_attack() -> int:
+	var total: int = current_attack
+	# Weapon bonus
+	if equipped_weapon != null and equipped_weapon.definition != null:
+		if equipped_weapon.definition.attack_ability != null:
+			total += equipped_weapon.definition.attack_ability.damage_modifier
+	# Stance modifier: defense stance reduces attack
+	if stance == Constants.Stance.DEFENSE:
+		total = int(float(total) * 0.5)
+	# Hex stacks reduce attack
+	total -= element_stacks.get(Constants.ElementType.HEX, 0)
+	return maxi(total, 0)
+
+## Effective shield = base shield + shield gear + stance modifier - skewer_stacks. Floor at 0.
+func get_effective_shield() -> int:
+	var total: int = current_shield
+	# Stance modifier: defense stance boosts shield
+	if stance == Constants.Stance.DEFENSE:
+		total = int(float(total) * 1.5)
+	# Skewer stacks reduce shield
+	total -= element_stacks.get(Constants.ElementType.SKEWER, 0)
+	return maxi(total, 0)
+
+# ---------------------------------------------------------------------------
+# Damage
+# ---------------------------------------------------------------------------
+
+## Applies damage — shields absorb first, then HP.
+## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int}.
+func take_damage(amount: int) -> Dictionary:
+	if amount <= 0:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0}
+	var effective_shield: int = get_effective_shield()
+	var absorbed: int = mini(effective_shield, amount)
+	current_shield = maxi(current_shield - absorbed, 0)
+	var remaining: int = amount - absorbed
+	var hp_before: int = current_hp
+	current_hp -= remaining
+	var hp_lost: int = mini(remaining, hp_before)
+	var overkill: int = maxi(-current_hp, 0)
+	return {
+		"shield_absorbed": absorbed,
+		"hp_lost": hp_lost,
+		"killed": current_hp <= 0,
+		"overkill": overkill,
+	}
+
+## Applies true damage bypassing shields (for poison).
+## Returns {hp_lost: int, killed: bool}.
+func take_true_damage(amount: int) -> Dictionary:
+	if amount <= 0:
+		return {"hp_lost": 0, "killed": false}
+	var hp_before: int = current_hp
+	current_hp -= amount
+	return {
+		"hp_lost": mini(amount, hp_before),
+		"killed": current_hp <= 0,
+	}
+
+# ---------------------------------------------------------------------------
+# Element stacks
+# ---------------------------------------------------------------------------
+
+## Applies element stacks. Only valid for STACKING_ELEMENTS.
+func apply_element_stack(element: Constants.ElementType, count: int) -> void:
+	if element not in Constants.STACKING_ELEMENTS:
+		return
+	element_stacks[element] = element_stacks.get(element, 0) + count
+
+## Decays all element stacks by 1, removing at 0.
+func decay_element_stacks() -> void:
+	var to_remove: Array[Constants.ElementType] = []
+	for element: Constants.ElementType in element_stacks:
+		element_stacks[element] -= 1
+		if element_stacks[element] <= 0:
+			to_remove.append(element)
+	for element: Constants.ElementType in to_remove:
+		element_stacks.erase(element)
 
 # ---------------------------------------------------------------------------
 # Buffs
@@ -67,7 +223,7 @@ func is_alive() -> bool:
 ## Applies a temporary stat buff (positive) or debuff (negative).
 func apply_buff(stat: String, amount: int, turns: int) -> void:
 	var buff: Dictionary = {
-		"buff_id": &"buff_%d" % (randi() % 999999),
+		"id": &"buff_%d" % (randi() % 999999),
 		"stat": stat,
 		"amount": amount,
 		"turns_remaining": turns,
@@ -82,17 +238,88 @@ func tick_buffs() -> void:
 		buffs[i]["turns_remaining"] -= 1
 		if buffs[i]["turns_remaining"] <= 0:
 			expired.append(i)
-	# Remove in reverse order to keep indices valid.
 	expired.reverse()
 	for idx: int in expired:
 		_remove_stat_modifier(buffs[idx]["stat"], buffs[idx]["amount"])
 		buffs.remove_at(idx)
 
-## Removes all buffs and resets stats to base values.
-func clear_buffs() -> void:
-	buffs.clear()
-	current_attack = definition.attack
-	current_defense = definition.defense
+# ---------------------------------------------------------------------------
+# Queries
+# ---------------------------------------------------------------------------
+
+## Returns true if the creature can attack this combat sub-turn.
+func can_attack() -> bool:
+	return (creature_state == Constants.CreatureState.ACTIVE
+		and combat_turns_remaining > 0
+		and not is_stunned
+		and not is_frozen)
+
+## Returns true if this creature can be targeted by attacks.
+func can_be_targeted() -> bool:
+	return creature_state != Constants.CreatureState.SLEEPING
+
+## Returns true if the card still has positive HP.
+func is_alive() -> bool:
+	return current_hp > 0
+
+## Returns true if this creature is undead.
+func is_undead() -> bool:
+	return definition.living_type == Constants.LivingType.UNDEAD
+
+## Returns true if this creature can receive healing (not undead).
+func can_heal() -> bool:
+	return not is_undead()
+
+## Returns true if the card's definition has the given keyword.
+func has_keyword(keyword: StringName) -> bool:
+	return definition.keywords.has(keyword)
+
+## Returns the spawn cost for this card.
+func get_spawn_cost() -> int:
+	if definition.card_class == Constants.CardClass.ICON:
+		return Constants.SPAWN_COST_ICON
+	if definition.rarity == Constants.Rarity.COMMON:
+		return Constants.SPAWN_COST_MINION_COMMON
+	return Constants.SPAWN_COST_MINION_ODD
+
+# ---------------------------------------------------------------------------
+# Gear
+# ---------------------------------------------------------------------------
+
+## Equips a gear card to the appropriate slot. Returns true on success.
+func equip_gear(gear_card: TCGCardInstance) -> bool:
+	if gear_equipped_this_turn:
+		return false
+	if gear_card.definition == null:
+		return false
+
+	var subtype_str: String = gear_card.definition.subclass.to_lower()
+	var success: bool = false
+
+	if subtype_str == "weapon" and equipped_weapon == null:
+		equipped_weapon = gear_card
+		success = true
+	elif subtype_str == "shield" and equipped_shield_gear == null:
+		equipped_shield_gear = gear_card
+		success = true
+	elif subtype_str == "armor" and equipped_armor == null:
+		equipped_armor = gear_card
+		success = true
+	elif subtype_str == "amulet" and equipped_amulet == null:
+		equipped_amulet = gear_card
+		success = true
+
+	if success:
+		gear_equipped_this_turn = true
+		_apply_gear_stat_bonuses(gear_card)
+	return success
+
+## Uses a consumable on this creature. Returns true on success.
+func use_consumable(_consumable_card: TCGCardInstance) -> bool:
+	if consumable_used_this_turn:
+		return false
+	consumable_used_this_turn = true
+	return true
 
 # ---------------------------------------------------------------------------
 # Internals
@@ -104,9 +331,14 @@ func _apply_stat_modifier(stat: String, amount: int) -> void:
 			current_attack += amount
 		"defense":
 			current_defense += amount
+		"speed":
+			current_speed += amount
 		"hp":
 			current_hp += amount
 			max_hp += amount
+		"shield":
+			base_shield += amount
+			current_shield += amount
 
 func _remove_stat_modifier(stat: String, amount: int) -> void:
 	match stat:
@@ -114,6 +346,18 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 			current_attack -= amount
 		"defense":
 			current_defense -= amount
+		"speed":
+			current_speed -= amount
 		"hp":
 			max_hp -= amount
 			current_hp = mini(current_hp, max_hp)
+		"shield":
+			base_shield -= amount
+			current_shield = mini(current_shield, base_shield)
+
+func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
+	if gear_card.definition.attack_ability != null:
+		current_attack += gear_card.definition.attack_ability.damage_modifier
+	if gear_card.definition.defense_ability != null:
+		base_shield += gear_card.definition.defense_ability.shield_modifier
+		current_shield += gear_card.definition.defense_ability.shield_modifier
