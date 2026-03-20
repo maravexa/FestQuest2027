@@ -29,5 +29,5 @@ func serialize() -> Dictionary:
 	# Shards are Resource instances; store minimal data for now
 	return {"count": _shards.size()}
 
-func deserialize(data: Dictionary) -> void:
+func deserialize(_data: Dictionary) -> void:
 	_shards.clear()
