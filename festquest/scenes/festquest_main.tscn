@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://festquest/scripts/festquest_manager.gd" id="1_manager"]
 [ext_resource type="Script" path="res://festquest/scripts/zone_manager.gd" id="2_zonemanager"]
@@ -7,6 +7,7 @@
 [ext_resource type="PackedScene" path="res://festquest/scenes/level_up_screen.tscn" id="5_level_up"]
 [ext_resource type="PackedScene" path="res://festquest/scenes/shop_2d.tscn" id="6_shop"]
 [ext_resource type="PackedScene" path="res://festquest/scenes/card_table_2d.tscn" id="7_card_table"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/jrpg_battle.tscn" id="8_jrpg_battle"]
 
 [node name="FestQuestMain" type="Node2D"]
 script = ExtResource("1_manager")
@@ -20,6 +21,9 @@ script = ExtResource("2_zonemanager")
 layer = 5
 
 [node name="Overworld" parent="UILayer" instance=ExtResource("3_overworld")]
+
+[node name="JRPGBattle" parent="UILayer" instance=ExtResource("8_jrpg_battle")]
+visible = false
 
 [node name="Shop2D" parent="UILayer" instance=ExtResource("6_shop")]
 visible = false

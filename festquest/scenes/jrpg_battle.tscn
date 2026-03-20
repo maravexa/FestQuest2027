@@ -1,0 +1,95 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/scripts/jrpg_battle_controller.gd" id="1_controller"]
+
+[node name="JRPGBattle" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_controller")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.08, 0.08, 0.12, 1.0)
+
+[node name="MainVBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = -16.0
+
+[node name="TurnLabel" type="Label" parent="MainVBox"]
+layout_mode = 2
+text = "Battle!"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 20
+
+[node name="HSep0" type="HSeparator" parent="MainVBox"]
+layout_mode = 2
+
+[node name="EnemySection" type="VBoxContainer" parent="MainVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="EnemyHeader" type="Label" parent="MainVBox/EnemySection"]
+layout_mode = 2
+text = "— Enemies —"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 14
+
+[node name="EnemyList" type="VBoxContainer" parent="MainVBox/EnemySection"]
+layout_mode = 2
+
+[node name="HSep1" type="HSeparator" parent="MainVBox"]
+layout_mode = 2
+
+[node name="LogPanel" type="PanelContainer" parent="MainVBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 52)
+
+[node name="MarginContainer" type="MarginContainer" parent="MainVBox/LogPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 4
+
+[node name="LogLabel" type="Label" parent="MainVBox/LogPanel/MarginContainer"]
+layout_mode = 2
+text = ""
+autowrap_mode = 2
+
+[node name="HSep2" type="HSeparator" parent="MainVBox"]
+layout_mode = 2
+
+[node name="PartySection" type="VBoxContainer" parent="MainVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="PartyHeader" type="Label" parent="MainVBox/PartySection"]
+layout_mode = 2
+text = "— Party —"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 14
+
+[node name="PartyList" type="VBoxContainer" parent="MainVBox/PartySection"]
+layout_mode = 2
+
+[node name="ActionArea" type="VBoxContainer" parent="MainVBox/PartySection"]
+layout_mode = 2
+
+[node name="ActionMenu" type="VBoxContainer" parent="MainVBox/PartySection/ActionArea"]
+layout_mode = 2
+visible = false
+
+[node name="TargetMenu" type="VBoxContainer" parent="MainVBox/PartySection/ActionArea"]
+layout_mode = 2
+visible = false
