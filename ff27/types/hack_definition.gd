@@ -10,7 +10,7 @@ extends Resource
 
 @export_group("Effect")
 @export var base_power: int = 20
-@export var element: Constants.ElementType = Constants.ElementType.VOID
+@export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 @export var target_type: String = "single"
 @export var range_tiles: int = 2
 

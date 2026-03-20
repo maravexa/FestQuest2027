@@ -30,7 +30,7 @@ static func resolve(
 		"description": "%s repairs %s for %d" % [source.definition.card_name, target.definition.card_name, repaired],
 	}
 
-## Resolves AoE repair on all cards on a board side.
+## Resolves AoE repair on all creatures on a board side.
 static func resolve_aoe(
 	base_power: int,
 	source: TCGCardInstance,
@@ -38,7 +38,7 @@ static func resolve_aoe(
 	target_is_player: bool
 ) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
-	var targets: Array[TCGCardInstance] = board_state.get_board(target_is_player)
+	var targets: Array[TCGCardInstance] = board_state.get_all_creatures(target_is_player)
 	for target: TCGCardInstance in targets:
 		results.append(resolve(base_power, source, target, board_state))
 	return results

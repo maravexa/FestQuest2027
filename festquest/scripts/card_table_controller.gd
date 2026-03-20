@@ -13,7 +13,7 @@ signal closed
 @onready var _back_btn: Button = $MenuContainer/BackBtn
 
 ## The zone's faction affinity — used to generate casual opponents.
-var _faction: Constants.GuildFaction = Constants.GuildFaction.NEUTRAL
+var _faction: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
 var _season_filter: Array = [Constants.Season.S25]
 
 const TCG_MAIN_PATH: String = "res://icons_tcg/scenes/tcg_main.tscn"
@@ -76,15 +76,15 @@ func _generate_casual_opponent() -> Dictionary:
 
 	# Pick a personality mode that loosely matches the faction
 	match _faction:
-		Constants.GuildFaction.LEGATE:
+		Constants.GuildFaction.IMPERIAL_LEGION:
 			personality.mode = Constants.AIPersonalityMode.DEFENSIVE
-		Constants.GuildFaction.MAGE:
+		Constants.GuildFaction.MAGES_GUILD:
 			personality.mode = Constants.AIPersonalityMode.ALL_IN
-		Constants.GuildFaction.TRASHFIGHTER:
+		Constants.GuildFaction.TRASHFIGHTERS:
 			personality.mode = Constants.AIPersonalityMode.ALL_IN
-		Constants.GuildFaction.BARD:
+		Constants.GuildFaction.BARDS_COLLEGE:
 			personality.mode = Constants.AIPersonalityMode.CONTROL
-		Constants.GuildFaction.GOURMET:
+		Constants.GuildFaction.GOURMET_GUILD:
 			personality.mode = Constants.AIPersonalityMode.ATTRITION
 		_:
 			personality.mode = Constants.AIPersonalityMode.DEFENSIVE

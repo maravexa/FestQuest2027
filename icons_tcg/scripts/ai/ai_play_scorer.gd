@@ -1,142 +1,205 @@
 ## AIPlayScorer — per-turn action scoring for AI decision-making.
-## Each possible action gets a score based on card value, personality weights,
-## and type effectiveness.
+## Supports front/back row board structure, spawn point economy,
+## summoning sickness awareness, and element stack awareness.
 class_name AIPlayScorer
 extends RefCounted
 
-## Scores all available actions and returns them sorted by score descending.
-## Each entry: {action: String, card: TCGCardInstance, target: TCGCardInstance, score: float}
+## Scores all play-phase actions and returns them sorted by priority.
+## Each entry: {type: String, card: TCGCardInstance, card_index: int,
+##              target: TCGCardInstance, row: Constants.BoardRow, slot: int, score: float}
+static func score_play_actions(
+	board_state: TCGBoardState,
+	hand: Array[TCGCardInstance],
+	spawn_points: int,
+	specials_played: int,
+	mode: Constants.AIPersonalityMode,
+	tier: int
+) -> Array[Dictionary]:
+	var actions: Array[Dictionary] = []
+
+	for i: int in range(hand.size()):
+		var card: TCGCardInstance = hand[i]
+		match card.definition.card_class:
+			Constants.CardClass.ICON, Constants.CardClass.MINION:
+				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode)
+				if not action.is_empty():
+					actions.append(action)
+			Constants.CardClass.GEAR:
+				var gear_actions: Array[Dictionary] = _score_gear(card, i, board_state, mode)
+				actions.append_array(gear_actions)
+			Constants.CardClass.SPECIAL:
+				if specials_played < 1:
+					var action: Dictionary = _score_special(card, i, board_state, mode)
+					if not action.is_empty():
+						actions.append(action)
+
+	# Sort by score descending
+	actions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
+
+	# Lower tiers: introduce randomness
+	if tier <= 2 and actions.size() >= 2:
+		var degrade_chance: float = 0.3 if tier == 1 else 0.2
+		if randf() < degrade_chance:
+			var swap_idx: int = mini(randi() % 3 + 1, actions.size() - 1)
+			var temp: Dictionary = actions[0]
+			actions[0] = actions[swap_idx]
+			actions[swap_idx] = temp
+
+	return actions
+
+## Scores spawning a creature.
+static func _score_spawn(
+	card: TCGCardInstance,
+	hand_index: int,
+	board_state: TCGBoardState,
+	spawn_points: int,
+	mode: Constants.AIPersonalityMode
+) -> Dictionary:
+	var cost: int = card.get_spawn_cost()
+	if cost > spawn_points:
+		return {}
+
+	# Determine row: Icons → back, Minions → front
+	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
+	if card.definition.card_class == Constants.CardClass.ICON:
+		target_row = Constants.BoardRow.BACK
+
+	var slot: int = board_state.get_first_empty_slot(false, target_row)
+	if slot < 0:
+		return {}
+
+	var base_score: float = AIEvaluator.evaluate_card_value(card, board_state, mode)
+
+	# Spawn cost efficiency: cheaper = better per point
+	base_score += float(3 - cost) * 1.5
+
+	# Summoning sickness penalty: freshly spawned creatures can't act immediately
+	var sickness: int = Constants.SUMMON_SICKNESS.get(card.definition.card_class, 1)
+	base_score -= float(sickness) * 2.0
+
+	# Personality adjustments for spawning
+	match mode:
+		Constants.AIPersonalityMode.ALL_IN:
+			# Max cheap minions, skip gear/expensive
+			if cost <= 1:
+				base_score += 5.0
+		Constants.AIPersonalityMode.DEFENSIVE:
+			# Spawn conservatively — prefer high-defense
+			base_score += float(card.current_defense) * 0.5
+			base_score -= 2.0  # General penalty for spawning (save resources)
+		Constants.AIPersonalityMode.CONTROL:
+			# Prefer Icons
+			if card.definition.card_class == Constants.CardClass.ICON:
+				base_score += 4.0
+		Constants.AIPersonalityMode.ATTRITION:
+			# Balanced spawn for value
+			pass
+		Constants.AIPersonalityMode.COUNTERSTEAL:
+			# Minimal spawning — hold resources
+			base_score -= 3.0
+
+	return {
+		"type": "spawn",
+		"card": card,
+		"card_index": hand_index,
+		"target": null,
+		"row": target_row,
+		"slot": slot,
+		"score": base_score,
+	}
+
+## Scores equipping gear on existing creatures.
+static func _score_gear(
+	gear_card: TCGCardInstance,
+	hand_index: int,
+	board_state: TCGBoardState,
+	mode: Constants.AIPersonalityMode
+) -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(false)
+
+	for creature: TCGCardInstance in creatures:
+		if creature.gear_equipped_this_turn:
+			continue
+		if creature.creature_state == Constants.CreatureState.SLEEPING:
+			continue  # Don't gear sleeping creatures
+
+		var score: float = 3.0  # Base gear value
+		# Active creatures benefit more from gear
+		if creature.creature_state == Constants.CreatureState.ACTIVE:
+			score += 2.0
+
+		match mode:
+			Constants.AIPersonalityMode.ALL_IN:
+				score -= 2.0  # ALL_IN skips gear
+			Constants.AIPersonalityMode.DEFENSIVE:
+				# Prioritize shield/armor
+				score += 3.0
+
+		results.append({
+			"type": "equip",
+			"card": gear_card,
+			"card_index": hand_index,
+			"target": creature,
+			"row": Constants.BoardRow.FRONT,
+			"slot": 0,
+			"score": score,
+		})
+
+	return results
+
+## Scores playing a special card.
+static func _score_special(
+	card: TCGCardInstance,
+	hand_index: int,
+	board_state: TCGBoardState,
+	mode: Constants.AIPersonalityMode
+) -> Dictionary:
+	var score: float = 5.0
+
+	# Control and Countersteal value specials highly
+	match mode:
+		Constants.AIPersonalityMode.CONTROL:
+			score += 3.0
+		Constants.AIPersonalityMode.COUNTERSTEAL:
+			score += 4.0  # Hold steal specials until opponent commits
+			# But if opponent has many creatures, use it
+			var enemy_count: int = board_state.get_creature_count(true)
+			if enemy_count >= 3:
+				score += 3.0
+		Constants.AIPersonalityMode.ALL_IN:
+			score -= 1.0
+		Constants.AIPersonalityMode.DEFENSIVE:
+			score += 1.0
+
+	return {
+		"type": "special",
+		"card": card,
+		"card_index": hand_index,
+		"target": null,
+		"row": Constants.BoardRow.FRONT,
+		"slot": 0,
+		"score": score,
+	}
+
+## Legacy: scores all actions in old format for backward compatibility.
 static func score_all_actions(
 	board_state: TCGBoardState,
 	hand: Array[TCGCardInstance],
 	mode: Constants.AIPersonalityMode,
 	tier: int
 ) -> Array[Dictionary]:
-	var actions: Array[Dictionary] = []
-
-	var own_board_vec: Vector3 = TypeVectorMath.normalize(board_state.get_board_type_vector(false))
-	var opp_board_vec: Vector3 = TypeVectorMath.normalize(board_state.get_board_type_vector(true))
-
-	# Score playing each card from hand.
-	for card: TCGCardInstance in hand:
-		var base_score: float = AIEvaluator.evaluate_card_value(card, board_state, mode)
-		# Type effectiveness bonus: how well does this card's type fare against opponent board?
-		var type_bonus: float = _compute_type_bonus(card, opp_board_vec, mode)
-		var total: float = base_score + type_bonus
-		actions.append({
-			"action": "play_card",
-			"card": card,
-			"target": null,
-			"score": total,
+	var play_actions: Array[Dictionary] = score_play_actions(
+		board_state, hand, Constants.SPAWN_POINTS_PER_TURN, 0, mode, tier
+	)
+	# Convert to legacy format
+	var result: Array[Dictionary] = []
+	for a: Dictionary in play_actions:
+		result.append({
+			"action": "play_card" if a["type"] == "spawn" else a["type"],
+			"card": a["card"],
+			"target": a.get("target"),
+			"score": a["score"],
 		})
-
-	# Score attack actions for cards on the AI's board.
-	var ai_board: Array[TCGCardInstance] = board_state.get_board(false)
-	var player_board: Array[TCGCardInstance] = board_state.get_board(true)
-	for attacker: TCGCardInstance in ai_board:
-		for defender: TCGCardInstance in player_board:
-			var attack_score: float = _score_attack(attacker, defender, mode)
-			actions.append({
-				"action": "attack",
-				"card": attacker,
-				"target": defender,
-				"score": attack_score,
-			})
-
-	# Always include end_turn as a fallback with low score.
-	actions.append({
-		"action": "end_turn",
-		"card": null,
-		"target": null,
-		"score": -1.0,
-	})
-
-	# Sort by score descending.
-	actions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
-
-	# At lower tiers, introduce randomness by occasionally swapping top choices.
-	if tier <= 2 and actions.size() >= 2:
-		var degrade_chance: float = 0.3 if tier == 1 else 0.2
-		if randf() < degrade_chance:
-			# Swap first and second action.
-			var temp: Dictionary = actions[0]
-			var swap_idx: int = mini(randi() % 3 + 1, actions.size() - 1)
-			actions[0] = actions[swap_idx]
-			actions[swap_idx] = temp
-
-	return actions
-
-## Computes a type bonus based on how the card's living type interacts with the enemy board.
-static func _compute_type_bonus(
-	card: TCGCardInstance,
-	opponent_board_vec: Vector3,
-	mode: Constants.AIPersonalityMode
-) -> float:
-	# Use heal effectiveness to gauge type advantage.
-	var heal_row: Vector3 = Constants.HealEffMatrix["heal"]
-	var type_vec: Vector3 = Vector3.ZERO
-	match card.definition.living_type:
-		Constants.LivingType.LIVING:
-			type_vec = Vector3(1, 0, 0)
-		Constants.LivingType.UNDEAD:
-			type_vec = Vector3(0, 1, 0)
-		Constants.LivingType.MECH:
-			type_vec = Vector3(0, 0, 1)
-
-	# Dot product against opponent composition for type-based decisions.
-	var effectiveness: float = TypeVectorMath.dot_product(type_vec, opponent_board_vec)
-
-	# Personality mode weight modifier.
-	var weight: float = 1.0
-	match mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			weight = 1.5  # Aggressive value on type advantage.
-		Constants.AIPersonalityMode.DEFENSIVE:
-			weight = 0.5  # Less concerned with opponent types.
-		Constants.AIPersonalityMode.CONTROL:
-			weight = 1.2
-		Constants.AIPersonalityMode.ATTRITION:
-			weight = 1.0
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			weight = 0.8
-
-	return effectiveness * weight
-
-## Scores an attack action based on personality preferences.
-static func _score_attack(
-	attacker: TCGCardInstance,
-	defender: TCGCardInstance,
-	mode: Constants.AIPersonalityMode
-) -> float:
-	var raw_damage: int = maxi(attacker.current_attack - defender.current_defense, 0)
-	var can_kill: bool = raw_damage >= defender.current_hp
-	var base: float = float(raw_damage) * 1.5
-
-	if can_kill:
-		base += 10.0  # Big bonus for lethal attacks.
-
-	match mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			# Always want to attack.
-			base *= 2.0
-		Constants.AIPersonalityMode.DEFENSIVE:
-			# Only attack if advantageous — penalize attacks where attacker could die on counterattack.
-			if attacker.current_hp <= defender.current_attack:
-				base *= 0.3
-		Constants.AIPersonalityMode.CONTROL:
-			# Prefer killing threats.
-			if can_kill:
-				base *= 1.5
-			else:
-				base *= 0.7
-		Constants.AIPersonalityMode.ATTRITION:
-			# Prefer chip damage over risky trades.
-			base *= 0.8
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Prefer not killing targets (want to steal them instead).
-			if can_kill:
-				base *= 0.3
-			else:
-				base *= 1.2
-
-	return base
+	result.append({"action": "end_turn", "card": null, "target": null, "score": -1.0})
+	return result

@@ -14,7 +14,7 @@ extends Resource
 @export_group("Content")
 @export var encounter_table: EncounterTable = null
 @export var boss_encounter: BossEncounter = null
-@export var faction_affinity: Constants.GuildFaction = Constants.GuildFaction.NEUTRAL
+@export var faction_affinity: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
 @export var has_card_table: bool = false
 @export var has_shop: bool = false
 

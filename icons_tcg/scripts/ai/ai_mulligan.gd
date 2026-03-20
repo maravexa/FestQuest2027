@@ -1,4 +1,5 @@
 ## AIMulligan — opening hand evaluation per personality mode.
+## Aware of summoning sickness, spawn costs, and card class.
 class_name AIMulligan
 extends RefCounted
 
@@ -10,13 +11,11 @@ static func evaluate_hand(
 	mode: Constants.AIPersonalityMode,
 	tier: int
 ) -> Array[int]:
-	# Score each card, then keep the best ones.
 	var scored: Array[Dictionary] = []
 	for i: int in range(hand.size()):
 		var score: float = _score_card_for_mulligan(hand[i], mode)
 		scored.append({"index": i, "score": score})
 
-	# Sort by score descending.
 	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 
 	# Keep top cards. At lower tiers, keep fewer (more random).
@@ -29,23 +28,50 @@ static func evaluate_hand(
 	return kept
 
 ## Scores a single card for mulligan evaluation based on personality mode.
+## Now considers spawn cost and summoning sickness.
 static func _score_card_for_mulligan(card: TCGCardInstance, mode: Constants.AIPersonalityMode) -> float:
+	var base: float = 0.0
+
 	match mode:
 		Constants.AIPersonalityMode.ALL_IN:
-			# Keep lowest-cost attackers (high attack, low hp = aggressive).
-			return float(card.current_attack) * 2.0 - float(card.current_hp) * 0.3
+			# Keep cheap minions for fast aggro. Penalize Icons (slow to activate).
+			base = float(card.current_attack) * 2.0 - float(card.current_hp) * 0.3
 		Constants.AIPersonalityMode.DEFENSIVE:
 			# Keep high-health defenders.
-			return float(card.current_defense + card.current_hp) * 1.5
+			base = float(card.current_defense + card.current_hp) * 1.5
 		Constants.AIPersonalityMode.CONTROL:
-			# Keep balanced stats (prefer defense slightly).
-			return float(card.current_attack + card.current_defense * 2 + card.current_hp) / 3.0
+			# Prefer Icons (high value), tolerate sickness.
+			base = float(card.current_attack + card.current_defense * 2 + card.current_hp) / 3.0
 		Constants.AIPersonalityMode.ATTRITION:
-			# Keep balanced curve — favor mid-range stats.
+			# Balanced curve — favor mid-range stats.
 			var total: float = float(card.current_attack + card.current_defense + card.current_hp)
-			return total / 3.0
+			base = total / 3.0
 		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Keep steal/copy/redirect cards — approximate by favoring low-attack utility.
-			return float(card.current_defense + card.current_hp) * 1.0 - float(card.current_attack) * 0.5
+			# Keep utility cards, low-attack is fine. Penalize expensive spawns.
+			base = float(card.current_defense + card.current_hp) * 1.0 - float(card.current_attack) * 0.5
 		_:
-			return float(card.current_attack + card.current_defense + card.current_hp) / 3.0
+			base = float(card.current_attack + card.current_defense + card.current_hp) / 3.0
+
+	# Spawn cost awareness: cheap cards are better for opening
+	var spawn_cost: int = card.get_spawn_cost()
+	if spawn_cost <= 1:
+		base += 2.0  # Cheap minions are great openers
+	elif spawn_cost >= 3:
+		base -= 1.0  # Icons cost all spawn points for one turn
+
+	# Card class awareness
+	match card.definition.card_class:
+		Constants.CardClass.ICON:
+			# Icons have 2-turn sickness, penalize in aggressive modes
+			if mode == Constants.AIPersonalityMode.ALL_IN:
+				base -= 3.0
+			elif mode == Constants.AIPersonalityMode.CONTROL:
+				base += 2.0  # Control wants Icons
+		Constants.CardClass.GEAR:
+			# Gear needs creatures first — less useful in opening
+			base -= 1.5
+		Constants.CardClass.SPECIAL:
+			# Specials are situational — slight penalty in opening
+			base -= 1.0
+
+	return base

@@ -12,7 +12,7 @@ enum TargetType { SINGLE, AOE, SELF, LINE, CONE }
 @export var base_power: int = 10
 @export var is_heal: bool = false
 @export var is_repair: bool = false
-@export var element: Constants.ElementType = Constants.ElementType.VOID
+@export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 
 @export_group("Range & Target")
 @export var target_type: TargetType = TargetType.SINGLE

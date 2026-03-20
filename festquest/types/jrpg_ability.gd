@@ -10,7 +10,7 @@ extends Resource
 
 @export_group("Effect")
 @export var damage_type: Constants.DamageType = Constants.DamageType.PHYSICAL
-@export var element: Constants.ElementType = Constants.ElementType.VOID
+@export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 @export var target_type: Constants.TargetType = Constants.TargetType.SINGLE_ENEMY
 @export var base_power: int = 10
 

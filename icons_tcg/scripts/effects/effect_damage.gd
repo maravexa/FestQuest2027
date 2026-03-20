@@ -1,5 +1,5 @@
 ## EffectDamage — damage effect handler for the Icons TCG engine.
-## Applies element-based damage with defense reduction.
+## Applies element-based damage with shield absorption (via take_damage).
 class_name EffectDamage
 extends RefCounted
 
@@ -7,16 +7,16 @@ extends RefCounted
 ## Key = attacker element, Value = Dictionary of {defender element: multiplier}.
 ## Only non-neutral matchups are listed; default is 1.0.
 const ELEMENT_ADVANTAGES: Dictionary = {
-	Constants.ElementType.FIRE:      {Constants.ElementType.NATURE: 1.5, Constants.ElementType.ICE: 1.5, Constants.ElementType.WATER: 0.5},
-	Constants.ElementType.WATER:     {Constants.ElementType.FIRE: 1.5, Constants.ElementType.EARTH: 0.5, Constants.ElementType.LIGHTNING: 0.5},
-	Constants.ElementType.EARTH:     {Constants.ElementType.WATER: 1.5, Constants.ElementType.LIGHTNING: 1.5, Constants.ElementType.AIR: 0.5},
-	Constants.ElementType.AIR:       {Constants.ElementType.EARTH: 1.5, Constants.ElementType.ICE: 0.5, Constants.ElementType.LIGHTNING: 0.5},
-	Constants.ElementType.LIGHT:     {Constants.ElementType.DARK: 1.5, Constants.ElementType.VOID: 0.5},
-	Constants.ElementType.DARK:      {Constants.ElementType.LIGHT: 1.5, Constants.ElementType.NATURE: 0.5},
-	Constants.ElementType.NATURE:    {Constants.ElementType.WATER: 1.5, Constants.ElementType.EARTH: 1.5, Constants.ElementType.FIRE: 0.5},
-	Constants.ElementType.LIGHTNING: {Constants.ElementType.WATER: 1.5, Constants.ElementType.AIR: 1.5, Constants.ElementType.EARTH: 0.5},
-	Constants.ElementType.ICE:       {Constants.ElementType.AIR: 1.5, Constants.ElementType.NATURE: 1.5, Constants.ElementType.FIRE: 0.5},
-	Constants.ElementType.VOID:      {Constants.ElementType.LIGHT: 1.5, Constants.ElementType.DARK: 1.5},
+	Constants.ElementType.FIRE:     {Constants.ElementType.FROST: 1.5, Constants.ElementType.POISON: 0.5},
+	Constants.ElementType.STORM:    {Constants.ElementType.FROST: 1.5, Constants.ElementType.PHYSICAL: 0.5},
+	Constants.ElementType.FROST:    {Constants.ElementType.POISON: 1.5, Constants.ElementType.FIRE: 0.5},
+	Constants.ElementType.POISON:   {Constants.ElementType.HEAL: 1.5, Constants.ElementType.SANGUINE: 0.5},
+	Constants.ElementType.MAGIC:    {Constants.ElementType.HEX: 1.5, Constants.ElementType.PHYSICAL: 0.5},
+	Constants.ElementType.PHYSICAL: {Constants.ElementType.MAGIC: 0.5, Constants.ElementType.SKEWER: 1.5},
+	Constants.ElementType.HEAL:     {Constants.ElementType.SANGUINE: 1.5, Constants.ElementType.POISON: 0.5},
+	Constants.ElementType.SANGUINE: {Constants.ElementType.HEX: 1.5, Constants.ElementType.HEAL: 0.5},
+	Constants.ElementType.HEX:      {Constants.ElementType.MAGIC: 1.5, Constants.ElementType.SANGUINE: 0.5},
+	Constants.ElementType.SKEWER:   {Constants.ElementType.STORM: 1.5, Constants.ElementType.PHYSICAL: 0.5},
 }
 
 ## Returns the element effectiveness multiplier for attacker vs defender.
@@ -27,29 +27,35 @@ static func get_element_multiplier(attacker_element: Constants.ElementType, defe
 			return matchups[defender_element]
 	return 1.0
 
-## Resolves damage from source to target.
-## Returns {success: bool, actual_amount: int, description: String}.
+## Resolves damage from source to target using the new take_damage pipeline.
+## Returns {success: bool, actual_amount: int, shield_absorbed: int,
+##          killed: bool, overkill: int, description: String}.
 static func resolve(
 	base_power: int,
 	source: TCGCardInstance,
 	target: TCGCardInstance,
 	_board_state: TCGBoardState
 ) -> Dictionary:
-	var multiplier: float = get_element_multiplier(source.definition.element, target.definition.element)
+	var multiplier: float = get_element_multiplier(source.definition.get_attack_element(), target.definition.get_defense_element())
 	var raw_damage: int = int(float(base_power) * multiplier)
-	var dealt: int = target.take_damage(raw_damage)
-	var desc: String = "%s deals %d damage to %s" % [source.definition.card_name, dealt, target.definition.card_name]
+	var result: Dictionary = target.take_damage(raw_damage)
+	var desc: String = "%s deals %d damage to %s" % [source.definition.card_name, result["hp_lost"], target.definition.card_name]
+	if result["shield_absorbed"] > 0:
+		desc += " (%d absorbed by shield)" % result["shield_absorbed"]
 	if multiplier > 1.0:
 		desc += " (super effective!)"
 	elif multiplier < 1.0:
 		desc += " (not very effective)"
 	return {
 		"success": true,
-		"actual_amount": dealt,
+		"actual_amount": result["hp_lost"],
+		"shield_absorbed": result["shield_absorbed"],
+		"killed": result["killed"],
+		"overkill": result["overkill"],
 		"description": desc,
 	}
 
-## Resolves AoE damage to all cards on a board side.
+## Resolves AoE damage to all creatures on a board side.
 static func resolve_aoe(
 	base_power: int,
 	source: TCGCardInstance,
@@ -57,7 +63,7 @@ static func resolve_aoe(
 	target_is_player: bool
 ) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
-	var targets: Array[TCGCardInstance] = board_state.get_board(target_is_player)
+	var targets: Array[TCGCardInstance] = board_state.get_all_creatures(target_is_player)
 	for target: TCGCardInstance in targets:
 		results.append(resolve(base_power, source, target, board_state))
 	return results

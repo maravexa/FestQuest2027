@@ -547,11 +547,11 @@ func _pick_boss_targets(ability: JRPGAbility) -> Array[int]:
 func _get_priority_target(alive_indices: Array[int]) -> int:
 	# Try to find healer
 	for idx: int in alive_indices:
-		if party[idx].guild == Constants.GuildFaction.GOURMET:
+		if party[idx].guild == Constants.GuildFaction.GOURMET_GUILD:
 			return idx
 	# Try bard (support)
 	for idx: int in alive_indices:
-		if party[idx].guild == Constants.GuildFaction.BARD:
+		if party[idx].guild == Constants.GuildFaction.BARDS_COLLEGE:
 			return idx
 	return _get_lowest_hp_party_index(alive_indices)
 

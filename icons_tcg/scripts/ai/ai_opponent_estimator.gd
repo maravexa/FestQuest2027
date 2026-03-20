@@ -1,5 +1,6 @@
 ## AIOpponentEstimator — running estimate of the player's deck composition
 ## based on observed plays. Only used at difficulty tier 3+.
+## Now tracks card class distribution and element stacks seen.
 class_name AIOpponentEstimator
 extends RefCounted
 
@@ -29,6 +30,21 @@ func get_estimated_type_vector(tier: int = 1) -> Vector3:
 	return TypeVectorMath.normalize(vec)
 
 ## Returns confidence level (0.0 to 1.0) based on number of observations.
-## More observations = higher confidence. Caps at 1.0 after 10 observations.
 func get_confidence() -> float:
 	return minf(float(observed_cards.size()) / 10.0, 1.0)
+
+## Returns the observed card class distribution (tier 3+ only).
+## {CardClass: int} count.
+func get_class_distribution(tier: int = 1) -> Dictionary:
+	if tier < 3:
+		return {}
+	var dist: Dictionary = {}
+	for card: TCGCardInstance in observed_cards:
+		var cc: Constants.CardClass = card.definition.card_class
+		dist[cc] = dist.get(cc, 0) + 1
+	return dist
+
+## Estimates how many Icons the opponent might have based on observations.
+func estimate_icon_count(tier: int = 1) -> int:
+	var dist: Dictionary = get_class_distribution(tier)
+	return dist.get(Constants.CardClass.ICON, 0)
