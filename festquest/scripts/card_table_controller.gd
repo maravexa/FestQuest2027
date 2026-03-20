@@ -5,6 +5,8 @@
 class_name CardTableController
 extends Control
 
+signal closed
+
 @onready var _casual_btn: Button = $MenuContainer/CasualMatchBtn
 @onready var _brackets_btn: Button = $MenuContainer/BracketsBtn
 @onready var _deck_builder_btn: Button = $MenuContainer/DeckBuilderBtn
@@ -56,6 +58,13 @@ func _on_deck_builder_pressed() -> void:
 
 func _on_back_pressed() -> void:
 	visible = false
+	closed.emit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		_on_back_pressed()
+		get_viewport().set_input_as_handled()
 
 
 ## Generates a casual opponent config matching the zone's faction affinity.

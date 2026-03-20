@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="LevelDefinition" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://festquest/types/level_definition.gd" id="1_leveldef"]
-[ext_resource type="Resource" uid="uid://b1aldric01" path="res://festquest/data/act1/abilities/shield_bash.tres" id="2_ability"]
+[ext_resource type="Resource" path="res://festquest/data/act1/abilities/shield_bash.tres" id="2_ability"]
 
 [resource]
 script = ExtResource("1_leveldef")

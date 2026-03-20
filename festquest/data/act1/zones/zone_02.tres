@@ -1,8 +1,8 @@
 [gd_resource type="Resource" script_class="ZoneDefinition" load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://festquest/types/zone_definition.gd" id="1_zonedef"]
-[ext_resource type="Resource" uid="uid://bcf2456gld" path="res://festquest/data/act1/zones/zone_02_encounters.tres" id="2_encounters"]
-[ext_resource type="Resource" uid="uid://bcf2457gld" path="res://festquest/data/act1/zones/zone_02_boss.tres" id="3_boss"]
+[ext_resource type="Resource" path="res://festquest/data/act1/zones/zone_02_encounters.tres" id="2_encounters"]
+[ext_resource type="Resource" path="res://festquest/data/act1/zones/zone_02_boss.tres" id="3_boss"]
 
 [resource]
 script = ExtResource("1_zonedef")

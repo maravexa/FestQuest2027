@@ -74,11 +74,14 @@ func _ready() -> void:
 	_overworld.enter_battle.connect(_on_enter_battle)
 	_overworld.enter_shop.connect(_on_enter_shop)
 	_overworld.enter_card_table.connect(_on_enter_card_table)
+	_overworld.request_back_to_cybergirl.connect(_on_back_to_cybergirl)
 	_battle_engine.battle_ended.connect(_on_battle_ended)
 	_battle_results.results_acknowledged.connect(_on_results_acknowledged)
 	_level_up_screen.level_up_acknowledged.connect(_on_level_up_acknowledged)
 	_back_button.pressed.connect(_on_back_button_pressed)
 	_confirm_dialog.confirmed.connect(_on_confirm_back)
+	_shop_2d.closed.connect(_on_shop_closed)
+	_card_table.closed.connect(_on_card_table_closed)
 
 # ---------------------------------------------------------------------------
 # Setup
@@ -201,10 +204,10 @@ func _on_results_acknowledged(was_boss: bool) -> void:
 			var act_name: String = "Act 1" if current_act == Constants.Season.S25 else "Act 2"
 			_hud_label.text = "FestQuest - %s  (Lv%d)" % [act_name, party_level]
 	else:
-		# Auto-heal between encounters and return to overworld
+		# Auto-heal between encounters and return to zone options for the same zone
 		for member: JRPGPartyMember in _party:
 			member.heal_full()
-		_overworld.show_overworld()
+		_overworld.show_zone_options()
 
 
 func _on_level_up_acknowledged() -> void:
@@ -228,6 +231,18 @@ func _on_enter_card_table(faction: Constants.GuildFaction, season_filter: Array)
 	if _card_table.has_method("setup"):
 		_card_table.setup({"faction": faction, "season_filter": season_filter})
 
+
+func _on_shop_closed() -> void:
+	_shop_2d.visible = false
+	_overworld.visible = true
+	_overworld.show_zone_options()
+
+
+func _on_card_table_closed() -> void:
+	_card_table.visible = false
+	_overworld.visible = true
+	_overworld.show_zone_options()
+
 # ---------------------------------------------------------------------------
 # Back / Exit
 # ---------------------------------------------------------------------------
@@ -237,6 +252,11 @@ func _on_back_button_pressed() -> void:
 		return
 	if _shop_2d.visible or _card_table.visible:
 		return
+	# If the overworld zone options are open, let the overworld handle back navigation.
+	# The overworld will emit request_back_to_cybergirl when at the top-level map.
+	if _overworld.visible and _overworld.is_zone_options_visible():
+		_overworld.back_to_map()
+		return
 	_confirm_dialog.popup_centered()
 
 
@@ -244,9 +264,20 @@ func _on_confirm_back() -> void:
 	GameLayerMgr.pop_layer()
 
 
+func _on_back_to_cybergirl() -> void:
+	_confirm_dialog.popup_centered()
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		_on_back_button_pressed()
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _in_battle:
+		get_viewport().set_input_as_handled()
+		return
+	# Shop and card table handle their own Escape via _unhandled_input;
+	# consume here only if they are somehow still visible and didn't handle it.
+	if _shop_2d.visible or _card_table.visible:
+		get_viewport().set_input_as_handled()
 
 # ---------------------------------------------------------------------------
 # Accessors
