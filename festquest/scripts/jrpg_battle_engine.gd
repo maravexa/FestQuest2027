@@ -122,8 +122,8 @@ func _advance_turn() -> void:
 				end_battle("defeat")
 				return
 
-		var actor: Dictionary = turn_order[_current_turn]
-		if _is_actor_alive(actor):
+		var candidate: Dictionary = turn_order[_current_turn]
+		if _is_actor_alive(candidate):
 			found_alive = true
 			break
 		_current_turn += 1
@@ -230,14 +230,14 @@ func _execute_ability(actor: Dictionary, ability: JRPGAbility, target_indices: A
 		Constants.DamageType.PHYSICAL:
 			for target: Dictionary in resolved_targets:
 				var atk: int = _get_actor_attack(actor)
-				var power: int = ability.base_power + atk / 2
+				var power: int = ability.base_power + int(atk / 2.0)
 				var dmg: int = _apply_damage_to_target(actor, power, target["index"], target["side"])
 				total_effect += dmg
 				affected.append(target["index"])
 
 		Constants.DamageType.MAGICAL:
 			for target: Dictionary in resolved_targets:
-				var power: int = ability.base_power + _get_actor_attack(actor) / 3
+				var power: int = ability.base_power + int(_get_actor_attack(actor) / 3.0)
 				var dmg: int = _apply_damage_to_target(actor, power, target["index"], target["side"])
 				total_effect += dmg
 				affected.append(target["index"])
@@ -325,7 +325,7 @@ func _apply_damage_to_target(attacker: Dictionary, power: int, target_idx: int, 
 		if target_idx < 0 or target_idx >= enemies.size():
 			return 0
 		var defense: int = int(enemies[target_idx].get("defense", 0)) + _get_modifier("enemy", target_idx, "defense")
-		var reduced: int = maxi(1, power - defense / 4)
+		var reduced: int = maxi(1, power - int(defense / 4.0))
 		enemies[target_idx]["hp"] = maxi(0, int(enemies[target_idx].get("hp", 0)) - reduced)
 		return reduced
 
@@ -364,10 +364,10 @@ func _apply_heal(base_power: int, target_idx: int, target_side: String, is_repai
 # Buff / Debuff
 # ---------------------------------------------------------------------------
 
-func _apply_buff(ability: JRPGAbility, target_idx: int, target_side: String, sign: int) -> void:
+func _apply_buff(ability: JRPGAbility, target_idx: int, target_side: String, direction: int) -> void:
 	var stat: String = _infer_buff_stat(ability)
 	var key: String = "%s_%d_%s" % [target_side, target_idx, stat]
-	var mod_amount: int = ability.base_power * sign
+	var mod_amount: int = ability.base_power * direction
 	_stat_modifiers[key] = {"amount": mod_amount, "turns": 3}
 
 

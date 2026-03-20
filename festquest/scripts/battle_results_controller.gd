@@ -47,9 +47,9 @@ func setup(loot: Dictionary, is_boss: bool) -> void:
 
 
 func _format_doubloons(copper: int) -> String:
-	var gold: int = copper / Constants.GOLD
+	var gold: int = int(copper / float(Constants.GOLD))
 	var rem: int = copper - gold * Constants.GOLD
-	var silver: int = rem / Constants.SILVER
+	var silver: int = int(rem / float(Constants.SILVER))
 	var cop: int = rem - silver * Constants.SILVER
 	var parts: Array[String] = []
 	if gold > 0:

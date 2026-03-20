@@ -4,7 +4,6 @@ class_name ZoneManager
 extends Node
 
 signal zone_unlocked(zone_id: StringName)
-signal party_leveled_up(new_level: int)
 
 ## All zone definitions keyed by zone_id.
 var _zones: Dictionary = {}

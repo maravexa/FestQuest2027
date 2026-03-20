@@ -96,7 +96,7 @@ func _on_buy_pressed(listing: ShopListing) -> void:
 		_refresh_shop()
 
 
-func _update_doubloon_display(raw: int) -> void:
+func _update_doubloon_display(_raw: int) -> void:
 	var display: Dictionary = CurrencyMgr.get_doubloons_display()
 	doubloon_label.text = "%dg %ds %dc" % [display["gold"], display["silver"], display["copper"]]
 

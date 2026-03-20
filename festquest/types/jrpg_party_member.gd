@@ -89,6 +89,6 @@ func is_alive() -> bool:
 
 ## Applies damage after defense reduction. Returns actual damage dealt.
 func take_damage(amount: int) -> int:
-	var reduced: int = maxi(1, amount - current_defense / 4)
+	var reduced: int = maxi(1, amount - int(current_defense / 4.0))
 	current_hp = maxi(0, current_hp - reduced)
 	return reduced
