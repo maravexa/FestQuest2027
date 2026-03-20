@@ -114,9 +114,9 @@ func setup(context: Dictionary) -> void:
 
 
 func _load_act_data() -> void:
-	_party = _load_resources_from_dir(ACT1_PARTY_DIR)
-	_level_defs = _load_resources_from_dir(ACT1_LEVELS_DIR)
-	_zones = _load_resources_from_dir(ACT1_ZONES_DIR)
+	_party.assign(_load_resources_from_dir(ACT1_PARTY_DIR))
+	_level_defs.assign(_load_resources_from_dir(ACT1_LEVELS_DIR))
+	_zones.assign(_load_resources_from_dir(ACT1_ZONES_DIR))
 	# Sort zones by required_level for consistent ordering
 	_zones.sort_custom(func(a: ZoneDefinition, b: ZoneDefinition) -> bool:
 		return a.required_level < b.required_level
