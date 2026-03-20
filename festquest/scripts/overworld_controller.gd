@@ -9,7 +9,7 @@ signal enter_shop(season: Constants.Season)
 signal enter_card_table(faction: Constants.GuildFaction, season_filter: Array)
 signal request_back_to_cybergirl
 
-var _manager: FestQuestManager = null
+var _manager: Node = null
 var _battle_engine: JRPGBattleEngine = null
 
 @onready var _map_title: Label = $MainLayout/RootVBox/MapTitle
@@ -23,7 +23,7 @@ var _battle_engine: JRPGBattleEngine = null
 var _selected_zone_index: int = -1
 
 
-func setup(manager: FestQuestManager, battle_engine: JRPGBattleEngine) -> void:
+func setup(manager: Node, battle_engine: JRPGBattleEngine) -> void:
 	_manager = manager
 	_battle_engine = battle_engine
 	_rebuild_zone_list()
