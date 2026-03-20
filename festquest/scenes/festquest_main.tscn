@@ -2,11 +2,11 @@
 
 [ext_resource type="Script" path="res://festquest/scripts/festquest_manager.gd" id="1_manager"]
 [ext_resource type="Script" path="res://festquest/scripts/zone_manager.gd" id="2_zonemanager"]
-[ext_resource type="PackedScene" uid="uid://fqoverworld01" path="res://festquest/scenes/overworld.tscn" id="3_overworld"]
-[ext_resource type="PackedScene" uid="uid://fqbattleres01" path="res://festquest/scenes/battle_results.tscn" id="4_battle_results"]
-[ext_resource type="PackedScene" uid="uid://fqlevelup01" path="res://festquest/scenes/level_up_screen.tscn" id="5_level_up"]
-[ext_resource type="PackedScene" uid="uid://fqshop2d01" path="res://festquest/scenes/shop_2d.tscn" id="6_shop"]
-[ext_resource type="PackedScene" uid="uid://fqcardtable01" path="res://festquest/scenes/card_table_2d.tscn" id="7_card_table"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/overworld.tscn" id="3_overworld"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/battle_results.tscn" id="4_battle_results"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/level_up_screen.tscn" id="5_level_up"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/shop_2d.tscn" id="6_shop"]
+[ext_resource type="PackedScene" path="res://festquest/scenes/card_table_2d.tscn" id="7_card_table"]
 
 [node name="FestQuestMain" type="Node2D"]
 script = ExtResource("1_manager")

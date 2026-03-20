@@ -3,6 +3,8 @@
 class_name Shop2DController
 extends Control
 
+signal closed
+
 @onready var timer_label: Label = $TimerLabel
 @onready var doubloon_label: Label = $DoubloonLabel
 @onready var item_list: VBoxContainer = $ItemScroll/ItemList
@@ -128,3 +130,10 @@ func _process(delta: float) -> void:
 func _on_back_pressed() -> void:
 	# Return to overworld — this scene is part of the FestQuest layer, not a GameLayerMgr layer
 	visible = false
+	closed.emit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		_on_back_pressed()
+		get_viewport().set_input_as_handled()

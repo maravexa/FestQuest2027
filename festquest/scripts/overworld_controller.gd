@@ -214,3 +214,36 @@ func _on_shop_pressed() -> void:
 
 func _on_back_to_map_pressed() -> void:
 	_zone_options.visible = false
+
+
+## Re-displays the zone options panel for the currently selected zone.
+## Called when returning from a battle or shop/card table.
+func show_zone_options() -> void:
+	visible = true
+	if _selected_zone_index >= 0:
+		_on_zone_selected(_selected_zone_index)
+	else:
+		show_overworld()
+
+
+## Returns true when the zone options sub-panel is visible.
+func is_zone_options_visible() -> bool:
+	return _zone_options != null and _zone_options.visible
+
+
+## Hides zone options and returns to the zone list. Exposed for the HUD back button.
+func back_to_map() -> void:
+	_on_back_to_map_pressed()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _zone_options.visible:
+		_on_back_to_map_pressed()
+		get_viewport().set_input_as_handled()
+	else:
+		request_back_to_cybergirl.emit()
+		get_viewport().set_input_as_handled()
