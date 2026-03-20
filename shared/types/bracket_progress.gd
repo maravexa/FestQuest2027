@@ -15,8 +15,8 @@ static func register(progress: BracketProgress) -> void:
 	_registry[progress.bracket_id] = progress
 
 ## Returns the registered progress for a bracket_id, or null if not found.
-static func get_progress(bracket_id: StringName) -> BracketProgress:
-	return _registry.get(bracket_id, null)
+static func get_progress(id: StringName) -> BracketProgress:
+	return _registry.get(id, null)
 
 ## Returns a copy of the full registry (used by SaveManager).
 static func get_all_registered() -> Dictionary:
@@ -49,9 +49,9 @@ var tournament_complete_losers: bool = false
 # ---------------------------------------------------------------------------
 
 ## Creates a new BracketProgress for the given bracket and registers it.
-static func create_for(bracket_id: StringName) -> BracketProgress:
+static func create_for(id: StringName) -> BracketProgress:
 	var bp: BracketProgress = BracketProgress.new()
-	bp.bracket_id = bracket_id
+	bp.bracket_id = id
 	BracketProgress.register(bp)
 	return bp
 

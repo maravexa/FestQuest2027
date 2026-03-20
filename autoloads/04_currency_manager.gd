@@ -29,12 +29,11 @@ func get_doubloons_raw() -> int:
 	return _doubloons
 
 ## Returns a display-friendly breakdown: {gold: int, silver: int, copper: int}.
-@warning_ignore("integer_division")
 func get_doubloons_display() -> Dictionary:
 	var remaining: int = _doubloons
-	var gold: int = remaining / Constants.GOLD
+	var gold: int = int(remaining / float(Constants.GOLD))
 	remaining -= gold * Constants.GOLD
-	var silver: int = remaining / Constants.SILVER
+	var silver: int = int(remaining / float(Constants.SILVER))
 	remaining -= silver * Constants.SILVER
 	return {"gold": gold, "silver": silver, "copper": remaining}
 
