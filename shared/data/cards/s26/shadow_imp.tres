@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"shadow_imp"
+card_name = "Shadow Imp"
+season = 1
+rarity = 0
+living_type = 1
+element = 5
+faction = 5
+creature_tag = &"shadow_imp"
+unlock_source = &""
+attack = 4
+defense = 2
+hp = 7
+gear_slots = []
+abilities = []
+art_battle = null
+art_thumbnail = null
