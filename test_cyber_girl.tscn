@@ -1,8 +1,8 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://test_gameboy.gd" id="1_test"]
+[ext_resource type="Script" path="res://test_cyber_girl.gd" id="1_test"]
 
-[node name="TestGameboy" type="Control"]
+[node name="TestCyberGirl" type="Control"]
 anchor_right = 1.0
 anchor_bottom = 1.0
 script = ExtResource("1_test")
@@ -17,15 +17,15 @@ text = "=== GameLayerMgr Test Harness (Phase 5) ==="
 horizontal_alignment = 1
 
 [node name="InstructionsLabel" type="Label" parent="VBoxContainer"]
-text = "This scene simulates the FF27 base layer.\nOpen the Gameboy to test the full push/pop stack."
+text = "This scene simulates the FF27 base layer.\nOpen the CyberGIRL to test the full push/pop stack."
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="Spacer" type="Control" parent="VBoxContainer"]
 custom_minimum_size = Vector2(0, 20)
 
-[node name="OpenGameboyButton" type="Button" parent="VBoxContainer"]
-text = "Open Gameboy"
+[node name="OpenCyberGirlButton" type="Button" parent="VBoxContainer"]
+text = "Open CyberGIRL"
 custom_minimum_size = Vector2(0, 56)
 
 [node name="Spacer2" type="Control" parent="VBoxContainer"]

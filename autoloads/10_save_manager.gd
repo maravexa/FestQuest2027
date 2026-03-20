@@ -26,7 +26,7 @@ func has_save(slot: int) -> bool:
 ## Serializes all manager state and writes to the given slot.
 ## Returns true on success.
 ## Note: GameLayerMgr layer stack is NOT saved — on load the player always starts fresh
-## with the Gameboy closed. Only decryption_level persists.
+## with the CyberGIRL closed. Only decryption_level persists.
 func save_game(slot: int) -> bool:
 	var data: Dictionary = {
 		"version": SAVE_VERSION,

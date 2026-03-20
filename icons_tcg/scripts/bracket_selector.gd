@@ -1,5 +1,5 @@
 ## BracketSelector — determines which tournament brackets are available based on game state.
-## Used by the Gameboy menu (future) to populate the bracket list.
+## Used by the CyberGIRL menu (future) to populate the bracket list.
 class_name BracketSelector
 extends RefCounted
 
@@ -43,7 +43,7 @@ func is_bracket_unlocked(bracket: TournamentBracket) -> bool:
 		var active_seasons: Array = GameLayerMgr.get_active_seasons()
 		return Constants.Season.S26 in active_seasons
 
-	# S27 brackets are only available from the FF27 layer context (Gameboy Option 1).
+	# S27 brackets are only available from the FF27 layer context (CyberGIRL Option 1).
 	if bracket.act == Constants.Season.S27:
 		var active_seasons: Array = GameLayerMgr.get_active_seasons()
 		return Constants.Season.S27 in active_seasons

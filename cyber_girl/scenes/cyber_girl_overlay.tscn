@@ -1,9 +1,9 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://gameboy/scripts/gameboy_controller.gd" id="1_ctrl"]
-[ext_resource type="PackedScene" path="res://gameboy/scenes/gameboy_menu.tscn" id="2_menu"]
+[ext_resource type="Script" path="res://cyber_girl/scripts/cyber_girl_controller.gd" id="1_ctrl"]
+[ext_resource type="PackedScene" path="res://cyber_girl/scenes/cyber_girl_menu.tscn" id="2_menu"]
 
-[node name="GameboyOverlay" type="CanvasLayer"]
+[node name="CyberGirlOverlay" type="CanvasLayer"]
 layer = 10
 script = ExtResource("1_ctrl")
 
@@ -22,4 +22,4 @@ size = Vector2i(1280, 720)
 handle_input_locally = false
 render_target_update_mode = 3
 
-[node name="GameboyMenu" parent="PanelContainer/SubViewportContainer/SubViewport" instance=ExtResource("2_menu")]
+[node name="CyberGirlMenu" parent="PanelContainer/SubViewportContainer/SubViewport" instance=ExtResource("2_menu")]

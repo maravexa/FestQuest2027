@@ -1,19 +1,15 @@
-## GameLayerMgr — the Gameboy. Manages the layer stack, season context, and decryption level.
-## The Gameboy IS this manager (invariant #3). No separate layer manager exists.
+## GameLayerMgr — controls the CyberGIRL (Gameplay Inventory Reality Link), the diegetic
+## handheld device that manages the layer stack, season context, and decryption level.
+## The CyberGIRL IS this manager (invariant #3). No separate layer manager exists.
 ## Layer stack depth max: 3 (FF27 paused → FestQuest paused → Icons TCG).
-##
-## Back-navigation contract (copy this to every pushed scene controller):
-##   - Implement func setup(context: Dictionary) -> void if context is needed.
-##   - Call GameLayerMgr.pop_layer() to go back — never queue_free() yourself.
-##   - Never directly reference the parent layer — use signals or autoloads only.
 extends Node
 
 # ---------------------------------------------------------------------------
 # Signals
 # ---------------------------------------------------------------------------
 
-signal gameboy_opened
-signal gameboy_closed
+signal cyber_girl_opened
+signal cyber_girl_closed
 signal layer_pushed(scene_path: String)
 signal layer_popped
 signal decryption_upgraded(new_level: int)
@@ -28,30 +24,30 @@ var layer_stack: Array[Dictionary] = []
 ## Active season filter — set from context when pushing a layer.
 var current_season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
 
-## True while the Gameboy overlay is visible.
-var gameboy_visible: bool = false
+## True while the CyberGIRL overlay is visible.
+var cyber_girl_visible: bool = false
 
 ## 1=Common, 2=Odd, 3=Rare, 4=Exotic.
 var decryption_level: int = 1
 
-## The overlay CanvasLayer instance (null when Gameboy is closed).
-var _gameboy_overlay: Node = null
+## The overlay CanvasLayer instance (null when CyberGIRL is closed).
+var _cyber_girl_overlay: Node = null
 
-## The base layer (FF27 or test harness) that is paused when the Gameboy opens.
+## The base layer (FF27 or test harness) that is paused when the CyberGIRL opens.
 var _base_layer: Node = null
 
 ## The SubViewport inside the overlay where layer content is rendered.
 var _content_viewport: SubViewport = null
 
-## The GameboyMenu instance, shown when no layer is pushed on the stack.
-var _gameboy_menu: Node = null
+## The CyberGirlMenu instance, shown when no layer is pushed on the stack.
+var _cyber_girl_menu: Node = null
 
 ## Escalating credit costs to reach each decryption level.
 ## Index = current level, value = cost to advance to the next level.
 const UPGRADE_COSTS: Array[int] = [0, 500, 2000, 8000]
 
-const _OVERLAY_PATH: String = "res://gameboy/scenes/gameboy_overlay.tscn"
-const _MENU_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubViewport/GameboyMenu"
+const _OVERLAY_PATH: String = "res://cyber_girl/scenes/cyber_girl_overlay.tscn"
+const _MENU_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu"
 const _VIEWPORT_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubViewport"
 
 # ---------------------------------------------------------------------------
@@ -59,37 +55,37 @@ const _VIEWPORT_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubView
 # ---------------------------------------------------------------------------
 
 ## Called by FF27 main or the test harness to register the base scene.
-## This scene is paused/resumed when the Gameboy opens/closes.
+## This scene is paused/resumed when the CyberGIRL opens/closes.
 func register_base_layer(scene: Node) -> void:
 	_base_layer = scene
 
 # ---------------------------------------------------------------------------
-# Gameboy open / close
+# CyberGIRL open / close
 # ---------------------------------------------------------------------------
 
-## Opens the Gameboy overlay. Pauses the base (FF27) layer.
-func open_gameboy() -> void:
-	if gameboy_visible:
+## Opens the CyberGIRL overlay. Pauses the base (FF27) layer.
+func open_cyber_girl() -> void:
+	if cyber_girl_visible:
 		return
 	if _base_layer != null and is_instance_valid(_base_layer):
 		_base_layer.process_mode = Node.PROCESS_MODE_DISABLED
 
 	var packed: PackedScene = load(_OVERLAY_PATH)
 	if packed == null:
-		push_warning("GameLayerMgr.open_gameboy: failed to load '%s'" % _OVERLAY_PATH)
+		push_warning("GameLayerMgr.open_cyber_girl: failed to load '%s'" % _OVERLAY_PATH)
 		return
-	_gameboy_overlay = packed.instantiate()
-	get_tree().root.add_child(_gameboy_overlay)
+	_cyber_girl_overlay = packed.instantiate()
+	get_tree().root.add_child(_cyber_girl_overlay)
 
-	_content_viewport = _gameboy_overlay.get_node(_VIEWPORT_NODE_PATH)
-	_gameboy_menu = _gameboy_overlay.get_node(_MENU_NODE_PATH)
+	_content_viewport = _cyber_girl_overlay.get_node(_VIEWPORT_NODE_PATH)
+	_cyber_girl_menu = _cyber_girl_overlay.get_node(_MENU_NODE_PATH)
 
-	gameboy_visible = true
-	gameboy_opened.emit()
+	cyber_girl_visible = true
+	cyber_girl_opened.emit()
 
-## Closes the Gameboy overlay. Fully unwinds the layer stack and resumes the base layer.
-func close_gameboy() -> void:
-	if not gameboy_visible:
+## Closes the CyberGIRL overlay. Fully unwinds the layer stack and resumes the base layer.
+func close_cyber_girl() -> void:
+	if not cyber_girl_visible:
 		return
 
 	# Unwind all pushed layers without triggering individual pop signals.
@@ -101,24 +97,24 @@ func close_gameboy() -> void:
 	layer_popped.emit()
 
 	_content_viewport = null
-	_gameboy_menu = null
+	_cyber_girl_menu = null
 
-	if _gameboy_overlay != null and is_instance_valid(_gameboy_overlay):
-		_gameboy_overlay.queue_free()
-	_gameboy_overlay = null
+	if _cyber_girl_overlay != null and is_instance_valid(_cyber_girl_overlay):
+		_cyber_girl_overlay.queue_free()
+	_cyber_girl_overlay = null
 
-	gameboy_visible = false
+	cyber_girl_visible = false
 
 	if _base_layer != null and is_instance_valid(_base_layer):
 		_base_layer.process_mode = Node.PROCESS_MODE_INHERIT
 
-	gameboy_closed.emit()
+	cyber_girl_closed.emit()
 
 # ---------------------------------------------------------------------------
 # Layer stack management
 # ---------------------------------------------------------------------------
 
-## Pushes a new scene onto the Gameboy layer stack.
+## Pushes a new scene onto the CyberGIRL layer stack.
 ## scene_path: res:// path to a PackedScene.
 ## context: Dictionary — may contain season_filter, mode, opponent_config, etc.
 ## Calls setup(context) on the new scene if that method exists.
@@ -127,13 +123,13 @@ func push_layer(scene_path: String, context: Dictionary = {}) -> void:
 		push_warning("GameLayerMgr.push_layer: max stack depth (3) reached")
 		return
 	if _content_viewport == null:
-		push_warning("GameLayerMgr.push_layer: no content viewport — is the Gameboy open?")
+		push_warning("GameLayerMgr.push_layer: no content viewport — is the CyberGIRL open?")
 		return
 
 	# Pause / hide the current top.
 	if layer_stack.is_empty():
-		if _gameboy_menu != null and is_instance_valid(_gameboy_menu):
-			_gameboy_menu.visible = false
+		if _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = false
 	else:
 		var top: Dictionary = layer_stack.back()
 		var top_scene: Node = top.get("scene_instance")
@@ -151,8 +147,8 @@ func push_layer(scene_path: String, context: Dictionary = {}) -> void:
 	if packed == null:
 		push_warning("GameLayerMgr.push_layer: failed to load scene '%s'" % scene_path)
 		# Restore menu visibility if we hid it.
-		if layer_stack.is_empty() and _gameboy_menu != null and is_instance_valid(_gameboy_menu):
-			_gameboy_menu.visible = true
+		if layer_stack.is_empty() and _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = true
 		return
 
 	var scene_instance: Node = packed.instantiate()
@@ -171,7 +167,7 @@ func push_layer(scene_path: String, context: Dictionary = {}) -> void:
 
 	layer_pushed.emit(scene_path)
 
-## Pops the top layer. Restores the previous layer or the Gameboy menu.
+## Pops the top layer. Restores the previous layer or the CyberGIRL menu.
 func pop_layer() -> void:
 	if layer_stack.is_empty():
 		push_warning("GameLayerMgr.pop_layer: stack is already empty")
@@ -185,10 +181,10 @@ func pop_layer() -> void:
 	layer_popped.emit()
 
 	if layer_stack.is_empty():
-		# Restore the Gameboy menu.
-		if _gameboy_menu != null and is_instance_valid(_gameboy_menu):
-			_gameboy_menu.visible = true
-			_gameboy_menu.process_mode = Node.PROCESS_MODE_INHERIT
+		# Restore the CyberGIRL menu.
+		if _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = true
+			_cyber_girl_menu.process_mode = Node.PROCESS_MODE_INHERIT
 	else:
 		# Restore the new top.
 		var top: Dictionary = layer_stack.back()
@@ -265,7 +261,8 @@ func upgrade_decryption() -> bool:
 # Serialization (SaveManager integration)
 # ---------------------------------------------------------------------------
 
-## Returns state for SaveManager. Layer stack is NOT saved — player always starts fresh.
+## Returns state for SaveManager. Layer stack is NOT saved — on load the player always
+## starts fresh with the CyberGIRL closed. Only decryption_level persists.
 func get_save_data() -> Dictionary:
 	return {"decryption_level": decryption_level}
 

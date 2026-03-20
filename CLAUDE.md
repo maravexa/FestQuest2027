@@ -9,15 +9,15 @@ FestQuest 2027 is a Godot 4.6 / GDScript game with three nested game layers shar
 Three game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
 
 ```
-FF27 RPG (3D tactical grid) → pauses when Gameboy opens
-  └── Gameboy Menu (diegetic layer manager)
+FF27 RPG (3D tactical grid) → pauses when CyberGIRL opens
+  └── CyberGIRL Menu (diegetic layer manager)
         ├── Option 1: Icons TCG (card game engine)
         ├── Option 2: FestQuest RPG (2D JRPG — Acts 1 + 2)
         │     └── Card battles / brackets → loads Icons TCG with S25+S26 filter
         └── Option 3: Datashards (open loot containers)
 ```
 
-The Gameboy IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. The layer stack can be 3 deep: `FF27 (paused) → FestQuest (paused) → Icons TCG`.
+The CyberGIRL IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. The layer stack can be 3 deep: `FF27 (paused) → FestQuest (paused) → Icons TCG`.
 
 ## Season System
 
@@ -28,7 +28,7 @@ Every card, encounter, and bracket is tagged with a Season enum: `S25`, `S26`, o
 | FestQuest Act 1 | S25 | Doubloons (copper/silver/gold) |
 | FestQuest Act 2 | S25 + S26 | Doubloons |
 | FF27 | S25 + S26 + S27 | Credits |
-| Icons TCG (from Gameboy) | Filtered by parent layer context | — |
+| Icons TCG (from CyberGIRL) | Filtered by parent layer context | — |
 
 Season filtering happens at the READ boundary. `CardCollectionMgr` stores all cards; consumers call `get_available_cards(seasons)`.
 
@@ -62,13 +62,13 @@ Registered in `project.godot` in dependency order. Use numbered prefixes on file
 | 6 | ResourceInventory | `autoloads/06_resource_inventory.gd` | Crafting material stacks |
 | 7 | CraftingManager | `autoloads/07_crafting_manager.gd` | Known specs, craft gear from spec + resources |
 | 8 | ShopManager | `autoloads/08_shop_manager.gd` | Both Slithering Crescents, rotation timer, inventory gen |
-| 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | Gameboy, push/pop stack, season filter, decryption level |
+| 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
 | 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
 
 ## Three Combat Engines
 
 ### 1. Icons TCG (Card Game — Gwent-style)
-- Used by: Gameboy Option 1, FestQuest card battles, FF27 card table encounters
+- Used by: CyberGIRL Option 1, FestQuest card battles, FF27 card table encounters
 - The engine receives a `season_filter` and an `opponent_config` from whatever launches it
 - The TCG engine itself never knows which layer launched it
 - 5 AI personalities: ALL_IN, DEFENSIVE, CONTROL, ATTRITION, COUNTERSTEAL
@@ -112,10 +112,10 @@ Datashards are sealed loot containers. Earned from tactical battles and purchase
 - Contents: Cards, Credits, Crafting Specs, Hacks (cyber-spells)
 - Card gate (50% chance) is set at DROP time. Specific card is resolved at OPEN time
 - Exotic datashards are bracket-exclusive — never from battles or shop
-- Opened from Gameboy menu → items route to appropriate managers
+- Opened from CyberGIRL menu → items route to appropriate managers
 
 ### Decryption Level Gate
-- Gameboy starts at decryption level 1 (Common only)
+- CyberGIRL starts at decryption level 1 (Common only)
 - Upgrades purchased from Slithering Crescent 3D for credits
 - Players can collect shards above their level but can't open them
 - 4 levels: Common (free) → Odd → Rare → Exotic (very expensive)
@@ -151,7 +151,7 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 - 6 shared enums: LivingType, Season, Rarity, AIPersonalityMode, ElementType, GuildFaction
 - 10 shared resources: CardDefinition, DeckDefinition, AIPersonality, BoardCondition, TournamentBracket, IconChallenge, CasualOpponent, DeckTemplate, BracketProgress, ShopListing
 - 7 FestQuest resources: JRPGPartyMember, JRPGAbility, EncounterTable, ZoneDefinition, LevelDefinition, BossEncounter, LootResolver
-- 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition, CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, GameboyState, TerrainType
+- 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition, CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, CyberGirlState, TerrainType
 
 ## Coding Standards
 
@@ -184,12 +184,12 @@ Build from the spine outward. Each phase is independently testable.
 2. **Card Collection + Currency** — DeckDefinition, CardCollectionMgr, CurrencyMgr, basic SaveManager
 3. **Icons TCG Engine** — Card game, AI system, personality FSM
 4. **Tournament System** — Brackets, IconChallenge, bracket UI
-5. **Gameboy Shell** — GameLayerMgr, menu UI, viewport overlay
+5. **CyberGIRL Shell** — GameLayerMgr, menu UI, viewport overlay
 6. **FestQuest 2D Act 1** — JRPG engine, static party, zone progression, loot, shop, card table
 7. **FestQuest Act 2** — New act content, cumulative season filter
 8. **FF27 Foundation** — Character creation, 3D world, player controller, shop
 9. **Tactical Combat** — Grid engine, abilities, tactical AI, loot resolver
-10. **Datashard + Crafting** — DatashardInventory, ResourceInventory, CraftingManager, Gameboy opener, decryption gate
+10. **Datashard + Crafting** — DatashardInventory, ResourceInventory, CraftingManager, CyberGIRL opener, decryption gate
 11. **Shop + Economy Polish** — Rotation timers, deterministic inventory, decryption upgrades
 12. **FF27 Recruitment + Party** — Allegiance quests, roster management, type progression
 13. **Integration + Polish** — Full save/load, cross-layer validation, complete playthrough testing
@@ -198,11 +198,11 @@ Build from the spine outward. Each phase is independently testable.
 
 1. HealEffMatrix is defined once in Constants, consumed by 3 engines. Never duplicate.
 2. Season filtering at READ boundary, not WRITE. CardCollectionMgr stores everything.
-3. The Gameboy IS GameLayerMgr. No separate layer manager exists.
+3. The CyberGIRL IS GameLayerMgr. No separate layer manager exists.
 4. All card acquisition goes through `CardCollectionMgr.add_card()`. No backdoors.
 5. Datashards: contains_card flag sealed at drop time, specific card resolved at open time.
 6. Each shop has its own independent in-game timer.
 7. Exotic datashards are bracket-exclusive. Never from battles or shop.
 8. Losers bracket has unique characters and unique exotics. Not a retry of winners.
 9. Decryption level gates power, not access. Collect any rarity, open only what you can decrypt.
-10. Resources drop immediately at battle end. Datashards drop deferred (opened later from Gameboy).
+10. Resources drop immediately at battle end. Datashards drop deferred (opened later from CyberGIRL).

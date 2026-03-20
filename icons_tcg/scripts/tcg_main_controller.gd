@@ -1,4 +1,4 @@
-## TCGMainController — entry point menu for Icons TCG launched through the Gameboy.
+## TCGMainController — entry point menu for Icons TCG launched through the CyberGIRL.
 ## Attached to icons_tcg/scenes/tcg_main.tscn.
 ##
 ## Back-navigation contract:

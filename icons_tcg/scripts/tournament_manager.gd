@@ -173,7 +173,7 @@ func _on_bracket_half_completed() -> void:
 # ---------------------------------------------------------------------------
 
 ## Awards the exotic card for the given challenge.
-## S27 brackets → exotic datashard (deferred open from Gameboy).
+## S27 brackets → exotic datashard (deferred open from CyberGIRL).
 ## S25/S26 brackets → direct add to CardCollectionMgr.
 func _award_exotic(challenge: IconChallenge) -> void:
 	if active_bracket.act == Constants.Season.S27:

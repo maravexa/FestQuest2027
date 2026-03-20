@@ -4,19 +4,19 @@ A nested game universe built in Godot 4.6 for the 2027 Cyberdeck Fantasy Fest.
 
 ## The Vision
 
-FestQuest 2027 is a **3D third-person RPG** with a cyberpunk-renaissance-fair theme — modest hardware, big ambitions. Inside it, players carry a Gameboy device that contains two more games: a **2D JRPG** spanning two festival seasons, and a **collectible card game** that ties everything together.
+FestQuest 2027 is a **3D third-person RPG** with a cyberpunk-renaissance-fair theme — modest hardware, big ambitions. Inside it, players carry a CyberGIRL device that contains two more games: a **2D JRPG** spanning two festival seasons, and a **collectible card game** that ties everything together.
 
 Three games. One card collection. A shared type system. Games within games within games.
 
 ## Game Layers
 
 ### FF27 RPG — The 3D World
-Third-person exploration in a cyberpunk ren-fair city. Tactical grid combat (BG3-lite) on low-poly 3D battlefields. Craft gear from scavenged resources. Recruit Icon allies. Collect sealed datashards and crack them open on your Gameboy.
+Third-person exploration in a cyberpunk ren-fair city. Tactical grid combat (BG3-lite) on low-poly 3D battlefields. Craft gear from scavenged resources. Recruit Icon allies. Collect sealed datashards and crack them open on your CyberGIRL.
 
-### FestQuest RPG — The 2D JRPG (Gameboy Option 2)
+### FestQuest RPG — The 2D JRPG (CyberGIRL Option 2)
 Classic turn-based JRPG across two acts (FF25 and FF26). Static party of five guild archetypes. Pixel art overworld, HD cartoon battle sprites. Fight monsters, collect cards, buy from Mara's shop, challenge the tournament brackets.
 
-### Icons & Minions TCG — The Card Game (Gameboy Option 1)
+### Icons & Minions TCG — The Card Game (CyberGIRL Option 1)
 A Gwent-style card game with six guild factions, a 10-element combat system, and three creature types (Living, Undead, Mech). Five AI personalities with split-personality variants. Tournament brackets with winners and losers paths — each with unique Icon bosses and exclusive exotic card rewards.
 
 ## The Connective Tissue
@@ -25,7 +25,7 @@ A Gwent-style card game with six guild factions, a 10-element combat system, and
 
 **The type system is universal.** Living, Undead, and Mech creatures follow the same healing interaction rules whether you're playing a card, casting a JRPG ability, or targeting a tactical grid square. Learn it once, apply it everywhere.
 
-**The Gameboy is the bridge.** A diegetic handheld device that serves as menu, card game launcher, datashard opener, and portal to the 2D world. It's not just UI — it's a plot device Mara hands you in the opening scene.
+**The CyberGIRL is the bridge.** A diegetic handheld device (Gameplay Inventory Reality Link) that serves as menu, card game launcher, datashard opener, and portal to the 2D world. It's not just UI — it's a plot device Mara hands you in the opening scene.
 
 ## Technical Stack
 
@@ -47,7 +47,7 @@ fantasy_fest/
 ├── icons_tcg/          # Card game engine (used by all layers)
 ├── festquest/          # 2D JRPG layer (Acts 1 + 2)
 ├── ff27/               # 3D tactical RPG layer
-├── gameboy/            # Gameboy menu, datashard opener
+├── cyber_girl/         # CyberGIRL menu, datashard opener
 ├── ui/                 # Shared UI components
 └── assets/             # Art, audio, fonts, card art
 ```
@@ -62,7 +62,7 @@ The project is built from the data spine outward in 13 phases, each independentl
 2. Card collection and currency systems
 3. Icons TCG card game engine
 4. Tournament bracket system
-5. Gameboy shell and layer management
+5. CyberGIRL shell and layer management
 6. FestQuest 2D — Act 1
 7. FestQuest 2D — Act 2
 8. FF27 3D world foundation
