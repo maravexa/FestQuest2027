@@ -164,6 +164,7 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 - Use `StringName` for all ID fields (card_id, zone_id, etc.) for fast comparison.
 - Group exports with `@export_group` in resource scripts.
 - No `print()` in committed code — use `push_warning()` or a debug logger.
+- Never use `resource_name`, `resource_path`, or `resource_local_to_scene` as field names on Resource scripts — these are reserved by Godot's native Resource class. Use `material_name`, `display_name`, etc. instead.
 
 ## Directory Conventions
 
