@@ -1,5 +1,5 @@
-## GameboyState — persisted state of the Gameboy / GameLayerMgr.
-class_name GameboyState
+## CyberGirlState — persisted state of the CyberGIRL / GameLayerMgr.
+class_name CyberGirlState
 extends Resource
 
 @export_group("Decryption")

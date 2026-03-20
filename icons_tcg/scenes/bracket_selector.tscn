@@ -1,0 +1,52 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_tcg/scripts/bracket_selector_ui.gd" id="1_ui"]
+
+[node name="BracketSelector" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_ui")
+
+[node name="MainVBox" type="VBoxContainer" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="MainVBox"]
+text = "=== Tournament Brackets ==="
+horizontal_alignment = 1
+
+[node name="BracketListScroll" type="ScrollContainer" parent="MainVBox"]
+custom_minimum_size = Vector2(0, 180)
+
+[node name="BracketListContainer" type="VBoxContainer" parent="MainVBox/BracketListScroll"]
+theme_override_constants/separation = 6
+
+[node name="DetailPanel" type="PanelContainer" parent="MainVBox"]
+custom_minimum_size = Vector2(0, 280)
+
+[node name="DetailVBox" type="VBoxContainer" parent="MainVBox/DetailPanel"]
+theme_override_constants/separation = 8
+
+[node name="BracketNameLabel" type="Label" parent="MainVBox/DetailPanel/DetailVBox"]
+text = "Select a bracket above."
+horizontal_alignment = 1
+
+[node name="RoundsScroll" type="ScrollContainer" parent="MainVBox/DetailPanel/DetailVBox"]
+custom_minimum_size = Vector2(0, 160)
+
+[node name="RoundsContainer" type="VBoxContainer" parent="MainVBox/DetailPanel/DetailVBox/RoundsScroll"]
+theme_override_constants/separation = 4
+
+[node name="BeginRoundButton" type="Button" parent="MainVBox/DetailPanel/DetailVBox"]
+text = "Begin Round"
+custom_minimum_size = Vector2(0, 44)
+disabled = true
+
+[node name="StatusLabel" type="Label" parent="MainVBox"]
+text = ""
+horizontal_alignment = 1
+
+[node name="BackButton" type="Button" parent="MainVBox"]
+text = "< Back to Icons TCG"
+custom_minimum_size = Vector2(0, 44)

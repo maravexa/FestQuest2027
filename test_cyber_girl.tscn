@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://test_cyber_girl.gd" id="1_test"]
+
+[node name="TestCyberGirl" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_test")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/separation = 16
+
+[node name="TitleLabel" type="Label" parent="VBoxContainer"]
+text = "=== GameLayerMgr Test Harness (Phase 5) ==="
+horizontal_alignment = 1
+
+[node name="InstructionsLabel" type="Label" parent="VBoxContainer"]
+text = "This scene simulates the FF27 base layer.\nOpen the CyberGIRL to test the full push/pop stack."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Spacer" type="Control" parent="VBoxContainer"]
+custom_minimum_size = Vector2(0, 20)
+
+[node name="OpenCyberGirlButton" type="Button" parent="VBoxContainer"]
+text = "Open CyberGIRL"
+custom_minimum_size = Vector2(0, 56)
+
+[node name="Spacer2" type="Control" parent="VBoxContainer"]
+custom_minimum_size = Vector2(0, 20)
+
+[node name="StatusLabel" type="Label" parent="VBoxContainer"]
+text = "Status: waiting..."
+horizontal_alignment = 1
+
+[node name="DepthLabel" type="Label" parent="VBoxContainer"]
+text = "Stack depth: 0"
+horizontal_alignment = 1

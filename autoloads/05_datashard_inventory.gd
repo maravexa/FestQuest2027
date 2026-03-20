@@ -1,5 +1,5 @@
 ## DatashardInventory — stores unopened Datashard instances earned from FF27 battles.
-## Datashards are collected immediately but opened later from the Gameboy menu.
+## Datashards are collected immediately but opened later from the CyberGIRL menu.
 extends Node
 
 ## Array of Datashard resource instances awaiting opening.

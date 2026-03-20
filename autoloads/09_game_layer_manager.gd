@@ -1,77 +1,277 @@
-## GameLayerMgr — the Gameboy. Manages the layer stack, season context, and decryption level.
-## The Gameboy IS this manager (invariant #3). No separate layer manager exists.
-## Layer stack depth: FF27 (paused) → FestQuest (paused) → Icons TCG (max 3 deep).
+## GameLayerMgr — controls the CyberGIRL (Gameplay Inventory Reality Link), the diegetic
+## handheld device that manages the layer stack, season context, and decryption level.
+## The CyberGIRL IS this manager (invariant #3). No separate layer manager exists.
+## Layer stack depth max: 3 (FF27 paused → FestQuest paused → Icons TCG).
 extends Node
 
-signal layer_pushed(layer_name: String)
-signal layer_popped(layer_name: String)
-signal decryption_level_changed(new_level: int)
+# ---------------------------------------------------------------------------
+# Signals
+# ---------------------------------------------------------------------------
 
-## Stack of active layer scene nodes. Bottom = oldest (FF27), top = current.
-var _layer_stack: Array[Node] = []
+signal cyber_girl_opened
+signal cyber_girl_closed
+signal layer_pushed(scene_path: String)
+signal layer_popped
+signal decryption_upgraded(new_level: int)
 
-## Current season filter applied to the active layer context.
-var _active_seasons: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
 
-## Decryption level: 1=Common, 2=Odd, 3=Rare, 4=Exotic.
-var _decryption_level: int = 1
+## Stack entries: {scene_instance: Node, process_mode_backup: int, context: Dictionary, scene_path: String}
+var layer_stack: Array[Dictionary] = []
+
+## Active season filter — set from context when pushing a layer.
+var current_season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+
+## True while the CyberGIRL overlay is visible.
+var cyber_girl_visible: bool = false
+
+## 1=Common, 2=Odd, 3=Rare, 4=Exotic.
+var decryption_level: int = 1
+
+## The overlay CanvasLayer instance (null when CyberGIRL is closed).
+var _cyber_girl_overlay: Node = null
+
+## The base layer (FF27 or test harness) that is paused when the CyberGIRL opens.
+var _base_layer: Node = null
+
+## The SubViewport inside the overlay where layer content is rendered.
+var _content_viewport: SubViewport = null
+
+## The CyberGirlMenu instance, shown when no layer is pushed on the stack.
+var _cyber_girl_menu: Node = null
+
+## Escalating credit costs to reach each decryption level.
+## Index = current level, value = cost to advance to the next level.
+const UPGRADE_COSTS: Array[int] = [0, 500, 2000, 8000]
+
+const _OVERLAY_PATH: String = "res://cyber_girl/scenes/cyber_girl_overlay.tscn"
+const _MENU_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu"
+const _VIEWPORT_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubViewport"
+
+# ---------------------------------------------------------------------------
+# Base layer registration
+# ---------------------------------------------------------------------------
+
+## Called by FF27 main or the test harness to register the base scene.
+## This scene is paused/resumed when the CyberGIRL opens/closes.
+func register_base_layer(scene: Node) -> void:
+	_base_layer = scene
+
+# ---------------------------------------------------------------------------
+# CyberGIRL open / close
+# ---------------------------------------------------------------------------
+
+## Opens the CyberGIRL overlay. Pauses the base (FF27) layer.
+func open_cyber_girl() -> void:
+	if cyber_girl_visible:
+		return
+	if _base_layer != null and is_instance_valid(_base_layer):
+		_base_layer.process_mode = Node.PROCESS_MODE_DISABLED
+
+	var packed: PackedScene = load(_OVERLAY_PATH)
+	if packed == null:
+		push_warning("GameLayerMgr.open_cyber_girl: failed to load '%s'" % _OVERLAY_PATH)
+		return
+	_cyber_girl_overlay = packed.instantiate()
+	get_tree().root.add_child(_cyber_girl_overlay)
+
+	_content_viewport = _cyber_girl_overlay.get_node(_VIEWPORT_NODE_PATH)
+	_cyber_girl_menu = _cyber_girl_overlay.get_node(_MENU_NODE_PATH)
+
+	cyber_girl_visible = true
+	cyber_girl_opened.emit()
+
+## Closes the CyberGIRL overlay. Fully unwinds the layer stack and resumes the base layer.
+func close_cyber_girl() -> void:
+	if not cyber_girl_visible:
+		return
+
+	# Unwind all pushed layers without triggering individual pop signals.
+	while not layer_stack.is_empty():
+		var entry: Dictionary = layer_stack.pop_back()
+		var scene: Node = entry.get("scene_instance")
+		if scene != null and is_instance_valid(scene):
+			scene.queue_free()
+	layer_popped.emit()
+
+	_content_viewport = null
+	_cyber_girl_menu = null
+
+	if _cyber_girl_overlay != null and is_instance_valid(_cyber_girl_overlay):
+		_cyber_girl_overlay.queue_free()
+	_cyber_girl_overlay = null
+
+	cyber_girl_visible = false
+
+	if _base_layer != null and is_instance_valid(_base_layer):
+		_base_layer.process_mode = Node.PROCESS_MODE_INHERIT
+
+	cyber_girl_closed.emit()
 
 # ---------------------------------------------------------------------------
 # Layer stack management
 # ---------------------------------------------------------------------------
 
-## Pushes a new layer scene onto the stack, pausing the previous layer.
-func push_layer(layer_scene: Node, seasons: Array) -> void:
-	if _layer_stack.size() >= 3:
+## Pushes a new scene onto the CyberGIRL layer stack.
+## scene_path: res:// path to a PackedScene.
+## context: Dictionary — may contain season_filter, mode, opponent_config, etc.
+## Calls setup(context) on the new scene if that method exists.
+func push_layer(scene_path: String, context: Dictionary = {}) -> void:
+	if layer_stack.size() >= 3:
 		push_warning("GameLayerMgr.push_layer: max stack depth (3) reached")
 		return
-	if _layer_stack.size() > 0:
-		_layer_stack.back().process_mode = Node.PROCESS_MODE_DISABLED
-	_active_seasons = seasons
-	_layer_stack.append(layer_scene)
-	layer_pushed.emit(layer_scene.name)
+	if _content_viewport == null:
+		push_warning("GameLayerMgr.push_layer: no content viewport — is the CyberGIRL open?")
+		return
 
-## Pops the top layer, restoring the previous layer's process mode.
+	# Pause / hide the current top.
+	if layer_stack.is_empty():
+		if _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = false
+	else:
+		var top: Dictionary = layer_stack.back()
+		var top_scene: Node = top.get("scene_instance")
+		if top_scene != null and is_instance_valid(top_scene):
+			top["process_mode_backup"] = top_scene.process_mode
+			top_scene.process_mode = Node.PROCESS_MODE_DISABLED
+			top_scene.visible = false
+
+	# Update season filter from context.
+	if context.has("season_filter"):
+		current_season_filter = context["season_filter"]
+
+	# Load and instantiate scene.
+	var packed: PackedScene = load(scene_path)
+	if packed == null:
+		push_warning("GameLayerMgr.push_layer: failed to load scene '%s'" % scene_path)
+		# Restore menu visibility if we hid it.
+		if layer_stack.is_empty() and _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = true
+		return
+
+	var scene_instance: Node = packed.instantiate()
+	_content_viewport.add_child(scene_instance)
+
+	# Pass context via setup() if the scene implements it.
+	if scene_instance.has_method("setup"):
+		scene_instance.setup(context)
+
+	layer_stack.append({
+		"scene_instance": scene_instance,
+		"process_mode_backup": Node.PROCESS_MODE_INHERIT,
+		"context": context,
+		"scene_path": scene_path,
+	})
+
+	layer_pushed.emit(scene_path)
+
+## Pops the top layer. Restores the previous layer or the CyberGIRL menu.
 func pop_layer() -> void:
-	if _layer_stack.is_empty():
+	if layer_stack.is_empty():
 		push_warning("GameLayerMgr.pop_layer: stack is already empty")
 		return
-	var removed: Node = _layer_stack.pop_back()
-	layer_popped.emit(removed.name)
-	if _layer_stack.size() > 0:
-		_layer_stack.back().process_mode = Node.PROCESS_MODE_INHERIT
 
-## Returns the currently active layer node, or null if stack is empty.
-func get_current_layer() -> Node:
-	if _layer_stack.is_empty():
+	var entry: Dictionary = layer_stack.pop_back()
+	var scene: Node = entry.get("scene_instance")
+	if scene != null and is_instance_valid(scene):
+		scene.queue_free()
+
+	layer_popped.emit()
+
+	if layer_stack.is_empty():
+		# Restore the CyberGIRL menu.
+		if _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
+			_cyber_girl_menu.visible = true
+			_cyber_girl_menu.process_mode = Node.PROCESS_MODE_INHERIT
+	else:
+		# Restore the new top.
+		var top: Dictionary = layer_stack.back()
+		var top_scene: Node = top.get("scene_instance")
+		if top_scene != null and is_instance_valid(top_scene):
+			top_scene.process_mode = top.get("process_mode_backup", Node.PROCESS_MODE_INHERIT)
+			top_scene.visible = true
+		# Restore season filter from the restored layer's context.
+		var ctx: Dictionary = top.get("context", {})
+		if ctx.has("season_filter"):
+			current_season_filter = ctx["season_filter"]
+
+## Returns the currently active layer node (top of stack), or null if empty.
+func get_active_layer() -> Node:
+	if layer_stack.is_empty():
 		return null
-	return _layer_stack.back()
+	return layer_stack.back().get("scene_instance")
 
-## Returns the current season filter.
-func get_active_seasons() -> Array:
-	return _active_seasons.duplicate()
+## Returns the current stack depth.
+func get_stack_depth() -> int:
+	return layer_stack.size()
+
+## Returns true if a scene loaded from scene_path is anywhere in the stack.
+func is_layer_active(scene_path: String) -> bool:
+	for entry: Dictionary in layer_stack:
+		if entry.get("scene_path", "") == scene_path:
+			return true
+	return false
 
 # ---------------------------------------------------------------------------
-# Decryption level
+# Season filter
+# ---------------------------------------------------------------------------
+
+func get_active_season_filter() -> Array:
+	return current_season_filter.duplicate()
+
+func set_season_filter(seasons: Array) -> void:
+	current_season_filter = seasons
+
+## Alias kept for compatibility with BracketSelector which calls get_active_seasons().
+func get_active_seasons() -> Array:
+	return get_active_season_filter()
+
+# ---------------------------------------------------------------------------
+# Decryption
 # ---------------------------------------------------------------------------
 
 func get_decryption_level() -> int:
-	return _decryption_level
+	return decryption_level
 
-## Upgrades decryption level (purchased from Slithering Crescent 3D).
-## Returns false if already at max level.
-func upgrade_decryption(cost_credits: int) -> bool:
-	if _decryption_level >= 4:
+## Returns true if the given rarity tier can be opened at the current decryption level.
+## COMMON(0) requires level 1+, ODD(1) requires level 2+, etc.
+func can_decrypt(rarity: Constants.Rarity) -> bool:
+	return int(rarity) < decryption_level
+
+## Returns the credit cost to upgrade to the next decryption level (0 if at max).
+func get_upgrade_cost() -> int:
+	if decryption_level >= 4:
+		return 0
+	return UPGRADE_COSTS[decryption_level]
+
+## Upgrades the decryption level by 1, deducting credits. Returns true on success.
+func upgrade_decryption() -> bool:
+	if decryption_level >= 4:
 		return false
-	if not CurrencyMgr.spend_credits(cost_credits):
+	var cost: int = get_upgrade_cost()
+	if cost > 0 and not CurrencyMgr.spend_credits(cost):
 		return false
-	_decryption_level += 1
-	decryption_level_changed.emit(_decryption_level)
+	decryption_level += 1
+	decryption_upgraded.emit(decryption_level)
 	return true
 
+# ---------------------------------------------------------------------------
+# Serialization (SaveManager integration)
+# ---------------------------------------------------------------------------
+
+## Returns state for SaveManager. Layer stack is NOT saved — on load the player always
+## starts fresh with the CyberGIRL closed. Only decryption_level persists.
+func get_save_data() -> Dictionary:
+	return {"decryption_level": decryption_level}
+
+func load_save_data(data: Dictionary) -> void:
+	decryption_level = int(data.get("decryption_level", 1))
+
+## Legacy names used by earlier save code.
 func serialize() -> Dictionary:
-	return {"decryption_level": _decryption_level}
+	return get_save_data()
 
 func deserialize(data: Dictionary) -> void:
-	_decryption_level = int(data.get("decryption_level", 1))
-	decryption_level_changed.emit(_decryption_level)
+	load_save_data(data)

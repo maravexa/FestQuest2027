@@ -1,5 +1,5 @@
 ## DatashardOpener — resolves and distributes contents when a datashard is opened.
-## Called from the Gameboy menu. Routes items to appropriate managers.
+## Called from the CyberGIRL menu. Routes items to appropriate managers.
 class_name DatashardOpener
 extends Node
 
