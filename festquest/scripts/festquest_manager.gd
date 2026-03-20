@@ -37,6 +37,7 @@ const ACT1_ZONES_DIR: String = "res://festquest/data/act1/zones/"
 
 var _overworld: OverworldController = null
 var _battle_engine: JRPGBattleEngine = null
+var _battle_ui: JRPGBattleController = null
 var _battle_results: BattleResultsController = null
 var _level_up_screen: LevelUpScreenController = null
 var _shop_2d: Control = null
@@ -61,6 +62,7 @@ func _ready() -> void:
 
 	# Get UI references
 	_overworld = $UILayer/Overworld
+	_battle_ui = $UILayer/JRPGBattle
 	_shop_2d = $UILayer/Shop2D
 	_card_table = $UILayer/CardTable2D
 	_battle_results = $OverlayLayer/BattleResults
@@ -76,6 +78,7 @@ func _ready() -> void:
 	_overworld.request_back_to_cybergirl.connect(_on_back_to_cybergirl)
 	_battle_engine.battle_ended.connect(_on_battle_ended)
 	_battle_results.results_acknowledged.connect(_on_results_acknowledged)
+	_battle_ui.setup(_battle_engine)
 	_level_up_screen.level_up_acknowledged.connect(_on_level_up_acknowledged)
 	_back_button.pressed.connect(_on_back_button_pressed)
 	_confirm_dialog.confirmed.connect(_on_confirm_back)
@@ -174,25 +177,28 @@ func _load_resources_from_dir(dir_path: String) -> Array:
 func _on_enter_battle(enemies: Array[Dictionary], is_boss: bool, encounter_data: Dictionary) -> void:
 	_in_battle = true
 	_current_encounter_data = encounter_data
+	_battle_ui.visible = true
 	_battle_engine.start_battle(_party, enemies, is_boss)
 
 
 func _on_battle_ended(result: String, _encounter_data: Dictionary) -> void:
 	_in_battle = false
 	if result == "victory":
-		# Resolve loot
+		# Resolve loot then show overlay — battle UI stays visible beneath the overlay
 		var loot: Dictionary = FQLootResolverPipeline.resolve_battle_loot(
 			_current_encounter_data, get_season_filter()
 		)
 		_battle_results.setup(loot, _current_encounter_data.get("is_boss", false))
 	else:
-		# Defeat — auto-heal and return to overworld
+		# Defeat — hide battle UI, auto-heal and return to overworld
+		_battle_ui.visible = false
 		for member: JRPGPartyMember in _party:
 			member.heal_full()
 		_overworld.show_overworld()
 
 
 func _on_results_acknowledged(was_boss: bool) -> void:
+	_battle_ui.visible = false
 	if was_boss:
 		# Level up and show level-up screen
 		var level_data: Dictionary = level_up_party()
