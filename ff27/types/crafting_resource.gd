@@ -5,7 +5,7 @@ extends Resource
 
 @export_group("Identity")
 @export var resource_id: StringName = &""
-@export var resource_name: String = ""
+@export var material_name: String = ""
 @export var rarity: Constants.Rarity = Constants.Rarity.COMMON
 
 @export_group("Source")
