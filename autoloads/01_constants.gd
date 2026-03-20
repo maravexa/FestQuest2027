@@ -126,7 +126,7 @@ const GOLD:   int = 100
 # Returns the effect multiplier for (effect_type, target_living_type).
 # Positive = healing, negative = damage, zero = no effect.
 # ---------------------------------------------------------------------------
-static func resolve_heal_multiplier(effect_type: String, target_living_type: LivingType) -> float:
+func resolve_heal_multiplier(effect_type: String, target_living_type: LivingType) -> float:
 	if not HealEffMatrix.has(effect_type):
 		push_warning("Constants.resolve_heal_multiplier: unknown effect_type '%s'" % effect_type)
 		return 0.0

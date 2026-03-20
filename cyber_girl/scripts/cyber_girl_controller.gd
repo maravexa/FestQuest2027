@@ -12,7 +12,6 @@ extends CanvasLayer
 const TCG_MAIN_PATH: String = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: String = "res://festquest/scenes/festquest_main.tscn"
 
-@onready var _menu: Control = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu
 @onready var _icons_tcg_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/VBoxContainer/IconsTCGButton
 @onready var _festquest_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/VBoxContainer/FestQuestButton
 @onready var _datashards_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/VBoxContainer/DatashardsButton

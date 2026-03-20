@@ -5,7 +5,6 @@
 class_name FestQuestManager
 extends Node
 
-signal zone_changed(zone: ZoneDefinition)
 signal party_leveled_up(level_info: Dictionary)
 signal act2_unlocked_signal
 
@@ -178,7 +177,7 @@ func _on_enter_battle(enemies: Array[Dictionary], is_boss: bool, encounter_data:
 	_battle_engine.start_battle(_party, enemies, is_boss)
 
 
-func _on_battle_ended(result: String, encounter_data: Dictionary) -> void:
+func _on_battle_ended(result: String, _encounter_data: Dictionary) -> void:
 	_in_battle = false
 	if result == "victory":
 		# Resolve loot
