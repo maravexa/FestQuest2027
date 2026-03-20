@@ -63,14 +63,43 @@ enum CardClass {
 	SPECIAL = 3,
 }
 
-enum CombatPhase {
-	UPKEEP = 0,
-	DRAW   = 1,
-	SPAWN  = 2,
-	GEAR_1 = 3,
-	COMBAT = 4,
-	GEAR_2 = 5,
-	END    = 6,
+enum TurnPhase {
+	DRAW   = 0,
+	PLAY   = 1,
+	COMBAT = 2,
+	END    = 3,
+}
+
+enum BoardRow {
+	FRONT = 0,
+	BACK  = 1,
+}
+
+enum CreatureState {
+	SLEEPING   = 0,
+	AWAKENING  = 1,
+	ACTIVE     = 2,
+}
+
+enum Stance {
+	ATTACK  = 0,
+	DEFENSE = 1,
+}
+
+enum GearSubtype {
+	WEAPON     = 0,
+	SHIELD     = 1,
+	ARMOR      = 2,
+	AMULET     = 3,
+	CONSUMABLE = 4,
+	SPECIAL    = 5,
+}
+
+enum DeckMode {
+	STANDARD = 0,
+	XL       = 1,
+	RAINBOW  = 2,
+	TEST     = 3,
 }
 
 enum AttackType {
@@ -132,6 +161,64 @@ const MAX_COPIES: Dictionary = {
 	Rarity.ODD: 3,
 	Rarity.RARE: 1,
 	Rarity.EXOTIC: 1,
+}
+
+# ---------------------------------------------------------------------------
+# Combat constants
+# ---------------------------------------------------------------------------
+const PLAYER_MAX_HP: int = 40
+const SPAWN_POINTS_PER_TURN: int = 3
+const CARDS_DRAWN_PER_TURN: int = 2
+const MAX_HAND_SIZE: int = 7
+const DECKOUT_DAMAGE: int = 4
+
+# ---------------------------------------------------------------------------
+# Spawn costs — Icons always cost 3, minions by rarity
+# ---------------------------------------------------------------------------
+const SPAWN_COST_ICON: int = 3
+const SPAWN_COST_MINION_ODD: int = 2
+const SPAWN_COST_MINION_COMMON: int = 1
+
+# ---------------------------------------------------------------------------
+# Summoning sickness duration (turns until ACTIVE)
+# ---------------------------------------------------------------------------
+const SUMMON_SICKNESS := {
+	CardClass.ICON: 2,    # Sleeping → Awakening → Active (2 draw phases)
+	CardClass.MINION: 1,  # Awakening → Active (1 draw phase)
+}
+
+# ---------------------------------------------------------------------------
+# Deck building rules
+# ---------------------------------------------------------------------------
+const DECK_RULES := {
+	DeckMode.STANDARD: { "size": 40, "max_guilds": 1 },
+	DeckMode.XL: { "size": 80, "max_guilds": 2 },
+	DeckMode.RAINBOW: { "size_options": [40, 80], "max_guilds": 6 },
+	DeckMode.TEST: { "size": 10, "max_guilds": 6 },
+}
+
+# ---------------------------------------------------------------------------
+# Elements that use stack-based mechanics
+# ---------------------------------------------------------------------------
+const STACKING_ELEMENTS: Array[ElementType] = [
+	ElementType.FIRE, ElementType.STORM, ElementType.FROST,
+	ElementType.POISON, ElementType.HEX, ElementType.SKEWER,
+]
+
+# ---------------------------------------------------------------------------
+# Element effect descriptions (reference data for UI tooltips)
+# ---------------------------------------------------------------------------
+const ELEMENT_EFFECTS := {
+	ElementType.FIRE: "Burn stacks deal damage over time",
+	ElementType.STORM: "Shock chance scales with stack count",
+	ElementType.FROST: "Freeze removes combat turns",
+	ElementType.POISON: "True damage per stack (bypasses shields)",
+	ElementType.MAGIC: "No stacks, no procs",
+	ElementType.PHYSICAL: "No stacks, on-hit stun chance",
+	ElementType.HEAL: "Restores creature HP",
+	ElementType.SANGUINE: "Drains max HP",
+	ElementType.HEX: "Reduces effective attack per stack",
+	ElementType.SKEWER: "Reduces effective shield per stack",
 }
 
 # ---------------------------------------------------------------------------
