@@ -56,6 +56,11 @@ enum GuildFaction {
 	NEUTRAL     = 5,
 }
 
+enum BracketType {
+	WINNERS = 0,
+	LOSERS  = 1,
+}
+
 # ---------------------------------------------------------------------------
 # Heal Effect Matrix
 # Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)

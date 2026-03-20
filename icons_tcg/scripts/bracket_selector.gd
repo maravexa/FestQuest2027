@@ -1,0 +1,73 @@
+## BracketSelector — determines which tournament brackets are available based on game state.
+## Used by the Gameboy menu (future) to populate the bracket list.
+class_name BracketSelector
+extends RefCounted
+
+const BRACKETS_DIR: String = "res://shared/data/brackets/"
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+## Returns all brackets available to the player in display order (winners first, then losers).
+## Filters by act progression and layer context.
+func get_available_brackets() -> Array[TournamentBracket]:
+	var all_brackets: Array[TournamentBracket] = _load_all_brackets()
+	var available: Array[TournamentBracket] = []
+	for bracket: TournamentBracket in all_brackets:
+		if is_bracket_unlocked(bracket):
+			available.append(bracket)
+	# Sort: WINNERS before LOSERS, then by act.
+	available.sort_custom(func(a: TournamentBracket, b: TournamentBracket) -> bool:
+		if a.act != b.act:
+			return a.act < b.act
+		return a.bracket_type < b.bracket_type
+	)
+	return available
+
+## Returns the existing BracketProgress for the given bracket_id, or creates a new one.
+func get_progress_for_bracket(bracket_id: StringName) -> BracketProgress:
+	var existing: BracketProgress = BracketProgress.get_progress(bracket_id)
+	if existing != null:
+		return existing
+	return BracketProgress.create_for(bracket_id)
+
+## Returns true if the player meets the prerequisites to enter the given bracket.
+func is_bracket_unlocked(bracket: TournamentBracket) -> bool:
+	# S25 brackets are always available.
+	if bracket.act == Constants.Season.S25:
+		return true
+
+	# S26 brackets require Act 2 to be unlocked (checked via GameLayerMgr).
+	if bracket.act == Constants.Season.S26:
+		var active_seasons: Array = GameLayerMgr.get_active_seasons()
+		return Constants.Season.S26 in active_seasons
+
+	# S27 brackets are only available from the FF27 layer context (Gameboy Option 1).
+	if bracket.act == Constants.Season.S27:
+		var active_seasons: Array = GameLayerMgr.get_active_seasons()
+		return Constants.Season.S27 in active_seasons
+
+	return false
+
+# ---------------------------------------------------------------------------
+# Internals
+# ---------------------------------------------------------------------------
+
+## Loads all TournamentBracket .tres files from the brackets directory.
+func _load_all_brackets() -> Array[TournamentBracket]:
+	var result: Array[TournamentBracket] = []
+	var dir: DirAccess = DirAccess.open(BRACKETS_DIR)
+	if dir == null:
+		push_warning("BracketSelector: cannot open '%s'" % BRACKETS_DIR)
+		return result
+	dir.list_dir_begin()
+	var fname: String = dir.get_next()
+	while fname != "":
+		if fname.ends_with(".tres") and not dir.current_is_dir():
+			var res: Resource = load(BRACKETS_DIR + fname)
+			if res is TournamentBracket:
+				result.append(res as TournamentBracket)
+		fname = dir.get_next()
+	dir.list_dir_end()
+	return result

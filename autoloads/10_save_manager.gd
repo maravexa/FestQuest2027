@@ -31,6 +31,7 @@ func save_game(slot: int) -> bool:
 		"timestamp": Time.get_datetime_string_from_system(),
 		"card_collection": CardCollectionMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
+		"bracket_progress": _serialize_bracket_progress(),
 	}
 	var json_string: String = JSON.stringify(data, "\t")
 	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.WRITE)
@@ -66,4 +67,26 @@ func load_game(slot: int) -> bool:
 		CardCollectionMgr.deserialize(data["card_collection"])
 	if data.has("currency"):
 		CurrencyMgr.deserialize(data["currency"])
+	if data.has("bracket_progress"):
+		_deserialize_bracket_progress(data["bracket_progress"])
 	return true
+
+# ---------------------------------------------------------------------------
+# Bracket progress helpers
+# ---------------------------------------------------------------------------
+
+## Serializes all registered BracketProgress instances, keyed by bracket_id.
+func _serialize_bracket_progress() -> Dictionary:
+	var result: Dictionary = {}
+	var all_progress: Dictionary = BracketProgress.get_all_registered()
+	for bracket_id: StringName in all_progress.keys():
+		var bp: BracketProgress = all_progress[bracket_id]
+		result[str(bracket_id)] = bp.serialize()
+	return result
+
+## Restores BracketProgress instances from save data.
+## Clears the registry first so stale entries don't persist.
+func _deserialize_bracket_progress(data: Dictionary) -> void:
+	BracketProgress.clear_registry()
+	for key: String in data.keys():
+		BracketProgress.deserialize(data[key])

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="IconChallenge" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/icon_challenge.gd" id="1_iconchallenge"]
+[ext_resource type="Resource" path="res://shared/data/decks/icon_decks/act1_alpha_deck.tres" id="2_deck"]
+[ext_resource type="Resource" path="res://shared/data/ai/act1_alpha_ai.tres" id="3_ai"]
+
+[resource]
+script = ExtResource("1_iconchallenge")
+icon_id = &"test_icon_alpha"
+icon_name = "Test Icon Alpha"
+portrait = null
+pre_match_dialogue = ["The pinnacle of this bracket stands before you. Show me what you are made of."]
+defeat_dialogue = ["Remarkable. You have earned this prize. Guard it well."]
+deck = ExtResource("2_deck")
+ai_personality = ExtResource("3_ai")
+exotic_card_id = &"starfall_seer"
+first_clear_only = true
+rematch_enabled = true
+bonus_rewards = {}

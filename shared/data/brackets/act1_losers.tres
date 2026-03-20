@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="TournamentBracket" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/tournament_bracket.gd" id="1_bracket"]
+[ext_resource type="Resource" path="res://shared/data/brackets/challenges/act1_l_r1_shadow.tres" id="2_r1"]
+[ext_resource type="Resource" path="res://shared/data/brackets/challenges/act1_l_r2_beta.tres" id="3_r2"]
+
+[resource]
+script = ExtResource("1_bracket")
+bracket_id = &"act1_losers"
+bracket_type = 1
+act = 0
+season_filter = Array[int]([0])
+rounds = Array[IconChallenge]([ExtResource("2_r1"), ExtResource("3_r2")])
+bracket_reward = {}
