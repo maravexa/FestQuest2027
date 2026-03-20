@@ -1,0 +1,207 @@
+# CLAUDE.md — FestQuest 2027
+
+## Project Identity
+
+FestQuest 2027 is a Godot 4.6 / GDScript game with three nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
+
+## Architecture — The Nesting
+
+Three game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
+
+```
+FF27 RPG (3D tactical grid) → pauses when Gameboy opens
+  └── Gameboy Menu (diegetic layer manager)
+        ├── Option 1: Icons TCG (card game engine)
+        ├── Option 2: FestQuest RPG (2D JRPG — Acts 1 + 2)
+        │     └── Card battles / brackets → loads Icons TCG with S25+S26 filter
+        └── Option 3: Datashards (open loot containers)
+```
+
+The Gameboy IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. The layer stack can be 3 deep: `FF27 (paused) → FestQuest (paused) → Icons TCG`.
+
+## Season System
+
+Every card, encounter, and bracket is tagged with a Season enum: `S25`, `S26`, or `S27`.
+
+| Layer | Available Seasons | Currency |
+|-------|------------------|----------|
+| FestQuest Act 1 | S25 | Doubloons (copper/silver/gold) |
+| FestQuest Act 2 | S25 + S26 | Doubloons |
+| FF27 | S25 + S26 + S27 | Credits |
+| Icons TCG (from Gameboy) | Filtered by parent layer context | — |
+
+Season filtering happens at the READ boundary. `CardCollectionMgr` stores all cards; consumers call `get_available_cards(seasons)`.
+
+## Living Type System
+
+Three creature types with a shared healing interaction matrix defined once in `Constants`:
+
+```
+              Living   Undead   Mech
+Heal      [  +1.0,   -1.0,    0.0  ]   # heals Living, damages Undead, nothing to Mech
+Repair    [   0.0,    0.0,   +1.0  ]   # only affects Mech
+```
+
+- Living: baseline type. Benefits from Heal. Present in all seasons.
+- Undead: high risk/reward. Heal damages them. Present in all seasons.
+- Mech: S27 exclusive. Immune to Heal (positive and negative). Requires Repair. Immune to status effects.
+
+This matrix is consumed by all three combat engines via `shared/util/heal_resolver.gd`. Never duplicate this logic.
+
+## Autoloads (10 singletons)
+
+Registered in `project.godot` in dependency order. Use numbered prefixes on filenames.
+
+| # | Name | Path | Purpose |
+|---|------|------|---------|
+| 1 | Constants | `autoloads/01_constants.gd` | Enums, HealEffMatrix, rarity colors, datashard tables |
+| 2 | CardDatabase | `autoloads/02_card_database.gd` | Loads all CardDefinition .tres, query API |
+| 3 | CardCollectionMgr | `autoloads/03_card_collection_manager.gd` | Owned cards, player decks, signals |
+| 4 | CurrencyMgr | `autoloads/04_currency_manager.gd` | Doubloons (stored as copper int) + Credits |
+| 5 | DatashardInventory | `autoloads/05_datashard_inventory.gd` | Unopened shard instances |
+| 6 | ResourceInventory | `autoloads/06_resource_inventory.gd` | Crafting material stacks |
+| 7 | CraftingManager | `autoloads/07_crafting_manager.gd` | Known specs, craft gear from spec + resources |
+| 8 | ShopManager | `autoloads/08_shop_manager.gd` | Both Slithering Crescents, rotation timer, inventory gen |
+| 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | Gameboy, push/pop stack, season filter, decryption level |
+| 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
+
+## Three Combat Engines
+
+### 1. Icons TCG (Card Game — Gwent-style)
+- Used by: Gameboy Option 1, FestQuest card battles, FF27 card table encounters
+- The engine receives a `season_filter` and an `opponent_config` from whatever launches it
+- The TCG engine itself never knows which layer launched it
+- 5 AI personalities: ALL_IN, DEFENSIVE, CONTROL, ATTRITION, COUNTERSTEAL
+- Split-personality Icons use a state machine with BoardCondition flip triggers
+- Difficulty tiers 1–4 control execution quality, not strategy choice
+- Deck composition tracked as type vector `[Living, Undead, Mech]` with matrix math for AI decisions
+
+### 2. FestQuest JRPG (2D turn-based — Pokemon-style)
+- Static party of 5 per act (one per guild: Legate, Mage, Trashfighter, Bard, Gourmet)
+- No XP grinding — level up only on boss defeat. Each level = stat boost + 1 new ability per member
+- Zone progression is linear: beat zone boss → level up → unlock next zone
+- Common battles exist for card drops and doubloon income, not leveling
+- Two-roll loot: 50% gate → creature-matched card pool
+
+### 3. FF27 Tactical RPG (3D grid — BG3-lite)
+- 8×8 to 12×12 tile grid, low-poly 3D
+- Party of 5: 1 protagonist (always present) + up to 4 recruited allies from roster
+- Turn order by Speed stat. Each unit: Move → Action (or Action → Move)
+- Terrain types: open, elevated (+range, +defense), blocked, hazard
+- Protagonist can change Living type at the character creation booth (expensive, escalating fee)
+- Recruited allies have fixed types and unique signature abilities
+- Tactical loot produces two streams: immediate resources + deferred datashards
+
+## Tournament Brackets
+
+6 total brackets: 3 acts × (Winners + Losers). Each bracket has unique characters and unique exotics.
+
+- Winners bracket: accessed by default
+- First loss at any round → drops player to Losers bracket at Round 1
+- Losers bracket: entirely different characters, decks, AI personalities, and exotic rewards
+- Second loss in Losers bracket → full tournament restart
+- First-clear flag per Icon persists across restarts (exotic drops once, ever)
+- Completionists must clear BOTH brackets per act to collect all exotics
+- Bracket opponents have hand-authored themed decks, not generated decks
+
+## Datashard System (FF27 only)
+
+Datashards are sealed loot containers. Earned from tactical battles and purchased from the 3D shop.
+
+- Rarity tiers: Common (green, 1–2 items), Odd (blue, 1–3), Rare (orange, 2–4), Exotic (purple, 3–5, max 2 exotic items)
+- Contents: Cards, Credits, Crafting Specs, Hacks (cyber-spells)
+- Card gate (50% chance) is set at DROP time. Specific card is resolved at OPEN time
+- Exotic datashards are bracket-exclusive — never from battles or shop
+- Opened from Gameboy menu → items route to appropriate managers
+
+### Decryption Level Gate
+- Gameboy starts at decryption level 1 (Common only)
+- Upgrades purchased from Slithering Crescent 3D for credits
+- Players can collect shards above their level but can't open them
+- 4 levels: Common (free) → Odd → Rare → Exotic (very expensive)
+
+## Shop System — The Slithering Crescent
+
+Two instances of the same shop, different presentations and currencies:
+
+| Shop | Currency | Sells | Rotation |
+|------|----------|-------|----------|
+| FestQuest 2D | Doubloons | S25/S26 cards directly, consumables | In-game timer (~20 min FQ play) |
+| FF27 3D | Credits | Datashards, crafting resources, specs, basic gear, hacks (rare rates), decryption upgrades | In-game timer (~30 min FF27 play) |
+
+- Each shop has independent timer (FQ play time doesn't advance FF27 shop)
+- Timer pauses when layer is not active
+- Rotation is deterministic from seed (save/reload doesn't reroll)
+- Rare hacks: ~10% chance per rotation. Exotic hacks: ~2% chance per rotation
+
+## FF27 Gear Economy
+
+Separate from Icons TCG gear slots — these are tactical RPG equipment.
+
+- 4 slots per unit: Weapon, Armor, Accessory, Hack Slot
+- Gear is crafted from Crafting Specs + Crafting Resources at the Crafting Table
+- Resources drop immediately from tactical battles (1–3 per battle), from shops, and from world chests
+- Crafting Specs found in datashards, shop rotations, and world chests
+- Hacks (cyber-spells) found in datashards, shop (low rates), world chests (low rates)
+- Some gear is type-restricted (Mech-only, Undead-only, Living-only)
+- Basic pre-made gear available in shop
+
+## Resource Types (37 total)
+
+- 6 shared enums: LivingType, Season, Rarity, AIPersonalityMode, ElementType, GuildFaction
+- 10 shared resources: CardDefinition, DeckDefinition, AIPersonality, BoardCondition, TournamentBracket, IconChallenge, CasualOpponent, DeckTemplate, BracketProgress, ShopListing
+- 7 FestQuest resources: JRPGPartyMember, JRPGAbility, EncounterTable, ZoneDefinition, LevelDefinition, BossEncounter, LootResolver
+- 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition, CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, GameboyState, TerrainType
+
+## Coding Standards
+
+- GDScript only. No C# or GDNative.
+- All resource classes extend `Resource` and are defined as `.gd` class scripts.
+- Data instances are `.tres` files in `data/` directories.
+- Use `class_name` at the top of every resource script for editor integration.
+- Use typed variables and return types everywhere: `var hp: int = 100`, `func get_card(id: StringName) -> CardDefinition:`
+- Signals for cross-system communication. Autoloads never directly reference layer-specific scripts.
+- Use `StringName` for all ID fields (card_id, zone_id, etc.) for fast comparison.
+- Group exports with `@export_group` in resource scripts.
+- No `print()` in committed code — use `push_warning()` or a debug logger.
+
+## Directory Conventions
+
+- `types/` = Resource class definitions (.gd scripts that define the schema)
+- `data/` = Hand-authored .tres instances (content that can be edited without touching code)
+- `scripts/` = Runtime logic (managers, controllers, engines)
+- `scenes/` = Godot .tscn scene files
+- `assets/` = Raw art, audio, fonts
+
+Layer-specific code lives in that layer's folder. Only truly shared items live in `shared/`. You should be able to delete `ff27/` entirely and FestQuest + Icons TCG still work.
+
+## Implementation Phases
+
+Build from the spine outward. Each phase is independently testable.
+
+1. **Shared Foundation** — Constants, CardDefinition, CardDatabase, heal_resolver, type_vector_math
+2. **Card Collection + Currency** — DeckDefinition, CardCollectionMgr, CurrencyMgr, basic SaveManager
+3. **Icons TCG Engine** — Card game, AI system, personality FSM
+4. **Tournament System** — Brackets, IconChallenge, bracket UI
+5. **Gameboy Shell** — GameLayerMgr, menu UI, viewport overlay
+6. **FestQuest 2D Act 1** — JRPG engine, static party, zone progression, loot, shop, card table
+7. **FestQuest Act 2** — New act content, cumulative season filter
+8. **FF27 Foundation** — Character creation, 3D world, player controller, shop
+9. **Tactical Combat** — Grid engine, abilities, tactical AI, loot resolver
+10. **Datashard + Crafting** — DatashardInventory, ResourceInventory, CraftingManager, Gameboy opener, decryption gate
+11. **Shop + Economy Polish** — Rotation timers, deterministic inventory, decryption upgrades
+12. **FF27 Recruitment + Party** — Allegiance quests, roster management, type progression
+13. **Integration + Polish** — Full save/load, cross-layer validation, complete playthrough testing
+
+## Key Invariants (never violate these)
+
+1. HealEffMatrix is defined once in Constants, consumed by 3 engines. Never duplicate.
+2. Season filtering at READ boundary, not WRITE. CardCollectionMgr stores everything.
+3. The Gameboy IS GameLayerMgr. No separate layer manager exists.
+4. All card acquisition goes through `CardCollectionMgr.add_card()`. No backdoors.
+5. Datashards: contains_card flag sealed at drop time, specific card resolved at open time.
+6. Each shop has its own independent in-game timer.
+7. Exotic datashards are bracket-exclusive. Never from battles or shop.
+8. Losers bracket has unique characters and unique exotics. Not a retry of winners.
+9. Decryption level gates power, not access. Collect any rarity, open only what you can decrypt.
+10. Resources drop immediately at battle end. Datashards drop deferred (opened later from Gameboy).
