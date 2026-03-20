@@ -65,6 +65,9 @@ var season_filter: Array = []
 var active_spawn_points: int = 0
 var active_specials_played: int = 0  ## Max 1 per player per turn
 
+## Delay in seconds between AI actions for visual feedback. Set to 0 for instant.
+var ai_action_delay: float = 0.0
+
 ## Opening hand size.
 const OPENING_HAND_SIZE: int = 5
 ## Maximum turns before forced end.
@@ -400,6 +403,9 @@ func _run_ai_play_phase() -> void:
 		if card == null:
 			continue
 
+		if ai_action_delay > 0.0 and is_inside_tree():
+			await get_tree().create_timer(ai_action_delay).timeout
+
 		match action_type:
 			"spawn":
 				var cost: int = card.get_spawn_cost()
@@ -578,6 +584,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				if _check_hp_death():
 					return
 				continue
+
+			if ai_action_delay > 0.0 and is_inside_tree():
+				await get_tree().create_timer(ai_action_delay).timeout
 
 			# AI decides stance + target via personality-driven logic
 			var decision: Dictionary = ai_controller.decide_combat_action(attacker, targets)
