@@ -12,12 +12,13 @@ signal request_back_to_cybergirl
 var _manager: FestQuestManager = null
 var _battle_engine: JRPGBattleEngine = null
 
-@onready var _zone_list: VBoxContainer = $ZoneList
-@onready var _zone_options: PanelContainer = $ZoneOptions
-@onready var _zone_options_list: VBoxContainer = $ZoneOptions/VBoxContainer
-@onready var _zone_title_label: Label = $ZoneOptions/VBoxContainer/ZoneTitleLabel
-@onready var _party_status: VBoxContainer = $PartyStatus
-@onready var _info_label: Label = $InfoLabel
+@onready var _map_title: Label = $MainLayout/RootVBox/MapTitle
+@onready var _zone_list: VBoxContainer = $MainLayout/RootVBox/ContentRow/ZoneList
+@onready var _zone_options: PanelContainer = $MainLayout/RootVBox/ContentRow/ZoneOptions
+@onready var _zone_options_list: VBoxContainer = $MainLayout/RootVBox/ContentRow/ZoneOptions/VBoxContainer
+@onready var _zone_title_label: Label = $MainLayout/RootVBox/ContentRow/ZoneOptions/VBoxContainer/ZoneTitleLabel
+@onready var _party_status: VBoxContainer = $MainLayout/RootVBox/ContentRow/PartyStatus
+@onready var _info_label: Label = $MainLayout/RootVBox/InfoLabel
 
 var _selected_zone_index: int = -1
 
@@ -36,28 +37,41 @@ func show_overworld() -> void:
 	_rebuild_zone_list()
 	_rebuild_party_status()
 	_info_label.text = "Select a zone to explore."
+	_update_title()
+
+
+func _update_title() -> void:
+	if _manager == null or _map_title == null:
+		return
+	var act_name: String = "Act 1" if _manager.current_act == Constants.Season.S25 else "Act 2"
+	_map_title.text = "FestQuest — %s (Lv.%d)" % [act_name, _manager.party_level]
 
 
 func _rebuild_zone_list() -> void:
 	for child: Node in _zone_list.get_children():
 		child.queue_free()
 
+	var header: Label = Label.new()
+	header.text = "Zones"
+	_zone_list.add_child(header)
+
 	var zones: Array[ZoneDefinition] = _manager.get_zones()
 	for i: int in range(zones.size()):
 		var zone: ZoneDefinition = zones[i]
 		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(300, 40)
+		btn.custom_minimum_size = Vector2(300, 44)
 
 		var locked: bool = not _manager.zone_unlocks[i]
 		var boss_cleared: bool = _manager.boss_clears[i]
 
-		var status: String = ""
 		if locked:
-			status = " [LOCKED - Lv%d]" % zone.required_level
+			btn.text = "%s  (Lv.%d)  — Requires Lv.%d" % [zone.zone_name, zone.required_level, zone.required_level]
+			btn.modulate = Color(0.55, 0.55, 0.55, 1.0)
 		elif boss_cleared:
-			status = " [CLEARED]"
+			btn.text = "%s  (Lv.%d)  [Cleared]" % [zone.zone_name, zone.required_level]
+		else:
+			btn.text = "%s  (Lv.%d)" % [zone.zone_name, zone.required_level]
 
-		btn.text = "%s (Lv%d)%s" % [zone.zone_name, zone.required_level, status]
 		btn.disabled = locked
 		btn.pressed.connect(_on_zone_selected.bind(i))
 		_zone_list.add_child(btn)
@@ -95,39 +109,39 @@ func _on_zone_selected(zone_index: int) -> void:
 
 	# Explore button (random encounters)
 	var explore_btn: Button = Button.new()
-	explore_btn.text = "Explore (Random Battle)"
-	explore_btn.custom_minimum_size.y = 36
+	explore_btn.text = "Explore"
+	explore_btn.custom_minimum_size.y = 40
 	explore_btn.pressed.connect(_on_explore_pressed)
 	_zone_options_list.add_child(explore_btn)
 
 	# Boss button (if not cleared)
 	if not _manager.boss_clears[zone_index]:
 		var boss_btn: Button = Button.new()
-		boss_btn.text = "Challenge Boss: %s" % zone.boss_encounter.boss_name
-		boss_btn.custom_minimum_size.y = 36
+		boss_btn.text = "Boss: %s" % zone.boss_encounter.boss_name
+		boss_btn.custom_minimum_size.y = 40
 		boss_btn.pressed.connect(_on_boss_pressed)
 		_zone_options_list.add_child(boss_btn)
+
+	# Shop (if available)
+	if zone.has_shop:
+		var shop_btn: Button = Button.new()
+		shop_btn.text = "Shop"
+		shop_btn.custom_minimum_size.y = 40
+		shop_btn.pressed.connect(_on_shop_pressed)
+		_zone_options_list.add_child(shop_btn)
 
 	# Card table (if available)
 	if zone.has_card_table:
 		var card_btn: Button = Button.new()
 		card_btn.text = "Card Table"
-		card_btn.custom_minimum_size.y = 36
+		card_btn.custom_minimum_size.y = 40
 		card_btn.pressed.connect(_on_card_table_pressed)
 		_zone_options_list.add_child(card_btn)
-
-	# Shop (if available)
-	if zone.has_shop:
-		var shop_btn: Button = Button.new()
-		shop_btn.text = "Visit Shop"
-		shop_btn.custom_minimum_size.y = 36
-		shop_btn.pressed.connect(_on_shop_pressed)
-		_zone_options_list.add_child(shop_btn)
 
 	# Back button
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back to Map"
-	back_btn.custom_minimum_size.y = 36
+	back_btn.custom_minimum_size.y = 40
 	back_btn.pressed.connect(_on_back_to_map_pressed)
 	_zone_options_list.add_child(back_btn)
 

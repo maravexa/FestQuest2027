@@ -98,6 +98,9 @@ func setup(context: Dictionary) -> void:
 	if context.has("save_data"):
 		load_save_data(context["save_data"])
 
+	# Recompute zone_unlocks from party_level (handles both fresh start and save load)
+	_initialize_zone_unlocks()
+
 	# Initialize party at current level
 	for member: JRPGPartyMember in _party:
 		member.initialize_at_level(party_level, _level_defs)
@@ -114,19 +117,35 @@ func setup(context: Dictionary) -> void:
 
 
 func _load_act_data() -> void:
-	_party.assign(_load_resources_from_dir(ACT1_PARTY_DIR))
-	_level_defs.assign(_load_resources_from_dir(ACT1_LEVELS_DIR))
-	_zones.assign(_load_resources_from_dir(ACT1_ZONES_DIR))
+	# Load and type-filter each directory — zones/ contains EncounterTable and
+	# BossEncounter .tres files alongside ZoneDefinition files, so we must check
+	# the type of each resource before appending to a typed array.
+	for r: Resource in _load_resources_from_dir(ACT1_PARTY_DIR):
+		if r is JRPGPartyMember:
+			_party.append(r)
+	for r: Resource in _load_resources_from_dir(ACT1_LEVELS_DIR):
+		if r is LevelDefinition:
+			_level_defs.append(r)
+	for r: Resource in _load_resources_from_dir(ACT1_ZONES_DIR):
+		if r is ZoneDefinition:
+			_zones.append(r)
 	# Sort zones by required_level for consistent ordering
 	_zones.sort_custom(func(a: ZoneDefinition, b: ZoneDefinition) -> bool:
 		return a.required_level < b.required_level
 	)
-	# Ensure zone_unlocks and boss_clears arrays match zone count
-	while zone_unlocks.size() < _zones.size():
-		zone_unlocks.append(false)
+	# Size boss_clears to match zone count (zone_unlocks is computed separately)
 	while boss_clears.size() < _zones.size():
 		boss_clears.append(false)
-	zone_unlocks[0] = true
+
+
+## Computes zone_unlocks from party_level. Any zone with required_level <= party_level
+## is considered unlocked (since levels are gained only by defeating bosses).
+## Run after _load_act_data() and again after load_save_data() so the array always
+## reflects the current party_level.
+func _initialize_zone_unlocks() -> void:
+	zone_unlocks.clear()
+	for zone: ZoneDefinition in _zones:
+		zone_unlocks.append(zone.required_level <= party_level)
 
 
 func _load_resources_from_dir(dir_path: String) -> Array:
@@ -320,6 +339,10 @@ func load_save_data(data: Dictionary) -> void:
 	current_act = data.get("current_act", 0) as Constants.Season
 	current_zone_index = int(data.get("current_zone_index", 0))
 	party_level = int(data.get("party_level", 1))
-	zone_unlocks = data.get("zone_unlocks", [true, false, false])
-	boss_clears = data.get("boss_clears", [false, false, false])
+	# zone_unlocks is NOT loaded from save — it is recomputed from party_level in
+	# _initialize_zone_unlocks(), called by setup() after this function returns.
+	var saved_clears: Array = data.get("boss_clears", [])
+	boss_clears.clear()
+	for i: int in range(_zones.size()):
+		boss_clears.append(saved_clears[i] if i < saved_clears.size() else false)
 	act2_unlocked = bool(data.get("act2_unlocked", false))
