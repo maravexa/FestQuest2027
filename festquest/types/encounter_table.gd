@@ -5,7 +5,7 @@ extends Resource
 @export_group("Identity")
 @export var zone_id: StringName = &""
 @export var season: Constants.Season = Constants.Season.S25
-@export var faction_affinity: Constants.GuildFaction = Constants.GuildFaction.NEUTRAL
+@export var faction_affinity: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
 
 @export_group("Enemy Pool")
 ## Array of Dictionaries: {creature_tag: StringName, weight: float, living_type: int,

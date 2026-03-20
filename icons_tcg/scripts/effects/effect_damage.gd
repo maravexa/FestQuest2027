@@ -7,16 +7,16 @@ extends RefCounted
 ## Key = attacker element, Value = Dictionary of {defender element: multiplier}.
 ## Only non-neutral matchups are listed; default is 1.0.
 const ELEMENT_ADVANTAGES: Dictionary = {
-	Constants.ElementType.FIRE:      {Constants.ElementType.NATURE: 1.5, Constants.ElementType.ICE: 1.5, Constants.ElementType.WATER: 0.5},
-	Constants.ElementType.WATER:     {Constants.ElementType.FIRE: 1.5, Constants.ElementType.EARTH: 0.5, Constants.ElementType.LIGHTNING: 0.5},
-	Constants.ElementType.EARTH:     {Constants.ElementType.WATER: 1.5, Constants.ElementType.LIGHTNING: 1.5, Constants.ElementType.AIR: 0.5},
-	Constants.ElementType.AIR:       {Constants.ElementType.EARTH: 1.5, Constants.ElementType.ICE: 0.5, Constants.ElementType.LIGHTNING: 0.5},
-	Constants.ElementType.LIGHT:     {Constants.ElementType.DARK: 1.5, Constants.ElementType.VOID: 0.5},
-	Constants.ElementType.DARK:      {Constants.ElementType.LIGHT: 1.5, Constants.ElementType.NATURE: 0.5},
-	Constants.ElementType.NATURE:    {Constants.ElementType.WATER: 1.5, Constants.ElementType.EARTH: 1.5, Constants.ElementType.FIRE: 0.5},
-	Constants.ElementType.LIGHTNING: {Constants.ElementType.WATER: 1.5, Constants.ElementType.AIR: 1.5, Constants.ElementType.EARTH: 0.5},
-	Constants.ElementType.ICE:       {Constants.ElementType.AIR: 1.5, Constants.ElementType.NATURE: 1.5, Constants.ElementType.FIRE: 0.5},
-	Constants.ElementType.VOID:      {Constants.ElementType.LIGHT: 1.5, Constants.ElementType.DARK: 1.5},
+	Constants.ElementType.FIRE:     {Constants.ElementType.FROST: 1.5, Constants.ElementType.POISON: 0.5},
+	Constants.ElementType.STORM:    {Constants.ElementType.FROST: 1.5, Constants.ElementType.PHYSICAL: 0.5},
+	Constants.ElementType.FROST:    {Constants.ElementType.POISON: 1.5, Constants.ElementType.FIRE: 0.5},
+	Constants.ElementType.POISON:   {Constants.ElementType.HEAL: 1.5, Constants.ElementType.SANGUINE: 0.5},
+	Constants.ElementType.MAGIC:    {Constants.ElementType.HEX: 1.5, Constants.ElementType.PHYSICAL: 0.5},
+	Constants.ElementType.PHYSICAL: {Constants.ElementType.MAGIC: 0.5, Constants.ElementType.SKEWER: 1.5},
+	Constants.ElementType.HEAL:     {Constants.ElementType.SANGUINE: 1.5, Constants.ElementType.POISON: 0.5},
+	Constants.ElementType.SANGUINE: {Constants.ElementType.HEX: 1.5, Constants.ElementType.HEAL: 0.5},
+	Constants.ElementType.HEX:      {Constants.ElementType.MAGIC: 1.5, Constants.ElementType.SANGUINE: 0.5},
+	Constants.ElementType.SKEWER:   {Constants.ElementType.STORM: 1.5, Constants.ElementType.PHYSICAL: 0.5},
 }
 
 ## Returns the element effectiveness multiplier for attacker vs defender.
@@ -35,7 +35,7 @@ static func resolve(
 	target: TCGCardInstance,
 	_board_state: TCGBoardState
 ) -> Dictionary:
-	var multiplier: float = get_element_multiplier(source.definition.element, target.definition.element)
+	var multiplier: float = get_element_multiplier(source.definition.get_attack_element(), target.definition.get_defense_element())
 	var raw_damage: int = int(float(base_power) * multiplier)
 	var dealt: int = target.take_damage(raw_damage)
 	var desc: String = "%s deals %d damage to %s" % [source.definition.card_name, dealt, target.definition.card_name]

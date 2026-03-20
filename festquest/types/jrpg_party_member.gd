@@ -1,5 +1,5 @@
 ## JRPGPartyMember — one of the 5 static party members in FestQuest.
-## One per guild: Legate, Mage, Trashfighter, Bard, Gourmet.
+## One per guild: Imperial Legion, Mages Guild, Trashfighters, Bards College, Gourmet Guild.
 ## Levels up only on boss defeat. All party members share the same level.
 class_name JRPGPartyMember
 extends Resource
@@ -7,7 +7,7 @@ extends Resource
 @export_group("Identity")
 @export var member_id: StringName = &""
 @export var member_name: String = ""
-@export var guild: Constants.GuildFaction = Constants.GuildFaction.LEGATE
+@export var guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 @export var living_type: Constants.LivingType = Constants.LivingType.LIVING
 
 @export_group("Base Stats")

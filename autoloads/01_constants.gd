@@ -36,24 +36,47 @@ enum AIPersonalityMode {
 
 enum ElementType {
 	FIRE      = 0,
-	WATER     = 1,
-	EARTH     = 2,
-	AIR       = 3,
-	LIGHT     = 4,
-	DARK      = 5,
-	NATURE    = 6,
-	LIGHTNING = 7,
-	ICE       = 8,
-	VOID      = 9,
+	STORM     = 1,
+	FROST     = 2,
+	POISON    = 3,
+	MAGIC     = 4,
+	PHYSICAL  = 5,
+	HEAL      = 6,
+	SANGUINE  = 7,
+	HEX       = 8,
+	SKEWER    = 9,
 }
 
 enum GuildFaction {
-	LEGATE      = 0,
-	MAGE        = 1,
-	TRASHFIGHTER = 2,
-	BARD        = 3,
-	GOURMET     = 4,
-	NEUTRAL     = 5,
+	IMPERIAL_LEGION = 0,
+	MAGES_GUILD     = 1,
+	TRASHFIGHTERS   = 2,
+	BARDS_COLLEGE   = 3,
+	GOURMET_GUILD   = 4,
+	SHADOW_LEGION   = 5,
+}
+
+enum CardClass {
+	ICON    = 0,
+	MINION  = 1,
+	GEAR    = 2,
+	SPECIAL = 3,
+}
+
+enum CombatPhase {
+	UPKEEP = 0,
+	DRAW   = 1,
+	SPAWN  = 2,
+	GEAR_1 = 3,
+	COMBAT = 4,
+	GEAR_2 = 5,
+	END    = 6,
+}
+
+enum AttackType {
+	MELEE  = 0,
+	RANGED = 1,
+	SPELL  = 2,
 }
 
 enum BracketType {
@@ -100,6 +123,100 @@ const RARITY_COLORS: Dictionary = {
 	Rarity.RARE:   Color("#D85A30"),
 	Rarity.EXOTIC: Color("#7F77DD"),
 }
+
+# ---------------------------------------------------------------------------
+# Max copies per rarity
+# ---------------------------------------------------------------------------
+const MAX_COPIES: Dictionary = {
+	Rarity.COMMON: 5,
+	Rarity.ODD: 3,
+	Rarity.RARE: 1,
+	Rarity.EXOTIC: 1,
+}
+
+# ---------------------------------------------------------------------------
+# Guild color maps
+# ---------------------------------------------------------------------------
+const GUILD_COLORS := {
+	GuildFaction.IMPERIAL_LEGION: Color(0.184, 0.078, 0.086),
+	GuildFaction.MAGES_GUILD:     Color(0.075, 0.098, 0.192),
+	GuildFaction.TRASHFIGHTERS:   Color(0.075, 0.161, 0.086),
+	GuildFaction.BARDS_COLLEGE:   Color(0.141, 0.078, 0.192),
+	GuildFaction.GOURMET_GUILD:   Color(0.192, 0.141, 0.063),
+	GuildFaction.SHADOW_LEGION:   Color(0.075, 0.078, 0.086),
+}
+
+const GUILD_ALT_COLORS := {
+	GuildFaction.IMPERIAL_LEGION: Color(1.000, 0.400, 0.400),
+	GuildFaction.MAGES_GUILD:     Color(0.400, 0.533, 1.000),
+	GuildFaction.TRASHFIGHTERS:   Color(0.400, 0.867, 0.400),
+	GuildFaction.BARDS_COLLEGE:   Color(0.733, 0.400, 1.000),
+	GuildFaction.GOURMET_GUILD:   Color(1.000, 0.733, 0.267),
+	GuildFaction.SHADOW_LEGION:   Color(0.733, 0.733, 0.733),
+}
+
+const GUILD_FILL_COLORS := {
+	GuildFaction.IMPERIAL_LEGION: Color(0.800, 0.133, 0.133),
+	GuildFaction.MAGES_GUILD:     Color(0.133, 0.267, 0.800),
+	GuildFaction.TRASHFIGHTERS:   Color(0.133, 0.667, 0.133),
+	GuildFaction.BARDS_COLLEGE:   Color(0.533, 0.133, 0.800),
+	GuildFaction.GOURMET_GUILD:   Color(0.867, 0.533, 0.000),
+	GuildFaction.SHADOW_LEGION:   Color(0.333, 0.333, 0.333),
+}
+
+const GUILD_DISPLAY_NAMES := {
+	GuildFaction.IMPERIAL_LEGION: "Imperial Legion",
+	GuildFaction.MAGES_GUILD:     "Mages Guild",
+	GuildFaction.TRASHFIGHTERS:   "Trashfighters",
+	GuildFaction.BARDS_COLLEGE:   "Bards College",
+	GuildFaction.GOURMET_GUILD:   "Gourmet Guild",
+	GuildFaction.SHADOW_LEGION:   "Shadow Legion",
+}
+
+# ---------------------------------------------------------------------------
+# Element color map
+# ---------------------------------------------------------------------------
+const ELEMENT_COLORS := {
+	ElementType.FIRE:     Color(1.0, 0.3, 0.0),
+	ElementType.STORM:    Color(1.0, 0.9, 0.2),
+	ElementType.FROST:    Color(0.5, 0.9, 1.0),
+	ElementType.POISON:   Color(0.0, 0.0, 0.0),
+	ElementType.MAGIC:    Color(0.9, 0.4, 0.9),
+	ElementType.PHYSICAL: Color(0.7, 0.6, 0.5),
+	ElementType.HEAL:     Color(0.3, 0.9, 0.3),
+	ElementType.SANGUINE: Color(0.5, 0.0, 0.1),
+	ElementType.HEX:      Color(0.2, 0.1, 0.9),
+	ElementType.SKEWER:   Color(0.7, 0.45, 0.1),
+}
+
+# ---------------------------------------------------------------------------
+# Keywords (StringName array — not an enum, these will grow)
+# ---------------------------------------------------------------------------
+const KEYWORDS: Array[StringName] = [
+	# Spec keywords
+	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
+	&"BURN_ON_HIT", &"REFLECT_MELEE_2", &"DODGE_50", &"TAUNT", &"HEAL",
+	&"MOMENTUM",
+	# Imperial Legion
+	&"COMPANION", &"INSPIRATION", &"FORMATION", &"TIGHT_FORMATIONS", &"BOUNTY_HUNTER",
+	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
+	# Mages Guild
+	&"ENERGY_SIPHON", &"BIND", &"ANTIDOTE", &"MAGIC_CIRCLE",
+	&"ELEMENTAL_ATTUNEMENT", &"MAGE_ROBES",
+	# Trashfighters
+	&"TRANSMUTATION_WARD", &"BERSERK", &"AURA100", &"AURA_FARM", &"FORAGER", &"BLOODLUST",
+	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"MEADOWMIST", &"ROTBORN", &"MAX_HEAL",
+	&"ELEMENTAL_PARRY",
+	# Gourmet Guild
+	&"HIGH_HEAT", &"HEARTY_CONSTITUTION", &"REGENERATE", &"CHEF_MASTERY",
+	# Bards College
+	&"GRACEFUL_TRANSITIONS", &"DJ_BOOTH", &"TALL_STAGE", &"FIREBREATHER", &"MESMERIZE",
+	# Shadow Legion
+	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONE_COLLECTOR", &"BONEY", &"LIFESTEAL",
+	# Special effect keywords
+	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
+	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+]
 
 # ---------------------------------------------------------------------------
 # Datashard content count ranges [min, max] per rarity tier
