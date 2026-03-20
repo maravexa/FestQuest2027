@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"dumpster_dive"
+ability_name = "Dumpster Dive"
+description = "Rummages through nearby trash to find something useful, boosting attack power."
+damage_type = 4
+element = 9
+target_type = 4
+base_power = 10
+mp_cost = 6
+unlock_level = 3

@@ -1,0 +1,73 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/scripts/overworld_controller.gd" id="1_controller"]
+
+[node name="Overworld" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_controller")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.08, 0.12, 0.08, 1.0)
+
+[node name="MapTitle" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -150.0
+offset_top = 15.0
+offset_right = 150.0
+offset_bottom = 45.0
+text = "FestQuest — World Map"
+horizontal_alignment = 1
+
+[node name="ZoneList" type="VBoxContainer" parent="."]
+layout_mode = 1
+offset_left = 40.0
+offset_top = 60.0
+offset_right = 380.0
+offset_bottom = 320.0
+
+[node name="ZoneOptions" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+offset_left = 420.0
+offset_top = 60.0
+offset_right = 780.0
+offset_bottom = 360.0
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ZoneOptions"]
+layout_mode = 2
+
+[node name="ZoneTitleLabel" type="Label" parent="ZoneOptions/VBoxContainer"]
+layout_mode = 2
+text = "Zone Name"
+horizontal_alignment = 1
+
+[node name="PartyStatus" type="VBoxContainer" parent="."]
+layout_mode = 1
+offset_left = 820.0
+offset_top = 60.0
+offset_right = 1240.0
+offset_bottom = 360.0
+
+[node name="InfoLabel" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -300.0
+offset_top = -50.0
+offset_right = 300.0
+offset_bottom = -15.0
+text = "Select a zone to explore."
+horizontal_alignment = 1

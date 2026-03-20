@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ZoneDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/zone_definition.gd" id="1_zonedef"]
+[ext_resource type="Resource" uid="uid://dek3578smt" path="res://festquest/data/act1/zones/zone_03_encounters.tres" id="2_encounters"]
+[ext_resource type="Resource" uid="uid://dek3579smt" path="res://festquest/data/act1/zones/zone_03_boss.tres" id="3_boss"]
+
+[resource]
+script = ExtResource("1_zonedef")
+zone_id = &"zone_03"
+zone_name = "Ember Summit"
+act = 0
+required_level = 3
+encounter_table = ExtResource("2_encounters")
+boss_encounter = ExtResource("3_boss")
+faction_affinity = 1
+has_card_table = true
+has_shop = false
+prerequisite_zone_id = &"zone_02"

@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/level_definition.gd" id="1_leveldef"]
+[ext_resource type="Resource" uid="uid://d2r8jn5yk4e0g" path="res://festquest/data/act1/abilities/judgment_strike.tres" id="2_ability"]
+
+[resource]
+script = ExtResource("1_leveldef")
+level = 4
+member_id = &"ser_aldric"
+stat_boosts = {"hp": 20, "mp": 5, "attack": 3, "defense": 4, "speed": 1}
+new_ability = ExtResource("2_ability")

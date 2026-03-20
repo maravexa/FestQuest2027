@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"lullaby"
+ability_name = "Lullaby"
+description = "Sings a soothing lullaby that slows the target enemy's speed."
+damage_type = 5
+element = 3
+target_type = 2
+base_power = 8
+mp_cost = 5
+unlock_level = 2

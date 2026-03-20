@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"iron_wall"
+ability_name = "Iron Wall"
+description = "Raises a barrier of earth energy, boosting the entire party's defense."
+damage_type = 4
+element = 2
+target_type = 1
+base_power = 12
+mp_cost = 10
+unlock_level = 3

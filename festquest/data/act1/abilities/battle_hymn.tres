@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"battle_hymn"
+ability_name = "Battle Hymn"
+description = "Belts out a rousing war song that boosts the entire party's attack."
+damage_type = 4
+element = 3
+target_type = 1
+base_power = 10
+mp_cost = 10
+unlock_level = 3

@@ -1,3 +1,75 @@
-[gd_scene format=3]
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://festquest/scripts/festquest_manager.gd" id="1_manager"]
+[ext_resource type="Script" path="res://festquest/scripts/zone_manager.gd" id="2_zonemanager"]
+[ext_resource type="PackedScene" uid="uid://fqoverworld01" path="res://festquest/scenes/overworld.tscn" id="3_overworld"]
+[ext_resource type="PackedScene" uid="uid://fqbattleres01" path="res://festquest/scenes/battle_results.tscn" id="4_battle_results"]
+[ext_resource type="PackedScene" uid="uid://fqlevelup01" path="res://festquest/scenes/level_up_screen.tscn" id="5_level_up"]
+[ext_resource type="PackedScene" uid="uid://fqshop2d01" path="res://festquest/scenes/shop_2d.tscn" id="6_shop"]
+[ext_resource type="PackedScene" uid="uid://fqcardtable01" path="res://festquest/scenes/card_table_2d.tscn" id="7_card_table"]
 
 [node name="FestQuestMain" type="Node2D"]
+script = ExtResource("1_manager")
+
+[node name="ZoneManager" type="Node" parent="."]
+script = ExtResource("2_zonemanager")
+
+[node name="BattleEngine" type="Node" parent="."]
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="Overworld" parent="UILayer" instance=ExtResource("3_overworld")]
+
+[node name="Shop2D" parent="UILayer" instance=ExtResource("6_shop")]
+visible = false
+
+[node name="CardTable2D" parent="UILayer" instance=ExtResource("7_card_table")]
+visible = false
+
+[node name="OverlayLayer" type="CanvasLayer" parent="."]
+layer = 15
+
+[node name="BattleResults" parent="OverlayLayer" instance=ExtResource("4_battle_results")]
+
+[node name="LevelUpScreen" parent="OverlayLayer" instance=ExtResource("5_level_up")]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="HUDPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -60.0
+offset_right = 200.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="HUDLabel" type="Label" parent="HUD/HUDPanel"]
+layout_mode = 2
+text = "FestQuest - Act 1"
+horizontal_alignment = 1
+
+[node name="BackButton" type="Button" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -120.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = 40.0
+grow_horizontal = 0
+text = "Back (Esc)"
+
+[node name="ConfirmDialog" type="ConfirmationDialog" parent="."]
+title = "Return to CyberGIRL?"
+dialog_text = "Return to CyberGIRL menu?"
+ok_button_text = "Yes"
+cancel_button_text = "No"
+
+[node name="DialogueLayer" type="CanvasLayer" parent="."]
+layer = 20
