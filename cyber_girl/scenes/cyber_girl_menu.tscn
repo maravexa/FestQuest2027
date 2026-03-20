@@ -21,8 +21,7 @@ text = "1. Icons TCG"
 custom_minimum_size = Vector2(0, 48)
 
 [node name="FestQuestButton" type="Button" parent="VBoxContainer"]
-text = "2. FestQuest RPG  [Coming in Phase 6]"
-disabled = true
+text = "2. FestQuest RPG"
 custom_minimum_size = Vector2(0, 48)
 
 [node name="DatashardsButton" type="Button" parent="VBoxContainer"]

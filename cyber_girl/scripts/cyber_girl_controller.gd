@@ -10,6 +10,7 @@ class_name CyberGirlController
 extends CanvasLayer
 
 const TCG_MAIN_PATH: String = "res://icons_tcg/scenes/tcg_main.tscn"
+const FESTQUEST_MAIN_PATH: String = "res://festquest/scenes/festquest_main.tscn"
 
 @onready var _menu: Control = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu
 @onready var _icons_tcg_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/VBoxContainer/IconsTCGButton
@@ -37,7 +38,11 @@ func _on_icons_tcg_pressed() -> void:
 	GameLayerMgr.push_layer(TCG_MAIN_PATH, context)
 
 func _on_festquest_pressed() -> void:
-	push_warning("CyberGirlController: FestQuest RPG is coming in Phase 6")
+	var season_filter: Array = [Constants.Season.S25]  # Act 1 default. Act 2 adds S26.
+	GameLayerMgr.push_layer(
+		FESTQUEST_MAIN_PATH,
+		{season_filter = season_filter, mode = "festquest"}
+	)
 
 func _on_datashards_pressed() -> void:
 	push_warning("CyberGirlController: Datashards are coming in Phase 10")
