@@ -1,42 +1,46 @@
-## GameboyController — the diegetic Gameboy UI controller.
-## Delegates layer management to GameLayerMgr (invariant #3).
+## GameboyController — UI controller for the Gameboy overlay.
+## Attached to gameboy_overlay.tscn (CanvasLayer root).
+## Routes menu button presses to GameLayerMgr.push_layer() calls.
+##
+## Back-navigation contract:
+##   - Every scene pushed via GameLayerMgr must implement setup(context: Dictionary).
+##   - Use GameLayerMgr.pop_layer() to go back — never queue_free() yourself.
+##   - Never directly reference the parent layer — use signals or autoloads only.
 class_name GameboyController
 extends CanvasLayer
 
-## Preloaded entry-point scenes.
-@export var tcg_main_scene: PackedScene = null
-@export var festquest_main_scene: PackedScene = null
-@export var datashard_scene: PackedScene = null
+const TCG_MAIN_PATH: String = "res://icons_tcg/scenes/tcg_main.tscn"
 
-## Opens the Gameboy overlay.
-func open_gameboy() -> void:
-	visible = true
+@onready var _menu: Control = $PanelContainer/SubViewportContainer/SubViewport/GameboyMenu
+@onready var _icons_tcg_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/GameboyMenu/VBoxContainer/IconsTCGButton
+@onready var _festquest_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/GameboyMenu/VBoxContainer/FestQuestButton
+@onready var _datashards_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/GameboyMenu/VBoxContainer/DatashardsButton
+@onready var _close_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/GameboyMenu/VBoxContainer/CloseButton
 
-## Closes the Gameboy overlay without changing the layer stack.
-func close_gameboy() -> void:
-	visible = false
+func _ready() -> void:
+	_icons_tcg_btn.pressed.connect(_on_icons_tcg_pressed)
+	_festquest_btn.pressed.connect(_on_festquest_pressed)
+	_datashards_btn.pressed.connect(_on_datashards_pressed)
+	_close_btn.pressed.connect(_on_close_pressed)
 
-## Launches Icons TCG from the Gameboy menu.
-func launch_tcg(season_filter: Array, opponent_config: Resource) -> void:
-	if tcg_main_scene == null:
-		push_warning("GameboyController.launch_tcg: tcg_main_scene not set")
-		return
-	var tcg_node: Node = tcg_main_scene.instantiate()
-	get_tree().root.add_child(tcg_node)
-	GameLayerMgr.push_layer(tcg_node, season_filter)
+# ---------------------------------------------------------------------------
+# Button handlers
+# ---------------------------------------------------------------------------
 
-## Launches FestQuest 2D from the Gameboy menu.
-func launch_festquest(season_filter: Array) -> void:
-	if festquest_main_scene == null:
-		push_warning("GameboyController.launch_festquest: festquest_main_scene not set")
-		return
-	var fq_node: Node = festquest_main_scene.instantiate()
-	get_tree().root.add_child(fq_node)
-	GameLayerMgr.push_layer(fq_node, season_filter)
+func _on_icons_tcg_pressed() -> void:
+	# Full season access from the Gameboy (FF27 context or test harness).
+	var filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+	var context: Dictionary = {
+		"season_filter": filter,
+		"mode": "menu",
+	}
+	GameLayerMgr.push_layer(TCG_MAIN_PATH, context)
 
-## Pops the current layer and returns to the parent.
-func exit_current_layer() -> void:
-	var current: Node = GameLayerMgr.get_current_layer()
-	GameLayerMgr.pop_layer()
-	if current != null:
-		current.queue_free()
+func _on_festquest_pressed() -> void:
+	push_warning("GameboyController: FestQuest RPG is coming in Phase 6")
+
+func _on_datashards_pressed() -> void:
+	push_warning("GameboyController: Datashards are coming in Phase 10")
+
+func _on_close_pressed() -> void:
+	GameLayerMgr.close_gameboy()

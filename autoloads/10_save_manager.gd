@@ -25,6 +25,8 @@ func has_save(slot: int) -> bool:
 
 ## Serializes all manager state and writes to the given slot.
 ## Returns true on success.
+## Note: GameLayerMgr layer stack is NOT saved — on load the player always starts fresh
+## with the Gameboy closed. Only decryption_level persists.
 func save_game(slot: int) -> bool:
 	var data: Dictionary = {
 		"version": SAVE_VERSION,
@@ -32,6 +34,7 @@ func save_game(slot: int) -> bool:
 		"card_collection": CardCollectionMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
 		"bracket_progress": _serialize_bracket_progress(),
+		"game_layer_mgr": GameLayerMgr.get_save_data(),
 	}
 	var json_string: String = JSON.stringify(data, "\t")
 	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.WRITE)
@@ -69,6 +72,8 @@ func load_game(slot: int) -> bool:
 		CurrencyMgr.deserialize(data["currency"])
 	if data.has("bracket_progress"):
 		_deserialize_bracket_progress(data["bracket_progress"])
+	if data.has("game_layer_mgr"):
+		GameLayerMgr.load_save_data(data["game_layer_mgr"])
 	return true
 
 # ---------------------------------------------------------------------------
