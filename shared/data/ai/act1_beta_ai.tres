@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="AIPersonality" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ai_personality.gd" id="1_aipersonality"]
+
+[resource]
+script = ExtResource("1_aipersonality")
+personality_id = &"act1_beta_ai"
+mode = 3
+difficulty_tier = 3
+is_split_personality = false
+secondary_mode = 3
+flip_trigger = null

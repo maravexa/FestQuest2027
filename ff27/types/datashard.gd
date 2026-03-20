@@ -11,7 +11,10 @@ extends Resource
 @export_group("Contents (sealed at drop time)")
 ## Whether this shard contains a card. Set at drop, never changed.
 @export var contains_card: bool = false
-## The creature_tag to use when resolving the card at open time.
+## If set, the specific card to deliver at open time (bracket exotic flow).
+## Takes priority over card_creature_tag when non-empty.
+@export var pre_assigned_card_id: StringName = &""
+## The creature_tag to use when resolving the card at open time (pool-based resolution).
 @export var card_creature_tag: StringName = &""
 ## Seasons valid for card resolution.
 @export var card_seasons: Array = []

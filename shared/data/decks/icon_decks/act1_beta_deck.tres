@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "Test Icon Beta Deck"
+card_ids = Array[StringName]([&"ironguard", &"cryptstalker", &"bonewraith", &"ironguard", &"cryptstalker", &"spectral_thief", &"ironguard", &"bonewraith"])
