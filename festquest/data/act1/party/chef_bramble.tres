@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="JRPGPartyMember" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_party_member.gd" id="1_member"]
+
+[resource]
+script = ExtResource("1_member")
+member_id = &"chef_bramble"
+member_name = "Chef Bramble"
+guild = 4
+living_type = 0
+base_hp = 75
+base_mp = 70
+base_attack = 6
+base_defense = 10
+base_speed = 10
+sprite_overworld = null
+sprite_battle = null

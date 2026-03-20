@@ -6,14 +6,18 @@ extends Resource
 @export_group("Identity")
 @export var zone_id: StringName = &""
 @export var zone_name: String = ""
-@export var act: int = 1
+@export var act: Constants.Season = Constants.Season.S25
+
+@export_group("Requirements")
+@export var required_level: int = 1
 
 @export_group("Content")
 @export var encounter_table: EncounterTable = null
-@export var boss_encounter: Resource = null  # BossEncounter
-@export var shop_available: bool = false
+@export var boss_encounter: BossEncounter = null
+@export var faction_affinity: Constants.GuildFaction = Constants.GuildFaction.NEUTRAL
+@export var has_card_table: bool = false
+@export var has_shop: bool = false
 
 @export_group("Unlock")
 ## Zone id that must be cleared before this zone unlocks. Empty = available from start.
 @export var prerequisite_zone_id: StringName = &""
-@export var unlocked: bool = false

@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/level_definition.gd" id="1_leveldef"]
+[ext_resource type="Resource" uid="uid://q4g2kw8ns6d7v" path="res://festquest/data/act1/abilities/chefs_special.tres" id="2_ability"]
+
+[resource]
+script = ExtResource("1_leveldef")
+level = 4
+member_id = &"chef_bramble"
+stat_boosts = {"hp": 12, "mp": 12, "attack": 2, "defense": 2, "speed": 2}
+new_ability = ExtResource("2_ability")

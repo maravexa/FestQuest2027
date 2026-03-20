@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="EncounterTable" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/encounter_table.gd" id="1_enctable"]
+
+[resource]
+script = ExtResource("1_enctable")
+zone_id = &"zone_03"
+season = 0
+faction_affinity = 1
+minion_pool = [{
+"creature_tag": &"embersprite",
+"weight": 1.2,
+"living_type": 0,
+"display_name": "Embersprite",
+"hp": 28,
+"attack": 14,
+"defense": 4,
+"speed": 13
+}, {
+"creature_tag": &"flamebrow",
+"weight": 1.0,
+"living_type": 0,
+"display_name": "Flamebrow",
+"hp": 30,
+"attack": 13,
+"defense": 5,
+"speed": 10
+}, {
+"creature_tag": &"cindergolem",
+"weight": 0.6,
+"living_type": 0,
+"display_name": "Cindergolem",
+"hp": 40,
+"attack": 12,
+"defense": 10,
+"speed": 6
+}]
+encounter_size_min = 2
+encounter_size_max = 4

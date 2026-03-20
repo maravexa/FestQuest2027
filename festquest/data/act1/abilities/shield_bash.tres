@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"shield_bash"
+ability_name = "Shield Bash"
+description = "Slams the enemy with a reinforced shield, dealing solid physical damage."
+damage_type = 0
+element = 2
+target_type = 2
+base_power = 15
+mp_cost = 0
+unlock_level = 1

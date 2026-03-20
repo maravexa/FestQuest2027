@@ -61,6 +61,23 @@ enum BracketType {
 	LOSERS  = 1,
 }
 
+enum DamageType {
+	PHYSICAL = 0,
+	MAGICAL  = 1,
+	HEAL     = 2,
+	REPAIR   = 3,
+	BUFF     = 4,
+	DEBUFF   = 5,
+}
+
+enum TargetType {
+	SINGLE_ALLY   = 0,
+	ALL_ALLIES    = 1,
+	SINGLE_ENEMY  = 2,
+	ALL_ENEMIES   = 3,
+	SELF          = 4,
+}
+
 # ---------------------------------------------------------------------------
 # Heal Effect Matrix
 # Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)

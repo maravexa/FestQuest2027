@@ -12,28 +12,44 @@ var _zones: Dictionary = {}
 ## Currently active zone id.
 var _current_zone_id: StringName = &""
 
-## Registers all zones from data. Call at scene startup.
+
+## Registers a zone. Call at scene startup.
 func register_zone(zone: ZoneDefinition) -> void:
 	_zones[zone.zone_id] = zone
+
+
+## Returns all registered zones sorted by required_level.
+func get_all_zones() -> Array[ZoneDefinition]:
+	var result: Array[ZoneDefinition] = []
+	for zone: ZoneDefinition in _zones.values():
+		result.append(zone)
+	result.sort_custom(func(a: ZoneDefinition, b: ZoneDefinition) -> bool:
+		return a.required_level < b.required_level
+	)
+	return result
+
 
 ## Returns the zone by id, or null.
 func get_zone(zone_id: StringName) -> ZoneDefinition:
 	return _zones.get(zone_id, null)
 
-## Called when a zone boss is defeated. Unlocks next zone and levels up the party.
-func on_boss_defeated(zone_id: StringName, party: Array[JRPGPartyMember]) -> void:
-	_level_up_party(party)
+
+## Sets the current zone.
+func set_current_zone(zone_id: StringName) -> void:
+	_current_zone_id = zone_id
+
+
+## Returns the current zone id.
+func get_current_zone_id() -> StringName:
+	return _current_zone_id
+
+
+## Called when a zone boss is defeated. Unlocks next zone.
+func on_boss_defeated(zone_id: StringName) -> void:
 	_unlock_next_zones(zone_id)
 
-func _level_up_party(party: Array[JRPGPartyMember]) -> void:
-	var new_level: int = 0
-	for member: JRPGPartyMember in party:
-		member.level += 1
-		new_level = member.level
-	party_leveled_up.emit(new_level)
 
 func _unlock_next_zones(cleared_zone_id: StringName) -> void:
 	for zone: ZoneDefinition in _zones.values():
-		if zone.prerequisite_zone_id == cleared_zone_id and not zone.unlocked:
-			zone.unlocked = true
+		if zone.prerequisite_zone_id == cleared_zone_id:
 			zone_unlocked.emit(zone.zone_id)

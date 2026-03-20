@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/level_definition.gd" id="1_leveldef"]
+[ext_resource type="Resource" uid="uid://h1z5cp7fk3v9n" path="res://festquest/data/act1/abilities/dumpster_dive.tres" id="2_ability"]
+
+[resource]
+script = ExtResource("1_leveldef")
+level = 3
+member_id = &"grub"
+stat_boosts = {"hp": 12, "mp": 4, "attack": 4, "defense": 2, "speed": 2}
+new_ability = ExtResource("2_ability")

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"snack"
+ability_name = "Snack"
+description = "Whips up a quick bite that restores a single ally's health."
+damage_type = 2
+element = 6
+target_type = 0
+base_power = 20
+mp_cost = 4
+unlock_level = 1

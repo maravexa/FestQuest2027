@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="JRPGAbility" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://festquest/types/jrpg_ability.gd" id="1_ability"]
+
+[resource]
+script = ExtResource("1_ability")
+ability_id = &"provoke"
+ability_name = "Provoke"
+description = "Taunts all enemies, drawing their attacks toward the Legate."
+damage_type = 4
+element = 9
+target_type = 4
+base_power = 0
+mp_cost = 5
+unlock_level = 2
