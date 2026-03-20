@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tidecaller"
+card_name = "Tidecaller"
+season = 1
+rarity = 2
+living_type = 0
+element = 1
+faction = 5
+creature_tag = &"tidecaller"
+unlock_source = &""
+attack = 4
+defense = 5
+hp = 14
+gear_slots = []
+abilities = []
+art_battle = null
+art_thumbnail = null

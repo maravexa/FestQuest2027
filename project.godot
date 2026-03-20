@@ -1,0 +1,39 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; but the file format allows this.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=val ; assign values to params
+
+config_version=5
+
+[application]
+
+config/name="FestQuest 2027"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+Constants="*res://autoloads/01_constants.gd"
+CardDatabase="*res://autoloads/02_card_database.gd"
+CardCollectionMgr="*res://autoloads/03_card_collection_manager.gd"
+CurrencyMgr="*res://autoloads/04_currency_manager.gd"
+DatashardInventory="*res://autoloads/05_datashard_inventory.gd"
+ResourceInventory="*res://autoloads/06_resource_inventory.gd"
+CraftingManager="*res://autoloads/07_crafting_manager.gd"
+ShopManager="*res://autoloads/08_shop_manager.gd"
+GameLayerMgr="*res://autoloads/09_game_layer_manager.gd"
+SaveManager="*res://autoloads/10_save_manager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
