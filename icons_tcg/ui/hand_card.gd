@@ -83,6 +83,8 @@ func _build_ui() -> void:
 	# Stats bar (top) — PanelContainer with guild dark color, 4 bold numbers: HP/D/S/T
 	_stats_panel = PanelContainer.new()
 	_stats_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stats_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stats_panel.size_flags_stretch_ratio = 1.0
 	_stats_panel_style = StyleBoxFlat.new()
 	_stats_panel_style.bg_color = Color(0.08, 0.08, 0.12)
 	_stats_panel_style.set_content_margin_all(0)
@@ -107,6 +109,7 @@ func _build_ui() -> void:
 	_art_panel = PanelContainer.new()
 	_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_panel.size_flags_stretch_ratio = 6.0
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
 	art_style.bg_color = Color(0.2, 0.2, 0.3, 0.5)
 	art_style.set_corner_radius_all(2)
@@ -130,6 +133,8 @@ func _build_ui() -> void:
 	# Stance row (bottom — two element-colored cells with modifier numbers)
 	_stance_row = HBoxContainer.new()
 	_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stance_row.size_flags_stretch_ratio = 1.0
 	_stance_row.add_theme_constant_override("separation", 2)
 	vbox.add_child(_stance_row)
 
@@ -167,6 +172,8 @@ func _build_ui() -> void:
 	_info_label.clip_text = true
 	_info_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_info_label.size_flags_stretch_ratio = 1.0
 	vbox.add_child(_info_label)
 
 func _make_stat_label() -> Label:
