@@ -2,6 +2,10 @@
 ## Appears 300ms after hovering a board creature or hand card; disappears immediately on mouse exit.
 ## Add as a child of CardBattleController (covers the full viewport rect, z_index 100).
 ## All children use MOUSE_FILTER_IGNORE so the preview never blocks board interaction.
+##
+## Layout (left 60% / right 40%):
+##   Left: Stats (HP/DMG/SHD/SPD) → sub-labels → Name → Art → ATK → DEF → CLASS → Type·Rarity
+##   Right: 5 gear slots (Amulet, Armor, Weapon, Shield, Potion)
 class_name CardPreviewController
 extends Control
 
@@ -23,23 +27,22 @@ var _pending_is_hand: bool = false
 
 var _preview_panel: PanelContainer = null
 
-# Card detail (left side)
-var _card_name_label: Label = null
-var _class_guild_label: Label = null
-var _rarity_label: Label = null
-var _art_rect: TextureRect = null
-var _art_fallback: ColorRect = null
+# Card detail (left side) — new layout order
 var _hp_stat: Label = null
 var _dmg_stat: Label = null
 var _shd_stat: Label = null
 var _spd_stat: Label = null
-var _state_label: Label = null
-var _element_stacks_label: RichTextLabel = null
+var _hp_sub: Label = null
+var _dmg_sub: Label = null
+var _shd_sub: Label = null
+var _spd_sub: Label = null
+var _card_name_label: Label = null
+var _art_rect: TextureRect = null
+var _art_fallback: ColorRect = null
 var _atk_ability_text: RichTextLabel = null
 var _def_ability_text: RichTextLabel = null
 var _class_ability_text: RichTextLabel = null
-var _keywords_label: Label = null
-var _flavor_label: Label = null
+var _type_rarity_label: Label = null
 
 # Gear slots (right side)
 var _amulet_slot: GearSlotDisplay = null
@@ -94,12 +97,12 @@ func hide_preview() -> void:
 func _build_preview_panel() -> void:
 	_preview_panel = PanelContainer.new()
 	_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
+	# Default style — overridden per-card by _style_preview_for_guild()
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.1, 0.92)
 	style.border_color = Color(0.3, 0.3, 0.5, 0.8)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(6)
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	style.content_margin_left = 10
@@ -129,23 +132,50 @@ func _build_card_detail_panel() -> VBoxContainer:
 	vbox.add_theme_constant_override("separation", 4)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# Header: name, class·guild, rarity
+	# Stats row: 4 bold color-coded numbers (HP/DMG/SHD/SPD) — large font
+	var stats_row: HBoxContainer = HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 8)
+	stats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(stats_row)
+
+	_hp_stat = _make_stat_label()
+	_hp_stat.add_theme_color_override("font_color", Color("#22CC22"))
+	stats_row.add_child(_hp_stat)
+
+	_dmg_stat = _make_stat_label()
+	_dmg_stat.add_theme_color_override("font_color", Color("#CC2222"))
+	stats_row.add_child(_dmg_stat)
+
+	_shd_stat = _make_stat_label()
+	_shd_stat.add_theme_color_override("font_color", Color("#4488FF"))
+	stats_row.add_child(_shd_stat)
+
+	_spd_stat = _make_stat_label()
+	_spd_stat.add_theme_color_override("font_color", Color("#AA44FF"))
+	stats_row.add_child(_spd_stat)
+
+	# Sub-labels row: dim gray labels ("HP", "DMG", "SHD", "SPD")
+	var sub_row: HBoxContainer = HBoxContainer.new()
+	sub_row.add_theme_constant_override("separation", 8)
+	sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(sub_row)
+
+	_hp_sub = _make_sub_label("HP")
+	sub_row.add_child(_hp_sub)
+	_dmg_sub = _make_sub_label("DMG")
+	sub_row.add_child(_dmg_sub)
+	_shd_sub = _make_sub_label("SHD")
+	sub_row.add_child(_shd_sub)
+	_spd_sub = _make_sub_label("SPD")
+	sub_row.add_child(_spd_sub)
+
+	# Card name — bold, white
 	_card_name_label = Label.new()
 	_card_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_card_name_label)
-
-	_class_guild_label = Label.new()
-	_class_guild_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
-	_class_guild_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_class_guild_label)
-
-	_rarity_label = Label.new()
-	_rarity_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
-	_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_rarity_label)
 
 	# Card art — full uncropped 756×512, STRETCH_KEEP_ASPECT
 	var art_container: PanelContainer = PanelContainer.new()
@@ -172,44 +202,6 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)
 
-	# Stats row: HP (green), DMG (red), SHD (blue), SPD (purple)
-	var stats_row: HBoxContainer = HBoxContainer.new()
-	stats_row.add_theme_constant_override("separation", 8)
-	stats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(stats_row)
-
-	_hp_stat = _make_stat_label()
-	_hp_stat.add_theme_color_override("font_color", Color("#22CC22"))
-	stats_row.add_child(_hp_stat)
-
-	_dmg_stat = _make_stat_label()
-	_dmg_stat.add_theme_color_override("font_color", Color("#CC2222"))
-	stats_row.add_child(_dmg_stat)
-
-	_shd_stat = _make_stat_label()
-	_shd_stat.add_theme_color_override("font_color", Color("#4488FF"))
-	stats_row.add_child(_shd_stat)
-
-	_spd_stat = _make_stat_label()
-	_spd_stat.add_theme_color_override("font_color", Color("#AA44FF"))
-	stats_row.add_child(_spd_stat)
-
-	# State label (ACTIVE / AWAKENING / SLEEPING / STUNNED / FROZEN / In Hand)
-	_state_label = Label.new()
-	_state_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
-	_state_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_state_label)
-
-	# Element stacks (hidden when no active stacks)
-	_element_stacks_label = RichTextLabel.new()
-	_element_stacks_label.bbcode_enabled = true
-	_element_stacks_label.scroll_active = false
-	_element_stacks_label.fit_content = true
-	_element_stacks_label.add_theme_font_size_override("normal_font_size", ResponsiveUI.font_small())
-	_element_stacks_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_element_stacks_label.visible = false
-	vbox.add_child(_element_stacks_label)
-
 	# Abilities: ATK, DEF, CLASS
 	_atk_ability_text = _make_ability_label()
 	vbox.add_child(_atk_ability_text)
@@ -220,21 +212,12 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_class_ability_text = _make_ability_label()
 	vbox.add_child(_class_ability_text)
 
-	# Keywords (hidden when empty)
-	_keywords_label = Label.new()
-	_keywords_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
-	_keywords_label.add_theme_color_override("font_color", Color.WHITE)
-	_keywords_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_keywords_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_keywords_label)
-
-	# Flavor text (hidden when empty), italic dimmed color
-	_flavor_label = Label.new()
-	_flavor_label.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
-	_flavor_label.add_theme_color_override("font_color", Color("#888888"))
-	_flavor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_flavor_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_flavor_label)
+	# Type · Rarity line at bottom
+	_type_rarity_label = Label.new()
+	_type_rarity_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
+	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_type_rarity_label)
 
 	return vbox
 
@@ -272,6 +255,7 @@ func _show_pending() -> void:
 	_hover_timer = 0.0
 	_populate_card_detail(card, is_hand)
 	_populate_gear_slots(card)
+	_style_preview_for_guild(card.definition.faction)
 	_update_preview_size()
 	_position_preview(pos)
 	_preview_panel.visible = true
@@ -279,42 +263,63 @@ func _show_pending() -> void:
 
 func _update_preview_size() -> void:
 	var vh: float = get_viewport_rect().size.y
+	if vh < 100:
+		vh = 720.0
 	var panel_height: float = vh * 0.45
 	var panel_width: float = panel_height * 1.4
 	_preview_panel.custom_minimum_size = Vector2(panel_width, panel_height)
 
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
-	# Use calculated size from _update_preview_size instead of panel.size (may be stale)
+	if viewport_size.x < 10 or viewport_size.y < 10:
+		return
 	var vh: float = viewport_size.y
 	var panel_height: float = vh * 0.45
 	var panel_width: float = panel_height * 1.4
 	var panel_size: Vector2 = Vector2(panel_width, panel_height)
 	var margin: float = 16.0
 
-	# Default: top-right corner
-	var target_pos: Vector2 = Vector2(viewport_size.x - panel_size.x - margin, margin)
+	# Horizontal: default right. If hovering right half of screen → pop to left.
+	var x: float
+	if hovered_card_global_pos.x > viewport_size.x * 0.5:
+		x = margin
+	else:
+		x = viewport_size.x - panel_size.x - margin
 
-	# If the hovered card is in the top-right quadrant → shift preview to bottom-right
-	if hovered_card_global_pos.x > viewport_size.x * 0.5 and hovered_card_global_pos.y < viewport_size.y * 0.5:
-		target_pos.y = viewport_size.y - panel_size.y - margin
+	# Vertical: default top. If hovering top half of screen → pop to bottom.
+	var y: float
+	if hovered_card_global_pos.y < viewport_size.y * 0.5:
+		y = viewport_size.y - panel_size.y - margin
+	else:
+		y = margin
 
-	_preview_panel.position = target_pos
+	_preview_panel.position = Vector2(x, y)
 
-func _populate_card_detail(card: TCGCardInstance, is_hand_card: bool) -> void:
-	# Header
+func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
+	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	# Background: guild color heavily darkened + semi-transparent
+	var bg_color: Color = guild_color.lerp(Color.BLACK, 0.8)
+	bg_color.a = 0.88
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.border_color = guild_color  # full vivid guild color for border
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(6)
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	_preview_panel.add_theme_stylebox_override("panel", style)
+
+func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
+	# Stats — live effective values (large colored numbers)
+	_hp_stat.text = str(card.current_hp)
+	_dmg_stat.text = str(card.get_effective_attack())
+	_shd_stat.text = str(card.get_effective_shield())
+	_spd_stat.text = str(card.current_speed)
+
+	# Card name
 	_card_name_label.text = card.definition.card_name
-
-	var class_name_str: String = Constants.CardClass.keys()[card.definition.card_class]
-	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(card.definition.faction, "Unknown")
-	var guild_color: Color = Constants.GUILD_ALT_COLORS.get(card.definition.faction, Color.WHITE)
-	_class_guild_label.text = "%s · %s" % [class_name_str, guild_name]
-	_class_guild_label.add_theme_color_override("font_color", guild_color)
-
-	var rarity_name: String = Constants.Rarity.keys()[card.definition.rarity]
-	_rarity_label.text = rarity_name
-	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color.WHITE)
-	_rarity_label.add_theme_color_override("font_color", rarity_color)
 
 	# Art
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
@@ -328,66 +333,25 @@ func _populate_card_detail(card: TCGCardInstance, is_hand_card: bool) -> void:
 		_art_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 		_art_fallback.visible = true
 
-	# Stats — live effective values
-	_hp_stat.text = "HP: %d" % card.current_hp
-	_dmg_stat.text = "DMG: %d" % card.get_effective_attack()
-	_shd_stat.text = "SHD: %d" % card.get_effective_shield()
-	_spd_stat.text = "SPD: %d" % card.current_speed
-
-	# State
-	if is_hand_card:
-		_state_label.text = "In Hand"
-		_state_label.add_theme_color_override("font_color", Color("#888888"))
-	elif card.is_stunned:
-		_state_label.text = "State: STUNNED"
-		_state_label.add_theme_color_override("font_color", Color("#CCCC22"))
-	elif card.is_frozen:
-		_state_label.text = "State: FROZEN"
-		_state_label.add_theme_color_override("font_color", Color("#44DDFF"))
-	else:
-		var state_name: String = Constants.CreatureState.keys()[card.creature_state]
-		_state_label.text = "State: %s" % state_name
-		_state_label.add_theme_color_override("font_color", Color.WHITE)
-
-	# Element stacks
-	_populate_element_stacks(card)
-
 	# Abilities
 	_atk_ability_text.bbcode_text = _format_ability("ATK", card.definition.attack_ability)
 	_def_ability_text.bbcode_text = _format_ability("DEF", card.definition.defense_ability)
 	_class_ability_text.bbcode_text = _format_ability("CLASS", card.definition.class_ability)
 
-	# Keywords
-	if card.definition.keywords.size() > 0:
-		var kw_strings: Array[String] = []
-		for kw: StringName in card.definition.keywords:
-			kw_strings.append(str(kw))
-		_keywords_label.text = "Keywords: %s" % ", ".join(kw_strings)
-		_keywords_label.visible = true
-	else:
-		_keywords_label.visible = false
+	# Type · Rarity line at bottom
+	_update_type_rarity(card)
 
-	# Flavor text
-	if card.definition.flavor_text != "":
-		_flavor_label.text = '"%s"' % card.definition.flavor_text
-		_flavor_label.visible = true
-	else:
-		_flavor_label.visible = false
-
-func _populate_element_stacks(card: TCGCardInstance) -> void:
-	var stack_parts: Array[String] = []
-	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
-		var count: int = card.element_stacks.get(element, 0)
-		if count > 0:
-			var elem_name: String = Constants.ElementType.keys()[element]
-			var elem_color: String = Constants.ELEMENT_COLORS.get(element, Color.WHITE).to_html(false)
-			stack_parts.append("[color=#%s]%s: %d[/color]" % [elem_color, elem_name, count])
-
-	if stack_parts.size() > 0:
-		_element_stacks_label.bbcode_text = "Stacks: %s" % ", ".join(stack_parts)
-		_element_stacks_label.visible = true
-	else:
-		_element_stacks_label.visible = false
+func _update_type_rarity(card: TCGCardInstance) -> void:
+	var class_name_str: String = Constants.CardClass.keys()[card.definition.card_class]
+	var rarity_str: String = Constants.Rarity.keys()[card.definition.rarity]
+	_type_rarity_label.text = "%s · %s" % [class_name_str, rarity_str]
+	var rarity_colors: Dictionary = {
+		Constants.Rarity.COMMON: Color("#22AA22"),
+		Constants.Rarity.ODD: Color("#378ADD"),
+		Constants.Rarity.RARE: Color("#D85A30"),
+		Constants.Rarity.EXOTIC: Color("#7F77DD"),
+	}
+	_type_rarity_label.add_theme_color_override("font_color", rarity_colors.get(card.definition.rarity, Color.WHITE))
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "💎")
@@ -408,7 +372,19 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
-	lbl.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	lbl.add_theme_font_size_override("font_size", ResponsiveUI.font_large())
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return lbl
+
+func _make_sub_label(text: String) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
+	lbl.add_theme_color_override("font_color", Color("#666666"))
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lbl
 
