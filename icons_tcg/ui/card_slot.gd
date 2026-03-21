@@ -76,18 +76,20 @@ func _build_ui() -> void:
 	_base_style.set_content_margin_all(3)
 	add_theme_stylebox_override("panel", _base_style)
 
-	custom_minimum_size = Vector2(68, 90)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	_content = VBoxContainer.new()
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override("separation", 1)
+	_content.add_theme_constant_override("separation", 0)
 	add_child(_content)
 
-	# Top row: name + stance
+	# Name Row — 15% of card height
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	top_row.stretch_ratio = 3.0  # 15% (3/20)
 	_content.add_child(top_row)
 
 	_undead_icon = Label.new()
@@ -109,47 +111,56 @@ func _build_ui() -> void:
 	_awakening_icon.add_theme_font_size_override("font_size", 10)
 	top_row.add_child(_awakening_icon)
 
+	_class_label = Label.new()
+	_class_label.add_theme_font_size_override("font_size", 8)
+	_class_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+	top_row.add_child(_class_label)
+
 	_stance_label = Label.new()
 	_stance_label.add_theme_font_size_override("font_size", 9)
 	_stance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stance_label.size_flags_horizontal = Control.SIZE_SHRINK_END
 	top_row.add_child(_stance_label)
 
-	# Class badge
-	_class_label = Label.new()
-	_class_label.add_theme_font_size_override("font_size", 8)
-	_content.add_child(_class_label)
-
-	# Art area (guild-colored panel)
+	# Art area — 45% of card height (guild-colored panel)
 	_art_panel = PanelContainer.new()
+	_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_panel.custom_minimum_size = Vector2(0, 20)
+	_art_panel.stretch_ratio = 9.0  # 45% (9/20)
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
 	art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	art_style.set_corner_radius_all(2)
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_content.add_child(_art_panel)
 
-	# Stats row
+	# Stats Row — 15% of card height
 	_stats_label = RichTextLabel.new()
 	_stats_label.bbcode_enabled = true
-	_stats_label.fit_content = true
+	_stats_label.fit_content = false
 	_stats_label.scroll_active = false
-	_stats_label.custom_minimum_size = Vector2(0, 14)
+	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stats_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stats_label.stretch_ratio = 3.0  # 15% (3/20)
 	_stats_label.add_theme_font_size_override("normal_font_size", 10)
 	_content.add_child(_stats_label)
 
-	# Element pips
+	# Element Pips Row — 10% of card height
 	_elements_label = RichTextLabel.new()
 	_elements_label.bbcode_enabled = true
-	_elements_label.fit_content = true
+	_elements_label.fit_content = false
 	_elements_label.scroll_active = false
-	_elements_label.custom_minimum_size = Vector2(0, 12)
+	_elements_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_elements_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_elements_label.stretch_ratio = 2.0  # 10% (2/20)
 	_elements_label.add_theme_font_size_override("normal_font_size", 9)
 	_content.add_child(_elements_label)
 
-	# Gear indicators
+	# Gear Row — 15% of card height
 	_gear_label = Label.new()
 	_gear_label.add_theme_font_size_override("font_size", 9)
+	_gear_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gear_label.stretch_ratio = 3.0  # 15% (3/20)
 	_content.add_child(_gear_label)
 
 	# Overlays (stunned/frozen) — on top of content

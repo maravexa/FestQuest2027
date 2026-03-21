@@ -14,19 +14,30 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	custom_minimum_size = Vector2(0, 80)
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#1A1A2E")
-	style.set_content_margin_all(4)
+	# 5% padding on left and right via content margins
+	style.content_margin_left = 0
+	style.content_margin_right = 0
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
 	style.set_corner_radius_all(3)
 	add_theme_stylebox_override("panel", style)
 
+	# Outer margin container for ~5% padding on each side
+	var margin: MarginContainer = MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(margin)
+
 	_hand_container = HBoxContainer.new()
-	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hand_container.add_theme_constant_override("separation", 3)
+	_hand_container.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hand_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hand_container.add_theme_constant_override("separation", 8)
 	_hand_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(_hand_container)
+	margin.add_child(_hand_container)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -38,6 +49,14 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		card_ui.queue_free()
 	_hand_cards.clear()
 	_selected_index = -1
+
+	# Update hand container margins to ~5% viewport width on each side
+	var viewport_width: float = get_viewport_rect().size.x
+	var side_margin: int = int(viewport_width * 0.05)
+	var parent_margin: MarginContainer = _hand_container.get_parent() as MarginContainer
+	if parent_margin != null:
+		parent_margin.add_theme_constant_override("margin_left", side_margin)
+		parent_margin.add_theme_constant_override("margin_right", side_margin)
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
@@ -60,10 +79,6 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 			should_dim = true
 
 		hand_card.set_dimmed(should_dim)
-
-		# Compress hand if exceeding max hand size
-		if hand.size() > Constants.MAX_HAND_SIZE:
-			hand_card.custom_minimum_size.x = 70
 		_hand_cards.append(hand_card)
 
 func select_card(index: int) -> void:

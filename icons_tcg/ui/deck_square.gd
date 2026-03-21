@@ -14,8 +14,8 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 
 func _build_ui() -> void:
-	custom_minimum_size = Vector2(50, 90)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#1A1A2E")
@@ -28,22 +28,39 @@ func _build_ui() -> void:
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 0)
 	add_child(vbox)
 
+	# "DECK" label — 20% height
 	_deck_label = Label.new()
 	_deck_label.text = "DECK"
 	_deck_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_deck_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_deck_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_deck_label.stretch_ratio = 1.0  # 20% (1/5)
 	_deck_label.add_theme_font_size_override("font_size", 9)
 	_deck_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	vbox.add_child(_deck_label)
 
+	# Count number — 60% height
 	_count_label = Label.new()
 	_count_label.text = "0"
 	_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_count_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_count_label.stretch_ratio = 3.0  # 60% (3/5)
 	_count_label.add_theme_font_size_override("font_size", 18)
 	_count_label.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(_count_label)
+
+	# Bottom spacer — 20% height
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.stretch_ratio = 1.0  # 20% (1/5)
+	vbox.add_child(spacer)
 
 func setup(p_is_player: bool) -> void:
 	_is_player = p_is_player

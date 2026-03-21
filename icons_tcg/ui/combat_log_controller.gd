@@ -34,6 +34,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(0, 40)
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0, 0, 0, 0.7)
@@ -41,23 +42,21 @@ func _build_ui() -> void:
 	style.set_corner_radius_all(3)
 	add_theme_stylebox_override("panel", style)
 
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 2)
-	add_child(vbox)
-
-	# Collapsed bar
+	# Collapsed bar — the only child in the PanelContainer
 	_collapsed_bar = HBoxContainer.new()
 	_collapsed_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_collapsed_bar.add_theme_constant_override("separation", 8)
-	vbox.add_child(_collapsed_bar)
+	add_child(_collapsed_bar)
 
+	# ▼ button: square, same height as bar
 	_toggle_btn = Button.new()
-	_toggle_btn.text = "▼ Combat Log"
-	_toggle_btn.custom_minimum_size = Vector2(120, 24)
+	_toggle_btn.text = "▼"
+	_toggle_btn.custom_minimum_size = Vector2(40, 40)
+	_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_toggle_btn.pressed.connect(toggle_expanded)
 	_collapsed_bar.add_child(_toggle_btn)
 
+	# Preview label: fills remaining space
 	_preview_label = Label.new()
 	_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview_label.add_theme_font_size_override("font_size", 10)
@@ -66,36 +65,22 @@ func _build_ui() -> void:
 	_preview_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_collapsed_bar.add_child(_preview_label)
 
+	# Filter dropdown: minimum 120px
 	_filter_btn = OptionButton.new()
-	_filter_btn.custom_minimum_size = Vector2(90, 24)
+	_filter_btn.custom_minimum_size = Vector2(120, 0)
+	_filter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for f: String in FILTER_TYPES:
 		_filter_btn.add_item(f.capitalize())
 	_filter_btn.item_selected.connect(_on_filter_selected)
 	_collapsed_bar.add_child(_filter_btn)
 
+	# X button: square, same height as bar
 	_exit_btn = Button.new()
 	_exit_btn.text = "X"
-	_exit_btn.custom_minimum_size = Vector2(28, 24)
+	_exit_btn.custom_minimum_size = Vector2(40, 40)
+	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_exit_btn.pressed.connect(func() -> void: exit_requested.emit())
 	_collapsed_bar.add_child(_exit_btn)
-
-	# Expanded panel
-	_expanded_panel = PanelContainer.new()
-	_expanded_panel.visible = false
-	_expanded_panel.custom_minimum_size = Vector2(0, 200)
-	var exp_style: StyleBoxFlat = StyleBoxFlat.new()
-	exp_style.bg_color = Color(0.05, 0.05, 0.1, 0.95)
-	exp_style.set_content_margin_all(6)
-	_expanded_panel.add_theme_stylebox_override("panel", exp_style)
-	vbox.add_child(_expanded_panel)
-
-	_log_text = RichTextLabel.new()
-	_log_text.bbcode_enabled = true
-	_log_text.scroll_following = true
-	_log_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_text.add_theme_font_size_override("normal_font_size", 11)
-	_expanded_panel.add_child(_log_text)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -114,15 +99,53 @@ func set_filter(filter: String) -> void:
 		_filter_btn.selected = idx
 	_refresh_log_display()
 
+func _create_expanded_panel() -> void:
+	# Expanded panel overlays the board using z_index (does NOT push board down)
+	_expanded_panel = PanelContainer.new()
+	_expanded_panel.visible = false
+	_expanded_panel.z_index = 10
+	# Anchor: full width, top starts below the top bar, height = 40% of viewport
+	_expanded_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_expanded_panel.anchor_bottom = 0.4
+	_expanded_panel.offset_top = 40  # Start below the collapsed bar
+	var exp_style: StyleBoxFlat = StyleBoxFlat.new()
+	exp_style.bg_color = Color(0.05, 0.05, 0.1, 0.95)
+	exp_style.set_content_margin_all(6)
+	_expanded_panel.add_theme_stylebox_override("panel", exp_style)
+
+	_log_text = RichTextLabel.new()
+	_log_text.bbcode_enabled = true
+	_log_text.scroll_following = true
+	_log_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_text.add_theme_font_size_override("normal_font_size", 11)
+	_expanded_panel.add_child(_log_text)
+
+func _ensure_expanded_panel() -> void:
+	if _expanded_panel != null:
+		return
+	_create_expanded_panel()
+	# Add to the root viewport overlay so it covers the board
+	var root: Window = get_tree().root
+	root.call_deferred("add_child", _expanded_panel)
+
 func toggle_expanded() -> void:
 	_is_expanded = not _is_expanded
+	_ensure_expanded_panel()
 	_expanded_panel.visible = _is_expanded
-	_toggle_btn.text = "▲ Combat Log" if _is_expanded else "▼ Combat Log"
+	_toggle_btn.text = "▲" if _is_expanded else "▼"
+	if _is_expanded:
+		_refresh_log_display()
 
 func clear() -> void:
 	_events.clear()
 	_preview_label.text = ""
-	_log_text.text = ""
+	if _log_text != null:
+		_log_text.text = ""
+
+func _exit_tree() -> void:
+	if _expanded_panel != null and is_instance_valid(_expanded_panel):
+		_expanded_panel.queue_free()
 
 # ---------------------------------------------------------------------------
 # Internal
@@ -130,6 +153,8 @@ func clear() -> void:
 
 func _refresh_log_display() -> void:
 	if not _is_expanded:
+		return
+	if _log_text == null:
 		return
 	_log_text.clear()
 	for event: Dictionary in _events:
