@@ -166,7 +166,6 @@ func _build_layout() -> void:
 	_attack_arrows_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_attack_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_arrows_overlay.z_index = 5
-	_attack_arrows_overlay.visible = false
 	add_child(_attack_arrows_overlay)
 
 	# Card preview overlay — floats over everything, ignores all mouse input
@@ -427,14 +426,40 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	if result.get("killed", false):
 		msg += " — KILLED!"
 	_combat_log.add_event(msg, "combat")
+
+	# Flash arrow from attacker to target
+	if _attack_arrows_overlay != null:
+		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+		var target_pos: Vector2
+		if target != null:
+			target_pos = _game_board.get_card_global_center(target)
+		else:
+			target_pos = _game_board.get_identity_global_center(false)
+		var flash_damage: int = dmg + shield_abs
+		var element: Constants.ElementType = attacker.definition.get_attack_element()
+		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
+
 	_refresh_all()
 
 func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
+	var chain_from: Vector2 = _game_board.get_card_global_center(attacker)
 	for cr: Dictionary in chain_results:
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
 			_combat_log.add_event("Momentum: %s chains to %s!" % [
 				attacker.definition.card_name, t.definition.card_name], "combat")
+		# Flash arrow for each chain hop; momentum damage is always physical
+		if _attack_arrows_overlay != null:
+			var hop_target_pos: Vector2
+			if t != null:
+				hop_target_pos = _game_board.get_card_global_center(t)
+			else:
+				hop_target_pos = _game_board.get_identity_global_center(false)
+			var hop_damage: int = cr.get("damage", 0)
+			_attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, Constants.ElementType.PHYSICAL)
+			# Each hop originates from the previous target
+			if t != null:
+				chain_from = hop_target_pos
 	_refresh_all()
 
 func _on_creature_killed(card: TCGCardInstance) -> void:
@@ -868,22 +893,20 @@ func _draw_attack_arrows() -> void:
 		# One arrow per remaining combat turn (multi-speed creatures show multiple arrows)
 		for _i: int in range(attacker.combat_turns_remaining):
 			arrow_data.append({
-				"from_pos": _attack_arrows_overlay.to_local(attacker_pos),
-				"to_pos": _attack_arrows_overlay.to_local(target_pos),
+				"from_global": attacker_pos,
+				"to_global": target_pos,
 				"damage": damage,
 				"element": element,
 			})
 
-	_attack_arrows_overlay.set_arrows(arrow_data)
-	_attack_arrows_overlay.visible = true
+	_attack_arrows_overlay.set_persistent_arrows(arrow_data)
 
 func _redraw_attack_arrows() -> void:
 	_draw_attack_arrows()
 
 func _clear_attack_arrows() -> void:
 	if _attack_arrows_overlay != null:
-		_attack_arrows_overlay.clear_arrows()
-		_attack_arrows_overlay.visible = false
+		_attack_arrows_overlay.clear_persistent_arrows()
 
 func _commit_arrow_attacks() -> void:
 	_clear_attack_arrows()
