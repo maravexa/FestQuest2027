@@ -22,9 +22,6 @@ var _highlight_type: String = "none"
 var _can_attack: bool = false
 var _tween: Tween = null
 
-## Re-entry guard — prevents the resized signal from triggering an infinite
-## layout loop when _enforce_square() modifies custom_minimum_size.
-var _updating_layout: bool = false
 
 
 # ---------------------------------------------------------------------------
@@ -59,6 +56,7 @@ var _portrait_d_label: Label = null
 var _portrait_s_label: Label = null
 var _portrait_t_label: Label = null
 # Art
+var _portrait_art_ratio: AspectRatioContainer = null
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
@@ -106,9 +104,6 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
-	resized.connect(_enforce_square)
-	_portrait_art_panel.resized.connect(_update_art_square)
-	_enforce_square()
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
@@ -131,33 +126,6 @@ func _update_font_sizes() -> void:
 		_portrait_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
-func _enforce_square() -> void:
-	if _updating_layout:
-		return
-	if size.x < 10:
-		return
-	_updating_layout = true
-	# Keep height equal to width so both portrait and landscape card orientations
-	# render cleanly — portrait centers horizontally, landscape centers vertically.
-	custom_minimum_size.y = size.x
-	_update_card_frame_size()
-	_update_art_square()
-
-func _update_art_square() -> void:
-	print("TRACE[24] _update_art_square entered, _updating_layout=", _updating_layout)
-	# Force art panel to be square — width determines height.
-	# SIZE_SHRINK_CENTER then uses custom_minimum_size.y as the constraint.
-	if _portrait_art_panel == null:
-		return
-	var target_side: float = _portrait_art_panel.size.x
-	print("TRACE[25] art container size.x=", target_side, " current size.y=", _portrait_art_panel.size.y)
-	if target_side <= 0.0:
-		print("TRACE[24e] _update_art_square: early return (size.x <= 0), _updating_layout stays=", _updating_layout)
-		return
-	_portrait_art_panel.custom_minimum_size.y = target_side
-	_portrait_art_panel.size.y = target_side
-	_updating_layout = false
-	print("TRACE[26] _update_art_square done")
 
 func _update_card_frame_size() -> void:
 	if _card_frame == null:
@@ -243,15 +211,23 @@ func _build_portrait_layout() -> void:
 	_portrait_title_row.add_child(_portrait_s_label)
 	_portrait_title_row.add_child(_portrait_t_label)
 
-	# Art container: shrinks to its minimum size (enforced square), centered in VBox
+	# Art container: AspectRatioContainer enforces 1:1 without modifying
+	# custom_minimum_size, preventing the resize feedback loop.
+	_portrait_art_ratio = AspectRatioContainer.new()
+	_portrait_art_ratio.ratio = 1.0
+	_portrait_art_ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_portrait_art_ratio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_art_ratio.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_portrait_layout.add_child(_portrait_art_ratio)
+
 	_portrait_art_panel = PanelContainer.new()
 	_portrait_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_art_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_portrait_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var portrait_art_style: StyleBoxFlat = StyleBoxFlat.new()
 	portrait_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	portrait_art_style.set_corner_radius_all(2)
 	_portrait_art_panel.add_theme_stylebox_override("panel", portrait_art_style)
-	_portrait_layout.add_child(_portrait_art_panel)
+	_portrait_art_ratio.add_child(_portrait_art_panel)
 
 	_portrait_guild_fallback = ColorRect.new()
 	_portrait_guild_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -379,7 +355,6 @@ func _build_pip_overlay() -> void:
 # ---------------------------------------------------------------------------
 
 func update_display(card_instance: TCGCardInstance) -> void:
-	print("TRACE[13] update_display: ", card_instance.definition.card_name if card_instance else "null", " slot=", slot_index)
 	_card = card_instance
 	if _card == null:
 		clear_display()
@@ -400,13 +375,11 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	# Switch stance — portrait layout is used for both stances.
 	# Only the card frame aspect ratio changes (portrait = tall, landscape = wide).
 	var new_stance: Constants.Stance = _card.stance
-	print("TRACE[14] about to show stance: new=", new_stance, " current=", _current_stance, " layout_visible=", _portrait_layout.visible)
 	if new_stance != _current_stance and _portrait_layout.visible:
 		_animate_stance_switch(new_stance)
 	else:
 		_current_stance = new_stance
 		_update_card_frame_size()
-	print("TRACE[15] stance handling done")
 
 	# Portrait layout always visible
 	_portrait_layout.visible = true
@@ -426,14 +399,11 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Update layout — single portrait VBoxContainer used for all stances
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
-	print("TRACE[16] about to update art")
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
-	print("TRACE[17] art update done")
 
 	# Update bottom row (stance cells for creatures, type label for gear/special)
 	_update_bottom_row(_card)
 	# Update stance cells
-	print("TRACE[18] about to style card (update_stance_cells)")
 	_update_stance_cells(_card)
 
 	# Overlays
@@ -442,9 +412,6 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	# Element pip counters
 	_update_pips(_card)
 
-	# Enforce square art after all layout updates
-	_update_art_square()
-	print("TRACE[19] update_display completed for slot ", slot_index)
 
 func clear_display() -> void:
 	_card = null
@@ -672,7 +639,6 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_container.modulate = Color(0.1, 0.2, 0.3, 0.5)
 
 func _animate_stance_switch(new_stance: Constants.Stance) -> void:
-	print("TRACE[20] _animate_stance_switch (equiv. _show_stance): ", new_stance, " tween_running=", (_tween != null and _tween.is_running()))
 	if _tween != null and _tween.is_running():
 		_tween.kill()
 
@@ -684,14 +650,9 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 		target_size = Vector2(slot_size * CARD_ASPECT_RATIO, slot_size)
 	else:
 		target_size = Vector2(slot_size, slot_size * CARD_ASPECT_RATIO)
-	print("TRACE[21] calculated size: ", target_size, " slot_size=", slot_size)
-
 	_tween = create_tween()
 	_tween.tween_property(_card_frame, "custom_minimum_size", target_size, 0.15)
 	_tween.parallel().tween_property(_card_frame, "size", target_size, 0.15)
-	_tween.tween_callback(_update_art_square)
-	print("TRACE[22] layout/tween initiated")
-	print("TRACE[23] _animate_stance_switch done")
 
 # ---------------------------------------------------------------------------
 # Input
@@ -704,9 +665,7 @@ func _on_gui_input(event: InputEvent) -> void:
 			slot_clicked.emit(slot_index, is_front_row, is_player)
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			print("TRACE[1] _gui_input: right-click detected on slot ", slot_index, " front=", is_front_row, " player=", is_player)
 			slot_right_clicked.emit(slot_index, is_front_row, is_player)
-			print("TRACE[2] signal emitted from card slot")
 
 func _on_mouse_entered() -> void:
 	slot_hovered.emit(slot_index, is_front_row, is_player)
