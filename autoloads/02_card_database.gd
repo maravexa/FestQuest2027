@@ -3,6 +3,7 @@
 extends Node
 
 const CARD_ART_BASE_PATH := "res://assets/card_art/"
+const _DEBUG := false  # Set true to print startup diagnostics to the Output panel
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
 var _texture_cache: Dictionary = {}  # StringName → Texture2D
@@ -10,6 +11,20 @@ var _texture_cache: Dictionary = {}  # StringName → Texture2D
 func _ready() -> void:
 	_load_all_cards()
 	preload_all_textures()
+	if _DEBUG:
+		push_warning("=== CardDatabase Diagnostic ===")
+		push_warning("Total cards loaded: %d" % _cards.size())
+		if _cards.size() > 0:
+			push_warning("First 5 card IDs in database:")
+			var count := 0
+			for key in _cards.keys():
+				push_warning("  Key type: %d  Value: '%s'" % [typeof(key), key])
+				count += 1
+				if count >= 5:
+					break
+		else:
+			push_warning("WARNING: No cards loaded!")
+		push_warning("=== End Diagnostic ===")
 
 # ---------------------------------------------------------------------------
 # Internal loading
@@ -49,7 +64,16 @@ func _scan_directory(path: String) -> void:
 
 ## Returns the CardDefinition with the given id, or null if not found.
 func get_card(id: StringName) -> CardDefinition:
-	return _cards.get(id, null)
+	if id not in _cards:
+		# Check for String vs StringName key type mismatch before reporting not-found.
+		var id_str := str(id)
+		for key in _cards.keys():
+			if str(key) == id_str:
+				push_warning("CardDatabase: key type mismatch — searched StringName '%s' but stored as type %d '%s'" % [id, typeof(key), key])
+				return _cards[key]
+		push_warning("CardDatabase: card id '%s' not found. Total cards: %d" % [id, _cards.size()])
+		return null
+	return _cards[id]
 
 ## Returns all loaded CardDefinition resources.
 func get_all_cards() -> Array[CardDefinition]:
