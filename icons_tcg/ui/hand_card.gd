@@ -4,6 +4,8 @@ extends PanelContainer
 
 signal hand_card_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)
+signal hand_card_hovered(hand_index: int)
+signal hand_card_hover_exited()
 
 var hand_index: int = -1
 var _card: TCGCardInstance = null
@@ -24,6 +26,8 @@ func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
+	mouse_entered.connect(_on_mouse_entered)
+	mouse_exited.connect(_on_mouse_exited)
 	ResponsiveUI.make_children_mouse_passthrough(self)
 	_update_font_sizes()
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -182,6 +186,12 @@ func set_selected(selected: bool) -> void:
 			rarity_color = Constants.RARITY_COLORS.get(_card.definition.rarity, Color("#22AA22"))
 		_base_style.border_color = rarity_color
 		_base_style.set_border_width_all(2)
+
+func _on_mouse_entered() -> void:
+	hand_card_hovered.emit(hand_index)
+
+func _on_mouse_exited() -> void:
+	hand_card_hover_exited.emit()
 
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

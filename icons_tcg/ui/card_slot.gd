@@ -7,6 +7,7 @@ extends PanelContainer
 signal slot_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal slot_hovered(slot_index: int, is_front_row: bool, is_player: bool)
+signal slot_hover_exited(slot_index: int, is_front_row: bool, is_player: bool)
 
 ## Slot identity — set by parent board controller.
 var slot_index: int = 0
@@ -110,6 +111,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
+	mouse_exited.connect(_on_mouse_exited)
 	resized.connect(_enforce_square)
 	_enforce_square()
 	clear_display()
@@ -689,6 +691,9 @@ func _on_gui_input(event: InputEvent) -> void:
 
 func _on_mouse_entered() -> void:
 	slot_hovered.emit(slot_index, is_front_row, is_player)
+
+func _on_mouse_exited() -> void:
+	slot_hover_exited.emit(slot_index, is_front_row, is_player)
 
 func _set_children_mouse_passthrough(node: Node) -> void:
 	for child: Node in node.get_children():

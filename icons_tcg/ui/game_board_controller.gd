@@ -9,6 +9,8 @@ extends VBoxContainer
 
 signal board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool)
+signal board_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool)
+signal board_slot_hover_exited()
 signal identity_clicked(is_player: bool)
 signal deck_clicked(is_player: bool)
 signal graveyard_clicked(is_player: bool)
@@ -115,6 +117,8 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 		slot.is_player = p_is_player
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
+		slot.slot_hovered.connect(_on_slot_hovered)
+		slot.slot_hover_exited.connect(_on_slot_hover_exited)
 		row.add_child(_wrap_slot_in_arc(slot))
 		slots.append(slot)
 
@@ -162,6 +166,8 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		slot.is_player = p_is_player
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
+		slot.slot_hovered.connect(_on_slot_hovered)
+		slot.slot_hover_exited.connect(_on_slot_hover_exited)
 		slots.append(slot)
 
 	# Asymmetric layout: both graveyards face center, both decks face edges.
@@ -288,6 +294,16 @@ func highlight_attackable_creatures(p_is_player: bool) -> void:
 			else:
 				back_slots[i].set_attackable(false)
 
+func get_slot_global_position(slot_index: int, is_front_row: bool, is_player: bool) -> Vector2:
+	var slots: Array[CardSlot]
+	if is_front_row:
+		slots = _player_front_slots if is_player else _opp_front_slots
+	else:
+		slots = _player_back_slots if is_player else _opp_back_slots
+	if slot_index >= 0 and slot_index < slots.size():
+		return slots[slot_index].get_global_rect().get_center()
+	return Vector2.ZERO
+
 func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 	if board_state == null:
 		return {}
@@ -327,6 +343,12 @@ func _on_slot_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) ->
 
 func _on_slot_right_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
 	board_slot_right_clicked.emit(slot_index, is_front_row, p_is_player)
+
+func _on_slot_hovered(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
+	board_slot_hovered.emit(slot_index, is_front_row, p_is_player)
+
+func _on_slot_hover_exited(_slot_index: int, _is_front_row: bool, _is_player: bool) -> void:
+	board_slot_hover_exited.emit()
 
 func _on_identity_clicked(p_is_player: bool) -> void:
 	identity_clicked.emit(p_is_player)

@@ -4,6 +4,8 @@ extends PanelContainer
 
 signal hand_card_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)
+signal hand_card_hovered(hand_index: int)
+signal hand_card_hover_exited()
 
 var _hand_container: HBoxContainer = null
 var _hand_cards: Array[HandCard] = []
@@ -73,6 +75,8 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		hand_card.setup(card, i)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
 		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked)
+		hand_card.hand_card_hovered.connect(_on_card_hovered)
+		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
 
 		# Dim logic
 		var should_dim: bool = false
@@ -88,6 +92,12 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 
 		hand_card.set_dimmed(should_dim)
 		_hand_cards.append(hand_card)
+
+## Returns the global center position of the card at hand_index (for preview positioning).
+func get_card_global_position(hand_index: int) -> Vector2:
+	if hand_index >= 0 and hand_index < _hand_cards.size():
+		return _hand_cards[hand_index].get_global_rect().get_center()
+	return Vector2.ZERO
 
 func select_card(index: int) -> void:
 	deselect_all()
@@ -109,3 +119,9 @@ func _on_card_clicked(hand_index: int) -> void:
 
 func _on_card_right_clicked(hand_index: int) -> void:
 	hand_card_right_clicked.emit(hand_index)
+
+func _on_card_hovered(hand_index: int) -> void:
+	hand_card_hovered.emit(hand_index)
+
+func _on_card_hover_exited() -> void:
+	hand_card_hover_exited.emit()
