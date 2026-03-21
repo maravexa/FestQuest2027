@@ -21,6 +21,7 @@ signal creature_frozen(card: TCGCardInstance)
 
 signal player_play_phase_started(spawn_points: int)
 signal player_combat_action_needed(creature: TCGCardInstance, valid_targets: Array[TCGCardInstance])
+signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
 signal momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary])
@@ -515,12 +516,11 @@ func _run_player_combat(attackers: Array[TCGCardInstance]) -> void:
 		while attacker.can_attack():
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
 			if targets.is_empty():
-				# No creatures to target — damage goes to opponent HP
-				_resolve_direct_player_damage(attacker, false)
-				attacker.combat_turns_remaining -= 1
-				if _check_hp_death():
-					return
-				continue
+				# No creature targets — pause and show arrow preview instead of auto-resolving
+				_waiting_for_player_combat = true
+				_current_combat_creature = attacker
+				player_direct_attacks_pending.emit(_get_all_remaining_attackers())
+				return
 
 			# Wait for player to choose stance + target
 			_waiting_for_player_combat = true
@@ -553,6 +553,23 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	# Find where we left off and continue
 	_continue_player_combat(attackers, attacker)
 
+## Player request: commit all remaining attacks as direct player damage (arrow preview commit).
+func request_commit_direct_attacks() -> void:
+	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
+		return
+	if not _waiting_for_player_combat:
+		return
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(true)
+	for attacker: TCGCardInstance in attackers:
+		while attacker.can_attack():
+			_resolve_direct_player_damage(attacker, false)
+			attacker.combat_turns_remaining -= 1
+			if _check_hp_death():
+				return
+	_execute_end_phase()
+
 ## Player request: skip remaining combat actions.
 func request_skip_combat() -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
@@ -567,10 +584,11 @@ func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: T
 	if last_attacker.can_attack() and last_attacker.is_alive():
 		var targets: Array[TCGCardInstance] = board_state.get_valid_targets(last_attacker, true)
 		if targets.is_empty():
-			_resolve_direct_player_damage(last_attacker, false)
-			last_attacker.combat_turns_remaining -= 1
-			if _check_hp_death():
-				return
+			# No creature targets — pause for arrow preview
+			_waiting_for_player_combat = true
+			_current_combat_creature = last_attacker
+			player_direct_attacks_pending.emit(_get_all_remaining_attackers())
+			return
 		else:
 			_waiting_for_player_combat = true
 			_current_combat_creature = last_attacker
@@ -588,11 +606,11 @@ func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: T
 		while attacker.can_attack():
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
 			if targets.is_empty():
-				_resolve_direct_player_damage(attacker, false)
-				attacker.combat_turns_remaining -= 1
-				if _check_hp_death():
-					return
-				continue
+				# No creature targets — pause for arrow preview
+				_waiting_for_player_combat = true
+				_current_combat_creature = attacker
+				player_direct_attacks_pending.emit(_get_all_remaining_attackers())
+				return
 
 			_waiting_for_player_combat = true
 			_current_combat_creature = attacker
@@ -600,6 +618,14 @@ func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: T
 			return
 
 	_execute_end_phase()
+
+## Returns all player creatures that can still attack this combat phase.
+func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for creature: TCGCardInstance in board_state.get_all_creatures(true):
+		if creature.can_attack():
+			result.append(creature)
+	return result
 
 ## Runs AI combat — fully automated, using ai_controller.decide_combat_action().
 func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:

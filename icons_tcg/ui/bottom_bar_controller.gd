@@ -4,10 +4,12 @@ extends PanelContainer
 
 signal end_phase_pressed
 signal hand_toggle_pressed
+signal skip_attacks_pressed
 
 var _info_label: Label = null
 var _hand_label: Label = null
 var _end_phase_btn: Button = null
+var _skip_attacks_btn: Button = null
 var _hand_toggle_btn: Button = null
 
 func _ready() -> void:
@@ -63,6 +65,15 @@ func _build_ui() -> void:
 	_hand_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	hbox.add_child(_hand_label)
 
+	# Skip Attacks button — shown only during arrow preview, to the left of Commit
+	_skip_attacks_btn = Button.new()
+	_skip_attacks_btn.text = "Skip Attacks"
+	_skip_attacks_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_skip_attacks_btn.custom_minimum_size = Vector2(100, 0)
+	_skip_attacks_btn.visible = false
+	_skip_attacks_btn.pressed.connect(func() -> void: skip_attacks_pressed.emit())
+	hbox.add_child(_skip_attacks_btn)
+
 	# End Phase button — far right
 	_end_phase_btn = Button.new()
 	_end_phase_btn.text = "End Phase"
@@ -98,9 +109,20 @@ func update_hand_count(count: int) -> void:
 
 func set_end_phase_visible(p_visible: bool) -> void:
 	_end_phase_btn.visible = p_visible
+	if not p_visible:
+		_skip_attacks_btn.visible = false
 
 func set_end_phase_label(text: String) -> void:
 	_end_phase_btn.text = text
+
+func show_arrow_preview_buttons() -> void:
+	_end_phase_btn.text = "Commit Attacks"
+	_end_phase_btn.visible = true
+	_end_phase_btn.disabled = false
+	_skip_attacks_btn.visible = true
+
+func hide_arrow_preview_buttons() -> void:
+	_skip_attacks_btn.visible = false
 
 func update_hand_toggle_text(is_expanded: bool) -> void:
 	_hand_toggle_btn.text = "▼ Hand" if is_expanded else "▲ Hand"
