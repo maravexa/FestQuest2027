@@ -85,6 +85,27 @@ func _build_board() -> void:
 	player_back.size_flags_stretch_ratio = 1.0
 	add_child(player_back)
 
+func _make_placeholder() -> Panel:
+	var ph: Panel = Panel.new()
+	ph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ph.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ph.size_flags_stretch_ratio = 1.0
+	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ph_style: StyleBoxFlat = StyleBoxFlat.new()
+	ph_style.bg_color = BOARD_BG
+	ph.add_theme_stylebox_override("panel", ph_style)
+	return ph
+
+func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:
+	var arc: AspectRatioContainer = AspectRatioContainer.new()
+	arc.ratio = 0.667
+	arc.stretch_mode = AspectRatioContainer.STRETCH_HEIGHT_CONTROLS_WIDTH
+	arc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arc.size_flags_stretch_ratio = 1.0
+	arc.add_child(slot)
+	return arc
+
 func _build_front_row(p_is_player: bool) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -96,12 +117,9 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 		slot.slot_index = i
 		slot.is_front_row = true
 		slot.is_player = p_is_player
-		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		slot.size_flags_stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
-		row.add_child(slot)
+		row.add_child(_wrap_slot_in_arc(slot))
 		slots.append(slot)
 
 	if p_is_player:
@@ -116,8 +134,9 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 4)
 
-	# Back row layout: [GY] [Icon] [Icon] [Identity] [Icon] [Icon] [Deck]
-	# stretch_ratios: 1x each card/gy/deck, 1.5x identity = 7.5 total
+	# Back row layout (9 positions, all 1x):
+	# Player:   [Empty] [GY] [Icon] [Icon] [Player] [Icon] [Icon] [Deck] [Empty]
+	# Opponent: [Empty] [Deck] [Icon] [Icon] [Opponent] [Icon] [Icon] [GY] [Empty]
 
 	var gy: GraveyardSquare = GraveyardSquare.new()
 	gy.setup(p_is_player)
@@ -136,7 +155,7 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	var identity: IdentitySquare = IdentitySquare.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	identity.size_flags_stretch_ratio = 1.5
+	identity.size_flags_stretch_ratio = 1.0
 	identity.identity_clicked.connect(_on_identity_clicked)
 
 	var slots: Array[CardSlot] = []
@@ -145,32 +164,34 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		slot.slot_index = i
 		slot.is_front_row = false
 		slot.is_player = p_is_player
-		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		slot.size_flags_stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
 		slots.append(slot)
 
-	# Asymmetric layout: both graveyards face center, both decks face edges
+	# Asymmetric layout: both graveyards face center, both decks face edges.
+	# Placeholder spacers at each end bring total to 9 positions (matching front row).
 	if p_is_player:
+		row.add_child(_make_placeholder())
 		row.add_child(gy)
 		for i: int in range(Constants.BACK_ROW_SIZE):
-			row.add_child(slots[i])
+			row.add_child(_wrap_slot_in_arc(slots[i]))
 			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		row.add_child(dk)
+		row.add_child(_make_placeholder())
 		_player_back_slots = slots
 		_player_identity = identity
 		_player_deck = dk
 		_player_graveyard = gy
 	else:
+		row.add_child(_make_placeholder())
 		row.add_child(dk)
 		for i: int in range(Constants.BACK_ROW_SIZE):
-			row.add_child(slots[i])
+			row.add_child(_wrap_slot_in_arc(slots[i]))
 			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		row.add_child(gy)
+		row.add_child(_make_placeholder())
 		_opp_back_slots = slots
 		_opp_identity = identity
 		_opp_deck = dk
