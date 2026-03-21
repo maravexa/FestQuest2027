@@ -55,13 +55,13 @@ func _build_board() -> void:
 	# Row 1: Opponent back row — stretch_ratio 1 (25% of board)
 	var opp_back: HBoxContainer = _build_back_row(false)
 	opp_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	opp_back.stretch_ratio = 1.0
+	opp_back.size_flags_stretch_ratio = 1.0
 	add_child(opp_back)
 
 	# Row 2: Opponent front row — stretch_ratio 1 (25% of board)
 	var opp_front: HBoxContainer = _build_front_row(false)
 	opp_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	opp_front.stretch_ratio = 1.0
+	opp_front.size_flags_stretch_ratio = 1.0
 	add_child(opp_front)
 
 	# Center divider — thin separator, does not grow
@@ -70,19 +70,19 @@ func _build_board() -> void:
 	divider.custom_minimum_size = Vector2(0, 4)
 	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	divider.stretch_ratio = 0.0
+	divider.size_flags_stretch_ratio = 0.0
 	add_child(divider)
 
 	# Row 3: Player front row — stretch_ratio 1 (25% of board)
 	var player_front: HBoxContainer = _build_front_row(true)
 	player_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	player_front.stretch_ratio = 1.0
+	player_front.size_flags_stretch_ratio = 1.0
 	add_child(player_front)
 
 	# Row 4: Player back row — stretch_ratio 1 (25% of board)
 	var player_back: HBoxContainer = _build_back_row(true)
 	player_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	player_back.stretch_ratio = 1.0
+	player_back.size_flags_stretch_ratio = 1.0
 	add_child(player_back)
 
 func _build_front_row(p_is_player: bool) -> HBoxContainer:
@@ -98,7 +98,7 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 		slot.is_player = p_is_player
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		slot.stretch_ratio = 1.0
+		slot.size_flags_stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
 		row.add_child(slot)
@@ -123,20 +123,20 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	gy.setup(p_is_player)
 	gy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gy.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gy.stretch_ratio = 1.0
+	gy.size_flags_stretch_ratio = 1.0
 	gy.graveyard_clicked.connect(_on_graveyard_clicked)
 
 	var dk: DeckSquare = DeckSquare.new()
 	dk.setup(p_is_player)
 	dk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dk.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	dk.stretch_ratio = 1.0
+	dk.size_flags_stretch_ratio = 1.0
 	dk.deck_clicked.connect(_on_deck_clicked)
 
 	var identity: IdentitySquare = IdentitySquare.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	identity.stretch_ratio = 1.5
+	identity.size_flags_stretch_ratio = 1.5
 	identity.identity_clicked.connect(_on_identity_clicked)
 
 	var slots: Array[CardSlot] = []
@@ -147,7 +147,7 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		slot.is_player = p_is_player
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		slot.stretch_ratio = 1.0
+		slot.size_flags_stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
 		slots.append(slot)
