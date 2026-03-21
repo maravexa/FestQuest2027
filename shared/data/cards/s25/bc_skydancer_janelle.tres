@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Silk Binder"
+description = ""
+keyword = &""
+damage_modifier = 2
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Silk Climb"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 3
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Graceful Transitions"
+description = "Auto switch to DEF stance at end of turn"
+keyword = &"GRACEFUL_TRANSITIONS"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"bc_skydancer_janelle"
+card_name = "Skydancer Janelle"
+season = 0
+rarity = 2
+card_class = 0
+subclass = "Acrobat"
+faction = 3
+living_type = 0
+hp = 5
+attack = 2
+defense = 2
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"bc_skydancer_janelle"
+art_battle = null
+art_thumbnail = null
+flavor_text = ""
+original_csv_id = "129"

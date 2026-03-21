@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Power Slide"
+description = "+3 passthrough DMG"
+keyword = &"MOMENTUM"
+damage_modifier = 5
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Cannonball"
+description = "+2 DEF"
+keyword = &""
+damage_modifier = 0
+shield_modifier = 2
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Aura Farm"
+description = "Heal 2 HP per turn"
+keyword = &"AURA_FARM"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_sliding_christian"
+card_name = "Sliding Christian"
+season = 0
+rarity = 2
+card_class = 0
+subclass = "Slider"
+faction = 2
+living_type = 0
+hp = 4
+attack = 3
+defense = 2
+speed = 1
+keywords = Array[StringName]([&"MOMENTUM"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"tf_sliding_christian"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Some stay he's still aura farming to this day"
+original_csv_id = "65"

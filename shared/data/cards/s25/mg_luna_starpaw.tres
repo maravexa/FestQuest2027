@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fetch"
+description = "+3 DMG, 50% chance to steal"
+keyword = &""
+damage_modifier = 3
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 4
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Herd"
+description = "+3 DEF, 50% chance to dodge"
+keyword = &""
+damage_modifier = 0
+shield_modifier = 3
+speed_modifier = 0
+attack_type = 0
+element = 4
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Companion"
+description = "+2 spell power with Spellweaver Jess"
+keyword = &"COMPANION"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_luna_starpaw"
+card_name = "Luna Starpaw"
+season = 0
+rarity = 3
+card_class = 0
+subclass = "War Dog"
+faction = 1
+living_type = 0
+hp = 4
+attack = 3
+defense = 2
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &"mg_luna_starpaw"
+creature_tag = &"mg_luna_starpaw"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Loyal & loving companion to Spellweaver Jess and Grilldaddy Seth"
+original_csv_id = "34"
