@@ -49,6 +49,11 @@ var _combat_log: CombatLogController = null
 var _bottom_bar: BottomBarController = null
 var _post_game: PostGameController = null
 
+# Hand panel (drop-up)
+var _hand_panel: PanelContainer = null
+var _hand_expanded: bool = false
+const HAND_PANEL_HEIGHT: float = 150.0
+
 # Stance selection UI
 var _stance_panel: PanelContainer = null
 var _stance_atk_btn: Button = null
@@ -90,31 +95,43 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", 0)
 	margin.add_child(vbox)
 
-	# Top bar — combat log collapsed bar (5% height, fixed min 40px, does not grow)
+	# Combat log — top bar always visible, log panel expands downward pushing board
 	_combat_log = CombatLogController.new()
 	_combat_log.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	vbox.add_child(_combat_log)
 
-	# Game board (65% of flexible space — stretch_ratio 13)
+	# Game board — takes all remaining flexible space
 	_game_board = GameBoardController.new()
 	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_game_board.size_flags_stretch_ratio = 13.0
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	vbox.add_child(_game_board)
 
-	# Hand area (20% of flexible space — stretch_ratio 4)
-	_hand_area = HandAreaController.new()
-	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hand_area.size_flags_stretch_ratio = 4.0
-	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
-	vbox.add_child(_hand_area)
+	# Hand panel — collapsed by default, slides up between board and bottom bar
+	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
+	hand_panel_style.bg_color = Color(0.12, 0.12, 0.2, 0.95)
+	hand_panel_style.border_color = Color("#444466")
+	hand_panel_style.border_width_top = 1
+	_hand_panel = PanelContainer.new()
+	_hand_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hand_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_hand_panel.custom_minimum_size = Vector2(0, 0)
+	_hand_panel.visible = false
+	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
+	vbox.add_child(_hand_panel)
 
-	# Bottom bar (5% height, fixed min 36px, does not grow)
+	_hand_area = HandAreaController.new()
+	_hand_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
+	_hand_panel.add_child(_hand_area)
+
+	# Bottom bar — always visible, fixed min 36px
 	_bottom_bar = BottomBarController.new()
 	_bottom_bar.size_flags_vertical = Control.SIZE_SHRINK_END
 	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
+	_bottom_bar.hand_toggle_pressed.connect(_toggle_hand)
 	vbox.add_child(_bottom_bar)
 
 	# Stance selection panel (overlay, hidden by default)
@@ -328,6 +345,8 @@ func _on_phase_changed(phase: Constants.TurnPhase) -> void:
 	_bottom_bar.update_phase(match_manager.current_turn, phase)
 	if not match_manager.is_player_turn:
 		_bottom_bar.set_end_phase_visible(false)
+	if phase == Constants.TurnPhase.COMBAT and _hand_expanded:
+		_toggle_hand()  # Auto-close hand when combat starts
 
 func _on_play_phase_started(spawn_points: int) -> void:
 	interaction_state = InteractionState.PLAY_IDLE
@@ -335,6 +354,8 @@ func _on_play_phase_started(spawn_points: int) -> void:
 	_refresh_hand()
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.PLAY)
 	_refresh_all()
+	if not _hand_expanded:
+		_toggle_hand()  # Auto-open hand so player can see their cards
 
 func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int) -> void:
 	var side: String = "You" if card.owner_is_player else "Opponent"
@@ -697,6 +718,18 @@ func _on_end_phase_pressed() -> void:
 func _on_exit_requested() -> void:
 	# Return to menu
 	match_finished.emit("exit", "back")
+
+func _toggle_hand() -> void:
+	_hand_expanded = not _hand_expanded
+	var tween: Tween = create_tween()
+	if _hand_expanded:
+		_hand_panel.visible = true
+		tween.tween_property(_hand_panel, "custom_minimum_size:y", HAND_PANEL_HEIGHT, 0.2)
+		_bottom_bar.update_hand_toggle_text(true)
+	else:
+		tween.tween_property(_hand_panel, "custom_minimum_size:y", 0.0, 0.2)
+		tween.tween_callback(func() -> void: _hand_panel.visible = false)
+		_bottom_bar.update_hand_toggle_text(false)
 
 # ---------------------------------------------------------------------------
 # Post-game actions

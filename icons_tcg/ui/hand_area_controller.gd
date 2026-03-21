@@ -54,7 +54,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	# Calculate card width: fit all cards with 8px gaps, capped at 120px each.
 	# When 8+ cards are in hand the cards compress proportionally so all remain visible.
 	const MAX_CARD_WIDTH: float = 120.0
-	const CARD_HEIGHT: float = 80.0
+	const CARD_HEIGHT: float = 130.0
 	const GAP: float = 8.0
 	var card_count: int = hand.size()
 	var available_width: float = _hand_container.size.x

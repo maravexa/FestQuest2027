@@ -1,0 +1,20 @@
+# Godot 4.x
+.godot/
+*.uid
+# Exports
+*.export.cfg
+export_presets.cfg
+# Mono/.NET (if using C#)
+.mono/
+data_*/
+mono_crash.*.json
+# OS generated
+.DS_Store
+Thumbs.db
+desktop.ini
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

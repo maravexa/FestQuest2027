@@ -29,6 +29,15 @@ const EMPTY_BG := Color("#2A2A3E")
 const EMPTY_BORDER := Color("#444466")
 const STUN_OVERLAY := Color(0.2, 0.2, 0.2, 0.5)
 const FROZEN_COLOR := Color("#44DDFF")
+const CARD_ASPECT_RATIO := 5.0 / 7.0  # width / height (standard playing card)
+
+# ---------------------------------------------------------------------------
+# UI references — card frame (aspect-ratio card rectangle inside square slot)
+# ---------------------------------------------------------------------------
+
+var _center_container: CenterContainer = null
+var _card_frame: PanelContainer = null
+var _card_frame_style: StyleBoxFlat = null
 
 # ---------------------------------------------------------------------------
 # UI references — portrait layout (ATTACK stance)
@@ -105,18 +114,55 @@ func _enforce_square() -> void:
 	# Keep height equal to width so both portrait and landscape card orientations
 	# render cleanly — portrait centers horizontally, landscape centers vertically.
 	custom_minimum_size.y = size.x
+	_update_card_frame_size()
+
+func _update_card_frame_size() -> void:
+	if _card_frame == null:
+		return
+	var slot_size: float = min(size.x, size.y)
+	if slot_size <= 0.0:
+		return
+	var card_w: float
+	var card_h: float
+	var is_portrait: bool = (_portrait_layout == null or _portrait_layout.visible)
+	if is_portrait:
+		# Portrait: height fills slot, width derived from aspect ratio
+		card_h = slot_size
+		card_w = slot_size * CARD_ASPECT_RATIO
+	else:
+		# Landscape: width fills slot, height derived from aspect ratio
+		card_w = slot_size
+		card_h = slot_size * CARD_ASPECT_RATIO
+	_card_frame.custom_minimum_size = Vector2(card_w, card_h)
+	_card_frame.size = Vector2(card_w, card_h)
 
 func _build_ui() -> void:
+	# Slot background — plain square, no content margin, slot-level highlights go here
 	_base_style = StyleBoxFlat.new()
 	_base_style.bg_color = EMPTY_BG
 	_base_style.border_color = EMPTY_BORDER
 	_base_style.set_border_width_all(1)
 	_base_style.set_corner_radius_all(3)
-	_base_style.set_content_margin_all(3)
 	add_theme_stylebox_override("panel", _base_style)
 
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	# CenterContainer fills the slot and centers the card frame within it
+	_center_container = CenterContainer.new()
+	_center_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_center_container.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_center_container)
+
+	# CardFrame is the actual card rectangle with guild-colored border
+	_card_frame = PanelContainer.new()
+	_card_frame_style = StyleBoxFlat.new()
+	_card_frame_style.bg_color = Color("#1E1E2E")
+	_card_frame_style.border_color = EMPTY_BORDER
+	_card_frame_style.set_border_width_all(2)
+	_card_frame_style.set_corner_radius_all(4)
+	_card_frame.add_theme_stylebox_override("panel", _card_frame_style)
+	_center_container.add_child(_card_frame)
 
 	_build_portrait_layout()
 	_build_landscape_layout()
@@ -128,14 +174,14 @@ func _build_portrait_layout() -> void:
 	_portrait_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_layout.add_theme_constant_override("separation", 1)
-	add_child(_portrait_layout)
+	_card_frame.add_child(_portrait_layout)
 
-	# Title row: name anchored left (z=0), stats anchored right (z=1, opaque bg)
+	# Title row: 10% of card height via stretch ratio
 	_portrait_title_row = Control.new()
-	_portrait_title_row.custom_minimum_size.y = 18
 	_portrait_title_row.clip_contents = true
 	_portrait_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_title_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_portrait_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_title_row.size_flags_stretch_ratio = 0.1
 	_portrait_layout.add_child(_portrait_title_row)
 
 	_portrait_name_label = Label.new()
@@ -144,7 +190,7 @@ func _build_portrait_layout() -> void:
 	_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_portrait_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_portrait_name_label.z_index = 0
-	_portrait_name_label.add_theme_font_size_override("font_size", 9)
+	_portrait_name_label.add_theme_font_size_override("font_size", 12)
 	_portrait_title_row.add_child(_portrait_name_label)
 
 	_portrait_stats_label = RichTextLabel.new()
@@ -155,13 +201,14 @@ func _build_portrait_layout() -> void:
 	_portrait_stats_label.z_index = 1
 	_portrait_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_portrait_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_portrait_stats_label.add_theme_font_size_override("normal_font_size", 9)
+	_portrait_stats_label.add_theme_font_size_override("normal_font_size", 12)
 	_portrait_title_row.add_child(_portrait_stats_label)
 
-	# Art container — takes all remaining vertical space
+	# Art container: 80% of card height via stretch ratio
 	_portrait_art_panel = PanelContainer.new()
 	_portrait_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_art_panel.size_flags_stretch_ratio = 0.8
 	var portrait_art_style: StyleBoxFlat = StyleBoxFlat.new()
 	portrait_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	portrait_art_style.set_corner_radius_all(2)
@@ -182,11 +229,11 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance row: ATK left, | center, DEF right
+	# Stance row: 10% of card height via stretch ratio
 	_portrait_stance_row = Control.new()
-	_portrait_stance_row.custom_minimum_size.y = 16
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_stance_row.size_flags_stretch_ratio = 0.1
 	_portrait_layout.add_child(_portrait_stance_row)
 
 	_portrait_atk_label = RichTextLabel.new()
@@ -197,7 +244,7 @@ func _build_portrait_layout() -> void:
 	_portrait_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_portrait_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
 	_portrait_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_atk_label.add_theme_font_size_override("normal_font_size", 8)
+	_portrait_atk_label.add_theme_font_size_override("normal_font_size", 11)
 	_portrait_stance_row.add_child(_portrait_atk_label)
 
 	_portrait_divider_label = Label.new()
@@ -207,7 +254,7 @@ func _build_portrait_layout() -> void:
 	_portrait_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_portrait_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_portrait_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_portrait_divider_label.add_theme_font_size_override("font_size", 8)
+	_portrait_divider_label.add_theme_font_size_override("font_size", 11)
 	_portrait_stance_row.add_child(_portrait_divider_label)
 
 	_portrait_def_label = RichTextLabel.new()
@@ -219,7 +266,7 @@ func _build_portrait_layout() -> void:
 	_portrait_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_portrait_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_portrait_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_def_label.add_theme_font_size_override("normal_font_size", 8)
+	_portrait_def_label.add_theme_font_size_override("normal_font_size", 11)
 	_portrait_stance_row.add_child(_portrait_def_label)
 
 func _build_landscape_layout() -> void:
@@ -228,7 +275,7 @@ func _build_landscape_layout() -> void:
 	_landscape_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_landscape_layout.add_theme_constant_override("separation", 2)
 	_landscape_layout.visible = false
-	add_child(_landscape_layout)
+	_card_frame.add_child(_landscape_layout)
 
 	# Art on left (35% of width)
 	_landscape_art_panel = PanelContainer.new()
@@ -263,12 +310,12 @@ func _build_landscape_layout() -> void:
 	_landscape_info_col.add_theme_constant_override("separation", 1)
 	_landscape_layout.add_child(_landscape_info_col)
 
-	# Title row: name anchored left (z=0), stats anchored right (z=1, opaque bg)
+	# Title row: 50% of info column height via stretch ratio
 	_landscape_title_row = Control.new()
-	_landscape_title_row.custom_minimum_size.y = 18
 	_landscape_title_row.clip_contents = true
 	_landscape_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_title_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_landscape_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_title_row.size_flags_stretch_ratio = 0.5
 	_landscape_info_col.add_child(_landscape_title_row)
 
 	_landscape_name_label = Label.new()
@@ -277,7 +324,7 @@ func _build_landscape_layout() -> void:
 	_landscape_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_landscape_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_landscape_name_label.z_index = 0
-	_landscape_name_label.add_theme_font_size_override("font_size", 9)
+	_landscape_name_label.add_theme_font_size_override("font_size", 12)
 	_landscape_title_row.add_child(_landscape_name_label)
 
 	_landscape_stats_label = RichTextLabel.new()
@@ -288,14 +335,14 @@ func _build_landscape_layout() -> void:
 	_landscape_stats_label.z_index = 1
 	_landscape_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_landscape_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_landscape_stats_label.add_theme_font_size_override("normal_font_size", 9)
+	_landscape_stats_label.add_theme_font_size_override("normal_font_size", 12)
 	_landscape_title_row.add_child(_landscape_stats_label)
 
-	# Stance row: ATK left, | center, DEF right
+	# Stance row: 50% of info column height via stretch ratio
 	_landscape_stance_row = Control.new()
-	_landscape_stance_row.custom_minimum_size.y = 16
 	_landscape_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	_landscape_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_stance_row.size_flags_stretch_ratio = 0.5
 	_landscape_info_col.add_child(_landscape_stance_row)
 
 	_landscape_atk_label = RichTextLabel.new()
@@ -306,7 +353,7 @@ func _build_landscape_layout() -> void:
 	_landscape_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_landscape_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
 	_landscape_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_atk_label.add_theme_font_size_override("normal_font_size", 8)
+	_landscape_atk_label.add_theme_font_size_override("normal_font_size", 11)
 	_landscape_stance_row.add_child(_landscape_atk_label)
 
 	_landscape_divider_label = Label.new()
@@ -316,7 +363,7 @@ func _build_landscape_layout() -> void:
 	_landscape_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_landscape_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_landscape_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_landscape_divider_label.add_theme_font_size_override("font_size", 8)
+	_landscape_divider_label.add_theme_font_size_override("font_size", 11)
 	_landscape_stance_row.add_child(_landscape_divider_label)
 
 	_landscape_def_label = RichTextLabel.new()
@@ -328,11 +375,11 @@ func _build_landscape_layout() -> void:
 	_landscape_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_landscape_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_landscape_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_def_label.add_theme_font_size_override("normal_font_size", 8)
+	_landscape_def_label.add_theme_font_size_override("normal_font_size", 11)
 	_landscape_stance_row.add_child(_landscape_def_label)
 
 func _build_overlays() -> void:
-	# Sleeping card back — covers both layouts
+	# Sleeping card back — covers the card frame (portrait orientation)
 	_sleeping_card_back = PanelContainer.new()
 	_sleeping_card_back.visible = false
 	_sleeping_card_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -352,14 +399,14 @@ func _build_overlays() -> void:
 	sleep_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sleep_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_sleeping_card_back.add_child(sleep_label)
-	add_child(_sleeping_card_back)
+	_card_frame.add_child(_sleeping_card_back)
 
-	# Stun/frozen overlay — on top of both layouts
+	# Stun/frozen overlay — covers the card frame contents
 	_overlay_container = Control.new()
 	_overlay_container.visible = false
 	_overlay_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_overlay_container)
+	_card_frame.add_child(_overlay_container)
 
 	_overlay_label = Label.new()
 	_overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -369,7 +416,7 @@ func _build_overlays() -> void:
 	_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 	_overlay_container.add_child(_overlay_label)
 
-	# Attack indicator — subtle glow strip at bottom
+	# Attack indicator — subtle glow strip at bottom of the slot (not the card frame)
 	_attack_indicator = Panel.new()
 	_attack_indicator.visible = false
 	_attack_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -381,7 +428,7 @@ func _build_overlays() -> void:
 	add_child(_attack_indicator)
 
 func _build_pip_overlay() -> void:
-	# Pip overlay anchored to the bottom edge — pips straddle the border
+	# Pip overlay anchored to the bottom edge of the slot — pips straddle the border
 	_pip_overlay = Control.new()
 	_pip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pip_overlay.z_index = 1
@@ -414,6 +461,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
 		_update_pips(null)
+		_update_card_frame_size()
 		return
 
 	_sleeping_card_back.visible = false
@@ -428,13 +476,14 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	else:
 		_portrait_layout.visible = is_portrait
 		_landscape_layout.visible = not is_portrait
+		_update_card_frame_size()
 
 	# Build shared data
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
 
-	# Border color = guild fill color
-	_base_style.border_color = guild_color
+	# Card frame border color = guild fill color
+	_card_frame_style.border_color = guild_color
 
 	# Update portrait layout
 	_update_title_row(_card, _portrait_name_label, _portrait_stats_label)
@@ -478,9 +527,10 @@ func clear_display() -> void:
 	_landscape_guild_fallback.visible = true
 	_landscape_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
 
-	_base_style.border_color = EMPTY_BORDER
+	_card_frame_style.border_color = EMPTY_BORDER
 	_base_style.bg_color = EMPTY_BG
 	_update_pips(null)
+	_update_card_frame_size()
 
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
@@ -499,12 +549,11 @@ func set_highlight(highlight_type: String) -> void:
 			_base_style.set_border_width_all(2)
 		_:
 			_base_style.set_border_width_all(1)
+			_base_style.border_color = EMPTY_BORDER
 			if _card != null:
-				_base_style.border_color = Constants.GUILD_FILL_COLORS.get(
+				_card_frame_style.border_color = Constants.GUILD_FILL_COLORS.get(
 					_card.definition.faction, EMPTY_BORDER
 				)
-			else:
-				_base_style.border_color = EMPTY_BORDER
 
 func set_attackable(can_attack: bool) -> void:
 	_can_attack = can_attack
@@ -515,7 +564,7 @@ func set_attackable(can_attack: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _get_card_background_color() -> Color:
-	return _base_style.bg_color
+	return _card_frame_style.bg_color
 
 func _update_title_row(card_instance: TCGCardInstance, name_label: Label, stats_label: RichTextLabel) -> void:
 	var is_undead: bool = (card_instance.definition.living_type == Constants.LivingType.UNDEAD)
@@ -625,12 +674,14 @@ func _animate_stance_switch(to_portrait: bool) -> void:
 	if _tween != null and _tween.is_running():
 		_tween.kill()
 	_tween = create_tween()
-	_tween.tween_property(self, "scale:x", 0.0, 0.1)
+	# Animate the card frame flip, not the entire slot
+	_tween.tween_property(_card_frame, "scale:x", 0.0, 0.1)
 	_tween.tween_callback(func() -> void:
 		_portrait_layout.visible = to_portrait
 		_landscape_layout.visible = not to_portrait
+		_update_card_frame_size()
 	)
-	_tween.tween_property(self, "scale:x", 1.0, 0.1)
+	_tween.tween_property(_card_frame, "scale:x", 1.0, 0.1)
 
 # ---------------------------------------------------------------------------
 # Input
