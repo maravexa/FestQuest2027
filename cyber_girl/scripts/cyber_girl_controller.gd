@@ -32,6 +32,7 @@ func _on_icons_tcg_pressed() -> void:
 	var filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
 	var context: Dictionary = {
 		"season_filter": filter,
+		"board_theme": "cyber",
 		"mode": "menu",
 	}
 	GameLayerMgr.push_layer(TCG_MAIN_PATH, context)

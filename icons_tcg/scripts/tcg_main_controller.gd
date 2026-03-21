@@ -119,10 +119,13 @@ func _start_battle(config: Dictionary) -> void:
 	var player_guild: Constants.GuildFaction = config["player_guild"]
 	var opponent_guild: Constants.GuildFaction = config["opponent_guild"]
 	var sf: Array = config.get("season_filter", season_filter)
+	var board_theme: String = context.get("board_theme", "")
+	if board_theme.is_empty():
+		board_theme = "cyber" if Constants.Season.S27 in sf else "parchment"
 
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
-		player_guild, opponent_guild
+		player_guild, opponent_guild, board_theme
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 

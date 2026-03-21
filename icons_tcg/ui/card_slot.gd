@@ -29,8 +29,8 @@ var _resize_timer: Timer = null
 # Design constants
 # ---------------------------------------------------------------------------
 
-const EMPTY_BG := Color("#2A2A3E")
-const EMPTY_BORDER := Color("#444466")
+const EMPTY_BG := Color(0.5, 0.5, 0.5, 0.12)
+const EMPTY_BORDER := Color(0.5, 0.5, 0.5, 0.15)
 const STUN_OVERLAY := Color(0.2, 0.2, 0.2, 0.5)
 const FROZEN_COLOR := Color("#44DDFF")
 const CARD_ASPECT_RATIO := 5.0 / 7.0  # width / height (standard playing card)
@@ -530,22 +530,32 @@ func clear_display() -> void:
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
 	match highlight_type:
-		"attackable", "spawn_valid":
+		"spawn_valid":
+			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.25)
 			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.6)
 			_base_style.set_border_width_all(2)
+		"attackable":
+			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.2)
+			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.5)
+			_base_style.set_border_width_all(2)
 		"selected":
+			_base_style.bg_color = Color(1.0, 0.95, 0.7, 0.35)
 			_base_style.border_color = Color(1.0, 0.95, 0.7, 0.8)
 			_base_style.set_border_width_all(3)
 		"valid_target":
+			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		"heal_living":
+			_base_style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
 			_base_style.border_color = Color(0.1, 0.8, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		"heal_undead":
+			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		_:
+			_base_style.bg_color = EMPTY_BG
 			_base_style.set_border_width_all(1)
 			_base_style.border_color = EMPTY_BORDER
 			if _card != null:

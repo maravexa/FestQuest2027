@@ -38,6 +38,7 @@ func _on_casual_pressed() -> void:
 	var opponent_data: Dictionary = _generate_casual_opponent()
 	GameLayerMgr.push_layer(TCG_MAIN_PATH, {
 		"season_filter": _season_filter,
+		"board_theme": "parchment",
 		"mode": "casual",
 		"opponent": opponent_data,
 	})
@@ -46,12 +47,14 @@ func _on_casual_pressed() -> void:
 func _on_brackets_pressed() -> void:
 	GameLayerMgr.push_layer(BRACKET_SELECTOR_PATH, {
 		"season_filter": _season_filter,
+		"board_theme": "parchment",
 	})
 
 
 func _on_deck_builder_pressed() -> void:
 	GameLayerMgr.push_layer(TCG_MAIN_PATH, {
 		"season_filter": _season_filter,
+		"board_theme": "parchment",
 		"mode": "deck_builder",
 	})
 

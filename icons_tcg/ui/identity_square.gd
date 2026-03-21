@@ -22,6 +22,7 @@ var _guild_panel: PanelContainer = null
 var _guild_name_label: Label = null
 
 var _fill_style: StyleBoxFlat = null
+var _base_style: StyleBoxFlat = null
 var _resize_timer: Timer = null
 
 func _ready() -> void:
@@ -77,13 +78,13 @@ func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var base_style: StyleBoxFlat = StyleBoxFlat.new()
-	base_style.bg_color = Color("#1A1A2E")
-	base_style.set_border_width_all(1)
-	base_style.border_color = Color("#444466")
-	base_style.set_corner_radius_all(3)
-	base_style.set_content_margin_all(2)
-	add_theme_stylebox_override("panel", base_style)
+	_base_style = StyleBoxFlat.new()
+	_base_style.bg_color = Color(0, 0, 0, 0)
+	_base_style.set_border_width_all(2)
+	_base_style.border_color = Color(0.5, 0.5, 0.5, 0.3)
+	_base_style.set_corner_radius_all(3)
+	_base_style.set_content_margin_all(2)
+	add_theme_stylebox_override("panel", _base_style)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -165,8 +166,13 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	_current_hp = max_hp
 	_is_player = p_is_player
 
-	# Guild fill color
-	var fill_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	# Outer border + background: guild color at 30% / 60% opacity
+	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	_base_style.bg_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.3)
+	_base_style.border_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.6)
+
+	# Guild fill panel: solid guild color (internal panel shows the faction color)
+	var fill_color: Color = guild_color
 	var guild_style: StyleBoxFlat = _guild_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
 	guild_style.bg_color = fill_color
 	_guild_panel.add_theme_stylebox_override("panel", guild_style)
