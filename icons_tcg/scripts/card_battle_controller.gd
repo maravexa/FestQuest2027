@@ -620,7 +620,6 @@ func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bo
 	var success: bool = match_manager.request_spawn(selected_hand_index, row, slot_index)
 	if success:
 		_cancel_current_selection()
-		_refresh_hand()
 		_refresh_after_action()
 	else:
 		_combat_log.add_event("Cannot spawn there", "warning")
@@ -644,7 +643,6 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		var success: bool = match_manager.request_equip_gear(selected_hand_index, creature)
 		if success:
 			_cancel_current_selection()
-			_refresh_hand()
 			_refresh_after_action()
 		else:
 			_combat_log.add_event("Cannot equip there", "warning")

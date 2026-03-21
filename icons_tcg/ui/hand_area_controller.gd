@@ -49,8 +49,10 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 
 func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
-	# Clear existing hand cards
+	# Clear existing hand cards — remove_child first so the container is empty
+	# before the await, preventing duplicates when update_hand() is called twice.
 	for child: Node in _hand_container.get_children():
+		_hand_container.remove_child(child)
 		child.queue_free()
 	_hand_cards.clear()
 	_selected_index = -1
