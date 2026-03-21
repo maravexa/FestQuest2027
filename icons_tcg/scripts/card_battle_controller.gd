@@ -46,12 +46,14 @@ var _combat_log: CombatLogController = null
 var _bottom_bar: BottomBarController = null
 var _post_game: PostGameController = null
 
-# Hand panel (drop-up)
+# Hand panel (overlay)
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
-const HAND_PANEL_HEIGHT: float = 150.0
 
 const AI_ACTION_DELAY: float = 0.4
+const HAND_PANEL_HEIGHT: float = 200.0
+const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
+const BOTTOM_BAR_HEIGHT: float = 36.0
 
 # ---------------------------------------------------------------------------
 # Setup
@@ -86,13 +88,13 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", 0)
 	margin.add_child(vbox)
 
-	# Combat log — top bar always visible, log panel expands downward pushing board
+	# Combat log — top bar always visible; log panel is an overlay (not in vbox)
 	_combat_log = CombatLogController.new()
 	_combat_log.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	vbox.add_child(_combat_log)
 
-	# Game board — takes all remaining flexible space
+	# Game board — always fills the full remaining height between bars
 	_game_board = GameBoardController.new()
 	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
@@ -100,31 +102,43 @@ func _build_layout() -> void:
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	vbox.add_child(_game_board)
 
-	# Hand panel — collapsed by default, slides up between board and bottom bar
-	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	hand_panel_style.bg_color = Color(0.12, 0.12, 0.2, 0.95)
-	hand_panel_style.border_color = Color("#444466")
-	hand_panel_style.border_width_top = 1
-	_hand_panel = PanelContainer.new()
-	_hand_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hand_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_hand_panel.custom_minimum_size = Vector2(0, 0)
-	_hand_panel.visible = false
-	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
-	vbox.add_child(_hand_panel)
-
-	_hand_area = HandAreaController.new()
-	_hand_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
-	_hand_panel.add_child(_hand_area)
-
 	# Bottom bar — always visible, fixed min 36px
 	_bottom_bar = BottomBarController.new()
 	_bottom_bar.size_flags_vertical = Control.SIZE_SHRINK_END
 	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
 	_bottom_bar.hand_toggle_pressed.connect(_toggle_hand)
 	vbox.add_child(_bottom_bar)
+
+	# Attach the combat log expandable panel as an overlay on top of the board.
+	# Must be called after margin is added so we have the correct parent reference.
+	_combat_log.attach_overlay(self, TOP_BAR_HEIGHT)
+
+	# Hand overlay — anchored to bottom of viewport, above bottom bar.
+	# Fully opaque dark panel that floats over the board (does not resize it).
+	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
+	hand_panel_style.bg_color = Color(0.08, 0.08, 0.15, 1.0)
+	hand_panel_style.border_color = Color(0.25, 0.25, 0.4, 1.0)
+	hand_panel_style.border_width_top = 2
+	hand_panel_style.corner_radius_top_left = 8
+	hand_panel_style.corner_radius_top_right = 8
+	_hand_panel = PanelContainer.new()
+	_hand_panel.anchor_left = 0.0
+	_hand_panel.anchor_right = 1.0
+	_hand_panel.anchor_top = 1.0
+	_hand_panel.anchor_bottom = 1.0
+	_hand_panel.offset_left = 0.0
+	_hand_panel.offset_right = 0.0
+	_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + HAND_PANEL_HEIGHT)
+	_hand_panel.offset_bottom = -BOTTOM_BAR_HEIGHT
+	_hand_panel.visible = false
+	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
+	add_child(_hand_panel)
+
+	_hand_area = HandAreaController.new()
+	_hand_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
+	_hand_panel.add_child(_hand_area)
 
 	# Post-game overlay (hidden by default)
 	_post_game = PostGameController.new()
@@ -512,7 +526,7 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 
 	for i: int in range(slots.size()):
 		if i < visual_slots.size() and slots[i] == null:
-			visual_slots[i].set_highlight("valid_target")
+			visual_slots[i].set_highlight("spawn_valid")
 
 func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
@@ -647,6 +661,33 @@ func _on_board_slot_right_clicked(_slot_index: int, _is_front_row: bool, _is_pla
 
 	# Refresh board to show the portrait ↔ landscape flip and updated stats
 	_game_board.refresh_full_board()
+	_game_board.clear_all_highlights()
+
+	# Re-apply selection highlight on the attacker (cleared by refresh)
+	var slot_info: Dictionary = _game_board.get_slot_for_card(selected_attacker)
+	if not slot_info.is_empty():
+		var slots: Array[CardSlot] = slot_info["slots"]
+		var idx: int = slot_info["index"]
+		if idx >= 0 and idx < slots.size():
+			slots[idx].set_highlight("selected")
+
+	# Re-apply valid target highlights
+	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
+	var atk_element: Constants.ElementType = selected_attacker.definition.get_attack_element()
+	if not valid_targets.is_empty():
+		if atk_element == Constants.ElementType.HEAL:
+			for target: TCGCardInstance in valid_targets:
+				if target.definition.living_type == Constants.LivingType.UNDEAD:
+					_game_board.highlight_valid_targets([target], "valid_target")
+				else:
+					_game_board.highlight_valid_targets([target], "heal_living")
+		else:
+			_game_board.highlight_valid_targets(valid_targets, "valid_target")
+
+	# Keep other attackable creatures highlighted yellow
+	for other: TCGCardInstance in _get_player_attackers():
+		if other != selected_attacker:
+			_game_board.highlight_valid_targets([other], "attackable")
 
 	var stance_name: String = "ATTACK" if selected_attacker.stance == Constants.Stance.ATTACK else "DEFENSE"
 	_combat_log.add_event("%s switched to %s stance" % [selected_attacker.definition.card_name, stance_name], "combat")
@@ -684,13 +725,15 @@ func _on_exit_requested() -> void:
 
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded
-	var tween: Tween = create_tween()
 	if _hand_expanded:
 		_hand_panel.visible = true
-		tween.tween_property(_hand_panel, "custom_minimum_size:y", HAND_PANEL_HEIGHT, 0.2)
+		_hand_panel.modulate.a = 0.0
+		var tween: Tween = create_tween()
+		tween.tween_property(_hand_panel, "modulate:a", 1.0, 0.15)
 		_bottom_bar.update_hand_toggle_text(true)
 	else:
-		tween.tween_property(_hand_panel, "custom_minimum_size:y", 0.0, 0.2)
+		var tween: Tween = create_tween()
+		tween.tween_property(_hand_panel, "modulate:a", 0.0, 0.15)
 		tween.tween_callback(func() -> void: _hand_panel.visible = false)
 		_bottom_bar.update_hand_toggle_text(false)
 

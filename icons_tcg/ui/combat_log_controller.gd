@@ -1,5 +1,5 @@
 ## CombatLogController — dropdown log panel from the top of the screen.
-## Collapses to a thin top bar; expands downward to push the board down (not an overlay).
+## Collapses to a thin top bar; expands as a floating overlay that does not resize the board.
 class_name CombatLogController
 extends VBoxContainer
 
@@ -81,16 +81,16 @@ func _build_ui() -> void:
 	_exit_btn.pressed.connect(func() -> void: exit_requested.emit())
 	top_bar.add_child(_exit_btn)
 
-	# LogPanel — expandable, starts hidden
+	# LogPanel — overlay, attached to parent CardBattleController via attach_overlay().
+	# NOT added to self (VBoxContainer) — attaching here would push the board.
 	_log_panel = PanelContainer.new()
 	_log_panel.visible = false
-	_log_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_log_panel.custom_minimum_size = Vector2(0, 0)
 	var log_style: StyleBoxFlat = StyleBoxFlat.new()
-	log_style.bg_color = Color(0.05, 0.05, 0.1, 0.95)
+	log_style.bg_color = Color(0, 0, 0, 0.5)
 	log_style.set_content_margin_all(6)
+	log_style.corner_radius_bottom_left = 8
+	log_style.corner_radius_bottom_right = 8
 	_log_panel.add_theme_stylebox_override("panel", log_style)
-	add_child(_log_panel)
 
 	var log_scroll: ScrollContainer = ScrollContainer.new()
 	log_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -109,6 +109,20 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+## Call this once after the CombatLogController is added to the scene tree.
+## Attaches the expandable log panel to [parent] as an absolute-positioned overlay,
+## positioned below the top bar at [top_offset] pixels from the viewport top.
+func attach_overlay(parent: Control, top_offset: float) -> void:
+	parent.add_child(_log_panel)
+	_log_panel.anchor_left = 0.0
+	_log_panel.anchor_right = 1.0
+	_log_panel.anchor_top = 0.0
+	_log_panel.anchor_bottom = 0.0
+	_log_panel.offset_left = 0.0
+	_log_panel.offset_right = 0.0
+	_log_panel.offset_top = top_offset
+	_log_panel.offset_bottom = top_offset + LOG_PANEL_HEIGHT
 
 func add_event(text: String, event_type: String = "normal") -> void:
 	_all_events.append({text = text, type = event_type})
@@ -139,14 +153,16 @@ func set_filter(filter: String) -> void:
 
 func _toggle_log() -> void:
 	_is_expanded = not _is_expanded
-	var tween: Tween = create_tween()
 	if _is_expanded:
 		_log_panel.visible = true
-		tween.tween_property(_log_panel, "custom_minimum_size:y", LOG_PANEL_HEIGHT, 0.2)
+		_log_panel.modulate.a = 0.0
+		var tween: Tween = create_tween()
+		tween.tween_property(_log_panel, "modulate:a", 1.0, 0.15)
 		_toggle_btn.text = "▲ Combat Log"
 		_rebuild_visible_log()
 	else:
-		tween.tween_property(_log_panel, "custom_minimum_size:y", 0.0, 0.2)
+		var tween: Tween = create_tween()
+		tween.tween_property(_log_panel, "modulate:a", 0.0, 0.15)
 		tween.tween_callback(func() -> void: _log_panel.visible = false)
 		_toggle_btn.text = "▼ Combat Log"
 

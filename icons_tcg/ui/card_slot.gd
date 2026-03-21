@@ -109,6 +109,8 @@ func _ready() -> void:
 	resized.connect(_enforce_square)
 	_enforce_square()
 	clear_display()
+	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
+	_set_children_mouse_passthrough(self)
 
 func _enforce_square() -> void:
 	# Keep height equal to width so both portrait and landscape card orientations
@@ -535,7 +537,7 @@ func clear_display() -> void:
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
 	match highlight_type:
-		"attackable":
+		"attackable", "spawn_valid":
 			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.6)
 			_base_style.set_border_width_all(2)
 		"selected":
@@ -676,6 +678,9 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 func _animate_stance_switch(to_portrait: bool) -> void:
 	if _tween != null and _tween.is_running():
 		_tween.kill()
+		# Reset scale so the new animation always starts from a visible state.
+		# Without this, an interrupted tween can leave scale:x at 0 (invisible).
+		_card_frame.scale.x = 1.0
 	_tween = create_tween()
 	# Animate the card frame flip, not the entire slot
 	_tween.tween_property(_card_frame, "scale:x", 0.0, 0.1)
@@ -695,8 +700,16 @@ func _on_gui_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			slot_clicked.emit(slot_index, is_front_row, is_player)
+			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			slot_right_clicked.emit(slot_index, is_front_row, is_player)
+			accept_event()
 
 func _on_mouse_entered() -> void:
 	slot_hovered.emit(slot_index, is_front_row, is_player)
+
+func _set_children_mouse_passthrough(node: Node) -> void:
+	for child: Node in node.get_children():
+		if child is Control and child != self:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_set_children_mouse_passthrough(child)
