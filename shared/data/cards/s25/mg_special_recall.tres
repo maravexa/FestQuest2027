@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = ""
+description = "Return one creature from play to its owner's hand along with all equipped gear. Temporarily exceeds hand limit if needed (owner skips draws until hand is below 7). Removes all elemental stacks, temp buffs, and stun counters. Creature must go through summoning sickness again when replayed. Can target friendly or enemy creatures."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_special_recall"
+card_name = "Recall"
+season = 0
+rarity = 3
+card_class = 2
+subclass = "Special"
+faction = 1
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+unlock_source = &"mg_special_recall"
+creature_tag = &"mg_special_recall"
+art_battle = null
+art_thumbnail = null
+flavor_text = "The Arch Mage whispers the old words. Reality folds. You were never here."
+original_csv_id = ""
