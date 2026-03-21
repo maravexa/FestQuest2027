@@ -39,8 +39,11 @@ var _spd_sub: Label = null
 var _card_name_label: Label = null
 var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
+var _atk_ability_cell: PanelContainer = null
 var _atk_ability_text: RichTextLabel = null
+var _def_ability_cell: PanelContainer = null
 var _def_ability_text: RichTextLabel = null
+var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
 var _type_rarity_label: Label = null
 
@@ -171,8 +174,10 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Card name — bold, white
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 13)
+	_card_name_label.add_theme_font_size_override("font_size", 11)
+	_card_name_label.add_theme_constant_override("outline_size", 2)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_card_name_label)
@@ -202,19 +207,42 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)
 
-	# Abilities: ATK, DEF, CLASS
+	# Abilities: ATK + DEF side by side, CLASS full width below
+	var atk_def_row: HBoxContainer = HBoxContainer.new()
+	atk_def_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atk_def_row.add_theme_constant_override("separation", 3)
+	atk_def_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(atk_def_row)
+
+	_atk_ability_cell = PanelContainer.new()
+	_atk_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_atk_ability_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_atk_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atk_def_row.add_child(_atk_ability_cell)
+
 	_atk_ability_text = _make_ability_label()
-	vbox.add_child(_atk_ability_text)
+	_atk_ability_cell.add_child(_atk_ability_text)
+
+	_def_ability_cell = PanelContainer.new()
+	_def_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_def_ability_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_def_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atk_def_row.add_child(_def_ability_cell)
 
 	_def_ability_text = _make_ability_label()
-	vbox.add_child(_def_ability_text)
+	_def_ability_cell.add_child(_def_ability_text)
+
+	_class_ability_cell = PanelContainer.new()
+	_class_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_class_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_class_ability_cell)
 
 	_class_ability_text = _make_ability_label()
-	vbox.add_child(_class_ability_text)
+	_class_ability_cell.add_child(_class_ability_text)
 
 	# Type · Rarity line at bottom
 	_type_rarity_label = Label.new()
-	_type_rarity_label.add_theme_font_size_override("font_size", 9)
+	_type_rarity_label.add_theme_font_size_override("font_size", 11)
 	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
 	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_type_rarity_label)
@@ -343,10 +371,10 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 		_art_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 		_art_fallback.visible = true
 
-	# Abilities
-	_atk_ability_text.bbcode_text = _format_ability("ATK", card.definition.attack_ability)
-	_def_ability_text.bbcode_text = _format_ability("DEF", card.definition.defense_ability)
-	_class_ability_text.bbcode_text = _format_ability("CLASS", card.definition.class_ability)
+	# Abilities — ATK/DEF side by side with element colors, CLASS full width below
+	_style_ability_cell(_atk_ability_cell, _atk_ability_text, card.definition.attack_ability, "ATK")
+	_style_ability_cell(_def_ability_cell, _def_ability_text, card.definition.defense_ability, "DEF")
+	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability)
 
 	# Type · Rarity line at bottom
 	_update_type_rarity(card)
@@ -364,13 +392,13 @@ func _update_type_rarity(card: TCGCardInstance) -> void:
 	_type_rarity_label.add_theme_color_override("font_color", rarity_colors.get(card.definition.rarity, Color.WHITE))
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
-	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "💎")
-	_armor_slot.update_slot(card.equipped_armor, "Armor", "🪖")
-	_weapon_slot.update_slot(card.equipped_weapon, "Weapon", "⚔️")
-	_shield_slot.update_slot(card.equipped_shield_gear, "Shield", "🛡️")
+	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
+	_armor_slot.update_slot(card.equipped_armor, "Armor", "")
+	_weapon_slot.update_slot(card.equipped_weapon, "Weapon", "")
+	_shield_slot.update_slot(card.equipped_shield_gear, "Shield", "")
 
 	# Potion slot — consumable status (single-use per turn)
-	_potion_slot.update_slot(null, "Potion", "🧪")
+	_potion_slot.update_slot(null, "Potion", "")
 	if card.consumable_used_this_turn:
 		_potion_slot.set_status_text("Used this turn")
 	else:
@@ -391,7 +419,7 @@ func _make_stat_label() -> Label:
 func _make_sub_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 8)
+	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.add_theme_color_override("font_color", Color("#666666"))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -404,30 +432,61 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.scroll_active = false
 	rtl.fit_content = true
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rtl.add_theme_font_size_override("normal_font_size", 10)
+	rtl.add_theme_font_size_override("normal_font_size", 11)
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rtl
 
-func _format_ability(label: String, ability: CardAbility) -> String:
+func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, label_prefix: String) -> void:
 	if ability == null:
-		return "[color=#666666]%s: none[/color]" % label
+		cell.visible = false
+		return
+	cell.visible = true
 
-	var elem_color: String = Constants.ELEMENT_COLORS.get(
-		ability.element, Color(0.7, 0.6, 0.5)
-	).to_html(false)
+	var element_color: Color = Constants.ELEMENT_COLORS.get(ability.element, Color("#B09980"))
+	var style := StyleBoxFlat.new()
+	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
+	style.border_color = element_color
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	cell.add_theme_stylebox_override("panel", style)
+
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
-
-	var mods: String = ""
+	var lines: String = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
 	if ability.damage_modifier != 0:
-		mods += " [color=#CC2222]%+d DMG[/color]" % ability.damage_modifier
+		lines += "[color=#CC2222]%d DMG[/color] " % ability.damage_modifier
 	if ability.shield_modifier != 0:
-		mods += " [color=#4488FF]%+d SHD[/color]" % ability.shield_modifier
+		lines += "[color=#4488FF]%d SHD[/color] " % ability.shield_modifier
 	if ability.speed_modifier != 0:
-		mods += " [color=#AA44FF]%+d SPD[/color]" % ability.speed_modifier
+		lines += "[color=#AA44FF]%d SPD[/color] " % ability.speed_modifier
+	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
-		mods += " [color=#%s]%d%% elemental[/color]" % [elem_color, ability.elemental_chance]
+		lines += "\n%d%% elemental" % ability.elemental_chance
+	if ability.description != "" and ability.description != ability.ability_name:
+		lines += "\n%s" % ability.description
+	text_label.bbcode_text = lines
 
-	var desc: String = ability.description if ability.description != "" else ""
-	return "[b]%s:[/b] [color=#%s]%s (%s)[/color]\n%s%s" % [
-		label, elem_color, ability.ability_name, elem_name, desc, mods
-	]
+func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility) -> void:
+	if ability == null:
+		cell.visible = false
+		return
+	cell.visible = true
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.12, 0.15, 0.8)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	cell.add_theme_stylebox_override("panel", style)
+
+	var lines: String = "[b]CLASS[/b]: %s" % ability.ability_name
+	if ability.description != "":
+		lines += "\n%s" % ability.description
+	text_label.bbcode_text = lines

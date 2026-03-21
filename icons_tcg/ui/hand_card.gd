@@ -29,6 +29,7 @@ var _atk_cell: PanelContainer = null
 var _atk_mod_label: Label = null
 var _def_cell: PanelContainer = null
 var _def_mod_label: Label = null
+var _gear_type_label: Label = null
 
 func _ready() -> void:
 	_build_ui()
@@ -54,6 +55,11 @@ func _update_font_sizes() -> void:
 		_def_mod_label.add_theme_font_size_override("font_size", 13)
 		_def_mod_label.add_theme_constant_override("outline_size", 3)
 		_def_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	if _gear_type_label != null:
+		_gear_type_label.add_theme_font_size_override("font_size", 13)
+		_gear_type_label.add_theme_constant_override("outline_size", 3)
+		_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
+		_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -147,6 +153,13 @@ func _build_ui() -> void:
 	_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_def_cell.add_child(_def_mod_label)
 
+	_gear_type_label = Label.new()
+	_gear_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gear_type_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_gear_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_type_label.visible = false
+	_stance_row.add_child(_gear_type_label)
+
 	# Info row (bottom — class + cost)
 	_info_label = Label.new()
 	_info_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
@@ -221,7 +234,43 @@ func setup(card: TCGCardInstance, index: int) -> void:
 		_art_rect.visible = false
 		_guild_fallback.visible = true
 
-	_update_stance_cells(card)
+	_update_bottom_row(card)
+
+func _update_bottom_row(card: TCGCardInstance) -> void:
+	if card.definition.card_class == Constants.CardClass.GEAR:
+		_atk_cell.visible = false
+		_def_cell.visible = false
+		_gear_type_label.visible = true
+		_gear_type_label.text = _get_gear_subtype_name(card.definition)
+	elif card.definition.card_class == Constants.CardClass.SPECIAL:
+		_atk_cell.visible = false
+		_def_cell.visible = false
+		_gear_type_label.visible = true
+		_gear_type_label.text = "SPECIAL"
+	else:
+		_atk_cell.visible = true
+		_def_cell.visible = true
+		_gear_type_label.visible = false
+		_update_stance_cells(card)
+
+func _get_gear_subtype_name(definition: CardDefinition) -> String:
+	if definition.get("gear_subtype") != null:
+		var key: String = Constants.GearSubtype.keys()[definition.gear_subtype]
+		if key == "CONSUMABLE":
+			return "POTION"
+		return key
+	var subclass: String = definition.subclass.to_upper() if definition.subclass != "" else ""
+	if "WEAPON" in subclass or "SWORD" in subclass or "BOW" in subclass:
+		return "WEAPON"
+	elif "SHIELD" in subclass:
+		return "SHIELD"
+	elif "ARMOR" in subclass:
+		return "ARMOR"
+	elif "AMULET" in subclass:
+		return "AMULET"
+	elif "POTION" in subclass or "CONSUMABLE" in subclass:
+		return "POTION"
+	return "GEAR"
 
 func _update_stance_cells(card: TCGCardInstance) -> void:
 	var atk_element: Constants.ElementType = Constants.ElementType.PHYSICAL
