@@ -35,10 +35,7 @@ const FROZEN_COLOR := Color("#44DDFF")
 # ---------------------------------------------------------------------------
 
 var _portrait_layout: VBoxContainer = null
-var _portrait_top_row: HBoxContainer = null
-var _portrait_undead_icon: Label = null
-var _portrait_name_label: Label = null
-var _portrait_stats_label: RichTextLabel = null
+var _portrait_title_label: RichTextLabel = null
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
@@ -53,10 +50,7 @@ var _landscape_art_panel: PanelContainer = null
 var _landscape_art_rect: TextureRect = null
 var _landscape_guild_fallback: ColorRect = null
 var _landscape_info_col: VBoxContainer = null
-var _landscape_top_row: HBoxContainer = null
-var _landscape_undead_icon: Label = null
-var _landscape_name_label: Label = null
-var _landscape_stats_label: RichTextLabel = null
+var _landscape_title_label: RichTextLabel = null
 var _landscape_stance_row: RichTextLabel = null
 
 # ---------------------------------------------------------------------------
@@ -121,41 +115,23 @@ func _build_portrait_layout() -> void:
 	_portrait_layout.add_theme_constant_override("separation", 1)
 	add_child(_portrait_layout)
 
-	# Top row: undead skull + name + stats
-	_portrait_top_row = HBoxContainer.new()
-	_portrait_top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_top_row.size_flags_stretch_ratio = 2.0
-	_portrait_top_row.add_theme_constant_override("separation", 1)
-	_portrait_layout.add_child(_portrait_top_row)
+	# Single title line: name + stats combined — no wrapping
+	_portrait_title_label = RichTextLabel.new()
+	_portrait_title_label.bbcode_enabled = true
+	_portrait_title_label.fit_content = true
+	_portrait_title_label.scroll_active = false
+	_portrait_title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_title_label.clip_contents = true
+	_portrait_title_label.custom_minimum_size.y = 18
+	_portrait_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_title_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_portrait_title_label.add_theme_font_size_override("normal_font_size", 9)
+	_portrait_layout.add_child(_portrait_title_label)
 
-	_portrait_undead_icon = Label.new()
-	_portrait_undead_icon.text = "💀"
-	_portrait_undead_icon.visible = false
-	_portrait_undead_icon.add_theme_font_size_override("font_size", 9)
-	_portrait_undead_icon.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_portrait_top_row.add_child(_portrait_undead_icon)
-
-	_portrait_name_label = Label.new()
-	_portrait_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_name_label.add_theme_font_size_override("font_size", 9)
-	_portrait_name_label.clip_text = true
-	_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_portrait_top_row.add_child(_portrait_name_label)
-
-	_portrait_stats_label = RichTextLabel.new()
-	_portrait_stats_label.bbcode_enabled = true
-	_portrait_stats_label.fit_content = true
-	_portrait_stats_label.scroll_active = false
-	_portrait_stats_label.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_portrait_stats_label.add_theme_font_size_override("normal_font_size", 8)
-	_portrait_top_row.add_child(_portrait_stats_label)
-
-	# Art container
+	# Art container — takes all remaining vertical space
 	_portrait_art_panel = PanelContainer.new()
 	_portrait_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_art_panel.size_flags_stretch_ratio = 7.0
 	var portrait_art_style: StyleBoxFlat = StyleBoxFlat.new()
 	portrait_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	portrait_art_style.set_corner_radius_all(2)
@@ -176,14 +152,16 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance modifier row
+	# Stance modifier row — fixed height, anchored to bottom
 	_portrait_stance_row = RichTextLabel.new()
 	_portrait_stance_row.bbcode_enabled = true
 	_portrait_stance_row.fit_content = true
 	_portrait_stance_row.scroll_active = false
+	_portrait_stance_row.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_stance_row.clip_contents = true
+	_portrait_stance_row.custom_minimum_size.y = 16
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_stance_row.size_flags_stretch_ratio = 2.0
+	_portrait_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
 	_portrait_stance_row.add_theme_font_size_override("normal_font_size", 8)
 	_portrait_layout.add_child(_portrait_stance_row)
 
@@ -228,44 +206,29 @@ func _build_landscape_layout() -> void:
 	_landscape_info_col.add_theme_constant_override("separation", 1)
 	_landscape_layout.add_child(_landscape_info_col)
 
-	# Top row: undead skull + name + stats
-	_landscape_top_row = HBoxContainer.new()
-	_landscape_top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_top_row.size_flags_stretch_ratio = 1.0
-	_landscape_top_row.add_theme_constant_override("separation", 1)
-	_landscape_info_col.add_child(_landscape_top_row)
+	# Single title line: name + stats combined — no wrapping
+	_landscape_title_label = RichTextLabel.new()
+	_landscape_title_label.bbcode_enabled = true
+	_landscape_title_label.fit_content = true
+	_landscape_title_label.scroll_active = false
+	_landscape_title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_title_label.clip_contents = true
+	_landscape_title_label.custom_minimum_size.y = 18
+	_landscape_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_title_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_landscape_title_label.add_theme_font_size_override("normal_font_size", 9)
+	_landscape_info_col.add_child(_landscape_title_label)
 
-	_landscape_undead_icon = Label.new()
-	_landscape_undead_icon.text = "💀"
-	_landscape_undead_icon.visible = false
-	_landscape_undead_icon.add_theme_font_size_override("font_size", 9)
-	_landscape_undead_icon.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_landscape_top_row.add_child(_landscape_undead_icon)
-
-	_landscape_name_label = Label.new()
-	_landscape_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_name_label.add_theme_font_size_override("font_size", 9)
-	_landscape_name_label.clip_text = true
-	_landscape_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_landscape_top_row.add_child(_landscape_name_label)
-
-	_landscape_stats_label = RichTextLabel.new()
-	_landscape_stats_label.bbcode_enabled = true
-	_landscape_stats_label.fit_content = true
-	_landscape_stats_label.scroll_active = false
-	_landscape_stats_label.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_landscape_stats_label.add_theme_font_size_override("normal_font_size", 8)
-	_landscape_top_row.add_child(_landscape_stats_label)
-
-	# Stance modifier row
+	# Stance modifier row — fixed height, anchored to bottom
 	_landscape_stance_row = RichTextLabel.new()
 	_landscape_stance_row.bbcode_enabled = true
 	_landscape_stance_row.fit_content = true
 	_landscape_stance_row.scroll_active = false
+	_landscape_stance_row.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_stance_row.clip_contents = true
+	_landscape_stance_row.custom_minimum_size.y = 16
 	_landscape_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.size_flags_stretch_ratio = 1.0
+	_landscape_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
 	_landscape_stance_row.add_theme_font_size_override("normal_font_size", 8)
 	_landscape_info_col.add_child(_landscape_stance_row)
 
@@ -368,10 +331,6 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_landscape_layout.visible = not is_portrait
 
 	# Build shared data
-	var display_name: String = _card.definition.card_name
-	if _card.creature_state == Constants.CreatureState.AWAKENING:
-		display_name = "⏳ " + display_name
-
 	var is_undead: bool = (_card.definition.living_type == Constants.LivingType.UNDEAD)
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
@@ -380,20 +339,17 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	var dmg: int = _card.get_effective_attack()
 	var shd: int = _card.get_effective_shield()
 	var turns: int = _card.current_speed
-	var stats_bbcode: String = _build_stats_bbcode(hp, dmg, shd, turns)
+	var title_bbcode: String = _build_title_line(_card.definition.card_name, is_undead,
+		_card.creature_state == Constants.CreatureState.AWAKENING, hp, dmg, shd, turns)
 	var stance_bbcode: String = _build_stance_bbcode(_card)
 
 	# Update portrait layout
-	_portrait_name_label.text = display_name
-	_portrait_undead_icon.visible = is_undead
-	_portrait_stats_label.text = stats_bbcode
+	_portrait_title_label.text = title_bbcode
 	_portrait_stance_row.text = stance_bbcode
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
 	# Update landscape layout
-	_landscape_name_label.text = display_name
-	_landscape_undead_icon.visible = is_undead
-	_landscape_stats_label.text = stats_bbcode
+	_landscape_title_label.text = title_bbcode
 	_landscape_stance_row.text = stance_bbcode
 	_update_art_panel(_landscape_art_panel, _landscape_art_rect, _landscape_guild_fallback, texture, guild_color)
 
@@ -414,19 +370,15 @@ func clear_display() -> void:
 	_overlay_container.visible = false
 	_attack_indicator.visible = false
 
-	_portrait_name_label.text = ""
-	_portrait_stats_label.text = ""
+	_portrait_title_label.text = ""
 	_portrait_stance_row.text = ""
-	_portrait_undead_icon.visible = false
 	_portrait_art_rect.visible = false
 	_portrait_art_rect.texture = null
 	_portrait_guild_fallback.visible = true
 	_portrait_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
 
-	_landscape_name_label.text = ""
-	_landscape_stats_label.text = ""
+	_landscape_title_label.text = ""
 	_landscape_stance_row.text = ""
-	_landscape_undead_icon.visible = false
 	_landscape_art_rect.visible = false
 	_landscape_art_rect.texture = null
 	_landscape_guild_fallback.visible = true
@@ -468,8 +420,21 @@ func set_attackable(can_attack: bool) -> void:
 # Helpers
 # ---------------------------------------------------------------------------
 
-func _build_stats_bbcode(hp: int, dmg: int, shd: int, turns: int) -> String:
-	return "([color=#22CC22]%d[/color]/[color=#CC2222]%d[/color]/[color=#4488FF]%d[/color]/[color=#AA44FF]%d[/color])" % [hp, dmg, shd, turns]
+func _truncate_name(card_name: String, max_chars: int = 10) -> String:
+	if card_name.length() <= max_chars:
+		return card_name
+	return card_name.substr(0, max_chars - 1) + "…"
+
+func _build_title_line(card_name: String, is_undead: bool, is_awakening: bool,
+		hp: int, dmg: int, shd: int, turns: int) -> String:
+	var prefix: String = ""
+	if is_awakening:
+		prefix = "⏳ "
+	elif is_undead:
+		prefix = "💀"
+	var name_text: String = _truncate_name(card_name)
+	var stats: String = "([color=#22CC22]%d[/color]/[color=#CC2222]%d[/color]/[color=#4488FF]%d[/color]/[color=#AA44FF]%d[/color])" % [hp, dmg, shd, turns]
+	return "%s%s %s" % [prefix, name_text, stats]
 
 func _build_stance_bbcode(card_instance: TCGCardInstance) -> String:
 	var atk_element_color: String = "B09980"  # default tan (physical)
