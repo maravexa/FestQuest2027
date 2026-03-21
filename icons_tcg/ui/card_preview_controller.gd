@@ -183,12 +183,12 @@ func _build_card_detail_panel() -> VBoxContainer:
 	art_container.add_theme_stylebox_override("panel", art_style)
 	vbox.add_child(art_container)
 
-	# Card name — below art, matching ATK/DEF/CLASS label weight
+	# Card name — below art, larger heading weight — most prominent text after stat numbers
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 11)
-	_card_name_label.add_theme_constant_override("outline_size", 2)
+	_card_name_label.add_theme_font_size_override("font_size", 15)
+	_card_name_label.add_theme_constant_override("outline_size", 3)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
-	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -355,7 +355,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_hp_stat.text = str(card.current_hp)
 	_dmg_stat.text = str(card.get_effective_attack())
 	_shd_stat.text = str(card.get_effective_shield())
-	_spd_stat.text = str(card.current_speed)
+	_spd_stat.text = str(card.get_effective_speed())
 
 	# Card name
 	_card_name_label.text = card.definition.card_name
