@@ -87,7 +87,7 @@ static func evaluate_heal_value(
 static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
 	var burn: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 	var poison: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
-	var sanguine: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
+	var _sanguine: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
 	# If they'll die to ticks, deprioritize attacking them (save attacks for others)
 	var tick_damage: int = burn + poison
 	if tick_damage >= target.current_hp:

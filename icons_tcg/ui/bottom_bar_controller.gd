@@ -50,8 +50,8 @@ func _build_ui() -> void:
 
 func update_phase(turn: int, phase: Constants.TurnPhase) -> void:
 	var phase_names: Array[String] = ["DRAW PHASE", "PLAY PHASE", "COMBAT PHASE", "END PHASE"]
-	var name: String = phase_names[phase] if phase < phase_names.size() else "UNKNOWN"
-	_info_label.text = "Turn %d — %s" % [turn, name]
+	var phase_label: String = phase_names[phase] if phase < phase_names.size() else "UNKNOWN"
+	_info_label.text = "Turn %d — %s" % [turn, phase_label]
 
 	# Update button label contextually
 	match phase:

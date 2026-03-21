@@ -395,8 +395,8 @@ func _on_creature_frozen(card: TCGCardInstance) -> void:
 
 func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
 	var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Magic", "Physical", "Heal", "Sanguine", "Hex", "Skewer"]
-	var name: String = elem_names[element] if element < elem_names.size() else "Unknown"
-	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, name, new_count], "elements")
+	var elem_label: String = elem_names[element] if element < elem_names.size() else "Unknown"
+	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, elem_label, new_count], "elements")
 	_refresh_all()
 
 func _on_burn_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
@@ -420,8 +420,8 @@ func _on_deckout(is_player: bool, damage: int) -> void:
 
 func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
-	var name: String = state_names[new_state] if new_state < state_names.size() else "?"
-	_combat_log.add_event("%s is now %s" % [card.definition.card_name, name], "normal")
+	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
+	_combat_log.add_event("%s is now %s" % [card.definition.card_name, state_label], "normal")
 
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
@@ -559,7 +559,7 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 		if i < visual_slots.size() and slots[i] == null:
 			visual_slots[i].set_highlight("valid_target")
 
-func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
+func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
 	var valid: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in creatures:
@@ -665,7 +665,7 @@ func _handle_combat_target_click(slot_index: int, is_front_row: bool, is_player:
 	interaction_state = InteractionState.WAITING
 	match_manager.request_attack(selected_attacker, selected_stance, target)
 
-func _on_identity_clicked(p_is_player: bool) -> void:
+func _on_identity_clicked(_p_is_player: bool) -> void:
 	# During combat target selection, clicking opponent identity = direct damage
 	# But the match manager handles direct damage when no targets exist
 	# This is a no-op for now since the manager auto-resolves direct damage
