@@ -130,9 +130,7 @@ func prepare_for_combat() -> void:
 
 ## Switches stance to the given value.
 func switch_stance(new_stance: Constants.Stance) -> void:
-	print("TRACE[6] switch_stance called: ", stance, " -> ", new_stance)
 	stance = new_stance
-	print("TRACE[7] stance property set to ", stance)
 	# NOTE: switch_stance emits NO signals. It is a plain property assignment only.
 
 # ---------------------------------------------------------------------------

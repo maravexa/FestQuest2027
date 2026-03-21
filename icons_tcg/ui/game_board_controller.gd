@@ -60,14 +60,16 @@ func _build_board() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 2)
 
-	# Row 1: Opponent back row — shrinks to its square slot height
+	# Row 1: Opponent back row — expands to fill its quarter of the board height
 	var opp_back: HBoxContainer = _build_back_row(false)
-	opp_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	opp_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	opp_back.size_flags_stretch_ratio = 1.0
 	add_child(opp_back)
 
-	# Row 2: Opponent front row — shrinks to its square slot height
+	# Row 2: Opponent front row — expands to fill its quarter of the board height
 	var opp_front: HBoxContainer = _build_front_row(false)
-	opp_front.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	opp_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	opp_front.size_flags_stretch_ratio = 1.0
 	add_child(opp_front)
 
 	# Center divider — very subtle separator, barely visible against the background
@@ -80,14 +82,16 @@ func _build_board() -> void:
 	_center_divider.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_center_divider)
 
-	# Row 3: Player front row — shrinks to its square slot height
+	# Row 3: Player front row — expands to fill its quarter of the board height
 	var player_front: HBoxContainer = _build_front_row(true)
-	player_front.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	player_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_front.size_flags_stretch_ratio = 1.0
 	add_child(player_front)
 
-	# Row 4: Player back row — shrinks to its square slot height
+	# Row 4: Player back row — expands to fill its quarter of the board height
 	var player_back: HBoxContainer = _build_back_row(true)
-	player_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	player_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_back.size_flags_stretch_ratio = 1.0
 	add_child(player_back)
 
 func _gui_input(event: InputEvent) -> void:
@@ -225,7 +229,6 @@ func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, o
 	_force_slot_transparency()
 
 func refresh_full_board() -> void:
-	print("TRACE[10] refresh_full_board entered")
 	if board_state == null:
 		return
 
@@ -248,7 +251,6 @@ func refresh_full_board() -> void:
 	# Graveyards
 	_player_graveyard.update_display(board_state.player_graveyard)
 	_opp_graveyard.update_display(board_state.opponent_graveyard)
-	print("TRACE[12] refresh_full_board completed")
 
 func refresh_slot(row: Constants.BoardRow, slot: int, p_is_player: bool) -> void:
 	var slots: Array[CardSlot]
@@ -457,7 +459,6 @@ func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFact
 
 func _refresh_slot_array(slots: Array[CardSlot], data_row: Array) -> void:
 	for i: int in range(slots.size()):
-		print("TRACE[11] updating slot ", i)
 		if i < data_row.size():
 			var card: TCGCardInstance = data_row[i] as TCGCardInstance
 			if card != null:
@@ -475,7 +476,6 @@ func _on_slot_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) ->
 	board_slot_clicked.emit(slot_index, is_front_row, p_is_player)
 
 func _on_slot_right_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
-	print("TRACE[3b] handler in game_board_controller: slot=", slot_index, " front=", is_front_row, " player=", p_is_player)
 	board_slot_right_clicked.emit(slot_index, is_front_row, p_is_player)
 
 func _on_slot_hovered(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
