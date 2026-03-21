@@ -68,6 +68,17 @@ var active_specials_played: int = 0  ## Max 1 per player per turn
 ## Delay in seconds between AI actions for visual feedback. Set to 0 for instant.
 var ai_action_delay: float = 0.0
 
+## Match statistics for post-game display.
+var match_stats: Dictionary = {
+	"player_damage_dealt": 0,
+	"opponent_damage_dealt": 0,
+	"player_creatures_spawned": 0,
+	"opponent_creatures_spawned": 0,
+	"player_specials_used": 0,
+	"opponent_specials_used": 0,
+	"total_turns": 0,
+}
+
 ## Opening hand size.
 const OPENING_HAND_SIZE: int = 5
 ## Maximum turns before forced end.
@@ -100,6 +111,15 @@ func setup_match(
 	is_player_turn = true
 	active_spawn_points = 0
 	active_specials_played = 0
+	match_stats = {
+		"player_damage_dealt": 0,
+		"opponent_damage_dealt": 0,
+		"player_creatures_spawned": 0,
+		"opponent_creatures_spawned": 0,
+		"player_specials_used": 0,
+		"opponent_specials_used": 0,
+		"total_turns": 0,
+	}
 
 	board_state = TCGBoardState.new()
 
@@ -185,6 +205,7 @@ func _begin_turn() -> void:
 		return
 
 	current_turn += 1
+	match_stats["total_turns"] = current_turn
 	if current_turn > MAX_TURNS:
 		_end_match("defeat")
 		return
@@ -313,6 +334,7 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 
 	hand.remove_at(hand_index)
 	active_spawn_points -= cost
+	match_stats["player_creatures_spawned"] += 1
 	creature_spawned.emit(card, target_row, slot)
 	ai_controller.record_opponent_play(card)
 	return true
@@ -380,6 +402,7 @@ func request_play_special(hand_index: int, _target: Variant) -> bool:
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
+	match_stats["player_specials_used"] += 1
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, {})
 	return true
@@ -422,7 +445,8 @@ func _run_ai_play_phase() -> void:
 				if board_state.place_creature(card, target_row, slot, false):
 					ai_hand.remove_at(idx)
 					active_spawn_points -= cost
-					creature_spawned.emit(card, target_row, slot)
+					match_stats["opponent_creatures_spawned"] += 1
+				creature_spawned.emit(card, target_row, slot)
 			"equip":
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
@@ -443,6 +467,7 @@ func _run_ai_play_phase() -> void:
 					continue
 				ai_hand.remove_at(idx)
 				active_specials_played += 1
+				match_stats["opponent_specials_used"] += 1
 				board_state.move_to_graveyard(card)
 				special_played.emit(card, {})
 
@@ -614,6 +639,11 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 	var attack_element: Constants.ElementType = attacker.definition.get_attack_element()
 
 	var damage_result: Dictionary = target.take_damage(effective_attack)
+	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
+	if attacker.controller_is_player:
+		match_stats["player_damage_dealt"] += dealt
+	else:
+		match_stats["opponent_damage_dealt"] += dealt
 	attack_resolved.emit(attacker, target, damage_result)
 
 	# Elemental proc via EffectElements

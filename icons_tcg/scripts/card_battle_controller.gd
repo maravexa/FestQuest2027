@@ -1,497 +1,707 @@
-## CardBattleController — test battle UI for Icons TCG quickplay.
-## Wires UI elements to TCGMatchManager signals and player input.
-## This is a functional test UI — no art, plain text, basic buttons.
+## CardBattleController — interaction orchestrator for Quickplay matches.
+## Composes shared UI components (GameBoardController, HandAreaController,
+## CombatLogController, BottomBarController) and connects them to TCGMatchManager.
+## Manages player interaction via a state machine.
 class_name CardBattleController
 extends Control
 
-signal match_finished(result: String)
+signal match_finished(result: String, action: String)
+
+# ---------------------------------------------------------------------------
+# Interaction state machine
+# ---------------------------------------------------------------------------
+
+enum InteractionState {
+	WAITING,
+	PLAY_IDLE,
+	PLAY_CARD_SELECTED,
+	PLAY_CHOOSING_SLOT,
+	PLAY_CHOOSING_TARGET,
+	COMBAT_IDLE,
+	COMBAT_ATTACKER_SELECTED,
+	COMBAT_CHOOSING_TARGET,
+}
+
+var interaction_state: InteractionState = InteractionState.WAITING
+var selected_hand_index: int = -1
+var _selected_card: TCGCardInstance = null
+var selected_attacker: TCGCardInstance = null
+var selected_stance: Constants.Stance = Constants.Stance.ATTACK
+var _combat_targets: Array[TCGCardInstance] = []
+var _combat_creature: TCGCardInstance = null
+
+# ---------------------------------------------------------------------------
+# Match config (stored for Play Again)
+# ---------------------------------------------------------------------------
+
+var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+var _opponent_guild: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
+var _season_filter: Array = []
+
+# ---------------------------------------------------------------------------
+# Child components
+# ---------------------------------------------------------------------------
 
 var match_manager: TCGMatchManager = null
-var _selected_hand_index: int = -1
-var _selected_card: TCGCardInstance = null
-var _combat_attacker: TCGCardInstance = null
-var _combat_targets: Array[TCGCardInstance] = []
-var _ai_action_delay: float = 0.3
+var _game_board: GameBoardController = null
+var _hand_area: HandAreaController = null
+var _combat_log: CombatLogController = null
+var _bottom_bar: BottomBarController = null
+var _post_game: PostGameController = null
 
-# ---------------------------------------------------------------------------
-# UI references (set in _ready from node paths)
-# ---------------------------------------------------------------------------
+# Stance selection UI
+var _stance_panel: PanelContainer = null
+var _stance_atk_btn: Button = null
+var _stance_def_btn: Button = null
+var _stance_confirm_btn: Button = null
 
-# Top section — opponent
-@onready var _opp_hp_label: Label = %OppHPLabel
-@onready var _opp_back_row: HBoxContainer = %OppBackRow
-@onready var _opp_front_row: HBoxContainer = %OppFrontRow
-
-# Middle section — game info
-@onready var _turn_label: Label = %TurnLabel
-@onready var _phase_label: Label = %PhaseLabel
-@onready var _spawn_label: Label = %SpawnLabel
-@onready var _battle_log: RichTextLabel = %BattleLog
-
-# Bottom section — player
-@onready var _player_front_row: HBoxContainer = %PlayerFrontRow
-@onready var _player_back_row: HBoxContainer = %PlayerBackRow
-@onready var _player_hp_label: Label = %PlayerHPLabel
-@onready var _hand_container: HBoxContainer = %HandContainer
-
-# Action panel
-@onready var _action_panel: VBoxContainer = %ActionPanel
-@onready var _play_actions: VBoxContainer = %PlayActions
-@onready var _combat_actions: VBoxContainer = %CombatActions
-@onready var _slot_selector: HBoxContainer = %SlotSelector
-@onready var _target_selector: VBoxContainer = %TargetSelector
-@onready var _stance_attack_btn: Button = %StanceAttackBtn
-@onready var _stance_defense_btn: Button = %StanceDefenseBtn
-@onready var _attack_btn: Button = %AttackBtn
-@onready var _skip_combat_btn: Button = %SkipCombatBtn
-@onready var _end_play_btn: Button = %EndPlayBtn
-@onready var _spawn_btn: Button = %SpawnBtn
-@onready var _equip_btn: Button = %EquipBtn
-@onready var _special_btn: Button = %SpecialBtn
-@onready var _attacker_label: Label = %AttackerLabel
-
-# Result overlay
-@onready var _result_overlay: PanelContainer = %ResultOverlay
-@onready var _result_label: Label = %ResultLabel
-@onready var _return_btn: Button = %ReturnBtn
-
-var _chosen_stance: Constants.Stance = Constants.Stance.ATTACK
-var _log_lines: Array[String] = []
-const MAX_LOG_LINES: int = 15
+const AI_ACTION_DELAY: float = 0.4
 
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
 
+func _ready() -> void:
+	_build_layout()
+
+func _build_layout() -> void:
+	anchor_right = 1.0
+	anchor_bottom = 1.0
+
+	# Background
+	var bg: PanelContainer = PanelContainer.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	bg_style.bg_color = Color("#1A1A2E")
+	bg.add_theme_stylebox_override("panel", bg_style)
+	add_child(bg)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 6)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_right", 6)
+	margin.add_theme_constant_override("margin_bottom", 4)
+	add_child(margin)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 3)
+	margin.add_child(vbox)
+
+	# Combat log (top)
+	_combat_log = CombatLogController.new()
+	_combat_log.exit_requested.connect(_on_exit_requested)
+	vbox.add_child(_combat_log)
+
+	# Game board (middle, expands)
+	_game_board = GameBoardController.new()
+	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
+	_game_board.identity_clicked.connect(_on_identity_clicked)
+	vbox.add_child(_game_board)
+
+	# Hand area
+	_hand_area = HandAreaController.new()
+	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
+	vbox.add_child(_hand_area)
+
+	# Bottom bar
+	_bottom_bar = BottomBarController.new()
+	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
+	vbox.add_child(_bottom_bar)
+
+	# Stance selection panel (overlay, hidden by default)
+	_build_stance_panel()
+
+	# Post-game overlay (hidden by default)
+	_post_game = PostGameController.new()
+	_post_game.visible = false
+	_post_game.play_again_requested.connect(_on_play_again)
+	_post_game.change_guild_requested.connect(_on_change_guild)
+	_post_game.back_requested.connect(_on_back_to_menu)
+	add_child(_post_game)
+
+func _build_stance_panel() -> void:
+	_stance_panel = PanelContainer.new()
+	_stance_panel.visible = false
+	_stance_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_stance_panel.anchor_left = 0.3
+	_stance_panel.anchor_right = 0.7
+	_stance_panel.anchor_top = 0.4
+	_stance_panel.anchor_bottom = 0.6
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.15, 0.95)
+	style.set_border_width_all(2)
+	style.border_color = Color("#444466")
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(12)
+	_stance_panel.add_theme_stylebox_override("panel", style)
+	add_child(_stance_panel)
+
+	var sv: VBoxContainer = VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
+	_stance_panel.add_child(sv)
+
+	var stance_title: Label = Label.new()
+	stance_title.text = "Choose Stance"
+	stance_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stance_title.add_theme_font_size_override("font_size", 14)
+	stance_title.add_theme_color_override("font_color", Color.WHITE)
+	sv.add_child(stance_title)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 12)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sv.add_child(btn_row)
+
+	_stance_atk_btn = Button.new()
+	_stance_atk_btn.text = "Attack"
+	_stance_atk_btn.toggle_mode = true
+	_stance_atk_btn.button_pressed = true
+	_stance_atk_btn.custom_minimum_size = Vector2(100, 32)
+	_stance_atk_btn.pressed.connect(func() -> void:
+		selected_stance = Constants.Stance.ATTACK
+		_stance_atk_btn.button_pressed = true
+		_stance_def_btn.button_pressed = false
+	)
+	btn_row.add_child(_stance_atk_btn)
+
+	_stance_def_btn = Button.new()
+	_stance_def_btn.text = "Defense"
+	_stance_def_btn.toggle_mode = true
+	_stance_def_btn.custom_minimum_size = Vector2(100, 32)
+	_stance_def_btn.pressed.connect(func() -> void:
+		selected_stance = Constants.Stance.DEFENSE
+		_stance_atk_btn.button_pressed = false
+		_stance_def_btn.button_pressed = true
+	)
+	btn_row.add_child(_stance_def_btn)
+
+	_stance_confirm_btn = Button.new()
+	_stance_confirm_btn.text = "Confirm & Select Target"
+	_stance_confirm_btn.custom_minimum_size = Vector2(180, 32)
+	_stance_confirm_btn.pressed.connect(_on_stance_confirmed)
+	sv.add_child(_stance_confirm_btn)
+
+# ---------------------------------------------------------------------------
+# Match lifecycle
+# ---------------------------------------------------------------------------
+
 func setup_match(
 	player_deck: DeckDefinition,
 	opponent_deck: DeckDefinition,
-	opponent_ai: AIPersonality,
-	p_season_filter: Array
+	ai_personality: AIPersonality,
+	p_season_filter: Array,
+	player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION,
+	opponent_guild: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
 ) -> void:
+	_player_guild = player_guild
+	_opponent_guild = opponent_guild
+	_season_filter = p_season_filter
+
 	match_manager = TCGMatchManager.new()
 	add_child(match_manager)
+	match_manager.ai_action_delay = AI_ACTION_DELAY
+
 	_connect_signals()
-	match_manager.ai_action_delay = _ai_action_delay
-	match_manager.setup_match(player_deck, opponent_deck, opponent_ai, p_season_filter)
-	# Defer start to allow UI to initialize.
+	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter)
+	_game_board.setup(match_manager.board_state, player_guild, opponent_guild)
+
 	call_deferred("_start_match")
 
 func _start_match() -> void:
 	match_manager.start_match()
 
-func _ready() -> void:
-	_result_overlay.visible = false
-	_play_actions.visible = false
-	_combat_actions.visible = false
-	_slot_selector.visible = false
-	_target_selector.visible = false
-
-	_end_play_btn.pressed.connect(_on_end_play_pressed)
-	_spawn_btn.pressed.connect(_on_spawn_pressed)
-	_equip_btn.pressed.connect(_on_equip_pressed)
-	_special_btn.pressed.connect(_on_special_pressed)
-	_attack_btn.pressed.connect(_on_attack_pressed)
-	_skip_combat_btn.pressed.connect(_on_skip_combat_pressed)
-	_stance_attack_btn.pressed.connect(func() -> void: _chosen_stance = Constants.Stance.ATTACK; _update_stance_display())
-	_stance_defense_btn.pressed.connect(func() -> void: _chosen_stance = Constants.Stance.DEFENSE; _update_stance_display())
-	_return_btn.pressed.connect(_on_return_pressed)
-
-# ---------------------------------------------------------------------------
-# Signal connections
-# ---------------------------------------------------------------------------
-
 func _connect_signals() -> void:
+	# Phase flow
 	match_manager.phase_changed.connect(_on_phase_changed)
+	match_manager.turn_started.connect(_on_turn_started)
 	match_manager.match_started.connect(_on_match_started)
 	match_manager.match_ended.connect(_on_match_ended)
-	match_manager.turn_started.connect(_on_turn_started)
-	match_manager.player_play_phase_started.connect(_on_player_play_started)
-	match_manager.player_combat_action_needed.connect(_on_player_combat_needed)
+
+	# Play phase
+	match_manager.player_play_phase_started.connect(_on_play_phase_started)
 	match_manager.creature_spawned.connect(_on_creature_spawned)
-	match_manager.creature_killed.connect(_on_creature_killed)
-	match_manager.creature_state_changed.connect(_on_creature_state_changed)
-	match_manager.attack_resolved.connect(_on_attack_resolved)
-	match_manager.momentum_chain.connect(_on_momentum_chain)
-	match_manager.element_stack_applied.connect(_on_element_stack_applied)
-	match_manager.burn_tick.connect(_on_burn_tick)
-	match_manager.poison_tick.connect(_on_poison_tick)
-	match_manager.sanguine_drain.connect(_on_sanguine_drain)
-	match_manager.deckout_damage.connect(_on_deckout_damage)
-	match_manager.shield_reset.connect(_on_shield_reset)
 	match_manager.gear_equipped.connect(_on_gear_equipped)
 	match_manager.special_played.connect(_on_special_played)
 
+	# Combat phase
+	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
+	match_manager.attack_resolved.connect(_on_attack_resolved)
+	match_manager.momentum_chain.connect(_on_momentum_chain)
+	match_manager.creature_killed.connect(_on_creature_killed)
+	match_manager.creature_stunned.connect(_on_creature_stunned)
+	match_manager.creature_frozen.connect(_on_creature_frozen)
+
+	# Elements
+	match_manager.element_stack_applied.connect(_on_element_applied)
+	match_manager.burn_tick.connect(_on_burn_tick)
+	match_manager.poison_tick.connect(_on_poison_tick)
+	match_manager.sanguine_drain.connect(_on_sanguine_drain)
+
+	# Other
+	match_manager.shield_reset.connect(_on_shield_reset)
+	match_manager.deckout_damage.connect(_on_deckout)
+	match_manager.creature_state_changed.connect(_on_creature_state_changed)
+
 # ---------------------------------------------------------------------------
-# Signal handlers
+# Refresh helpers
+# ---------------------------------------------------------------------------
+
+func _refresh_all() -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	_game_board.refresh_full_board()
+	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
+
+func _refresh_hand() -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var phase: Constants.TurnPhase = match_manager.current_phase
+	var sp: int = match_manager.active_spawn_points
+	_hand_area.update_hand(match_manager.board_state.get_hand(true), phase, sp)
+	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
+
+func _deselect_all() -> void:
+	selected_hand_index = -1
+	_selected_card = null
+	_hand_area.deselect_all()
+	_game_board.clear_all_highlights()
+	_stance_panel.visible = false
+	if interaction_state in [InteractionState.PLAY_CARD_SELECTED,
+			InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET]:
+		interaction_state = InteractionState.PLAY_IDLE
+	elif interaction_state in [InteractionState.COMBAT_ATTACKER_SELECTED,
+			InteractionState.COMBAT_CHOOSING_TARGET]:
+		interaction_state = InteractionState.COMBAT_IDLE
+
+# ---------------------------------------------------------------------------
+# Input handling (Escape to deselect)
+# ---------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		if (event as InputEventKey).keycode == KEY_ESCAPE:
+			_deselect_all()
+
+# ---------------------------------------------------------------------------
+# Match manager signal handlers
 # ---------------------------------------------------------------------------
 
 func _on_match_started() -> void:
-	_add_log("Match started!")
+	_combat_log.add_event("Match started!", "normal")
 	_refresh_all()
 
 func _on_match_ended(result: String) -> void:
-	_add_log("Match ended: %s" % result.to_upper())
-	_result_label.text = "Victory!" if result == "victory" else "Defeat!"
-	_result_overlay.visible = true
-	_play_actions.visible = false
-	_combat_actions.visible = false
+	interaction_state = InteractionState.WAITING
+	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal")
+	_bottom_bar.set_end_phase_visible(false)
+	_stance_panel.visible = false
+	_refresh_all()
+
+	# Show post-game results
+	_post_game.show_results(
+		result,
+		_player_guild,
+		_opponent_guild,
+		match_manager.current_turn,
+		match_manager.board_state,
+		match_manager.match_stats
+	)
 
 func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	var side: String = "Your Turn" if is_player else "Opponent's Turn"
-	_add_log("--- Turn %d: %s ---" % [turn_num, side])
+	_combat_log.add_event("--- Turn %d: %s ---" % [turn_num, side], "normal")
+	if not is_player:
+		interaction_state = InteractionState.WAITING
+		_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
 
 func _on_phase_changed(phase: Constants.TurnPhase) -> void:
-	var phase_names: Array[String] = ["DRAW", "PLAY", "COMBAT", "END"]
-	var name: String = phase_names[phase] if phase < phase_names.size() else "UNKNOWN"
-	_phase_label.text = "Phase: %s" % name
-
-	_play_actions.visible = false
-	_combat_actions.visible = false
-	_slot_selector.visible = false
-	_target_selector.visible = false
-
+	_bottom_bar.update_phase(match_manager.current_turn, phase)
 	if not match_manager.is_player_turn:
-		# AI turn — we'll see actions via signals
-		pass
+		_bottom_bar.set_end_phase_visible(false)
 
-func _on_player_play_started(spawn_points: int) -> void:
-	_spawn_label.text = "Spawn Points: %d/%d" % [spawn_points, Constants.SPAWN_POINTS_PER_TURN]
-	_play_actions.visible = true
-	_combat_actions.visible = false
-	_slot_selector.visible = false
-	_target_selector.visible = false
-	_selected_hand_index = -1
-	_selected_card = null
-	_refresh_all()
-
-func _on_player_combat_needed(creature: TCGCardInstance, valid_targets: Array[TCGCardInstance]) -> void:
-	_combat_attacker = creature
-	_combat_targets = valid_targets
-	_play_actions.visible = false
-	_combat_actions.visible = true
-	_slot_selector.visible = false
-	_chosen_stance = Constants.Stance.ATTACK
-	_update_stance_display()
-	_attacker_label.text = "Attacker: %s (ATK:%d HP:%d)" % [
-		creature.definition.card_name, creature.get_effective_attack(), creature.current_hp
-	]
-	_build_target_buttons()
+func _on_play_phase_started(spawn_points: int) -> void:
+	interaction_state = InteractionState.PLAY_IDLE
+	_combat_log.add_event("Play phase — Spawn points: %d" % spawn_points, "normal")
+	_refresh_hand()
+	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.PLAY)
 	_refresh_all()
 
 func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int) -> void:
 	var side: String = "You" if card.owner_is_player else "Opponent"
 	var row_name: String = "front" if row == Constants.BoardRow.FRONT else "back"
-	_add_log("%s spawned %s in %s row slot %d" % [side, card.definition.card_name, row_name, slot + 1])
+	_combat_log.add_event("%s spawned %s in %s row slot %d" % [
+		side, card.definition.card_name, row_name, slot + 1], "combat")
 	_refresh_all()
 
-func _on_creature_killed(card: TCGCardInstance) -> void:
-	_add_log("%s destroyed!" % card.definition.card_name)
+func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void:
+	_combat_log.add_event("%s equipped %s" % [creature.definition.card_name, gear.definition.card_name], "combat")
 	_refresh_all()
 
-func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
-	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
-	var name: String = state_names[new_state] if new_state < state_names.size() else "Unknown"
-	_add_log("%s is now %s" % [card.definition.card_name, name])
+func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
+	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
+	_refresh_all()
+
+func _on_combat_action_needed(creature: TCGCardInstance, valid_targets: Array[TCGCardInstance]) -> void:
+	_combat_creature = creature
+	_combat_targets = valid_targets
+	interaction_state = InteractionState.COMBAT_IDLE
+
+	# Highlight attackable creatures on player side
+	_game_board.highlight_attackable_creatures(true)
+	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
+
+	_combat_log.add_event("Combat — %s can attack (SPD:%d)" % [
+		creature.definition.card_name, creature.combat_turns_remaining], "combat")
+
+	# Auto-select the current combat creature
+	_select_attacker(creature)
 
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
 	var dmg: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
 	var msg: String = "%s attacks %s for %d damage" % [
-		attacker.definition.card_name, target.definition.card_name, dmg
-	]
+		attacker.definition.card_name, target.definition.card_name, dmg]
 	if shield_abs > 0:
-		msg += " (%d absorbed by shield)" % shield_abs
+		msg += " (%d absorbed)" % shield_abs
 	if result.get("killed", false):
 		msg += " — KILLED!"
-	_add_log(msg)
+	_combat_log.add_event(msg, "combat")
 	_refresh_all()
 
 func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
 	for cr: Dictionary in chain_results:
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
-			_add_log("Momentum chain: %s hits %s!" % [attacker.definition.card_name, t.definition.card_name])
+			_combat_log.add_event("Momentum: %s chains to %s!" % [
+				attacker.definition.card_name, t.definition.card_name], "combat")
+	_refresh_all()
 
-func _on_element_stack_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
+func _on_creature_killed(card: TCGCardInstance) -> void:
+	_combat_log.add_event("%s destroyed!" % card.definition.card_name, "combat")
+	_refresh_all()
+
+func _on_creature_stunned(card: TCGCardInstance) -> void:
+	_combat_log.add_event("%s stunned!" % card.definition.card_name, "combat")
+	_refresh_all()
+
+func _on_creature_frozen(card: TCGCardInstance) -> void:
+	_combat_log.add_event("%s frozen!" % card.definition.card_name, "elements")
+	_refresh_all()
+
+func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
 	var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Magic", "Physical", "Heal", "Sanguine", "Hex", "Skewer"]
 	var name: String = elem_names[element] if element < elem_names.size() else "Unknown"
-	_add_log("%s: %s stacks now %d" % [target.definition.card_name, name, new_count])
+	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, name, new_count], "elements")
+	_refresh_all()
 
 func _on_burn_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
-	_add_log("%s takes %d burn damage" % [creature.definition.card_name, stacks])
+	_combat_log.add_event("%s burns for %d damage" % [creature.definition.card_name, stacks], "elements")
 	_refresh_all()
 
 func _on_poison_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
-	_add_log("%s takes %d poison (true) damage" % [creature.definition.card_name, stacks])
+	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, stacks], "elements")
 	_refresh_all()
 
 func _on_sanguine_drain(creature: TCGCardInstance, stacks: int) -> void:
-	_add_log("%s drained %d max HP by Sanguine" % [creature.definition.card_name, stacks])
-
-func _on_deckout_damage(is_player: bool, damage: int) -> void:
-	var who: String = "You" if is_player else "Opponent"
-	_add_log("%s takes %d deckout damage!" % [who, damage])
-	_refresh_all()
+	_combat_log.add_event("%s drained %d max HP" % [creature.definition.card_name, stacks], "elements")
 
 func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
 	pass  # Bulk refresh handles this
 
-func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void:
-	_add_log("%s equipped %s" % [creature.definition.card_name, gear.definition.card_name])
+func _on_deckout(is_player: bool, damage: int) -> void:
+	var who: String = "You" if is_player else "Opponent"
+	_combat_log.add_event("%s take %d deckout damage!" % [who, damage], "error")
 	_refresh_all()
 
-func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
-	_add_log("Special played: %s" % card.definition.card_name)
-	_refresh_all()
+func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
+	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
+	var name: String = state_names[new_state] if new_state < state_names.size() else "?"
+	_combat_log.add_event("%s is now %s" % [card.definition.card_name, name], "normal")
 
 # ---------------------------------------------------------------------------
-# Player input handlers
+# PLAY phase player interactions
 # ---------------------------------------------------------------------------
 
-func _on_hand_card_pressed(index: int) -> void:
-	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
-	if index < 0 or index >= hand.size():
+func _on_hand_card_clicked(hand_index: int) -> void:
+	if interaction_state != InteractionState.PLAY_IDLE and interaction_state != InteractionState.PLAY_CARD_SELECTED:
 		return
-	_selected_hand_index = index
-	_selected_card = hand[index]
+	if match_manager == null or not match_manager.is_player_turn:
+		return
+	if match_manager.current_phase != Constants.TurnPhase.PLAY:
+		return
 
-	# Show relevant sub-actions based on card class.
-	_slot_selector.visible = false
-	_target_selector.visible = false
-	_spawn_btn.visible = false
-	_equip_btn.visible = false
-	_special_btn.visible = false
+	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
+	if hand_index < 0 or hand_index >= hand.size():
+		return
 
-	match _selected_card.definition.card_class:
+	_deselect_all()
+
+	var card: TCGCardInstance = hand[hand_index]
+	selected_hand_index = hand_index
+	_selected_card = card
+	_hand_area.select_card(hand_index)
+
+	match card.definition.card_class:
 		Constants.CardClass.ICON:
-			_spawn_btn.visible = true
-			_build_slot_buttons(Constants.BoardRow.BACK, TCGBoardState.BACK_ROW_SIZE)
+			var cost: int = card.get_spawn_cost()
+			if cost > match_manager.active_spawn_points:
+				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
+					cost, match_manager.active_spawn_points], "warning")
+				_deselect_all()
+				return
+			# Highlight empty back row slots
+			_highlight_empty_slots(Constants.BoardRow.BACK, true)
+			interaction_state = InteractionState.PLAY_CHOOSING_SLOT
+
 		Constants.CardClass.MINION:
-			_spawn_btn.visible = true
-			_build_slot_buttons(Constants.BoardRow.FRONT, TCGBoardState.FRONT_ROW_SIZE)
+			var cost: int = card.get_spawn_cost()
+			if cost > match_manager.active_spawn_points:
+				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
+					cost, match_manager.active_spawn_points], "warning")
+				_deselect_all()
+				return
+			# Highlight empty front row slots
+			_highlight_empty_slots(Constants.BoardRow.FRONT, true)
+			interaction_state = InteractionState.PLAY_CHOOSING_SLOT
+
 		Constants.CardClass.GEAR:
-			_equip_btn.visible = true
-			_build_creature_target_buttons()
+			# Highlight valid target creatures on player board
+			_highlight_equip_targets(card)
+			interaction_state = InteractionState.PLAY_CHOOSING_TARGET
+
 		Constants.CardClass.SPECIAL:
-			_special_btn.visible = true
+			if match_manager.active_specials_played >= 1:
+				_combat_log.add_event("Already played a Special this turn", "warning")
+				_deselect_all()
+				return
+			# Untargeted special — play immediately
+			var success: bool = match_manager.request_play_special(selected_hand_index, null)
+			if success:
+				_deselect_all()
+				_refresh_hand()
+			else:
+				_combat_log.add_event("Cannot play that special", "warning")
+				_deselect_all()
 
-func _on_slot_selected(row: Constants.BoardRow, slot: int) -> void:
-	if _selected_hand_index < 0 or _selected_card == null:
+func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	match interaction_state:
+		InteractionState.PLAY_CHOOSING_SLOT:
+			_handle_spawn_slot_click(slot_index, is_front_row, is_player)
+		InteractionState.PLAY_CHOOSING_TARGET:
+			_handle_play_target_click(slot_index, is_front_row, is_player)
+		InteractionState.COMBAT_CHOOSING_TARGET:
+			_handle_combat_target_click(slot_index, is_front_row, is_player)
+		InteractionState.COMBAT_IDLE:
+			# Player clicking their own creature to select as attacker
+			if is_player:
+				_handle_attacker_click(slot_index, is_front_row)
+
+func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if not is_player:
 		return
-	var success: bool = match_manager.request_spawn(_selected_hand_index, row, slot)
+	if _selected_card == null:
+		return
+
+	var expected_front: bool = (_selected_card.definition.card_class == Constants.CardClass.MINION)
+	if is_front_row != expected_front:
+		return
+
+	var row: Constants.BoardRow = Constants.BoardRow.FRONT if is_front_row else Constants.BoardRow.BACK
+	var success: bool = match_manager.request_spawn(selected_hand_index, row, slot_index)
 	if success:
-		_spawn_label.text = "Spawn Points: %d/%d" % [match_manager.active_spawn_points, Constants.SPAWN_POINTS_PER_TURN]
-		_selected_hand_index = -1
-		_selected_card = null
-		_slot_selector.visible = false
+		_deselect_all()
 		_refresh_hand()
 		_refresh_all()
 	else:
-		_add_log("Cannot spawn there.")
+		_combat_log.add_event("Cannot spawn there", "warning")
 
-func _on_spawn_pressed() -> void:
-	# Slot selector should already be visible; this confirms the intent.
-	_slot_selector.visible = true
-
-func _on_equip_pressed() -> void:
-	_target_selector.visible = true
-
-func _on_special_pressed() -> void:
-	if _selected_hand_index < 0:
+func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if not is_player:
 		return
-	var success: bool = match_manager.request_play_special(_selected_hand_index, null)
-	if success:
-		_selected_hand_index = -1
-		_selected_card = null
-		_refresh_hand()
-		_refresh_all()
-	else:
-		_add_log("Cannot play that special.")
-
-func _on_equip_target_selected(target: TCGCardInstance) -> void:
-	if _selected_hand_index < 0:
+	if _selected_card == null:
 		return
-	var success: bool = match_manager.request_equip_gear(_selected_hand_index, target)
-	if success:
-		_selected_hand_index = -1
-		_selected_card = null
-		_target_selector.visible = false
-		_refresh_hand()
-		_refresh_all()
-	else:
-		_add_log("Cannot equip there.")
 
-func _on_end_play_pressed() -> void:
-	_play_actions.visible = false
-	_slot_selector.visible = false
-	_target_selector.visible = false
-	match_manager.request_end_play_phase()
-
-func _on_attack_pressed() -> void:
-	if _combat_attacker == null:
+	var row: Array = match_manager.board_state.get_front_row(true) if is_front_row else match_manager.board_state.get_back_row(true)
+	if slot_index < 0 or slot_index >= row.size():
 		return
-	# Find selected target from target selector buttons.
-	var target: TCGCardInstance = _get_selected_combat_target()
-	if target == null and not _combat_targets.is_empty():
-		target = _combat_targets[0]
-	if target == null:
-		_add_log("No valid target.")
+	var creature: TCGCardInstance = row[slot_index] as TCGCardInstance
+	if creature == null:
 		return
-	_combat_actions.visible = false
-	match_manager.request_attack(_combat_attacker, _chosen_stance, target)
 
-func _on_skip_combat_pressed() -> void:
-	_combat_actions.visible = false
-	match_manager.request_skip_combat()
-
-func _on_return_pressed() -> void:
-	var result: String = "victory" if match_manager.match_state == TCGMatchManager.MatchState.VICTORY else "defeat"
-	match_finished.emit(result)
-
-# ---------------------------------------------------------------------------
-# Combat target tracking
-# ---------------------------------------------------------------------------
-
-var _selected_combat_target_index: int = 0
-
-func _get_selected_combat_target() -> TCGCardInstance:
-	if _selected_combat_target_index >= 0 and _selected_combat_target_index < _combat_targets.size():
-		return _combat_targets[_selected_combat_target_index]
-	return null
-
-# ---------------------------------------------------------------------------
-# UI building helpers
-# ---------------------------------------------------------------------------
-
-func _build_slot_buttons(row: Constants.BoardRow, size: int) -> void:
-	for child: Node in _slot_selector.get_children():
-		child.queue_free()
-	_slot_selector.visible = true
-	for i: int in range(size):
-		var btn: Button = Button.new()
-		btn.text = "Slot %d" % (i + 1)
-		btn.custom_minimum_size = Vector2(70, 30)
-		var captured_row: Constants.BoardRow = row
-		var captured_slot: int = i
-		btn.pressed.connect(func() -> void: _on_slot_selected(captured_row, captured_slot))
-		_slot_selector.add_child(btn)
-
-func _build_creature_target_buttons() -> void:
-	for child: Node in _target_selector.get_children():
-		child.queue_free()
-	_target_selector.visible = true
-	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-	for creature: TCGCardInstance in creatures:
-		var btn: Button = Button.new()
-		btn.text = "%s (HP:%d)" % [creature.definition.card_name, creature.current_hp]
-		btn.custom_minimum_size = Vector2(150, 30)
-		var captured: TCGCardInstance = creature
-		btn.pressed.connect(func() -> void: _on_equip_target_selected(captured))
-		_target_selector.add_child(btn)
-
-func _build_target_buttons() -> void:
-	for child: Node in _target_selector.get_children():
-		child.queue_free()
-	_target_selector.visible = true
-	_selected_combat_target_index = 0
-	for i: int in range(_combat_targets.size()):
-		var t: TCGCardInstance = _combat_targets[i]
-		var btn: Button = Button.new()
-		btn.text = "%s (HP:%d ATK:%d)" % [t.definition.card_name, t.current_hp, t.get_effective_attack()]
-		btn.custom_minimum_size = Vector2(180, 30)
-		var captured_i: int = i
-		btn.pressed.connect(func() -> void: _selected_combat_target_index = captured_i; _highlight_target_button(captured_i))
-		btn.toggle_mode = true
-		if i == 0:
-			btn.button_pressed = true
-		_target_selector.add_child(btn)
-
-func _highlight_target_button(selected: int) -> void:
-	var children: Array[Node] = _target_selector.get_children()
-	for i: int in range(children.size()):
-		if children[i] is Button:
-			(children[i] as Button).button_pressed = (i == selected)
-
-func _update_stance_display() -> void:
-	_stance_attack_btn.button_pressed = (_chosen_stance == Constants.Stance.ATTACK)
-	_stance_defense_btn.button_pressed = (_chosen_stance == Constants.Stance.DEFENSE)
-
-# ---------------------------------------------------------------------------
-# Full board refresh
-# ---------------------------------------------------------------------------
-
-func _refresh_all() -> void:
-	if match_manager == null or match_manager.board_state == null:
-		return
-	var bs: TCGBoardState = match_manager.board_state
-
-	# HP displays
-	_player_hp_label.text = "Your HP: %d | Shield: %d" % [bs.player_hp, bs.player_shield]
-	_opp_hp_label.text = "Opponent HP: %d | Shield: %d" % [bs.opponent_hp, bs.opponent_shield]
-
-	# Turn/phase display
-	var side: String = "Your Turn" if match_manager.is_player_turn else "Opponent's Turn"
-	_turn_label.text = "Turn %d — %s" % [match_manager.current_turn, side]
-	_spawn_label.text = "Spawn Points: %d/%d" % [match_manager.active_spawn_points, Constants.SPAWN_POINTS_PER_TURN]
-
-	# Board rows
-	_refresh_row(_opp_front_row, bs.opponent_front_row)
-	_refresh_row(_opp_back_row, bs.opponent_back_row)
-	_refresh_row(_player_front_row, bs.player_front_row)
-	_refresh_row(_player_back_row, bs.player_back_row)
-
-	# Hand
-	_refresh_hand()
-
-func _refresh_row(container: HBoxContainer, row: Array) -> void:
-	var labels: Array[Node] = container.get_children()
-	for i: int in range(row.size()):
-		if i >= labels.size():
-			break
-		var lbl: Label = labels[i] as Label
-		if lbl == null:
-			continue
-		var card: TCGCardInstance = row[i] as TCGCardInstance
-		if card == null:
-			lbl.text = "[Empty]"
+	if _selected_card.definition.card_class == Constants.CardClass.GEAR:
+		var success: bool = match_manager.request_equip_gear(selected_hand_index, creature)
+		if success:
+			_deselect_all()
+			_refresh_hand()
+			_refresh_all()
 		else:
-			var state_names: Array[String] = ["Sleep", "Awaken", "Active"]
-			var state_str: String = state_names[card.creature_state] if card.creature_state < state_names.size() else "?"
-			lbl.text = "%s\nHP:%d/%d ATK:%d\nShd:%d %s" % [
-				card.definition.card_name, card.current_hp, card.max_hp,
-				card.get_effective_attack(), card.get_effective_shield(), state_str
-			]
+			_combat_log.add_event("Cannot equip there", "warning")
 
-func _refresh_hand() -> void:
-	for child: Node in _hand_container.get_children():
-		child.queue_free()
-	if match_manager == null or match_manager.board_state == null:
+func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
+	var slots: Array
+	if row == Constants.BoardRow.FRONT:
+		slots = match_manager.board_state.get_front_row(p_is_player)
+	else:
+		slots = match_manager.board_state.get_back_row(p_is_player)
+
+	var visual_slots: Array[CardSlot]
+	if row == Constants.BoardRow.FRONT:
+		visual_slots = _game_board._player_front_slots if p_is_player else _game_board._opp_front_slots
+	else:
+		visual_slots = _game_board._player_back_slots if p_is_player else _game_board._opp_back_slots
+
+	for i: int in range(slots.size()):
+		if i < visual_slots.size() and slots[i] == null:
+			visual_slots[i].set_highlight("valid_target")
+
+func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
+	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+	var valid: Array[TCGCardInstance] = []
+	for c: TCGCardInstance in creatures:
+		if c.gear_equipped_this_turn:
+			continue
+		valid.append(c)
+	_game_board.highlight_valid_targets(valid, "valid_target")
+
+# ---------------------------------------------------------------------------
+# COMBAT phase player interactions
+# ---------------------------------------------------------------------------
+
+func _handle_attacker_click(slot_index: int, is_front_row: bool) -> void:
+	# Check if the clicked slot has the combat creature
+	var row: Array = match_manager.board_state.get_front_row(true) if is_front_row else match_manager.board_state.get_back_row(true)
+	if slot_index < 0 or slot_index >= row.size():
 		return
-	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
-	for i: int in range(hand.size()):
-		var card: TCGCardInstance = hand[i]
-		var btn: Button = Button.new()
-		var class_names: Array[String] = ["Icon", "Minion", "Gear", "Special"]
-		var cls: String = class_names[card.definition.card_class] if card.definition.card_class < class_names.size() else "?"
-		var cost_str: String = ""
-		if card.definition.card_class == Constants.CardClass.ICON or card.definition.card_class == Constants.CardClass.MINION:
-			cost_str = " [%d]" % card.get_spawn_cost()
-		btn.text = "%s\n%s%s" % [card.definition.card_name, cls, cost_str]
-		btn.custom_minimum_size = Vector2(100, 50)
-		var captured_i: int = i
-		btn.pressed.connect(func() -> void: _on_hand_card_pressed(captured_i))
-		_hand_container.add_child(btn)
+	var card: TCGCardInstance = row[slot_index] as TCGCardInstance
+	if card == null or not card.can_attack():
+		return
+	if card != _combat_creature:
+		return
+
+	_select_attacker(card)
+
+func _select_attacker(attacker: TCGCardInstance) -> void:
+	selected_attacker = attacker
+	selected_stance = Constants.Stance.ATTACK
+	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
+
+	# Show stance selection panel
+	_stance_panel.visible = true
+	_stance_atk_btn.button_pressed = true
+	_stance_def_btn.button_pressed = false
+
+	# Highlight the attacker
+	_game_board.clear_all_highlights()
+	var slot_info: Dictionary = _game_board.get_slot_for_card(attacker)
+	if not slot_info.is_empty():
+		var slots: Array[CardSlot] = slot_info["slots"]
+		var idx: int = slot_info["index"]
+		if idx >= 0 and idx < slots.size():
+			slots[idx].set_highlight("selected")
+
+func _on_stance_confirmed() -> void:
+	if selected_attacker == null:
+		return
+
+	_stance_panel.visible = false
+	interaction_state = InteractionState.COMBAT_CHOOSING_TARGET
+
+	# Get valid targets and highlight them
+	var targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
+	_combat_targets = targets
+
+	if targets.is_empty():
+		# No creatures — direct damage to opponent identity
+		_combat_log.add_event("No enemy creatures — attack hits opponent directly", "combat")
+		# Auto-resolve: the match manager already handles this via _run_player_combat
+		# But if we got here via _on_combat_action_needed, the manager is waiting for request_attack
+		# Direct attack doesn't apply here — the manager handles it automatically
+		# Just let the manager continue
+		return
+
+	# Determine highlight type based on attack element
+	var highlight: String = "valid_target"
+	var atk_element: Constants.ElementType = selected_attacker.definition.get_attack_element()
+	if atk_element == Constants.ElementType.HEAL:
+		# Separate highlight: green for living, red for undead
+		for target: TCGCardInstance in targets:
+			var slot_info: Dictionary = _game_board.get_slot_for_card(target)
+			if slot_info.is_empty():
+				continue
+			var slots: Array[CardSlot] = slot_info["slots"]
+			var idx: int = slot_info["index"]
+			if idx >= 0 and idx < slots.size():
+				if target.definition.living_type == Constants.LivingType.UNDEAD:
+					slots[idx].set_highlight("heal_undead")
+				else:
+					slots[idx].set_highlight("heal_living")
+		return
+
+	_game_board.highlight_valid_targets(targets, highlight)
+	_combat_log.add_event("Select a target for %s" % selected_attacker.definition.card_name, "normal")
+
+func _handle_combat_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if is_player:
+		return  # Can't attack own creatures
+	if selected_attacker == null:
+		return
+
+	var row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
+	if slot_index < 0 or slot_index >= row.size():
+		return
+	var target: TCGCardInstance = row[slot_index] as TCGCardInstance
+	if target == null:
+		return
+	if target not in _combat_targets:
+		return
+
+	# Execute the attack
+	_game_board.clear_all_highlights()
+	interaction_state = InteractionState.WAITING
+	match_manager.request_attack(selected_attacker, selected_stance, target)
+
+func _on_identity_clicked(p_is_player: bool) -> void:
+	# During combat target selection, clicking opponent identity = direct damage
+	# But the match manager handles direct damage when no targets exist
+	# This is a no-op for now since the manager auto-resolves direct damage
+	pass
 
 # ---------------------------------------------------------------------------
-# Battle log
+# Button handlers
 # ---------------------------------------------------------------------------
 
-func _add_log(msg: String) -> void:
-	_log_lines.append(msg)
-	if _log_lines.size() > MAX_LOG_LINES:
-		_log_lines = _log_lines.slice(_log_lines.size() - MAX_LOG_LINES)
-	_battle_log.text = "\n".join(_log_lines)
-	# Auto-scroll to bottom
-	_battle_log.scroll_to_line(_battle_log.get_line_count() - 1)
+func _on_end_phase_pressed() -> void:
+	match interaction_state:
+		InteractionState.PLAY_IDLE, InteractionState.PLAY_CARD_SELECTED, \
+		InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET:
+			_deselect_all()
+			interaction_state = InteractionState.WAITING
+			match_manager.request_end_play_phase()
+		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED, \
+		InteractionState.COMBAT_CHOOSING_TARGET:
+			_deselect_all()
+			_stance_panel.visible = false
+			interaction_state = InteractionState.WAITING
+			match_manager.request_skip_combat()
+
+func _on_exit_requested() -> void:
+	# Return to menu
+	match_finished.emit("exit", "back")
+
+# ---------------------------------------------------------------------------
+# Post-game actions
+# ---------------------------------------------------------------------------
+
+func _on_play_again() -> void:
+	match_finished.emit("done", "play_again")
+
+func _on_change_guild() -> void:
+	match_finished.emit("done", "change_guild")
+
+func _on_back_to_menu() -> void:
+	match_finished.emit("done", "back")

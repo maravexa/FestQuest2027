@@ -1,0 +1,72 @@
+## GraveyardSquare — displays graveyard count and last destroyed creature.
+class_name GraveyardSquare
+extends PanelContainer
+
+signal graveyard_clicked(is_player: bool)
+
+var _is_player: bool = true
+var _header_label: Label = null
+var _last_card_label: Label = null
+
+func _ready() -> void:
+	_build_ui()
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	gui_input.connect(_on_gui_input)
+
+func _build_ui() -> void:
+	custom_minimum_size = Vector2(50, 90)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color("#1A1A2E")
+	style.set_border_width_all(1)
+	style.border_color = Color("#444466")
+	style.set_corner_radius_all(3)
+	style.set_content_margin_all(3)
+	add_theme_stylebox_override("panel", style)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 2)
+	add_child(vbox)
+
+	_header_label = Label.new()
+	_header_label.text = "GY (0)"
+	_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_header_label.add_theme_font_size_override("font_size", 9)
+	_header_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	vbox.add_child(_header_label)
+
+	_last_card_label = Label.new()
+	_last_card_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_last_card_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_last_card_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_last_card_label.add_theme_font_size_override("font_size", 9)
+	_last_card_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	_last_card_label.clip_text = true
+	_last_card_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_last_card_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	vbox.add_child(_last_card_label)
+
+func setup(p_is_player: bool) -> void:
+	_is_player = p_is_player
+
+func update_display(graveyard: Array[TCGCardInstance]) -> void:
+	_header_label.text = "GY (%d)" % graveyard.size()
+	if graveyard.is_empty():
+		_last_card_label.text = "---"
+		_last_card_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	else:
+		var last: TCGCardInstance = graveyard.back()
+		_last_card_label.text = "%s\n♥%d ⚔%d" % [
+			last.definition.card_name,
+			last.max_hp,
+			last.current_attack
+		]
+		_last_card_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+
+func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			graveyard_clicked.emit(_is_player)

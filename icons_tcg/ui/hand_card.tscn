@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_tcg/ui/hand_card.gd" id="1_hcard"]
+
+[node name="HandCard" type="PanelContainer"]
+custom_minimum_size = Vector2(90, 70)
+size_flags_horizontal = 3
+script = ExtResource("1_hcard")

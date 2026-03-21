@@ -4,8 +4,8 @@
 class_name TCGBoardState
 extends RefCounted
 
-const FRONT_ROW_SIZE: int = 5
-const BACK_ROW_SIZE: int = 3
+const FRONT_ROW_SIZE: int = Constants.FRONT_ROW_SIZE
+const BACK_ROW_SIZE: int = Constants.BACK_ROW_SIZE
 
 # ---------------------------------------------------------------------------
 # Player side

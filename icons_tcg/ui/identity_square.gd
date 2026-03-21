@@ -1,0 +1,147 @@
+## IdentitySquare — player/opponent identity display with HP bar and guild colors.
+class_name IdentitySquare
+extends PanelContainer
+
+signal identity_clicked(is_player: bool)
+
+var _is_player: bool = true
+var _guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+var _max_hp: int = 40
+var _current_hp: int = 40
+
+# HP bar color thresholds
+const HP_GREEN := Color("#22CC22")
+const HP_YELLOW := Color("#CCCC22")
+const HP_RED := Color("#CC2222")
+const HP_DEPLETED := Color("#441111")
+
+var _hp_bar_bg: Panel = null
+var _hp_bar_fill: Panel = null
+var _hp_label: Label = null
+var _guild_panel: PanelContainer = null
+var _guild_name_label: Label = null
+
+var _fill_style: StyleBoxFlat = null
+
+func _ready() -> void:
+	_build_ui()
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	gui_input.connect(_on_gui_input)
+
+func _build_ui() -> void:
+	custom_minimum_size = Vector2(68, 90)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var base_style: StyleBoxFlat = StyleBoxFlat.new()
+	base_style.bg_color = Color("#1A1A2E")
+	base_style.set_border_width_all(1)
+	base_style.border_color = Color("#444466")
+	base_style.set_corner_radius_all(3)
+	base_style.set_content_margin_all(2)
+	add_theme_stylebox_override("panel", base_style)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 2)
+	add_child(vbox)
+
+	# HP bar background
+	_hp_bar_bg = Panel.new()
+	_hp_bar_bg.custom_minimum_size = Vector2(0, 18)
+	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	bg_style.bg_color = HP_DEPLETED
+	bg_style.set_corner_radius_all(2)
+	_hp_bar_bg.add_theme_stylebox_override("panel", bg_style)
+	vbox.add_child(_hp_bar_bg)
+
+	# HP bar fill
+	_hp_bar_fill = Panel.new()
+	_hp_bar_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fill_style = StyleBoxFlat.new()
+	_fill_style.bg_color = HP_GREEN
+	_fill_style.set_corner_radius_all(2)
+	_hp_bar_fill.add_theme_stylebox_override("panel", _fill_style)
+	_hp_bar_bg.add_child(_hp_bar_fill)
+
+	# HP text overlay
+	_hp_label = Label.new()
+	_hp_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_label.add_theme_font_size_override("font_size", 10)
+	_hp_label.add_theme_color_override("font_color", Color.WHITE)
+	_hp_bar_bg.add_child(_hp_label)
+
+	# Guild color fill area
+	_guild_panel = PanelContainer.new()
+	_guild_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
+	guild_style.bg_color = Color.DARK_GRAY
+	guild_style.set_corner_radius_all(2)
+	_guild_panel.add_theme_stylebox_override("panel", guild_style)
+	vbox.add_child(_guild_panel)
+
+	# Guild name on dark strip
+	var name_strip: PanelContainer = PanelContainer.new()
+	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
+	strip_style.bg_color = Color(0, 0, 0, 0.5)
+	strip_style.set_content_margin_all(2)
+	name_strip.add_theme_stylebox_override("panel", strip_style)
+	vbox.add_child(name_strip)
+
+	_guild_name_label = Label.new()
+	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_guild_name_label.add_theme_font_size_override("font_size", 9)
+	name_strip.add_child(_guild_name_label)
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true) -> void:
+	_guild = guild
+	_max_hp = max_hp
+	_current_hp = max_hp
+	_is_player = p_is_player
+
+	# Guild fill color
+	var fill_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var guild_style: StyleBoxFlat = _guild_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	guild_style.bg_color = fill_color
+	_guild_panel.add_theme_stylebox_override("panel", guild_style)
+
+	# Guild name
+	var display_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+	_guild_name_label.text = display_name
+	var alt_color: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
+	_guild_name_label.add_theme_color_override("font_color", alt_color)
+
+	update_hp(max_hp, max_hp)
+
+func update_hp(current_hp: int, max_hp: int) -> void:
+	_current_hp = current_hp
+	_max_hp = max_hp
+
+	_hp_label.text = "%d / %d HP" % [current_hp, max_hp]
+
+	# Fill width proportion
+	var pct: float = 0.0
+	if max_hp > 0:
+		pct = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+	_hp_bar_fill.anchor_right = pct
+
+	# Color thresholds
+	var pct100: float = pct * 100.0
+	if pct100 >= 60.0:
+		_fill_style.bg_color = HP_GREEN
+	elif pct100 >= 30.0:
+		_fill_style.bg_color = HP_YELLOW
+	else:
+		_fill_style.bg_color = HP_RED
+
+func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			identity_clicked.emit(_is_player)
