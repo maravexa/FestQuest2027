@@ -25,7 +25,6 @@ func _ready() -> void:
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stretch_ratio = 1.0
 
 	_base_style = StyleBoxFlat.new()
 	_base_style.bg_color = Color("#2A2A3E")
