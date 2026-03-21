@@ -23,8 +23,9 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 
 func _build_ui() -> void:
-	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(120, 80)
+	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	_base_style = StyleBoxFlat.new()
 	_base_style.bg_color = Color("#2A2A3E")

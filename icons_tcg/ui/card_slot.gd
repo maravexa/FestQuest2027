@@ -88,7 +88,14 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
+	resized.connect(_enforce_square)
+	_enforce_square()
 	clear_display()
+
+func _enforce_square() -> void:
+	# Keep height equal to width so both portrait and landscape card orientations
+	# render cleanly — portrait centers horizontally, landscape centers vertically.
+	custom_minimum_size.y = size.x
 
 func _build_ui() -> void:
 	_base_style = StyleBoxFlat.new()
@@ -100,7 +107,7 @@ func _build_ui() -> void:
 	add_theme_stylebox_override("panel", _base_style)
 
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	_build_portrait_layout()
 	_build_landscape_layout()
