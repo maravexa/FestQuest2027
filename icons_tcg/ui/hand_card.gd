@@ -26,9 +26,9 @@ var _t_label: Label = null
 var _info_label: Label = null
 var _stance_row: HBoxContainer = null
 var _atk_cell: PanelContainer = null
-var _atk_mod_label: Label = null
+var _atk_mod_label: RichTextLabel = null
 var _def_cell: PanelContainer = null
-var _def_mod_label: Label = null
+var _def_mod_label: RichTextLabel = null
 var _gear_type_label: Label = null
 
 func _ready() -> void:
@@ -49,12 +49,8 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_info_label.add_theme_font_size_override("font_size", 9)
 	if _atk_mod_label != null:
-		_atk_mod_label.add_theme_font_size_override("font_size", 14)
-		_atk_mod_label.add_theme_constant_override("outline_size", 4)
-		_atk_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		_def_mod_label.add_theme_font_size_override("font_size", 14)
-		_def_mod_label.add_theme_constant_override("outline_size", 4)
-		_def_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_atk_mod_label.add_theme_font_size_override("normal_font_size", 14)
+		_def_mod_label.add_theme_font_size_override("normal_font_size", 14)
 	if _gear_type_label != null:
 		_gear_type_label.add_theme_font_size_override("font_size", 13)
 		_gear_type_label.add_theme_constant_override("outline_size", 3)
@@ -142,20 +138,24 @@ func _build_ui() -> void:
 	_atk_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stance_row.add_child(_atk_cell)
 
-	_atk_mod_label = Label.new()
-	_atk_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_atk_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_atk_mod_label = RichTextLabel.new()
+	_atk_mod_label.bbcode_enabled = true
+	_atk_mod_label.fit_content = true
+	_atk_mod_label.scroll_active = false
 	_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_atk_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_atk_cell.add_child(_atk_mod_label)
 
 	_def_cell = PanelContainer.new()
 	_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stance_row.add_child(_def_cell)
 
-	_def_mod_label = Label.new()
-	_def_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_def_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_def_mod_label = RichTextLabel.new()
+	_def_mod_label.bbcode_enabled = true
+	_def_mod_label.fit_content = true
+	_def_mod_label.scroll_active = false
 	_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_def_cell.add_child(_def_mod_label)
 
 	_gear_type_label = Label.new()
@@ -205,7 +205,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_d_label.add_theme_color_override("font_color", Color("#CC2222"))
 	_s_label.text = str(card.get_effective_shield())
 	_s_label.add_theme_color_override("font_color", Color("#4488FF"))
-	_t_label.text = str(card.current_speed)
+	_t_label.text = str(card.get_effective_speed())
 	_t_label.add_theme_color_override("font_color", Color("#AA44FF"))
 
 	# Vibrant guild-colored border
@@ -281,23 +281,23 @@ func _get_gear_subtype_name(definition: CardDefinition) -> String:
 
 func _update_stance_cells(card: TCGCardInstance) -> void:
 	var atk_element: Constants.ElementType = Constants.ElementType.PHYSICAL
-	var atk_mod: int = 0
+	var atk_ability: CardAbility = null
 	if card.definition.attack_ability != null:
 		atk_element = card.definition.attack_ability.element
-		atk_mod = card.definition.attack_ability.damage_modifier
+		atk_ability = card.definition.attack_ability
 
 	var def_element: Constants.ElementType = Constants.ElementType.PHYSICAL
-	var def_mod: int = 0
+	var def_ability: CardAbility = null
 	if card.definition.defense_ability != null:
 		def_element = card.definition.defense_ability.element
-		def_mod = card.definition.defense_ability.shield_modifier
+		def_ability = card.definition.defense_ability
 
 	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
 	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
-	_style_cell(_atk_cell, _atk_mod_label, atk_color, atk_mod)
-	_style_cell(_def_cell, _def_mod_label, def_color, def_mod)
+	_style_cell(_atk_cell, _atk_mod_label, atk_color, atk_ability)
+	_style_cell(_def_cell, _def_mod_label, def_color, def_ability)
 
-func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modifier: int) -> void:
+func _style_cell(cell: PanelContainer, label: RichTextLabel, element_color: Color, ability: CardAbility) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
 	style.corner_radius_top_left = 2
@@ -310,13 +310,24 @@ func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modif
 	style.content_margin_right = 2
 	cell.add_theme_stylebox_override("panel", style)
 
-	label.text = str(modifier)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_constant_override("outline_size", 4)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 1.0))
+	label.add_theme_font_size_override("normal_font_size", 14)
+
+	if ability == null:
+		label.bbcode_text = "[center][color=#888888]0[/color][/center]"
+		return
+
+	var parts: Array[String] = []
+	if ability.damage_modifier != 0:
+		parts.append("[color=#CC2222]%d[/color]" % ability.damage_modifier)
+	if ability.shield_modifier != 0:
+		parts.append("[color=#4488FF]%d[/color]" % ability.shield_modifier)
+	if ability.speed_modifier != 0:
+		parts.append("[color=#AA44FF]%d[/color]" % ability.speed_modifier)
+
+	if parts.is_empty():
+		parts.append("[color=#888888]0[/color]")
+
+	label.bbcode_text = "[center]" + "  ".join(parts) + "[/center]"
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed

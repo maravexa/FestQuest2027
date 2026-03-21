@@ -24,7 +24,7 @@ var base_shield: int = 0     ## Resets to this each draw phase
 # ---------------------------------------------------------------------------
 
 var creature_state: Constants.CreatureState = Constants.CreatureState.SLEEPING
-var stance: Constants.Stance = Constants.Stance.ATTACK
+var stance: Constants.Stance = Constants.Stance.DEFENSE
 var turns_until_active: int = 0
 
 # ---------------------------------------------------------------------------
@@ -94,6 +94,9 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 	else:
 		inst.creature_state = Constants.CreatureState.AWAKENING
 
+	# All creatures spawn in defense stance — player must right-click to go offensive
+	inst.stance = Constants.Stance.DEFENSE
+
 	return inst
 
 # ---------------------------------------------------------------------------
@@ -124,9 +127,9 @@ func reset_shields() -> void:
 			gear_bonus = equipped_shield_gear.definition.defense_ability.shield_modifier
 	current_shield = base_shield + gear_bonus
 
-## Sets combat_turns_remaining from current speed.
+## Sets combat_turns_remaining from effective speed (includes stance speed modifier).
 func prepare_for_combat() -> void:
-	combat_turns_remaining = current_speed
+	combat_turns_remaining = get_effective_speed()
 
 ## Switches stance to the given value.
 func switch_stance(new_stance: Constants.Stance) -> void:
@@ -137,29 +140,38 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # Effective stats (include gear, stance, element stacks)
 # ---------------------------------------------------------------------------
 
-## Effective attack = base + weapon + stance modifier + buffs - hex_stacks. Floor at 0.
+## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks. Floor at 0.
 func get_effective_attack() -> int:
-	var total: int = current_attack
-	# Weapon bonus
-	if equipped_weapon != null and equipped_weapon.definition != null:
-		if equipped_weapon.definition.attack_ability != null:
-			total += equipped_weapon.definition.attack_ability.damage_modifier
-	# Stance modifier: defense stance reduces attack
-	if stance == Constants.Stance.DEFENSE:
-		total = int(float(total) * 0.5)
+	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
+	# Stance ability modifier — ONLY when in attack stance
+	if stance == Constants.Stance.ATTACK:
+		if definition != null and definition.attack_ability != null:
+			total += definition.attack_ability.damage_modifier
 	# Hex stacks reduce attack
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
 	return maxi(total, 0)
 
-## Effective shield = base shield + shield gear + stance modifier - skewer_stacks. Floor at 0.
+## Effective shield = base(+gear already applied) + defense_ability modifier (DEFENSE stance only) - skewer_stacks. Floor at 0.
 func get_effective_shield() -> int:
-	var total: int = current_shield
-	# Stance modifier: defense stance boosts shield
+	var total: int = current_shield  # already includes gear bonuses from reset_shields/_apply_gear_stat_bonuses
+	# Stance ability modifier — ONLY when in defense stance
 	if stance == Constants.Stance.DEFENSE:
-		total = int(float(total) * 1.5)
+		if definition != null and definition.defense_ability != null:
+			total += definition.defense_ability.shield_modifier
 	# Skewer stacks reduce shield
 	total -= element_stacks.get(Constants.ElementType.SKEWER, 0)
 	return maxi(total, 0)
+
+## Effective speed = base + speed modifier from active stance ability. Minimum 1.
+func get_effective_speed() -> int:
+	var total: int = current_speed
+	if stance == Constants.Stance.ATTACK:
+		if definition != null and definition.attack_ability != null:
+			total += definition.attack_ability.speed_modifier
+	elif stance == Constants.Stance.DEFENSE:
+		if definition != null and definition.defense_ability != null:
+			total += definition.defense_ability.speed_modifier
+	return maxi(total, 1)
 
 # ---------------------------------------------------------------------------
 # Damage
