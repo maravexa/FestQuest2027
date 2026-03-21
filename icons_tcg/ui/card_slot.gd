@@ -111,6 +111,27 @@ func _ready() -> void:
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
+	_update_font_sizes()
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _on_viewport_resized() -> void:
+	_update_font_sizes()
+
+func _update_font_sizes() -> void:
+	if _portrait_name_label == null:
+		return
+	var sz_normal: int = ResponsiveUI.font_normal()
+	var sz_small: int = ResponsiveUI.font_small()
+	_portrait_name_label.add_theme_font_size_override("font_size", sz_normal)
+	_portrait_stats_label.add_theme_font_size_override("normal_font_size", sz_normal)
+	_portrait_atk_label.add_theme_font_size_override("normal_font_size", sz_small)
+	_portrait_divider_label.add_theme_font_size_override("font_size", sz_small)
+	_portrait_def_label.add_theme_font_size_override("normal_font_size", sz_small)
+	_landscape_name_label.add_theme_font_size_override("font_size", sz_normal)
+	_landscape_stats_label.add_theme_font_size_override("normal_font_size", sz_normal)
+	_landscape_atk_label.add_theme_font_size_override("normal_font_size", sz_small)
+	_landscape_divider_label.add_theme_font_size_override("font_size", sz_small)
+	_landscape_def_label.add_theme_font_size_override("normal_font_size", sz_small)
 
 func _enforce_square() -> void:
 	# Keep height equal to width so both portrait and landscape card orientations
@@ -192,7 +213,6 @@ func _build_portrait_layout() -> void:
 	_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_portrait_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_portrait_name_label.z_index = 0
-	_portrait_name_label.add_theme_font_size_override("font_size", 12)
 	_portrait_title_row.add_child(_portrait_name_label)
 
 	_portrait_stats_label = RichTextLabel.new()
@@ -203,7 +223,6 @@ func _build_portrait_layout() -> void:
 	_portrait_stats_label.z_index = 1
 	_portrait_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_portrait_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_portrait_stats_label.add_theme_font_size_override("normal_font_size", 12)
 	_portrait_title_row.add_child(_portrait_stats_label)
 
 	# Art container: 80% of card height via stretch ratio
@@ -246,7 +265,6 @@ func _build_portrait_layout() -> void:
 	_portrait_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_portrait_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
 	_portrait_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_atk_label.add_theme_font_size_override("normal_font_size", 11)
 	_portrait_stance_row.add_child(_portrait_atk_label)
 
 	_portrait_divider_label = Label.new()
@@ -256,7 +274,6 @@ func _build_portrait_layout() -> void:
 	_portrait_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_portrait_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_portrait_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_portrait_divider_label.add_theme_font_size_override("font_size", 11)
 	_portrait_stance_row.add_child(_portrait_divider_label)
 
 	_portrait_def_label = RichTextLabel.new()
@@ -268,7 +285,6 @@ func _build_portrait_layout() -> void:
 	_portrait_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_portrait_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_portrait_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_def_label.add_theme_font_size_override("normal_font_size", 11)
 	_portrait_stance_row.add_child(_portrait_def_label)
 
 func _build_landscape_layout() -> void:
@@ -326,7 +342,6 @@ func _build_landscape_layout() -> void:
 	_landscape_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_landscape_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_landscape_name_label.z_index = 0
-	_landscape_name_label.add_theme_font_size_override("font_size", 12)
 	_landscape_title_row.add_child(_landscape_name_label)
 
 	_landscape_stats_label = RichTextLabel.new()
@@ -337,7 +352,6 @@ func _build_landscape_layout() -> void:
 	_landscape_stats_label.z_index = 1
 	_landscape_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_landscape_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_landscape_stats_label.add_theme_font_size_override("normal_font_size", 12)
 	_landscape_title_row.add_child(_landscape_stats_label)
 
 	# Stance row: 50% of info column height via stretch ratio
@@ -355,7 +369,6 @@ func _build_landscape_layout() -> void:
 	_landscape_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_landscape_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
 	_landscape_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_atk_label.add_theme_font_size_override("normal_font_size", 11)
 	_landscape_stance_row.add_child(_landscape_atk_label)
 
 	_landscape_divider_label = Label.new()
@@ -365,7 +378,6 @@ func _build_landscape_layout() -> void:
 	_landscape_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_landscape_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_landscape_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_landscape_divider_label.add_theme_font_size_override("font_size", 11)
 	_landscape_stance_row.add_child(_landscape_divider_label)
 
 	_landscape_def_label = RichTextLabel.new()
@@ -377,7 +389,6 @@ func _build_landscape_layout() -> void:
 	_landscape_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_landscape_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_landscape_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_def_label.add_theme_font_size_override("normal_font_size", 11)
 	_landscape_stance_row.add_child(_landscape_def_label)
 
 func _build_overlays() -> void:

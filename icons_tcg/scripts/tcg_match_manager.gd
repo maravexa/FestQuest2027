@@ -158,9 +158,11 @@ func start_match() -> void:
 		push_warning("TCGMatchManager: start_match called in state %d" % match_state)
 		return
 
-	# Deal opening hands.
-	board_state.draw_cards(true, OPENING_HAND_SIZE)
-	board_state.draw_cards(false, OPENING_HAND_SIZE)
+	# Deal opening hands — no deckout penalty if deck is smaller than hand size.
+	push_warning("TCGMatchManager: player deck size = %d, opponent deck size = %d" % [
+		board_state.player_deck.size(), board_state.opponent_deck.size()])
+	board_state.draw_cards(true, OPENING_HAND_SIZE, false)
+	board_state.draw_cards(false, OPENING_HAND_SIZE, false)
 
 	# Mulligan phase.
 	match_state = MatchState.MULLIGAN

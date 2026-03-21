@@ -21,6 +21,18 @@ func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
+	ResponsiveUI.make_children_mouse_passthrough(self)
+	_update_font_sizes()
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _on_viewport_resized() -> void:
+	_update_font_sizes()
+
+func _update_font_sizes() -> void:
+	if _name_label == null:
+		return
+	_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_info_label.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -43,7 +55,6 @@ func _build_ui() -> void:
 
 	# Name row (top)
 	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 10)
 	_name_label.clip_text = true
 	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -76,7 +87,6 @@ func _build_ui() -> void:
 
 	# Info row (bottom — class + cost)
 	_info_label = Label.new()
-	_info_label.add_theme_font_size_override("font_size", 9)
 	_info_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_info_label.clip_text = true
@@ -149,5 +159,7 @@ func _on_gui_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			hand_card_clicked.emit(hand_index)
+			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			hand_card_right_clicked.emit(hand_index)
+			accept_event()
