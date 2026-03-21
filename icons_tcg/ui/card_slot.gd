@@ -22,6 +22,10 @@ var _highlight_type: String = "none"
 var _can_attack: bool = false
 var _tween: Tween = null
 
+## Re-entry guard — prevents the resized signal from triggering an infinite
+## layout loop when _enforce_square() modifies custom_minimum_size.
+var _updating_layout: bool = false
+
 
 # ---------------------------------------------------------------------------
 # Design constants
@@ -118,12 +122,16 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _enforce_square() -> void:
+	if _updating_layout:
+		return
 	if size.x < 10:
 		return
+	_updating_layout = true
 	# Keep height equal to width so both portrait and landscape card orientations
 	# render cleanly — portrait centers horizontally, landscape centers vertically.
 	custom_minimum_size.y = size.x
 	_update_card_frame_size()
+	_updating_layout = false
 
 func _update_card_frame_size() -> void:
 	if _card_frame == null:
