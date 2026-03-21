@@ -33,10 +33,11 @@ func _build_ui() -> void:
 	add_child(margin)
 
 	_hand_container = HBoxContainer.new()
-	_hand_container.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hand_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hand_container.add_theme_constant_override("separation", 8)
 	_hand_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	_hand_container.clip_contents = false
 	margin.add_child(_hand_container)
 
 # ---------------------------------------------------------------------------
@@ -44,31 +45,31 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 
 func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
-	# Clear existing (free ARC wrappers, which also frees their HandCard children)
+	# Clear existing hand cards
 	for child: Node in _hand_container.get_children():
 		child.queue_free()
 	_hand_cards.clear()
 	_selected_index = -1
 
-	# Update hand container margins to ~5% viewport width on each side
-	var viewport_width: float = get_viewport_rect().size.x
-	var side_margin: int = int(viewport_width * 0.05)
-	var parent_margin: MarginContainer = _hand_container.get_parent() as MarginContainer
-	if parent_margin != null:
-		parent_margin.add_theme_constant_override("margin_left", side_margin)
-		parent_margin.add_theme_constant_override("margin_right", side_margin)
+	# Calculate card width: fit all cards with 8px gaps, capped at 120px each.
+	# When 8+ cards are in hand the cards compress proportionally so all remain visible.
+	const MAX_CARD_WIDTH: float = 120.0
+	const CARD_HEIGHT: float = 80.0
+	const GAP: float = 8.0
+	var card_count: int = hand.size()
+	var available_width: float = _hand_container.size.x
+	if available_width <= 0.0:
+		# Fall back to viewport width minus ~10% side margins if container not yet laid out
+		available_width = get_viewport_rect().size.x * 0.9
+	var total_gaps: float = GAP * max(0, card_count - 1)
+	var card_width: float = min(MAX_CARD_WIDTH, (available_width - total_gaps) / max(1, card_count))
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
 		var hand_card: HandCard = HandCard.new()
-		# Wrap in AspectRatioContainer to enforce 2:3 portrait ratio
-		var arc: AspectRatioContainer = AspectRatioContainer.new()
-		arc.ratio = 0.667
-		arc.stretch_mode = AspectRatioContainer.STRETCH_HEIGHT_CONTROLS_WIDTH
-		arc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		arc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		arc.add_child(hand_card)
-		_hand_container.add_child(arc)
+		hand_card.custom_minimum_size = Vector2(card_width, CARD_HEIGHT)
+		hand_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_hand_container.add_child(hand_card)
 		hand_card.setup(card, i)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
 		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked)

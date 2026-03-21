@@ -52,16 +52,14 @@ func _build_board() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 2)
 
-	# Row 1: Opponent back row — stretch_ratio 1 (25% of board)
+	# Row 1: Opponent back row — shrinks to its square slot height
 	var opp_back: HBoxContainer = _build_back_row(false)
-	opp_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	opp_back.size_flags_stretch_ratio = 1.0
+	opp_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(opp_back)
 
-	# Row 2: Opponent front row — stretch_ratio 1 (25% of board)
+	# Row 2: Opponent front row — shrinks to its square slot height
 	var opp_front: HBoxContainer = _build_front_row(false)
-	opp_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	opp_front.size_flags_stretch_ratio = 1.0
+	opp_front.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(opp_front)
 
 	# Center divider — thin separator, does not grow
@@ -73,16 +71,14 @@ func _build_board() -> void:
 	divider.size_flags_stretch_ratio = 0.0
 	add_child(divider)
 
-	# Row 3: Player front row — stretch_ratio 1 (25% of board)
+	# Row 3: Player front row — shrinks to its square slot height
 	var player_front: HBoxContainer = _build_front_row(true)
-	player_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	player_front.size_flags_stretch_ratio = 1.0
+	player_front.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(player_front)
 
-	# Row 4: Player back row — stretch_ratio 1 (25% of board)
+	# Row 4: Player back row — shrinks to its square slot height
 	var player_back: HBoxContainer = _build_back_row(true)
-	player_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	player_back.size_flags_stretch_ratio = 1.0
+	player_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(player_back)
 
 func _make_placeholder() -> Panel:
@@ -98,10 +94,10 @@ func _make_placeholder() -> Panel:
 
 func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:
 	var arc: AspectRatioContainer = AspectRatioContainer.new()
-	arc.ratio = 0.667
-	arc.stretch_mode = AspectRatioContainer.STRETCH_HEIGHT_CONTROLS_WIDTH
+	arc.ratio = 1.0
+	arc.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
 	arc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	arc.size_flags_stretch_ratio = 1.0
 	arc.add_child(slot)
 	return arc
