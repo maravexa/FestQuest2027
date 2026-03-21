@@ -66,11 +66,11 @@ func _build_layout() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	# Background
+	# Background — solid black for Quickplay
 	var bg: PanelContainer = PanelContainer.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = Color("#1A1A2E")
+	bg_style.bg_color = Color.BLACK
 	bg.add_theme_stylebox_override("panel", bg_style)
 	add_child(bg)
 
@@ -121,6 +121,10 @@ func _build_layout() -> void:
 	hand_panel_style.border_width_top = 2
 	hand_panel_style.corner_radius_top_left = 8
 	hand_panel_style.corner_radius_top_right = 8
+	hand_panel_style.content_margin_top = 4
+	hand_panel_style.content_margin_bottom = 4
+	hand_panel_style.content_margin_left = 8
+	hand_panel_style.content_margin_right = 8
 	_hand_panel = PanelContainer.new()
 	_hand_panel.anchor_left = 0.0
 	_hand_panel.anchor_right = 1.0

@@ -27,6 +27,14 @@ func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
+	get_viewport().size_changed.connect(_update_font_sizes)
+
+func _update_font_sizes() -> void:
+	if _hp_label == null:
+		return
+	var sz: int = ResponsiveUI.font_medium()
+	_hp_label.add_theme_font_size_override("font_size", sz)
+	_guild_name_label.add_theme_font_size_override("font_size", sz)
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -71,7 +79,7 @@ func _build_ui() -> void:
 	_hp_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_label.add_theme_font_size_override("font_size", 10)
+	_hp_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
 	var hp_settings: LabelSettings = LabelSettings.new()
 	hp_settings.font_color = Color.WHITE
 	hp_settings.shadow_color = Color(0, 0, 0, 0.8)
@@ -104,7 +112,7 @@ func _build_ui() -> void:
 	_guild_name_label = Label.new()
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_guild_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_guild_name_label.add_theme_font_size_override("font_size", 9)
+	_guild_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
 	name_strip.add_child(_guild_name_label)
 
 # ---------------------------------------------------------------------------

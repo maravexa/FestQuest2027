@@ -17,7 +17,7 @@ func _build_ui() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color("#1A1A2E")
+	style.bg_color = Color(0.08, 0.08, 0.15, 1.0)
 	# 5% padding on left and right via content margins
 	style.content_margin_left = 0
 	style.content_margin_right = 0
@@ -35,7 +35,7 @@ func _build_ui() -> void:
 	_hand_container = HBoxContainer.new()
 	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hand_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hand_container.add_theme_constant_override("separation", 8)
+	_hand_container.add_theme_constant_override("separation", 6)
 	_hand_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	_hand_container.clip_contents = false
 	margin.add_child(_hand_container)
