@@ -22,19 +22,56 @@ var _guild_panel: PanelContainer = null
 var _guild_name_label: Label = null
 
 var _fill_style: StyleBoxFlat = null
+var _resize_timer: Timer = null
 
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
-	get_viewport().size_changed.connect(_update_font_sizes)
+	resized.connect(_on_resized)
+	_resize_timer = Timer.new()
+	_resize_timer.one_shot = true
+	_resize_timer.wait_time = 0.1
+	_resize_timer.timeout.connect(_update_text_sizes)
+	add_child(_resize_timer)
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _on_viewport_resized() -> void:
+	_resize_timer.start()
+
+func _on_resized() -> void:
+	_resize_timer.start()
 
 func _update_font_sizes() -> void:
+	_update_text_sizes()
+
+func _update_text_sizes() -> void:
 	if _hp_label == null:
 		return
-	var sz: int = ResponsiveUI.font_medium()
-	_hp_label.add_theme_font_size_override("font_size", sz)
-	_guild_name_label.add_theme_font_size_override("font_size", sz)
+	var available_width: float = size.x - 8.0
+	if available_width < 4.0:
+		available_width = 60.0
+
+	# Guild name: auto-fit font size
+	var guild_text: String = _guild_name_label.text
+	var font: Font = _guild_name_label.get_theme_font("font")
+	var target_size: int = ResponsiveUI.font_medium()
+	while target_size > 6:
+		var text_width: float = font.get_string_size(guild_text, HORIZONTAL_ALIGNMENT_CENTER, -1, target_size).x
+		if text_width <= available_width:
+			break
+		target_size -= 1
+	_guild_name_label.add_theme_font_size_override("font_size", target_size)
+
+	# HP label: auto-fit font size
+	var hp_text: String = _hp_label.text
+	var hp_target: int = ResponsiveUI.font_medium()
+	while hp_target > 6:
+		var w: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_CENTER, -1, hp_target).x
+		if w <= available_width:
+			break
+		hp_target -= 1
+	_hp_label.add_theme_font_size_override("font_size", hp_target)
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -112,6 +149,9 @@ func _build_ui() -> void:
 	_guild_name_label = Label.new()
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_guild_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_guild_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_guild_name_label.clip_text = true
+	_guild_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guild_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
 	name_strip.add_child(_guild_name_label)
 
@@ -138,12 +178,14 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	_guild_name_label.add_theme_color_override("font_color", alt_color)
 
 	update_hp(max_hp, max_hp)
+	_update_text_sizes()
 
 func update_hp(current_hp: int, max_hp: int) -> void:
 	_current_hp = current_hp
 	_max_hp = max_hp
 
 	_hp_label.text = "%d / %d HP" % [current_hp, max_hp]
+	_update_text_sizes()
 
 	# Fill width proportion
 	var pct: float = 0.0

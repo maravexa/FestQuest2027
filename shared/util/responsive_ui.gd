@@ -17,9 +17,9 @@ const FONT_XLARGE: float = 24.0
 ## Falls back to base size if window size is unavailable.
 static func scaled_font(base_size: float) -> int:
 	var window_size: Vector2i = DisplayServer.window_get_size()
-	var viewport_height: float = float(window_size.y) if window_size.y > 0 else BASE_VIEWPORT_HEIGHT
+	var viewport_height: float = float(window_size.y) if window_size.y >= 100 else BASE_VIEWPORT_HEIGHT
 	var scale: float = viewport_height / BASE_VIEWPORT_HEIGHT
-	return maxi(int(base_size * scale), 1)
+	return maxi(int(base_size * scale), 6)
 
 static func font_tiny() -> int:   return scaled_font(FONT_TINY)
 static func font_small() -> int:  return scaled_font(FONT_SMALL)

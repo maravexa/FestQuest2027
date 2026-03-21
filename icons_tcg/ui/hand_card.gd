@@ -22,6 +22,8 @@ var _s_label: Label = null
 var _t_label: Label = null
 var _info_label: Label = null
 
+var _resize_timer: Timer = null
+
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -30,10 +32,15 @@ func _ready() -> void:
 	mouse_exited.connect(_on_mouse_exited)
 	ResponsiveUI.make_children_mouse_passthrough(self)
 	_update_font_sizes()
+	_resize_timer = Timer.new()
+	_resize_timer.one_shot = true
+	_resize_timer.wait_time = 0.1
+	_resize_timer.timeout.connect(_update_font_sizes)
+	add_child(_resize_timer)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 
 func _on_viewport_resized() -> void:
-	_update_font_sizes()
+	_resize_timer.start()
 
 func _update_font_sizes() -> void:
 	if _hp_label == null:
