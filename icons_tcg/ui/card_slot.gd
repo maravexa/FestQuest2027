@@ -22,8 +22,6 @@ var _highlight_type: String = "none"
 var _can_attack: bool = false
 var _tween: Tween = null
 
-## Resize debounce timer — prevents layout thrash on rapid resize.
-var _resize_timer: Timer = null
 
 # ---------------------------------------------------------------------------
 # Design constants
@@ -123,36 +121,16 @@ func _ready() -> void:
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
 	_update_font_sizes()
-	_resize_timer = Timer.new()
-	_resize_timer.one_shot = true
-	_resize_timer.wait_time = 0.1
-	_resize_timer.timeout.connect(_do_resize_update)
-	add_child(_resize_timer)
-	get_viewport().size_changed.connect(_on_viewport_resized)
-
-func _on_viewport_resized() -> void:
-	# Kill any active stance-switch tween before recalculating layout.
-	if _tween != null and _tween.is_valid():
-		_tween.kill()
-		_tween = null
-	_resize_timer.start()
-
-func _do_resize_update() -> void:
-	if size.x < 10 or size.y < 10:
-		return
-	_update_font_sizes()
 
 func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
-	var sz_stat: int = ResponsiveUI.scaled_font(6.0)
-	var sz_stance: int = ResponsiveUI.scaled_font_dense(6.0)
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label,
 			_landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label]:
-		lbl.add_theme_font_size_override("font_size", sz_stat)
+		lbl.add_theme_font_size_override("font_size", 11)
 	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label,
 			_landscape_atk_mod_label, _landscape_def_mod_label]:
-		lbl.add_theme_font_size_override("font_size", sz_stance)
+		lbl.add_theme_font_size_override("font_size", 10)
 
 func _enforce_square() -> void:
 	if size.x < 10:
@@ -644,7 +622,7 @@ func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modif
 		label.add_theme_color_override("font_color", Color("#EEEEEE"))
 		label.add_theme_color_override("font_outline_color", Color("#333333"))
 	label.add_theme_constant_override("outline_size", 2)
-	label.add_theme_font_size_override("font_size", ResponsiveUI.scaled_font_dense(6.0))
+	label.add_theme_font_size_override("font_size", 10)
 
 func _update_art_panel(
 	art_panel: PanelContainer,

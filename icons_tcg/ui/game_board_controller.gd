@@ -41,6 +41,11 @@ var _player_deck: DeckSquare = null
 var _opp_deck: DeckSquare = null
 var _player_graveyard: GraveyardSquare = null
 var _opp_graveyard: GraveyardSquare = null
+var _center_divider: ColorRect = null
+
+# Stored guild factions for identity square transparency
+var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+var _opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 
 # ---------------------------------------------------------------------------
 # Build
@@ -66,14 +71,14 @@ func _build_board() -> void:
 	add_child(opp_front)
 
 	# Center divider — very subtle separator, barely visible against the background
-	var divider: ColorRect = ColorRect.new()
-	divider.color = Color(0.267, 0.267, 0.4, 0.15)
-	divider.custom_minimum_size = Vector2(0, 4)
-	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	divider.size_flags_stretch_ratio = 0.0
-	divider.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(divider)
+	_center_divider = ColorRect.new()
+	_center_divider.color = Color(0.267, 0.267, 0.4, 0.15)
+	_center_divider.custom_minimum_size = Vector2(0, 4)
+	_center_divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_center_divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_center_divider.size_flags_stretch_ratio = 0.0
+	_center_divider.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_center_divider)
 
 	# Row 3: Player front row — shrinks to its square slot height
 	var player_front: HBoxContainer = _build_front_row(true)
@@ -212,9 +217,12 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 
 func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, opponent_guild: Constants.GuildFaction) -> void:
 	board_state = p_board_state
+	_player_guild = player_guild
+	_opp_guild = opponent_guild
 	_player_identity.setup(player_guild, Constants.PLAYER_MAX_HP, true)
 	_opp_identity.setup(opponent_guild, Constants.PLAYER_MAX_HP, false)
 	refresh_full_board()
+	_force_slot_transparency()
 
 func refresh_full_board() -> void:
 	if board_state == null:
@@ -327,6 +335,55 @@ func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+func _force_slot_transparency() -> void:
+	var empty_slot_style := StyleBoxFlat.new()
+	empty_slot_style.bg_color = Color(0.5, 0.5, 0.5, 0.08)
+	empty_slot_style.border_color = Color(0.5, 0.5, 0.5, 0.12)
+	empty_slot_style.border_width_left = 1
+	empty_slot_style.border_width_right = 1
+	empty_slot_style.border_width_top = 1
+	empty_slot_style.border_width_bottom = 1
+	empty_slot_style.corner_radius_top_left = 2
+	empty_slot_style.corner_radius_top_right = 2
+	empty_slot_style.corner_radius_bottom_left = 2
+	empty_slot_style.corner_radius_bottom_right = 2
+
+	var transparent_style := StyleBoxFlat.new()
+	transparent_style.bg_color = Color(0, 0, 0, 0)
+
+	for slot: CardSlot in _player_front_slots + _opp_front_slots:
+		slot.add_theme_stylebox_override("panel", empty_slot_style)
+
+	for slot: CardSlot in _player_back_slots + _opp_back_slots:
+		slot.add_theme_stylebox_override("panel", empty_slot_style)
+
+	_player_deck.add_theme_stylebox_override("panel", transparent_style)
+	_opp_deck.add_theme_stylebox_override("panel", transparent_style)
+
+	_player_graveyard.add_theme_stylebox_override("panel", transparent_style)
+	_opp_graveyard.add_theme_stylebox_override("panel", transparent_style)
+
+	_style_identity_transparent(_player_identity, _player_guild)
+	_style_identity_transparent(_opp_identity, _opp_guild)
+
+	if _center_divider != null:
+		_center_divider.modulate = Color(1, 1, 1, 0.1)
+
+func _style_identity_transparent(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
+	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.25)
+	style.border_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.5)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 3
+	style.corner_radius_top_right = 3
+	style.corner_radius_bottom_left = 3
+	style.corner_radius_bottom_right = 3
+	identity.add_theme_stylebox_override("panel", style)
 
 func _refresh_slot_array(slots: Array[CardSlot], data_row: Array) -> void:
 	for i: int in range(slots.size()):

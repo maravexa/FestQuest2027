@@ -35,10 +35,6 @@ func _ready() -> void:
 	_resize_timer.wait_time = 0.1
 	_resize_timer.timeout.connect(_update_text_sizes)
 	add_child(_resize_timer)
-	get_viewport().size_changed.connect(_on_viewport_resized)
-
-func _on_viewport_resized() -> void:
-	_resize_timer.start()
 
 func _on_resized() -> void:
 	_resize_timer.start()
@@ -56,7 +52,7 @@ func _update_text_sizes() -> void:
 	# Guild name: auto-fit font size
 	var guild_text: String = _guild_name_label.text
 	var font: Font = _guild_name_label.get_theme_font("font")
-	var target_size: int = ResponsiveUI.font_medium()
+	var target_size: int = 13
 	while target_size > 6:
 		var text_width: float = font.get_string_size(guild_text, HORIZONTAL_ALIGNMENT_CENTER, -1, target_size).x
 		if text_width <= available_width:
@@ -66,7 +62,7 @@ func _update_text_sizes() -> void:
 
 	# HP label: auto-fit font size
 	var hp_text: String = _hp_label.text
-	var hp_target: int = ResponsiveUI.font_medium()
+	var hp_target: int = 12
 	while hp_target > 6:
 		var w: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_CENTER, -1, hp_target).x
 		if w <= available_width:
@@ -117,7 +113,7 @@ func _build_ui() -> void:
 	_hp_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
+	_hp_label.add_theme_font_size_override("font_size", 12)
 	var hp_settings: LabelSettings = LabelSettings.new()
 	hp_settings.font_color = Color.WHITE
 	hp_settings.shadow_color = Color(0, 0, 0, 0.8)
@@ -153,7 +149,7 @@ func _build_ui() -> void:
 	_guild_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_guild_name_label.clip_text = true
 	_guild_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_guild_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
+	_guild_name_label.add_theme_font_size_override("font_size", 13)
 	name_strip.add_child(_guild_name_label)
 
 # ---------------------------------------------------------------------------

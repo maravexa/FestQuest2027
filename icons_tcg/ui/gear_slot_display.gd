@@ -50,13 +50,13 @@ func _build_ui() -> void:
 	content.add_child(header)
 
 	_slot_icon_label = Label.new()
-	_slot_icon_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_slot_icon_label.add_theme_font_size_override("font_size", 11)
 	_slot_icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_slot_icon_label)
 
 	_gear_name_label = Label.new()
 	_gear_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_gear_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_gear_name_label.add_theme_font_size_override("font_size", 11)
 	_gear_name_label.clip_text = true
 	_gear_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_gear_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -66,7 +66,7 @@ func _build_ui() -> void:
 	_modifier_text.bbcode_enabled = true
 	_modifier_text.scroll_active = false
 	_modifier_text.fit_content = true
-	_modifier_text.add_theme_font_size_override("normal_font_size", ResponsiveUI.font_tiny())
+	_modifier_text.add_theme_font_size_override("normal_font_size", 10)
 	_modifier_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_modifier_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_modifier_text.visible = false

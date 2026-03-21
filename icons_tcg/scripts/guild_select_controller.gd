@@ -48,7 +48,7 @@ func _build_ui() -> void:
 	var title: Label = Label.new()
 	title.text = "Choose Your Guild"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	main_vbox.add_child(title)
 
@@ -83,7 +83,7 @@ func _build_ui() -> void:
 		var alt_color: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
 		btn.add_theme_color_override("font_color", alt_color)
 		btn.add_theme_color_override("font_hover_color", alt_color)
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_font_size_override("font_size", 15)
 
 		var captured_guild: Constants.GuildFaction = guild
 		btn.pressed.connect(func() -> void: _select_guild(captured_guild))

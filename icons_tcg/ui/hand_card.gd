@@ -11,6 +11,7 @@ var hand_index: int = -1
 var _card: TCGCardInstance = null
 var _dimmed: bool = false
 var _selected: bool = false
+var _guild_color: Color = Color.GRAY
 
 var _base_style: StyleBoxFlat = null
 var _art_panel: PanelContainer = null
@@ -27,8 +28,6 @@ var _atk_mod_label: Label = null
 var _def_cell: PanelContainer = null
 var _def_mod_label: Label = null
 
-var _resize_timer: Timer = null
-
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -37,27 +36,16 @@ func _ready() -> void:
 	mouse_exited.connect(_on_mouse_exited)
 	ResponsiveUI.make_children_mouse_passthrough(self)
 	_update_font_sizes()
-	_resize_timer = Timer.new()
-	_resize_timer.one_shot = true
-	_resize_timer.wait_time = 0.1
-	_resize_timer.timeout.connect(_update_font_sizes)
-	add_child(_resize_timer)
-	get_viewport().size_changed.connect(_on_viewport_resized)
-
-func _on_viewport_resized() -> void:
-	_resize_timer.start()
 
 func _update_font_sizes() -> void:
 	if _hp_label == null:
 		return
-	var sz_medium: int = ResponsiveUI.font_medium()
 	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
-		lbl.add_theme_font_size_override("font_size", sz_medium)
-	_info_label.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
+		lbl.add_theme_font_size_override("font_size", 11)
+	_info_label.add_theme_font_size_override("font_size", 9)
 	if _atk_mod_label != null:
-		var sz_stance: int = ResponsiveUI.scaled_font_dense(6.0)
-		_atk_mod_label.add_theme_font_size_override("font_size", sz_stance)
-		_def_mod_label.add_theme_font_size_override("font_size", sz_stance)
+		_atk_mod_label.add_theme_font_size_override("font_size", 10)
+		_def_mod_label.add_theme_font_size_override("font_size", 10)
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -168,6 +156,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 		return
 
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
+	_guild_color = guild_color
 
 	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
 	_hp_label.text = str(card.current_hp)
@@ -179,9 +168,8 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_t_label.text = str(card.current_speed)
 	_t_label.add_theme_color_override("font_color", Color("#AA44FF"))
 
-	# Rarity-colored border
-	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#22AA22"))
-	_base_style.border_color = rarity_color
+	# Vibrant guild-colored border
+	_base_style.border_color = guild_color
 	_base_style.bg_color = Color("#2A2A3E").lerp(guild_color, 0.1)
 
 	# Guild-tinted art background
@@ -259,7 +247,7 @@ func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modif
 		label.add_theme_color_override("font_color", Color("#EEEEEE"))
 		label.add_theme_color_override("font_outline_color", Color("#333333"))
 	label.add_theme_constant_override("outline_size", 2)
-	label.add_theme_font_size_override("font_size", ResponsiveUI.scaled_font_dense(6.0))
+	label.add_theme_font_size_override("font_size", 10)
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed
@@ -271,10 +259,7 @@ func set_selected(selected: bool) -> void:
 		_base_style.border_color = Color.GOLD
 		_base_style.set_border_width_all(3)
 	else:
-		var rarity_color: Color = Color("#22AA22")
-		if _card != null:
-			rarity_color = Constants.RARITY_COLORS.get(_card.definition.rarity, Color("#22AA22"))
-		_base_style.border_color = rarity_color
+		_base_style.border_color = _guild_color
 		_base_style.set_border_width_all(2)
 
 func _on_mouse_entered() -> void:
