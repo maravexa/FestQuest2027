@@ -55,6 +55,12 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	_hand_cards.clear()
 	_selected_index = -1
 
+	if hand.is_empty():
+		return
+
+	# Wait one frame so the panel has its final size after becoming visible.
+	await get_tree().process_frame
+
 	# Cards fill the available height of the hand panel minus 8px padding (4px top + 4px bottom).
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
 	var available_height: float = size.y - 8.0

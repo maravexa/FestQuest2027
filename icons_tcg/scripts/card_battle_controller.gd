@@ -28,6 +28,7 @@ var _selected_card: TCGCardInstance = null
 var selected_attacker: TCGCardInstance = null
 var _combat_creature: TCGCardInstance = null
 var _arrow_preview_attackers: Array[TCGCardInstance] = []
+var _is_processing_input: bool = false
 
 # ---------------------------------------------------------------------------
 # Match config (stored for Play Again)
@@ -735,45 +736,61 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 	match_manager.request_attack(selected_attacker, stance, target)
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if _is_processing_input:
+		return
+	_is_processing_input = true
+
 	# Only handle right-clicks during combat states
 	if interaction_state not in [InteractionState.COMBAT_IDLE,
 			InteractionState.COMBAT_ATTACKER_SELECTED,
 			InteractionState.COMBAT_ARROW_PREVIEW]:
+		_is_processing_input = false
 		return
 
 	# During arrow preview: toggle stance on this creature and redraw arrows
 	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
 		if not is_player:
+			_is_processing_input = false
 			return
 		var preview_creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 		if preview_creature == null or not preview_creature.can_attack():
+			_is_processing_input = false
 			return
 		_toggle_stance(preview_creature)
 		_redraw_attack_arrows()
+		_is_processing_input = false
 		return
 
 	# During normal combat: only player creatures
 	if not is_player:
+		_is_processing_input = false
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 	if creature == null or not creature.can_attack():
+		_is_processing_input = false
 		return
+
+	# Hide preview to avoid hover conflicts during stance toggle
+	if _card_preview != null:
+		_card_preview.hide_preview()
 
 	if creature == selected_attacker:
 		# Same creature already selected — just toggle its stance
 		_toggle_stance(creature)
-		_game_board.refresh_full_board()
-		_game_board.clear_all_highlights()
-		_highlight_attacker_and_targets(creature)
+		call_deferred("_deferred_stance_refresh", creature)
 	else:
 		# Different creature — deselect old, select new, toggle new
 		if selected_attacker != null:
 			_cancel_current_selection()
 		_select_attacker(creature)
 		_toggle_stance(creature)
-		_game_board.refresh_full_board()
-		_game_board.clear_all_highlights()
-		_highlight_attacker_and_targets(creature)
+		call_deferred("_deferred_stance_refresh", creature)
+
+func _deferred_stance_refresh(creature: TCGCardInstance) -> void:
+	_game_board.refresh_full_board()
+	_game_board.clear_all_highlights()
+	_highlight_attacker_and_targets(creature)
+	_is_processing_input = false
 
 func _toggle_stance(creature: TCGCardInstance) -> void:
 	if creature.stance == Constants.Stance.ATTACK:
