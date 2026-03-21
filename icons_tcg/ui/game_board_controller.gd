@@ -11,6 +11,7 @@ signal board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_hover_exited()
+signal board_background_clicked()
 signal identity_clicked(is_player: bool)
 signal deck_clicked(is_player: bool)
 signal graveyard_clicked(is_player: bool)
@@ -71,6 +72,7 @@ func _build_board() -> void:
 	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	divider.size_flags_stretch_ratio = 0.0
+	divider.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(divider)
 
 	# Row 3: Player front row — shrinks to its square slot height
@@ -82,6 +84,10 @@ func _build_board() -> void:
 	var player_back: HBoxContainer = _build_back_row(true)
 	player_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(player_back)
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		board_background_clicked.emit()
 
 func _make_placeholder() -> Panel:
 	var ph: Panel = Panel.new()
@@ -107,6 +113,7 @@ func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:
 func _build_front_row(p_is_player: bool) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_theme_constant_override("separation", 4)
 
 	var slots: Array[CardSlot] = []
@@ -132,6 +139,7 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_theme_constant_override("separation", 4)
 
 	# Back row layout (9 positions, all 1x):
