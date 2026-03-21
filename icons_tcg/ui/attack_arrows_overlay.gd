@@ -54,8 +54,8 @@ func _process(delta: float) -> void:
 ## Add a flash arrow — appears bright and fades out over FLASH_DURATION seconds.
 func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType) -> void:
 	_arrows.append({
-		"from_pos": to_local(from_global),
-		"to_pos": to_local(to_global),
+		"from_pos": get_global_transform().affine_inverse() * from_global,
+		"to_pos": get_global_transform().affine_inverse() * to_global,
 		"damage": damage,
 		"element": element,
 		"opacity": 1.0,
@@ -74,8 +74,8 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Add new persistent ones
 	for data: Dictionary in arrow_data:
 		_arrows.append({
-			"from_pos": to_local(data.from_global),
-			"to_pos": to_local(data.to_global),
+			"from_pos": get_global_transform().affine_inverse() * data.from_global,
+			"to_pos": get_global_transform().affine_inverse() * data.to_global,
 			"damage": data.damage,
 			"element": data.element,
 			"opacity": 1.0,
