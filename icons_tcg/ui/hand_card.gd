@@ -14,6 +14,8 @@ var _selected: bool = false
 var _guild_color: Color = Color.GRAY
 
 var _base_style: StyleBoxFlat = null
+var _stats_panel: PanelContainer = null
+var _stats_panel_style: StyleBoxFlat = null
 var _art_panel: PanelContainer = null
 var _art_rect: TextureRect = null
 var _guild_fallback: ColorRect = null
@@ -72,11 +74,19 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 1)
 	add_child(vbox)
 
-	# Stats bar (top) — 4 bold color-coded numbers: HP/D/S/T
+	# Stats bar (top) — PanelContainer with guild dark color, 4 bold numbers: HP/D/S/T
+	_stats_panel = PanelContainer.new()
+	_stats_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stats_panel_style = StyleBoxFlat.new()
+	_stats_panel_style.bg_color = Color(0.08, 0.08, 0.12)
+	_stats_panel_style.set_content_margin_all(0)
+	_stats_panel.add_theme_stylebox_override("panel", _stats_panel_style)
+	vbox.add_child(_stats_panel)
+
 	var stats_row: HBoxContainer = HBoxContainer.new()
 	stats_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stats_row.add_theme_constant_override("separation", 0)
-	vbox.add_child(stats_row)
+	_stats_panel.add_child(stats_row)
 
 	_hp_label = _make_stat_label()
 	_d_label = _make_stat_label()
@@ -162,7 +172,11 @@ func setup(card: TCGCardInstance, index: int) -> void:
 		return
 
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
+	var guild_dark: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 	_guild_color = guild_color
+
+	# Stats bar background = dark (non-vivid) guild color
+	_stats_panel_style.bg_color = guild_dark
 
 	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
 	_hp_label.text = str(card.current_hp)

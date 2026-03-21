@@ -123,8 +123,8 @@ func _build_layout() -> void:
 	# Hand overlay — anchored to bottom of viewport, above bottom bar.
 	# Fully opaque gray panel that floats over the board (does not resize it).
 	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	hand_panel_style.bg_color = Color(0.333, 0.333, 0.333, 1.0)  # #555555
-	hand_panel_style.border_color = Color(0.4, 0.4, 0.4, 1.0)
+	hand_panel_style.bg_color = Color(0.133, 0.133, 0.133, 0.5)  # #222222 at 50%
+	hand_panel_style.border_color = Color(0.3, 0.3, 0.3, 0.6)
 	hand_panel_style.border_width_top = 2
 	hand_panel_style.corner_radius_top_left = 6
 	hand_panel_style.corner_radius_top_right = 6
@@ -659,9 +659,6 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 	if creature == null or not creature.can_attack():
-		return
-	# Only the current combat creature can be controlled (match manager is waiting for it)
-	if creature != _combat_creature:
 		return
 	_select_attacker(creature)
 
