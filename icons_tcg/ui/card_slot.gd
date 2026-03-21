@@ -56,7 +56,6 @@ var _portrait_d_label: Label = null
 var _portrait_s_label: Label = null
 var _portrait_t_label: Label = null
 # Art
-var _portrait_art_ratio: AspectRatioContainer = null
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
@@ -189,7 +188,7 @@ func _build_portrait_layout() -> void:
 	_portrait_title_panel = PanelContainer.new()
 	_portrait_title_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_title_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_title_panel.custom_minimum_size.y = 14
+	_portrait_title_panel.size_flags_stretch_ratio = 1.0
 	_portrait_title_panel_style = StyleBoxFlat.new()
 	_portrait_title_panel_style.bg_color = Color(0.08, 0.08, 0.12)
 	_portrait_title_panel_style.set_content_margin_all(0)
@@ -211,23 +210,16 @@ func _build_portrait_layout() -> void:
 	_portrait_title_row.add_child(_portrait_s_label)
 	_portrait_title_row.add_child(_portrait_t_label)
 
-	# Art container: AspectRatioContainer enforces 1:1 without modifying
-	# custom_minimum_size, preventing the resize feedback loop.
-	_portrait_art_ratio = AspectRatioContainer.new()
-	_portrait_art_ratio.ratio = 1.0
-	_portrait_art_ratio.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	_portrait_art_ratio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_art_ratio.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_portrait_layout.add_child(_portrait_art_ratio)
-
+	# Art panel: direct VBoxContainer child, takes 6x the space of stats/stance rows.
 	_portrait_art_panel = PanelContainer.new()
 	_portrait_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_art_panel.size_flags_stretch_ratio = 6.0
 	var portrait_art_style: StyleBoxFlat = StyleBoxFlat.new()
 	portrait_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	portrait_art_style.set_corner_radius_all(2)
 	_portrait_art_panel.add_theme_stylebox_override("panel", portrait_art_style)
-	_portrait_art_ratio.add_child(_portrait_art_panel)
+	_portrait_layout.add_child(_portrait_art_panel)
 
 	_portrait_guild_fallback = ColorRect.new()
 	_portrait_guild_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -243,11 +235,11 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance row: fixed height strip — two element-colored cells with 2px gap
+	# Stance row: proportional strip — two element-colored cells with 2px gap
 	_portrait_stance_row = HBoxContainer.new()
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_stance_row.custom_minimum_size.y = 14
+	_portrait_stance_row.size_flags_stretch_ratio = 1.0
 	_portrait_stance_row.add_theme_constant_override("separation", 2)
 	_portrait_layout.add_child(_portrait_stance_row)
 
