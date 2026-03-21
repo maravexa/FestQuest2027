@@ -166,6 +166,13 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 - No `print()` in committed code — use `push_warning()` or a debug logger.
 - Never use `resource_name`, `resource_path`, or `resource_local_to_scene` as field names on Resource scripts — these are reserved by Godot's native Resource class. Use `material_name`, `display_name`, etc. instead.
 
+## Card Art Convention
+- Card images are PNGs at 756×512, stored in `assets/card_art/{season}/{card_id}.png` (e.g. `assets/card_art/s25/il_empress_rachel.png`)
+- Images are loaded by convention through `CardDatabase.get_card_texture(card_id)` — no need to manually set `art_thumbnail` on CardDefinition resources
+- Godot import settings for card art: Compress Mode = Lossless, Mipmaps = On, Fix Alpha Border = Off
+- Cards without matching images gracefully fall back to guild-colored rectangles; a warning is emitted to the console
+- `CardDatabase.preload_all_textures()` is called at startup to cache all art and prevent pop-in during gameplay
+
 ## Directory Conventions
 
 - `types/` = Resource class definitions (.gd scripts that define the schema)
