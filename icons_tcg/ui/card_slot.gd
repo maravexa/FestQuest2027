@@ -68,6 +68,7 @@ var _portrait_atk_cell: PanelContainer = null
 var _portrait_atk_mod_label: Label = null
 var _portrait_def_cell: PanelContainer = null
 var _portrait_def_mod_label: Label = null
+var _portrait_gear_type_label: Label = null
 
 # Current stance — used to determine card frame aspect ratio.
 # The portrait VBoxContainer layout is used for BOTH stances.
@@ -124,6 +125,11 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_font_size_override("font_size", 13)
 		lbl.add_theme_constant_override("outline_size", 3)
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	if _portrait_gear_type_label != null:
+		_portrait_gear_type_label.add_theme_font_size_override("font_size", 13)
+		_portrait_gear_type_label.add_theme_constant_override("outline_size", 3)
+		_portrait_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
+		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _enforce_square() -> void:
 	if _updating_layout:
@@ -289,6 +295,14 @@ func _build_portrait_layout() -> void:
 	_portrait_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_def_cell.add_child(_portrait_def_mod_label)
 
+	_portrait_gear_type_label = Label.new()
+	_portrait_gear_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_portrait_gear_type_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_portrait_gear_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_gear_type_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_gear_type_label.visible = false
+	_portrait_stance_row.add_child(_portrait_gear_type_label)
+
 
 func _build_overlays() -> void:
 	# Sleeping card back — covers the card frame (portrait orientation)
@@ -407,8 +421,8 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
-	# Update stance cells
-	_update_stance_cells(_card)
+	# Update bottom row (stance cells for creatures, type label for gear/special)
+	_update_bottom_row(_card)
 
 	# Overlays
 	_update_overlays(_card)
@@ -509,6 +523,42 @@ func _update_stats_bar(
 	s_label.add_theme_color_override("font_color", Color("#4488FF"))
 	t_label.text = str(card_instance.current_speed)
 	t_label.add_theme_color_override("font_color", Color("#AA44FF"))
+
+func _update_bottom_row(card: TCGCardInstance) -> void:
+	if card.definition.card_class == Constants.CardClass.GEAR:
+		_portrait_atk_cell.visible = false
+		_portrait_def_cell.visible = false
+		_portrait_gear_type_label.visible = true
+		_portrait_gear_type_label.text = _get_gear_subtype_name(card.definition)
+	elif card.definition.card_class == Constants.CardClass.SPECIAL:
+		_portrait_atk_cell.visible = false
+		_portrait_def_cell.visible = false
+		_portrait_gear_type_label.visible = true
+		_portrait_gear_type_label.text = "SPECIAL"
+	else:
+		_portrait_atk_cell.visible = true
+		_portrait_def_cell.visible = true
+		_portrait_gear_type_label.visible = false
+		_update_stance_cells(card)
+
+func _get_gear_subtype_name(definition: CardDefinition) -> String:
+	if definition.get("gear_subtype") != null:
+		var key: String = Constants.GearSubtype.keys()[definition.gear_subtype]
+		if key == "CONSUMABLE":
+			return "POTION"
+		return key
+	var subclass: String = definition.subclass.to_upper() if definition.subclass != "" else ""
+	if "WEAPON" in subclass or "SWORD" in subclass or "BOW" in subclass:
+		return "WEAPON"
+	elif "SHIELD" in subclass:
+		return "SHIELD"
+	elif "ARMOR" in subclass:
+		return "ARMOR"
+	elif "AMULET" in subclass:
+		return "AMULET"
+	elif "POTION" in subclass or "CONSUMABLE" in subclass:
+		return "POTION"
+	return "GEAR"
 
 func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 	var atk_element: Constants.ElementType = Constants.ElementType.PHYSICAL

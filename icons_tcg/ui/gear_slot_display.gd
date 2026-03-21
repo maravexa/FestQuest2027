@@ -77,9 +77,10 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 
 ## Update this slot with a gear card instance (null = empty slot).
-## slot_label is the logical name (e.g. "Amulet"), slot_icon is the emoji.
-func update_slot(gear_card: TCGCardInstance, _slot_label: String, slot_icon: String) -> void:
-	_slot_icon_label.text = slot_icon
+## slot_label is the logical name (e.g. "Amulet") displayed as gray uppercase text.
+func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: String) -> void:
+	_slot_icon_label.text = slot_label.to_upper()
+	_slot_icon_label.add_theme_color_override("font_color", Color("#888888"))
 
 	if gear_card == null:
 		_gear_name_label.text = "Empty"
