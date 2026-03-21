@@ -199,12 +199,12 @@ func _rebuild_enemy_list() -> void:
 		var lbl: Label = Label.new()
 		var hp: int = e.get("hp", 0)
 		var max_hp: int = e.get("max_hp", hp)
-		var name: String = str(e.get("display_name", "Enemy"))
+		var card_name: String = str(e.get("display_name", "Enemy"))
 		if hp <= 0:
-			lbl.text = "  %s  [Defeated]" % name
+			lbl.text = "  %s  [Defeated]" % card_name
 			lbl.modulate = Color(0.5, 0.5, 0.5)
 		else:
-			lbl.text = "  %s  HP: %d / %d" % [name, hp, max_hp]
+			lbl.text = "  %s  HP: %d / %d" % [card_name, hp, max_hp]
 		_enemy_list.add_child(lbl)
 
 

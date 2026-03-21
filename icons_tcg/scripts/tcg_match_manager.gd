@@ -437,7 +437,8 @@ func _run_ai_play_phase() -> void:
 				if cost > active_spawn_points:
 					continue
 				var target_row: Constants.BoardRow = action.get("row", Constants.BoardRow.FRONT)
-				var slot: int = action.get("slot", board_state.get_first_empty_slot(false, target_row))
+				# Always resolve to an empty slot — the AI's pre-chosen slot may be occupied
+				var slot: int = board_state.get_first_empty_slot(false, target_row)
 				if slot < 0:
 					continue
 				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
