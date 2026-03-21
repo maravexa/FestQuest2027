@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_tcg/ui/hand_area_controller.gd" id="1_hand"]
+
+[node name="HandArea" type="PanelContainer"]
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 80)
+script = ExtResource("1_hand")

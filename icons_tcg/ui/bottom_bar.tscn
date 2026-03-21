@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_tcg/ui/bottom_bar_controller.gd" id="1_bar"]
+
+[node name="BottomBar" type="PanelContainer"]
+size_flags_horizontal = 3
+script = ExtResource("1_bar")

@@ -166,6 +166,9 @@ const MAX_COPIES: Dictionary = {
 # ---------------------------------------------------------------------------
 # Combat constants
 # ---------------------------------------------------------------------------
+const FRONT_ROW_SIZE: int = 9
+const BACK_ROW_SIZE: int = 4
+
 const PLAYER_MAX_HP: int = 40
 const SPAWN_POINTS_PER_TURN: int = 3
 const CARDS_DRAWN_PER_TURN: int = 2

@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_tcg/ui/identity_square.gd" id="1_identity"]
+
+[node name="IdentitySquare" type="PanelContainer"]
+custom_minimum_size = Vector2(68, 90)
+size_flags_horizontal = 3
+script = ExtResource("1_identity")
