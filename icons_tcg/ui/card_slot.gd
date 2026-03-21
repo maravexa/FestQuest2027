@@ -44,10 +44,12 @@ var _card_frame_style: StyleBoxFlat = null
 # ---------------------------------------------------------------------------
 
 var _portrait_layout: VBoxContainer = null
-# Title row — split-anchored: name left (z=0), stats right (z=1, opaque bg)
-var _portrait_title_row: Control = null
-var _portrait_name_label: Label = null
-var _portrait_stats_label: RichTextLabel = null
+# Stats bar — 4 bold color-coded numbers (HP/D/S/T), each 25% width
+var _portrait_title_row: HBoxContainer = null
+var _portrait_hp_label: Label = null
+var _portrait_d_label: Label = null
+var _portrait_s_label: Label = null
+var _portrait_t_label: Label = null
 # Art
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
@@ -67,10 +69,12 @@ var _landscape_art_panel: PanelContainer = null
 var _landscape_art_rect: TextureRect = null
 var _landscape_guild_fallback: ColorRect = null
 var _landscape_info_col: VBoxContainer = null
-# Title row — split-anchored: name left (z=0), stats right (z=1, opaque bg)
-var _landscape_title_row: Control = null
-var _landscape_name_label: Label = null
-var _landscape_stats_label: RichTextLabel = null
+# Stats bar — 4 bold color-coded numbers (HP/D/S/T), each 25% width
+var _landscape_title_row: HBoxContainer = null
+var _landscape_hp_label: Label = null
+var _landscape_d_label: Label = null
+var _landscape_s_label: Label = null
+var _landscape_t_label: Label = null
 # Stance row — split-anchored: ATK left, | center, DEF right
 var _landscape_stance_row: Control = null
 var _landscape_atk_label: RichTextLabel = null
@@ -118,17 +122,16 @@ func _on_viewport_resized() -> void:
 	_update_font_sizes()
 
 func _update_font_sizes() -> void:
-	if _portrait_name_label == null:
+	if _portrait_hp_label == null:
 		return
-	var sz_normal: int = ResponsiveUI.font_normal()
+	var sz_medium: int = ResponsiveUI.font_medium()
 	var sz_small: int = ResponsiveUI.font_small()
-	_portrait_name_label.add_theme_font_size_override("font_size", sz_normal)
-	_portrait_stats_label.add_theme_font_size_override("normal_font_size", sz_normal)
+	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label,
+			_landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label]:
+		lbl.add_theme_font_size_override("font_size", sz_medium)
 	_portrait_atk_label.add_theme_font_size_override("normal_font_size", sz_small)
 	_portrait_divider_label.add_theme_font_size_override("font_size", sz_small)
 	_portrait_def_label.add_theme_font_size_override("normal_font_size", sz_small)
-	_landscape_name_label.add_theme_font_size_override("font_size", sz_normal)
-	_landscape_stats_label.add_theme_font_size_override("normal_font_size", sz_normal)
 	_landscape_atk_label.add_theme_font_size_override("normal_font_size", sz_small)
 	_landscape_divider_label.add_theme_font_size_override("font_size", sz_small)
 	_landscape_def_label.add_theme_font_size_override("normal_font_size", sz_small)
@@ -199,31 +202,22 @@ func _build_portrait_layout() -> void:
 	_portrait_layout.add_theme_constant_override("separation", 1)
 	_card_frame.add_child(_portrait_layout)
 
-	# Title row: 10% of card height via stretch ratio
-	_portrait_title_row = Control.new()
-	_portrait_title_row.clip_contents = true
+	# Stats bar: 10% of card height — 4 bold color-coded numbers (HP/D/S/T)
+	_portrait_title_row = HBoxContainer.new()
 	_portrait_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_title_row.size_flags_stretch_ratio = 0.1
+	_portrait_title_row.add_theme_constant_override("separation", 0)
 	_portrait_layout.add_child(_portrait_title_row)
 
-	_portrait_name_label = Label.new()
-	_portrait_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_portrait_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_portrait_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_name_label.z_index = 0
-	_portrait_title_row.add_child(_portrait_name_label)
-
-	_portrait_stats_label = RichTextLabel.new()
-	_portrait_stats_label.bbcode_enabled = true
-	_portrait_stats_label.scroll_active = false
-	_portrait_stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_stats_label.fit_content = true
-	_portrait_stats_label.z_index = 1
-	_portrait_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	_portrait_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_portrait_title_row.add_child(_portrait_stats_label)
+	_portrait_hp_label = _make_stat_label()
+	_portrait_d_label = _make_stat_label()
+	_portrait_s_label = _make_stat_label()
+	_portrait_t_label = _make_stat_label()
+	_portrait_title_row.add_child(_portrait_hp_label)
+	_portrait_title_row.add_child(_portrait_d_label)
+	_portrait_title_row.add_child(_portrait_s_label)
+	_portrait_title_row.add_child(_portrait_t_label)
 
 	# Art container: 80% of card height via stretch ratio
 	_portrait_art_panel = PanelContainer.new()
@@ -328,31 +322,22 @@ func _build_landscape_layout() -> void:
 	_landscape_info_col.add_theme_constant_override("separation", 1)
 	_landscape_layout.add_child(_landscape_info_col)
 
-	# Title row: 50% of info column height via stretch ratio
-	_landscape_title_row = Control.new()
-	_landscape_title_row.clip_contents = true
+	# Stats bar: 50% of info column height — 4 bold color-coded numbers (HP/D/S/T)
+	_landscape_title_row = HBoxContainer.new()
 	_landscape_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_landscape_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_landscape_title_row.size_flags_stretch_ratio = 0.5
+	_landscape_title_row.add_theme_constant_override("separation", 0)
 	_landscape_info_col.add_child(_landscape_title_row)
 
-	_landscape_name_label = Label.new()
-	_landscape_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_landscape_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_landscape_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_landscape_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_name_label.z_index = 0
-	_landscape_title_row.add_child(_landscape_name_label)
-
-	_landscape_stats_label = RichTextLabel.new()
-	_landscape_stats_label.bbcode_enabled = true
-	_landscape_stats_label.scroll_active = false
-	_landscape_stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_stats_label.fit_content = true
-	_landscape_stats_label.z_index = 1
-	_landscape_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	_landscape_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_landscape_title_row.add_child(_landscape_stats_label)
+	_landscape_hp_label = _make_stat_label()
+	_landscape_d_label = _make_stat_label()
+	_landscape_s_label = _make_stat_label()
+	_landscape_t_label = _make_stat_label()
+	_landscape_title_row.add_child(_landscape_hp_label)
+	_landscape_title_row.add_child(_landscape_d_label)
+	_landscape_title_row.add_child(_landscape_s_label)
+	_landscape_title_row.add_child(_landscape_t_label)
 
 	# Stance row: 50% of info column height via stretch ratio
 	_landscape_stance_row = Control.new()
@@ -469,6 +454,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Priority 1: Sleeping — show card-back only, no pips
 	if _card.creature_state == Constants.CreatureState.SLEEPING:
+		_card_frame.visible = true
 		_portrait_layout.visible = false
 		_landscape_layout.visible = false
 		_sleeping_card_back.visible = true
@@ -498,13 +484,15 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	# Card frame border color = guild fill color
 	_card_frame_style.border_color = guild_color
 
+	_card_frame.visible = true
+
 	# Update portrait layout
-	_update_title_row(_card, _portrait_name_label, _portrait_stats_label)
+	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
 	_update_stance_row(_card, _portrait_atk_label, _portrait_def_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
 	# Update landscape layout
-	_update_title_row(_card, _landscape_name_label, _landscape_stats_label)
+	_update_stats_bar(_card, _landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label)
 	_update_stance_row(_card, _landscape_atk_label, _landscape_def_label)
 	_update_art_panel(_landscape_art_panel, _landscape_art_rect, _landscape_guild_fallback, texture, guild_color)
 
@@ -516,34 +504,17 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 func clear_display() -> void:
 	_card = null
-	_portrait_layout.visible = true
+	_card_frame.visible = false
+	_portrait_layout.visible = false
 	_landscape_layout.visible = false
 	_sleeping_card_back.visible = false
 	_overlay_container.visible = false
 	_attack_indicator.visible = false
 
-	_portrait_name_label.text = ""
-	_portrait_stats_label.text = ""
-	_portrait_atk_label.text = ""
-	_portrait_def_label.text = ""
-	_portrait_art_rect.visible = false
-	_portrait_art_rect.texture = null
-	_portrait_guild_fallback.visible = true
-	_portrait_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
-
-	_landscape_name_label.text = ""
-	_landscape_stats_label.text = ""
-	_landscape_atk_label.text = ""
-	_landscape_def_label.text = ""
-	_landscape_art_rect.visible = false
-	_landscape_art_rect.texture = null
-	_landscape_guild_fallback.visible = true
-	_landscape_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
-
-	_card_frame_style.border_color = EMPTY_BORDER
 	_base_style.bg_color = EMPTY_BG
+	_base_style.border_color = EMPTY_BORDER
+	_base_style.set_border_width_all(1)
 	_update_pips(null)
-	_update_card_frame_size()
 
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
@@ -582,28 +553,28 @@ func set_attackable(can_attack: bool) -> void:
 func _get_card_background_color() -> Color:
 	return _card_frame_style.bg_color
 
-func _update_title_row(card_instance: TCGCardInstance, name_label: Label, stats_label: RichTextLabel) -> void:
-	var is_undead: bool = (card_instance.definition.living_type == Constants.LivingType.UNDEAD)
-	var is_awakening: bool = (card_instance.creature_state == Constants.CreatureState.AWAKENING)
+func _make_stat_label() -> Label:
+	var lbl: Label = Label.new()
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return lbl
 
-	var prefix: String = ""
-	if is_awakening:
-		prefix = "⏳ "
-	elif is_undead:
-		prefix = "💀"
-	name_label.text = prefix + card_instance.definition.card_name
-
-	var hp: int = card_instance.current_hp
-	var dmg: int = card_instance.get_effective_attack()
-	var shd: int = card_instance.get_effective_shield()
-	var turns: int = card_instance.current_speed
-	stats_label.bbcode_text = "([color=#22CC22]%d[/color]/[color=#CC2222]%d[/color]/[color=#4488FF]%d[/color]/[color=#AA44FF]%d[/color])" % [hp, dmg, shd, turns]
-
-	# Opaque background so stats cleanly cover the name text underneath
-	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = _get_card_background_color()
-	bg_style.content_margin_left = 4
-	stats_label.add_theme_stylebox_override("normal", bg_style)
+func _update_stats_bar(
+	card_instance: TCGCardInstance,
+	hp_label: Label, d_label: Label, s_label: Label, t_label: Label
+) -> void:
+	hp_label.text = str(card_instance.current_hp)
+	hp_label.add_theme_color_override("font_color", Color("#22CC22"))
+	d_label.text = str(card_instance.get_effective_attack())
+	d_label.add_theme_color_override("font_color", Color("#CC2222"))
+	s_label.text = str(card_instance.get_effective_shield())
+	s_label.add_theme_color_override("font_color", Color("#4488FF"))
+	t_label.text = str(card_instance.current_speed)
+	t_label.add_theme_color_override("font_color", Color("#AA44FF"))
 
 func _update_stance_row(card_instance: TCGCardInstance, atk_label: RichTextLabel, def_label: RichTextLabel) -> void:
 	var atk_element_color: String = "B09980"  # default tan (physical)

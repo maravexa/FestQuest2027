@@ -14,7 +14,10 @@ var _base_style: StyleBoxFlat = null
 var _art_panel: PanelContainer = null
 var _art_rect: TextureRect = null
 var _guild_fallback: ColorRect = null
-var _name_label: Label = null
+var _hp_label: Label = null
+var _d_label: Label = null
+var _s_label: Label = null
+var _t_label: Label = null
 var _info_label: Label = null
 
 func _ready() -> void:
@@ -29,9 +32,11 @@ func _on_viewport_resized() -> void:
 	_update_font_sizes()
 
 func _update_font_sizes() -> void:
-	if _name_label == null:
+	if _hp_label == null:
 		return
-	_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	var sz_medium: int = ResponsiveUI.font_medium()
+	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
+		lbl.add_theme_font_size_override("font_size", sz_medium)
 	_info_label.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
 
 func _build_ui() -> void:
@@ -53,13 +58,20 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 1)
 	add_child(vbox)
 
-	# Name row (top)
-	_name_label = Label.new()
-	_name_label.clip_text = true
-	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_name_label)
+	# Stats bar (top) — 4 bold color-coded numbers: HP/D/S/T
+	var stats_row: HBoxContainer = HBoxContainer.new()
+	stats_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_row.add_theme_constant_override("separation", 0)
+	vbox.add_child(stats_row)
+
+	_hp_label = _make_stat_label()
+	_d_label = _make_stat_label()
+	_s_label = _make_stat_label()
+	_t_label = _make_stat_label()
+	stats_row.add_child(_hp_label)
+	stats_row.add_child(_d_label)
+	stats_row.add_child(_s_label)
+	stats_row.add_child(_t_label)
 
 	# Art panel (middle, fills remaining space)
 	_art_panel = PanelContainer.new()
@@ -94,6 +106,15 @@ func _build_ui() -> void:
 	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_info_label)
 
+func _make_stat_label() -> Label:
+	var lbl: Label = Label.new()
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return lbl
+
 func setup(card: TCGCardInstance, index: int) -> void:
 	_card = card
 	hand_index = index
@@ -102,7 +123,15 @@ func setup(card: TCGCardInstance, index: int) -> void:
 
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
 
-	_name_label.text = card.definition.card_name
+	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
+	_hp_label.text = str(card.current_hp)
+	_hp_label.add_theme_color_override("font_color", Color("#22CC22"))
+	_d_label.text = str(card.get_effective_attack())
+	_d_label.add_theme_color_override("font_color", Color("#CC2222"))
+	_s_label.text = str(card.get_effective_shield())
+	_s_label.add_theme_color_override("font_color", Color("#4488FF"))
+	_t_label.text = str(card.current_speed)
+	_t_label.add_theme_color_override("font_color", Color("#AA44FF"))
 
 	# Rarity-colored border
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#22AA22"))
