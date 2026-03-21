@@ -46,7 +46,9 @@ var _card_frame_style: StyleBoxFlat = null
 # ---------------------------------------------------------------------------
 
 var _portrait_layout: VBoxContainer = null
-# Stats bar — 4 bold color-coded numbers (HP/D/S/T), each 25% width
+# Stats bar — PanelContainer wrapper (receives guild dark color) + HBox inside
+var _portrait_title_panel: PanelContainer = null
+var _portrait_title_panel_style: StyleBoxFlat = null
 var _portrait_title_row: HBoxContainer = null
 var _portrait_hp_label: Label = null
 var _portrait_d_label: Label = null
@@ -94,11 +96,13 @@ var _base_style: StyleBoxFlat = null
 
 func _ready() -> void:
 	_build_ui()
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
 	resized.connect(_enforce_square)
+	_portrait_art_panel.resized.connect(_update_art_square)
 	_enforce_square()
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
@@ -124,6 +128,18 @@ func _enforce_square() -> void:
 	# render cleanly — portrait centers horizontally, landscape centers vertically.
 	custom_minimum_size.y = size.x
 	_update_card_frame_size()
+	_update_art_square()
+
+func _update_art_square() -> void:
+	# Force art panel to be square — width determines height.
+	# SIZE_SHRINK_CENTER then uses custom_minimum_size.y as the constraint.
+	if _portrait_art_panel == null:
+		return
+	var target_side: float = _portrait_art_panel.size.x
+	if target_side <= 0.0:
+		return
+	_portrait_art_panel.custom_minimum_size.y = target_side
+	_portrait_art_panel.size.y = target_side
 
 func _update_card_frame_size() -> void:
 	if _card_frame == null:
@@ -183,13 +199,23 @@ func _build_portrait_layout() -> void:
 	_portrait_layout.add_theme_constant_override("separation", 1)
 	_card_frame.add_child(_portrait_layout)
 
-	# Stats bar: 10% of card height — 4 bold color-coded numbers (HP/D/S/T)
+	# Stats bar: PanelContainer with guild dark color, fixed height strip
+	_portrait_title_panel = PanelContainer.new()
+	_portrait_title_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_title_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_title_panel.custom_minimum_size.y = 14
+	_portrait_title_panel.custom_maximum_size.y = 24
+	_portrait_title_panel_style = StyleBoxFlat.new()
+	_portrait_title_panel_style.bg_color = Color(0.08, 0.08, 0.12)
+	_portrait_title_panel_style.set_content_margin_all(0)
+	_portrait_title_panel.add_theme_stylebox_override("panel", _portrait_title_panel_style)
+	_portrait_layout.add_child(_portrait_title_panel)
+
 	_portrait_title_row = HBoxContainer.new()
 	_portrait_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_title_row.size_flags_stretch_ratio = 0.1
 	_portrait_title_row.add_theme_constant_override("separation", 0)
-	_portrait_layout.add_child(_portrait_title_row)
+	_portrait_title_panel.add_child(_portrait_title_row)
 
 	_portrait_hp_label = _make_stat_label()
 	_portrait_d_label = _make_stat_label()
@@ -200,11 +226,10 @@ func _build_portrait_layout() -> void:
 	_portrait_title_row.add_child(_portrait_s_label)
 	_portrait_title_row.add_child(_portrait_t_label)
 
-	# Art container: 80% of card height via stretch ratio
+	# Art container: shrinks to its minimum size (enforced square), centered in VBox
 	_portrait_art_panel = PanelContainer.new()
 	_portrait_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_art_panel.size_flags_stretch_ratio = 0.8
+	_portrait_art_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var portrait_art_style: StyleBoxFlat = StyleBoxFlat.new()
 	portrait_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	portrait_art_style.set_corner_radius_all(2)
@@ -225,11 +250,12 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance row: 10% of card height — two element-colored cells with 2px gap
+	# Stance row: fixed height strip — two element-colored cells with 2px gap
 	_portrait_stance_row = HBoxContainer.new()
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_stance_row.size_flags_stretch_ratio = 0.1
+	_portrait_stance_row.custom_minimum_size.y = 14
+	_portrait_stance_row.custom_maximum_size.y = 24
 	_portrait_stance_row.add_theme_constant_override("separation", 2)
 	_portrait_layout.add_child(_portrait_stance_row)
 
@@ -360,10 +386,14 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Build shared data
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
+	var guild_dark: Color = Constants.GUILD_COLORS.get(_card.definition.faction, Color(0.08, 0.08, 0.12))
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
 
 	# Card frame border color = guild fill color
 	_card_frame_style.border_color = guild_color
+
+	# Stats bar background = dark (non-vivid) guild color
+	_portrait_title_panel_style.bg_color = guild_dark
 
 	_card_frame.visible = true
 
@@ -379,6 +409,9 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Element pip counters
 	_update_pips(_card)
+
+	# Enforce square art after all layout updates
+	_update_art_square()
 
 func clear_display() -> void:
 	_card = null
@@ -586,6 +619,7 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 	_tween = create_tween()
 	_tween.tween_property(_card_frame, "custom_minimum_size", target_size, 0.15)
 	_tween.parallel().tween_property(_card_frame, "size", target_size, 0.15)
+	_tween.tween_callback(_update_art_square)
 
 # ---------------------------------------------------------------------------
 # Input

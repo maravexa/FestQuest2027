@@ -86,10 +86,13 @@ func _build_ui() -> void:
 	_log_panel = PanelContainer.new()
 	_log_panel.visible = false
 	var log_style: StyleBoxFlat = StyleBoxFlat.new()
-	log_style.bg_color = Color(0, 0, 0, 0.5)
-	log_style.set_content_margin_all(6)
-	log_style.corner_radius_bottom_left = 8
-	log_style.corner_radius_bottom_right = 8
+	log_style.bg_color = Color(0.133, 0.133, 0.133, 0.5)  # #222222 at 50%
+	log_style.corner_radius_bottom_left = 6
+	log_style.corner_radius_bottom_right = 6
+	log_style.content_margin_top = 6
+	log_style.content_margin_bottom = 6
+	log_style.content_margin_left = 10
+	log_style.content_margin_right = 10
 	_log_panel.add_theme_stylebox_override("panel", log_style)
 
 	var log_scroll: ScrollContainer = ScrollContainer.new()

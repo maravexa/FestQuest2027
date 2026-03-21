@@ -19,8 +19,8 @@ func _build_ui() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.333, 0.333, 0.333, 1.0)  # #555555
-	style.border_color = Color(0.4, 0.4, 0.4, 1.0)
+	style.bg_color = Color(0.133, 0.133, 0.133, 0.5)  # #222222 at 50%
+	style.border_color = Color(0.3, 0.3, 0.3, 0.6)
 	style.border_width_top = 2
 	style.corner_radius_top_left = 6
 	style.corner_radius_top_right = 6
