@@ -9,7 +9,6 @@ signal back_requested
 var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
 
 var _selected_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
-var _opponent_choice: int = -1  ## -1 = Random, 0-5 = specific guild
 
 var _guild_buttons: Array[Button] = []
 var _guild_button_styles: Array[StyleBoxFlat] = []

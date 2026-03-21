@@ -6,7 +6,7 @@ extends RefCounted
 ## Applies an element stack on hit. Only for STACKING_ELEMENTS.
 ## Returns {applied: bool, element: Constants.ElementType, new_count: int}
 static func apply_element_on_hit(
-	attacker: TCGCardInstance,
+	_attacker: TCGCardInstance,
 	target: TCGCardInstance,
 	element: Constants.ElementType,
 	proc_chance: int

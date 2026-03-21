@@ -14,6 +14,6 @@ extends Resource
 @export var target: String = "self"
 
 ## Evaluates this condition against a board state Dictionary. Stub for Phase 3.
-func evaluate(board_state: Dictionary) -> bool:
+func evaluate(_board_state: Dictionary) -> bool:
 	push_warning("BoardCondition.evaluate: not yet implemented for type '%s'" % condition_type)
 	return false

@@ -142,7 +142,7 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		row.add_child(gy)
 		for i: int in range(Constants.BACK_ROW_SIZE):
 			row.add_child(slots[i])
-			if i == Constants.BACK_ROW_SIZE / 2 - 1:
+			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		# If odd count, identity might need special handling
 		if Constants.BACK_ROW_SIZE % 2 != 0:
@@ -156,7 +156,7 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		row.add_child(dk)
 		for i: int in range(Constants.BACK_ROW_SIZE):
 			row.add_child(slots[i])
-			if i == Constants.BACK_ROW_SIZE / 2 - 1:
+			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		row.add_child(gy)
 		_opp_back_slots = slots
@@ -238,7 +238,6 @@ func clear_all_highlights() -> void:
 		slot.set_highlight("none")
 
 func highlight_attackable_creatures(p_is_player: bool) -> void:
-	var all_slots: Array[CardSlot] = []
 	var front_data: Array = board_state.get_front_row(p_is_player)
 	var back_data: Array = board_state.get_back_row(p_is_player)
 	var front_slots: Array[CardSlot] = _player_front_slots if p_is_player else _opp_front_slots
