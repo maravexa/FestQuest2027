@@ -535,17 +535,20 @@ func clear_display() -> void:
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
 	match highlight_type:
-		"valid_target":
-			_base_style.border_color = Color.YELLOW
-			_base_style.set_border_width_all(2)
-		"heal_living":
-			_base_style.border_color = Color("#22CC22")
-			_base_style.set_border_width_all(2)
-		"heal_undead":
-			_base_style.border_color = Color("#CC2222")
+		"attackable":
+			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.6)
 			_base_style.set_border_width_all(2)
 		"selected":
-			_base_style.border_color = Color.WHITE
+			_base_style.border_color = Color(1.0, 0.95, 0.7, 0.8)
+			_base_style.set_border_width_all(3)
+		"valid_target":
+			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
+			_base_style.set_border_width_all(2)
+		"heal_living":
+			_base_style.border_color = Color(0.1, 0.8, 0.1, 0.6)
+			_base_style.set_border_width_all(2)
+		"heal_undead":
+			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		_:
 			_base_style.set_border_width_all(1)
