@@ -69,6 +69,15 @@ var _sleeping_card_back: PanelContainer = null
 var _attack_indicator: Panel = null
 
 # ---------------------------------------------------------------------------
+# UI references — pip overlay
+# ---------------------------------------------------------------------------
+
+var _pip_overlay: Control = null
+var _pip_row: HBoxContainer = null
+
+const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
+
+# ---------------------------------------------------------------------------
 # Style
 # ---------------------------------------------------------------------------
 
@@ -96,6 +105,7 @@ func _build_ui() -> void:
 	_build_portrait_layout()
 	_build_landscape_layout()
 	_build_overlays()
+	_build_pip_overlay()
 
 func _build_portrait_layout() -> void:
 	_portrait_layout = VBoxContainer.new()
@@ -301,6 +311,23 @@ func _build_overlays() -> void:
 	_attack_indicator.add_theme_stylebox_override("panel", atk_style)
 	add_child(_attack_indicator)
 
+func _build_pip_overlay() -> void:
+	# Pip overlay anchored to the bottom edge — pips straddle the border
+	_pip_overlay = Control.new()
+	_pip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pip_overlay.z_index = 1
+	_pip_overlay.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_pip_overlay.offset_top = -8.0    # 8px above bottom border
+	_pip_overlay.offset_bottom = 8.0  # 8px below bottom border
+	add_child(_pip_overlay)
+
+	_pip_row = HBoxContainer.new()
+	_pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pip_row.add_theme_constant_override("separation", 4)
+	_pip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pip_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pip_overlay.add_child(_pip_row)
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -311,12 +338,13 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		clear_display()
 		return
 
-	# Priority 1: Sleeping — show card-back only
+	# Priority 1: Sleeping — show card-back only, no pips
 	if _card.creature_state == Constants.CreatureState.SLEEPING:
 		_portrait_layout.visible = false
 		_landscape_layout.visible = false
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
+		_update_pips(null)
 		return
 
 	_sleeping_card_back.visible = false
@@ -368,6 +396,9 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	# Overlays
 	_update_overlays(_card)
 
+	# Element pip counters
+	_update_pips(_card)
+
 func clear_display() -> void:
 	_card = null
 	_portrait_layout.visible = true
@@ -396,6 +427,7 @@ func clear_display() -> void:
 
 	_base_style.border_color = EMPTY_BORDER
 	_base_style.bg_color = EMPTY_BG
+	_update_pips(null)
 
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
@@ -482,6 +514,21 @@ func _update_art_panel(
 		art_rect.visible = false
 		fallback.visible = true
 		fallback.color = guild_color * Color(1, 1, 1, 0.3)
+
+func _update_pips(card_instance: TCGCardInstance) -> void:
+	for child: Node in _pip_row.get_children():
+		child.queue_free()
+
+	if card_instance == null:
+		return
+
+	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
+		var stacks: int = card_instance.element_stacks.get(element, 0)
+		if stacks > 0:
+			var pip: ElementPip = _PIP_SCENE.instantiate() as ElementPip
+			var color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
+			pip.setup(color, stacks)
+			_pip_row.add_child(pip)
 
 func _update_overlays(card_instance: TCGCardInstance) -> void:
 	_overlay_container.visible = false
