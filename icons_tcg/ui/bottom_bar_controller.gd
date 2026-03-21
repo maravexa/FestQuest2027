@@ -3,10 +3,12 @@ class_name BottomBarController
 extends PanelContainer
 
 signal end_phase_pressed
+signal hand_toggle_pressed
 
 var _info_label: Label = null
 var _hand_label: Label = null
 var _end_phase_btn: Button = null
+var _hand_toggle_btn: Button = null
 
 func _ready() -> void:
 	_build_ui()
@@ -51,6 +53,14 @@ func _build_ui() -> void:
 	_end_phase_btn.pressed.connect(func() -> void: end_phase_pressed.emit())
 	hbox.add_child(_end_phase_btn)
 
+	# Hand toggle button — rightmost
+	_hand_toggle_btn = Button.new()
+	_hand_toggle_btn.text = "▲ Hand"
+	_hand_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_hand_toggle_btn.custom_minimum_size = Vector2(90, 0)
+	_hand_toggle_btn.pressed.connect(func() -> void: hand_toggle_pressed.emit())
+	hbox.add_child(_hand_toggle_btn)
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -81,3 +91,6 @@ func set_end_phase_visible(p_visible: bool) -> void:
 
 func set_end_phase_label(text: String) -> void:
 	_end_phase_btn.text = text
+
+func update_hand_toggle_text(is_expanded: bool) -> void:
+	_hand_toggle_btn.text = "▼ Hand" if is_expanded else "▲ Hand"
