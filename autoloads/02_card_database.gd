@@ -2,10 +2,14 @@
 ## This autoload is the read-only source of card schema data.
 extends Node
 
+const CARD_ART_BASE_PATH := "res://assets/card_art/"
+
 var _cards: Dictionary = {}  # StringName → CardDefinition
+var _texture_cache: Dictionary = {}  # StringName → Texture2D
 
 func _ready() -> void:
 	_load_all_cards()
+	preload_all_textures()
 
 # ---------------------------------------------------------------------------
 # Internal loading
@@ -86,3 +90,35 @@ func get_cards_by_creature(tag: StringName) -> Array[CardDefinition]:
 		if card.creature_tag == tag:
 			result.append(card)
 	return result
+
+## Returns a Texture2D for the given card id, using convention-based path lookup.
+## Searches s25/, s26/, s27/ subfolders in order, then the base folder.
+## Returns null if no image is found; callers should display a guild-colored fallback.
+func get_card_texture(card_id: StringName) -> Texture2D:
+	if card_id in _texture_cache:
+		return _texture_cache[card_id]
+
+	for season_folder: String in ["s25", "s26", "s27"]:
+		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(card_id) + ".png"
+		if ResourceLoader.exists(path):
+			var texture: Texture2D = load(path) as Texture2D
+			if texture:
+				_texture_cache[card_id] = texture
+				return texture
+
+	var flat_path: String = CARD_ART_BASE_PATH + str(card_id) + ".png"
+	if ResourceLoader.exists(flat_path):
+		var texture: Texture2D = load(flat_path) as Texture2D
+		if texture:
+			_texture_cache[card_id] = texture
+			return texture
+
+	push_warning("CardDatabase: card art not found for: %s" % card_id)
+	_texture_cache[card_id] = null
+	return null
+
+## Preloads all card textures into cache at startup to prevent pop-in during gameplay.
+func preload_all_textures() -> void:
+	for card: CardDefinition in get_all_cards():
+		get_card_texture(card.id)
+	push_warning("CardDatabase: Preloaded %d card textures" % _texture_cache.size())

@@ -43,6 +43,8 @@ var _name_label: Label = null
 var _stance_label: Label = null
 var _class_label: Label = null
 var _art_panel: PanelContainer = null
+var _card_art_rect: TextureRect = null
+var _guild_color_fallback: Panel = null
 var _stats_label: RichTextLabel = null
 var _elements_label: RichTextLabel = null
 var _gear_label: Label = null
@@ -122,7 +124,7 @@ func _build_ui() -> void:
 	_stance_label.size_flags_horizontal = Control.SIZE_SHRINK_END
 	top_row.add_child(_stance_label)
 
-	# Art area — 45% of card height (guild-colored panel)
+	# Art area — 45% of card height (guild-colored panel with art overlay)
 	_art_panel = PanelContainer.new()
 	_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -132,6 +134,22 @@ func _build_ui() -> void:
 	art_style.set_corner_radius_all(2)
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_content.add_child(_art_panel)
+
+	_guild_color_fallback = Panel.new()
+	_guild_color_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_guild_color_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fallback_style: StyleBoxFlat = StyleBoxFlat.new()
+	fallback_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
+	_guild_color_fallback.add_theme_stylebox_override("panel", fallback_style)
+	_art_panel.add_child(_guild_color_fallback)
+
+	_card_art_rect = TextureRect.new()
+	_card_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_card_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_card_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_art_rect.visible = false
+	_art_panel.add_child(_card_art_rect)
 
 	# Stats Row — 15% of card height
 	_stats_label = RichTextLabel.new()
@@ -266,6 +284,19 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	art_style.set_border_width_all(1)
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 
+	# Card art image (convention-based lookup, falls back to guild-color panel)
+	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
+	if texture:
+		_card_art_rect.texture = texture
+		_card_art_rect.visible = true
+		_guild_color_fallback.visible = false
+	else:
+		_card_art_rect.visible = false
+		_guild_color_fallback.visible = true
+		var fallback_style: StyleBoxFlat = _guild_color_fallback.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+		fallback_style.bg_color = guild_color * Color(1, 1, 1, 0.3)
+		_guild_color_fallback.add_theme_stylebox_override("panel", fallback_style)
+
 	# Border color = guild fill color
 	_base_style.border_color = guild_color
 
@@ -333,6 +364,9 @@ func clear_display() -> void:
 	_gear_label.visible = false
 	_undead_icon.visible = false
 	_awakening_icon.visible = false
+	_card_art_rect.visible = false
+	_card_art_rect.texture = null
+	_guild_color_fallback.visible = true
 	_base_style.border_color = EMPTY_BORDER
 	_base_style.bg_color = EMPTY_BG
 

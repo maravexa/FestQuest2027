@@ -12,6 +12,7 @@ var _selected: bool = false
 
 var _base_style: StyleBoxFlat = null
 var _rarity_bar: Panel = null
+var _art_rect: TextureRect = null
 var _name_label: Label = null
 var _class_label: Label = null
 var _info_label: Label = null
@@ -46,6 +47,15 @@ func _build_ui() -> void:
 	bar_style.bg_color = Color("#22AA22")
 	_rarity_bar.add_theme_stylebox_override("panel", bar_style)
 	hbox.add_child(_rarity_bar)
+
+	# Small card art thumbnail
+	_art_rect = TextureRect.new()
+	_art_rect.custom_minimum_size = Vector2(40, 28)
+	_art_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art_rect.visible = false
+	hbox.add_child(_art_rect)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -105,6 +115,14 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	var bar_style: StyleBoxFlat = _rarity_bar.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
 	bar_style.bg_color = rarity_color
 	_rarity_bar.add_theme_stylebox_override("panel", bar_style)
+
+	# Card art thumbnail
+	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
+	if texture:
+		_art_rect.texture = texture
+		_art_rect.visible = true
+	else:
+		_art_rect.visible = false
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed
