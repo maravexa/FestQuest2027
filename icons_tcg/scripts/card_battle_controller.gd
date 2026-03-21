@@ -62,6 +62,8 @@ const BOTTOM_BAR_HEIGHT: float = 36.0
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
+	# Force the absolute root rendering background black before any UI draws on top.
+	RenderingServer.set_default_clear_color(Color.BLACK)
 	_build_layout()
 
 func _build_layout() -> void:
@@ -188,20 +190,37 @@ func setup_match(
 	_connect_signals()
 	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter)
 	_game_board.setup(match_manager.board_state, player_guild, opponent_guild)
+	_force_all_containers_transparent()
 
 	call_deferred("_start_match")
 
 func _start_match() -> void:
 	match_manager.start_match()
 
-func _apply_board_theme(theme: String) -> void:
+func _apply_board_theme(board_theme: String) -> void:
 	if _board_bg == null:
 		return
-	match theme:
+	match board_theme:
 		"parchment":
 			_board_bg.apply_parchment_theme()
 		_:
 			_board_bg.apply_cyber_theme()
+
+func _force_all_containers_transparent() -> void:
+	# Force game_board root panel to transparent so the board_background shows through
+	var board_transparent := StyleBoxEmpty.new()
+	_game_board.add_theme_stylebox_override("panel", board_transparent)
+	# Recursively clear all container/row backgrounds in the board tree
+	_make_transparent_recursive(_game_board)
+
+func _make_transparent_recursive(node: Node) -> void:
+	for child: Node in node.get_children():
+		# Skip card slot instances — they manage their own styling
+		if child.has_method("update_display"):
+			continue
+		if child is PanelContainer:
+			(child as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		_make_transparent_recursive(child)
 
 func _connect_signals() -> void:
 	# Phase flow

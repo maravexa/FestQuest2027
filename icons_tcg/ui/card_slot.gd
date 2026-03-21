@@ -27,8 +27,8 @@ var _tween: Tween = null
 # Design constants
 # ---------------------------------------------------------------------------
 
-const EMPTY_BG := Color(0.5, 0.5, 0.5, 0.12)
-const EMPTY_BORDER := Color(0.5, 0.5, 0.5, 0.15)
+const EMPTY_BG := Color(0.133, 0.133, 0.133, 0.35)
+const EMPTY_BORDER := Color(0.2, 0.2, 0.2, 0.3)
 const STUN_OVERLAY := Color(0.2, 0.2, 0.2, 0.5)
 const FROZEN_COLOR := Color("#44DDFF")
 const CARD_ASPECT_RATIO := 5.0 / 7.0  # width / height (standard playing card)
@@ -63,27 +63,10 @@ var _portrait_atk_mod_label: Label = null
 var _portrait_def_cell: PanelContainer = null
 var _portrait_def_mod_label: Label = null
 
-# ---------------------------------------------------------------------------
-# UI references — landscape layout (DEFENSE stance)
-# ---------------------------------------------------------------------------
-
-var _landscape_layout: HBoxContainer = null
-var _landscape_art_panel: PanelContainer = null
-var _landscape_art_rect: TextureRect = null
-var _landscape_guild_fallback: ColorRect = null
-var _landscape_info_col: VBoxContainer = null
-# Stats bar — 4 bold color-coded numbers (HP/D/S/T), each 25% width
-var _landscape_title_row: HBoxContainer = null
-var _landscape_hp_label: Label = null
-var _landscape_d_label: Label = null
-var _landscape_s_label: Label = null
-var _landscape_t_label: Label = null
-# Stance row — two element-colored cells side by side
-var _landscape_stance_row: HBoxContainer = null
-var _landscape_atk_cell: PanelContainer = null
-var _landscape_atk_mod_label: Label = null
-var _landscape_def_cell: PanelContainer = null
-var _landscape_def_mod_label: Label = null
+# Current stance — used to determine card frame aspect ratio.
+# The portrait VBoxContainer layout is used for BOTH stances.
+# Defense stance just makes the card frame wider (landscape shape).
+var _current_stance: Constants.Stance = Constants.Stance.ATTACK
 
 # ---------------------------------------------------------------------------
 # UI references — overlays
@@ -125,11 +108,9 @@ func _ready() -> void:
 func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
-	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label,
-			_landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label]:
+	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
 		lbl.add_theme_font_size_override("font_size", 11)
-	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label,
-			_landscape_atk_mod_label, _landscape_def_mod_label]:
+	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label]:
 		lbl.add_theme_font_size_override("font_size", 10)
 
 func _enforce_square() -> void:
@@ -148,13 +129,12 @@ func _update_card_frame_size() -> void:
 		return
 	var card_w: float
 	var card_h: float
-	var is_portrait: bool = (_portrait_layout == null or _portrait_layout.visible)
-	if is_portrait:
+	if _current_stance == Constants.Stance.ATTACK:
 		# Portrait: height fills slot, width derived from aspect ratio
 		card_h = slot_size
 		card_w = slot_size * CARD_ASPECT_RATIO
 	else:
-		# Landscape: width fills slot, height derived from aspect ratio
+		# Landscape (defense): width fills slot, height derived from aspect ratio
 		card_w = slot_size
 		card_h = slot_size * CARD_ASPECT_RATIO
 	_card_frame.custom_minimum_size = Vector2(card_w, card_h)
@@ -189,7 +169,6 @@ func _build_ui() -> void:
 	_center_container.add_child(_card_frame)
 
 	_build_portrait_layout()
-	_build_landscape_layout()
 	_build_overlays()
 	_build_pip_overlay()
 
@@ -274,95 +253,6 @@ func _build_portrait_layout() -> void:
 	_portrait_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_def_cell.add_child(_portrait_def_mod_label)
 
-func _build_landscape_layout() -> void:
-	_landscape_layout = HBoxContainer.new()
-	_landscape_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_layout.add_theme_constant_override("separation", 2)
-	_landscape_layout.visible = false
-	_card_frame.add_child(_landscape_layout)
-
-	# Art on left (35% of width)
-	_landscape_art_panel = PanelContainer.new()
-	_landscape_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_art_panel.size_flags_stretch_ratio = 3.5
-	var landscape_art_style: StyleBoxFlat = StyleBoxFlat.new()
-	landscape_art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
-	landscape_art_style.set_corner_radius_all(2)
-	_landscape_art_panel.add_theme_stylebox_override("panel", landscape_art_style)
-	_landscape_layout.add_child(_landscape_art_panel)
-
-	_landscape_guild_fallback = ColorRect.new()
-	_landscape_guild_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_landscape_guild_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_landscape_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
-	_landscape_art_panel.add_child(_landscape_guild_fallback)
-
-	_landscape_art_rect = TextureRect.new()
-	_landscape_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_landscape_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_landscape_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_landscape_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_landscape_art_rect.visible = false
-	_landscape_art_panel.add_child(_landscape_art_rect)
-
-	# Info column on right (65% of width)
-	_landscape_info_col = VBoxContainer.new()
-	_landscape_info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_info_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_info_col.size_flags_stretch_ratio = 6.5
-	_landscape_info_col.add_theme_constant_override("separation", 1)
-	_landscape_layout.add_child(_landscape_info_col)
-
-	# Stats bar: 50% of info column height — 4 bold color-coded numbers (HP/D/S/T)
-	_landscape_title_row = HBoxContainer.new()
-	_landscape_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_title_row.size_flags_stretch_ratio = 0.5
-	_landscape_title_row.add_theme_constant_override("separation", 0)
-	_landscape_info_col.add_child(_landscape_title_row)
-
-	_landscape_hp_label = _make_stat_label()
-	_landscape_d_label = _make_stat_label()
-	_landscape_s_label = _make_stat_label()
-	_landscape_t_label = _make_stat_label()
-	_landscape_title_row.add_child(_landscape_hp_label)
-	_landscape_title_row.add_child(_landscape_d_label)
-	_landscape_title_row.add_child(_landscape_s_label)
-	_landscape_title_row.add_child(_landscape_t_label)
-
-	# Stance row: 50% of info column height — two element-colored cells with 2px gap
-	_landscape_stance_row = HBoxContainer.new()
-	_landscape_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.size_flags_stretch_ratio = 0.5
-	_landscape_stance_row.add_theme_constant_override("separation", 2)
-	_landscape_info_col.add_child(_landscape_stance_row)
-
-	_landscape_atk_cell = PanelContainer.new()
-	_landscape_atk_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_atk_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.add_child(_landscape_atk_cell)
-
-	_landscape_atk_mod_label = Label.new()
-	_landscape_atk_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_landscape_atk_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_landscape_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_atk_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_atk_cell.add_child(_landscape_atk_mod_label)
-
-	_landscape_def_cell = PanelContainer.new()
-	_landscape_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_def_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_stance_row.add_child(_landscape_def_cell)
-
-	_landscape_def_mod_label = Label.new()
-	_landscape_def_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_landscape_def_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_landscape_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_landscape_def_cell.add_child(_landscape_def_mod_label)
 
 func _build_overlays() -> void:
 	# Sleeping card back — covers the card frame (portrait orientation)
@@ -444,7 +334,6 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	if _card.creature_state == Constants.CreatureState.SLEEPING:
 		_card_frame.visible = true
 		_portrait_layout.visible = false
-		_landscape_layout.visible = false
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
 		_update_pips(null)
@@ -453,17 +342,17 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	_sleeping_card_back.visible = false
 
-	# Determine which layout to show based on stance
-	var is_portrait: bool = (_card.stance == Constants.Stance.ATTACK)
-	var currently_portrait: bool = _portrait_layout.visible
-
-	if currently_portrait != is_portrait and (_portrait_layout.visible or _landscape_layout.visible):
-		# Animate flip to new stance
-		_animate_stance_switch(is_portrait)
+	# Switch stance — portrait layout is used for both stances.
+	# Only the card frame aspect ratio changes (portrait = tall, landscape = wide).
+	var new_stance: Constants.Stance = _card.stance
+	if new_stance != _current_stance and _portrait_layout.visible:
+		_animate_stance_switch(new_stance)
 	else:
-		_portrait_layout.visible = is_portrait
-		_landscape_layout.visible = not is_portrait
+		_current_stance = new_stance
 		_update_card_frame_size()
+
+	# Portrait layout always visible
+	_portrait_layout.visible = true
 
 	# Build shared data
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
@@ -474,15 +363,11 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	_card_frame.visible = true
 
-	# Update portrait layout
+	# Update layout — single portrait VBoxContainer used for all stances
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
-	# Update landscape layout
-	_update_stats_bar(_card, _landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label)
-	_update_art_panel(_landscape_art_panel, _landscape_art_rect, _landscape_guild_fallback, texture, guild_color)
-
-	# Update stance cells (shared across both layouts)
+	# Update stance cells
 	_update_stance_cells(_card)
 
 	# Overlays
@@ -493,9 +378,9 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 func clear_display() -> void:
 	_card = null
+	_current_stance = Constants.Stance.ATTACK
 	_card_frame.visible = false
 	_portrait_layout.visible = false
-	_landscape_layout.visible = false
 	_sleeping_card_back.visible = false
 	_overlay_container.visible = false
 	_attack_indicator.visible = false
@@ -593,8 +478,6 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 
 	_style_cell(_portrait_atk_cell, _portrait_atk_mod_label, atk_color, atk_mod)
 	_style_cell(_portrait_def_cell, _portrait_def_mod_label, def_color, def_mod)
-	_style_cell(_landscape_atk_cell, _landscape_atk_mod_label, atk_color, atk_mod)
-	_style_cell(_landscape_def_cell, _landscape_def_mod_label, def_color, def_mod)
 
 func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modifier: int) -> void:
 	var style := StyleBoxFlat.new()
@@ -676,21 +559,22 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_label.add_theme_color_override("font_color", FROZEN_COLOR)
 		_overlay_container.modulate = Color(0.1, 0.2, 0.3, 0.5)
 
-func _animate_stance_switch(to_portrait: bool) -> void:
+func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 	if _tween != null and _tween.is_running():
 		_tween.kill()
-		# Reset scale so the new animation always starts from a visible state.
-		# Without this, an interrupted tween can leave scale:x at 0 (invisible).
-		_card_frame.scale.x = 1.0
+
+	_current_stance = new_stance
+
+	var slot_size: float = min(size.x, size.y)
+	var target_size: Vector2
+	if new_stance == Constants.Stance.ATTACK:
+		target_size = Vector2(slot_size * CARD_ASPECT_RATIO, slot_size)
+	else:
+		target_size = Vector2(slot_size, slot_size * CARD_ASPECT_RATIO)
+
 	_tween = create_tween()
-	# Animate the card frame flip, not the entire slot
-	_tween.tween_property(_card_frame, "scale:x", 0.0, 0.1)
-	_tween.tween_callback(func() -> void:
-		_portrait_layout.visible = to_portrait
-		_landscape_layout.visible = not to_portrait
-		_update_card_frame_size()
-	)
-	_tween.tween_property(_card_frame, "scale:x", 1.0, 0.1)
+	_tween.tween_property(_card_frame, "custom_minimum_size", target_size, 0.15)
+	_tween.parallel().tween_property(_card_frame, "size", target_size, 0.15)
 
 # ---------------------------------------------------------------------------
 # Input
