@@ -177,23 +177,17 @@ func _on_start_pressed() -> void:
 	var opp_idx: int = _opponent_option.selected
 	var opponent_guild: Constants.GuildFaction
 	if opp_idx <= 0:
-		# Random — pick different guild from player
-		var guilds: Array = Constants.GuildFaction.values()
-		var candidates: Array = []
-		for g in guilds:
-			if g != _selected_guild:
-				candidates.append(g)
-		opponent_guild = candidates[randi() % candidates.size()]
+		opponent_guild = _get_random_opponent_guild()
 	else:
 		var guilds: Array = Constants.GuildFaction.values()
 		opponent_guild = guilds[opp_idx - 1]
 
-	# Build player deck
-	var player_deck: DeckDefinition = _build_starter_deck(_selected_guild)
-	var opponent_deck: DeckDefinition = _build_starter_deck(opponent_guild)
+	var player_deck: DeckDefinition = _get_starter_deck(_selected_guild)
+	var opponent_deck: DeckDefinition = _get_starter_deck(opponent_guild)
 
-	if player_deck.card_ids.is_empty() or opponent_deck.card_ids.is_empty():
-		_warning_label.text = "Not enough cards to build decks. Trying with padded cards..."
+	if player_deck == null or opponent_deck == null:
+		push_error("Missing starter deck — cannot start match")
+		_warning_label.text = "Starter deck not found. Run convert_decks.gd to generate decks."
 		_warning_label.visible = true
 		return
 
@@ -214,40 +208,25 @@ func _on_start_pressed() -> void:
 	}
 	start_match_requested.emit(config)
 
-func _build_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
-	var deck: DeckDefinition = DeckDefinition.new()
-	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-	deck.deck_name = "%s Starter" % guild_name
-	var target_size: int = Constants.DECK_RULES[Constants.DeckMode.TEST]["size"]
+func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
+	var guild_name: String = Constants.GuildFaction.keys()[guild].to_lower()
+	var path := "res://shared/data/decks/starter_decks/%s_starter.tres" % guild_name
+	if ResourceLoader.exists(path):
+		return load(path) as DeckDefinition
 
-	var all_cards: Array[CardDefinition] = CardDatabase.query(season_filter, [])
-	var guild_cards: Array[CardDefinition] = []
-	var other_cards: Array[CardDefinition] = []
-	for card: CardDefinition in all_cards:
-		if card.card_class != Constants.CardClass.ICON and card.card_class != Constants.CardClass.MINION:
-			continue
-		if card.faction == guild:
-			guild_cards.append(card)
-		else:
-			other_cards.append(card)
+	# Fallback: scan directory for a file containing the guild name
+	for filename: String in DirAccess.get_files_at("res://shared/data/decks/starter_decks/"):
+		if filename.ends_with("_starter.tres") and guild_name in filename:
+			return load("res://shared/data/decks/starter_decks/" + filename) as DeckDefinition
 
-	guild_cards.shuffle()
-	other_cards.shuffle()
+	push_warning("No starter deck found for guild: %s" % guild_name)
+	return null
 
-	# Fill from guild first, then pad with others
-	for card: CardDefinition in guild_cards:
-		if deck.card_ids.size() >= target_size:
-			break
-		deck.card_ids.append(card.id)
-	for card: CardDefinition in other_cards:
-		if deck.card_ids.size() >= target_size:
-			break
-		deck.card_ids.append(card.id)
-
-	if deck.card_ids.size() < target_size:
-		_warning_label.text = "Only found %d cards for %s (need %d). Padded with random cards." % [
-			deck.card_ids.size(), guild_name, target_size
-		]
-		_warning_label.visible = true
-
-	return deck
+func _get_random_opponent_guild() -> Constants.GuildFaction:
+	var available: Array = []
+	for guild in Constants.GuildFaction.values():
+		if guild != _selected_guild and _get_starter_deck(guild) != null:
+			available.append(guild)
+	if available.is_empty():
+		return Constants.GuildFaction.IMPERIAL_LEGION
+	return available[randi() % available.size()]
