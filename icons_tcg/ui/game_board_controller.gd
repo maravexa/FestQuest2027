@@ -94,6 +94,8 @@ func _build_board() -> void:
 	player_back.size_flags_stretch_ratio = 1.0
 	add_child(player_back)
 
+	_enforce_slot_squares()
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		board_background_clicked.emit()
@@ -418,6 +420,27 @@ func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+func _enforce_slot_squares() -> void:
+	# Call ONCE after board is added to tree and has valid size.
+	await get_tree().process_frame  # wait for layout pass so size is valid
+
+	# Front row: 9 slots share the row width
+	if _player_front_slots.size() > 0 and _player_front_slots[0].size.x > 0:
+		var front_height: float = _player_front_slots[0].size.x
+		for slot: CardSlot in _player_front_slots + _opp_front_slots:
+			slot.custom_minimum_size.y = front_height
+
+	# Back row: slots share row width with identity/deck/graveyard
+	if _player_back_slots.size() > 0 and _player_back_slots[0].size.x > 0:
+		var back_height: float = _player_back_slots[0].size.x
+		for slot: CardSlot in _player_back_slots + _opp_back_slots:
+			slot.custom_minimum_size.y = back_height
+
+		# Identity, deck, graveyard squares — same height as back row slots
+		for square: Control in [_player_identity, _opp_identity, _player_deck, _opp_deck, _player_graveyard, _opp_graveyard]:
+			if square != null:
+				square.custom_minimum_size.y = back_height
 
 func _force_slot_transparency() -> void:
 	var transparent_style := StyleBoxFlat.new()
