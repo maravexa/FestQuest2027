@@ -35,11 +35,19 @@ const FROZEN_COLOR := Color("#44DDFF")
 # ---------------------------------------------------------------------------
 
 var _portrait_layout: VBoxContainer = null
-var _portrait_title_label: RichTextLabel = null
+# Title row — split-anchored: name left (z=0), stats right (z=1, opaque bg)
+var _portrait_title_row: Control = null
+var _portrait_name_label: Label = null
+var _portrait_stats_label: RichTextLabel = null
+# Art
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
-var _portrait_stance_row: RichTextLabel = null
+# Stance row — split-anchored: ATK left, | center, DEF right
+var _portrait_stance_row: Control = null
+var _portrait_atk_label: RichTextLabel = null
+var _portrait_divider_label: Label = null
+var _portrait_def_label: RichTextLabel = null
 
 # ---------------------------------------------------------------------------
 # UI references — landscape layout (DEFENSE stance)
@@ -50,8 +58,15 @@ var _landscape_art_panel: PanelContainer = null
 var _landscape_art_rect: TextureRect = null
 var _landscape_guild_fallback: ColorRect = null
 var _landscape_info_col: VBoxContainer = null
-var _landscape_title_label: RichTextLabel = null
-var _landscape_stance_row: RichTextLabel = null
+# Title row — split-anchored: name left (z=0), stats right (z=1, opaque bg)
+var _landscape_title_row: Control = null
+var _landscape_name_label: Label = null
+var _landscape_stats_label: RichTextLabel = null
+# Stance row — split-anchored: ATK left, | center, DEF right
+var _landscape_stance_row: Control = null
+var _landscape_atk_label: RichTextLabel = null
+var _landscape_divider_label: Label = null
+var _landscape_def_label: RichTextLabel = null
 
 # ---------------------------------------------------------------------------
 # UI references — overlays
@@ -115,18 +130,33 @@ func _build_portrait_layout() -> void:
 	_portrait_layout.add_theme_constant_override("separation", 1)
 	add_child(_portrait_layout)
 
-	# Single title line: name + stats combined — no wrapping
-	_portrait_title_label = RichTextLabel.new()
-	_portrait_title_label.bbcode_enabled = true
-	_portrait_title_label.fit_content = true
-	_portrait_title_label.scroll_active = false
-	_portrait_title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_title_label.clip_contents = true
-	_portrait_title_label.custom_minimum_size.y = 18
-	_portrait_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_title_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_portrait_title_label.add_theme_font_size_override("normal_font_size", 9)
-	_portrait_layout.add_child(_portrait_title_label)
+	# Title row: name anchored left (z=0), stats anchored right (z=1, opaque bg)
+	_portrait_title_row = Control.new()
+	_portrait_title_row.custom_minimum_size.y = 18
+	_portrait_title_row.clip_contents = true
+	_portrait_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_title_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_portrait_layout.add_child(_portrait_title_row)
+
+	_portrait_name_label = Label.new()
+	_portrait_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_portrait_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_portrait_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_portrait_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_name_label.z_index = 0
+	_portrait_name_label.add_theme_font_size_override("font_size", 9)
+	_portrait_title_row.add_child(_portrait_name_label)
+
+	_portrait_stats_label = RichTextLabel.new()
+	_portrait_stats_label.bbcode_enabled = true
+	_portrait_stats_label.scroll_active = false
+	_portrait_stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_stats_label.fit_content = true
+	_portrait_stats_label.z_index = 1
+	_portrait_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	_portrait_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_portrait_stats_label.add_theme_font_size_override("normal_font_size", 9)
+	_portrait_title_row.add_child(_portrait_stats_label)
 
 	# Art container — takes all remaining vertical space
 	_portrait_art_panel = PanelContainer.new()
@@ -152,18 +182,45 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance modifier row — fixed height, anchored to bottom
-	_portrait_stance_row = RichTextLabel.new()
-	_portrait_stance_row.bbcode_enabled = true
-	_portrait_stance_row.fit_content = true
-	_portrait_stance_row.scroll_active = false
-	_portrait_stance_row.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_stance_row.clip_contents = true
+	# Stance row: ATK left, | center, DEF right
+	_portrait_stance_row = Control.new()
 	_portrait_stance_row.custom_minimum_size.y = 16
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
-	_portrait_stance_row.add_theme_font_size_override("normal_font_size", 8)
 	_portrait_layout.add_child(_portrait_stance_row)
+
+	_portrait_atk_label = RichTextLabel.new()
+	_portrait_atk_label.bbcode_enabled = true
+	_portrait_atk_label.scroll_active = false
+	_portrait_atk_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_atk_label.fit_content = true
+	_portrait_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_portrait_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
+	_portrait_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_portrait_atk_label.add_theme_font_size_override("normal_font_size", 8)
+	_portrait_stance_row.add_child(_portrait_atk_label)
+
+	_portrait_divider_label = Label.new()
+	_portrait_divider_label.text = "|"
+	_portrait_divider_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_portrait_divider_label.set_anchors_preset(Control.PRESET_CENTER)
+	_portrait_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_portrait_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_portrait_divider_label.add_theme_color_override("font_color", Color("#666666"))
+	_portrait_divider_label.add_theme_font_size_override("font_size", 8)
+	_portrait_stance_row.add_child(_portrait_divider_label)
+
+	_portrait_def_label = RichTextLabel.new()
+	_portrait_def_label.bbcode_enabled = true
+	_portrait_def_label.scroll_active = false
+	_portrait_def_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_portrait_def_label.fit_content = true
+	_portrait_def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_portrait_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_portrait_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_portrait_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_portrait_def_label.add_theme_font_size_override("normal_font_size", 8)
+	_portrait_stance_row.add_child(_portrait_def_label)
 
 func _build_landscape_layout() -> void:
 	_landscape_layout = HBoxContainer.new()
@@ -206,31 +263,73 @@ func _build_landscape_layout() -> void:
 	_landscape_info_col.add_theme_constant_override("separation", 1)
 	_landscape_layout.add_child(_landscape_info_col)
 
-	# Single title line: name + stats combined — no wrapping
-	_landscape_title_label = RichTextLabel.new()
-	_landscape_title_label.bbcode_enabled = true
-	_landscape_title_label.fit_content = true
-	_landscape_title_label.scroll_active = false
-	_landscape_title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_title_label.clip_contents = true
-	_landscape_title_label.custom_minimum_size.y = 18
-	_landscape_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_landscape_title_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_landscape_title_label.add_theme_font_size_override("normal_font_size", 9)
-	_landscape_info_col.add_child(_landscape_title_label)
+	# Title row: name anchored left (z=0), stats anchored right (z=1, opaque bg)
+	_landscape_title_row = Control.new()
+	_landscape_title_row.custom_minimum_size.y = 18
+	_landscape_title_row.clip_contents = true
+	_landscape_title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_title_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_landscape_info_col.add_child(_landscape_title_row)
 
-	# Stance modifier row — fixed height, anchored to bottom
-	_landscape_stance_row = RichTextLabel.new()
-	_landscape_stance_row.bbcode_enabled = true
-	_landscape_stance_row.fit_content = true
-	_landscape_stance_row.scroll_active = false
-	_landscape_stance_row.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_stance_row.clip_contents = true
+	_landscape_name_label = Label.new()
+	_landscape_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_landscape_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_landscape_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_landscape_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_name_label.z_index = 0
+	_landscape_name_label.add_theme_font_size_override("font_size", 9)
+	_landscape_title_row.add_child(_landscape_name_label)
+
+	_landscape_stats_label = RichTextLabel.new()
+	_landscape_stats_label.bbcode_enabled = true
+	_landscape_stats_label.scroll_active = false
+	_landscape_stats_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_stats_label.fit_content = true
+	_landscape_stats_label.z_index = 1
+	_landscape_stats_label.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	_landscape_stats_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_landscape_stats_label.add_theme_font_size_override("normal_font_size", 9)
+	_landscape_title_row.add_child(_landscape_stats_label)
+
+	# Stance row: ATK left, | center, DEF right
+	_landscape_stance_row = Control.new()
 	_landscape_stance_row.custom_minimum_size.y = 16
 	_landscape_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_landscape_stance_row.size_flags_vertical = Control.SIZE_SHRINK_END
-	_landscape_stance_row.add_theme_font_size_override("normal_font_size", 8)
 	_landscape_info_col.add_child(_landscape_stance_row)
+
+	_landscape_atk_label = RichTextLabel.new()
+	_landscape_atk_label.bbcode_enabled = true
+	_landscape_atk_label.scroll_active = false
+	_landscape_atk_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_atk_label.fit_content = true
+	_landscape_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_landscape_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
+	_landscape_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_landscape_atk_label.add_theme_font_size_override("normal_font_size", 8)
+	_landscape_stance_row.add_child(_landscape_atk_label)
+
+	_landscape_divider_label = Label.new()
+	_landscape_divider_label.text = "|"
+	_landscape_divider_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_landscape_divider_label.set_anchors_preset(Control.PRESET_CENTER)
+	_landscape_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_landscape_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_landscape_divider_label.add_theme_color_override("font_color", Color("#666666"))
+	_landscape_divider_label.add_theme_font_size_override("font_size", 8)
+	_landscape_stance_row.add_child(_landscape_divider_label)
+
+	_landscape_def_label = RichTextLabel.new()
+	_landscape_def_label.bbcode_enabled = true
+	_landscape_def_label.scroll_active = false
+	_landscape_def_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_landscape_def_label.fit_content = true
+	_landscape_def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_landscape_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_landscape_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_landscape_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_landscape_def_label.add_theme_font_size_override("normal_font_size", 8)
+	_landscape_stance_row.add_child(_landscape_def_label)
 
 func _build_overlays() -> void:
 	# Sleeping card back — covers both layouts
@@ -331,30 +430,21 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_landscape_layout.visible = not is_portrait
 
 	# Build shared data
-	var is_undead: bool = (_card.definition.living_type == Constants.LivingType.UNDEAD)
 	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
 
-	var hp: int = _card.current_hp
-	var dmg: int = _card.get_effective_attack()
-	var shd: int = _card.get_effective_shield()
-	var turns: int = _card.current_speed
-	var title_bbcode: String = _build_title_line(_card.definition.card_name, is_undead,
-		_card.creature_state == Constants.CreatureState.AWAKENING, hp, dmg, shd, turns)
-	var stance_bbcode: String = _build_stance_bbcode(_card)
+	# Border color = guild fill color
+	_base_style.border_color = guild_color
 
 	# Update portrait layout
-	_portrait_title_label.text = title_bbcode
-	_portrait_stance_row.text = stance_bbcode
+	_update_title_row(_card, _portrait_name_label, _portrait_stats_label)
+	_update_stance_row(_card, _portrait_atk_label, _portrait_def_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
 	# Update landscape layout
-	_landscape_title_label.text = title_bbcode
-	_landscape_stance_row.text = stance_bbcode
+	_update_title_row(_card, _landscape_name_label, _landscape_stats_label)
+	_update_stance_row(_card, _landscape_atk_label, _landscape_def_label)
 	_update_art_panel(_landscape_art_panel, _landscape_art_rect, _landscape_guild_fallback, texture, guild_color)
-
-	# Border color = guild fill color
-	_base_style.border_color = guild_color
 
 	# Overlays
 	_update_overlays(_card)
@@ -370,15 +460,19 @@ func clear_display() -> void:
 	_overlay_container.visible = false
 	_attack_indicator.visible = false
 
-	_portrait_title_label.text = ""
-	_portrait_stance_row.text = ""
+	_portrait_name_label.text = ""
+	_portrait_stats_label.text = ""
+	_portrait_atk_label.text = ""
+	_portrait_def_label.text = ""
 	_portrait_art_rect.visible = false
 	_portrait_art_rect.texture = null
 	_portrait_guild_fallback.visible = true
 	_portrait_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
 
-	_landscape_title_label.text = ""
-	_landscape_stance_row.text = ""
+	_landscape_name_label.text = ""
+	_landscape_stats_label.text = ""
+	_landscape_atk_label.text = ""
+	_landscape_def_label.text = ""
 	_landscape_art_rect.visible = false
 	_landscape_art_rect.texture = null
 	_landscape_guild_fallback.visible = true
@@ -420,23 +514,33 @@ func set_attackable(can_attack: bool) -> void:
 # Helpers
 # ---------------------------------------------------------------------------
 
-func _truncate_name(card_name: String, max_chars: int = 10) -> String:
-	if card_name.length() <= max_chars:
-		return card_name
-	return card_name.substr(0, max_chars - 1) + "…"
+func _get_card_background_color() -> Color:
+	return _base_style.bg_color
 
-func _build_title_line(card_name: String, is_undead: bool, is_awakening: bool,
-		hp: int, dmg: int, shd: int, turns: int) -> String:
+func _update_title_row(card_instance: TCGCardInstance, name_label: Label, stats_label: RichTextLabel) -> void:
+	var is_undead: bool = (card_instance.definition.living_type == Constants.LivingType.UNDEAD)
+	var is_awakening: bool = (card_instance.creature_state == Constants.CreatureState.AWAKENING)
+
 	var prefix: String = ""
 	if is_awakening:
 		prefix = "⏳ "
 	elif is_undead:
 		prefix = "💀"
-	var name_text: String = _truncate_name(card_name)
-	var stats: String = "([color=#22CC22]%d[/color]/[color=#CC2222]%d[/color]/[color=#4488FF]%d[/color]/[color=#AA44FF]%d[/color])" % [hp, dmg, shd, turns]
-	return "%s%s %s" % [prefix, name_text, stats]
+	name_label.text = prefix + card_instance.definition.card_name
 
-func _build_stance_bbcode(card_instance: TCGCardInstance) -> String:
+	var hp: int = card_instance.current_hp
+	var dmg: int = card_instance.get_effective_attack()
+	var shd: int = card_instance.get_effective_shield()
+	var turns: int = card_instance.current_speed
+	stats_label.bbcode_text = "([color=#22CC22]%d[/color]/[color=#CC2222]%d[/color]/[color=#4488FF]%d[/color]/[color=#AA44FF]%d[/color])" % [hp, dmg, shd, turns]
+
+	# Opaque background so stats cleanly cover the name text underneath
+	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	bg_style.bg_color = _get_card_background_color()
+	bg_style.content_margin_left = 4
+	stats_label.add_theme_stylebox_override("normal", bg_style)
+
+func _update_stance_row(card_instance: TCGCardInstance, atk_label: RichTextLabel, def_label: RichTextLabel) -> void:
 	var atk_element_color: String = "B09980"  # default tan (physical)
 	var def_element_color: String = "B09980"
 	var atk_mod: int = 0
@@ -459,10 +563,11 @@ func _build_stance_bbcode(card_instance: TCGCardInstance) -> String:
 	var atk_sign: String = "+" if atk_mod >= 0 else ""
 	var def_sign: String = "+" if def_mod >= 0 else ""
 
-	return "[color=#%s]ATK[/color] [color=#CC2222]%s%d[/color]  [color=#666666]|[/color]  [color=#%s]DEF[/color] [color=#4488FF]%s%d[/color]" % [
-		atk_element_color, atk_sign, atk_mod,
-		def_element_color, def_sign, def_mod
-	]
+	# ATK label: element-colored "ATK" + red modifier value
+	atk_label.bbcode_text = "[color=#%s]ATK[/color] [color=#CC2222]%s%d[/color]" % [atk_element_color, atk_sign, atk_mod]
+
+	# DEF label: element-colored "DEF" + blue modifier value
+	def_label.bbcode_text = "[color=#%s]DEF[/color] [color=#4488FF]%s%d[/color]" % [def_element_color, def_sign, def_mod]
 
 func _update_art_panel(
 	art_panel: PanelContainer,
