@@ -1,0 +1,756 @@
+[
+  {
+	"id": "sl_assassin_queen_jena",
+	"name": "Assassin Queen Jena",
+	"original_csv_id": "151",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "EXOTIC",
+	"subclass": "Assassin",
+	"base_health": 4,
+	"base_damage": 1,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Backstab",
+	  "description": "",
+	  "damage_modifier": 3,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Dark Shadows",
+	  "description": "",
+	  "shield_modifier": 3,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "POISON_BLADES",
+	  "name": "Poison Blades",
+	  "description": "Attacks add 1 poison token"
+	},
+	"flavor_text": "A femme fatale worth dying for (or by)",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_gray_fox_cadi",
+	"name": "Gray Fox Cadi",
+	"original_csv_id": "152",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "EXOTIC",
+	"subclass": "Thief",
+	"base_health": 4,
+	"base_damage": 1,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Backstab",
+	  "description": "",
+	  "damage_modifier": 4,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Steal",
+	  "description": "",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "STEALTH_100",
+	  "name": "Stealth 100",
+	  "description": "50% chance to dodge"
+	},
+	"flavor_text": "The quickest thief in the realm",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_mushroom_goddess_taylor",
+	"name": "Mushroom Goddess Taylor",
+	"original_csv_id": "153",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "EXOTIC",
+	"subclass": "Mushroom",
+	"base_health": 5,
+	"base_damage": 1,
+	"base_shield": 2,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Decompose",
+	  "description": "",
+	  "damage_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Wish",
+	  "description": "",
+	  "shield_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "ROTBORN",
+	  "name": "Rotborn",
+	  "description": "Immune to Poison"
+	},
+	"flavor_text": "No one know where she came from, just that she leaves strange miracles in her wake",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_pirate_frankie",
+	"name": "Pirate Frankie",
+	"original_csv_id": "154",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "EXOTIC",
+	"subclass": "Pirate",
+	"base_health": 5,
+	"base_damage": 1,
+	"base_shield": 2,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Cutlass",
+	  "description": "",
+	  "damage_modifier": 3,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Pirate Trader",
+	  "description": "",
+	  "shield_modifier": 1,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "LOOT!",
+	  "name": "LOOT!",
+	  "description": "50% chance to steal gear card from creatures when they die"
+	},
+	"flavor_text": "Co founder of the Pirate Trading post",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_pirate_hudson",
+	"name": "Pirate Hudson",
+	"original_csv_id": "155",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "EXOTIC",
+	"subclass": "Pirate",
+	"base_health": 5,
+	"base_damage": 1,
+	"base_shield": 2,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Twin Daggers",
+	  "description": "",
+	  "damage_modifier": 1,
+	  "speed_modifier": 1,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Pirate Trader",
+	  "description": "",
+	  "shield_modifier": 1,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "LOOT!",
+	  "name": "LOOT!",
+	  "description": "50% chance to steal gear card from creatures when they die"
+	},
+	"flavor_text": "Co founder of the Pirate Trading post",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_bone_collector_squatch",
+	"name": "Bone Collector Squatch",
+	"original_csv_id": "156",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "RARE",
+	"subclass": "Bonehunter",
+	"base_health": 7,
+	"base_damage": 3,
+	"base_shield": 4,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Club Bash",
+	  "description": "",
+	  "damage_modifier": 4,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Slingshot Sniper",
+	  "description": "",
+	  "shield_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "BONE_COLLECTOR",
+	  "name": "Bone Collector",
+	  "description": "+1 Def token per kill"
+	},
+	"flavor_text": "A mythical creature of death",
+	"keywords": ["MOMENTUM"],
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_bandit_neal",
+	"name": "Bandit Neal",
+	"original_csv_id": "157",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "RARE",
+	"subclass": "Thief",
+	"base_health": 1,
+	"base_damage": 0,
+	"base_shield": 0,
+	"base_speed": 1,
+	"attack_ability": null,
+	"defense_ability": null,
+	"class_ability": {
+	  "keyword": "STEALTH_100",
+	  "name": "Stealth 100",
+	  "description": "50% chance to dodge"
+	},
+	"flavor_text": "He's only here to plunder that booty",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_pickpocket_morell",
+	"name": "Pickpocket Morell",
+	"original_csv_id": "158",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "RARE",
+	"subclass": "Thief",
+	"base_health": 1,
+	"base_damage": 0,
+	"base_shield": 0,
+	"base_speed": 1,
+	"attack_ability": null,
+	"defense_ability": null,
+	"class_ability": {
+	  "keyword": "STEALTH_100",
+	  "name": "Stealth 100",
+	  "description": "50% chance to dodge"
+	},
+	"flavor_text": "One of the deftest pickpockets out there",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_elite_assassin_zia",
+	"name": "Elite Assassin Zia",
+	"original_csv_id": "159",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "RARE",
+	"subclass": "Assassin",
+	"base_health": 3,
+	"base_damage": 2,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Lightning Strike",
+	  "description": "+3 storm DMG, DIRECT, 50% chance to shock",
+	  "damage_modifier": 3,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "STORM",
+	  "elemental_chance": 0.5
+	},
+	"defense_ability": {
+	  "name": "Vanish",
+	  "description": "+2 DEF, 50% chance to dodge",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL",
+	  "dodge_chance": 0.5
+	},
+	"class_ability": {
+	  "keyword": "DIRECT",
+	  "name": "Direct",
+	  "description": "Can bypass front row and attack Icons directly"
+	},
+	"flavor_text": "You see the flash. Then you see nothing.",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_bandit_chris",
+	"name": "Bandit Chris",
+	"original_csv_id": "160",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "ICON",
+	"rarity": "RARE",
+	"subclass": "Thief",
+	"base_health": 3,
+	"base_damage": 2,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Thunder Crack",
+	  "description": "+2 storm DMG, 50% chance to shock",
+	  "damage_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "RANGED",
+	  "element": "STORM",
+	  "elemental_chance": 0.5
+	},
+	"defense_ability": {
+	  "name": "Smoke Bomb",
+	  "description": "+2 DEF, 50% chance to dodge",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL",
+	  "dodge_chance": 0.5
+	},
+	"class_ability": {
+	  "keyword": "STEALTH_100",
+	  "name": "Stealth 100",
+	  "description": "Cannot be targeted on the first turn after spawning (even when Awakening)"
+	},
+	"flavor_text": "The thunder distracts. The theft happens in the silence after.",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_mr_spookybones",
+	"name": "Mr Spookybones",
+	"original_csv_id": "161",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "MINION",
+	"rarity": "ODD",
+	"subclass": "Skeleton",
+	"base_health": 6,
+	"base_damage": 5,
+	"base_shield": 2,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Throw",
+	  "description": "",
+	  "damage_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Bone Rattle",
+	  "description": "Summon a skeleton",
+	  "shield_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "BONEY",
+	  "name": "Boney",
+	  "description": "50% DMG reduction from physical attacks"
+	},
+	"flavor_text": "The elusive skeleton boss",
+	"keywords": ["MOMENTUM"],
+	"default_life_state": "UNDEAD"
+  },
+  {
+	"id": "sl_skeleton",
+	"name": "Skeleton",
+	"original_csv_id": "162",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "MINION",
+	"rarity": "COMMON",
+	"subclass": "Skeleton",
+	"base_health": 2,
+	"base_damage": 1,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Cursed Sword",
+	  "description": "",
+	  "damage_modifier": 1,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Bone Shield",
+	  "description": "",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "BONEY",
+	  "name": "Boney",
+	  "description": "50% DMG reduction from physical attacks"
+	},
+	"flavor_text": "",
+	"default_life_state": "UNDEAD"
+  },
+  {
+	"id": "sl_assassin",
+	"name": "Assassin",
+	"original_csv_id": "163",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "MINION",
+	"rarity": "COMMON",
+	"subclass": "Assassin",
+	"base_health": 2,
+	"base_damage": 1,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Backstab",
+	  "description": "",
+	  "damage_modifier": 0,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Blend In",
+	  "description": "",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "POISON_BLADES",
+	  "name": "Poison Blades",
+	  "description": ""
+	},
+	"flavor_text": "",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_pirate",
+	"name": "Pirate",
+	"original_csv_id": "164",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "MINION",
+	"rarity": "COMMON",
+	"subclass": "Pirate",
+	"base_health": 2,
+	"base_damage": 1,
+	"base_shield": 1,
+	"base_speed": 1,
+	"attack_ability": {
+	  "name": "Cutlas",
+	  "description": "",
+	  "damage_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"defense_ability": {
+	  "name": "Crows Nest",
+	  "description": "",
+	  "shield_modifier": 2,
+	  "speed_modifier": 0,
+	  "attack_type": "MELEE",
+	  "element": "PHYSICAL"
+	},
+	"class_ability": {
+	  "keyword": "LOOT!",
+	  "name": "LOOT!",
+	  "description": "50% chance to steal gear card from creatures when they die"
+	},
+	"flavor_text": "",
+	"default_life_state": "LIVING"
+  },
+  {
+	"id": "sl_health_poison",
+	"name": "Health Poison",
+	"original_csv_id": "165",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"rarity": "COMMON",
+	"subclass": "Potion",
+	"gear_type": "CONSUMABLE",
+	"effect": {
+	  "name": "PotionPoison",
+	  "description": "+3 ATK, costs 2 HP",
+	  "keyword": "DAMAGE_BUFF",
+	  "value": 3,
+	  "health_cost": 2,
+	  "duration": 1
+	},
+	"flavor_text": ""
+  },
+  {
+	"id": "sl_poison_knives",
+	"name": "Poison Knives",
+	"original_csv_id": "166",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"rarity": "COMMON",
+	"subclass": "Weapon",
+	"gear_type": "WEAPON",
+	"stat_modifiers": {
+	  "damage": 1,
+	  "shield": 0,
+	  "health": 0
+	},
+	"grants_attack_type": "RANGED",
+	"grants_keyword": "POISON_STACK",
+	"effect": {
+	  "name": "KnivesPoison",
+	  "description": "+1 ranged DMG, successful attacks stack poison"
+	},
+	"flavor_text": ""
+  },
+  {
+	"id": "sl_pirate_cutlas",
+	"name": "Pirate Cutlas",
+	"original_csv_id": "167",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"rarity": "COMMON",
+	"subclass": "Weapon",
+	"gear_type": "WEAPON",
+	"stat_modifiers": {
+	  "damage": 2,
+	  "shield": 0,
+	  "health": 0
+	},
+	"effect": {
+	  "name": "CutlasPirate",
+	  "description": "+2 DMG"
+	},
+	"flavor_text": ""
+  },
+  {
+	"id": "sl_shadow_cloak",
+	"name": "Shadow Cloak",
+	"original_csv_id": "168",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"rarity": "COMMON",
+	"subclass": "Armor",
+	"gear_type": "ARMOR",
+	"effect": {
+	  "name": "CloakShadow",
+	  "description": "Auto-switch to DEF stance at the end of each turn"
+	},
+	"flavor_text": ""
+  },
+  {
+	"id": "sl_bone_shield",
+	"name": "Bone Shield",
+	"original_csv_id": "169",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"rarity": "COMMON",
+	"subclass": "Shield",
+	"gear_type": "SHIELD",
+	"stat_modifiers": {
+	  "damage": 0,
+	  "shield": 2,
+	  "health": 0
+	},
+	"effect": {
+	  "name": "ShieldBone",
+	  "description": "+2 DEF"
+	},
+	"flavor_text": ""
+  },
+  {
+	"id": "sl_special_shadowcloak",
+	"name": "Shadowcloak",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "RARE",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "DODGE_BUFF",
+	  "chance": 0.5,
+	  "target": "ALL_ALLIES",
+	  "duration": 2,
+	  "description": "All friendly creatures gain 50% dodge chance for 2 turns"
+	},
+	"flavor_text": "Nocturnal's gift. The shadows embrace her faithful."
+  },
+  {
+	"id": "sl_special_steal",
+	"name": "Steal",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "RARE",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "STEAL_GEAR",
+	  "target": "ONE_ENEMY",
+	  "steal_chances": {
+		"first_gear": 1.0,
+		"second_gear": 0.5,
+		"third_gear": 0.1
+	  },
+	  "description": "Steal gear from one target: 100% chance to steal 1 gear card, 50% chance for a 2nd, 10% chance for a 3rd. Stolen gear goes to your hand. Gear is stolen in random order."
+	},
+	"flavor_text": "Everything you own now belongs to the Shadow Legion."
+  },
+  {
+	"id": "sl_special_necromancy",
+	"name": "Necromancy",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "EXOTIC",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "RESURRECT",
+	  "target": "ONE_ALLY",
+	  "spawn_state": "AWAKENING",
+	  "description": "Return one creature from your graveyard to the board in Awakening state. Creature becomes UNDEAD (cannot heal, 50% physical resistance, takes 50% more damage from healing effects used offensively). Can be targeted and attacked, cannot attack until next turn.",
+	  "sets_life_state": "UNDEAD"
+	},
+	"flavor_text": "Death is merely an inconvenience for those who serve the shadows."
+  },
+  {
+	"id": "sl_special_poison_cloud",
+	"name": "Poison Cloud",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "ODD",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "AOE_DAMAGE",
+	  "damage": 2,
+	  "element": "POISON",
+	  "target": "ALL_ENEMIES",
+	  "duration": 0,
+	  "stacks": 3,
+	  "description": "2 poison damage to all enemies and applies 3 poison stacks per target"
+	},
+	"flavor_text": "The vial shatters. The green mist spreads. Breathe deep."
+  },
+  {
+	"id": "sl_special_assassinate",
+	"name": "Assassinate",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "RARE",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "EXECUTE",
+	  "percent": 0.5,
+	  "minimum_damage": 3,
+	  "targeting": "DIRECT",
+	  "target": "ONE_ENEMY",
+	  "description": "Deal damage equal to half the target's current HP (minimum 3). Can target any creature."
+	},
+	"flavor_text": "The Queen sends her regards."
+  },
+  {
+	"id": "sl_special_fog_of_war",
+	"name": "Fog of War",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "ODD",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "DODGE_BUFF",
+	  "chance": 0.35,
+	  "target": "ALL_ALLIES",
+	  "duration": 1,
+	  "description": "All friendly creatures gain 35% dodge chance for 1 turn. Mist rolls in."
+	},
+	"flavor_text": "You can't hit what you can't see."
+  },
+  {
+	"id": "sl_special_grave_robbing",
+	"name": "Grave Robbing",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "RARE",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "GRAVE_ROB",
+	  "target": "ONE_ENEMY",
+	  "sets_life_state": "UNDEAD",
+	  "description": "Steal a fallen enemy from the opponent's graveyard. It rises under your control as undead."
+	},
+	"flavor_text": "Nothing is sacred to the Shadow Legion. Not even the dead."
+  },
+  {
+	"id": "sl_special_blood_ritual",
+	"name": "Blood Ritual",
+	"guild": "SHADOW_LEGION",
+	"color": "BLACK",
+	"card_class": "GEAR",
+	"gear_type": "SPECIAL",
+	"rarity": "RARE",
+	"subclass": "Special",
+	"seasonal_flavor": "scroll",
+	"effect": {
+	  "keyword": "SACRIFICE_DAMAGE",
+	  "target": "ONE_ALLY",
+	  "damage_target": "ONE_ENEMY",
+	  "sanguine_if_undead": 3,
+	  "description": "Sacrifice a friendly creature. Deal its current HP as true damage to one enemy. If the sacrifice was undead, apply 3 sanguine stacks."
+	},
+	"flavor_text": "Bone Collector Squatch knows the old rites. Every death fuels the next."
+  }
+]
