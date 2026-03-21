@@ -17,17 +17,14 @@ enum InteractionState {
 	PLAY_CARD_SELECTED,
 	PLAY_CHOOSING_SLOT,
 	PLAY_CHOOSING_TARGET,
-	COMBAT_IDLE,
-	COMBAT_ATTACKER_SELECTED,
-	COMBAT_CHOOSING_TARGET,
+	COMBAT_IDLE,               # Attackers highlighted yellow, waiting for selection
+	COMBAT_ATTACKER_SELECTED,  # One attacker selected, targets highlighted red
 }
 
 var interaction_state: InteractionState = InteractionState.WAITING
 var selected_hand_index: int = -1
 var _selected_card: TCGCardInstance = null
 var selected_attacker: TCGCardInstance = null
-var selected_stance: Constants.Stance = Constants.Stance.ATTACK
-var _combat_targets: Array[TCGCardInstance] = []
 var _combat_creature: TCGCardInstance = null
 
 # ---------------------------------------------------------------------------
@@ -53,12 +50,6 @@ var _post_game: PostGameController = null
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 const HAND_PANEL_HEIGHT: float = 150.0
-
-# Stance selection UI
-var _stance_panel: PanelContainer = null
-var _stance_atk_btn: Button = null
-var _stance_def_btn: Button = null
-var _stance_confirm_btn: Button = null
 
 const AI_ACTION_DELAY: float = 0.4
 
@@ -105,6 +96,7 @@ func _build_layout() -> void:
 	_game_board = GameBoardController.new()
 	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
+	_game_board.board_slot_right_clicked.connect(_on_board_slot_right_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	vbox.add_child(_game_board)
 
@@ -134,9 +126,6 @@ func _build_layout() -> void:
 	_bottom_bar.hand_toggle_pressed.connect(_toggle_hand)
 	vbox.add_child(_bottom_bar)
 
-	# Stance selection panel (overlay, hidden by default)
-	_build_stance_panel()
-
 	# Post-game overlay (hidden by default)
 	_post_game = PostGameController.new()
 	_post_game.visible = false
@@ -144,68 +133,6 @@ func _build_layout() -> void:
 	_post_game.change_guild_requested.connect(_on_change_guild)
 	_post_game.back_requested.connect(_on_back_to_menu)
 	add_child(_post_game)
-
-func _build_stance_panel() -> void:
-	_stance_panel = PanelContainer.new()
-	_stance_panel.visible = false
-	_stance_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_stance_panel.anchor_left = 0.3
-	_stance_panel.anchor_right = 0.7
-	_stance_panel.anchor_top = 0.4
-	_stance_panel.anchor_bottom = 0.6
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.1, 0.15, 0.95)
-	style.set_border_width_all(2)
-	style.border_color = Color("#444466")
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(12)
-	_stance_panel.add_theme_stylebox_override("panel", style)
-	add_child(_stance_panel)
-
-	var sv: VBoxContainer = VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 8)
-	_stance_panel.add_child(sv)
-
-	var stance_title: Label = Label.new()
-	stance_title.text = "Choose Stance"
-	stance_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stance_title.add_theme_font_size_override("font_size", 14)
-	stance_title.add_theme_color_override("font_color", Color.WHITE)
-	sv.add_child(stance_title)
-
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 12)
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	sv.add_child(btn_row)
-
-	_stance_atk_btn = Button.new()
-	_stance_atk_btn.text = "Attack"
-	_stance_atk_btn.toggle_mode = true
-	_stance_atk_btn.button_pressed = true
-	_stance_atk_btn.custom_minimum_size = Vector2(100, 32)
-	_stance_atk_btn.pressed.connect(func() -> void:
-		selected_stance = Constants.Stance.ATTACK
-		_stance_atk_btn.button_pressed = true
-		_stance_def_btn.button_pressed = false
-	)
-	btn_row.add_child(_stance_atk_btn)
-
-	_stance_def_btn = Button.new()
-	_stance_def_btn.text = "Defense"
-	_stance_def_btn.toggle_mode = true
-	_stance_def_btn.custom_minimum_size = Vector2(100, 32)
-	_stance_def_btn.pressed.connect(func() -> void:
-		selected_stance = Constants.Stance.DEFENSE
-		_stance_atk_btn.button_pressed = false
-		_stance_def_btn.button_pressed = true
-	)
-	btn_row.add_child(_stance_def_btn)
-
-	_stance_confirm_btn = Button.new()
-	_stance_confirm_btn.text = "Confirm & Select Target"
-	_stance_confirm_btn.custom_minimum_size = Vector2(180, 32)
-	_stance_confirm_btn.pressed.connect(_on_stance_confirmed)
-	sv.add_child(_stance_confirm_btn)
 
 # ---------------------------------------------------------------------------
 # Match lifecycle
@@ -291,12 +218,11 @@ func _deselect_all() -> void:
 	_selected_card = null
 	_hand_area.deselect_all()
 	_game_board.clear_all_highlights()
-	_stance_panel.visible = false
 	if interaction_state in [InteractionState.PLAY_CARD_SELECTED,
 			InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET]:
 		interaction_state = InteractionState.PLAY_IDLE
-	elif interaction_state in [InteractionState.COMBAT_ATTACKER_SELECTED,
-			InteractionState.COMBAT_CHOOSING_TARGET]:
+	elif interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
+		selected_attacker = null
 		interaction_state = InteractionState.COMBAT_IDLE
 
 # ---------------------------------------------------------------------------
@@ -306,7 +232,10 @@ func _deselect_all() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		if (event as InputEventKey).keycode == KEY_ESCAPE:
-			_deselect_all()
+			if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
+				_deselect_attacker()
+			else:
+				_deselect_all()
 
 # ---------------------------------------------------------------------------
 # Match manager signal handlers
@@ -318,9 +247,9 @@ func _on_match_started() -> void:
 
 func _on_match_ended(result: String) -> void:
 	interaction_state = InteractionState.WAITING
+	selected_attacker = null
 	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal")
 	_bottom_bar.set_end_phase_visible(false)
-	_stance_panel.visible = false
 	_refresh_all()
 
 	# Show post-game results
@@ -372,20 +301,22 @@ func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
 	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
 	_refresh_all()
 
-func _on_combat_action_needed(creature: TCGCardInstance, valid_targets: Array[TCGCardInstance]) -> void:
+func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[TCGCardInstance]) -> void:
 	_combat_creature = creature
-	_combat_targets = valid_targets
 	interaction_state = InteractionState.COMBAT_IDLE
 
-	# Highlight attackable creatures on player side
-	_game_board.highlight_attackable_creatures(true)
+	# Auto-close hand so the board is fully visible
+	if _hand_expanded:
+		_toggle_hand()
+
+	# Highlight all attackable player creatures yellow
+	_game_board.clear_all_highlights()
+	var attackers: Array[TCGCardInstance] = _get_player_attackers()
+	_game_board.highlight_valid_targets(attackers, "attackable")
+
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
-
-	_combat_log.add_event("Combat — %s can attack (SPD:%d)" % [
+	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
 		creature.definition.card_name, creature.combat_turns_remaining], "combat")
-
-	# Auto-select the current combat creature
-	_select_attacker(creature)
 
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
 	var dmg: int = result.get("hp_lost", 0)
@@ -520,12 +451,10 @@ func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool
 			_handle_spawn_slot_click(slot_index, is_front_row, is_player)
 		InteractionState.PLAY_CHOOSING_TARGET:
 			_handle_play_target_click(slot_index, is_front_row, is_player)
-		InteractionState.COMBAT_CHOOSING_TARGET:
-			_handle_combat_target_click(slot_index, is_front_row, is_player)
 		InteractionState.COMBAT_IDLE:
-			# Player clicking their own creature to select as attacker
-			if is_player:
-				_handle_attacker_click(slot_index, is_front_row)
+			_handle_combat_idle_click(slot_index, is_front_row, is_player)
+		InteractionState.COMBAT_ATTACKER_SELECTED:
+			_handle_combat_attacker_click(slot_index, is_front_row, is_player)
 
 func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if not is_player:
@@ -598,31 +527,51 @@ func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 # COMBAT phase player interactions
 # ---------------------------------------------------------------------------
 
-func _handle_attacker_click(slot_index: int, is_front_row: bool) -> void:
-	# Check if the clicked slot has the combat creature
-	var row: Array = match_manager.board_state.get_front_row(true) if is_front_row else match_manager.board_state.get_back_row(true)
-	if slot_index < 0 or slot_index >= row.size():
+func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if not is_player:
 		return
-	var card: TCGCardInstance = row[slot_index] as TCGCardInstance
-	if card == null or not card.can_attack():
+	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+	if creature == null or not creature.can_attack():
 		return
-	if card != _combat_creature:
+	# Only the current combat creature can be controlled (match manager is waiting for it)
+	if creature != _combat_creature:
+		return
+	_select_attacker(creature)
+
+func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+
+	# Clicking the selected attacker → deselect it (no attack consumed)
+	if creature == selected_attacker:
+		_deselect_attacker()
 		return
 
-	_select_attacker(card)
+	# Clicking a different friendly attackable creature → switch to it
+	if is_player and creature != null and creature.can_attack() and creature == _combat_creature:
+		_deselect_attacker()
+		_select_attacker(creature)
+		return
+
+	# Clicking a valid enemy target → execute the attack
+	if not is_player and creature != null:
+		var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
+		if creature in valid_targets:
+			_execute_player_attack(creature)
+			return
+
+	# Clicking empty space or invalid target → deselect
+	_deselect_attacker()
 
 func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
-	selected_stance = Constants.Stance.ATTACK
+	selected_attacker.switch_stance(Constants.Stance.ATTACK)  # default to attack stance on selection
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 
-	# Show stance selection panel
-	_stance_panel.visible = true
-	_stance_atk_btn.button_pressed = true
-	_stance_def_btn.button_pressed = false
-
-	# Highlight the attacker
+	# Refresh board first so stance flip (portrait → still portrait) is shown before highlights
+	_game_board.refresh_full_board()
 	_game_board.clear_all_highlights()
+
+	# Highlight selected attacker bright gold
 	var slot_info: Dictionary = _game_board.get_slot_for_card(attacker)
 	if not slot_info.is_empty():
 		var slots: Array[CardSlot] = slot_info["slots"]
@@ -630,72 +579,87 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 		if idx >= 0 and idx < slots.size():
 			slots[idx].set_highlight("selected")
 
-func _on_stance_confirmed() -> void:
-	if selected_attacker == null:
-		return
+	# Highlight valid targets with element-aware colors
+	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
+	var atk_element: Constants.ElementType = attacker.definition.get_attack_element()
 
-	_stance_panel.visible = false
-	interaction_state = InteractionState.COMBAT_CHOOSING_TARGET
+	if valid_targets.is_empty():
+		_combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat")
+	elif atk_element == Constants.ElementType.HEAL:
+		for target: TCGCardInstance in valid_targets:
+			if target.definition.living_type == Constants.LivingType.UNDEAD:
+				_game_board.highlight_valid_targets([target], "valid_target")   # red — heal damages undead
+			else:
+				_game_board.highlight_valid_targets([target], "heal_living")    # green — healing a living enemy
+	else:
+		_game_board.highlight_valid_targets(valid_targets, "valid_target")  # red
 
-	# Get valid targets and highlight them
-	var targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
-	_combat_targets = targets
+	# Keep other attackable creatures with dimmer yellow
+	for other: TCGCardInstance in _get_player_attackers():
+		if other != attacker:
+			_game_board.highlight_valid_targets([other], "attackable")
 
-	if targets.is_empty():
-		# No creatures — direct damage to opponent identity
-		_combat_log.add_event("No enemy creatures — attack hits opponent directly", "combat")
-		# Auto-resolve: the match manager already handles this via _run_player_combat
-		# But if we got here via _on_combat_action_needed, the manager is waiting for request_attack
-		# Direct attack doesn't apply here — the manager handles it automatically
-		# Just let the manager continue
-		return
+	_combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % attacker.definition.card_name, "combat")
 
-	# Determine highlight type based on attack element
-	var highlight: String = "valid_target"
-	var atk_element: Constants.ElementType = selected_attacker.definition.get_attack_element()
-	if atk_element == Constants.ElementType.HEAL:
-		# Separate highlight: green for living, red for undead
-		for target: TCGCardInstance in targets:
-			var slot_info: Dictionary = _game_board.get_slot_for_card(target)
-			if slot_info.is_empty():
-				continue
-			var slots: Array[CardSlot] = slot_info["slots"]
-			var idx: int = slot_info["index"]
-			if idx >= 0 and idx < slots.size():
-				if target.definition.living_type == Constants.LivingType.UNDEAD:
-					slots[idx].set_highlight("heal_undead")
-				else:
-					slots[idx].set_highlight("heal_living")
-		return
+func _deselect_attacker() -> void:
+	selected_attacker = null
+	interaction_state = InteractionState.COMBAT_IDLE
+	# Restore yellow highlights on all remaining attackers
+	_game_board.clear_all_highlights()
+	_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
 
-	_game_board.highlight_valid_targets(targets, highlight)
-	_combat_log.add_event("Select a target for %s" % selected_attacker.definition.card_name, "normal")
+func _get_player_attackers() -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	if match_manager == null or match_manager.board_state == null:
+		return result
+	for creature: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+		if creature.can_attack():
+			result.append(creature)
+	return result
 
-func _handle_combat_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	if is_player:
-		return  # Can't attack own creatures
-	if selected_attacker == null:
-		return
-
-	var row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
+func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> TCGCardInstance:
+	var row: Array
+	if is_front_row:
+		row = match_manager.board_state.get_front_row(is_player)
+	else:
+		row = match_manager.board_state.get_back_row(is_player)
 	if slot_index < 0 or slot_index >= row.size():
-		return
-	var target: TCGCardInstance = row[slot_index] as TCGCardInstance
-	if target == null:
-		return
-	if target not in _combat_targets:
-		return
+		return null
+	return row[slot_index] as TCGCardInstance
 
-	# Execute the attack
+func _execute_player_attack(target: TCGCardInstance) -> void:
+	var stance: Constants.Stance = selected_attacker.stance  # set by right-click toggles
 	_game_board.clear_all_highlights()
 	interaction_state = InteractionState.WAITING
-	match_manager.request_attack(selected_attacker, selected_stance, target)
+	match_manager.request_attack(selected_attacker, stance, target)
 
-func _on_identity_clicked(_p_is_player: bool) -> void:
-	# During combat target selection, clicking opponent identity = direct damage
-	# But the match manager handles direct damage when no targets exist
-	# This is a no-op for now since the manager auto-resolves direct damage
-	pass
+func _on_board_slot_right_clicked(_slot_index: int, _is_front_row: bool, _is_player: bool) -> void:
+	if interaction_state != InteractionState.COMBAT_ATTACKER_SELECTED:
+		return
+	if selected_attacker == null:
+		return
+
+	# Toggle stance on the selected attacker
+	if selected_attacker.stance == Constants.Stance.ATTACK:
+		selected_attacker.switch_stance(Constants.Stance.DEFENSE)
+	else:
+		selected_attacker.switch_stance(Constants.Stance.ATTACK)
+
+	# Refresh board to show the portrait ↔ landscape flip and updated stats
+	_game_board.refresh_full_board()
+
+	var stance_name: String = "ATTACK" if selected_attacker.stance == Constants.Stance.ATTACK else "DEFENSE"
+	_combat_log.add_event("%s switched to %s stance" % [selected_attacker.definition.card_name, stance_name], "combat")
+
+func _on_identity_clicked(p_is_player: bool) -> void:
+	# Direct player damage — only if attacker is selected and opponent board is empty
+	if interaction_state != InteractionState.COMBAT_ATTACKER_SELECTED or p_is_player:
+		return
+	if selected_attacker == null:
+		return
+	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
+	if valid_targets.is_empty():
+		_execute_player_attack(null)  # null target = direct damage
 
 # ---------------------------------------------------------------------------
 # Button handlers
@@ -708,10 +672,9 @@ func _on_end_phase_pressed() -> void:
 			_deselect_all()
 			interaction_state = InteractionState.WAITING
 			match_manager.request_end_play_phase()
-		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED, \
-		InteractionState.COMBAT_CHOOSING_TARGET:
-			_deselect_all()
-			_stance_panel.visible = false
+		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED:
+			selected_attacker = null
+			_game_board.clear_all_highlights()
 			interaction_state = InteractionState.WAITING
 			match_manager.request_skip_combat()
 
