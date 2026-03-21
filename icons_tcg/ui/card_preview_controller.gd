@@ -171,7 +171,7 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Card name — bold, white
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 15)
+	_card_name_label.add_theme_font_size_override("font_size", 13)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -214,7 +214,7 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Type · Rarity line at bottom
 	_type_rarity_label = Label.new()
-	_type_rarity_label.add_theme_font_size_override("font_size", 11)
+	_type_rarity_label.add_theme_font_size_override("font_size", 9)
 	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
 	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_type_rarity_label)
@@ -262,12 +262,22 @@ func _show_pending() -> void:
 	_preview_visible = true
 
 func _update_preview_size() -> void:
-	var vh: float = get_viewport_rect().size.y
-	if vh < 100:
-		vh = 720.0
-	var panel_height: float = vh * 0.45
-	var panel_width: float = panel_height * 1.4
-	_preview_panel.custom_minimum_size = Vector2(panel_width, panel_height)
+	var viewport: Vector2 = get_viewport_rect().size
+	if viewport.y < 100:
+		viewport = Vector2(1280.0, 720.0)
+
+	var max_width: float = viewport.x * 0.40
+	var max_height: float = viewport.y * 0.55
+
+	var target_height: float = min(max_height, 500.0)
+	var target_width: float = min(max_width, target_height * 1.4)
+
+	var min_padding: float = 20.0
+	target_width = min(target_width, viewport.x - min_padding * 2)
+	target_height = min(target_height, viewport.y - min_padding * 2)
+
+	_preview_panel.custom_minimum_size = Vector2(target_width, target_height)
+	_preview_panel.size = Vector2(target_width, target_height)
 
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
@@ -372,7 +382,7 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
-	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_font_size_override("font_size", 15)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -381,7 +391,7 @@ func _make_stat_label() -> Label:
 func _make_sub_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_font_size_override("font_size", 8)
 	lbl.add_theme_color_override("font_color", Color("#666666"))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -394,7 +404,7 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.scroll_active = false
 	rtl.fit_content = true
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rtl.add_theme_font_size_override("normal_font_size", 11)
+	rtl.add_theme_font_size_override("normal_font_size", 10)
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rtl
 

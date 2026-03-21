@@ -53,7 +53,7 @@ var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
 const AI_ACTION_DELAY: float = 0.4
-const HAND_PANEL_HEIGHT: float = 200.0
+const HAND_PANEL_HEIGHT_RATIO: float = 0.25  # 25% of viewport height
 const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
 const BOTTOM_BAR_HEIGHT: float = 36.0
 
@@ -117,13 +117,13 @@ func _build_layout() -> void:
 	_combat_log.attach_overlay(self, TOP_BAR_HEIGHT)
 
 	# Hand overlay — anchored to bottom of viewport, above bottom bar.
-	# Fully opaque dark panel that floats over the board (does not resize it).
+	# Fully opaque gray panel that floats over the board (does not resize it).
 	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	hand_panel_style.bg_color = Color(0.08, 0.08, 0.15, 1.0)
-	hand_panel_style.border_color = Color(0.25, 0.25, 0.4, 1.0)
+	hand_panel_style.bg_color = Color(0.333, 0.333, 0.333, 1.0)  # #555555
+	hand_panel_style.border_color = Color(0.4, 0.4, 0.4, 1.0)
 	hand_panel_style.border_width_top = 2
-	hand_panel_style.corner_radius_top_left = 8
-	hand_panel_style.corner_radius_top_right = 8
+	hand_panel_style.corner_radius_top_left = 6
+	hand_panel_style.corner_radius_top_right = 6
 	hand_panel_style.content_margin_top = 4
 	hand_panel_style.content_margin_bottom = 4
 	hand_panel_style.content_margin_left = 8
@@ -135,7 +135,8 @@ func _build_layout() -> void:
 	_hand_panel.anchor_bottom = 1.0
 	_hand_panel.offset_left = 0.0
 	_hand_panel.offset_right = 0.0
-	_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + HAND_PANEL_HEIGHT)
+	var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
+	_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + hand_height)
 	_hand_panel.offset_bottom = -BOTTOM_BAR_HEIGHT
 	_hand_panel.visible = false
 	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
@@ -843,6 +844,10 @@ func _on_exit_requested() -> void:
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded
 	if _hand_expanded:
+		var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
+		_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + hand_height)
+		_hand_panel.offset_bottom = -BOTTOM_BAR_HEIGHT
+		_hand_panel.custom_minimum_size.y = hand_height
 		_hand_panel.visible = true
 		_hand_panel.modulate.a = 0.0
 		var tween: Tween = create_tween()
@@ -851,7 +856,10 @@ func _toggle_hand() -> void:
 	else:
 		var tween: Tween = create_tween()
 		tween.tween_property(_hand_panel, "modulate:a", 0.0, 0.15)
-		tween.tween_callback(func() -> void: _hand_panel.visible = false)
+		tween.tween_callback(func() -> void:
+			_hand_panel.visible = false
+			_hand_panel.custom_minimum_size.y = 0
+		)
 		_bottom_bar.update_hand_toggle_text(false)
 
 # ---------------------------------------------------------------------------

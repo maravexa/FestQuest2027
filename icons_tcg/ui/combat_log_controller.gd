@@ -27,7 +27,7 @@ const EVENT_COLORS: Dictionary = {
 }
 
 const FILTER_OPTIONS: Array[String] = ["All", "Combat", "Elements", "Specials", "Errors", "Keywords"]
-const LOG_PANEL_HEIGHT: float = 200.0
+const LOG_PANEL_HEIGHT_RATIO: float = 0.50  # 50% of viewport height
 
 func _ready() -> void:
 	_build_ui()
@@ -122,7 +122,8 @@ func attach_overlay(parent: Control, top_offset: float) -> void:
 	_log_panel.offset_left = 0.0
 	_log_panel.offset_right = 0.0
 	_log_panel.offset_top = top_offset
-	_log_panel.offset_bottom = top_offset + LOG_PANEL_HEIGHT
+	var log_height: float = parent.get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
+	_log_panel.offset_bottom = top_offset + log_height
 
 func add_event(text: String, event_type: String = "normal") -> void:
 	_all_events.append({text = text, type = event_type})
@@ -154,6 +155,8 @@ func set_filter(filter: String) -> void:
 func _toggle_log() -> void:
 	_is_expanded = not _is_expanded
 	if _is_expanded:
+		var target_height: float = get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
+		_log_panel.custom_minimum_size.y = target_height
 		_log_panel.visible = true
 		_log_panel.modulate.a = 0.0
 		var tween: Tween = create_tween()
@@ -163,7 +166,10 @@ func _toggle_log() -> void:
 	else:
 		var tween: Tween = create_tween()
 		tween.tween_property(_log_panel, "modulate:a", 0.0, 0.15)
-		tween.tween_callback(func() -> void: _log_panel.visible = false)
+		tween.tween_callback(func() -> void:
+			_log_panel.visible = false
+			_log_panel.custom_minimum_size.y = 0
+		)
 		_toggle_btn.text = "▼ Combat Log"
 
 func _passes_filter(event_type: String) -> bool:
