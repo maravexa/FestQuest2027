@@ -374,6 +374,28 @@ func get_slot_global_position(slot_index: int, is_front_row: bool, is_player: bo
 		return slots[slot_index].get_global_rect().get_center()
 	return Vector2.ZERO
 
+func get_card_global_center(card: TCGCardInstance) -> Vector2:
+	if board_state == null:
+		return Vector2.ZERO
+	var pos: Dictionary = board_state.find_card_position(card)
+	if pos.is_empty():
+		return Vector2.ZERO
+	var slots: Array[CardSlot]
+	if pos["row"] == Constants.BoardRow.FRONT:
+		slots = _player_front_slots if pos["is_player"] else _opp_front_slots
+	else:
+		slots = _player_back_slots if pos["is_player"] else _opp_back_slots
+	var idx: int = pos["slot"]
+	if idx >= 0 and idx < slots.size():
+		return slots[idx].get_global_rect().get_center()
+	return Vector2.ZERO
+
+func get_identity_global_center(is_player: bool) -> Vector2:
+	var identity: IdentitySquare = _player_identity if is_player else _opp_identity
+	if identity == null:
+		return Vector2.ZERO
+	return identity.get_global_rect().get_center()
+
 func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 	if board_state == null:
 		return {}
