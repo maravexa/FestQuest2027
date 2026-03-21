@@ -561,7 +561,7 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 		return
 
 	# Clicking a different friendly attackable creature → switch to it
-	if is_player and creature != null and creature.can_attack() and creature == _combat_creature:
+	if is_player and creature != null and creature.can_attack():
 		_deselect_attacker()
 		_select_attacker(creature)
 		return
