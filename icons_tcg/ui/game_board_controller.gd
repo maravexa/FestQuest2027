@@ -276,14 +276,71 @@ func highlight_valid_targets(targets: Array[TCGCardInstance], highlight_type: St
 			slots[idx].set_highlight(highlight_type)
 
 func clear_all_highlights() -> void:
-	for slot: CardSlot in _player_front_slots:
-		slot.set_highlight("none")
-	for slot: CardSlot in _player_back_slots:
-		slot.set_highlight("none")
-	for slot: CardSlot in _opp_front_slots:
-		slot.set_highlight("none")
-	for slot: CardSlot in _opp_back_slots:
-		slot.set_highlight("none")
+	for slot: CardSlot in _player_front_slots + _player_back_slots + _opp_front_slots + _opp_back_slots:
+		_restore_default_slot_style(slot)
+
+func highlight_slot(slot: Control, highlight_type: String) -> void:
+	var style := StyleBoxFlat.new()
+	match highlight_type:
+		"spawn_valid":
+			style.bg_color = Color(1.0, 1.0, 0.0, 0.25)
+			style.border_color = Color(1.0, 1.0, 0.0, 0.6)
+		"valid_target":
+			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
+			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
+		"heal_living":
+			style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
+			style.border_color = Color(0.1, 0.8, 0.1, 0.6)
+		"selected":
+			style.bg_color = Color(1.0, 0.95, 0.7, 0.3)
+			style.border_color = Color(1.0, 0.95, 0.7, 0.7)
+		"attackable":
+			style.bg_color = Color(1.0, 1.0, 0.0, 0.15)
+			style.border_color = Color(1.0, 1.0, 0.0, 0.4)
+		_:
+			_restore_default_slot_style(slot)
+			return
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 3
+	style.corner_radius_top_right = 3
+	style.corner_radius_bottom_left = 3
+	style.corner_radius_bottom_right = 3
+	slot.add_theme_stylebox_override("panel", style)
+
+func highlight_identity(is_player: bool, highlight_type: String) -> void:
+	var identity: IdentitySquare = _player_identity if is_player else _opp_identity
+	if identity == null:
+		return
+	var style := StyleBoxFlat.new()
+	match highlight_type:
+		"valid_target":
+			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
+			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
+		_:
+			_style_identity_square(identity, _player_guild if is_player else _opp_guild)
+			return
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	identity.add_theme_stylebox_override("panel", style)
+
+func _restore_default_slot_style(slot: Control) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
+	style.border_color = Color(0.2, 0.2, 0.2, 0.3)
+	style.border_width_left = 1
+	style.border_width_right = 1
+	style.border_width_top = 1
+	style.border_width_bottom = 1
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	slot.add_theme_stylebox_override("panel", style)
 
 func highlight_attackable_creatures(p_is_player: bool) -> void:
 	var front_data: Array = board_state.get_front_row(p_is_player)
@@ -337,26 +394,11 @@ func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func _force_slot_transparency() -> void:
-	var empty_slot_style := StyleBoxFlat.new()
-	empty_slot_style.bg_color = Color(0.5, 0.5, 0.5, 0.08)
-	empty_slot_style.border_color = Color(0.5, 0.5, 0.5, 0.12)
-	empty_slot_style.border_width_left = 1
-	empty_slot_style.border_width_right = 1
-	empty_slot_style.border_width_top = 1
-	empty_slot_style.border_width_bottom = 1
-	empty_slot_style.corner_radius_top_left = 2
-	empty_slot_style.corner_radius_top_right = 2
-	empty_slot_style.corner_radius_bottom_left = 2
-	empty_slot_style.corner_radius_bottom_right = 2
-
 	var transparent_style := StyleBoxFlat.new()
 	transparent_style.bg_color = Color(0, 0, 0, 0)
 
-	for slot: CardSlot in _player_front_slots + _opp_front_slots:
-		slot.add_theme_stylebox_override("panel", empty_slot_style)
-
-	for slot: CardSlot in _player_back_slots + _opp_back_slots:
-		slot.add_theme_stylebox_override("panel", empty_slot_style)
+	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:
+		_restore_default_slot_style(slot)
 
 	_player_deck.add_theme_stylebox_override("panel", transparent_style)
 	_opp_deck.add_theme_stylebox_override("panel", transparent_style)
@@ -364,17 +406,21 @@ func _force_slot_transparency() -> void:
 	_player_graveyard.add_theme_stylebox_override("panel", transparent_style)
 	_opp_graveyard.add_theme_stylebox_override("panel", transparent_style)
 
-	_style_identity_transparent(_player_identity, _player_guild)
-	_style_identity_transparent(_opp_identity, _opp_guild)
+	_style_identity_square(_player_identity, _player_guild)
+	_style_identity_square(_opp_identity, _opp_guild)
 
 	if _center_divider != null:
 		_center_divider.modulate = Color(1, 1, 1, 0.1)
 
 func _style_identity_transparent(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
-	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	_style_identity_square(identity, guild)
+
+func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
+	var dark_color: Color = Constants.GUILD_COLORS.get(guild, Color.GRAY)
+	var vibrant_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.25)
-	style.border_color = Color(guild_color.r, guild_color.g, guild_color.b, 0.5)
+	style.bg_color = dark_color
+	style.border_color = vibrant_color
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2

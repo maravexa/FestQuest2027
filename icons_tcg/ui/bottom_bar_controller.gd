@@ -25,41 +25,51 @@ func _build_ui() -> void:
 
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_theme_constant_override("separation", 16)
+	hbox.add_theme_constant_override("separation", 4)
 	add_child(hbox)
 
-	# Turn/Phase label — fills remaining space
+	# Hand toggle — far left
+	_hand_toggle_btn = Button.new()
+	_hand_toggle_btn.text = "▲ Hand"
+	_hand_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_hand_toggle_btn.custom_minimum_size = Vector2(90, 0)
+	_hand_toggle_btn.pressed.connect(func() -> void: hand_toggle_pressed.emit())
+	hbox.add_child(_hand_toggle_btn)
+
+	# Left spacer — pushes turn label to center
+	var left_spacer: Control = Control.new()
+	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(left_spacer)
+
+	# Turn/Phase label — centered by equal spacers on both sides
 	_info_label = Label.new()
-	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_label.text = "Turn 0 — WAITING"
+	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_info_label.add_theme_font_size_override("font_size", 12)
 	_info_label.add_theme_color_override("font_color", Color.WHITE)
 	hbox.add_child(_info_label)
 
-	# Hand count — shrink end, min 120px
+	# Right spacer — pushes end button to right
+	var right_spacer: Control = Control.new()
+	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(right_spacer)
+
+	# Hand count
 	_hand_label = Label.new()
 	_hand_label.text = "Hand: 0/7"
 	_hand_label.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_hand_label.custom_minimum_size = Vector2(120, 0)
+	_hand_label.custom_minimum_size = Vector2(80, 0)
 	_hand_label.add_theme_font_size_override("font_size", 11)
 	_hand_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	hbox.add_child(_hand_label)
 
-	# End Phase button — shrink end, min 120px
+	# End Phase button — far right
 	_end_phase_btn = Button.new()
 	_end_phase_btn.text = "End Phase"
 	_end_phase_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_end_phase_btn.custom_minimum_size = Vector2(120, 0)
+	_end_phase_btn.custom_minimum_size = Vector2(110, 0)
 	_end_phase_btn.pressed.connect(func() -> void: end_phase_pressed.emit())
 	hbox.add_child(_end_phase_btn)
-
-	# Hand toggle button — rightmost
-	_hand_toggle_btn = Button.new()
-	_hand_toggle_btn.text = "▲ Hand"
-	_hand_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_hand_toggle_btn.custom_minimum_size = Vector2(90, 0)
-	_hand_toggle_btn.pressed.connect(func() -> void: hand_toggle_pressed.emit())
-	hbox.add_child(_hand_toggle_btn)
 
 # ---------------------------------------------------------------------------
 # Public API

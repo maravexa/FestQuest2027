@@ -110,8 +110,12 @@ func _update_font_sizes() -> void:
 		return
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
 		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_constant_override("outline_size", 3)
+		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label]:
 		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_constant_override("outline_size", 2)
+		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _enforce_square() -> void:
 	if size.x < 10:
@@ -392,39 +396,46 @@ func clear_display() -> void:
 
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
+	var style := StyleBoxFlat.new()
 	match highlight_type:
 		"spawn_valid":
-			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.25)
-			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.6)
-			_base_style.set_border_width_all(2)
+			style.bg_color = Color(1.0, 1.0, 0.0, 0.25)
+			style.border_color = Color(1.0, 1.0, 0.0, 0.6)
+			style.set_border_width_all(2)
 		"attackable":
-			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.2)
-			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.5)
-			_base_style.set_border_width_all(2)
+			style.bg_color = Color(1.0, 1.0, 0.0, 0.15)
+			style.border_color = Color(1.0, 1.0, 0.0, 0.4)
+			style.set_border_width_all(2)
 		"selected":
-			_base_style.bg_color = Color(1.0, 0.95, 0.7, 0.35)
-			_base_style.border_color = Color(1.0, 0.95, 0.7, 0.8)
-			_base_style.set_border_width_all(3)
+			style.bg_color = Color(1.0, 0.95, 0.7, 0.3)
+			style.border_color = Color(1.0, 0.95, 0.7, 0.7)
+			style.set_border_width_all(3)
 		"valid_target":
-			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
-			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
-			_base_style.set_border_width_all(2)
+			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
+			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
+			style.set_border_width_all(2)
 		"heal_living":
-			_base_style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
-			_base_style.border_color = Color(0.1, 0.8, 0.1, 0.6)
-			_base_style.set_border_width_all(2)
+			style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
+			style.border_color = Color(0.1, 0.8, 0.1, 0.6)
+			style.set_border_width_all(2)
 		"heal_undead":
-			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
-			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
-			_base_style.set_border_width_all(2)
+			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
+			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
+			style.set_border_width_all(2)
 		_:
-			_base_style.bg_color = EMPTY_BG
-			_base_style.set_border_width_all(1)
-			_base_style.border_color = EMPTY_BORDER
+			style.bg_color = EMPTY_BG
+			style.border_color = EMPTY_BORDER
+			style.set_border_width_all(1)
 			if _card != null:
 				_card_frame_style.border_color = Constants.GUILD_FILL_COLORS.get(
 					_card.definition.faction, EMPTY_BORDER
 				)
+	style.corner_radius_top_left = 3
+	style.corner_radius_top_right = 3
+	style.corner_radius_bottom_left = 3
+	style.corner_radius_bottom_right = 3
+	add_theme_stylebox_override("panel", style)
+	_base_style = style
 
 func set_attackable(can_attack: bool) -> void:
 	_can_attack = can_attack

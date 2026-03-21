@@ -42,10 +42,16 @@ func _update_font_sizes() -> void:
 		return
 	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
 		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_constant_override("outline_size", 3)
+		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_info_label.add_theme_font_size_override("font_size", 9)
 	if _atk_mod_label != null:
 		_atk_mod_label.add_theme_font_size_override("font_size", 10)
+		_atk_mod_label.add_theme_constant_override("outline_size", 2)
+		_atk_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 		_def_mod_label.add_theme_font_size_override("font_size", 10)
+		_def_mod_label.add_theme_constant_override("outline_size", 2)
+		_def_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)

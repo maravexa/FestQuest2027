@@ -19,13 +19,15 @@ func _build_ui() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.08, 0.15, 1.0)
-	# 5% padding on left and right via content margins
-	style.content_margin_left = 0
-	style.content_margin_right = 0
+	style.bg_color = Color(0.333, 0.333, 0.333, 1.0)  # #555555
+	style.border_color = Color(0.4, 0.4, 0.4, 1.0)
+	style.border_width_top = 2
+	style.corner_radius_top_left = 6
+	style.corner_radius_top_right = 6
+	style.content_margin_left = 8
+	style.content_margin_right = 8
 	style.content_margin_top = 4
 	style.content_margin_bottom = 4
-	style.set_corner_radius_all(3)
 	add_theme_stylebox_override("panel", style)
 
 	# Outer margin container for ~5% padding on each side
@@ -53,24 +55,22 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	_hand_cards.clear()
 	_selected_index = -1
 
-	# Calculate card width: fit all cards with 8px gaps, capped at 120px each.
-	# When 8+ cards are in hand the cards compress proportionally so all remain visible.
-	const MAX_CARD_WIDTH: float = 120.0
-	const CARD_HEIGHT: float = 130.0
-	const GAP: float = 8.0
+	# Cards fill the available height of the hand panel minus 8px padding (4px top + 4px bottom).
+	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
+	const GAP: float = 6.0
 	var card_count: int = hand.size()
-	var available_width: float = _hand_container.size.x
-	if available_width <= 0.0:
-		# Fall back to viewport width minus ~10% side margins if container not yet laid out
-		available_width = get_viewport_rect().size.x * 0.9
-	var total_gaps: float = GAP * max(0, card_count - 1)
-	var card_width: float = min(MAX_CARD_WIDTH, (available_width - total_gaps) / max(1, card_count))
+	var available_height: float = size.y - 8.0
+	if available_height <= 10.0:
+		available_height = get_viewport_rect().size.y * 0.25 - 8.0
+	var card_height: float = available_height
+	var card_width: float = card_height * CARD_ASPECT_RATIO
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
 		var hand_card: HandCard = HandCard.new()
-		hand_card.custom_minimum_size = Vector2(card_width, CARD_HEIGHT)
+		hand_card.custom_minimum_size = Vector2(card_width, card_height)
 		hand_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		hand_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_hand_container.add_child(hand_card)
 		hand_card.setup(card, i)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
