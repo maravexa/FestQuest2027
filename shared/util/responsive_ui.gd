@@ -28,6 +28,14 @@ static func font_medium() -> int: return scaled_font(FONT_MEDIUM)
 static func font_large() -> int:  return scaled_font(FONT_LARGE)
 static func font_xlarge() -> int: return scaled_font(FONT_XLARGE)
 
+## Dampened scaling for dense UI elements (e.g. stance cells).
+## Uses sqrt of scale so 4K gives 2x size instead of 4x — stays compact.
+static func scaled_font_dense(base_size: float) -> int:
+	var window_size: Vector2i = DisplayServer.window_get_size()
+	var viewport_height: float = float(window_size.y) if window_size.y >= 100 else BASE_VIEWPORT_HEIGHT
+	var scale: float = sqrt(viewport_height / BASE_VIEWPORT_HEIGHT)
+	return maxi(int(base_size * scale), 6)
+
 ## Recursively sets all child Control nodes (except root) to MOUSE_FILTER_IGNORE
 ## so the root node is the sole event receiver. Call in _ready() on interactive cards.
 static func make_children_mouse_passthrough(root: Control) -> void:

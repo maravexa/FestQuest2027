@@ -29,8 +29,8 @@ var _resize_timer: Timer = null
 # Design constants
 # ---------------------------------------------------------------------------
 
-const EMPTY_BG := Color("#2A2A3E")
-const EMPTY_BORDER := Color("#444466")
+const EMPTY_BG := Color(0.5, 0.5, 0.5, 0.12)
+const EMPTY_BORDER := Color(0.5, 0.5, 0.5, 0.15)
 const STUN_OVERLAY := Color(0.2, 0.2, 0.2, 0.5)
 const FROZEN_COLOR := Color("#44DDFF")
 const CARD_ASPECT_RATIO := 5.0 / 7.0  # width / height (standard playing card)
@@ -58,11 +58,12 @@ var _portrait_t_label: Label = null
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
-# Stance row — split-anchored: ATK left, | center, DEF right
-var _portrait_stance_row: Control = null
-var _portrait_atk_label: RichTextLabel = null
-var _portrait_divider_label: Label = null
-var _portrait_def_label: RichTextLabel = null
+# Stance row — two element-colored cells side by side
+var _portrait_stance_row: HBoxContainer = null
+var _portrait_atk_cell: PanelContainer = null
+var _portrait_atk_mod_label: Label = null
+var _portrait_def_cell: PanelContainer = null
+var _portrait_def_mod_label: Label = null
 
 # ---------------------------------------------------------------------------
 # UI references — landscape layout (DEFENSE stance)
@@ -79,11 +80,12 @@ var _landscape_hp_label: Label = null
 var _landscape_d_label: Label = null
 var _landscape_s_label: Label = null
 var _landscape_t_label: Label = null
-# Stance row — split-anchored: ATK left, | center, DEF right
-var _landscape_stance_row: Control = null
-var _landscape_atk_label: RichTextLabel = null
-var _landscape_divider_label: Label = null
-var _landscape_def_label: RichTextLabel = null
+# Stance row — two element-colored cells side by side
+var _landscape_stance_row: HBoxContainer = null
+var _landscape_atk_cell: PanelContainer = null
+var _landscape_atk_mod_label: Label = null
+var _landscape_def_cell: PanelContainer = null
+var _landscape_def_mod_label: Label = null
 
 # ---------------------------------------------------------------------------
 # UI references — overlays
@@ -144,16 +146,13 @@ func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
 	var sz_stat: int = ResponsiveUI.scaled_font(6.0)
-	var sz_stance: int = ResponsiveUI.scaled_font(5.5)
+	var sz_stance: int = ResponsiveUI.scaled_font_dense(6.0)
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label,
 			_landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label]:
 		lbl.add_theme_font_size_override("font_size", sz_stat)
-	_portrait_atk_label.add_theme_font_size_override("normal_font_size", sz_stance)
-	_portrait_divider_label.add_theme_font_size_override("font_size", sz_stance)
-	_portrait_def_label.add_theme_font_size_override("normal_font_size", sz_stance)
-	_landscape_atk_label.add_theme_font_size_override("normal_font_size", sz_stance)
-	_landscape_divider_label.add_theme_font_size_override("font_size", sz_stance)
-	_landscape_def_label.add_theme_font_size_override("normal_font_size", sz_stance)
+	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label,
+			_landscape_atk_mod_label, _landscape_def_mod_label]:
+		lbl.add_theme_font_size_override("font_size", sz_stance)
 
 func _enforce_square() -> void:
 	if size.x < 10:
@@ -265,42 +264,37 @@ func _build_portrait_layout() -> void:
 	_portrait_art_rect.visible = false
 	_portrait_art_panel.add_child(_portrait_art_rect)
 
-	# Stance row: 10% of card height via stretch ratio
-	_portrait_stance_row = Control.new()
+	# Stance row: 10% of card height — two element-colored cells with 2px gap
+	_portrait_stance_row = HBoxContainer.new()
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_stretch_ratio = 0.1
+	_portrait_stance_row.add_theme_constant_override("separation", 2)
 	_portrait_layout.add_child(_portrait_stance_row)
 
-	_portrait_atk_label = RichTextLabel.new()
-	_portrait_atk_label.bbcode_enabled = true
-	_portrait_atk_label.scroll_active = false
-	_portrait_atk_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_atk_label.fit_content = true
-	_portrait_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_portrait_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
-	_portrait_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_stance_row.add_child(_portrait_atk_label)
+	_portrait_atk_cell = PanelContainer.new()
+	_portrait_atk_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_atk_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_stance_row.add_child(_portrait_atk_cell)
 
-	_portrait_divider_label = Label.new()
-	_portrait_divider_label.text = "|"
-	_portrait_divider_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_portrait_divider_label.set_anchors_preset(Control.PRESET_CENTER)
-	_portrait_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_portrait_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_portrait_stance_row.add_child(_portrait_divider_label)
+	_portrait_atk_mod_label = Label.new()
+	_portrait_atk_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_portrait_atk_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_portrait_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_atk_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_atk_cell.add_child(_portrait_atk_mod_label)
 
-	_portrait_def_label = RichTextLabel.new()
-	_portrait_def_label.bbcode_enabled = true
-	_portrait_def_label.scroll_active = false
-	_portrait_def_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_portrait_def_label.fit_content = true
-	_portrait_def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_portrait_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_portrait_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_portrait_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_portrait_stance_row.add_child(_portrait_def_label)
+	_portrait_def_cell = PanelContainer.new()
+	_portrait_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_def_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_stance_row.add_child(_portrait_def_cell)
+
+	_portrait_def_mod_label = Label.new()
+	_portrait_def_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_portrait_def_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_portrait_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_def_cell.add_child(_portrait_def_mod_label)
 
 func _build_landscape_layout() -> void:
 	_landscape_layout = HBoxContainer.new()
@@ -360,42 +354,37 @@ func _build_landscape_layout() -> void:
 	_landscape_title_row.add_child(_landscape_s_label)
 	_landscape_title_row.add_child(_landscape_t_label)
 
-	# Stance row: 50% of info column height via stretch ratio
-	_landscape_stance_row = Control.new()
+	# Stance row: 50% of info column height — two element-colored cells with 2px gap
+	_landscape_stance_row = HBoxContainer.new()
 	_landscape_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_landscape_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_landscape_stance_row.size_flags_stretch_ratio = 0.5
+	_landscape_stance_row.add_theme_constant_override("separation", 2)
 	_landscape_info_col.add_child(_landscape_stance_row)
 
-	_landscape_atk_label = RichTextLabel.new()
-	_landscape_atk_label.bbcode_enabled = true
-	_landscape_atk_label.scroll_active = false
-	_landscape_atk_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_atk_label.fit_content = true
-	_landscape_atk_label.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_landscape_atk_label.grow_horizontal = Control.GROW_DIRECTION_END
-	_landscape_atk_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_stance_row.add_child(_landscape_atk_label)
+	_landscape_atk_cell = PanelContainer.new()
+	_landscape_atk_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_atk_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_stance_row.add_child(_landscape_atk_cell)
 
-	_landscape_divider_label = Label.new()
-	_landscape_divider_label.text = "|"
-	_landscape_divider_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_landscape_divider_label.set_anchors_preset(Control.PRESET_CENTER)
-	_landscape_divider_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_landscape_divider_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_divider_label.add_theme_color_override("font_color", Color("#666666"))
-	_landscape_stance_row.add_child(_landscape_divider_label)
+	_landscape_atk_mod_label = Label.new()
+	_landscape_atk_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_landscape_atk_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_landscape_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_atk_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_atk_cell.add_child(_landscape_atk_mod_label)
 
-	_landscape_def_label = RichTextLabel.new()
-	_landscape_def_label.bbcode_enabled = true
-	_landscape_def_label.scroll_active = false
-	_landscape_def_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_landscape_def_label.fit_content = true
-	_landscape_def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_landscape_def_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_landscape_def_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_landscape_def_label.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_landscape_stance_row.add_child(_landscape_def_label)
+	_landscape_def_cell = PanelContainer.new()
+	_landscape_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_def_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_stance_row.add_child(_landscape_def_cell)
+
+	_landscape_def_mod_label = Label.new()
+	_landscape_def_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_landscape_def_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_landscape_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landscape_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_landscape_def_cell.add_child(_landscape_def_mod_label)
 
 func _build_overlays() -> void:
 	# Sleeping card back — covers the card frame (portrait orientation)
@@ -509,13 +498,14 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Update portrait layout
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
-	_update_stance_row(_card, _portrait_atk_label, _portrait_def_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
 
 	# Update landscape layout
 	_update_stats_bar(_card, _landscape_hp_label, _landscape_d_label, _landscape_s_label, _landscape_t_label)
-	_update_stance_row(_card, _landscape_atk_label, _landscape_def_label)
 	_update_art_panel(_landscape_art_panel, _landscape_art_rect, _landscape_guild_fallback, texture, guild_color)
+
+	# Update stance cells (shared across both layouts)
+	_update_stance_cells(_card)
 
 	# Overlays
 	_update_overlays(_card)
@@ -540,22 +530,32 @@ func clear_display() -> void:
 func set_highlight(highlight_type: String) -> void:
 	_highlight_type = highlight_type
 	match highlight_type:
-		"attackable", "spawn_valid":
+		"spawn_valid":
+			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.25)
 			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.6)
 			_base_style.set_border_width_all(2)
+		"attackable":
+			_base_style.bg_color = Color(1.0, 1.0, 0.0, 0.2)
+			_base_style.border_color = Color(1.0, 1.0, 0.0, 0.5)
+			_base_style.set_border_width_all(2)
 		"selected":
+			_base_style.bg_color = Color(1.0, 0.95, 0.7, 0.35)
 			_base_style.border_color = Color(1.0, 0.95, 0.7, 0.8)
 			_base_style.set_border_width_all(3)
 		"valid_target":
+			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		"heal_living":
+			_base_style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
 			_base_style.border_color = Color(0.1, 0.8, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		"heal_undead":
+			_base_style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			_base_style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			_base_style.set_border_width_all(2)
 		_:
+			_base_style.bg_color = EMPTY_BG
 			_base_style.set_border_width_all(1)
 			_base_style.border_color = EMPTY_BORDER
 			if _card != null:
@@ -597,34 +597,54 @@ func _update_stats_bar(
 	t_label.text = str(card_instance.current_speed)
 	t_label.add_theme_color_override("font_color", Color("#AA44FF"))
 
-func _update_stance_row(card_instance: TCGCardInstance, atk_label: RichTextLabel, def_label: RichTextLabel) -> void:
-	var atk_element_color: String = "B09980"  # default tan (physical)
-	var def_element_color: String = "B09980"
+func _update_stance_cells(card_instance: TCGCardInstance) -> void:
+	var atk_element: Constants.ElementType = Constants.ElementType.PHYSICAL
 	var atk_mod: int = 0
-	var def_mod: int = 0
-
 	if card_instance.definition.attack_ability != null:
-		var ec: Color = Constants.ELEMENT_COLORS.get(
-			card_instance.definition.attack_ability.element, Color(0.7, 0.6, 0.5)
-		)
-		atk_element_color = ec.to_html(false)
+		atk_element = card_instance.definition.attack_ability.element
 		atk_mod = card_instance.definition.attack_ability.damage_modifier
 
+	var def_element: Constants.ElementType = Constants.ElementType.PHYSICAL
+	var def_mod: int = 0
 	if card_instance.definition.defense_ability != null:
-		var ec: Color = Constants.ELEMENT_COLORS.get(
-			card_instance.definition.defense_ability.element, Color(0.7, 0.6, 0.5)
-		)
-		def_element_color = ec.to_html(false)
+		def_element = card_instance.definition.defense_ability.element
 		def_mod = card_instance.definition.defense_ability.shield_modifier
 
-	var atk_sign: String = "+" if atk_mod >= 0 else ""
-	var def_sign: String = "+" if def_mod >= 0 else ""
+	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
+	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
 
-	# ATK label: element-colored "ATK" + red modifier value
-	atk_label.bbcode_text = "[color=#%s]ATK[/color] [color=#CC2222]%s%d[/color]" % [atk_element_color, atk_sign, atk_mod]
+	_style_cell(_portrait_atk_cell, _portrait_atk_mod_label, atk_color, atk_mod)
+	_style_cell(_portrait_def_cell, _portrait_def_mod_label, def_color, def_mod)
+	_style_cell(_landscape_atk_cell, _landscape_atk_mod_label, atk_color, atk_mod)
+	_style_cell(_landscape_def_cell, _landscape_def_mod_label, def_color, def_mod)
 
-	# DEF label: element-colored "DEF" + blue modifier value
-	def_label.bbcode_text = "[color=#%s]DEF[/color] [color=#4488FF]%s%d[/color]" % [def_element_color, def_sign, def_mod]
+func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modifier: int) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = element_color
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	style.content_margin_left = 2
+	style.content_margin_right = 2
+	cell.add_theme_stylebox_override("panel", style)
+
+	var sign_str: String = "+" if modifier >= 0 else ""
+	label.text = "%s%d" % [sign_str, modifier]
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
+	if brightness > 0.5:
+		label.add_theme_color_override("font_color", Color("#1A1A1A"))
+		label.add_theme_color_override("font_outline_color", Color("#BBBBBB"))
+	else:
+		label.add_theme_color_override("font_color", Color("#EEEEEE"))
+		label.add_theme_color_override("font_outline_color", Color("#333333"))
+	label.add_theme_constant_override("outline_size", 2)
+	label.add_theme_font_size_override("font_size", ResponsiveUI.scaled_font_dense(6.0))
 
 func _update_art_panel(
 	art_panel: PanelContainer,

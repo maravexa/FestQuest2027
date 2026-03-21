@@ -21,6 +21,11 @@ var _d_label: Label = null
 var _s_label: Label = null
 var _t_label: Label = null
 var _info_label: Label = null
+var _stance_row: HBoxContainer = null
+var _atk_cell: PanelContainer = null
+var _atk_mod_label: Label = null
+var _def_cell: PanelContainer = null
+var _def_mod_label: Label = null
 
 var _resize_timer: Timer = null
 
@@ -49,6 +54,10 @@ func _update_font_sizes() -> void:
 	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
 		lbl.add_theme_font_size_override("font_size", sz_medium)
 	_info_label.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
+	if _atk_mod_label != null:
+		var sz_stance: int = ResponsiveUI.scaled_font_dense(6.0)
+		_atk_mod_label.add_theme_font_size_override("font_size", sz_stance)
+		_def_mod_label.add_theme_font_size_override("font_size", sz_stance)
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -107,6 +116,32 @@ func _build_ui() -> void:
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	_art_panel.add_child(_art_rect)
+
+	# Stance row (bottom — two element-colored cells with modifier numbers)
+	_stance_row = HBoxContainer.new()
+	_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stance_row.add_theme_constant_override("separation", 2)
+	vbox.add_child(_stance_row)
+
+	_atk_cell = PanelContainer.new()
+	_atk_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stance_row.add_child(_atk_cell)
+
+	_atk_mod_label = Label.new()
+	_atk_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_atk_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_atk_cell.add_child(_atk_mod_label)
+
+	_def_cell = PanelContainer.new()
+	_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stance_row.add_child(_def_cell)
+
+	_def_mod_label = Label.new()
+	_def_mod_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_def_mod_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_def_cell.add_child(_def_mod_label)
 
 	# Info row (bottom — class + cost)
 	_info_label = Label.new()
@@ -177,6 +212,54 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	else:
 		_art_rect.visible = false
 		_guild_fallback.visible = true
+
+	_update_stance_cells(card)
+
+func _update_stance_cells(card: TCGCardInstance) -> void:
+	var atk_element: Constants.ElementType = Constants.ElementType.PHYSICAL
+	var atk_mod: int = 0
+	if card.definition.attack_ability != null:
+		atk_element = card.definition.attack_ability.element
+		atk_mod = card.definition.attack_ability.damage_modifier
+
+	var def_element: Constants.ElementType = Constants.ElementType.PHYSICAL
+	var def_mod: int = 0
+	if card.definition.defense_ability != null:
+		def_element = card.definition.defense_ability.element
+		def_mod = card.definition.defense_ability.shield_modifier
+
+	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
+	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
+	_style_cell(_atk_cell, _atk_mod_label, atk_color, atk_mod)
+	_style_cell(_def_cell, _def_mod_label, def_color, def_mod)
+
+func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modifier: int) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = element_color
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	style.content_margin_left = 2
+	style.content_margin_right = 2
+	cell.add_theme_stylebox_override("panel", style)
+
+	var sign_str: String = "+" if modifier >= 0 else ""
+	label.text = "%s%d" % [sign_str, modifier]
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
+	if brightness > 0.5:
+		label.add_theme_color_override("font_color", Color("#1A1A1A"))
+		label.add_theme_color_override("font_outline_color", Color("#BBBBBB"))
+	else:
+		label.add_theme_color_override("font_color", Color("#EEEEEE"))
+		label.add_theme_color_override("font_outline_color", Color("#333333"))
+	label.add_theme_constant_override("outline_size", 2)
+	label.add_theme_font_size_override("font_size", ResponsiveUI.scaled_font_dense(6.0))
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed

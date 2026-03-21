@@ -18,9 +18,8 @@ func _build_ui() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color("#1A1A2E")
-	style.set_border_width_all(1)
-	style.border_color = Color("#444466")
+	style.bg_color = Color(0, 0, 0, 0)
+	style.set_border_width_all(0)
 	style.set_corner_radius_all(3)
 	style.set_content_margin_all(3)
 	add_theme_stylebox_override("panel", style)

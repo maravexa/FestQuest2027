@@ -65,9 +65,9 @@ func _build_board() -> void:
 	opp_front.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(opp_front)
 
-	# Center divider — thin separator, does not grow
+	# Center divider — very subtle separator, barely visible against the background
 	var divider: ColorRect = ColorRect.new()
-	divider.color = Color("#444466")
+	divider.color = Color(0.267, 0.267, 0.4, 0.15)
 	divider.custom_minimum_size = Vector2(0, 4)
 	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -89,15 +89,12 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		board_background_clicked.emit()
 
-func _make_placeholder() -> Panel:
-	var ph: Panel = Panel.new()
+func _make_placeholder() -> Control:
+	var ph: Control = Control.new()
 	ph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ph.size_flags_stretch_ratio = 1.0
 	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ph_style: StyleBoxFlat = StyleBoxFlat.new()
-	ph_style.bg_color = BOARD_BG
-	ph.add_theme_stylebox_override("panel", ph_style)
 	return ph
 
 func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:

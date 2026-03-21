@@ -46,6 +46,7 @@ var _combat_log: CombatLogController = null
 var _bottom_bar: BottomBarController = null
 var _post_game: PostGameController = null
 var _card_preview: CardPreviewController = null
+var _board_bg: BoardBackground = null
 
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
@@ -67,13 +68,9 @@ func _build_layout() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	# Background — solid black for Quickplay
-	var bg: PanelContainer = PanelContainer.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = Color.BLACK
-	bg.add_theme_stylebox_override("panel", bg_style)
-	add_child(bg)
+	# Background — themed surface (parchment or cyber) set via setup_match
+	_board_bg = BoardBackground.new()
+	add_child(_board_bg)
 
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -176,11 +173,13 @@ func setup_match(
 	ai_personality: AIPersonality,
 	p_season_filter: Array,
 	player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION,
-	opponent_guild: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION
+	opponent_guild: Constants.GuildFaction = Constants.GuildFaction.SHADOW_LEGION,
+	board_theme: String = "cyber"
 ) -> void:
 	_player_guild = player_guild
 	_opponent_guild = opponent_guild
 	_season_filter = p_season_filter
+	_apply_board_theme(board_theme)
 
 	match_manager = TCGMatchManager.new()
 	add_child(match_manager)
@@ -194,6 +193,15 @@ func setup_match(
 
 func _start_match() -> void:
 	match_manager.start_match()
+
+func _apply_board_theme(theme: String) -> void:
+	if _board_bg == null:
+		return
+	match theme:
+		"parchment":
+			_board_bg.apply_parchment_theme()
+		_:
+			_board_bg.apply_cyber_theme()
 
 func _connect_signals() -> void:
 	# Phase flow
