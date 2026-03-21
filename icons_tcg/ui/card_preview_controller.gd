@@ -171,7 +171,7 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Card name — bold, white
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_medium())
+	_card_name_label.add_theme_font_size_override("font_size", 15)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -214,7 +214,7 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Type · Rarity line at bottom
 	_type_rarity_label = Label.new()
-	_type_rarity_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_type_rarity_label.add_theme_font_size_override("font_size", 11)
 	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
 	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_type_rarity_label)
@@ -372,7 +372,7 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
-	lbl.add_theme_font_size_override("font_size", ResponsiveUI.font_large())
+	lbl.add_theme_font_size_override("font_size", 18)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -381,7 +381,7 @@ func _make_stat_label() -> Label:
 func _make_sub_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", ResponsiveUI.font_tiny())
+	lbl.add_theme_font_size_override("font_size", 10)
 	lbl.add_theme_color_override("font_color", Color("#666666"))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -394,7 +394,7 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.scroll_active = false
 	rtl.fit_content = true
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rtl.add_theme_font_size_override("normal_font_size", ResponsiveUI.font_tiny())
+	rtl.add_theme_font_size_override("normal_font_size", 11)
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rtl
 
