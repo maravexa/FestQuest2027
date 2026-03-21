@@ -172,16 +172,6 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_spd_sub = _make_sub_label("SPD")
 	sub_row.add_child(_spd_sub)
 
-	# Card name — bold, white
-	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 11)
-	_card_name_label.add_theme_constant_override("outline_size", 2)
-	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
-	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_card_name_label)
-
 	# Card art — full uncropped 756×512, STRETCH_KEEP_ASPECT
 	var art_container: PanelContainer = PanelContainer.new()
 	art_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -192,6 +182,17 @@ func _build_card_detail_panel() -> VBoxContainer:
 	art_style.set_corner_radius_all(4)
 	art_container.add_theme_stylebox_override("panel", art_style)
 	vbox.add_child(art_container)
+
+	# Card name — below art, matching ATK/DEF/CLASS label weight
+	_card_name_label = Label.new()
+	_card_name_label.add_theme_font_size_override("font_size", 11)
+	_card_name_label.add_theme_constant_override("outline_size", 2)
+	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_card_name_label)
 
 	_art_fallback = ColorRect.new()
 	_art_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)

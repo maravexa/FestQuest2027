@@ -45,15 +45,15 @@ func _update_font_sizes() -> void:
 		return
 	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
 		lbl.add_theme_font_size_override("font_size", 14)
-		lbl.add_theme_constant_override("outline_size", 3)
+		lbl.add_theme_constant_override("outline_size", 4)
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_info_label.add_theme_font_size_override("font_size", 9)
 	if _atk_mod_label != null:
-		_atk_mod_label.add_theme_font_size_override("font_size", 13)
-		_atk_mod_label.add_theme_constant_override("outline_size", 3)
+		_atk_mod_label.add_theme_font_size_override("font_size", 14)
+		_atk_mod_label.add_theme_constant_override("outline_size", 4)
 		_atk_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		_def_mod_label.add_theme_font_size_override("font_size", 13)
-		_def_mod_label.add_theme_constant_override("outline_size", 3)
+		_def_mod_label.add_theme_font_size_override("font_size", 14)
+		_def_mod_label.add_theme_constant_override("outline_size", 4)
 		_def_mod_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	if _gear_type_label != null:
 		_gear_type_label.add_theme_font_size_override("font_size", 13)
@@ -313,16 +313,10 @@ func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modif
 	label.text = str(modifier)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-
-	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
-	if brightness > 0.5:
-		label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1, 1.0))
-		label.add_theme_color_override("font_outline_color", Color(0.85, 0.85, 0.85, 0.9))
-	else:
-		label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1.0))
-		label.add_theme_color_override("font_outline_color", Color(0.1, 0.1, 0.1, 0.9))
-	label.add_theme_constant_override("outline_size", 3)
-	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 1.0))
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed
