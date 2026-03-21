@@ -117,12 +117,12 @@ func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
-		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_font_size_override("font_size", 14)
 		lbl.add_theme_constant_override("outline_size", 3)
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	for lbl: Label in [_portrait_atk_mod_label, _portrait_def_mod_label]:
-		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_constant_override("outline_size", 2)
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_constant_override("outline_size", 3)
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 func _enforce_square() -> void:
@@ -542,20 +542,19 @@ func _style_cell(cell: PanelContainer, label: Label, element_color: Color, modif
 	style.content_margin_right = 2
 	cell.add_theme_stylebox_override("panel", style)
 
-	var sign_str: String = "+" if modifier >= 0 else ""
-	label.text = "%s%d" % [sign_str, modifier]
+	label.text = str(modifier)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
 	if brightness > 0.5:
-		label.add_theme_color_override("font_color", Color("#1A1A1A"))
-		label.add_theme_color_override("font_outline_color", Color("#BBBBBB"))
+		label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1, 1.0))
+		label.add_theme_color_override("font_outline_color", Color(0.85, 0.85, 0.85, 0.9))
 	else:
-		label.add_theme_color_override("font_color", Color("#EEEEEE"))
-		label.add_theme_color_override("font_outline_color", Color("#333333"))
-	label.add_theme_constant_override("outline_size", 2)
-	label.add_theme_font_size_override("font_size", 10)
+		label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1.0))
+		label.add_theme_color_override("font_outline_color", Color(0.1, 0.1, 0.1, 0.9))
+	label.add_theme_constant_override("outline_size", 3)
+	label.add_theme_font_size_override("font_size", 13)
 
 func _update_art_panel(
 	art_panel: PanelContainer,
