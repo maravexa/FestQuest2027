@@ -99,7 +99,7 @@ func _build_layout() -> void:
 	# Game board (65% of flexible space — stretch_ratio 13)
 	_game_board = GameBoardController.new()
 	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_game_board.stretch_ratio = 13.0
+	_game_board.size_flags_stretch_ratio = 13.0
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	vbox.add_child(_game_board)
@@ -107,7 +107,7 @@ func _build_layout() -> void:
 	# Hand area (20% of flexible space — stretch_ratio 4)
 	_hand_area = HandAreaController.new()
 	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hand_area.stretch_ratio = 4.0
+	_hand_area.size_flags_stretch_ratio = 4.0
 	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
 	vbox.add_child(_hand_area)
 

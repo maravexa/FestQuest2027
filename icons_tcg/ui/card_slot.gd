@@ -91,7 +91,7 @@ func _build_ui() -> void:
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	top_row.stretch_ratio = 3.0  # 15% (3/20)
+	top_row.size_flags_stretch_ratio = 3.0  # 15% (3/20)
 	_content.add_child(top_row)
 
 	_undead_icon = Label.new()
@@ -128,7 +128,7 @@ func _build_ui() -> void:
 	_art_panel = PanelContainer.new()
 	_art_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_art_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_panel.stretch_ratio = 9.0  # 45% (9/20)
+	_art_panel.size_flags_stretch_ratio = 9.0  # 45% (9/20)
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
 	art_style.bg_color = Color(0.2, 0.2, 0.3, 0.3)
 	art_style.set_corner_radius_all(2)
@@ -158,7 +158,7 @@ func _build_ui() -> void:
 	_stats_label.scroll_active = false
 	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stats_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_stats_label.stretch_ratio = 3.0  # 15% (3/20)
+	_stats_label.size_flags_stretch_ratio = 3.0  # 15% (3/20)
 	_stats_label.add_theme_font_size_override("normal_font_size", 10)
 	_content.add_child(_stats_label)
 
@@ -169,7 +169,7 @@ func _build_ui() -> void:
 	_elements_label.scroll_active = false
 	_elements_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_elements_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_elements_label.stretch_ratio = 2.0  # 10% (2/20)
+	_elements_label.size_flags_stretch_ratio = 2.0  # 10% (2/20)
 	_elements_label.add_theme_font_size_override("normal_font_size", 9)
 	_content.add_child(_elements_label)
 
@@ -178,7 +178,7 @@ func _build_ui() -> void:
 	_gear_label.add_theme_font_size_override("font_size", 9)
 	_gear_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gear_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_gear_label.stretch_ratio = 3.0  # 15% (3/20)
+	_gear_label.size_flags_stretch_ratio = 3.0  # 15% (3/20)
 	_content.add_child(_gear_label)
 
 	# Overlays (stunned/frozen) — on top of content

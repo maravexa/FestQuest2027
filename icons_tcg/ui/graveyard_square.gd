@@ -38,7 +38,7 @@ func _build_ui() -> void:
 	_header_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_header_label.stretch_ratio = 1.0  # 20% (1/5)
+	_header_label.size_flags_stretch_ratio = 1.0  # 20% (1/5)
 	_header_label.add_theme_font_size_override("font_size", 9)
 	_header_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	vbox.add_child(_header_label)
@@ -49,7 +49,7 @@ func _build_ui() -> void:
 	_last_card_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_last_card_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_last_card_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_last_card_label.stretch_ratio = 4.0  # 80% (4/5)
+	_last_card_label.size_flags_stretch_ratio = 4.0  # 80% (4/5)
 	_last_card_label.add_theme_font_size_override("font_size", 9)
 	_last_card_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
 	_last_card_label.clip_text = true

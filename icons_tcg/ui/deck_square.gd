@@ -38,7 +38,7 @@ func _build_ui() -> void:
 	_deck_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_deck_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_deck_label.stretch_ratio = 1.0  # 20% (1/5)
+	_deck_label.size_flags_stretch_ratio = 1.0  # 20% (1/5)
 	_deck_label.add_theme_font_size_override("font_size", 9)
 	_deck_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	vbox.add_child(_deck_label)
@@ -50,7 +50,7 @@ func _build_ui() -> void:
 	_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_count_label.stretch_ratio = 3.0  # 60% (3/5)
+	_count_label.size_flags_stretch_ratio = 3.0  # 60% (3/5)
 	_count_label.add_theme_font_size_override("font_size", 18)
 	_count_label.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(_count_label)
@@ -59,7 +59,7 @@ func _build_ui() -> void:
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	spacer.stretch_ratio = 1.0  # 20% (1/5)
+	spacer.size_flags_stretch_ratio = 1.0  # 20% (1/5)
 	vbox.add_child(spacer)
 
 func setup(p_is_player: bool) -> void:

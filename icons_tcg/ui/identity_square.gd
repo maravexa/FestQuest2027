@@ -50,7 +50,7 @@ func _build_ui() -> void:
 	_hp_bar_bg = Panel.new()
 	_hp_bar_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hp_bar_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hp_bar_bg.stretch_ratio = 1.0  # 25% (1/4)
+	_hp_bar_bg.size_flags_stretch_ratio = 1.0  # 25% (1/4)
 	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
 	bg_style.bg_color = HP_DEPLETED
 	bg_style.set_corner_radius_all(2)
@@ -83,7 +83,7 @@ func _build_ui() -> void:
 	_guild_panel = PanelContainer.new()
 	_guild_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guild_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_guild_panel.stretch_ratio = 2.0  # 50% (2/4)
+	_guild_panel.size_flags_stretch_ratio = 2.0  # 50% (2/4)
 	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
 	guild_style.bg_color = Color.DARK_GRAY
 	guild_style.set_corner_radius_all(2)
@@ -94,7 +94,7 @@ func _build_ui() -> void:
 	var name_strip: PanelContainer = PanelContainer.new()
 	name_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	name_strip.stretch_ratio = 1.0  # 25% (1/4)
+	name_strip.size_flags_stretch_ratio = 1.0  # 25% (1/4)
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
 	strip_style.bg_color = Color(0, 0, 0, 0.5)
 	strip_style.set_content_margin_all(2)
