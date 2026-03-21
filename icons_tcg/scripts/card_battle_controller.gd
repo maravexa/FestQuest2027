@@ -101,6 +101,9 @@ func _build_layout() -> void:
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.board_slot_right_clicked.connect(_on_board_slot_right_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
+	_game_board.board_background_clicked.connect(_cancel_current_selection)
+	_game_board.deck_clicked.connect(_on_deck_or_graveyard_clicked)
+	_game_board.graveyard_clicked.connect(_on_deck_or_graveyard_clicked)
 	vbox.add_child(_game_board)
 
 	# Bottom bar — always visible, fixed min 36px
@@ -242,29 +245,37 @@ func _refresh_hand() -> void:
 	_hand_area.update_hand(match_manager.board_state.get_hand(true), phase, sp)
 	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
 
-func _deselect_all() -> void:
-	selected_hand_index = -1
-	_selected_card = null
-	_hand_area.deselect_all()
-	_game_board.clear_all_highlights()
-	if interaction_state in [InteractionState.PLAY_CARD_SELECTED,
-			InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET]:
-		interaction_state = InteractionState.PLAY_IDLE
-	elif interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
-		selected_attacker = null
-		interaction_state = InteractionState.COMBAT_IDLE
+func _refresh_after_action() -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	_game_board.refresh_full_board()
+	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
+	_hand_area.update_hand(hand, match_manager.current_phase, match_manager.active_spawn_points)
+	_bottom_bar.update_hand_count(hand.size())
+
+func _cancel_current_selection() -> void:
+	match interaction_state:
+		InteractionState.PLAY_IDLE, \
+		InteractionState.PLAY_CARD_SELECTED, \
+		InteractionState.PLAY_CHOOSING_SLOT, \
+		InteractionState.PLAY_CHOOSING_TARGET:
+			selected_hand_index = -1
+			_selected_card = null
+			_hand_area.deselect_all()
+			_game_board.clear_all_highlights()
+			interaction_state = InteractionState.PLAY_IDLE
+		InteractionState.COMBAT_ATTACKER_SELECTED:
+			_deselect_attacker()
+		_:
+			pass  # WAITING or COMBAT_IDLE — nothing to cancel
 
 # ---------------------------------------------------------------------------
 # Input handling (Escape to deselect)
 # ---------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed:
-		if (event as InputEventKey).keycode == KEY_ESCAPE:
-			if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
-				_deselect_attacker()
-			else:
-				_deselect_all()
+	if event.is_action_pressed("ui_cancel"):
+		_cancel_current_selection()
 
 # ---------------------------------------------------------------------------
 # Match manager signal handlers
@@ -414,8 +425,14 @@ func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.Crea
 # ---------------------------------------------------------------------------
 
 func _on_hand_card_clicked(hand_index: int) -> void:
-	if interaction_state != InteractionState.PLAY_IDLE and interaction_state != InteractionState.PLAY_CARD_SELECTED:
+	if interaction_state == InteractionState.WAITING:
+		return  # Not player's turn
+
+	# During COMBAT, hand card clicks cancel any current selection
+	if interaction_state in [InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED]:
+		_cancel_current_selection()
 		return
+
 	if match_manager == null or not match_manager.is_player_turn:
 		return
 	if match_manager.current_phase != Constants.TurnPhase.PLAY:
@@ -425,7 +442,19 @@ func _on_hand_card_clicked(hand_index: int) -> void:
 	if hand_index < 0 or hand_index >= hand.size():
 		return
 
-	_deselect_all()
+	# Clicking the same card again → cancel (deselect)
+	if hand_index == selected_hand_index:
+		_cancel_current_selection()
+		return
+
+	# Clicking a different card → cancel current selection, select new card
+	_cancel_current_selection()
+	_select_hand_card(hand_index)
+
+func _select_hand_card(hand_index: int) -> void:
+	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
+	if hand_index < 0 or hand_index >= hand.size():
+		return
 
 	var card: TCGCardInstance = hand[hand_index]
 	selected_hand_index = hand_index
@@ -438,9 +467,8 @@ func _on_hand_card_clicked(hand_index: int) -> void:
 			if cost > match_manager.active_spawn_points:
 				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
 					cost, match_manager.active_spawn_points], "warning")
-				_deselect_all()
+				_cancel_current_selection()
 				return
-			# Highlight empty back row slots
 			_highlight_empty_slots(Constants.BoardRow.BACK, true)
 			interaction_state = InteractionState.PLAY_CHOOSING_SLOT
 
@@ -449,33 +477,36 @@ func _on_hand_card_clicked(hand_index: int) -> void:
 			if cost > match_manager.active_spawn_points:
 				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
 					cost, match_manager.active_spawn_points], "warning")
-				_deselect_all()
+				_cancel_current_selection()
 				return
-			# Highlight empty front row slots
 			_highlight_empty_slots(Constants.BoardRow.FRONT, true)
 			interaction_state = InteractionState.PLAY_CHOOSING_SLOT
 
 		Constants.CardClass.GEAR:
-			# Highlight valid target creatures on player board
 			_highlight_equip_targets(card)
 			interaction_state = InteractionState.PLAY_CHOOSING_TARGET
 
 		Constants.CardClass.SPECIAL:
 			if match_manager.active_specials_played >= 1:
 				_combat_log.add_event("Already played a Special this turn", "warning")
-				_deselect_all()
+				_cancel_current_selection()
 				return
 			# Untargeted special — play immediately
 			var success: bool = match_manager.request_play_special(selected_hand_index, null)
 			if success:
-				_deselect_all()
+				_cancel_current_selection()
 				_refresh_hand()
 			else:
 				_combat_log.add_event("Cannot play that special", "warning")
-				_deselect_all()
+				_cancel_current_selection()
+
+		_:
+			interaction_state = InteractionState.PLAY_CARD_SELECTED
 
 func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	match interaction_state:
+		InteractionState.PLAY_IDLE:
+			pass  # Nothing selected, clicking board does nothing in play phase
 		InteractionState.PLAY_CHOOSING_SLOT:
 			_handle_spawn_slot_click(slot_index, is_front_row, is_player)
 		InteractionState.PLAY_CHOOSING_TARGET:
@@ -487,44 +518,50 @@ func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool
 
 func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if not is_player:
+		_cancel_current_selection()
 		return
 	if _selected_card == null:
+		_cancel_current_selection()
 		return
 
 	var expected_front: bool = (_selected_card.definition.card_class == Constants.CardClass.MINION)
 	if is_front_row != expected_front:
+		_cancel_current_selection()
 		return
 
 	var row: Constants.BoardRow = Constants.BoardRow.FRONT if is_front_row else Constants.BoardRow.BACK
 	var success: bool = match_manager.request_spawn(selected_hand_index, row, slot_index)
 	if success:
-		_deselect_all()
+		_cancel_current_selection()
 		_refresh_hand()
-		_refresh_all()
+		_refresh_after_action()
 	else:
 		_combat_log.add_event("Cannot spawn there", "warning")
+		_cancel_current_selection()
 
 func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	if not is_player:
-		return
-	if _selected_card == null:
+	if not is_player or _selected_card == null:
+		_cancel_current_selection()
 		return
 
 	var row: Array = match_manager.board_state.get_front_row(true) if is_front_row else match_manager.board_state.get_back_row(true)
 	if slot_index < 0 or slot_index >= row.size():
+		_cancel_current_selection()
 		return
 	var creature: TCGCardInstance = row[slot_index] as TCGCardInstance
 	if creature == null:
+		_cancel_current_selection()
 		return
 
 	if _selected_card.definition.card_class == Constants.CardClass.GEAR:
 		var success: bool = match_manager.request_equip_gear(selected_hand_index, creature)
 		if success:
-			_deselect_all()
+			_cancel_current_selection()
 			_refresh_hand()
-			_refresh_all()
+			_refresh_after_action()
 		else:
 			_combat_log.add_event("Cannot equip there", "warning")
+			_cancel_current_selection()
 
 func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 	var slots: Array
@@ -572,12 +609,12 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 
 	# Clicking the selected attacker → deselect it (no attack consumed)
 	if creature == selected_attacker:
-		_deselect_attacker()
+		_cancel_current_selection()
 		return
 
 	# Clicking a different friendly attackable creature → switch to it
 	if is_player and creature != null and creature.can_attack():
-		_deselect_attacker()
+		_cancel_current_selection()
 		_select_attacker(creature)
 		return
 
@@ -588,8 +625,8 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 			_execute_player_attack(creature)
 			return
 
-	# Clicking empty space or invalid target → deselect
-	_deselect_attacker()
+	# Clicking empty space or invalid target → cancel
+	_cancel_current_selection()
 
 func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
@@ -708,14 +745,21 @@ func _on_board_slot_right_clicked(_slot_index: int, _is_front_row: bool, _is_pla
 	_combat_log.add_event("%s switched to %s stance" % [selected_attacker.definition.card_name, stance_name], "combat")
 
 func _on_identity_clicked(p_is_player: bool) -> void:
-	# Direct player damage — only if attacker is selected and opponent board is empty
-	if interaction_state != InteractionState.COMBAT_ATTACKER_SELECTED or p_is_player:
-		return
-	if selected_attacker == null:
-		return
-	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
-	if valid_targets.is_empty():
-		_execute_player_attack(null)  # null target = direct damage
+	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
+		if selected_attacker == null:
+			return
+		var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
+		if valid_targets.is_empty():
+			_execute_player_attack(null)  # null target = direct damage
+		else:
+			# Board isn't empty, can't target player directly → cancel
+			_cancel_current_selection()
+	else:
+		# Any other state → cancel
+		_cancel_current_selection()
+
+func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
+	_cancel_current_selection()
 
 # ---------------------------------------------------------------------------
 # Card preview hover handlers
@@ -756,7 +800,7 @@ func _on_end_phase_pressed() -> void:
 	match interaction_state:
 		InteractionState.PLAY_IDLE, InteractionState.PLAY_CARD_SELECTED, \
 		InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET:
-			_deselect_all()
+			_cancel_current_selection()
 			interaction_state = InteractionState.WAITING
 			match_manager.request_end_play_phase()
 		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED:
