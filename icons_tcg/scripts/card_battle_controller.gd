@@ -761,6 +761,7 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 	match_manager.request_attack(selected_attacker, stance, target)
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	print("TRACE[3a] handler in card_battle_controller: slot=", slot_index, " front=", is_front_row, " player=", is_player, " state=", interaction_state, " processing=", _is_processing_input)
 	if _is_processing_input:
 		return
 	_is_processing_input = true
@@ -812,16 +813,20 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		call_deferred("_deferred_stance_refresh", creature)
 
 func _deferred_stance_refresh(creature: TCGCardInstance) -> void:
+	print("TRACE[8] _deferred_stance_refresh entered, about to refresh board")
 	_game_board.refresh_full_board()
+	print("TRACE[9] refresh call completed")
 	_game_board.clear_all_highlights()
 	_highlight_attacker_and_targets(creature)
 	_is_processing_input = false
 
 func _toggle_stance(creature: TCGCardInstance) -> void:
+	print("TRACE[4] about to call creature.switch_stance(), current=", creature.stance)
 	if creature.stance == Constants.Stance.ATTACK:
 		creature.switch_stance(Constants.Stance.DEFENSE)
 	else:
 		creature.switch_stance(Constants.Stance.ATTACK)
+	print("TRACE[5] switch_stance() returned, new stance=", creature.stance)
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
 	_combat_log.add_event("%s switched to %s stance" % [creature.definition.card_name, stance_name], "combat")
 

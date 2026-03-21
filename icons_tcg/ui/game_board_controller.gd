@@ -225,6 +225,7 @@ func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, o
 	_force_slot_transparency()
 
 func refresh_full_board() -> void:
+	print("TRACE[10] refresh_full_board entered")
 	if board_state == null:
 		return
 
@@ -247,6 +248,7 @@ func refresh_full_board() -> void:
 	# Graveyards
 	_player_graveyard.update_display(board_state.player_graveyard)
 	_opp_graveyard.update_display(board_state.opponent_graveyard)
+	print("TRACE[12] refresh_full_board completed")
 
 func refresh_slot(row: Constants.BoardRow, slot: int, p_is_player: bool) -> void:
 	var slots: Array[CardSlot]
@@ -455,6 +457,7 @@ func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFact
 
 func _refresh_slot_array(slots: Array[CardSlot], data_row: Array) -> void:
 	for i: int in range(slots.size()):
+		print("TRACE[11] updating slot ", i)
 		if i < data_row.size():
 			var card: TCGCardInstance = data_row[i] as TCGCardInstance
 			if card != null:
@@ -472,6 +475,7 @@ func _on_slot_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) ->
 	board_slot_clicked.emit(slot_index, is_front_row, p_is_player)
 
 func _on_slot_right_clicked(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
+	print("TRACE[3b] handler in game_board_controller: slot=", slot_index, " front=", is_front_row, " player=", p_is_player)
 	board_slot_right_clicked.emit(slot_index, is_front_row, p_is_player)
 
 func _on_slot_hovered(slot_index: int, is_front_row: bool, p_is_player: bool) -> void:
