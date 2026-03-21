@@ -1,0 +1,121 @@
+## GearSlotDisplay — a single gear slot row for the card preview panel.
+## Shows the slot icon, gear name (or "Empty"), and stat modifier text.
+## Used by CardPreviewController for the five gear slots: Amulet, Armor, Weapon, Shield, Potion.
+class_name GearSlotDisplay
+extends PanelContainer
+
+var _slot_icon_label: Label = null
+var _gear_name_label: Label = null
+var _modifier_text: RichTextLabel = null  # BBCode for per-stat color (DMG red, SHD blue, HP green)
+var _equipped_style: StyleBoxFlat = null
+var _empty_style: StyleBoxFlat = null
+
+func _ready() -> void:
+	_build_ui()
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _build_ui() -> void:
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	_empty_style = StyleBoxFlat.new()
+	_empty_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	_empty_style.set_border_width_all(0)
+	_empty_style.content_margin_left = 6
+	_empty_style.content_margin_right = 6
+	_empty_style.content_margin_top = 3
+	_empty_style.content_margin_bottom = 3
+	add_theme_stylebox_override("panel", _empty_style)
+
+	_equipped_style = StyleBoxFlat.new()
+	_equipped_style.bg_color = Color(0.1, 0.1, 0.18, 0.6)
+	_equipped_style.border_width_bottom = 1
+	_equipped_style.border_color = Color(0.3, 0.3, 0.5, 0.4)
+	_equipped_style.content_margin_left = 6
+	_equipped_style.content_margin_right = 6
+	_equipped_style.content_margin_top = 3
+	_equipped_style.content_margin_bottom = 3
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 1)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(content)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_theme_constant_override("separation", 6)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(header)
+
+	_slot_icon_label = Label.new()
+	_slot_icon_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_slot_icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_slot_icon_label)
+
+	_gear_name_label = Label.new()
+	_gear_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_name_label.add_theme_font_size_override("font_size", ResponsiveUI.font_small())
+	_gear_name_label.clip_text = true
+	_gear_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_gear_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_gear_name_label)
+
+	_modifier_text = RichTextLabel.new()
+	_modifier_text.bbcode_enabled = true
+	_modifier_text.scroll_active = false
+	_modifier_text.fit_content = true
+	_modifier_text.add_theme_font_size_override("normal_font_size", ResponsiveUI.font_tiny())
+	_modifier_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_modifier_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modifier_text.visible = false
+	content.add_child(_modifier_text)
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+## Update this slot with a gear card instance (null = empty slot).
+## slot_label is the logical name (e.g. "Amulet"), slot_icon is the emoji.
+func update_slot(gear_card: TCGCardInstance, _slot_label: String, slot_icon: String) -> void:
+	_slot_icon_label.text = slot_icon
+
+	if gear_card == null:
+		_gear_name_label.text = "Empty"
+		_gear_name_label.add_theme_color_override("font_color", Color("#444444"))
+		_modifier_text.visible = false
+		add_theme_stylebox_override("panel", _empty_style)
+	else:
+		_gear_name_label.text = gear_card.definition.card_name
+		_gear_name_label.add_theme_color_override("font_color", Color.WHITE)
+		var mod_text: String = _format_gear_mods(gear_card)
+		if mod_text != "":
+			_modifier_text.bbcode_text = mod_text
+			_modifier_text.visible = true
+		else:
+			_modifier_text.visible = false
+		add_theme_stylebox_override("panel", _equipped_style)
+
+## Show a status line below the gear name (used for potion slot: "Ready" / "Used this turn").
+func set_status_text(text: String) -> void:
+	if text == "":
+		_modifier_text.visible = false
+	else:
+		_modifier_text.bbcode_text = "[color=#888888]%s[/color]" % text
+		_modifier_text.visible = true
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+func _format_gear_mods(gear_card: TCGCardInstance) -> String:
+	var parts: Array[String] = []
+	var def: CardDefinition = gear_card.definition
+	if def.attack > 0:
+		parts.append("[color=#CC2222]+%d DMG[/color]" % def.attack)
+	if def.defense > 0:
+		parts.append("[color=#4488FF]+%d SHD[/color]" % def.defense)
+	if def.hp > 0:
+		parts.append("[color=#22CC22]+%d HP[/color]" % def.hp)
+	return ", ".join(parts)

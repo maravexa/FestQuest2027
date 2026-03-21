@@ -45,6 +45,7 @@ var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
 var _bottom_bar: BottomBarController = null
 var _post_game: PostGameController = null
+var _card_preview: CardPreviewController = null
 
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
@@ -151,6 +152,16 @@ func _build_layout() -> void:
 	_post_game.change_guild_requested.connect(_on_change_guild)
 	_post_game.back_requested.connect(_on_back_to_menu)
 	add_child(_post_game)
+
+	# Card preview overlay — floats over everything, ignores all mouse input
+	_card_preview = CardPreviewController.new()
+	add_child(_card_preview)
+
+	# Wire board and hand hover signals to the preview
+	_game_board.board_slot_hovered.connect(_on_slot_hovered)
+	_game_board.board_slot_hover_exited.connect(_on_slot_hover_exited)
+	_hand_area.hand_card_hovered.connect(_on_hand_hovered)
+	_hand_area.hand_card_hover_exited.connect(_on_hand_hover_exited)
 
 # ---------------------------------------------------------------------------
 # Match lifecycle
@@ -705,6 +716,37 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
 	if valid_targets.is_empty():
 		_execute_player_attack(null)  # null target = direct damage
+
+# ---------------------------------------------------------------------------
+# Card preview hover handlers
+# ---------------------------------------------------------------------------
+
+func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	# Suppress preview during active selection states — it would distract from targeting
+	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
+			InteractionState.PLAY_CHOOSING_TARGET,
+			InteractionState.COMBAT_ATTACKER_SELECTED]:
+		return
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+	if creature != null:
+		var slot_pos: Vector2 = _game_board.get_slot_global_position(slot_index, is_front_row, is_player)
+		_card_preview.queue_preview(creature, slot_pos)
+
+func _on_slot_hover_exited() -> void:
+	_card_preview.hide_preview()
+
+func _on_hand_hovered(hand_index: int) -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
+	if hand_index >= 0 and hand_index < hand.size():
+		var card_pos: Vector2 = _hand_area.get_card_global_position(hand_index)
+		_card_preview.queue_preview(hand[hand_index], card_pos, true)
+
+func _on_hand_hover_exited() -> void:
+	_card_preview.hide_preview()
 
 # ---------------------------------------------------------------------------
 # Button handlers
