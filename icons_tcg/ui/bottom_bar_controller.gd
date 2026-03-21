@@ -13,9 +13,10 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(0, 36)
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0.5)
+	style.bg_color = Color(0.1, 0.1, 0.15, 0.9)
 	style.set_content_margin_all(6)
 	style.set_corner_radius_all(3)
 	add_theme_stylebox_override("panel", style)
@@ -25,6 +26,7 @@ func _build_ui() -> void:
 	hbox.add_theme_constant_override("separation", 16)
 	add_child(hbox)
 
+	# Turn/Phase label — fills remaining space
 	_info_label = Label.new()
 	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_label.text = "Turn 0 — WAITING"
@@ -32,15 +34,20 @@ func _build_ui() -> void:
 	_info_label.add_theme_color_override("font_color", Color.WHITE)
 	hbox.add_child(_info_label)
 
+	# Hand count — shrink end, min 120px
 	_hand_label = Label.new()
 	_hand_label.text = "Hand: 0/7"
+	_hand_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_hand_label.custom_minimum_size = Vector2(120, 0)
 	_hand_label.add_theme_font_size_override("font_size", 11)
 	_hand_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	hbox.add_child(_hand_label)
 
+	# End Phase button — shrink end, min 120px
 	_end_phase_btn = Button.new()
 	_end_phase_btn.text = "End Phase"
-	_end_phase_btn.custom_minimum_size = Vector2(100, 28)
+	_end_phase_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_end_phase_btn.custom_minimum_size = Vector2(120, 0)
 	_end_phase_btn.pressed.connect(func() -> void: end_phase_pressed.emit())
 	hbox.add_child(_end_phase_btn)
 

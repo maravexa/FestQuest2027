@@ -14,8 +14,8 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 
 func _build_ui() -> void:
-	custom_minimum_size = Vector2(50, 90)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#1A1A2E")
@@ -28,20 +28,28 @@ func _build_ui() -> void:
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 2)
+	vbox.add_theme_constant_override("separation", 0)
 	add_child(vbox)
 
+	# Header — 20% height
 	_header_label = Label.new()
 	_header_label.text = "GY (0)"
 	_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_header_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_header_label.stretch_ratio = 1.0  # 20% (1/5)
 	_header_label.add_theme_font_size_override("font_size", 9)
 	_header_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	vbox.add_child(_header_label)
 
+	# Last card area — 80% height
 	_last_card_label = Label.new()
 	_last_card_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_last_card_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_last_card_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_last_card_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_last_card_label.stretch_ratio = 4.0  # 80% (4/5)
 	_last_card_label.add_theme_font_size_override("font_size", 9)
 	_last_card_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
 	_last_card_label.clip_text = true

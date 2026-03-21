@@ -87,28 +87,33 @@ func _build_layout() -> void:
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 3)
+	vbox.add_theme_constant_override("separation", 0)
 	margin.add_child(vbox)
 
-	# Combat log (top)
+	# Top bar — combat log collapsed bar (5% height, fixed min 40px, does not grow)
 	_combat_log = CombatLogController.new()
+	_combat_log.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	vbox.add_child(_combat_log)
 
-	# Game board (middle, expands)
+	# Game board (65% of flexible space — stretch_ratio 13)
 	_game_board = GameBoardController.new()
 	_game_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_game_board.stretch_ratio = 13.0
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	vbox.add_child(_game_board)
 
-	# Hand area
+	# Hand area (20% of flexible space — stretch_ratio 4)
 	_hand_area = HandAreaController.new()
+	_hand_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hand_area.stretch_ratio = 4.0
 	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
 	vbox.add_child(_hand_area)
 
-	# Bottom bar
+	# Bottom bar (5% height, fixed min 36px, does not grow)
 	_bottom_bar = BottomBarController.new()
+	_bottom_bar.size_flags_vertical = Control.SIZE_SHRINK_END
 	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
 	vbox.add_child(_bottom_bar)
 

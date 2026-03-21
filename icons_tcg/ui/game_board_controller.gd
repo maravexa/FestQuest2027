@@ -50,44 +50,45 @@ func _build_board() -> void:
 	# Main container styling
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 4)
+	add_theme_constant_override("separation", 2)
 
-	# Background panel
-	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = BOARD_BG
-	bg_style.set_content_margin_all(6)
-	bg_style.set_corner_radius_all(4)
-
-	# Wrap in a PanelContainer for background
-	# Since we ARE the VBoxContainer, we add rows directly
-
-	# Row 1: Opponent back row (Deck + 4 Icons + Identity + 4 Icons + Graveyard)
+	# Row 1: Opponent back row — stretch_ratio 1 (25% of board)
 	var opp_back: HBoxContainer = _build_back_row(false)
+	opp_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	opp_back.stretch_ratio = 1.0
 	add_child(opp_back)
 
-	# Row 2: Opponent front row (9 slots)
+	# Row 2: Opponent front row — stretch_ratio 1 (25% of board)
 	var opp_front: HBoxContainer = _build_front_row(false)
+	opp_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	opp_front.stretch_ratio = 1.0
 	add_child(opp_front)
 
-	# Center divider
-	var divider: HSeparator = HSeparator.new()
-	divider.add_theme_constant_override("separation", 4)
-	divider.add_theme_stylebox_override("separator", StyleBoxLine.new())
+	# Center divider — thin separator, does not grow
+	var divider: ColorRect = ColorRect.new()
+	divider.color = Color("#444466")
+	divider.custom_minimum_size = Vector2(0, 4)
+	divider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	divider.stretch_ratio = 0.0
 	add_child(divider)
 
-	# Row 3: Player front row (9 slots)
+	# Row 3: Player front row — stretch_ratio 1 (25% of board)
 	var player_front: HBoxContainer = _build_front_row(true)
+	player_front.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_front.stretch_ratio = 1.0
 	add_child(player_front)
 
-	# Row 4: Player back row (Graveyard + 4 Icons + Identity + 4 Icons + Deck)
+	# Row 4: Player back row — stretch_ratio 1 (25% of board)
 	var player_back: HBoxContainer = _build_back_row(true)
+	player_back.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_back.stretch_ratio = 1.0
 	add_child(player_back)
 
 func _build_front_row(p_is_player: bool) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 2)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
 
 	var slots: Array[CardSlot] = []
 	for i: int in range(Constants.FRONT_ROW_SIZE):
@@ -95,6 +96,9 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 		slot.slot_index = i
 		slot.is_front_row = true
 		slot.is_player = p_is_player
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		slot.stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
 		row.add_child(slot)
@@ -110,21 +114,29 @@ func _build_front_row(p_is_player: bool) -> HBoxContainer:
 func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 2)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
 
-	# Layout for player: [Graveyard][Icon x4][Identity][Icon x4][Deck]
-	# Layout for opponent: [Deck][Icon x4][Identity][Icon x4][Graveyard]
+	# Back row layout: [GY] [Icon] [Icon] [Identity] [Icon] [Icon] [Deck]
+	# stretch_ratios: 1x each card/gy/deck, 1.5x identity = 7.5 total
 
 	var gy: GraveyardSquare = GraveyardSquare.new()
 	gy.setup(p_is_player)
+	gy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gy.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gy.stretch_ratio = 1.0
 	gy.graveyard_clicked.connect(_on_graveyard_clicked)
 
 	var dk: DeckSquare = DeckSquare.new()
 	dk.setup(p_is_player)
+	dk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dk.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dk.stretch_ratio = 1.0
 	dk.deck_clicked.connect(_on_deck_clicked)
 
 	var identity: IdentitySquare = IdentitySquare.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	identity.stretch_ratio = 1.5
 	identity.identity_clicked.connect(_on_identity_clicked)
 
 	var slots: Array[CardSlot] = []
@@ -133,6 +145,9 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		slot.slot_index = i
 		slot.is_front_row = false
 		slot.is_player = p_is_player
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		slot.stretch_ratio = 1.0
 		slot.slot_clicked.connect(_on_slot_clicked)
 		slot.slot_right_clicked.connect(_on_slot_right_clicked)
 		slots.append(slot)
@@ -144,9 +159,6 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 			row.add_child(slots[i])
 			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
-		# If odd count, identity might need special handling
-		if Constants.BACK_ROW_SIZE % 2 != 0:
-			pass  # identity already placed at midpoint
 		row.add_child(dk)
 		_player_back_slots = slots
 		_player_identity = identity

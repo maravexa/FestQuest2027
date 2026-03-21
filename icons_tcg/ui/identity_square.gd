@@ -29,8 +29,8 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 
 func _build_ui() -> void:
-	custom_minimum_size = Vector2(68, 90)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var base_style: StyleBoxFlat = StyleBoxFlat.new()
 	base_style.bg_color = Color("#1A1A2E")
@@ -43,19 +43,21 @@ func _build_ui() -> void:
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 2)
+	vbox.add_theme_constant_override("separation", 0)
 	add_child(vbox)
 
-	# HP bar background
+	# HP Bar Area — 25% of identity square height
 	_hp_bar_bg = Panel.new()
-	_hp_bar_bg.custom_minimum_size = Vector2(0, 18)
+	_hp_bar_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hp_bar_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hp_bar_bg.stretch_ratio = 1.0  # 25% (1/4)
 	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
 	bg_style.bg_color = HP_DEPLETED
 	bg_style.set_corner_radius_all(2)
 	_hp_bar_bg.add_theme_stylebox_override("panel", bg_style)
 	vbox.add_child(_hp_bar_bg)
 
-	# HP bar fill
+	# HP bar fill (anchored left, width = hp%)
 	_hp_bar_fill = Panel.new()
 	_hp_bar_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fill_style = StyleBoxFlat.new()
@@ -64,26 +66,35 @@ func _build_ui() -> void:
 	_hp_bar_fill.add_theme_stylebox_override("panel", _fill_style)
 	_hp_bar_bg.add_child(_hp_bar_fill)
 
-	# HP text overlay
+	# HP text overlay with shadow
 	_hp_label = Label.new()
 	_hp_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hp_label.add_theme_font_size_override("font_size", 10)
-	_hp_label.add_theme_color_override("font_color", Color.WHITE)
+	var hp_settings: LabelSettings = LabelSettings.new()
+	hp_settings.font_color = Color.WHITE
+	hp_settings.shadow_color = Color(0, 0, 0, 0.8)
+	hp_settings.shadow_offset = Vector2(1, 1)
+	_hp_label.label_settings = hp_settings
 	_hp_bar_bg.add_child(_hp_label)
 
-	# Guild color fill area
+	# Guild Fill Area — 50% of identity square height
 	_guild_panel = PanelContainer.new()
+	_guild_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guild_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_guild_panel.stretch_ratio = 2.0  # 50% (2/4)
 	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
 	guild_style.bg_color = Color.DARK_GRAY
 	guild_style.set_corner_radius_all(2)
 	_guild_panel.add_theme_stylebox_override("panel", guild_style)
 	vbox.add_child(_guild_panel)
 
-	# Guild name on dark strip
+	# Name Bar Area — 25% of identity square height
 	var name_strip: PanelContainer = PanelContainer.new()
+	name_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	name_strip.stretch_ratio = 1.0  # 25% (1/4)
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
 	strip_style.bg_color = Color(0, 0, 0, 0.5)
 	strip_style.set_content_margin_all(2)
@@ -92,6 +103,7 @@ func _build_ui() -> void:
 
 	_guild_name_label = Label.new()
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_guild_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_guild_name_label.add_theme_font_size_override("font_size", 9)
 	name_strip.add_child(_guild_name_label)
 
