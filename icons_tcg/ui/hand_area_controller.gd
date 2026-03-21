@@ -57,8 +57,6 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 
 	# Cards fill the available height of the hand panel minus 8px padding (4px top + 4px bottom).
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
-	const GAP: float = 6.0
-	var card_count: int = hand.size()
 	var available_height: float = size.y - 8.0
 	if available_height <= 10.0:
 		available_height = get_viewport_rect().size.y * 0.25 - 8.0

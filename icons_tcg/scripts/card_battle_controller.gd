@@ -745,10 +745,10 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
 		if not is_player:
 			return
-		var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-		if creature == null or not creature.can_attack():
+		var preview_creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+		if preview_creature == null or not preview_creature.can_attack():
 			return
-		_toggle_stance(creature)
+		_toggle_stance(preview_creature)
 		_redraw_attack_arrows()
 		return
 
