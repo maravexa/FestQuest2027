@@ -44,9 +44,9 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 
 func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
-	# Clear existing
-	for card_ui: HandCard in _hand_cards:
-		card_ui.queue_free()
+	# Clear existing (free ARC wrappers, which also frees their HandCard children)
+	for child: Node in _hand_container.get_children():
+		child.queue_free()
 	_hand_cards.clear()
 	_selected_index = -1
 
@@ -61,7 +61,14 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
 		var hand_card: HandCard = HandCard.new()
-		_hand_container.add_child(hand_card)
+		# Wrap in AspectRatioContainer to enforce 2:3 portrait ratio
+		var arc: AspectRatioContainer = AspectRatioContainer.new()
+		arc.ratio = 0.667
+		arc.stretch_mode = AspectRatioContainer.STRETCH_HEIGHT_CONTROLS_WIDTH
+		arc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		arc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		arc.add_child(hand_card)
+		_hand_container.add_child(arc)
 		hand_card.setup(card, i)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
 		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked)
