@@ -212,7 +212,6 @@ func _build_portrait_layout() -> void:
 	_portrait_title_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_title_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_title_panel.custom_minimum_size.y = 14
-	_portrait_title_panel.custom_maximum_size.y = 24
 	_portrait_title_panel_style = StyleBoxFlat.new()
 	_portrait_title_panel_style.bg_color = Color(0.08, 0.08, 0.12)
 	_portrait_title_panel_style.set_content_margin_all(0)
