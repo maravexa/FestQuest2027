@@ -36,7 +36,7 @@ func _setup_heading() -> void:
 
 	_build_label.text = "Build: %s" % Constants.BUILD_VERSION
 	_build_label.add_theme_font_size_override("font_size", BASE_FONT_SIZE)
-	_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5, 0.8))
 
 	for btn: Button in [_icons_tcg_btn, _festquest_btn, _datashards_btn, _close_btn]:

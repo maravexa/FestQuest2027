@@ -262,7 +262,6 @@ func _build_portrait_layout() -> void:
 	_portrait_stance_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.custom_minimum_size.y = 14
-	_portrait_stance_row.custom_maximum_size.y = 24
 	_portrait_stance_row.add_theme_constant_override("separation", 2)
 	_portrait_layout.add_child(_portrait_stance_row)
 
