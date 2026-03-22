@@ -23,9 +23,9 @@ var _bg_catcher: ColorRect = null
 func _ready() -> void:
 	super._ready()
 	_setup_ai_toggle()
+	_setup_bg_catcher()
 	_setup_debug_spawn_menu()
 	_setup_debug_creature_editor()
-	_setup_bg_catcher()
 
 func _setup_ai_toggle() -> void:
 	_ai_toggle_button = Button.new()
@@ -43,7 +43,6 @@ func _setup_ai_toggle() -> void:
 func _setup_debug_spawn_menu() -> void:
 	_debug_spawn_menu = _DebugSpawnMenu.new()
 	_debug_spawn_menu.visible = false
-	_debug_spawn_menu.z_index = 20
 	_debug_spawn_menu.creature_spawn_requested.connect(_on_debug_spawn_requested)
 	_debug_spawn_menu.closed.connect(_close_debug_menus)
 	add_child(_debug_spawn_menu)
@@ -51,7 +50,6 @@ func _setup_debug_spawn_menu() -> void:
 func _setup_debug_creature_editor() -> void:
 	_debug_creature_editor = _DebugCreatureEditor.new()
 	_debug_creature_editor.visible = false
-	_debug_creature_editor.z_index = 20
 	_debug_creature_editor.creature_edited.connect(_on_creature_edited)
 	_debug_creature_editor.creature_destroyed.connect(_on_creature_destroyed)
 	_debug_creature_editor.closed.connect(_close_debug_menus)
@@ -62,12 +60,8 @@ func _setup_bg_catcher() -> void:
 	_bg_catcher.color = Color(0, 0, 0, 0.3)
 	_bg_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bg_catcher.visible = false
-	_bg_catcher.z_index = 19
 	_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	_bg_catcher.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
-			_close_debug_menus()
-	)
+	_bg_catcher.gui_input.connect(_on_bg_catcher_input)
 	add_child(_bg_catcher)
 
 # ---------------------------------------------------------------------------
@@ -96,6 +90,17 @@ func _show_debug_creature_editor(creature: TCGCardInstance) -> void:
 	debug_menu_open = true
 	_bg_catcher.visible = true
 	_debug_creature_editor.open_for_creature(creature)
+
+func _on_bg_catcher_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var popup: Control = null
+		if _debug_spawn_menu.visible:
+			popup = _debug_spawn_menu
+		elif _debug_creature_editor.visible:
+			popup = _debug_creature_editor
+		if popup == null or not popup.get_global_rect().has_point(event.global_position):
+			_close_debug_menus()
+			accept_event()
 
 func _close_debug_menus() -> void:
 	debug_menu_open = false
