@@ -259,6 +259,7 @@ func _connect_signals() -> void:
 	# Combat phase
 	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
 	match_manager.player_direct_attacks_pending.connect(_on_direct_attacks_pending)
+	match_manager.player_all_attacks_resolved.connect(_on_all_attacks_resolved)
 	match_manager.attack_resolved.connect(_on_attack_resolved)
 	match_manager.momentum_chain.connect(_on_momentum_chain)
 	match_manager.creature_killed.connect(_on_creature_killed)
@@ -423,6 +424,10 @@ func _on_direct_attacks_pending(attackers: Array[TCGCardInstance]) -> void:
 	if _hand_expanded:
 		_toggle_hand()
 	_enter_arrow_preview(attackers)
+
+func _on_all_attacks_resolved() -> void:
+	# All player attacks are done. The battle controller decides to advance to end phase.
+	match_manager.request_advance_to_end_phase()
 
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
 	var hp_lost: int = result.get("hp_lost", 0)
@@ -855,6 +860,10 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 	_game_board.clear_all_highlights()
 	interaction_state = InteractionState.WAITING
 	match_manager.request_attack(selected_attacker, stance, target)
+	print("POST-ATTACK STATE: ", InteractionState.keys()[interaction_state])
+	print("  attacker alive: ", selected_attacker.is_alive() if selected_attacker else "null")
+	print("  attacker can_attack: ", selected_attacker.can_attack() if selected_attacker else "null")
+	print("  remaining attackers: ", _get_remaining_attackers().size())
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if _is_processing_input:
