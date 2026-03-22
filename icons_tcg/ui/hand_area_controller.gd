@@ -53,7 +53,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
 	var available_height: float = size.y - 4.0
 	if available_height <= 10.0:
-		available_height = get_viewport_rect().size.y * 0.38 - 4.0
+		available_height = get_viewport_rect().size.y * 0.30 - 4.0
 	var card_height: float = available_height
 	var card_width: float = card_height * CARD_ASPECT_RATIO
 

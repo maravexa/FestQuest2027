@@ -59,7 +59,7 @@ var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
 const AI_ACTION_DELAY: float = 0.4
-const HAND_PANEL_HEIGHT_RATIO: float = 0.38  # 38% of viewport height
+const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
 const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
 const BOTTOM_BAR_HEIGHT: float = 36.0
 
