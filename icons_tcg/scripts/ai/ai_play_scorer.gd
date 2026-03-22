@@ -172,11 +172,43 @@ static func _score_special(
 		Constants.AIPersonalityMode.DEFENSIVE:
 			score += 1.0
 
+	# Determine best target for targeted specials
+	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
+	var best_target: TCGCardInstance = null
+
+	if SpecialResolver.is_targeted(target_type):
+		var is_enemy: bool = SpecialResolver.targets_enemy_side(target_type)
+		# AI is not player, so enemy side = player side (true)
+		var candidates: Array[TCGCardInstance] = board_state.get_all_creatures(is_enemy)
+		if candidates.is_empty():
+			score -= 10.0  # No valid targets, don't play
+		else:
+			best_target = candidates[0]  # Default to first target
+			# For splash, pick the target that maximizes total splash damage
+			if target_type in [Constants.SpecialTarget.SPLASH_ENEMY, Constants.SpecialTarget.SPLASH_ALLY]:
+				var best_splash_value: int = 0
+				for candidate: TCGCardInstance in candidates:
+					var preview: Array[Dictionary] = SpecialResolver.get_splash_preview(
+						candidate, card.definition, board_state, false
+					)
+					var splash_value: int = 0
+					for entry: Dictionary in preview:
+						splash_value += entry.get("damage", 0)
+					if splash_value > best_splash_value:
+						best_splash_value = splash_value
+						best_target = candidate
+				# Bonus score for splash hitting multiple targets
+				if best_splash_value > 0:
+					var preview: Array[Dictionary] = SpecialResolver.get_splash_preview(
+						best_target, card.definition, board_state, false
+					)
+					score += preview.size() * 1.5  # Bonus per target hit
+
 	return {
 		"type": "special",
 		"card": card,
 		"card_index": hand_index,
-		"target": null,
+		"target": best_target,
 		"row": Constants.BoardRow.FRONT,
 		"slot": 0,
 		"score": score,

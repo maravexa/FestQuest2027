@@ -425,46 +425,36 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
 		return false
 
-	# Resolve the special effect before removing from hand
-	if target != null:
-		_resolve_targeted_special(special_card, target as TCGCardInstance)
-	else:
-		_resolve_untargeted_special(special_card)
+	# Resolve through the special resolver
+	var results: Dictionary = SpecialResolver.resolve_special(
+		special_card, target as TCGCardInstance, board_state, true
+	)
+
+	# Handle deaths from special damage
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null:
+			continue
+		var hit_result: Dictionary = hit.get("result", {})
+		if hit_result.get("killed", false):
+			_handle_creature_death(creature)
+		# Emit attack_resolved for damage hits so UI/logging picks them up
+		if hit.has("damage"):
+			attack_resolved.emit(special_card, creature, hit_result)
+		# Emit element stacks if applied
+		var element: Constants.ElementType = Constants.ElementType.MAGIC
+		if special_card.definition.attack_ability:
+			element = special_card.definition.attack_ability.element
+		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
+			element_stack_applied.emit(creature, element, creature.element_stacks.get(element, 0))
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
 	match_stats["player_specials_used"] += 1
 	board_state.move_to_graveyard(special_card)
-	special_played.emit(special_card, {})
+	special_played.emit(special_card, results)
 	return true
 
-func _resolve_untargeted_special(card: TCGCardInstance) -> void:
-	var is_current: bool = is_player_turn
-	# AoE damage to all enemies
-	if card.definition.attack_ability != null and card.definition.attack_ability.damage_modifier > 0:
-		var damage: int = card.definition.attack_ability.damage_modifier
-		var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_current)
-		for enemy: TCGCardInstance in enemies:
-			var result: Dictionary = enemy.take_damage(damage)
-			attack_resolved.emit(card, enemy, result)
-			if result["killed"]:
-				_handle_creature_death(enemy)
-	# Buff all allies
-	if card.definition.defense_ability != null and card.definition.defense_ability.shield_modifier > 0:
-		var shield_boost: int = card.definition.defense_ability.shield_modifier
-		var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_current)
-		for ally: TCGCardInstance in allies:
-			ally.current_shield += shield_boost
-
-func _resolve_targeted_special(card: TCGCardInstance, target: TCGCardInstance) -> void:
-	if card.definition.attack_ability != null and card.definition.attack_ability.damage_modifier > 0:
-		var damage: int = card.definition.attack_ability.damage_modifier
-		var result: Dictionary = target.take_damage(damage)
-		attack_resolved.emit(card, target, result)
-		if result["killed"]:
-			_handle_creature_death(target)
-	if card.definition.defense_ability != null and card.definition.defense_ability.shield_modifier > 0:
-		target.current_shield += card.definition.defense_ability.shield_modifier
 
 ## Player request: end the play phase and advance to combat.
 func request_end_play_phase() -> void:
@@ -525,11 +515,24 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
+				var special_target: TCGCardInstance = action.get("target") as TCGCardInstance
+				var special_results: Dictionary = SpecialResolver.resolve_special(
+					card, special_target, board_state, false
+				)
+				for hit: Dictionary in special_results.get("targets_hit", []):
+					var hit_creature: TCGCardInstance = hit.get("creature")
+					if hit_creature == null:
+						continue
+					var hit_result: Dictionary = hit.get("result", {})
+					if hit_result.get("killed", false):
+						_handle_creature_death(hit_creature)
+					if hit.has("damage"):
+						attack_resolved.emit(card, hit_creature, hit_result)
 				ai_hand.remove_at(idx)
 				active_specials_played += 1
 				match_stats["opponent_specials_used"] += 1
 				board_state.move_to_graveyard(card)
-				special_played.emit(card, {})
+				special_played.emit(card, special_results)
 
 	_execute_combat_phase()
 
