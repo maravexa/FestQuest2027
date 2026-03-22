@@ -512,7 +512,7 @@ func _update_stats_bar(
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
 		label.text = "●"
-		label.add_theme_font_size_override("font_size", 10)
+		label.add_theme_font_size_override("font_size", 7)
 		label.add_theme_color_override("font_color", stat_color)
 		label.add_theme_constant_override("outline_size", 2)
 		label.add_theme_color_override("font_outline_color", Color.WHITE)
