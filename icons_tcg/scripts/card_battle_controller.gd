@@ -262,6 +262,7 @@ func _connect_signals() -> void:
 	match_manager.player_direct_attacks_pending.connect(_on_direct_attacks_pending)
 	match_manager.player_all_attacks_resolved.connect(_on_all_attacks_resolved)
 	match_manager.attack_resolved.connect(_on_attack_resolved)
+	match_manager.parry_resolved.connect(_on_parry_resolved)
 	match_manager.momentum_chain.connect(_on_momentum_chain)
 	match_manager.creature_killed.connect(_on_creature_killed)
 	match_manager.creature_stunned.connect(_on_creature_stunned)
@@ -1338,3 +1339,20 @@ func _on_change_guild() -> void:
 
 func _on_back_to_menu() -> void:
 	match_finished.emit("done", "back")
+
+# ---------------------------------------------------------------------------
+# Parry / reflect visual tracers
+# ---------------------------------------------------------------------------
+
+func _on_parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType) -> void:
+	_fire_delayed_tracer(defender, attacker, damage, element, 0.3)
+
+## Fires a reverse arrow tracer after a delay, so the parry arrow appears after the attack arrow.
+func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardInstance, damage: int, element: Constants.ElementType, delay: float) -> void:
+	await get_tree().create_timer(delay).timeout
+	if _attack_arrows_overlay == null:
+		return
+	var from_pos: Vector2 = _game_board.get_card_global_center(from_creature)
+	var to_pos: Vector2 = _game_board.get_card_global_center(to_creature)
+	if from_pos != Vector2.ZERO and to_pos != Vector2.ZERO:
+		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element)
