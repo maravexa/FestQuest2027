@@ -112,11 +112,11 @@ func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
-		lbl.add_theme_font_size_override("font_size", 14)
-		lbl.add_theme_constant_override("outline_size", 4)
-		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_constant_override("outline_size", 5)
+		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
 	for rtl: RichTextLabel in [_portrait_atk_mod_label, _portrait_def_mod_label]:
-		rtl.add_theme_font_size_override("normal_font_size", 14)
+		rtl.add_theme_font_size_override("normal_font_size", 15)
 	if _portrait_gear_type_label != null:
 		_portrait_gear_type_label.add_theme_font_size_override("font_size", 13)
 		_portrait_gear_type_label.add_theme_constant_override("outline_size", 3)

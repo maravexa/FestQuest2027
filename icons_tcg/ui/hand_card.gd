@@ -44,13 +44,13 @@ func _update_font_sizes() -> void:
 	if _hp_label == null:
 		return
 	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
-		lbl.add_theme_font_size_override("font_size", 14)
-		lbl.add_theme_constant_override("outline_size", 4)
-		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_constant_override("outline_size", 5)
+		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
 	_info_label.add_theme_font_size_override("font_size", 9)
 	if _atk_mod_label != null:
-		_atk_mod_label.add_theme_font_size_override("normal_font_size", 14)
-		_def_mod_label.add_theme_font_size_override("normal_font_size", 14)
+		_atk_mod_label.add_theme_font_size_override("normal_font_size", 15)
+		_def_mod_label.add_theme_font_size_override("normal_font_size", 15)
 	if _gear_type_label != null:
 		_gear_type_label.add_theme_font_size_override("font_size", 13)
 		_gear_type_label.add_theme_constant_override("outline_size", 3)
