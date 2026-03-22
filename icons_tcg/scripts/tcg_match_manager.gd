@@ -25,6 +25,7 @@ signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 signal player_all_attacks_resolved
 
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
+signal parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType)
 signal momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary])
 signal element_stack_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int)
 
@@ -835,11 +836,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 	# NOTE: target.is_alive() intentionally NOT checked here — the reflect is a reaction to
 	# the blow landing, not to the target surviving. attacker.is_alive() checked to handle
 	# edge cases where the attacker was killed earlier in a multi-hit scenario.
+	# Damage goes through shields first via take_damage().
 	if _is_melee_attack(attacker) and attacker.is_alive():
 		if reflect_value > 0:
-			attacker.current_hp -= reflect_value
-			keyword_events.append({"keyword": "REFLECT_MELEE", "text": "REFLECT: %s reflects %d damage back to %s!" % [target.definition.card_name, reflect_value, attacker.definition.card_name]})
-			if attacker.current_hp <= 0:
+			var reflect_result: Dictionary = attacker.take_damage(reflect_value)
+			var shield_note: String = " (%d blocked by shield)" % reflect_result["shield_absorbed"] if reflect_result["shield_absorbed"] > 0 else ""
+			keyword_events.append({"keyword": "REFLECT_MELEE", "text": "PARRY: %s reflects %d damage to %s!%s" % [target.definition.card_name, reflect_value, attacker.definition.card_name, shield_note]})
+			parry_resolved.emit(target, attacker, reflect_value, Constants.ElementType.PHYSICAL)
+			if reflect_result["killed"]:
 				_handle_creature_death(attacker)
 
 	# Step 14: ELEMENTAL_PARRY — reflects 1 elemental damage + applies 1 element stack.
@@ -855,6 +859,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 			# 1 elemental damage to attacker (shields first, then HP)
 			var parry_dmg: Dictionary = attacker.take_damage(1)
 			keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s deals 1 %s damage to %s!" % [target.definition.card_name, elem_name, attacker.definition.card_name]})
+			parry_resolved.emit(target, attacker, 1, parry_element)
 			if parry_dmg["killed"]:
 				_handle_creature_death(attacker)
 
