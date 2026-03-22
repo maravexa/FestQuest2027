@@ -62,6 +62,15 @@ func setup(ctx: Dictionary) -> void:
 	if ctx.has("season_filter"):
 		season_filter = ctx["season_filter"]
 
+## Builds the season filter, appending MOD if any mods are loaded.
+func _build_season_filter() -> Array:
+	var seasons: Array = season_filter.duplicate()
+	var mod_loader := get_node_or_null("/root/ModLoader")
+	if mod_loader and mod_loader.get_loaded_mods().size() > 0:
+		if not seasons.has(Constants.Season.MOD):
+			seasons.append(Constants.Season.MOD)
+	return seasons
+
 # ---------------------------------------------------------------------------
 # Button handlers
 # ---------------------------------------------------------------------------
@@ -118,7 +127,7 @@ func _show_guild_select() -> void:
 
 	_guild_select_instance = gs_scene.instantiate()
 	add_child(_guild_select_instance)
-	_guild_select_instance.setup(season_filter)
+	_guild_select_instance.setup(_build_season_filter())
 	_guild_select_instance.start_match_requested.connect(_on_guild_select_start)
 	_guild_select_instance.back_requested.connect(_on_guild_select_back)
 
@@ -159,7 +168,7 @@ func _start_battle(config: Dictionary) -> void:
 	var ai_personality: AIPersonality = config["ai_personality"]
 	var player_guild: Constants.GuildFaction = config["player_guild"]
 	var opponent_guild: Constants.GuildFaction = config["opponent_guild"]
-	var sf: Array = config.get("season_filter", season_filter)
+	var sf: Array = config.get("season_filter", _build_season_filter())
 	var board_theme: String = context.get("board_theme", "")
 	if board_theme.is_empty():
 		board_theme = "cyber" if Constants.Season.S27 in sf else "parchment"
