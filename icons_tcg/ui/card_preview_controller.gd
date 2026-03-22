@@ -186,7 +186,7 @@ func _build_card_detail_panel() -> VBoxContainer:
 
 	# Card name — same font size and outline weight as ATK/DEF/CLASS headings
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 11)
+	_card_name_label.add_theme_font_size_override("font_size", 14)
 	_card_name_label.add_theme_constant_override("outline_size", 2)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
