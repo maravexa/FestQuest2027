@@ -234,14 +234,27 @@ func refresh_full_board() -> void:
 	if board_state == null:
 		return
 
-	# Recalculate aura bonuses and board awareness for all creatures before updating displays.
-	# This ensures effective stats reflect current aura sources whenever the board refreshes.
+	# Recalculate aura bonuses and board awareness for all creatures.
+	# current_shield is kept in sync with the effective shield delta so the stats bar
+	# reflects aura changes (INSPIRATION, FORMATION) immediately — not just on DRAW phase reset.
 	for creature: TCGCardInstance in board_state.get_all_creatures(true):
+		var old_effective: int = creature.get_effective_shield()
 		creature.update_aura_bonuses(board_state, true)
 		creature.update_board_awareness(board_state, true)
+		var new_effective: int = creature.get_effective_shield()
+		if new_effective > old_effective:
+			creature.current_shield += (new_effective - old_effective)
+		elif new_effective < old_effective:
+			creature.current_shield = mini(creature.current_shield, new_effective)
 	for creature: TCGCardInstance in board_state.get_all_creatures(false):
+		var old_effective: int = creature.get_effective_shield()
 		creature.update_aura_bonuses(board_state, false)
 		creature.update_board_awareness(board_state, false)
+		var new_effective: int = creature.get_effective_shield()
+		if new_effective > old_effective:
+			creature.current_shield += (new_effective - old_effective)
+		elif new_effective < old_effective:
+			creature.current_shield = mini(creature.current_shield, new_effective)
 
 	# Front rows
 	_refresh_slot_array(_player_front_slots, board_state.player_front_row)

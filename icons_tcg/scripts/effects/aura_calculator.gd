@@ -96,34 +96,14 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 
 	return mini(count, 2)
 
-## Companion pairings — source has COMPANION keyword and pairs with a specific partner.
-## The pairing is bidirectional: Lucy Furr buffs Rachel, and vice versa.
+## Companion pairings — driven by companion_partner_ids on the card definition.
+## source must have the COMPANION keyword; target matches if its id is in source's partner list,
+## or if source's id is in target's partner list (bidirectional without requiring both to have COMPANION).
 static func _is_companion_pair(source: TCGCardInstance, target: TCGCardInstance) -> bool:
-	var source_id := str(source.definition.id)
-	var target_id := str(target.definition.id)
-
-	print("COMPANION CHECK: source=%s, target=%s" % [source_id, target_id])
-
-	# Defined pairs: {companion_card_id: partner_card_id}
-	# IDs verified against shared/data/cards/s25/*.tres
-	# Luna pairs with both Spellweaver Jess AND Grilldaddy Seth;
-	# the second link uses a reverse entry so bidirectional lookup covers all three.
-	var companion_pairs: Dictionary = {
-		"il_lucy_furr": "il_empress_rachel",
-		"il_gem_and_zozo": "il_empress_rachel",
-		"mg_stormy_dark_cloud": "mg_arch_mage_mara",
-		"mg_luna_starpaw": "mg_spellweaver_jess",
-		"gg_grilldaddy_seth": "mg_luna_starpaw",
-		"tf_chef": "tf_recycler_angie",
-	}
-
-	# Check both directions
-	if companion_pairs.has(source_id) and companion_pairs[source_id] == target_id:
-		print("  MATCH: source has companion target")
+	var source_id: StringName = source.definition.id
+	var target_id: StringName = target.definition.id
+	if target_id in source.definition.companion_partner_ids:
 		return true
-	if companion_pairs.has(target_id) and companion_pairs[target_id] == source_id:
-		print("  MATCH: target has companion source")
+	if source_id in target.definition.companion_partner_ids:
 		return true
-
-	print("  NO MATCH")
 	return false

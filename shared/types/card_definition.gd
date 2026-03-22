@@ -21,6 +21,9 @@ extends Resource
 
 @export_group("Keywords")
 @export var keywords: Array[StringName] = []
+## Companion partner card IDs. Cards listed here grant the COMPANION bonus when both are on board.
+## Set only on the card that has the COMPANION keyword; the pairing is automatically bidirectional.
+@export var companion_partner_ids: Array[StringName] = []
 
 @export_group("Abilities")
 @export var attack_ability: CardAbility
