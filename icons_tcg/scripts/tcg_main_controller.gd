@@ -10,6 +10,7 @@ extends Control
 
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
+const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 
 ## Context passed by GameLayerMgr when this scene was pushed.
@@ -21,8 +22,12 @@ var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constant
 ## Stored config for Play Again.
 var _last_match_config: Dictionary = {}
 
+## Whether the current/next battle should use sandbox mode.
+var _sandbox_mode: bool = false
+
 @onready var _deck_builder_btn: Button = $VBoxContainer/DeckBuilderButton
 @onready var _quickplay_btn: Button = $VBoxContainer/QuickplayButton
+@onready var _sandbox_btn: Button = $VBoxContainer/SandboxButton
 @onready var _brackets_btn: Button = $VBoxContainer/BracketsButton
 @onready var _back_btn: Button = $VBoxContainer/BackButton
 @onready var _menu_container: VBoxContainer = $VBoxContainer
@@ -34,6 +39,7 @@ var _battle_instance: Control = null
 func _ready() -> void:
 	_deck_builder_btn.pressed.connect(_on_deck_builder_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
+	_sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	_brackets_btn.pressed.connect(_on_brackets_pressed)
 	_back_btn.pressed.connect(_on_back_pressed)
 
@@ -51,6 +57,11 @@ func _on_deck_builder_pressed() -> void:
 	push_warning("TCGMainController: Deck Builder is coming in a future phase")
 
 func _on_quickplay_pressed() -> void:
+	_sandbox_mode = false
+	_show_guild_select()
+
+func _on_sandbox_pressed() -> void:
+	_sandbox_mode = true
 	_show_guild_select()
 
 func _on_brackets_pressed() -> void:
@@ -104,7 +115,8 @@ func _on_guild_select_start(config: Dictionary) -> void:
 func _start_battle(config: Dictionary) -> void:
 	_menu_container.visible = false
 
-	var battle_scene: PackedScene = load(CARD_BATTLE_PATH)
+	var battle_path: String = SANDBOX_BATTLE_PATH if _sandbox_mode else CARD_BATTLE_PATH
+	var battle_scene: PackedScene = load(battle_path)
 	if battle_scene == null:
 		push_warning("TCGMainController: could not load card_battle.tscn")
 		_menu_container.visible = true
