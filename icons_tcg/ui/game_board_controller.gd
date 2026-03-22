@@ -234,6 +234,15 @@ func refresh_full_board() -> void:
 	if board_state == null:
 		return
 
+	# Recalculate aura bonuses and board awareness for all creatures before updating displays.
+	# This ensures effective stats reflect current aura sources whenever the board refreshes.
+	for creature: TCGCardInstance in board_state.get_all_creatures(true):
+		creature.update_aura_bonuses(board_state, true)
+		creature.update_board_awareness(board_state, true)
+	for creature: TCGCardInstance in board_state.get_all_creatures(false):
+		creature.update_aura_bonuses(board_state, false)
+		creature.update_board_awareness(board_state, false)
+
 	# Front rows
 	_refresh_slot_array(_player_front_slots, board_state.player_front_row)
 	_refresh_slot_array(_opp_front_slots, board_state.opponent_front_row)
