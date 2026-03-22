@@ -123,15 +123,19 @@ func _update_font_sizes() -> void:
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 
-func _update_card_frame_size() -> void:
+func _update_card_frame_for_stance(stance: Constants.Stance) -> void:
 	if _card_frame == null:
 		return
-	var slot_size: float = min(size.x, size.y)
+	# Use custom_minimum_size.y — set once by _enforce_slot_squares() and stable across layout passes.
+	# Avoids reading the stale size that can occur during a mid-layout refresh (e.g. after damage).
+	var slot_size: float = custom_minimum_size.y
+	if slot_size <= 0.0:
+		slot_size = size.x  # fallback for the very first frame before squares are enforced
 	if slot_size <= 0.0:
 		return
 	var card_w: float
 	var card_h: float
-	if _current_stance == Constants.Stance.ATTACK:
+	if stance == Constants.Stance.ATTACK:
 		# Portrait: height fills slot, width derived from aspect ratio
 		card_h = slot_size
 		card_w = slot_size * CARD_ASPECT_RATIO
@@ -141,6 +145,12 @@ func _update_card_frame_size() -> void:
 		card_h = slot_size * CARD_ASPECT_RATIO
 	_card_frame.custom_minimum_size = Vector2(card_w, card_h)
 	_card_frame.size = Vector2(card_w, card_h)
+
+
+func _deferred_update_card_frame() -> void:
+	if _card == null:
+		return
+	_update_card_frame_for_stance(_current_stance)
 
 func _build_ui() -> void:
 	# Slot background — plain square, no content margin, slot-level highlights go here
@@ -356,7 +366,8 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
 		_update_pips(null)
-		_update_card_frame_size()
+		# Defer frame sizing so layout is settled (slot size may be stale mid-refresh)
+		call_deferred("_deferred_update_card_frame")
 		return
 
 	_sleeping_card_back.visible = false
@@ -368,7 +379,6 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_animate_stance_switch(new_stance)
 	else:
 		_current_stance = new_stance
-		_update_card_frame_size()
 
 	# Portrait layout always visible
 	_portrait_layout.visible = true
@@ -400,6 +410,9 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Element pip counters
 	_update_pips(_card)
+
+	# Defer frame sizing to next frame so all slot sizes are finalized after layout pass
+	call_deferred("_deferred_update_card_frame")
 
 
 func clear_display() -> void:
@@ -667,7 +680,9 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 
 	_current_stance = new_stance
 
-	var slot_size: float = min(size.x, size.y)
+	var slot_size: float = custom_minimum_size.y
+	if slot_size <= 0.0:
+		slot_size = size.x  # fallback
 	var target_size: Vector2
 	if new_stance == Constants.Stance.ATTACK:
 		target_size = Vector2(slot_size * CARD_ASPECT_RATIO, slot_size)
