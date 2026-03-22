@@ -177,7 +177,7 @@ const BACK_ROW_SIZE: int = 4
 
 const PLAYER_MAX_HP: int = 40
 const SPAWN_POINTS_PER_TURN: int = 3
-const CARDS_DRAWN_PER_TURN: int = 2
+const CARDS_DRAWN_PER_TURN: int = 3
 const MAX_HAND_SIZE: int = 7
 const DECKOUT_DAMAGE: int = 4
 
