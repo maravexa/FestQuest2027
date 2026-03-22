@@ -316,8 +316,13 @@ func can_heal() -> bool:
 	return not is_undead()
 
 ## Returns true if the card's definition has the given keyword.
+## Handles both StringName and String storage in the keywords array.
 func has_keyword(keyword: StringName) -> bool:
-	return definition.keywords.has(keyword)
+	var kw_str: String = str(keyword)
+	for kw: StringName in definition.keywords:
+		if str(kw) == kw_str:
+			return true
+	return false
 
 ## Returns the spawn cost for this card.
 func get_spawn_cost() -> int:
