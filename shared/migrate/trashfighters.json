@@ -636,13 +636,14 @@
 	"subclass": "Amulet",
 	"gear_type": "AMULET",
 	"stat_modifiers": {
-	  "damage": 1,
+	  "damage": 0,
 	  "shield": 0,
-	  "health": 0
+	  "health": 0,
+	  "speed": 1
 	},
 	"effect": {
 	  "name": "AmuletFury",
-	  "description": "+1 DMG"
+	  "description": "+1 turns"
 	},
 	"flavor_text": "Made with 100% winds of fury"
   },

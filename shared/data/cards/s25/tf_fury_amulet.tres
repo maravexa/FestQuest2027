@@ -6,11 +6,11 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletFury"
-description = "+1 DMG"
+description = "+1 turns"
 keyword = &""
-damage_modifier = 1
+damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 5
 elemental_chance = 0
@@ -27,7 +27,7 @@ subclass = "Amulet"
 faction = 2
 living_type = 0
 hp = 0
-attack = 1
+attack = 0
 defense = 0
 speed = 0
 keywords = Array[StringName]([])
