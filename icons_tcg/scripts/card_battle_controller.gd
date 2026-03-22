@@ -51,6 +51,7 @@ var _post_game: PostGameController = null
 var _card_preview: CardPreviewController = null
 var _board_bg: BoardBackground = null
 var _attack_arrows_overlay: AttackArrowsOverlay = null
+var _floating_combat_text: FloatingCombatText = null
 
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
@@ -167,6 +168,13 @@ func _build_layout() -> void:
 	_attack_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_arrows_overlay.z_index = 5
 	add_child(_attack_arrows_overlay)
+
+	# Floating combat text — renders above arrows, below UI panels
+	_floating_combat_text = FloatingCombatText.new()
+	_floating_combat_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_floating_combat_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_floating_combat_text.z_index = 6
+	add_child(_floating_combat_text)
 
 	# Card preview overlay — floats over everything, ignores all mouse input
 	_card_preview = CardPreviewController.new()
@@ -439,6 +447,42 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		var element: Constants.ElementType = attacker.definition.get_attack_element()
 		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
 
+	# Floating damage numbers
+	if _floating_combat_text != null:
+		var ft_target_pos: Vector2
+		if target != null:
+			ft_target_pos = _game_board.get_card_global_center(target)
+		else:
+			ft_target_pos = _game_board.get_identity_global_center(false)
+
+		var ft_element: Constants.ElementType = attacker.definition.get_attack_element()
+
+		if target == null:
+			# Direct player damage — large white number
+			if (dmg + shield_abs) > 0:
+				_floating_combat_text.spawn_text(
+					ft_target_pos,
+					str(dmg + shield_abs),
+					Color.WHITE,
+					1.5
+				)
+		else:
+			# Creature damage — element colored, with optional shield absorbed
+			if shield_abs > 0:
+				_floating_combat_text.spawn_text(
+					ft_target_pos + Vector2(0, -10),
+					"(%d)" % shield_abs,
+					Color("#4488FF"),
+					0.75
+				)
+			if dmg > 0:
+				_floating_combat_text.spawn_text(
+					ft_target_pos,
+					str(dmg),
+					_get_floating_text_color(ft_element),
+					1.0
+				)
+
 	_refresh_all()
 
 func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
@@ -460,6 +504,15 @@ func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictiona
 			# Each hop originates from the previous target
 			if t != null:
 				chain_from = hop_target_pos
+
+			# Floating momentum numbers (orange)
+			if _floating_combat_text != null and hop_damage > 0:
+				_floating_combat_text.spawn_text(
+					hop_target_pos,
+					str(hop_damage),
+					Color("#FF8800"),
+					1.0
+				)
 	_refresh_all()
 
 func _on_creature_killed(card: TCGCardInstance) -> void:
@@ -482,14 +535,23 @@ func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType
 
 func _on_burn_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
 	_combat_log.add_event("%s burns for %d damage" % [creature.definition.card_name, stacks], "elements")
+	if _floating_combat_text != null:
+		var pos: Vector2 = _game_board.get_card_global_center(creature)
+		_floating_combat_text.spawn_text(pos, str(stacks), Color("#FF4400"), 0.9)
 	_refresh_all()
 
 func _on_poison_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
 	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, stacks], "elements")
+	if _floating_combat_text != null:
+		var pos: Vector2 = _game_board.get_card_global_center(creature)
+		_floating_combat_text.spawn_text(pos, str(stacks), Color("#000000"), 0.9)
 	_refresh_all()
 
 func _on_sanguine_drain(creature: TCGCardInstance, stacks: int) -> void:
 	_combat_log.add_event("%s drained %d max HP" % [creature.definition.card_name, stacks], "elements")
+	if _floating_combat_text != null:
+		var pos: Vector2 = _game_board.get_card_global_center(creature)
+		_floating_combat_text.spawn_text(pos, str(stacks), Color("#CC0022"), 0.9)
 
 func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
 	pass  # Bulk refresh handles this
@@ -497,12 +559,44 @@ func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
 func _on_deckout(is_player: bool, damage: int) -> void:
 	var who: String = "You" if is_player else "Opponent"
 	_combat_log.add_event("%s take %d deckout damage!" % [who, damage], "error")
+	if _floating_combat_text != null:
+		var pos: Vector2 = _game_board.get_identity_global_center(is_player)
+		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
 	_refresh_all()
 
 func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
 	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
 	_combat_log.add_event("%s is now %s" % [card.definition.card_name, state_label], "normal")
+
+# ---------------------------------------------------------------------------
+# Floating text helpers
+# ---------------------------------------------------------------------------
+
+func _get_floating_text_color(element: Constants.ElementType) -> Color:
+	match element:
+		Constants.ElementType.PHYSICAL:
+			return Color("#B09980")
+		Constants.ElementType.FIRE:
+			return Color("#FF4400")
+		Constants.ElementType.STORM:
+			return Color("#FFDD00")
+		Constants.ElementType.FROST:
+			return Color("#44DDFF")
+		Constants.ElementType.POISON:
+			return Color("#000000")
+		Constants.ElementType.MAGIC:
+			return Color("#E066E0")
+		Constants.ElementType.SANGUINE:
+			return Color("#CC0022")
+		Constants.ElementType.HEAL:
+			return Color("#44FF44")
+		Constants.ElementType.HEX:
+			return Color("#AA44FF")
+		Constants.ElementType.SKEWER:
+			return Color("#BB6600")
+		_:
+			return Color.WHITE
 
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
