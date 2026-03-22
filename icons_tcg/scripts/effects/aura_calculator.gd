@@ -81,7 +81,7 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-static func _is_in_front_row(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> bool:
+static func _is_in_front_row(creature: TCGCardInstance, board_state: TCGBoardState, _is_player: bool) -> bool:
 	var pos: Dictionary = board_state.find_card_position(creature)
 	if pos.is_empty():
 		return false
