@@ -282,7 +282,7 @@ const ELEMENT_COLORS := {
 	ElementType.HEAL:     Color(0.3, 0.9, 0.3),
 	ElementType.SANGUINE: Color(0.5, 0.0, 0.1),
 	ElementType.HEX:      Color(0.2, 0.1, 0.9),
-	ElementType.SKEWER:   Color(0.7, 0.45, 0.1),
+	ElementType.SKEWER:   Color("#555555"),
 }
 
 # ---------------------------------------------------------------------------

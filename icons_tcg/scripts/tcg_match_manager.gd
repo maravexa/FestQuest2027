@@ -554,32 +554,34 @@ func _get_ordered_attackers(is_player: bool) -> Array[TCGCardInstance]:
 			result.append(card)
 	return result
 
-## Runs player combat — emits signals for each creature needing input.
-func _run_player_combat(attackers: Array[TCGCardInstance]) -> void:
-	for attacker: TCGCardInstance in attackers:
-		while attacker.can_attack():
-			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
-			if targets.is_empty():
-				# No creature targets — pause and show arrow preview instead of auto-resolving
-				_waiting_for_player_combat = true
-				_current_combat_creature = attacker
-				player_direct_attacks_pending.emit(_get_all_remaining_attackers())
-				return
-
-			# Wait for player to choose stance + target
+## Runs player combat — all active attackers may be used in any order.
+## No ordering is enforced; the player freely picks which creature attacks next.
+func _run_player_combat(_attackers: Array[TCGCardInstance]) -> void:
+	var remaining: Array[TCGCardInstance] = _get_all_remaining_attackers()
+	if remaining.is_empty():
+		_execute_end_phase()
+		return
+	# Find any attacker with creature targets to signal the controller
+	for attacker: TCGCardInstance in remaining:
+		var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
+		if not targets.is_empty():
 			_waiting_for_player_combat = true
-			_current_combat_creature = attacker
+			_current_combat_creature = null
 			player_combat_action_needed.emit(attacker, targets)
-			return  # Wait for request_attack() callback
+			return
+	# No creature targets for any attacker — pause for arrow preview
+	_waiting_for_player_combat = true
+	_current_combat_creature = null
+	player_direct_attacks_pending.emit(remaining)
 
-	# All attackers done
-	_execute_end_phase()
-
-## Player request: attack with the current combat creature.
+## Player request: attack with any valid player creature. No ordering is enforced.
 func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
 		return
-	if not _waiting_for_player_combat or attacker != _current_combat_creature:
+	if not _waiting_for_player_combat:
+		return
+	# Validate the attacker is a living player creature that can still attack
+	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
 		return
 
 	_waiting_for_player_combat = false
@@ -597,10 +599,8 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	if _check_hp_death():
 		return
 
-	# Continue combat with remaining attackers
-	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(true)
-	# Find where we left off and continue
-	_continue_player_combat(attackers, attacker)
+	# Resume combat — player freely picks next attacker
+	_resume_free_order_combat(attacker)
 
 ## Player request: commit all remaining attacks as direct player damage (arrow preview commit).
 func request_commit_direct_attacks() -> void:
@@ -639,47 +639,42 @@ func request_advance_to_end_phase() -> void:
 		return
 	_execute_end_phase()
 
-## Continues player combat from after a resolved attack.
-func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: TCGCardInstance) -> void:
-	# If last attacker still has turns, offer it again
-	if last_attacker.can_attack() and last_attacker.is_alive():
+## Resumes player combat after an attack resolves. No ordering is enforced.
+## If the last attacker still has turns, it is re-offered (the player may switch freely).
+## Otherwise any remaining attacker can go next.
+func _resume_free_order_combat(last_attacker: TCGCardInstance) -> void:
+	# If last attacker still has turns, re-offer it — battle controller re-selects it and
+	# keeps all other attackers highlighted yellow so the player can switch freely.
+	if last_attacker.is_alive() and last_attacker.can_attack():
 		var targets: Array[TCGCardInstance] = board_state.get_valid_targets(last_attacker, true)
+		_waiting_for_player_combat = true
+		_current_combat_creature = null
 		if targets.is_empty():
-			# No creature targets — pause for arrow preview
-			_waiting_for_player_combat = true
-			_current_combat_creature = last_attacker
 			player_direct_attacks_pending.emit(_get_all_remaining_attackers())
 			return
-		else:
-			_waiting_for_player_combat = true
-			_current_combat_creature = last_attacker
-			player_combat_action_needed.emit(last_attacker, targets)
-			return
+		player_combat_action_needed.emit(last_attacker, targets)
+		return
 
-	# Move to next attackers
-	var found_last: bool = false
-	for attacker: TCGCardInstance in attackers:
-		if attacker == last_attacker:
-			found_last = true
-			continue
-		if not found_last:
-			continue
-		while attacker.can_attack():
-			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
-			if targets.is_empty():
-				# No creature targets — pause for arrow preview
-				_waiting_for_player_combat = true
-				_current_combat_creature = attacker
-				player_direct_attacks_pending.emit(_get_all_remaining_attackers())
-				return
+	# Last attacker is done — check for any remaining attackers
+	var remaining: Array[TCGCardInstance] = _get_all_remaining_attackers()
+	if remaining.is_empty():
+		# No more attackers — notify the battle controller to decide when to advance.
+		player_all_attacks_resolved.emit()
+		return
 
+	# Find any remaining attacker with creature targets
+	for attacker: TCGCardInstance in remaining:
+		var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, true)
+		if not targets.is_empty():
 			_waiting_for_player_combat = true
-			_current_combat_creature = attacker
+			_current_combat_creature = null
 			player_combat_action_needed.emit(attacker, targets)
 			return
 
-	# No more attackers remain — notify the battle controller so it can decide when to advance.
-	player_all_attacks_resolved.emit()
+	# No creature targets for any remaining attacker — pause for arrow preview
+	_waiting_for_player_combat = true
+	_current_combat_creature = null
+	player_direct_attacks_pending.emit(remaining)
 
 ## Returns all player creatures that can still attack this combat phase.
 func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
