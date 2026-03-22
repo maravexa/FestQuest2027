@@ -1,0 +1,411 @@
+## CardBrowserController — reusable filterable/sortable card grid with hover preview.
+## Emits card_selected when a card is clicked. Parent scene decides what to do with it.
+## Supports compact mode for popup contexts vs full-screen deck builder.
+class_name CardBrowserController
+extends VBoxContainer
+
+signal card_selected(card_def: CardDefinition)
+signal grid_refreshed(card_count: int)
+
+var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
+var _filter_rarity: int = -1        # -1 = all, or Constants.Rarity value
+var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
+var _sort_field: String = "name"    # name, guild, rarity, hp, dmg, shd, spd
+var _sort_ascending: bool = true
+var _card_size: Vector2 = Vector2(120, 170)
+
+# UI references
+var _count_label: Label = null
+var _filter_bar: VBoxContainer = null
+var _card_grid_scroll: ScrollContainer = null
+var _card_grid: FlowContainer = null
+
+# Filter row references for highlight tracking
+var _type_row: HBoxContainer = null
+var _rarity_row: HBoxContainer = null
+var _guild_row: HBoxContainer = null
+var _sort_row: HBoxContainer = null
+
+# Card preview
+var _card_preview: CardPreviewController = null
+
+func _ready() -> void:
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", 4)
+	_build_ui()
+	_refresh_card_grid()
+
+## Switch between compact mode (popup) and full mode (deck builder).
+func set_compact_mode(enabled: bool) -> void:
+	if enabled:
+		_card_size = Vector2(100, 140)
+	else:
+		_card_size = Vector2(120, 170)
+	_refresh_card_grid()
+
+## Returns the count label so parents can position it elsewhere if needed.
+func get_count_label() -> Label:
+	return _count_label
+
+# ---------------------------------------------------------------------------
+# UI construction
+# ---------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	_setup_filter_bar()
+
+	# Count label between filter bar and grid
+	_count_label = Label.new()
+	_count_label.add_theme_font_size_override("font_size", 14)
+	_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	add_child(_count_label)
+
+	_card_grid_scroll = ScrollContainer.new()
+	_card_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_card_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_card_grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(_card_grid_scroll)
+
+	_card_grid = FlowContainer.new()
+	_card_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_grid.add_theme_constant_override("h_separation", 8)
+	_card_grid.add_theme_constant_override("v_separation", 8)
+	_card_grid_scroll.add_child(_card_grid)
+
+	_card_preview = CardPreviewController.new()
+	add_child(_card_preview)
+
+func _setup_filter_bar() -> void:
+	_filter_bar = VBoxContainer.new()
+	_filter_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_filter_bar.add_theme_constant_override("separation", 4)
+
+	var padded: MarginContainer = MarginContainer.new()
+	padded.add_theme_constant_override("margin_left", 12)
+	padded.add_theme_constant_override("margin_right", 12)
+	padded.add_theme_constant_override("margin_top", 4)
+	padded.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	padded.add_child(_filter_bar)
+	add_child(padded)
+
+	# TYPE row
+	_type_row = HBoxContainer.new()
+	_type_row.add_theme_constant_override("separation", 4)
+	_type_row.add_child(_make_filter_label("Type:"))
+	_add_filter_button(_type_row, "All", func(): _set_type_filter(-1))
+	_add_filter_button(_type_row, "Icon", func(): _set_type_filter(Constants.CardClass.ICON))
+	_add_filter_button(_type_row, "Minion", func(): _set_type_filter(Constants.CardClass.MINION))
+	_add_filter_button(_type_row, "Gear", func(): _set_type_filter(Constants.CardClass.GEAR))
+	_add_filter_button(_type_row, "Special", func(): _set_type_filter(Constants.CardClass.SPECIAL))
+	_filter_bar.add_child(_type_row)
+
+	# RARITY row
+	_rarity_row = HBoxContainer.new()
+	_rarity_row.add_theme_constant_override("separation", 4)
+	_rarity_row.add_child(_make_filter_label("Rarity:"))
+	_add_filter_button(_rarity_row, "All", func(): _set_rarity_filter(-1))
+	_add_rarity_button(_rarity_row, "Common", Constants.Rarity.COMMON, Color("#A46628"))
+	_add_rarity_button(_rarity_row, "Odd", Constants.Rarity.ODD, Color("#999999"))
+	_add_rarity_button(_rarity_row, "Rare", Constants.Rarity.RARE, Color("#CCAC00"))
+	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
+	_filter_bar.add_child(_rarity_row)
+
+	# GUILD row
+	_guild_row = HBoxContainer.new()
+	_guild_row.add_theme_constant_override("separation", 4)
+	_guild_row.add_child(_make_filter_label("Guild:"))
+	_add_filter_button(_guild_row, "All", func(): _set_guild_filter(-1))
+	for guild: int in Constants.GuildFaction.values():
+		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+		_add_guild_button(_guild_row, guild_name, guild, guild_color)
+	_filter_bar.add_child(_guild_row)
+
+	# SORT row
+	_sort_row = HBoxContainer.new()
+	_sort_row.add_theme_constant_override("separation", 4)
+	_sort_row.add_child(_make_filter_label("Sort:"))
+	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
+		_add_sort_button(_sort_row, sort_opt[0], sort_opt[1])
+	_filter_bar.add_child(_sort_row)
+
+	# Apply initial highlights
+	_highlight_active_filter(_type_row, 0)
+	_highlight_active_filter(_rarity_row, 0)
+	_highlight_active_filter(_guild_row, 0)
+	_highlight_active_sort()
+
+# ---------------------------------------------------------------------------
+# Filter button helpers
+# ---------------------------------------------------------------------------
+
+func _make_filter_label(text: String) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	label.custom_minimum_size.x = 60
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label
+
+func _add_filter_button(row: HBoxContainer, text: String, callback: Callable) -> void:
+	var button: Button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size = Vector2(70, 30)
+	button.pressed.connect(callback)
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	button.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = Color(0.25, 0.25, 0.35, 0.95)
+	button.add_theme_stylebox_override("hover", hover)
+
+	button.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(button)
+
+func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_color: Color) -> void:
+	var button: Button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size = Vector2(80, 30)
+	button.pressed.connect(func(): _set_rarity_filter(rarity))
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = rarity_color.lerp(Color.BLACK, 0.6)
+	style.border_color = rarity_color
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	button.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = rarity_color.lerp(Color.BLACK, 0.4)
+	button.add_theme_stylebox_override("hover", hover)
+
+	button.add_theme_color_override("font_color", rarity_color)
+	row.add_child(button)
+
+func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color: Color) -> void:
+	var button: Button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size = Vector2(0, 30)
+	button.pressed.connect(func(): _set_guild_filter(guild))
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = guild_color.lerp(Color.BLACK, 0.7)
+	style.border_color = guild_color
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	button.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = guild_color.lerp(Color.BLACK, 0.5)
+	button.add_theme_stylebox_override("hover", hover)
+
+	button.add_theme_color_override("font_color", guild_color)
+	row.add_child(button)
+
+func _add_sort_button(row: HBoxContainer, label: String, field: String) -> void:
+	var button: Button = Button.new()
+	button.text = label
+	button.add_theme_font_size_override("font_size", 12)
+	button.custom_minimum_size = Vector2(55, 30)
+	button.pressed.connect(func():
+		if _sort_field == field:
+			_sort_ascending = !_sort_ascending
+		else:
+			_sort_field = field
+			_sort_ascending = true
+		_highlight_active_sort()
+		_refresh_card_grid()
+	)
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	button.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = Color(0.25, 0.25, 0.35, 0.95)
+	button.add_theme_stylebox_override("hover", hover)
+
+	button.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(button)
+
+# ---------------------------------------------------------------------------
+# Active filter highlighting
+# ---------------------------------------------------------------------------
+
+func _highlight_active_filter(row: HBoxContainer, active_index: int) -> void:
+	for i: int in range(1, row.get_child_count()):
+		var button: Button = row.get_child(i) as Button
+		if button == null:
+			continue
+		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		if base_style == null:
+			continue
+		if i - 1 == active_index:
+			var active_style: StyleBoxFlat = base_style.duplicate()
+			active_style.bg_color = active_style.border_color.lerp(Color.BLACK, 0.3)
+			active_style.set_border_width_all(2)
+			button.add_theme_stylebox_override("normal", active_style)
+		else:
+			var dim_style: StyleBoxFlat = base_style.duplicate()
+			dim_style.bg_color = dim_style.border_color.lerp(Color.BLACK, 0.7)
+			dim_style.set_border_width_all(1)
+			button.add_theme_stylebox_override("normal", dim_style)
+
+func _highlight_active_sort() -> void:
+	var sort_fields: Array[String] = ["name", "guild", "rarity", "hp", "dmg", "shd", "spd"]
+	var sort_labels: Array[String] = ["Name", "Guild", "Rarity", "HP", "DMG", "SHD", "SPD"]
+	for i: int in range(1, _sort_row.get_child_count()):
+		var button: Button = _sort_row.get_child(i) as Button
+		if button == null:
+			continue
+		var field_index: int = i - 1
+		if field_index >= sort_fields.size():
+			continue
+		if sort_fields[field_index] == _sort_field:
+			var arrow: String = " ▲" if _sort_ascending else " ▼"
+			button.text = sort_labels[field_index] + arrow
+			var active_style: StyleBoxFlat = StyleBoxFlat.new()
+			active_style.bg_color = Color(0.3, 0.3, 0.45, 0.95)
+			active_style.border_color = Color(0.5, 0.5, 0.7, 0.9)
+			active_style.set_border_width_all(2)
+			active_style.set_corner_radius_all(4)
+			active_style.content_margin_left = 6
+			active_style.content_margin_right = 6
+			active_style.content_margin_top = 4
+			active_style.content_margin_bottom = 4
+			button.add_theme_stylebox_override("normal", active_style)
+		else:
+			button.text = sort_labels[field_index]
+			var dim_style: StyleBoxFlat = StyleBoxFlat.new()
+			dim_style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
+			dim_style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+			dim_style.set_border_width_all(1)
+			dim_style.set_corner_radius_all(4)
+			dim_style.content_margin_left = 6
+			dim_style.content_margin_right = 6
+			dim_style.content_margin_top = 4
+			dim_style.content_margin_bottom = 4
+			button.add_theme_stylebox_override("normal", dim_style)
+
+# ---------------------------------------------------------------------------
+# Filter setters
+# ---------------------------------------------------------------------------
+
+func _set_type_filter(type: int) -> void:
+	_filter_type = type
+	var active_index: int = 0 if type < 0 else type + 1
+	_highlight_active_filter(_type_row, active_index)
+	_refresh_card_grid()
+
+func _set_rarity_filter(rarity: int) -> void:
+	_filter_rarity = rarity
+	var active_index: int = 0 if rarity < 0 else rarity + 1
+	_highlight_active_filter(_rarity_row, active_index)
+	_refresh_card_grid()
+
+func _set_guild_filter(guild: int) -> void:
+	_filter_guild = guild
+	var active_index: int = 0 if guild < 0 else guild + 1
+	_highlight_active_filter(_guild_row, active_index)
+	_refresh_card_grid()
+
+# ---------------------------------------------------------------------------
+# Card grid
+# ---------------------------------------------------------------------------
+
+func _refresh_card_grid() -> void:
+	for child: Node in _card_grid.get_children():
+		_card_grid.remove_child(child)
+		child.queue_free()
+
+	var all_cards: Array[CardDefinition] = CardDatabase.get_all_cards()
+
+	# Apply filters
+	var filtered: Array[CardDefinition] = []
+	for card_def: CardDefinition in all_cards:
+		if _filter_type >= 0 and card_def.card_class != _filter_type:
+			continue
+		if _filter_rarity >= 0 and card_def.rarity != _filter_rarity:
+			continue
+		if _filter_guild >= 0 and card_def.faction != _filter_guild:
+			continue
+		filtered.append(card_def)
+
+	# Apply sort
+	filtered.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
+		var result: bool
+		match _sort_field:
+			"name":
+				result = a.card_name.to_lower() < b.card_name.to_lower()
+			"guild":
+				result = a.faction < b.faction
+			"rarity":
+				result = a.rarity < b.rarity
+			"hp":
+				result = a.hp > b.hp
+			"dmg":
+				result = a.attack > b.attack
+			"shd":
+				result = a.defense > b.defense
+			"spd":
+				result = a.speed > b.speed
+			_:
+				result = a.card_name < b.card_name
+		return result if _sort_ascending else !result
+	)
+
+	# Create card instances and add to grid
+	var hand_card_scene: PackedScene = preload("res://icons_tcg/ui/hand_card.tscn")
+	for card_def: CardDefinition in filtered:
+		var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+		var hand_card: HandCard = hand_card_scene.instantiate()
+		hand_card.custom_minimum_size = _card_size
+		hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
+		_card_grid.add_child(hand_card)
+		hand_card.setup(card_instance, -1)
+		hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
+		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
+		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
+
+	_count_label.text = "%d cards" % filtered.size()
+	grid_refreshed.emit(filtered.size())
+
+func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
+	_card_preview.queue_preview(card_instance, hand_card.global_position, true)
+
+func _on_card_hover_exited() -> void:
+	_card_preview.hide_preview()
+
+func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
+	card_selected.emit(card_def)
