@@ -60,10 +60,11 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
 		var hand_card: HandCard = HandCard.new()
+		_hand_container.add_child(hand_card)
+		# Set size AFTER add_child so _build_ui() (called from _ready()) doesn't overwrite it.
 		hand_card.custom_minimum_size = Vector2(card_width, card_height)
 		hand_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		hand_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_hand_container.add_child(hand_card)
 		hand_card.setup(card, i)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
 		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked)
