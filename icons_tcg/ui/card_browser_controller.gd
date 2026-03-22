@@ -11,6 +11,7 @@ extends VBoxContainer
 signal card_selected(card_def: CardDefinition)
 signal grid_refreshed(card_count: int)
 
+var _filter_source: String = "all"  # "all", "core", "modded"
 var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
 var _filter_rarity: int = -1        # -1 = all, or Constants.Rarity value
 var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
@@ -35,6 +36,7 @@ var _card_grid: FlowContainer = null
 var _loading_label: Label = null
 
 # Filter row references for highlight tracking
+var _source_row: HBoxContainer = null
 var _type_row: HBoxContainer = null
 var _rarity_row: HBoxContainer = null
 var _guild_row: HBoxContainer = null
@@ -48,6 +50,18 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 4)
 	_build_ui()
+	_initialize_pool()
+	var mod_loader := get_node_or_null("/root/ModLoader")
+	if mod_loader:
+		mod_loader.mods_loaded.connect(_on_mods_reloaded)
+
+func _on_mods_reloaded() -> void:
+	_pool_initialized = false
+	_card_pool.clear()
+	_pool_ready = false
+	# Clear existing card instances from the grid
+	for child in _card_grid.get_children():
+		child.queue_free()
 	_initialize_pool()
 
 ## Switch between compact mode (popup) and full mode (deck builder).
@@ -184,6 +198,15 @@ func _setup_filter_bar() -> void:
 	padded.add_child(_filter_bar)
 	add_child(padded)
 
+	# SOURCE row
+	_source_row = HBoxContainer.new()
+	_source_row.add_theme_constant_override("separation", 4)
+	_source_row.add_child(_make_filter_label("Source:"))
+	_add_filter_button(_source_row, "All", func(): _set_source_filter("all"))
+	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
+	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
+	_filter_bar.add_child(_source_row)
+
 	# TYPE row
 	_type_row = HBoxContainer.new()
 	_type_row.add_theme_constant_override("separation", 4)
@@ -226,6 +249,7 @@ func _setup_filter_bar() -> void:
 	_filter_bar.add_child(_sort_row)
 
 	# Apply initial highlights
+	_highlight_active_filter(_source_row, 0)
 	_highlight_active_filter(_type_row, 0)
 	_highlight_active_filter(_rarity_row, 0)
 	_highlight_active_filter(_guild_row, 0)
@@ -415,6 +439,12 @@ func _highlight_active_sort() -> void:
 # Filter setters
 # ---------------------------------------------------------------------------
 
+func _set_source_filter(source: String) -> void:
+	_filter_source = source
+	var active_index: int = ["all", "core", "modded"].find(source)
+	_highlight_active_filter(_source_row, active_index)
+	_refresh_card_grid()
+
 func _set_type_filter(type: int) -> void:
 	_filter_type = type
 	var active_index: int = 0 if type < 0 else type + 1
@@ -462,6 +492,12 @@ func _refresh_card_grid() -> void:
 	grid_refreshed.emit(visible_cards.size())
 
 func _passes_filter(card_def: CardDefinition) -> bool:
+	# Source filter
+	if _filter_source == "core" and card_def.season == Constants.Season.MOD:
+		return false
+	if _filter_source == "modded" and card_def.season != Constants.Season.MOD:
+		return false
+	# Type/Rarity/Guild filters
 	if _filter_type >= 0 and card_def.card_class != _filter_type:
 		return false
 	if _filter_rarity >= 0 and card_def.rarity != _filter_rarity:
