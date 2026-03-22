@@ -285,7 +285,7 @@
 	  "damage_modifier": 0,
 	  "speed_modifier": 1,
 	  "attack_type": "RANGED",
-	  "element": "PHYSICAL"
+	  "element": "MAGIC"
 	},
 	"defense_ability": {
 	  "name": "Sun Ward",
