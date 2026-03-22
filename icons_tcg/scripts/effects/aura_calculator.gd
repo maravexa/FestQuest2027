@@ -28,10 +28,15 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				if _is_in_front_row(creature, board_state, is_player):
 					bonuses["damage"] += 1
 
-		# COMPANION — specific card pairs grant +2 damage
-		if ally.has_keyword(&"COMPANION"):
-			if _is_companion_pair(ally, creature):
+	# COMPANION — the creature with COMPANION gets +2 damage when its partner is on the board.
+	# Check if THIS creature has COMPANION, then look for its partner among allies.
+	if creature.has_keyword(&"COMPANION"):
+		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
+			if _is_companion_target(creature, ally):
 				bonuses["damage"] += 2
+				break  # only one partner needed
 
 	# FORMATION — self-referential: +1 shield per adjacent ally, max +2
 	if creature.has_keyword(&"FORMATION"):
@@ -55,8 +60,15 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			descriptions.append("INSPIRE: +1 SHD from %s" % ally.definition.card_name)
 		if ally.has_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
 			descriptions.append("RALLY: +1 DMG from %s" % ally.definition.card_name)
-		if ally.has_keyword(&"COMPANION") and _is_companion_pair(ally, creature):
-			descriptions.append("COMPANION: +2 DMG from %s" % ally.definition.card_name)
+	# (COMPANION is checked on creature itself below, not on allies)
+
+	if creature.has_keyword(&"COMPANION"):
+		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
+			if _is_companion_target(creature, ally):
+				descriptions.append("COMPANION: +2 DMG (partner %s is present)" % ally.definition.card_name)
+				break
 
 	if creature.has_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
@@ -96,14 +108,21 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 
 	return mini(count, 2)
 
-## Companion pairings — driven by companion_partner_ids on the card definition.
-## source must have the COMPANION keyword; target matches if its id is in source's partner list,
-## or if source's id is in target's partner list (bidirectional without requiring both to have COMPANION).
-static func _is_companion_pair(source: TCGCardInstance, target: TCGCardInstance) -> bool:
-	var source_id: StringName = source.definition.id
-	var target_id: StringName = target.definition.id
-	if target_id in source.definition.companion_partner_ids:
-		return true
-	if source_id in target.definition.companion_partner_ids:
-		return true
-	return false
+## Directional companion check: companion_creature HAS the COMPANION keyword;
+## potential_partner is the Icon whose presence on the board activates the bonus.
+## The partner does NOT need COMPANION — only the creature receiving the buff does.
+static func _is_companion_target(companion_creature: TCGCardInstance, potential_partner: TCGCardInstance) -> bool:
+	var companion_id: StringName = companion_creature.definition.id
+	var partner_id: StringName = potential_partner.definition.id
+
+	# Map: creature with COMPANION → the partner that activates it.
+	# Lucy Furr has COMPANION → Rachel on board gives Lucy +2 DMG.
+	# Gem & Zozo have COMPANION → Rachel on board gives them +2 DMG.
+	# Stormy Dark Cloud has COMPANION → Arch Mage Mara gives it +2 DMG.
+	var companion_partners: Dictionary = {
+		&"il_lucy_furr": &"il_empress_rachel",
+		&"il_gem_and_zozo": &"il_empress_rachel",
+		&"mg_stormy_dark_cloud": &"mg_arch_mage_mara",
+	}
+
+	return companion_partners.get(companion_id, &"") == partner_id

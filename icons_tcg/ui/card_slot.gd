@@ -501,6 +501,7 @@ func _update_stats_bar(
 	hp_label.add_theme_color_override("font_color", Color("#22CC22"))
 	d_label.text = str(card_instance.get_effective_attack())
 	d_label.add_theme_color_override("font_color", Color("#CC2222"))
+	print("DISPLAY: %s showing shield=%d" % [card_instance.definition.card_name, card_instance.current_shield])
 	s_label.text = str(card_instance.current_shield)
 	s_label.add_theme_color_override("font_color", Color("#4488FF"))
 	t_label.text = str(card_instance.get_effective_speed())
