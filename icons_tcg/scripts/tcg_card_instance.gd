@@ -316,12 +316,19 @@ func can_heal() -> bool:
 	return not is_undead()
 
 ## Returns true if the card's definition has the given keyword.
-## Handles both StringName and String storage in the keywords array.
+## Checks the top-level keywords array AND each ability's keyword field,
+## since migration stored keywords on abilities rather than the flat array.
 func has_keyword(keyword: StringName) -> bool:
 	var kw_str: String = str(keyword)
 	for kw: StringName in definition.keywords:
 		if str(kw) == kw_str:
 			return true
+	if definition.attack_ability and str(definition.attack_ability.keyword) == kw_str:
+		return true
+	if definition.defense_ability and str(definition.defense_ability.keyword) == kw_str:
+		return true
+	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
+		return true
 	return false
 
 ## Returns the spawn cost for this card.
