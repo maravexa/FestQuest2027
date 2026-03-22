@@ -48,6 +48,14 @@ var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
 var _type_rarity_label: Label = null
 
+# Aura info (shown between stats and abilities when active auras exist)
+var _aura_section: VBoxContainer = null
+var _aura_text: Label = null
+
+# Board context for aura description lookup (set via queue_preview when on board)
+var _pending_board_state: TCGBoardState = null
+var _pending_is_player: bool = true
+
 # Gear slots (right side)
 var _amulet_slot: GearSlotDisplay = null
 var _armor_slot: GearSlotDisplay = null
@@ -78,10 +86,13 @@ func _process(delta: float) -> void:
 
 ## Queue a card preview to appear after HOVER_DELAY seconds.
 ## If the preview is already visible, updates immediately.
-func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false) -> void:
+## Pass board_state and is_player to enable aura description display for board creatures.
+func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	_pending_card = card_instance
 	_pending_pos = hover_global_pos
 	_pending_is_hand = is_hand_card
+	_pending_board_state = board_state
+	_pending_is_player = is_player
 	if _preview_visible:
 		_show_pending()
 	else:
@@ -242,6 +253,21 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_class_ability_text = _make_ability_label()
 	_class_ability_cell.add_child(_class_ability_text)
 
+	# Aura section — hidden when no active auras; shown in light green above flavor text
+	_aura_section = VBoxContainer.new()
+	_aura_section.add_theme_constant_override("separation", 1)
+	_aura_section.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aura_section.visible = false
+	vbox.add_child(_aura_section)
+
+	_aura_text = Label.new()
+	_aura_text.add_theme_font_size_override("font_size", 10)
+	_aura_text.add_theme_color_override("font_color", Color("#88CC88"))
+	_aura_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_aura_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_aura_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aura_section.add_child(_aura_text)
+
 	# Flavor text — italic dimmed gray, hidden when empty
 	_flavor_text_label = Label.new()
 	_flavor_text_label.add_theme_font_size_override("font_size", 9)
@@ -293,9 +319,13 @@ func _show_pending() -> void:
 	var card: TCGCardInstance = _pending_card
 	var pos: Vector2 = _pending_pos
 	var is_hand: bool = _pending_is_hand
+	var board_state: TCGBoardState = _pending_board_state
+	var is_player: bool = _pending_is_player
 	_pending_card = null
+	_pending_board_state = null
 	_hover_timer = 0.0
 	_populate_card_detail(card, is_hand)
+	_populate_aura_info(card, board_state, is_player)
 	_populate_gear_slots(card)
 	_style_preview_for_guild(card.definition.faction)
 	_update_preview_size()
@@ -414,6 +444,18 @@ func _update_flavor_text(card: TCGCardInstance) -> void:
 		_flavor_text_label.visible = true
 	else:
 		_flavor_text_label.visible = false
+
+func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
+	if board_state == null or _aura_section == null:
+		if _aura_section != null:
+			_aura_section.visible = false
+		return
+	var descriptions: Array[String] = AuraCalculator.get_aura_descriptions(card, board_state, is_player)
+	if descriptions.is_empty():
+		_aura_section.visible = false
+	else:
+		_aura_section.visible = true
+		_aura_text.text = "\n".join(descriptions)
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")

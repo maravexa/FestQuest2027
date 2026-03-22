@@ -81,6 +81,16 @@ var is_stunned: bool = false
 var is_frozen: bool = false
 
 # ---------------------------------------------------------------------------
+# Aura / board awareness — recalculated each board refresh
+# ---------------------------------------------------------------------------
+
+## Cached aura stat bonuses from friendly sources. Updated by update_aura_bonuses().
+var _cached_aura_bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
+
+## True if at least one other friendly creature exists. Used by BODY_DOUBLE.
+var _has_friendly_allies: bool = false
+
+# ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
 
@@ -151,7 +161,7 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # Effective stats (include gear, stance, element stacks)
 # ---------------------------------------------------------------------------
 
-## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks. Floor at 0.
+## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses. Floor at 0.
 func get_effective_attack() -> int:
 	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance
@@ -160,6 +170,8 @@ func get_effective_attack() -> int:
 			total += definition.attack_ability.damage_modifier
 	# Hex stacks reduce attack
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
+	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, etc.)
+	total += _cached_aura_bonuses.get("damage", 0)
 	return maxi(total, 0)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
@@ -175,9 +187,11 @@ func get_effective_shield() -> int:
 	# Skewer stacks reduce shield
 	var skewer_stacks: int = element_stacks.get(Constants.ElementType.SKEWER, 0)
 	total -= skewer_stacks
+	# Aura bonuses from friendly sources (INSPIRATION, FORMATION, etc.)
+	total += _cached_aura_bonuses.get("shield", 0)
 	return maxi(total, 0)
 
-## Effective speed = base + speed modifier from active stance ability. Minimum 1.
+## Effective speed = base + speed modifier from active stance ability + aura bonuses. Minimum 1.
 func get_effective_speed() -> int:
 	var total: int = current_speed
 	if stance == Constants.Stance.ATTACK:
@@ -186,6 +200,8 @@ func get_effective_speed() -> int:
 	elif stance == Constants.Stance.DEFENSE:
 		if definition != null and definition.defense_ability != null:
 			total += definition.defense_ability.speed_modifier
+	# Aura bonuses (speed auras from future keywords)
+	total += _cached_aura_bonuses.get("speed", 0)
 	return maxi(total, 1)
 
 # ---------------------------------------------------------------------------
@@ -195,6 +211,9 @@ func get_effective_speed() -> int:
 ## Applies damage — shields absorb first, then HP.
 ## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int, total_damage: int}.
 func take_damage(amount: int) -> Dictionary:
+	# BODY_DOUBLE: invulnerable while any other friendly creature exists
+	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	if amount <= 0:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	# current_shield is the actual remaining buffer — absorb from it directly
@@ -301,6 +320,9 @@ func can_be_targeted() -> bool:
 	# STEALTH_100: untargetable on first turn after spawning
 	if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
 		return false
+	# BODY_DOUBLE: untargetable while any other friendly creature exists
+	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+		return false
 	return true
 
 ## Returns true if the card still has positive HP.
@@ -330,6 +352,22 @@ func has_keyword(keyword: StringName) -> bool:
 	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
 		return true
 	return false
+
+## Recalculates and caches aura stat bonuses from all friendly sources on the board.
+## Call this every time board state changes (creature spawned, killed, or moved).
+func update_aura_bonuses(board_state: TCGBoardState, is_player: bool) -> void:
+	_cached_aura_bonuses = AuraCalculator.get_aura_bonuses(self, board_state, is_player)
+
+## Updates board awareness flags (e.g., whether other friendly creatures exist).
+## Call this every time board state changes, alongside update_aura_bonuses().
+func update_board_awareness(board_state: TCGBoardState, is_player: bool) -> void:
+	if not has_keyword(&"BODY_DOUBLE"):
+		return
+	_has_friendly_allies = false
+	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
+		if ally != self:
+			_has_friendly_allies = true
+			break
 
 ## Returns the spawn cost for this card.
 func get_spawn_cost() -> int:

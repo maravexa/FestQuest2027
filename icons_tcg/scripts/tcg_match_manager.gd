@@ -272,7 +272,7 @@ func _execute_draw_phase() -> void:
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
 
-## Processes per-turn healing keywords (FORAGER, FORAGE, SCAVENGER, MAX_HEAL).
+## Processes per-turn healing keywords (REGENERATE, FORAGER, FORAGE, SCAVENGER, MAX_HEAL).
 func _process_healing_keywords(is_player: bool) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.SLEEPING:
@@ -287,12 +287,22 @@ func _process_healing_keywords(is_player: bool) -> void:
 				card.current_hp = card.max_hp
 			continue
 
-		# Healing keywords — use HealResolver for type interaction
+		# REGENERATE: +1 HP per turn. Skips undead (can_heal() returns false for undead).
+		if card.has_keyword(&"REGENERATE") and card.can_heal():
+			var regen_heal: int = mini(1, card.max_hp - card.current_hp)
+			if regen_heal > 0:
+				card.current_hp += regen_heal
+
+		# FORAGE: +2 HP per turn. Skips undead.
+		if card.has_keyword(&"FORAGE") and card.can_heal():
+			var forage_heal: int = mini(2, card.max_hp - card.current_hp)
+			if forage_heal > 0:
+				card.current_hp += forage_heal
+
+		# Healing keywords — use HealResolver for type interaction (damages undead)
 		var heal_amount: int = 0
 		if card.has_keyword(&"FORAGER"):
 			heal_amount = 2
-		elif card.has_keyword(&"FORAGE"):
-			heal_amount = 1
 		elif card.has_keyword(&"SCAVENGER"):
 			heal_amount = 1
 
@@ -790,6 +800,27 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		effective_damage = int(effective_damage * 0.5)
 
+	# Step 8b: HEAL vs non-undead — heals the target instead of dealing damage.
+	# MECH is unaffected (HealEffMatrix[heal][MECH] = 0). Returns early.
+	if attack_element == Constants.ElementType.HEAL and not target.is_undead():
+		var heal_amount: int = effective_damage
+		if attacker.has_keyword(&"CHEF_MASTERY"):
+			heal_amount *= 2
+			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal amount!" % attacker.definition.card_name})
+		_resolve_heal_attack(attacker, target, heal_amount, keyword_events)
+		attacker.combat_turns_remaining -= 1
+		return
+
+	# Step 8c: HEAL vs undead — 150% damage (heal reverses against undead).
+	# CHEF_MASTERY doubles the base before the 150% multiplier.
+	if attack_element == Constants.ElementType.HEAL and target.is_undead():
+		var base_dmg: int = effective_damage
+		if attacker.has_keyword(&"CHEF_MASTERY"):
+			base_dmg *= 2
+			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
+		effective_damage = int(ceil(float(base_dmg) * 1.5))
+		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
+
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
 	damage_result["keyword_events"] = keyword_events
@@ -955,11 +986,48 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	target.equipped_armor = null
 	target.equipped_amulet = null
 
+## Resolves a HEAL element attack against a non-undead target.
+## Living targets are healed; Mech targets are unaffected (HealEffMatrix[heal][MECH] = 0).
+func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, heal_amount: int, keyword_events: Array[Dictionary]) -> void:
+	if target.definition.living_type == Constants.LivingType.MECH:
+		# HEAL has no effect on Mech — emit a no-effect result
+		var no_effect_result: Dictionary = {
+			"shield_absorbed": 0, "hp_lost": 0, "killed": false,
+			"overkill": 0, "total_damage": 0, "keyword_events": keyword_events,
+		}
+		attack_resolved.emit(attacker, target, no_effect_result)
+		return
+
+	# Living — heal the target (capped at max HP)
+	var actual_heal: int = mini(heal_amount, target.max_hp - target.current_hp)
+	if actual_heal > 0:
+		target.current_hp += actual_heal
+	var heal_result: Dictionary = {
+		"shield_absorbed": 0, "hp_lost": 0, "killed": false,
+		"overkill": 0, "total_damage": 0, "healed": actual_heal,
+		"keyword_events": keyword_events,
+	}
+	attack_resolved.emit(attacker, target, heal_result)
+
+## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
+## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
+func _post_combat_graceful_transitions(is_current: bool) -> void:
+	for creature: TCGCardInstance in board_state.get_all_creatures(is_current):
+		if creature.has_keyword(&"ACROBAT") or creature.has_keyword(&"GRACEFUL_TRANSITIONS"):
+			if creature.stance != Constants.Stance.DEFENSE:
+				creature.switch_stance(Constants.Stance.DEFENSE)
+				creature_state_changed.emit(creature, creature.creature_state)
+
 # ---------------------------------------------------------------------------
 # END phase — automatic
 # ---------------------------------------------------------------------------
 
 func _execute_end_phase() -> void:
+	# ACROBAT / GRACEFUL_TRANSITIONS: auto-switch to DEFENSE after the current player's
+	# combat phase ends. Happens before END phase effects so the creature is in DEFENSE
+	# stance when the opponent's combat phase begins next turn.
+	_post_combat_graceful_transitions(is_player_turn)
+
 	current_phase = Constants.TurnPhase.END
 	phase_changed.emit(current_phase)
 
