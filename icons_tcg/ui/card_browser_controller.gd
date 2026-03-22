@@ -1,6 +1,10 @@
 ## CardBrowserController — reusable filterable/sortable card grid with hover preview.
 ## Emits card_selected when a card is clicked. Parent scene decides what to do with it.
 ## Supports compact mode for popup contexts vs full-screen deck builder.
+##
+## Performance: cards are instantiated once into an object pool at startup.
+## Filter/sort changes toggle visibility and reorder existing nodes — no instantiation.
+## Initial load is deferred across frames (BATCH_SIZE per frame) to avoid UI freeze.
 class_name CardBrowserController
 extends VBoxContainer
 
@@ -14,11 +18,21 @@ var _sort_field: String = "name"    # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(120, 170)
 
+# Object pool — cards created once, shown/hidden per filter
+var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
+var _pool_initialized: bool = false     # true once _initialize_pool() has been called
+var _pool_ready: bool = false           # true once all cards are loaded and ready to filter
+var _total_to_load: int = 0
+var _loaded_count: int = 0
+
+const BATCH_SIZE: int = 15
+
 # UI references
 var _count_label: Label = null
 var _filter_bar: VBoxContainer = null
 var _card_grid_scroll: ScrollContainer = null
 var _card_grid: FlowContainer = null
+var _loading_label: Label = null
 
 # Filter row references for highlight tracking
 var _type_row: HBoxContainer = null
@@ -34,7 +48,7 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 4)
 	_build_ui()
-	_refresh_card_grid()
+	_initialize_pool()
 
 ## Switch between compact mode (popup) and full mode (deck builder).
 func set_compact_mode(enabled: bool) -> void:
@@ -42,11 +56,90 @@ func set_compact_mode(enabled: bool) -> void:
 		_card_size = Vector2(100, 140)
 	else:
 		_card_size = Vector2(120, 170)
-	_refresh_card_grid()
+	if _pool_ready:
+		for entry: Dictionary in _card_pool:
+			entry.instance.custom_minimum_size = _card_size
+		_refresh_card_grid()
+	# If still loading, new _card_size will be used for remaining batches;
+	# _hide_loading_indicator() applies it to all cards before first refresh.
 
 ## Returns the count label so parents can position it elsewhere if needed.
 func get_count_label() -> Label:
 	return _count_label
+
+# ---------------------------------------------------------------------------
+# Pool initialization — deferred across frames to keep UI responsive
+# ---------------------------------------------------------------------------
+
+func _initialize_pool() -> void:
+	if _pool_initialized:
+		return
+	_pool_initialized = true  # Prevent double-init
+
+	var all_cards: Array = CardDatabase.get_all_cards()
+	_total_to_load = all_cards.size()
+	_loaded_count = 0
+
+	_show_loading_indicator()
+	_load_batch(all_cards, 0)
+
+func _load_batch(all_cards: Array, start_index: int) -> void:
+	var end_index: int = mini(start_index + BATCH_SIZE, all_cards.size())
+
+	for i: int in range(start_index, end_index):
+		var card_def: CardDefinition = all_cards[i]
+		var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+		var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
+		hand_card.custom_minimum_size = _card_size
+		hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
+		hand_card.visible = false
+
+		hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
+		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
+		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
+
+		_card_grid.add_child(hand_card)
+		hand_card.setup(card_instance, -1)
+
+		_card_pool.append({
+			"instance": hand_card,
+			"card_def": card_def,
+		})
+
+	_loaded_count = end_index
+	_update_loading_progress()
+
+	if end_index < all_cards.size():
+		await get_tree().process_frame
+		_load_batch(all_cards, end_index)
+	else:
+		# Apply current _card_size to all cards (set_compact_mode may have changed it mid-load)
+		for entry: Dictionary in _card_pool:
+			entry.instance.custom_minimum_size = _card_size
+		_pool_ready = true
+		_hide_loading_indicator()
+		_refresh_card_grid()
+
+func _show_loading_indicator() -> void:
+	if _loading_label == null:
+		_loading_label = Label.new()
+		_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_loading_label.add_theme_font_size_override("font_size", 16)
+		_loading_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+		_loading_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		add_child(_loading_label)
+	_loading_label.visible = true
+	_card_grid_scroll.visible = false
+
+func _update_loading_progress() -> void:
+	if _loading_label:
+		_loading_label.text = "Loading cards... %d / %d" % [_loaded_count, _total_to_load]
+
+func _hide_loading_indicator() -> void:
+	if _loading_label:
+		_loading_label.visible = false
+	_card_grid_scroll.visible = true
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -226,7 +319,7 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	button.add_theme_color_override("font_color", guild_color)
 	row.add_child(button)
 
-func _add_sort_button(row: HBoxContainer, label: String, field: String) -> void:
+func _add_sort_button(label: String, field: String) -> void:
 	var button: Button = Button.new()
 	button.text = label
 	button.add_theme_font_size_override("font_size", 12)
@@ -257,7 +350,7 @@ func _add_sort_button(row: HBoxContainer, label: String, field: String) -> void:
 	button.add_theme_stylebox_override("hover", hover)
 
 	button.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(button)
+	_sort_row.add_child(button)
 
 # ---------------------------------------------------------------------------
 # Active filter highlighting
@@ -341,65 +434,68 @@ func _set_guild_filter(guild: int) -> void:
 	_refresh_card_grid()
 
 # ---------------------------------------------------------------------------
-# Card grid
+# Card grid — pool-based: toggle visibility + reorder, no instantiation
 # ---------------------------------------------------------------------------
 
 func _refresh_card_grid() -> void:
-	for child: Node in _card_grid.get_children():
-		_card_grid.remove_child(child)
-		child.queue_free()
+	if not _pool_ready:
+		# Still loading — filter state is saved; will refresh automatically on load complete.
+		return
 
-	var all_cards: Array[CardDefinition] = CardDatabase.get_all_cards()
+	var visible_cards: Array[Dictionary] = []
 
-	# Apply filters
-	var filtered: Array[CardDefinition] = []
-	for card_def: CardDefinition in all_cards:
-		if _filter_type >= 0 and card_def.card_class != _filter_type:
-			continue
-		if _filter_rarity >= 0 and card_def.rarity != _filter_rarity:
-			continue
-		if _filter_guild >= 0 and card_def.faction != _filter_guild:
-			continue
-		filtered.append(card_def)
+	for entry: Dictionary in _card_pool:
+		var passes: bool = _passes_filter(entry.card_def)
+		entry.instance.visible = passes
+		if passes:
+			visible_cards.append(entry)
 
-	# Apply sort
-	filtered.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
-		var result: bool
-		match _sort_field:
-			"name":
-				result = a.card_name.to_lower() < b.card_name.to_lower()
-			"guild":
-				result = a.faction < b.faction
-			"rarity":
-				result = a.rarity < b.rarity
-			"hp":
-				result = a.hp > b.hp
-			"dmg":
-				result = a.attack > b.attack
-			"shd":
-				result = a.defense > b.defense
-			"spd":
-				result = a.speed > b.speed
-			_:
-				result = a.card_name < b.card_name
-		return result if _sort_ascending else !result
+	visible_cards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return _compare_cards(a.card_def, b.card_def)
 	)
 
-	# Create card instances and add to grid
-	var hand_card_scene: PackedScene = preload("res://icons_tcg/ui/hand_card.tscn")
-	for card_def: CardDefinition in filtered:
-		var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
-		var hand_card: HandCard = hand_card_scene.instantiate()
-		hand_card.custom_minimum_size = _card_size
-		hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
-		_card_grid.add_child(hand_card)
-		hand_card.setup(card_instance, -1)
-		hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
-		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
-		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
+	# Move sorted visible cards to the front; hidden cards trail behind out of layout flow.
+	for i: int in range(visible_cards.size()):
+		_card_grid.move_child(visible_cards[i].instance, i)
 
-	_count_label.text = "%d cards" % filtered.size()
-	grid_refreshed.emit(filtered.size())
+	_count_label.text = "%d cards" % visible_cards.size()
+	grid_refreshed.emit(visible_cards.size())
+
+func _passes_filter(card_def: CardDefinition) -> bool:
+	if _filter_type >= 0 and card_def.card_class != _filter_type:
+		return false
+	if _filter_rarity >= 0 and card_def.rarity != _filter_rarity:
+		return false
+	if _filter_guild >= 0 and card_def.faction != _filter_guild:
+		return false
+	return true
+
+func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
+	var result: bool
+	match _sort_field:
+		"name":
+			result = a.card_name.to_lower() < b.card_name.to_lower()
+		"guild":
+			if a.faction == b.faction:
+				result = a.card_name.to_lower() < b.card_name.to_lower()
+			else:
+				result = a.faction < b.faction
+		"rarity":
+			if a.rarity == b.rarity:
+				result = a.card_name.to_lower() < b.card_name.to_lower()
+			else:
+				result = a.rarity < b.rarity
+		"hp":
+			result = a.hp > b.hp
+		"dmg":
+			result = a.attack > b.attack
+		"shd":
+			result = a.defense > b.defense
+		"spd":
+			result = a.speed > b.speed
+		_:
+			result = a.card_name.to_lower() < b.card_name.to_lower()
+	return result if _sort_ascending else !result
 
 func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
 	_card_preview.queue_preview(card_instance, hand_card.global_position, true)
