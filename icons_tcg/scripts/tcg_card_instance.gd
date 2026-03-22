@@ -347,7 +347,11 @@ func _apply_stat_modifier(stat: String, amount: int) -> void:
 		"attack":
 			current_attack += amount
 		"defense":
+			# Defense IS the shield — sync both the display stat and the actual shield buffer.
+			# Without this, defense buffs/debuffs from abilities would have no combat effect.
 			current_defense += amount
+			base_shield += amount
+			current_shield += amount
 		"speed":
 			current_speed += amount
 		"hp":
@@ -362,7 +366,10 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 		"attack":
 			current_attack -= amount
 		"defense":
+			# Mirror of _apply_stat_modifier: keep current_defense and base_shield in sync.
 			current_defense -= amount
+			base_shield = maxi(base_shield - amount, 0)
+			current_shield = mini(current_shield, base_shield)
 		"speed":
 			current_speed -= amount
 		"hp":
