@@ -162,7 +162,9 @@ func get_effective_shield() -> int:
 		if definition != null and definition.defense_ability != null:
 			total += definition.defense_ability.shield_modifier
 	# Skewer stacks reduce shield
-	total -= element_stacks.get(Constants.ElementType.SKEWER, 0)
+	var skewer_stacks: int = element_stacks.get(Constants.ElementType.SKEWER, 0)
+	print("SKEWER DEBUG: stacks=%d, ElementType.SKEWER=%d, element_stacks keys=%s" % [skewer_stacks, Constants.ElementType.SKEWER, str(element_stacks.keys())])
+	total -= skewer_stacks
 	return maxi(total, 0)
 
 ## Effective speed = base + speed modifier from active stance ability. Minimum 1.
