@@ -14,6 +14,10 @@ static func apply_element_on_hit(
 	if element not in Constants.STACKING_ELEMENTS:
 		return {"applied": false, "element": element, "new_count": 0}
 
+	# ROTBORN: immune to poison stacks
+	if element == Constants.ElementType.POISON and target.has_keyword(&"ROTBORN"):
+		return {"applied": false, "element": element, "new_count": 0}
+
 	if proc_chance <= 0:
 		return {"applied": false, "element": element, "new_count": 0}
 
@@ -31,15 +35,29 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
 	# FIRE: burn damage = stack count (normal damage, shields absorb)
+	# HIGH_HEAT: fire tick damage is halved (floored)
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
-		var result: Dictionary = creature.take_damage(fire_stacks)
-		results["fire"] = {
-			"stacks": fire_stacks,
-			"hp_lost": result["hp_lost"],
-			"shield_absorbed": result["shield_absorbed"],
-			"killed": result["killed"],
-		}
+		var burn_damage: int = fire_stacks
+		if creature.has_keyword(&"HIGH_HEAT"):
+			burn_damage = int(burn_damage * 0.5)
+		if burn_damage > 0:
+			var result: Dictionary = creature.take_damage(burn_damage)
+			results["fire"] = {
+				"stacks": fire_stacks,
+				"hp_lost": result["hp_lost"],
+				"shield_absorbed": result["shield_absorbed"],
+				"killed": result["killed"],
+				"high_heat_reduced": creature.has_keyword(&"HIGH_HEAT"),
+			}
+		else:
+			results["fire"] = {
+				"stacks": fire_stacks,
+				"hp_lost": 0,
+				"shield_absorbed": 0,
+				"killed": false,
+				"high_heat_reduced": true,
+			}
 
 	# SANGUINE: drain max_hp by stack count, clamp current_hp
 	var sang_stacks: int = creature.element_stacks.get(Constants.ElementType.SANGUINE, 0)
@@ -78,10 +96,16 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	return results
 
 ## Resolves poison tick separately because poison is true damage (bypasses shields).
+## ROTBORN creatures are immune — any poison stacks are cleared.
 ## Returns {stacks: int, hp_lost: int, killed: bool}
 static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 	var poison_stacks: int = creature.element_stacks.get(Constants.ElementType.POISON, 0)
 	if poison_stacks <= 0:
+		return {"stacks": 0, "hp_lost": 0, "killed": false}
+
+	# ROTBORN: immune to poison ticks — clear any stacks
+	if creature.has_keyword(&"ROTBORN"):
+		creature.element_stacks.erase(Constants.ElementType.POISON)
 		return {"stacks": 0, "hp_lost": 0, "killed": false}
 
 	var result: Dictionary = creature.take_true_damage(poison_stacks)

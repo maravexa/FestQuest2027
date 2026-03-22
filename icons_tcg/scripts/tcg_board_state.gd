@@ -171,7 +171,8 @@ func find_card_position(card: TCGCardInstance) -> Dictionary:
 
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
-## SLEEPING creatures are invisible to targeting.
+## SLEEPING and STEALTH_100 (first turn) creatures are invisible to targeting.
+## TAUNT creatures must be targeted first if present.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
 	var has_direct: bool = attacker.definition.keywords.has(&"DIRECT")
@@ -181,12 +182,12 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 
 	var front_targets: Array[TCGCardInstance] = []
 	for card in front:
-		if card != null and card.creature_state != Constants.CreatureState.SLEEPING:
+		if card != null and card.can_be_targeted():
 			front_targets.append(card)
 
 	var back_targets: Array[TCGCardInstance] = []
 	for card in back:
-		if card != null and card.creature_state != Constants.CreatureState.SLEEPING:
+		if card != null and card.can_be_targeted():
 			back_targets.append(card)
 
 	# DIRECT keyword bypasses front-row-first rule
@@ -194,10 +195,18 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		var all_targets: Array[TCGCardInstance] = []
 		all_targets.append_array(front_targets)
 		all_targets.append_array(back_targets)
+		# DIRECT still respects TAUNT
+		var taunt_targets: Array[TCGCardInstance] = all_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
+		if not taunt_targets.is_empty():
+			return taunt_targets
 		return all_targets
 
 	# Front row first: only target back row if front is empty
 	if not front_targets.is_empty():
+		# Check for TAUNT within front row targets
+		var taunt_targets: Array[TCGCardInstance] = front_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
+		if not taunt_targets.is_empty():
+			return taunt_targets  # MUST target a TAUNT creature
 		return front_targets
 	return back_targets
 
