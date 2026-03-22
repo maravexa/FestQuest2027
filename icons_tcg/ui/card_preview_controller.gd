@@ -46,6 +46,7 @@ var _def_ability_text: RichTextLabel = null
 var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
+var _type_rarity_panel: PanelContainer = null
 var _type_rarity_label: Label = null
 
 # Aura info (shown between stats and abilities when active auras exist)
@@ -278,14 +279,17 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_flavor_text_label.visible = false
 	vbox.add_child(_flavor_text_label)
 
-	# Type · Rarity line at bottom — centered
+	# Type footer — rarity-colored panel with centered type text
+	_type_rarity_panel = PanelContainer.new()
+	_type_rarity_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_rarity_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_type_rarity_panel)
+
 	_type_rarity_label = Label.new()
-	_type_rarity_label.add_theme_font_size_override("font_size", 11)
-	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
-	_type_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_type_rarity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_type_rarity_label)
+	_type_rarity_panel.add_child(_type_rarity_label)
 
 	return vbox
 
@@ -427,16 +431,24 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_update_type_rarity(card)
 
 func _update_type_rarity(card: TCGCardInstance) -> void:
-	var class_name_str: String = Constants.CardClass.keys()[card.definition.card_class]
-	var rarity_str: String = Constants.Rarity.keys()[card.definition.rarity]
-	_type_rarity_label.text = "%s · %s" % [class_name_str, rarity_str]
-	var rarity_colors: Dictionary = {
-		Constants.Rarity.COMMON: Color("#22AA22"),
-		Constants.Rarity.ODD: Color("#378ADD"),
-		Constants.Rarity.RARE: Color("#D85A30"),
-		Constants.Rarity.EXOTIC: Color("#7F77DD"),
-	}
-	_type_rarity_label.add_theme_color_override("font_color", rarity_colors.get(card.definition.rarity, Color.WHITE))
+	var type_str := Constants.CardClass.keys()[card.definition.card_class]
+	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#CD7F32"))
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = rarity_color
+	style.corner_radius_bottom_left = 4
+	style.corner_radius_bottom_right = 4
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	_type_rarity_panel.add_theme_stylebox_override("panel", style)
+
+	_type_rarity_label.text = type_str
+	_type_rarity_label.add_theme_font_size_override("font_size", 11)
+	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
+	_type_rarity_label.add_theme_constant_override("outline_size", 2)
+	_type_rarity_label.add_theme_color_override("font_outline_color", Color.BLACK)
 
 func _update_flavor_text(card: TCGCardInstance) -> void:
 	if card.definition.flavor_text != null and card.definition.flavor_text != "":

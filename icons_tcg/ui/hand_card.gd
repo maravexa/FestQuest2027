@@ -23,7 +23,9 @@ var _hp_label: Label = null
 var _d_label: Label = null
 var _s_label: Label = null
 var _t_label: Label = null
-var _info_label: Label = null
+var _type_row_panel: PanelContainer = null
+var _type_label: Label = null
+var _spawn_cost_label: Label = null
 var _stance_row: HBoxContainer = null
 var _atk_cell: PanelContainer = null
 var _atk_mod_container: HBoxContainer = null
@@ -54,6 +56,16 @@ func _update_font_sizes() -> void:
 		_gear_type_label.add_theme_constant_override("outline_size", 3)
 		_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
 		_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	if _type_label != null:
+		_type_label.add_theme_font_size_override("font_size", 12)
+		_type_label.add_theme_constant_override("outline_size", 3)
+		_type_label.add_theme_color_override("font_color", Color.WHITE)
+		_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	if _spawn_cost_label != null:
+		_spawn_cost_label.add_theme_font_size_override("font_size", 12)
+		_spawn_cost_label.add_theme_constant_override("outline_size", 3)
+		_spawn_cost_label.add_theme_color_override("font_color", Color.WHITE)
+		_spawn_cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -161,16 +173,26 @@ func _build_ui() -> void:
 	_gear_type_label.visible = false
 	_stance_row.add_child(_gear_type_label)
 
-	# Info row (bottom — class + cost)
-	_info_label = Label.new()
-	_info_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_info_label.clip_text = true
-	_info_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_info_label.size_flags_stretch_ratio = 1.0
-	vbox.add_child(_info_label)
+	# Type row (bottom — rarity-colored panel with card type and spawn cost)
+	_type_row_panel = PanelContainer.new()
+	_type_row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_row_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_type_row_panel.size_flags_stretch_ratio = 1.0
+	vbox.add_child(_type_row_panel)
+
+	var type_row_content: HBoxContainer = HBoxContainer.new()
+	type_row_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_row_panel.add_child(type_row_content)
+
+	_type_label = Label.new()
+	_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	type_row_content.add_child(_type_label)
+
+	_spawn_cost_label = Label.new()
+	_spawn_cost_label.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_spawn_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	type_row_content.add_child(_spawn_cost_label)
 
 const STAT_COLORS := {
 	"hp": Color("#22CC22"),
@@ -234,18 +256,6 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_guild_fallback.color = guild_color * Color(1, 1, 1, 0.3)
 
-	# Info line: class + spawn cost (or type for gear/special)
-	var class_names: Array[String] = ["ICON", "MINION", "GEAR", "SPECIAL"]
-	var cls: String = class_names[card.definition.card_class] if card.definition.card_class < class_names.size() else "?"
-	match card.definition.card_class:
-		Constants.CardClass.ICON, Constants.CardClass.MINION:
-			_info_label.text = "%s [%d SP]" % [cls, card.get_spawn_cost()]
-		Constants.CardClass.GEAR:
-			_info_label.text = "GEAR"
-		Constants.CardClass.SPECIAL:
-			_info_label.text = "SPECIAL"
-	_info_label.add_theme_color_override("font_color", guild_color)
-
 	# Card art
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
 	if texture:
@@ -256,7 +266,31 @@ func setup(card: TCGCardInstance, index: int) -> void:
 		_art_rect.visible = false
 		_guild_fallback.visible = true
 
+	_update_type_row(card)
 	_update_bottom_row(card)
+
+func _update_type_row(card: TCGCardInstance) -> void:
+	var type_str := Constants.CardClass.keys()[card.definition.card_class]
+	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#CD7F32"))
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = rarity_color
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	style.content_margin_left = 4
+	style.content_margin_right = 4
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	_type_row_panel.add_theme_stylebox_override("panel", style)
+
+	_type_label.text = type_str
+
+	var cost := card.get_spawn_cost()
+	if card.definition.card_class in [Constants.CardClass.ICON, Constants.CardClass.MINION]:
+		_spawn_cost_label.text = str(cost)
+		_spawn_cost_label.visible = true
+	else:
+		_spawn_cost_label.visible = false
 
 func _update_bottom_row(card: TCGCardInstance) -> void:
 	if card.definition.card_class == Constants.CardClass.GEAR:
