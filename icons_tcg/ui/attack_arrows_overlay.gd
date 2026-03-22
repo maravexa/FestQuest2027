@@ -51,10 +51,11 @@ func _process(delta: float) -> void:
 ## Add a flash arrow — travels from source to target, holds, then fades out.
 ## offset is a perpendicular displacement in global space used for parallel parry arrows.
 func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO) -> void:
-	var local_offset: Vector2 = get_global_transform().affine_inverse().basis_xform(offset)
+	var inv := get_global_transform().affine_inverse()
+	var local_offset: Vector2 = inv.basis_xform(offset)
 	_arrows.append({
-		"from_pos": to_local(from_global) + local_offset,
-		"to_pos": to_local(to_global) + local_offset,
+		"from_pos": inv * from_global + local_offset,
+		"to_pos": inv * to_global + local_offset,
 		"damage": damage,
 		"element": element,
 		"offset": local_offset,
@@ -73,10 +74,11 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing persistent arrows, keep flash arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
 
+	var inv := get_global_transform().affine_inverse()
 	for data: Dictionary in arrow_data:
 		_arrows.append({
-			"from_pos": to_local(data.from_global),
-			"to_pos": to_local(data.to_global),
+			"from_pos": inv * data.from_global,
+			"to_pos": inv * data.to_global,
 			"damage": data.damage,
 			"element": data.element,
 			"offset": Vector2.ZERO,
