@@ -13,6 +13,7 @@ const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
+const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
@@ -30,6 +31,7 @@ var _sandbox_mode: bool = false
 @onready var _quickplay_btn: Button = $CenterContainer/ContentColumn/QuickplayButton
 @onready var _sandbox_btn: Button = $CenterContainer/ContentColumn/SandboxButton
 @onready var _deck_builder_btn: Button = $CenterContainer/ContentColumn/DeckBuilderButton
+@onready var _card_editor_btn: Button = $CenterContainer/ContentColumn/CardEditorButton
 @onready var _back_btn: Button = $CenterContainer/ContentColumn/BackButton
 @onready var _menu_container: CenterContainer = $CenterContainer
 
@@ -37,12 +39,14 @@ var _sandbox_mode: bool = false
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
 var _deck_builder_instance: Control = null
+var _card_editor_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	_deck_builder_btn.pressed.connect(_on_deck_builder_pressed)
+	_card_editor_btn.pressed.connect(_on_card_editor_pressed)
 	_back_btn.pressed.connect(_on_back_pressed)
 
 func _setup_tcg_menu_styling() -> void:
@@ -53,7 +57,7 @@ func _setup_tcg_menu_styling() -> void:
 	MenuStyle.style_heading(_title_label, "ICONS & MINIONS", 36)
 
 	# Menu buttons — large, uniform width, centered
-	for btn: Button in [_quickplay_btn, _sandbox_btn, _deck_builder_btn, _back_btn]:
+	for btn: Button in [_quickplay_btn, _sandbox_btn, _deck_builder_btn, _card_editor_btn, _back_btn]:
 		MenuStyle.style_menu_button(btn, 22, 350, 50)
 
 ## Called by GameLayerMgr immediately after instantiation.
@@ -86,6 +90,9 @@ func _on_sandbox_pressed() -> void:
 func _on_deck_builder_pressed() -> void:
 	_show_deck_builder()
 
+func _on_card_editor_pressed() -> void:
+	_show_card_editor()
+
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()
 
@@ -110,6 +117,29 @@ func _on_deck_builder_back() -> void:
 	if _deck_builder_instance:
 		_deck_builder_instance.queue_free()
 		_deck_builder_instance = null
+	_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Card editor flow
+# ---------------------------------------------------------------------------
+
+func _show_card_editor() -> void:
+	_menu_container.visible = false
+
+	var ce_scene: PackedScene = load(CARD_EDITOR_PATH)
+	if ce_scene == null:
+		push_warning("TCGMainController: could not load card_editor.tscn")
+		_menu_container.visible = true
+		return
+
+	_card_editor_instance = ce_scene.instantiate()
+	add_child(_card_editor_instance)
+	_card_editor_instance.back_requested.connect(_on_card_editor_back)
+
+func _on_card_editor_back() -> void:
+	if _card_editor_instance:
+		_card_editor_instance.queue_free()
+		_card_editor_instance = null
 	_menu_container.visible = true
 
 # ---------------------------------------------------------------------------
