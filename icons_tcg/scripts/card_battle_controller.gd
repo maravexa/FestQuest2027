@@ -346,6 +346,7 @@ func _on_match_started() -> void:
 
 func _on_match_ended(result: String) -> void:
 	interaction_state = InteractionState.WAITING
+	print("STATE SET TO WAITING at: ", get_stack())
 	selected_attacker = null
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
@@ -368,6 +369,7 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	_combat_log.add_event("--- Turn %d: %s ---" % [turn_num, side], "normal")
 	if not is_player:
 		interaction_state = InteractionState.WAITING
+		print("STATE SET TO WAITING at: ", get_stack())
 		_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
 
@@ -859,6 +861,7 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 	var stance: Constants.Stance = selected_attacker.stance  # set by right-click toggles
 	_game_board.clear_all_highlights()
 	interaction_state = InteractionState.WAITING
+	print("STATE SET TO WAITING at: ", get_stack())
 	match_manager.request_attack(selected_attacker, stance, target)
 	print("POST-ATTACK STATE: ", InteractionState.keys()[interaction_state])
 	print("  attacker alive: ", selected_attacker.is_alive() if selected_attacker else "null")
@@ -1025,6 +1028,7 @@ func _commit_arrow_attacks() -> void:
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
 	interaction_state = InteractionState.WAITING
+	print("STATE SET TO WAITING at: ", get_stack())
 	_bottom_bar.hide_arrow_preview_buttons()
 	_combat_log.add_event("Committing all remaining attacks as direct damage!", "combat")
 	match_manager.request_commit_direct_attacks()
@@ -1088,6 +1092,7 @@ func _on_end_phase_pressed() -> void:
 		InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET:
 			_cancel_current_selection()
 			interaction_state = InteractionState.WAITING
+			print("STATE SET TO WAITING at: ", get_stack())
 			match_manager.request_end_play_phase()
 		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED:
 			# First press: show arrow preview for remaining attackers
@@ -1097,6 +1102,7 @@ func _on_end_phase_pressed() -> void:
 				selected_attacker = null
 				_game_board.clear_all_highlights()
 				interaction_state = InteractionState.WAITING
+				print("STATE SET TO WAITING at: ", get_stack())
 				match_manager.request_skip_combat()
 			else:
 				_cancel_current_selection()
@@ -1111,6 +1117,7 @@ func _on_skip_attacks_pressed() -> void:
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
 	interaction_state = InteractionState.WAITING
+	print("STATE SET TO WAITING at: ", get_stack())
 	_bottom_bar.hide_arrow_preview_buttons()
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 	match_manager.request_skip_combat()
