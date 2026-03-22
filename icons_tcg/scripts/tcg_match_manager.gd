@@ -852,10 +852,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 			var parry_element: Constants.ElementType = target.definition.defense_ability.element
 			var elem_name: String = Constants.ElementType.keys()[parry_element]
 
-			# 1 elemental damage to attacker (flat, ignores shields)
-			attacker.current_hp -= 1
+			# 1 elemental damage to attacker (shields first, then HP)
+			var parry_dmg: Dictionary = attacker.take_damage(1)
 			keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s deals 1 %s damage to %s!" % [target.definition.card_name, elem_name, attacker.definition.card_name]})
-			if attacker.current_hp <= 0:
+			if parry_dmg["killed"]:
 				_handle_creature_death(attacker)
 
 			# Apply 1 element stack only if attacker survived the flat damage
