@@ -858,15 +858,26 @@ func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> T
 	return row[slot_index] as TCGCardInstance
 
 func _execute_player_attack(target: TCGCardInstance) -> void:
-	var stance: Constants.Stance = selected_attacker.stance  # set by right-click toggles
-	_game_board.clear_all_highlights()
-	interaction_state = InteractionState.WAITING
-	print("STATE SET TO WAITING at: ", get_stack())
-	match_manager.request_attack(selected_attacker, stance, target)
-	print("POST-ATTACK STATE: ", InteractionState.keys()[interaction_state])
-	print("  attacker alive: ", selected_attacker.is_alive() if selected_attacker else "null")
-	print("  attacker can_attack: ", selected_attacker.can_attack() if selected_attacker else "null")
-	print("  remaining attackers: ", _get_remaining_attackers().size())
+	var attacker := selected_attacker
+	var attack_stance := attacker.stance
+
+	match_manager.request_attack(attacker, attack_stance, target)
+
+	_game_board.refresh_full_board()
+
+	# Check if attacker can continue
+	if attacker.is_alive() and attacker.can_attack():
+		# Same attacker, more attacks available — re-select
+		_game_board.clear_all_highlights()
+		_select_attacker(attacker)
+	else:
+		# Attacker is done
+		_deselect_attacker()
+
+		var remaining := _get_remaining_attackers()
+		if remaining.is_empty():
+			_check_arrow_preview_transition()
+		# else: stay in COMBAT_IDLE, other attackers highlighted yellow
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if _is_processing_input:
