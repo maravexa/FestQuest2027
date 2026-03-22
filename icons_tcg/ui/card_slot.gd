@@ -62,9 +62,9 @@ var _portrait_guild_fallback: ColorRect = null
 # Stance row — two element-colored cells side by side
 var _portrait_stance_row: HBoxContainer = null
 var _portrait_atk_cell: PanelContainer = null
-var _portrait_atk_mod_label: RichTextLabel = null
+var _portrait_atk_mod_container: HBoxContainer = null
 var _portrait_def_cell: PanelContainer = null
-var _portrait_def_mod_label: RichTextLabel = null
+var _portrait_def_mod_container: HBoxContainer = null
 var _portrait_gear_type_label: Label = null
 
 # Current stance — used to determine card frame aspect ratio.
@@ -115,8 +115,7 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_font_size_override("font_size", 16)
 		lbl.add_theme_constant_override("outline_size", 5)
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
-	for rtl: RichTextLabel in [_portrait_atk_mod_label, _portrait_def_mod_label]:
-		rtl.add_theme_font_size_override("normal_font_size", 15)
+	# modifier squares use per-square Label font overrides set in _add_modifier_square
 	if _portrait_gear_type_label != null:
 		_portrait_gear_type_label.add_theme_font_size_override("font_size", 13)
 		_portrait_gear_type_label.add_theme_constant_override("outline_size", 3)
@@ -246,26 +245,24 @@ func _build_portrait_layout() -> void:
 	_portrait_atk_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.add_child(_portrait_atk_cell)
 
-	_portrait_atk_mod_label = RichTextLabel.new()
-	_portrait_atk_mod_label.bbcode_enabled = true
-	_portrait_atk_mod_label.fit_content = true
-	_portrait_atk_mod_label.scroll_active = false
-	_portrait_atk_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_atk_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_atk_cell.add_child(_portrait_atk_mod_label)
+	_portrait_atk_mod_container = HBoxContainer.new()
+	_portrait_atk_mod_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	_portrait_atk_mod_container.add_theme_constant_override("separation", 3)
+	_portrait_atk_mod_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_atk_mod_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_atk_cell.add_child(_portrait_atk_mod_container)
 
 	_portrait_def_cell = PanelContainer.new()
 	_portrait_def_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_def_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_stance_row.add_child(_portrait_def_cell)
 
-	_portrait_def_mod_label = RichTextLabel.new()
-	_portrait_def_mod_label.bbcode_enabled = true
-	_portrait_def_mod_label.fit_content = true
-	_portrait_def_mod_label.scroll_active = false
-	_portrait_def_mod_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_portrait_def_mod_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_portrait_def_cell.add_child(_portrait_def_mod_label)
+	_portrait_def_mod_container = HBoxContainer.new()
+	_portrait_def_mod_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	_portrait_def_mod_container.add_theme_constant_override("separation", 3)
+	_portrait_def_mod_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait_def_mod_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_portrait_def_cell.add_child(_portrait_def_mod_container)
 
 	_portrait_gear_type_label = Label.new()
 	_portrait_gear_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -553,40 +550,59 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
 	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
 
-	_style_cell(_portrait_atk_cell, _portrait_atk_mod_label, atk_color, atk_ability)
-	_style_cell(_portrait_def_cell, _portrait_def_mod_label, def_color, def_ability)
+	_style_cell(_portrait_atk_cell, _portrait_atk_mod_container, atk_color, atk_ability)
+	_style_cell(_portrait_def_cell, _portrait_def_mod_container, def_color, def_ability)
 
-func _style_cell(cell: PanelContainer, label: RichTextLabel, element_color: Color, ability: CardAbility) -> void:
+func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
 	style.corner_radius_top_left = 2
 	style.corner_radius_top_right = 2
 	style.corner_radius_bottom_left = 2
 	style.corner_radius_bottom_right = 2
-	style.content_margin_top = 1
-	style.content_margin_bottom = 1
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
 	style.content_margin_left = 2
 	style.content_margin_right = 2
 	cell.add_theme_stylebox_override("panel", style)
 
-	label.add_theme_font_size_override("normal_font_size", 14)
+	for child: Node in mod_container.get_children():
+		child.queue_free()
 
 	if ability == null:
-		label.bbcode_text = "[center][color=#888888]0[/color][/center]"
 		return
 
-	var parts: Array[String] = []
 	if ability.damage_modifier != 0:
-		parts.append("[color=#CC2222]%d[/color]" % ability.damage_modifier)
+		_add_modifier_square(mod_container, ability.damage_modifier, Color("#CC2222"))
 	if ability.shield_modifier != 0:
-		parts.append("[color=#4488FF]%d[/color]" % ability.shield_modifier)
+		_add_modifier_square(mod_container, ability.shield_modifier, Color("#4488FF"))
 	if ability.speed_modifier != 0:
-		parts.append("[color=#AA44FF]%d[/color]" % ability.speed_modifier)
+		_add_modifier_square(mod_container, ability.speed_modifier, Color("#AA44FF"))
 
-	if parts.is_empty():
-		parts.append("[color=#888888]0[/color]")
+func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Color) -> void:
+	var square := PanelContainer.new()
+	var square_style := StyleBoxFlat.new()
+	square_style.bg_color = stat_color
+	square_style.corner_radius_top_left = 2
+	square_style.corner_radius_top_right = 2
+	square_style.corner_radius_bottom_left = 2
+	square_style.corner_radius_bottom_right = 2
+	square_style.content_margin_top = 1
+	square_style.content_margin_bottom = 1
+	square_style.content_margin_left = 3
+	square_style.content_margin_right = 3
+	square.add_theme_stylebox_override("panel", square_style)
 
-	label.bbcode_text = "[center]" + "  ".join(parts) + "[/center]"
+	var num_label := Label.new()
+	num_label.text = str(value)
+	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	num_label.add_theme_font_size_override("font_size", 12)
+	num_label.add_theme_color_override("font_color", Color.WHITE)
+	num_label.add_theme_constant_override("outline_size", 3)
+	num_label.add_theme_color_override("font_outline_color", Color.BLACK)
+
+	square.add_child(num_label)
+	container.add_child(square)
 
 func _update_art_panel(
 	art_panel: PanelContainer,
