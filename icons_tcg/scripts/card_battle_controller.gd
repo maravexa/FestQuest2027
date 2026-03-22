@@ -434,6 +434,18 @@ func _on_all_attacks_resolved() -> void:
 	match_manager.request_advance_to_end_phase()
 
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
+	# Handle dodge
+	if result.get("dodged", false):
+		_combat_log.add_event("DODGE: %s evaded %s's attack!" % [target.definition.card_name, attacker.definition.card_name], "keywords")
+		_log_keyword_events(result)
+		_refresh_all()
+		return
+	# Handle immunity (ROTBORN)
+	if result.get("immune", false):
+		_log_keyword_events(result)
+		_refresh_all()
+		return
+
 	var hp_lost: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
 	var total_dmg: int = hp_lost + shield_abs
@@ -447,6 +459,9 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	if result.get("killed", false):
 		msg += " — KILLED!"
 	_combat_log.add_event(msg, "combat")
+
+	# Log keyword events from the pipeline
+	_log_keyword_events(result)
 
 	# Flash arrow from attacker to target
 	if _attack_arrows_overlay != null:
@@ -497,6 +512,12 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 				)
 
 	_refresh_all()
+
+## Logs keyword events from the attack result dictionary.
+func _log_keyword_events(result: Dictionary) -> void:
+	var events: Array = result.get("keyword_events", [])
+	for event: Dictionary in events:
+		_combat_log.add_event(event.get("text", ""), "keywords")
 
 func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
 	var chain_from: Vector2 = _game_board.get_card_global_center(attacker)

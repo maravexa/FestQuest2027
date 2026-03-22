@@ -59,6 +59,16 @@ var consumable_used_this_turn: bool = false   ## 1 consumable per creature per t
 
 var combat_turns_remaining: int = 0  ## Set from speed stat at start of COMBAT phase
 var _combat_turns_set: bool = false  ## True after stance is committed on first attack
+var turns_on_board: int = 0  ## Incremented each draw phase for STEALTH_100 tracking
+var ward_triggered_this_combat: bool = false  ## TRANSMUTATION_WARD: once per combat phase
+
+# ---------------------------------------------------------------------------
+# Dodge buff (from special cards granting temporary dodge)
+# ---------------------------------------------------------------------------
+
+var dodge_buff_active: bool = false
+var dodge_buff_chance: float = 0.0
+var dodge_buff_turns: int = 0
 
 # ---------------------------------------------------------------------------
 # Buffs & status
@@ -265,6 +275,13 @@ func tick_buffs() -> void:
 		_remove_stat_modifier(buffs[idx]["stat"], buffs[idx]["amount"])
 		buffs.remove_at(idx)
 
+	# Tick dodge buff
+	if dodge_buff_active:
+		dodge_buff_turns -= 1
+		if dodge_buff_turns <= 0:
+			dodge_buff_active = false
+			dodge_buff_chance = 0.0
+
 # ---------------------------------------------------------------------------
 # Queries
 # ---------------------------------------------------------------------------
@@ -278,7 +295,12 @@ func can_attack() -> bool:
 
 ## Returns true if this creature can be targeted by attacks.
 func can_be_targeted() -> bool:
-	return creature_state != Constants.CreatureState.SLEEPING
+	if creature_state == Constants.CreatureState.SLEEPING:
+		return false
+	# STEALTH_100: untargetable on first turn after spawning
+	if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
+		return false
+	return true
 
 ## Returns true if the card still has positive HP.
 func is_alive() -> bool:

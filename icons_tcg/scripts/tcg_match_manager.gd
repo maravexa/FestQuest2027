@@ -229,8 +229,9 @@ func _execute_draw_phase() -> void:
 	current_phase = Constants.TurnPhase.DRAW
 	phase_changed.emit(current_phase)
 
-	# 1. Advance creature states
+	# 1. Advance creature states and track turns on board
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
+		card.turns_on_board += 1
 		var prev_state: Constants.CreatureState = card.creature_state
 		var new_state: Constants.CreatureState = card.advance_state()
 		if new_state != prev_state:
@@ -533,6 +534,13 @@ func _execute_combat_phase() -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.prepare_for_combat()
 
+	# 2. Reset per-combat-phase keyword flags for all creatures
+	var all_combat_creatures: Array[TCGCardInstance] = []
+	all_combat_creatures.append_array(board_state.get_all_creatures(true))
+	all_combat_creatures.append_array(board_state.get_all_creatures(false))
+	for card: TCGCardInstance in all_combat_creatures:
+		card.ward_triggered_this_combat = false
+
 	# 2. Get attackers in slot order: front row L→R, then back row L→R
 	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(is_player_turn)
 
@@ -725,27 +733,83 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 # Attack resolution
 # ---------------------------------------------------------------------------
 
-## Resolves a single attack from attacker to target.
+## Resolves a single attack from attacker to target following the keyword pipeline.
+## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
+##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
+##   TRANSMUTATION_WARD → REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
-	var effective_attack: int = attacker.get_effective_attack()
 	var attack_element: Constants.ElementType = attacker.definition.get_attack_element()
 
-	var damage_result: Dictionary = target.take_damage(effective_attack)
+	# Step 2: DODGE check
+	var dodge_chance: float = 0.0
+	if target.has_keyword(&"DODGE_50"):
+		dodge_chance = 0.5
+	if target.dodge_buff_active and target.dodge_buff_chance > dodge_chance:
+		dodge_chance = target.dodge_buff_chance
+
+	if dodge_chance > 0.0 and randf() < dodge_chance:
+		var dodge_result: Dictionary = {
+			"dodged": true, "shield_absorbed": 0, "hp_lost": 0,
+			"killed": false, "overkill": 0, "total_damage": 0,
+			"keyword_events": [{"keyword": "DODGE", "text": "DODGE: %s evaded the attack!" % target.definition.card_name}],
+		}
+		attack_resolved.emit(attacker, target, dodge_result)
+		return
+
+	# Step 3: Calculate base damage
+	var effective_damage: int = attacker.get_effective_attack()
+	var keyword_events: Array[Dictionary] = []
+
+	# Step 4: UNDEAD_BANE — +50% damage to undead
+	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
+		effective_damage = int(ceil(float(effective_damage) * 1.5))
+		keyword_events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
+
+	# Step 5: BOUNTY_HUNTER — +1 damage to Icons
+	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
+		effective_damage += 1
+		keyword_events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
+
+	# Step 6: HIGH_HEAT — target resists fire (50% damage, floored)
+	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
+		effective_damage = int(effective_damage * 0.5)
+		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
+
+	# Step 7: ROTBORN — target immune to poison (zero damage, no stacks)
+	if target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON:
+		var immune_result: Dictionary = {
+			"dodged": false, "shield_absorbed": 0, "hp_lost": 0,
+			"killed": false, "overkill": 0, "total_damage": 0, "immune": true,
+			"keyword_events": [{"keyword": "ROTBORN", "text": "ROTBORN: %s is immune to poison!" % target.definition.card_name}],
+		}
+		attack_resolved.emit(attacker, target, immune_result)
+		return
+
+	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
+	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
+		effective_damage = int(effective_damage * 0.5)
+
+	# Step 9: Apply damage (shields first, then HP)
+	var damage_result: Dictionary = target.take_damage(effective_damage)
+	damage_result["keyword_events"] = keyword_events
+
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
 	if attacker.controller_is_player:
 		match_stats["player_damage_dealt"] += dealt
 	else:
 		match_stats["opponent_damage_dealt"] += dealt
-	attack_resolved.emit(attacker, target, damage_result)
 
-	# Elemental proc via EffectElements
+	# Step 10: Element stacks (elemental proc)
 	if attacker.definition.attack_ability != null:
-		var proc_chance: int = attacker.definition.attack_ability.elemental_chance
-		var elem_result: Dictionary = EffectElements.apply_element_on_hit(
-			attacker, target, attack_element, proc_chance
-		)
-		if elem_result["applied"]:
-			element_stack_applied.emit(target, elem_result["element"], elem_result["new_count"])
+		# ROTBORN blocks poison stack application
+		var skip_element: bool = target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON
+		if not skip_element:
+			var proc_chance: int = attacker.definition.attack_ability.elemental_chance
+			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
+				attacker, target, attack_element, proc_chance
+			)
+			if elem_result["applied"]:
+				element_stack_applied.emit(target, elem_result["element"], elem_result["new_count"])
 
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
@@ -753,21 +817,106 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 			target.is_stunned = true
 			creature_stunned.emit(target)
 
-	# Momentum chain on kill with overkill — delegates to EffectMomentum
-	if damage_result["killed"] and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
-		var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(
-			attacker, target, damage_result["overkill"], board_state
-		)
-		for cr: Dictionary in chain_results:
-			if cr.get("killed", false) and cr["target"] != null:
-				_handle_creature_death(cr["target"])
-		momentum_chain.emit(attacker, chain_results)
+	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
+	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
+		attacker.current_hp = mini(attacker.current_hp + 1, attacker.max_hp)
+		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains 1 HP!" % attacker.definition.card_name})
+
+	# Step 12: TRANSMUTATION_WARD — survive HP damage → +1 max HP, +1 current HP (once per combat)
+	if target.has_keyword(&"TRANSMUTATION_WARD") and target.is_alive() and damage_result["hp_lost"] > 0 and not target.ward_triggered_this_combat:
+		target.max_hp += 1
+		target.current_hp += 1
+		target.ward_triggered_this_combat = true
+		keyword_events.append({"keyword": "TRANSMUTATION_WARD", "text": "TRANSMUTATION_WARD: %s grows stronger! (max HP now %d)" % [target.definition.card_name, target.max_hp]})
+
+	# Step 13: REFLECT_MELEE — if attacker used melee, reflect X damage back
+	if _is_melee_attack(attacker) and target.is_alive():
+		var reflect_value: int = _get_reflect_value(target)
+		if reflect_value > 0:
+			attacker.current_hp -= reflect_value
+			keyword_events.append({"keyword": "REFLECT_MELEE", "text": "REFLECT: %s reflects %d damage back to %s!" % [target.definition.card_name, reflect_value, attacker.definition.card_name]})
+			if attacker.current_hp <= 0:
+				_handle_creature_death(attacker)
+
+	# Step 14: ELEMENTAL_PARRY — if attacker used melee and survived, apply 1 stack of target's defense element
+	if _is_melee_attack(attacker) and attacker.is_alive() and target.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
+		if target.definition.defense_ability:
+			var parry_element: Constants.ElementType = target.definition.defense_ability.element
+			if parry_element in Constants.STACKING_ELEMENTS:
+				attacker.apply_element_stack(parry_element, 1)
+				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
+				element_stack_applied.emit(attacker, parry_element, parry_count)
+				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "PARRY: %s applies 1 %s stack to %s!" % [target.definition.card_name, Constants.ElementType.keys()[parry_element], attacker.definition.card_name]})
+
+	attack_resolved.emit(attacker, target, damage_result)
+
+	# Step 15: Kill check
+	if damage_result["killed"]:
+		# LOOT check before graveyard
+		if attacker.has_keyword(&"LOOT") or attacker.has_keyword(&"LOOT!"):
+			_resolve_loot(attacker, target)
+
+		_handle_creature_death(target)
+
+		# MOMENTUM chain
+		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
+			var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(
+				attacker, target, damage_result["overkill"], board_state
+			)
+			for cr: Dictionary in chain_results:
+				if cr.get("killed", false) and cr["target"] != null:
+					_handle_creature_death(cr["target"])
+			momentum_chain.emit(attacker, chain_results)
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> void:
 	var effective_attack: int = attacker.get_effective_attack()
 	board_state.damage_player(target_is_player, effective_attack)
 
+# ---------------------------------------------------------------------------
+# Keyword helpers
+# ---------------------------------------------------------------------------
+
+## Returns true if the attacker's attack is melee (not RANGED or SPELL).
+func _is_melee_attack(attacker: TCGCardInstance) -> bool:
+	if attacker.definition.attack_ability:
+		return attacker.definition.attack_ability.attack_type == Constants.AttackType.MELEE
+	return true  # default to melee if no ability defined
+
+## Returns the reflect damage value for a creature with REFLECT_MELEE_X keyword.
+func _get_reflect_value(creature: TCGCardInstance) -> int:
+	for keyword: StringName in creature.definition.keywords:
+		var kw_str: String = str(keyword)
+		if kw_str.begins_with("REFLECT_MELEE_"):
+			var value_str: String = kw_str.substr("REFLECT_MELEE_".length())
+			if value_str.is_valid_int():
+				return value_str.to_int()
+	# Fallback: check defense_ability damage_modifier
+	if creature.definition.defense_ability and creature.definition.defense_ability.damage_modifier > 0:
+		if creature.has_keyword(&"REFLECT_MELEE"):
+			return creature.definition.defense_ability.damage_modifier
+	return 0
+
+## Resolves LOOT keyword on kill — 50% chance to steal each equipped gear to hand.
+func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
+	var gear_slots: Array = [
+		target.equipped_weapon,
+		target.equipped_shield_gear,
+		target.equipped_armor,
+		target.equipped_amulet,
+	]
+	for gear: Variant in gear_slots:
+		if gear == null:
+			continue
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if randf() < 0.5:
+			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
+			attacker_hand.append(gear_card)
+	# Clear gear from the dead creature
+	target.equipped_weapon = null
+	target.equipped_shield_gear = null
+	target.equipped_armor = null
+	target.equipped_amulet = null
 
 # ---------------------------------------------------------------------------
 # END phase — automatic
