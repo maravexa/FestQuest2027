@@ -172,6 +172,29 @@ func _build_ui() -> void:
 	_info_label.size_flags_stretch_ratio = 1.0
 	vbox.add_child(_info_label)
 
+const STAT_COLORS := {
+	"hp": Color("#22CC22"),
+	"dmg": Color("#CC2222"),
+	"shd": Color("#4488FF"),
+	"spd": Color("#AA44FF"),
+}
+
+func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
+	if value == default_value:
+		label.text = "●"
+		label.add_theme_font_size_override("font_size", 10)
+		label.add_theme_color_override("font_color", stat_color)
+		label.add_theme_constant_override("outline_size", 2)
+		label.add_theme_color_override("font_outline_color", Color.WHITE)
+	else:
+		label.text = str(value)
+		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_color_override("font_color", stat_color)
+		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -195,14 +218,10 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_stats_panel_style.bg_color = guild_dark
 
 	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
-	_hp_label.text = str(card.current_hp)
-	_hp_label.add_theme_color_override("font_color", Color("#22CC22"))
-	_d_label.text = str(card.get_effective_attack())
-	_d_label.add_theme_color_override("font_color", Color("#CC2222"))
-	_s_label.text = str(card.current_shield)
-	_s_label.add_theme_color_override("font_color", Color("#4488FF"))
-	_t_label.text = str(card.get_effective_speed())
-	_t_label.add_theme_color_override("font_color", Color("#AA44FF"))
+	_set_stat_label(_hp_label, card.current_hp, 0, STAT_COLORS.hp)
+	_set_stat_label(_d_label, card.get_effective_attack(), 0, STAT_COLORS.dmg)
+	_set_stat_label(_s_label, card.current_shield, 0, STAT_COLORS.shd)
+	_set_stat_label(_t_label, card.get_effective_speed(), 1, STAT_COLORS.spd)
 
 	# Vibrant guild-colored border
 	_base_style.border_color = guild_color
