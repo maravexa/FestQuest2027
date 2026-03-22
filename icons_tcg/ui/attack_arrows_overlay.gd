@@ -1,24 +1,30 @@
 ## AttackArrowsOverlay — draws attack arrows from attacker to target.
 ## Sits as a full-rect overlay above the board. mouse_filter = IGNORE so clicks pass through.
 ## Supports two modes:
-##   Flash arrows     — appear on attack resolution, fade out over FLASH_DURATION seconds.
-##   Persistent arrows — appear during end-of-combat preview, stay until cleared.
+##   Flash arrows     — animate as traveling projectiles (travel → hold → fade), then expire.
+##   Persistent arrows — appear during end-of-combat preview, static, stay until cleared.
 class_name AttackArrowsOverlay
 extends Control
 
-## Active arrows — each has a lifetime and current opacity.
+## Active arrows.
 ## Each entry: {
-##   from_pos: Vector2,
-##   to_pos: Vector2,
+##   from_pos: Vector2,       # local space
+##   to_pos: Vector2,         # local space
 ##   damage: int,
 ##   element: Constants.ElementType,
-##   opacity: float,       # current opacity (1.0 = full, fades to 0.0)
-##   lifetime: float,      # -1 = persistent (preview), >0 = seconds remaining (flash)
-##   max_lifetime: float,  # original lifetime for calculating fade
+##   offset: Vector2,         # perpendicular offset for parallel arrows (local space)
+##   age: float,              # seconds since creation
+##   total_lifetime: float,
+##   travel_time: float,      # Phase 1: head moves from source to target
+##   hold_time: float,        # Phase 2: full arrow visible, damage number shown
+##   is_persistent: bool,     # preview arrows — no animation, never expire
 ## }
 var _arrows: Array[Dictionary] = []
 
-const FLASH_DURATION: float = 1.0  # seconds to fade out
+const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
+const HOLD_TIME: float = 0.50      # full arrow holds before fading
+const FADE_TIME: float = 0.25      # tail dissolves toward head
+const TOTAL_LIFETIME: float = 1.0  # TRAVEL + HOLD + FADE
 
 func _process(delta: float) -> void:
 	var needs_redraw := false
@@ -26,14 +32,11 @@ func _process(delta: float) -> void:
 
 	for i in range(_arrows.size()):
 		var arrow := _arrows[i]
-		if arrow.lifetime > 0:
-			# Flash arrow — decrement lifetime, fade opacity
-			arrow.lifetime -= delta
-			arrow.opacity = clampf(arrow.lifetime / arrow.max_lifetime, 0.0, 1.0)
+		if not arrow.is_persistent:
+			arrow.age += delta
 			needs_redraw = true
-			if arrow.lifetime <= 0:
+			if arrow.age >= arrow.total_lifetime:
 				to_remove.append(i)
-		# Persistent arrows (lifetime == -1) don't fade
 
 	# Remove expired flash arrows (reverse order to preserve indices)
 	for i in range(to_remove.size() - 1, -1, -1):
@@ -42,25 +45,24 @@ func _process(delta: float) -> void:
 	if needs_redraw or not to_remove.is_empty():
 		queue_redraw()
 
-	# Disable processing when no flash arrows remain
-	var has_flash := false
-	for arrow: Dictionary in _arrows:
-		if arrow.lifetime > 0:
-			has_flash = true
-			break
-	if not has_flash:
+	if _arrows.is_empty():
 		set_process(false)
 
-## Add a flash arrow — appears bright and fades out over FLASH_DURATION seconds.
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType) -> void:
+## Add a flash arrow — travels from source to target, holds, then fades out.
+## offset is a perpendicular displacement in global space used for parallel parry arrows.
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO) -> void:
+	var local_offset: Vector2 = get_global_transform().affine_inverse().basis_xform(offset)
 	_arrows.append({
-		"from_pos": get_global_transform().affine_inverse() * from_global,
-		"to_pos": get_global_transform().affine_inverse() * to_global,
+		"from_pos": to_local(from_global) + local_offset,
+		"to_pos": to_local(to_global) + local_offset,
 		"damage": damage,
 		"element": element,
-		"opacity": 1.0,
-		"lifetime": FLASH_DURATION,
-		"max_lifetime": FLASH_DURATION,
+		"offset": local_offset,
+		"age": 0.0,
+		"total_lifetime": TOTAL_LIFETIME,
+		"travel_time": TRAVEL_TIME,
+		"hold_time": HOLD_TIME,
+		"is_persistent": false,
 	})
 	set_process(true)
 	queue_redraw()
@@ -69,24 +71,26 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 ## arrow_data entries must have: from_global, to_global, damage, element.
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing persistent arrows, keep flash arrows
-	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return a.lifetime > 0)
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
 
-	# Add new persistent ones
 	for data: Dictionary in arrow_data:
 		_arrows.append({
-			"from_pos": get_global_transform().affine_inverse() * data.from_global,
-			"to_pos": get_global_transform().affine_inverse() * data.to_global,
+			"from_pos": to_local(data.from_global),
+			"to_pos": to_local(data.to_global),
 			"damage": data.damage,
 			"element": data.element,
-			"opacity": 1.0,
-			"lifetime": -1.0,  # persistent
-			"max_lifetime": -1.0,
+			"offset": Vector2.ZERO,
+			"age": 0.0,
+			"total_lifetime": 0.0,
+			"travel_time": 0.0,
+			"hold_time": 0.0,
+			"is_persistent": true,
 		})
 	queue_redraw()
 
-## Clear persistent arrows only (flash arrows fade on their own).
+## Clear persistent arrows only (flash arrows animate on their own).
 func clear_persistent_arrows() -> void:
-	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return a.lifetime > 0)
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
 	queue_redraw()
 
 ## Clear everything.
@@ -104,14 +108,10 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var to: Vector2 = arrow.to_pos
 	var damage: int = arrow.damage
 	var element: Constants.ElementType = arrow.element
-	var opacity: float = arrow.opacity
+	var age: float = arrow.age
+	var is_persistent: bool = arrow.is_persistent
 
-	if opacity <= 0.01:
-		return
-
-	# Element color with current opacity
-	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#947A66"))
-	element_color.a = opacity
+	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#B09980"))
 
 	# Arrow thickness based on damage
 	var thickness: float
@@ -128,65 +128,119 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
 	var border_color: Color
 	if brightness > 0.5:
-		border_color = Color(0.1, 0.1, 0.1, opacity * 0.8)
+		border_color = Color(0.1, 0.1, 0.1)
 	else:
-		border_color = Color(0.85, 0.85, 0.85, opacity * 0.7)
+		border_color = Color(0.85, 0.85, 0.85)
 
-	# Border line (thicker, drawn first)
-	draw_line(from, to, border_color, thickness + 2.5, true)
+	# --- Compute animation state ---
+	var head_t: float = 1.0      # how far the head has traveled (0=source, 1=target)
+	var tail_t: float = 0.0      # how far the tail has dissolved (0=source, 1=target)
+	var opacity: float = 1.0
+	var show_damage_number: bool = false
 
-	# Main arrow line
-	draw_line(from, to, element_color, thickness, true)
+	if is_persistent:
+		head_t = 1.0
+		tail_t = 0.0
+		opacity = 1.0
+		show_damage_number = true
+	else:
+		var travel_time: float = arrow.travel_time
+		var hold_time: float = arrow.hold_time
+		var fade_start: float = travel_time + hold_time
 
-	# Arrowhead
+		if age < travel_time:
+			# Phase 1: TRAVEL — head moves toward target
+			head_t = age / travel_time
+			tail_t = 0.0
+			opacity = 1.0
+			show_damage_number = false
+		elif age < fade_start:
+			# Phase 2: HOLD — full arrow visible, damage number shown
+			head_t = 1.0
+			tail_t = 0.0
+			opacity = 1.0
+			show_damage_number = true
+		else:
+			# Phase 3: FADE — tail dissolves toward head
+			head_t = 1.0
+			var fade_progress: float = (age - fade_start) / (arrow.total_lifetime - fade_start)
+			tail_t = fade_progress
+			opacity = 1.0 - fade_progress
+			show_damage_number = true
+
+	# Actual draw positions
+	var draw_from: Vector2 = from.lerp(to, tail_t)  # tail position
+	var draw_to: Vector2 = from.lerp(to, head_t)    # head position
+
+	# Skip if segment is too short to draw meaningfully
+	if draw_from.distance_to(draw_to) < 2.0:
+		return
+
+	var line_color := Color(element_color.r, element_color.g, element_color.b, opacity)
+	var border_draw := Color(border_color.r, border_color.g, border_color.b, opacity * 0.8)
+
+	# Border line
+	draw_line(draw_from, draw_to, border_draw, thickness + 2.5, true)
+
+	# Main line
+	draw_line(draw_from, draw_to, line_color, thickness, true)
+
+	# Bright projectile head glow during travel phase
+	if not is_persistent and age < arrow.travel_time:
+		var glow_color := Color(
+			minf(element_color.r + 0.3, 1.0),
+			minf(element_color.g + 0.3, 1.0),
+			minf(element_color.b + 0.3, 1.0),
+			opacity
+		)
+		draw_circle(draw_to, thickness + 2.0, glow_color)
+
+	# Arrowhead at the head position
 	var direction: Vector2 = (to - from).normalized()
 	var perpendicular: Vector2 = Vector2(-direction.y, direction.x)
 	var head_size: float = thickness * 3.0
-	var head_base: Vector2 = to - direction * head_size
+	var head_base: Vector2 = draw_to - direction * head_size
 
-	# Border arrowhead
 	var head_points := PackedVector2Array([
-		to,
+		draw_to,
 		head_base + perpendicular * head_size * 0.5,
 		head_base - perpendicular * head_size * 0.5,
 	])
-	draw_colored_polygon(head_points, border_color)
+	draw_colored_polygon(head_points, border_draw)
 
-	# Inner arrowhead
 	var inner_size: float = head_size * 0.7
-	var inner_base: Vector2 = to - direction * inner_size
+	var inner_base: Vector2 = draw_to - direction * inner_size
 	var inner_points := PackedVector2Array([
-		to,
+		draw_to,
 		inner_base + perpendicular * inner_size * 0.5,
 		inner_base - perpendicular * inner_size * 0.5,
 	])
-	draw_colored_polygon(inner_points, element_color)
+	draw_colored_polygon(inner_points, line_color)
 
-	# Damage number at midpoint
-	var midpoint: Vector2 = (from + to) * 0.5
-	var text_offset: Vector2 = perpendicular * (thickness + 8.0)
-	var text_pos: Vector2 = midpoint + text_offset
+	# Damage number — only during hold and fade phases
+	if show_damage_number and damage > 0:
+		var midpoint: Vector2 = (from + to) * 0.5
+		var text_offset: Vector2 = perpendicular * (thickness + 10.0)
+		var text_pos: Vector2 = midpoint + text_offset
 
-	var font: Font = ThemeDB.fallback_font
-	var font_size: int = int(10 + thickness)
-	var damage_text: String = str(damage)
-	var text_size: Vector2 = font.get_string_size(damage_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+		var font: Font = ThemeDB.fallback_font
+		var font_size: int = int(10 + thickness)
+		var damage_text: String = str(damage)
+		var text_size: Vector2 = font.get_string_size(damage_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
 
-	# Background pill
-	var pill_rect := Rect2(
-		text_pos - Vector2(text_size.x * 0.5 + 4.0, text_size.y * 0.5 + 2.0),
-		text_size + Vector2(8.0, 4.0)
-	)
-	var pill_bg := Color(0.0, 0.0, 0.0, opacity * 0.7)
-	var pill_border := Color(element_color.r, element_color.g, element_color.b, opacity * 0.8)
-	draw_rect(pill_rect, pill_bg, true)
-	draw_rect(pill_rect, pill_border, false, 1.5)
+		var pill_rect := Rect2(
+			text_pos - Vector2(text_size.x * 0.5 + 4.0, text_size.y * 0.5 + 2.0),
+			text_size + Vector2(8.0, 4.0)
+		)
+		var pill_bg := Color(0.0, 0.0, 0.0, opacity * 0.7)
+		var pill_border := Color(element_color.r, element_color.g, element_color.b, opacity * 0.8)
+		draw_rect(pill_rect, pill_bg, true)
+		draw_rect(pill_rect, pill_border, false, 1.5)
 
-	# Damage number: shadow then colored text
-	var text_draw_pos: Vector2 = text_pos - Vector2(text_size.x * 0.5, -text_size.y * 0.3)
-	var shadow_color := Color(0.0, 0.0, 0.0, opacity * 0.8)
-	var text_color := Color(element_color.r, element_color.g, element_color.b, opacity)
-	draw_string(font, text_draw_pos + Vector2(1.0, 1.0), damage_text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_color)
-	draw_string(font, text_draw_pos, damage_text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+		var text_draw_pos: Vector2 = text_pos - Vector2(text_size.x * 0.5, -text_size.y * 0.3)
+		var shadow_color := Color(0.0, 0.0, 0.0, opacity * 0.8)
+		var text_color := Color(element_color.r, element_color.g, element_color.b, opacity)
+		draw_string(font, text_draw_pos + Vector2(1.0, 1.0), damage_text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_color)
+		draw_string(font, text_draw_pos, damage_text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
