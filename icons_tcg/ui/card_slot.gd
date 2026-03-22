@@ -337,7 +337,7 @@ func _build_pip_overlay() -> void:
 
 	_pip_row = HBoxContainer.new()
 	_pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pip_row.add_theme_constant_override("separation", 4)
+	_pip_row.add_theme_constant_override("separation", 1)
 	_pip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pip_row.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pip_overlay.add_child(_pip_row)
@@ -514,6 +514,9 @@ func _update_bottom_row(card: TCGCardInstance) -> void:
 		_update_stance_cells(card)
 
 func _get_gear_subtype_name(definition: CardDefinition) -> String:
+	# Check card_class FIRST — Special cards have their own class
+	if definition.card_class == Constants.CardClass.SPECIAL:
+		return "SPECIAL"
 	if definition.get("gear_subtype") != null:
 		var key: String = Constants.GearSubtype.keys()[definition.gear_subtype]
 		if key == "CONSUMABLE":
@@ -530,6 +533,8 @@ func _get_gear_subtype_name(definition: CardDefinition) -> String:
 		return "AMULET"
 	elif "POTION" in subclass or "CONSUMABLE" in subclass:
 		return "POTION"
+	elif "SPECIAL" in subclass:
+		return "SPECIAL"
 	return "GEAR"
 
 func _update_stance_cells(card_instance: TCGCardInstance) -> void:
@@ -615,10 +620,11 @@ func _update_pips(card_instance: TCGCardInstance) -> void:
 
 	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
 		var stacks: int = card_instance.element_stacks.get(element, 0)
-		if stacks > 0:
+		var color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
+		# One pip per stack — 4 fire stacks = 4 red circles
+		for _i: int in range(stacks):
 			var pip: ElementPip = _PIP_SCENE.instantiate() as ElementPip
-			var color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-			pip.setup(color, stacks)
+			pip.setup(color)
 			_pip_row.add_child(pip)
 
 func _update_overlays(card_instance: TCGCardInstance) -> void:

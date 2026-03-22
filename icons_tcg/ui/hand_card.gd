@@ -261,6 +261,9 @@ func _update_bottom_row(card: TCGCardInstance) -> void:
 		_update_stance_cells(card)
 
 func _get_gear_subtype_name(definition: CardDefinition) -> String:
+	# Check card_class FIRST — Special cards have their own class
+	if definition.card_class == Constants.CardClass.SPECIAL:
+		return "SPECIAL"
 	if definition.get("gear_subtype") != null:
 		var key: String = Constants.GearSubtype.keys()[definition.gear_subtype]
 		if key == "CONSUMABLE":
@@ -277,6 +280,8 @@ func _get_gear_subtype_name(definition: CardDefinition) -> String:
 		return "AMULET"
 	elif "POTION" in subclass or "CONSUMABLE" in subclass:
 		return "POTION"
+	elif "SPECIAL" in subclass:
+		return "SPECIAL"
 	return "GEAR"
 
 func _update_stance_cells(card: TCGCardInstance) -> void:

@@ -396,7 +396,8 @@ func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -
 	return true
 
 ## Player request: play a special card.
-func request_play_special(hand_index: int, _target: Variant) -> bool:
+## Pass target=null for untargeted (AoE/buff) specials; pass a TCGCardInstance for targeted ones.
+func request_play_special(hand_index: int, target: Variant = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return false
 	if match_state != MatchState.IN_PROGRESS:
@@ -412,12 +413,46 @@ func request_play_special(hand_index: int, _target: Variant) -> bool:
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
 		return false
 
+	# Resolve the special effect before removing from hand
+	if target != null:
+		_resolve_targeted_special(special_card, target as TCGCardInstance)
+	else:
+		_resolve_untargeted_special(special_card)
+
 	hand.remove_at(hand_index)
 	active_specials_played += 1
 	match_stats["player_specials_used"] += 1
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, {})
 	return true
+
+func _resolve_untargeted_special(card: TCGCardInstance) -> void:
+	var is_current: bool = is_player_turn
+	# AoE damage to all enemies
+	if card.definition.attack_ability != null and card.definition.attack_ability.damage_modifier > 0:
+		var damage: int = card.definition.attack_ability.damage_modifier
+		var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_current)
+		for enemy: TCGCardInstance in enemies:
+			var result: Dictionary = enemy.take_damage(damage)
+			attack_resolved.emit(card, enemy, result)
+			if result["killed"]:
+				_handle_creature_death(enemy)
+	# Buff all allies
+	if card.definition.defense_ability != null and card.definition.defense_ability.shield_modifier > 0:
+		var shield_boost: int = card.definition.defense_ability.shield_modifier
+		var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_current)
+		for ally: TCGCardInstance in allies:
+			ally.current_shield += shield_boost
+
+func _resolve_targeted_special(card: TCGCardInstance, target: TCGCardInstance) -> void:
+	if card.definition.attack_ability != null and card.definition.attack_ability.damage_modifier > 0:
+		var damage: int = card.definition.attack_ability.damage_modifier
+		var result: Dictionary = target.take_damage(damage)
+		attack_resolved.emit(card, target, result)
+		if result["killed"]:
+			_handle_creature_death(target)
+	if card.definition.defense_ability != null and card.definition.defense_ability.shield_modifier > 0:
+		target.current_shield += card.definition.defense_ability.shield_modifier
 
 ## Player request: end the play phase and advance to combat.
 func request_end_play_phase() -> void:
