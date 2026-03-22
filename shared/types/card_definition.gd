@@ -34,6 +34,11 @@ extends Resource
 @export var unlock_source: StringName  ## Empty for non-exotics. Character ID for exotics.
 @export var creature_tag: StringName  ## For loot table matching: "scraphopper", "bonewraith", etc.
 
+@export_group("Special Targeting")
+@export var special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES
+@export var splash_radius: int = 0  ## 0 = no splash, 1 = 1 hop each side, 2 = 2 hops
+@export var splash_decay: int = 0   ## Damage reduction per hop. 0 = equal damage to all
+
 @export_group("Art")
 @export var art_battle: Texture2D
 @export var art_thumbnail: Texture2D

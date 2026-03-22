@@ -739,12 +739,13 @@ func _select_hand_card(hand_index: int) -> void:
 				_combat_log.add_event("Already played a Special this turn", "warning")
 				_cancel_current_selection()
 				return
-			if _is_special_targeted(card):
+			var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
+			if SpecialResolver.is_targeted(target_type):
 				# Targeted special — highlight valid targets and wait for player to pick
-				_highlight_special_targets(card)
+				_highlight_special_targets_by_type(card, target_type)
 				interaction_state = InteractionState.PLAY_CHOOSING_TARGET
 			else:
-				# Untargeted special — play immediately
+				# Untargeted — play immediately
 				var success: bool = match_manager.request_play_special(selected_hand_index, null)
 				if success:
 					_cancel_current_selection()
@@ -866,39 +867,8 @@ func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 		valid.append(c)
 	_game_board.highlight_valid_targets(valid, "valid_target")
 
-func _is_special_targeted(card: TCGCardInstance) -> bool:
-	var desc: String = ""
-	if card.definition.attack_ability:
-		desc += card.definition.attack_ability.description.to_lower()
-	if card.definition.defense_ability:
-		desc += card.definition.defense_ability.description.to_lower()
-	if card.definition.class_ability:
-		desc += card.definition.class_ability.description.to_lower()
-	var targeted_keywords: Array[String] = ["target", "one enemy", "one creature", "one ally", "steal", "bounce", "resurrect"]
-	for keyword: String in targeted_keywords:
-		if keyword in desc:
-			return true
-	return false
-
-func _highlight_special_targets(card: TCGCardInstance) -> void:
-	# Determine whether this special targets enemies or allies from its abilities
-	var desc: String = ""
-	if card.definition.attack_ability:
-		desc += card.definition.attack_ability.description.to_lower()
-	if card.definition.defense_ability:
-		desc += card.definition.defense_ability.description.to_lower()
-	if card.definition.class_ability:
-		desc += card.definition.class_ability.description.to_lower()
-	var enemy_keywords: Array[String] = ["one enemy", "steal", "bounce"]
-	_special_targeting_enemies = false
-	for keyword: String in enemy_keywords:
-		if keyword in desc:
-			_special_targeting_enemies = true
-			break
-	# Cards with a damage ability and "target" keyword default to targeting enemies
-	if not _special_targeting_enemies and card.definition.attack_ability \
-			and card.definition.attack_ability.damage_modifier > 0 and "target" in desc:
-		_special_targeting_enemies = true
+func _highlight_special_targets_by_type(card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
+	_special_targeting_enemies = SpecialResolver.targets_enemy_side(target_type)
 	if _special_targeting_enemies:
 		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
 		_game_board.highlight_valid_targets(enemies, "valid_target")
