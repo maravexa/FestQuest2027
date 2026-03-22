@@ -6,7 +6,7 @@
 ##   - Uses GameLayerMgr.pop_layer() to go back — never queue_free() itself.
 ##   - Never directly references the parent layer — communicates via signals or autoloads only.
 class_name TCGMainController
-extends Control
+extends PanelContainer
 
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
@@ -25,23 +25,32 @@ var _last_match_config: Dictionary = {}
 ## Whether the current/next battle should use sandbox mode.
 var _sandbox_mode: bool = false
 
-@onready var _deck_builder_btn: Button = $VBoxContainer/DeckBuilderButton
-@onready var _quickplay_btn: Button = $VBoxContainer/QuickplayButton
-@onready var _sandbox_btn: Button = $VBoxContainer/SandboxButton
-@onready var _brackets_btn: Button = $VBoxContainer/BracketsButton
-@onready var _back_btn: Button = $VBoxContainer/BackButton
-@onready var _menu_container: VBoxContainer = $VBoxContainer
+@onready var _title_label: Label = $CenterContainer/ContentColumn/TitleLabel
+@onready var _quickplay_btn: Button = $CenterContainer/ContentColumn/QuickplayButton
+@onready var _sandbox_btn: Button = $CenterContainer/ContentColumn/SandboxButton
+@onready var _back_btn: Button = $CenterContainer/ContentColumn/BackButton
+@onready var _menu_container: CenterContainer = $CenterContainer
 
 ## Active child scenes.
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
 
 func _ready() -> void:
-	_deck_builder_btn.pressed.connect(_on_deck_builder_pressed)
+	_setup_tcg_menu_styling()
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_sandbox_btn.pressed.connect(_on_sandbox_pressed)
-	_brackets_btn.pressed.connect(_on_brackets_pressed)
 	_back_btn.pressed.connect(_on_back_pressed)
+
+func _setup_tcg_menu_styling() -> void:
+	# Black background
+	MenuStyle.apply_black_background(self)
+
+	# Title — large, centered
+	MenuStyle.style_heading(_title_label, "ICONS & MINIONS", 36)
+
+	# Menu buttons — large, uniform width, centered
+	for btn: Button in [_quickplay_btn, _sandbox_btn, _back_btn]:
+		MenuStyle.style_menu_button(btn, 22, 350, 50)
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:
@@ -53,9 +62,6 @@ func setup(ctx: Dictionary) -> void:
 # Button handlers
 # ---------------------------------------------------------------------------
 
-func _on_deck_builder_pressed() -> void:
-	push_warning("TCGMainController: Deck Builder is coming in a future phase")
-
 func _on_quickplay_pressed() -> void:
 	_sandbox_mode = false
 	_show_guild_select()
@@ -63,13 +69,6 @@ func _on_quickplay_pressed() -> void:
 func _on_sandbox_pressed() -> void:
 	_sandbox_mode = true
 	_show_guild_select()
-
-func _on_brackets_pressed() -> void:
-	var bracket_context: Dictionary = {
-		"season_filter": season_filter,
-		"mode": "bracket",
-	}
-	GameLayerMgr.push_layer(BRACKET_SELECTOR_PATH, bracket_context)
 
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()
