@@ -447,7 +447,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 			target_pos = _game_board.get_card_global_center(target)
 		else:
 			target_pos = _game_board.get_identity_global_center(false)
-		var flash_damage: int = dmg + shield_abs
+		var flash_damage: int = total_dmg
 		var element: Constants.ElementType = attacker.definition.get_attack_element()
 		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
 
@@ -463,10 +463,10 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 
 		if target == null:
 			# Direct player damage — large white number
-			if (dmg + shield_abs) > 0:
+			if total_dmg > 0:
 				_floating_combat_text.spawn_text(
 					ft_target_pos,
-					str(dmg + shield_abs),
+					str(total_dmg),
 					Color.WHITE,
 					1.5
 				)
@@ -479,10 +479,10 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 					Color("#4488FF"),
 					0.75
 				)
-			if dmg > 0:
+			if hp_lost > 0:
 				_floating_combat_text.spawn_text(
 					ft_target_pos,
-					str(dmg),
+					str(hp_lost),
 					_get_floating_text_color(ft_element),
 					1.0
 				)
