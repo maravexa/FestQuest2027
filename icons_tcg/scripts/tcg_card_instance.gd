@@ -34,6 +34,7 @@ var turns_until_active: int = 0
 var is_stolen: bool = false
 var owner_is_player: bool = true
 var controller_is_player: bool = true
+var board_row: Constants.BoardRow = Constants.BoardRow.FRONT
 
 # ---------------------------------------------------------------------------
 # Element stacks
