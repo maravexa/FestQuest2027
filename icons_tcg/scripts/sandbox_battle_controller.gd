@@ -155,10 +155,7 @@ class _DebugSpawnMenu extends PanelContainer:
 	var _target_slot: int = -1
 	var _target_is_front: bool = true
 	var _target_is_player: bool = true
-	var _current_filter: int = -1  # -1 = all guilds
-	var _card_list: VBoxContainer = null
-	var _scroll: ScrollContainer = null
-	var _tab_bar: HBoxContainer = null
+	var _card_browser: CardBrowserController = null
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -169,14 +166,8 @@ class _DebugSpawnMenu extends PanelContainer:
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
 		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
-		style.border_width_left = 2
-		style.border_width_right = 2
-		style.border_width_top = 2
-		style.border_width_bottom = 2
-		style.corner_radius_top_left = 6
-		style.corner_radius_top_right = 6
-		style.corner_radius_bottom_left = 6
-		style.corner_radius_bottom_right = 6
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(6)
 		style.content_margin_top = 10
 		style.content_margin_bottom = 10
 		style.content_margin_left = 12
@@ -185,7 +176,6 @@ class _DebugSpawnMenu extends PanelContainer:
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
-		# Size will be set at open time based on viewport
 
 		var vbox := VBoxContainer.new()
 		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -201,23 +191,14 @@ class _DebugSpawnMenu extends PanelContainer:
 		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
 		vbox.add_child(title)
 
-		# Guild filter tabs
-		_tab_bar = HBoxContainer.new()
-		_tab_bar.add_theme_constant_override("separation", 4)
-		vbox.add_child(_tab_bar)
-		_setup_guild_tabs()
-
-		# Scrollable card list
-		_scroll = ScrollContainer.new()
-		_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		vbox.add_child(_scroll)
-
-		_card_list = VBoxContainer.new()
-		_card_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_list.add_theme_constant_override("separation", 4)
-		_scroll.add_child(_card_list)
+		# Card browser — compact mode for popup context
+		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+		_card_browser = browser_scene.instantiate()
+		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_card_browser.card_selected.connect(_on_browser_card_selected)
+		vbox.add_child(_card_browser)
+		_card_browser.set_compact_mode(true)
 
 		# Close button
 		var close_btn := Button.new()
@@ -226,36 +207,10 @@ class _DebugSpawnMenu extends PanelContainer:
 		close_btn.pressed.connect(func() -> void: closed.emit())
 		vbox.add_child(close_btn)
 
-	func _setup_guild_tabs() -> void:
-		# Clear existing
-		for child: Node in _tab_bar.get_children():
-			child.queue_free()
-
-		var all_tab := Button.new()
-		all_tab.text = "All"
-		all_tab.add_theme_font_size_override("font_size", 11)
-		all_tab.pressed.connect(func() -> void: _set_filter(-1))
-		_tab_bar.add_child(all_tab)
-
-		for guild: int in Constants.GuildFaction.values():
-			var tab := Button.new()
-			tab.text = Constants.GUILD_DISPLAY_NAMES.get(guild, "?")
-			tab.add_theme_font_size_override("font_size", 11)
-			var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-			tab.add_theme_color_override("font_color", guild_color)
-			var captured_guild: int = guild
-			tab.pressed.connect(func() -> void: _set_filter(captured_guild))
-			_tab_bar.add_child(tab)
-
-	func _set_filter(guild: int) -> void:
-		_current_filter = guild
-		_populate_card_list()
-
 	func open_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 		_target_slot = slot_index
 		_target_is_front = is_front_row
 		_target_is_player = is_player
-		_current_filter = -1
 
 		# Size: 60% width, 70% height of viewport, centered
 		var vp_size: Vector2 = get_viewport_rect().size
@@ -263,57 +218,11 @@ class _DebugSpawnMenu extends PanelContainer:
 		size = custom_minimum_size
 		position = (vp_size - size) * 0.5
 
-		_populate_card_list()
 		visible = true
 
-	func _populate_card_list() -> void:
-		for child: Node in _card_list.get_children():
-			child.queue_free()
-
-		var all_cards: Array[CardDefinition] = CardDatabase.get_all_cards()
-		if _current_filter >= 0:
-			var filtered: Array[CardDefinition] = []
-			for c: CardDefinition in all_cards:
-				if c.faction == _current_filter:
-					filtered.append(c)
-			all_cards = filtered
-
-		# Sort by card_class
-		all_cards.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
-			return a.card_class < b.card_class)
-
-		var current_class: int = -1
-		var flow: HFlowContainer = null
-		for card_def: CardDefinition in all_cards:
-			if card_def.card_class != current_class:
-				current_class = card_def.card_class
-				_add_section_header(Constants.CardClass.keys()[current_class])
-				flow = HFlowContainer.new()
-				flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				flow.add_theme_constant_override("h_separation", 4)
-				flow.add_theme_constant_override("v_separation", 4)
-				_card_list.add_child(flow)
-			_add_card_button(card_def, flow)
-
-	func _add_section_header(text: String) -> void:
-		var label := Label.new()
-		label.text = text
-		label.add_theme_font_size_override("font_size", 12)
-		label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		_card_list.add_child(label)
-
-	func _add_card_button(card_def: CardDefinition, container: HFlowContainer) -> void:
-		var button := Button.new()
-		button.text = card_def.card_name
-		button.add_theme_font_size_override("font_size", 11)
-		button.custom_minimum_size = Vector2(120, 28)
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(card_def.faction, Color.GRAY)
-		button.add_theme_color_override("font_color", guild_color)
-		button.pressed.connect(func() -> void: _on_card_selected(card_def))
-		container.add_child(button)
-
-	func _on_card_selected(card_def: CardDefinition) -> void:
+	func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		creature_spawn_requested.emit(card_def, _target_slot, _target_is_front, _target_is_player)
+		visible = false
 
 # ---------------------------------------------------------------------------
 # Inner class: Debug Creature Editor
