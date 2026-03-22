@@ -58,7 +58,7 @@ func _process(delta: float) -> void:
 
 func spawn_text(global_pos: Vector2, text: String, color: Color, size_multiplier: float = 1.0) -> void:
 	# Convert to local position
-	var local_pos: Vector2 = to_local(global_pos)
+	var local_pos: Vector2 = get_global_transform().affine_inverse() * global_pos
 
 	# Add random horizontal scatter so stacked hits don't overlap perfectly
 	local_pos.x += randf_range(-HORIZONTAL_SCATTER, HORIZONTAL_SCATTER)
