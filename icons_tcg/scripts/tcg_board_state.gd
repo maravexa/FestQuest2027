@@ -249,6 +249,9 @@ func get_creature_count(is_player: bool) -> int:
 ## If deck is empty and apply_deckout is true, applies DECKOUT_DAMAGE per missing card.
 ## Pass apply_deckout=false for opening hand deals to avoid punishing empty/small decks.
 func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dictionary:
+	if count <= 0:
+		return {"cards_drawn": [] as Array[TCGCardInstance], "deckout_damage_taken": 0}
+
 	var deck: Array[TCGCardInstance] = get_deck(is_player)
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
 	var drawn: Array[TCGCardInstance] = []
@@ -260,15 +263,8 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 				deckout_damage += damage_player(is_player, Constants.DECKOUT_DAMAGE)
 		else:
 			var card: TCGCardInstance = deck.pop_back()
-			if hand.size() < Constants.MAX_HAND_SIZE:
-				hand.append(card)
-				drawn.append(card)
-			else:
-				# Hand full — card is discarded to graveyard
-				if is_player:
-					player_graveyard.append(card)
-				else:
-					opponent_graveyard.append(card)
+			hand.append(card)
+			drawn.append(card)
 
 	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
 

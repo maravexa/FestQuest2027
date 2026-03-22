@@ -249,11 +249,19 @@ func _execute_draw_phase() -> void:
 
 	# 5. Draw cards
 	if current_turn > 1:  # Skip draw on very first turn (opening hand suffices)
-		var draw_result: Dictionary = board_state.draw_cards(is_player_turn, Constants.CARDS_DRAWN_PER_TURN)
-		if draw_result["deckout_damage_taken"] > 0:
-			deckout_damage.emit(is_player_turn, draw_result["deckout_damage_taken"])
-			if _check_hp_death():
-				return
+		var hand_size: int = board_state.get_hand(is_player_turn).size()
+		var cards_to_draw: int = 0
+
+		if hand_size < Constants.MAX_HAND_SIZE:
+			# Draw up to 3, but don't exceed 7
+			cards_to_draw = mini(Constants.CARDS_DRAWN_PER_TURN, Constants.MAX_HAND_SIZE - hand_size)
+
+		if cards_to_draw > 0:
+			var draw_result: Dictionary = board_state.draw_cards(is_player_turn, cards_to_draw)
+			if draw_result["deckout_damage_taken"] > 0:
+				deckout_damage.emit(is_player_turn, draw_result["deckout_damage_taken"])
+				if _check_hp_death():
+					return
 
 	# 6. Refresh spawn points
 	active_spawn_points = Constants.SPAWN_POINTS_PER_TURN
