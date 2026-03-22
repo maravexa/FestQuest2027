@@ -1035,6 +1035,11 @@ func _clear_attack_arrows() -> void:
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_persistent_arrows()
 
+func _check_arrow_preview_transition() -> void:
+	# All player attackers have finished — advance to end phase.
+	interaction_state = InteractionState.WAITING
+	match_manager.request_advance_to_end_phase()
+
 func _commit_arrow_attacks() -> void:
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
