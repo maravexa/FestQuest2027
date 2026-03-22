@@ -914,26 +914,46 @@ func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 	return true  # default to melee if no ability defined
 
 ## Returns the reflect damage value for a creature with REFLECT_MELEE or REFLECT_MELEE_X keyword.
+## Checks all keyword locations: top-level array and each ability's keyword field.
 func _get_reflect_value(creature: TCGCardInstance) -> int:
-	# Pattern 1: REFLECT_MELEE_X in keywords (e.g., REFLECT_MELEE_2)
-	for keyword: StringName in creature.definition.keywords:
-		var kw_str: String = str(keyword)
+	var def: CardDefinition = creature.definition
+
+	# Collect all keyword strings from every source
+	var all_keywords: Array[String] = []
+	for kw: StringName in def.keywords:
+		all_keywords.append(str(kw))
+	if def.attack_ability and str(def.attack_ability.keyword) != "":
+		all_keywords.append(str(def.attack_ability.keyword))
+	if def.defense_ability and str(def.defense_ability.keyword) != "":
+		all_keywords.append(str(def.defense_ability.keyword))
+	if def.class_ability and str(def.class_ability.keyword) != "":
+		all_keywords.append(str(def.class_ability.keyword))
+
+	# Pattern 1: REFLECT_MELEE_X — value encoded in the keyword name (e.g., REFLECT_MELEE_2)
+	for kw_str: String in all_keywords:
 		if kw_str.begins_with("REFLECT_MELEE_"):
 			var value_str: String = kw_str.substr("REFLECT_MELEE_".length())
 			if value_str.is_valid_int():
 				return value_str.to_int()
 
-	# Pattern 2: REFLECT_MELEE keyword + value from defense_ability.damage_modifier
-	if creature.has_keyword(&"REFLECT_MELEE") and creature.definition.defense_ability:
-		var mod: int = creature.definition.defense_ability.damage_modifier
-		if mod > 0:
-			return mod
+	# Pattern 2: REFLECT_MELEE keyword + value from defense_ability.shield_modifier (preferred)
+	# or damage_modifier as fallback — check both since authoring may vary
+	if creature.has_keyword(&"REFLECT_MELEE") and def.defense_ability:
+		var shield_mod: int = def.defense_ability.shield_modifier
+		if shield_mod > 0:
+			return shield_mod
+		var dmg_mod: int = def.defense_ability.damage_modifier
+		if dmg_mod > 0:
+			return dmg_mod
 
-	# Pattern 3: any keyword containing "REFLECT" — read value from defense ability
-	for keyword: StringName in creature.definition.keywords:
-		var kw_str: String = str(keyword)
-		if "REFLECT" in kw_str and creature.definition.defense_ability:
-			return maxi(1, creature.definition.defense_ability.damage_modifier)
+	# Pattern 3: any keyword containing "REFLECT" — value from defense_ability.shield_modifier
+	# or damage_modifier, defaulting to 1 so reflect is never silently zero
+	for kw_str: String in all_keywords:
+		if "REFLECT" in kw_str and def.defense_ability:
+			var shield_mod: int = def.defense_ability.shield_modifier
+			if shield_mod > 0:
+				return shield_mod
+			return maxi(1, def.defense_ability.damage_modifier)
 
 	return 0
 
