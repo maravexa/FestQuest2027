@@ -17,8 +17,9 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 		if ally.has_keyword(&"VALOR"):
 			bonuses["damage"] += 1
 
-		# INSPIRATION — all friendly creatures get +1 shield
-		if ally.has_keyword(&"INSPIRATION"):
+		# INSPIRE / INSPIRATION — all friendly creatures get +1 shield
+		# Card data uses &"INSPIRE"; check both for compatibility.
+		if ally.has_keyword(&"INSPIRATION") or ally.has_keyword(&"INSPIRE"):
 			bonuses["shield"] += 1
 
 		# RALLY — friendly front-row MINIONS get +1 damage
@@ -50,8 +51,8 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			continue
 		if ally.has_keyword(&"VALOR"):
 			descriptions.append("VALOR: +1 DMG from %s" % ally.definition.card_name)
-		if ally.has_keyword(&"INSPIRATION"):
-			descriptions.append("INSPIRATION: +1 SHD from %s" % ally.definition.card_name)
+		if ally.has_keyword(&"INSPIRATION") or ally.has_keyword(&"INSPIRE"):
+			descriptions.append("INSPIRE: +1 SHD from %s" % ally.definition.card_name)
 		if ally.has_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
 			descriptions.append("RALLY: +1 DMG from %s" % ally.definition.card_name)
 		if ally.has_keyword(&"COMPANION") and _is_companion_pair(ally, creature):
@@ -98,19 +99,31 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 ## Companion pairings — source has COMPANION keyword and pairs with a specific partner.
 ## The pairing is bidirectional: Lucy Furr buffs Rachel, and vice versa.
 static func _is_companion_pair(source: TCGCardInstance, target: TCGCardInstance) -> bool:
-	var source_id: String = str(source.definition.id)
-	var target_id: String = str(target.definition.id)
+	var source_id := str(source.definition.id)
+	var target_id := str(target.definition.id)
+
+	print("COMPANION CHECK: source=%s, target=%s" % [source_id, target_id])
 
 	# Defined pairs: {companion_card_id: partner_card_id}
+	# IDs verified against shared/data/cards/s25/*.tres
+	# Luna pairs with both Spellweaver Jess AND Grilldaddy Seth;
+	# the second link uses a reverse entry so bidirectional lookup covers all three.
 	var companion_pairs: Dictionary = {
 		"il_lucy_furr": "il_empress_rachel",
 		"il_gem_and_zozo": "il_empress_rachel",
 		"mg_stormy_dark_cloud": "mg_arch_mage_mara",
+		"mg_luna_starpaw": "mg_spellweaver_jess",
+		"gg_grilldaddy_seth": "mg_luna_starpaw",
+		"tf_chef": "tf_recycler_angie",
 	}
 
+	# Check both directions
 	if companion_pairs.has(source_id) and companion_pairs[source_id] == target_id:
+		print("  MATCH: source has companion target")
 		return true
 	if companion_pairs.has(target_id) and companion_pairs[target_id] == source_id:
+		print("  MATCH: target has companion source")
 		return true
 
+	print("  NO MATCH")
 	return false
