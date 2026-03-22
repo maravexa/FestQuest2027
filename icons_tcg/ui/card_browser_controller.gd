@@ -345,6 +345,8 @@ func _set_guild_filter(guild: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _refresh_card_grid() -> void:
+	if _card_grid == null:
+		return
 	for child: Node in _card_grid.get_children():
 		_card_grid.remove_child(child)
 		child.queue_free()
