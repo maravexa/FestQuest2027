@@ -164,10 +164,10 @@ const HealEffMatrix: Dictionary = {
 # Rarity color map (hex Color values)
 # ---------------------------------------------------------------------------
 const RARITY_COLORS: Dictionary = {
-	Rarity.COMMON: Color("#CD7F32"),  # bronze
-	Rarity.ODD:    Color("#C0C0C0"),  # silver
-	Rarity.RARE:   Color("#FFD700"),  # gold
-	Rarity.EXOTIC: Color("#9B30FF"),  # purple
+	Rarity.COMMON: Color("#A46628"),  # bronze darkened 20%
+	Rarity.ODD:    Color("#999999"),  # silver darkened 20%
+	Rarity.RARE:   Color("#CCAC00"),  # gold darkened 20%
+	Rarity.EXOTIC: Color("#7C26CC"),  # purple darkened 20%
 }
 
 # ---------------------------------------------------------------------------
