@@ -28,6 +28,10 @@ custom_minimum_size = Vector2(0, 48)
 text = "Quickplay vs AI"
 custom_minimum_size = Vector2(0, 48)
 
+[node name="SandboxButton" type="Button" parent="VBoxContainer"]
+text = "Sandbox"
+custom_minimum_size = Vector2(0, 48)
+
 [node name="BracketsButton" type="Button" parent="VBoxContainer"]
 text = "Tournament Brackets"
 custom_minimum_size = Vector2(0, 48)
