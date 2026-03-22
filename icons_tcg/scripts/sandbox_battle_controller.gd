@@ -354,6 +354,10 @@ class _DebugCreatureEditor extends PanelContainer:
 	var _def_s_spin: SpinBox = null
 	var _def_t_spin: SpinBox = null
 
+	# Attack type dropdowns per stance
+	var _atk_type_dropdown: OptionButton = null
+	var _def_type_dropdown: OptionButton = null
+
 	# Keyword dropdowns and lists for stance abilities
 	var _atk_keyword_dropdown: OptionButton = null
 	var _def_keyword_dropdown: OptionButton = null
@@ -585,6 +589,13 @@ class _DebugCreatureEditor extends PanelContainer:
 		t_hdr.add_theme_color_override("font_color", Color("#AA44FF"))
 		col_headers.add_child(t_hdr)
 
+		var type_hdr := Label.new()
+		type_hdr.text = "Type"
+		type_hdr.custom_minimum_size = Vector2(80, 0)
+		type_hdr.add_theme_font_size_override("font_size", 11)
+		type_hdr.add_theme_color_override("font_color", Color("#AAAAAA"))
+		col_headers.add_child(type_hdr)
+
 		# Attack row
 		var atk_row := HBoxContainer.new()
 		atk_row.add_theme_constant_override("separation", 4)
@@ -606,6 +617,11 @@ class _DebugCreatureEditor extends PanelContainer:
 		atk_row.add_child(_atk_s_spin)
 		atk_row.add_child(_atk_t_spin)
 
+		_atk_type_dropdown = OptionButton.new()
+		_atk_type_dropdown.custom_minimum_size = Vector2(80, 0)
+		_atk_type_dropdown.add_theme_font_size_override("font_size", 11)
+		atk_row.add_child(_atk_type_dropdown)
+
 		# Defense row
 		var def_row := HBoxContainer.new()
 		def_row.add_theme_constant_override("separation", 4)
@@ -626,6 +642,11 @@ class _DebugCreatureEditor extends PanelContainer:
 		def_row.add_child(_def_d_spin)
 		def_row.add_child(_def_s_spin)
 		def_row.add_child(_def_t_spin)
+
+		_def_type_dropdown = OptionButton.new()
+		_def_type_dropdown.custom_minimum_size = Vector2(80, 0)
+		_def_type_dropdown.add_theme_font_size_override("font_size", 11)
+		def_row.add_child(_def_type_dropdown)
 
 		# ATK keyword row
 		var atk_kw_section := VBoxContainer.new()
@@ -770,6 +791,12 @@ class _DebugCreatureEditor extends PanelContainer:
 			for i: int in range(Constants.KEYWORDS.size()):
 				dropdown.add_item(str(Constants.KEYWORDS[i]), i + 1)
 
+		for dropdown: OptionButton in [_atk_type_dropdown, _def_type_dropdown]:
+			dropdown.clear()
+			dropdown.add_item("MELEE", Constants.AttackType.MELEE)
+			dropdown.add_item("RANGED", Constants.AttackType.RANGED)
+			dropdown.add_item("SPELL", Constants.AttackType.SPELL)
+
 	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 		var lbl := Label.new()
 		lbl.text = label_text
@@ -840,10 +867,12 @@ class _DebugCreatureEditor extends PanelContainer:
 			_atk_d_spin.value = creature.definition.attack_ability.damage_modifier
 			_atk_s_spin.value = creature.definition.attack_ability.shield_modifier
 			_atk_t_spin.value = creature.definition.attack_ability.speed_modifier
+			_atk_type_dropdown.selected = creature.definition.attack_ability.attack_type
 			_update_keyword_list(_atk_keyword_list, creature.definition.attack_ability)
 		else:
 			for spin: SpinBox in [_atk_hp_spin, _atk_d_spin, _atk_s_spin, _atk_t_spin]:
 				spin.value = 0
+			_atk_type_dropdown.selected = Constants.AttackType.MELEE
 			_atk_keyword_list.text = "(no attack ability)"
 
 		if creature.definition.defense_ability:
@@ -851,10 +880,12 @@ class _DebugCreatureEditor extends PanelContainer:
 			_def_d_spin.value = creature.definition.defense_ability.damage_modifier
 			_def_s_spin.value = creature.definition.defense_ability.shield_modifier
 			_def_t_spin.value = creature.definition.defense_ability.speed_modifier
+			_def_type_dropdown.selected = creature.definition.defense_ability.attack_type
 			_update_keyword_list(_def_keyword_list, creature.definition.defense_ability)
 		else:
 			for spin: SpinBox in [_def_hp_spin, _def_d_spin, _def_s_spin, _def_t_spin]:
 				spin.value = 0
+			_def_type_dropdown.selected = Constants.AttackType.MELEE
 			_def_keyword_list.text = "(no defense ability)"
 
 	func _populate_class_ability(creature: TCGCardInstance) -> void:
@@ -943,6 +974,7 @@ class _DebugCreatureEditor extends PanelContainer:
 			_target_creature.definition.attack_ability.damage_modifier = int(_atk_d_spin.value)
 			_target_creature.definition.attack_ability.shield_modifier = int(_atk_s_spin.value)
 			_target_creature.definition.attack_ability.speed_modifier = int(_atk_t_spin.value)
+			_target_creature.definition.attack_ability.attack_type = _atk_type_dropdown.selected as Constants.AttackType
 
 		# Defense ability modifiers
 		if _target_creature.definition.defense_ability == null and (_def_d_spin.value != 0 or _def_s_spin.value != 0 or _def_t_spin.value != 0):
@@ -951,6 +983,7 @@ class _DebugCreatureEditor extends PanelContainer:
 			_target_creature.definition.defense_ability.damage_modifier = int(_def_d_spin.value)
 			_target_creature.definition.defense_ability.shield_modifier = int(_def_s_spin.value)
 			_target_creature.definition.defense_ability.speed_modifier = int(_def_t_spin.value)
+			_target_creature.definition.defense_ability.attack_type = _def_type_dropdown.selected as Constants.AttackType
 
 		# Class ability keyword
 		var class_idx: int = _class_keyword_dropdown.selected

@@ -883,18 +883,28 @@ func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 		return attacker.definition.attack_ability.attack_type == Constants.AttackType.MELEE
 	return true  # default to melee if no ability defined
 
-## Returns the reflect damage value for a creature with REFLECT_MELEE_X keyword.
+## Returns the reflect damage value for a creature with REFLECT_MELEE or REFLECT_MELEE_X keyword.
 func _get_reflect_value(creature: TCGCardInstance) -> int:
+	# Pattern 1: REFLECT_MELEE_X in keywords (e.g., REFLECT_MELEE_2)
 	for keyword: StringName in creature.definition.keywords:
 		var kw_str: String = str(keyword)
 		if kw_str.begins_with("REFLECT_MELEE_"):
 			var value_str: String = kw_str.substr("REFLECT_MELEE_".length())
 			if value_str.is_valid_int():
 				return value_str.to_int()
-	# Fallback: check defense_ability damage_modifier
-	if creature.definition.defense_ability and creature.definition.defense_ability.damage_modifier > 0:
-		if creature.has_keyword(&"REFLECT_MELEE"):
-			return creature.definition.defense_ability.damage_modifier
+
+	# Pattern 2: REFLECT_MELEE keyword + value from defense_ability.damage_modifier
+	if creature.has_keyword(&"REFLECT_MELEE") and creature.definition.defense_ability:
+		var mod: int = creature.definition.defense_ability.damage_modifier
+		if mod > 0:
+			return mod
+
+	# Pattern 3: any keyword containing "REFLECT" — read value from defense ability
+	for keyword: StringName in creature.definition.keywords:
+		var kw_str: String = str(keyword)
+		if "REFLECT" in kw_str and creature.definition.defense_ability:
+			return maxi(1, creature.definition.defense_ability.damage_modifier)
+
 	return 0
 
 ## Resolves LOOT keyword on kill — 50% chance to steal each equipped gear to hand.

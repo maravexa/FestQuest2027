@@ -18,7 +18,7 @@ extends Control
 ## }
 var _arrows: Array[Dictionary] = []
 
-const FLASH_DURATION: float = 0.5  # seconds to fade out
+const FLASH_DURATION: float = 1.0  # seconds to fade out
 
 func _process(delta: float) -> void:
 	var needs_redraw := false
