@@ -422,7 +422,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Abilities — ATK/DEF side by side with element colors, CLASS full width below
 	_style_ability_cell(_atk_ability_cell, _atk_ability_text, card.definition.attack_ability, "ATK")
 	_style_ability_cell(_def_ability_cell, _def_ability_text, card.definition.defense_ability, "DEF")
-	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability)
+	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction)
 
 	# Flavor text
 	_update_flavor_text(card)
@@ -547,17 +547,26 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 		lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines
 
-func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility) -> void:
+func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, guild: Constants.GuildFaction) -> void:
 	if ability == null:
 		cell.visible = false
 		return
 	cell.visible = true
 
+	var muted_color: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
+	var vibrant_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.12, 0.15, 0.8)
-	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(3)
+	style.bg_color = muted_color
+	style.border_color = vibrant_color
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 3
+	style.corner_radius_top_right = 3
+	style.corner_radius_bottom_left = 3
+	style.corner_radius_bottom_right = 3
 	style.content_margin_top = 4
 	style.content_margin_bottom = 4
 	style.content_margin_left = 6
