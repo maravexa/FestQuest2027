@@ -29,6 +29,7 @@ var selected_attacker: TCGCardInstance = null
 var _combat_creature: TCGCardInstance = null
 var _arrow_preview_attackers: Array[TCGCardInstance] = []
 var _is_processing_input: bool = false
+var _special_targeting_enemies: bool = false  ## True when a targeted special needs an enemy target
 
 # ---------------------------------------------------------------------------
 # Match config (stored for Play Again)
@@ -421,11 +422,12 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
 		creature.definition.card_name, creature.combat_turns_remaining], "combat")
 
-func _on_direct_attacks_pending(attackers: Array[TCGCardInstance]) -> void:
-	# Match manager has no creature targets left — enter arrow preview automatically
+func _on_direct_attacks_pending(_attackers: Array[TCGCardInstance]) -> void:
+	# Match manager says the current attacker has no creature targets.
+	# Check all remaining attackers — only enter arrow preview if none have creature targets.
 	if _hand_expanded:
 		_toggle_hand()
-	_enter_arrow_preview(attackers)
+	_check_arrow_preview_transition()
 
 func _on_all_attacks_resolved() -> void:
 	# All player attacks are done. The battle controller decides to advance to end phase.
@@ -681,14 +683,19 @@ func _select_hand_card(hand_index: int) -> void:
 				_combat_log.add_event("Already played a Special this turn", "warning")
 				_cancel_current_selection()
 				return
-			# Untargeted special — play immediately
-			var success: bool = match_manager.request_play_special(selected_hand_index, null)
-			if success:
-				_cancel_current_selection()
-				_refresh_hand()
+			if _is_special_targeted(card):
+				# Targeted special — highlight valid targets and wait for player to pick
+				_highlight_special_targets(card)
+				interaction_state = InteractionState.PLAY_CHOOSING_TARGET
 			else:
-				_combat_log.add_event("Cannot play that special", "warning")
-				_cancel_current_selection()
+				# Untargeted special — play immediately
+				var success: bool = match_manager.request_play_special(selected_hand_index, null)
+				if success:
+					_cancel_current_selection()
+					_refresh_after_action()
+				else:
+					_combat_log.add_event("Cannot play that special", "warning")
+					_cancel_current_selection()
 
 		_:
 			interaction_state = InteractionState.PLAY_CARD_SELECTED
@@ -731,7 +738,31 @@ func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bo
 		_cancel_current_selection()
 
 func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	if not is_player or _selected_card == null:
+	if _selected_card == null:
+		_cancel_current_selection()
+		return
+
+	if _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
+		# Targeted special: validate correct side was clicked
+		var want_player_side: bool = not _special_targeting_enemies
+		if is_player != want_player_side:
+			return  # Wrong side clicked — don't cancel, let player try again
+		var special_row: Array = match_manager.board_state.get_front_row(is_player) if is_front_row else match_manager.board_state.get_back_row(is_player)
+		if slot_index < 0 or slot_index >= special_row.size():
+			return
+		var special_target: TCGCardInstance = special_row[slot_index] as TCGCardInstance
+		if special_target == null:
+			return
+		var success: bool = match_manager.request_play_special(selected_hand_index, special_target)
+		if success:
+			_cancel_current_selection()
+			_refresh_after_action()
+		else:
+			_combat_log.add_event("Cannot play that special", "warning")
+			_cancel_current_selection()
+		return
+
+	if not is_player:
 		_cancel_current_selection()
 		return
 
@@ -778,6 +809,46 @@ func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 			continue
 		valid.append(c)
 	_game_board.highlight_valid_targets(valid, "valid_target")
+
+func _is_special_targeted(card: TCGCardInstance) -> bool:
+	var desc: String = ""
+	if card.definition.attack_ability:
+		desc += card.definition.attack_ability.description.to_lower()
+	if card.definition.defense_ability:
+		desc += card.definition.defense_ability.description.to_lower()
+	if card.definition.class_ability:
+		desc += card.definition.class_ability.description.to_lower()
+	var targeted_keywords: Array[String] = ["target", "one enemy", "one creature", "one ally", "steal", "bounce", "resurrect"]
+	for keyword: String in targeted_keywords:
+		if keyword in desc:
+			return true
+	return false
+
+func _highlight_special_targets(card: TCGCardInstance) -> void:
+	# Determine whether this special targets enemies or allies from its abilities
+	var desc: String = ""
+	if card.definition.attack_ability:
+		desc += card.definition.attack_ability.description.to_lower()
+	if card.definition.defense_ability:
+		desc += card.definition.defense_ability.description.to_lower()
+	if card.definition.class_ability:
+		desc += card.definition.class_ability.description.to_lower()
+	var enemy_keywords: Array[String] = ["one enemy", "steal", "bounce"]
+	_special_targeting_enemies = false
+	for keyword: String in enemy_keywords:
+		if keyword in desc:
+			_special_targeting_enemies = true
+			break
+	# Cards with a damage ability and "target" keyword default to targeting enemies
+	if not _special_targeting_enemies and card.definition.attack_ability \
+			and card.definition.attack_ability.damage_modifier > 0 and "target" in desc:
+		_special_targeting_enemies = true
+	if _special_targeting_enemies:
+		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
+		_game_board.highlight_valid_targets(enemies, "valid_target")
+	else:
+		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+		_game_board.highlight_valid_targets(allies, "heal_living")
 
 # ---------------------------------------------------------------------------
 # COMBAT phase player interactions
@@ -1036,9 +1107,31 @@ func _clear_attack_arrows() -> void:
 		_attack_arrows_overlay.clear_persistent_arrows()
 
 func _check_arrow_preview_transition() -> void:
-	# All player attackers have finished — advance to end phase.
-	interaction_state = InteractionState.WAITING
-	match_manager.request_advance_to_end_phase()
+	var remaining_attackers: Array[TCGCardInstance] = _get_remaining_attackers()
+
+	if remaining_attackers.is_empty():
+		interaction_state = InteractionState.WAITING
+		match_manager.request_skip_combat()
+		return
+
+	# Check if ANY remaining attacker still has creature targets
+	var has_creature_targets: bool = false
+	for attacker: TCGCardInstance in remaining_attackers:
+		var targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
+		if not targets.is_empty():
+			has_creature_targets = true
+			break
+
+	if has_creature_targets:
+		# Some attackers still have creature targets — stay in COMBAT_IDLE
+		interaction_state = InteractionState.COMBAT_IDLE
+		_game_board.clear_all_highlights()
+		for creature: TCGCardInstance in remaining_attackers:
+			_game_board.highlight_valid_targets([creature], "attackable")
+		return
+
+	# No creature targets remain — show arrow preview for direct HP damage
+	_enter_arrow_preview(remaining_attackers)
 
 func _commit_arrow_attacks() -> void:
 	_clear_attack_arrows()
@@ -1057,10 +1150,11 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 		if valid_targets.is_empty():
 			_execute_player_attack(null)  # null target = direct damage
 		else:
-			# Board isn't empty, can't target player directly → cancel
-			_cancel_current_selection()
+			# Board has creatures — can't bypass them; keep selection so player can pick a target
+			_combat_log.add_event("Can't attack player directly while creatures are in play", "warning")
+	elif interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
+		pass  # Arrow preview already validated that board is empty
 	else:
-		# Any other state → cancel
 		_cancel_current_selection()
 
 func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
@@ -1111,7 +1205,6 @@ func _on_end_phase_pressed() -> void:
 			print("STATE SET TO WAITING at: ", get_stack())
 			match_manager.request_end_play_phase()
 		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED:
-			# First press: show arrow preview for remaining attackers
 			var remaining: Array[TCGCardInstance] = _get_remaining_attackers()
 			if remaining.is_empty():
 				# No remaining attacks — end combat immediately
@@ -1121,8 +1214,22 @@ func _on_end_phase_pressed() -> void:
 				print("STATE SET TO WAITING at: ", get_stack())
 				match_manager.request_skip_combat()
 			else:
-				_cancel_current_selection()
-				_enter_arrow_preview(remaining)
+				# Check if enemy creatures still exist — if so, skip combat entirely
+				# (player forfeits remaining attacks rather than bypass creatures for HP damage)
+				var has_creature_targets: bool = false
+				for attacker: TCGCardInstance in remaining:
+					if not match_manager.board_state.get_valid_targets(attacker, true).is_empty():
+						has_creature_targets = true
+						break
+				if has_creature_targets:
+					_cancel_current_selection()
+					interaction_state = InteractionState.WAITING
+					print("STATE SET TO WAITING at: ", get_stack())
+					match_manager.request_skip_combat()
+				else:
+					# Enemy board is empty — show arrow preview for direct HP damage
+					_cancel_current_selection()
+					_enter_arrow_preview(remaining)
 		InteractionState.COMBAT_ARROW_PREVIEW:
 			# Second press: commit all remaining attacks as direct damage
 			_commit_arrow_attacks()

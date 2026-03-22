@@ -1,16 +1,15 @@
-## ElementPip — a small colored circle displaying an element stack count.
+## ElementPip — a small colored circle representing exactly 1 element stack.
 ## Used by CardSlot to show floating element counters on the slot border.
+## One pip is created per stack — 4 fire stacks = 4 red pips.
 class_name ElementPip
 extends Control
 
 var element_color: Color = Color.WHITE
-var stack_count: int = 1
 
-const PIP_SIZE := 14.0
+const PIP_SIZE := 10.0
 
-func setup(color: Color, count: int) -> void:
+func setup(color: Color) -> void:
 	element_color = color
-	stack_count = count
 	custom_minimum_size = Vector2(PIP_SIZE + 2.0, PIP_SIZE + 2.0)
 	queue_redraw()
 
@@ -18,21 +17,16 @@ func _draw() -> void:
 	var center := Vector2(size.x / 2.0, size.y / 2.0)
 	var radius := PIP_SIZE / 2.0
 
-	# Dark outline
-	draw_circle(center, radius + 1.0, Color(0.0, 0.0, 0.0, 0.6))
+	# High contrast border — white for dark element colors, black for light ones
+	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
+	var border_color: Color
+	if brightness > 0.5:
+		border_color = Color(0.05, 0.05, 0.05, 0.9)  # black border for light pips
+	else:
+		border_color = Color(0.95, 0.95, 0.95, 0.9)  # white border for dark pips
+
+	# Border circle (slightly larger)
+	draw_circle(center, radius + 1.5, border_color)
 	# Filled circle in element color
 	draw_circle(center, radius, element_color)
-
-	# Stack count text
-	if stack_count > 0:
-		var font: Font = ThemeDB.fallback_font
-		var font_size: int = 10
-		var text: String = str(stack_count)
-		var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-		var text_pos: Vector2 = center - text_size / 2.0 + Vector2(0.0, text_size.y * 0.35)
-		# Dark shadow
-		draw_string(font, text_pos + Vector2(1.0, 1.0), text,
-			HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color(0.0, 0.0, 0.0, 0.8))
-		# White text
-		draw_string(font, text_pos, text,
-			HORIZONTAL_ALIGNMENT_CENTER, -1, font_size, Color.WHITE)
+	# No number — each pip represents exactly 1 stack
