@@ -330,12 +330,46 @@ func _cancel_current_selection() -> void:
 			pass  # WAITING or COMBAT_IDLE — nothing to cancel
 
 # ---------------------------------------------------------------------------
-# Input handling (Escape to deselect)
+# Input handling (hotkeys + Escape to deselect)
 # ---------------------------------------------------------------------------
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		_cancel_current_selection()
+## Returns true if any debug/editor popup is currently open (sandbox subclasses override this).
+func _is_popup_open() -> bool:
+	if has_node("DebugSpawnMenu") and get_node("DebugSpawnMenu").visible:
+		return true
+	if has_node("DebugCreatureEditor") and get_node("DebugCreatureEditor").visible:
+		return true
+	return false
+
+## Handles SPACE / TAB / ENTER / ESC hotkeys.
+## Using _input() (not _unhandled_input()) so TAB is consumed before Godot's focus
+## system cycles focus between UI elements.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+
+	# Don't fire hotkeys when a debug/editor popup is open
+	if _is_popup_open():
+		return
+
+	# Don't fire hotkeys when a text input or spinbox has keyboard focus
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
+		return
+
+	match event.keycode:
+		KEY_SPACE:
+			_toggle_hand()
+			get_viewport().set_input_as_handled()
+		KEY_TAB:
+			_combat_log.toggle_expanded()
+			get_viewport().set_input_as_handled()
+		KEY_ENTER, KEY_KP_ENTER:
+			_on_end_phase_pressed()
+			get_viewport().set_input_as_handled()
+		KEY_ESCAPE:
+			_cancel_current_selection()
+			get_viewport().set_input_as_handled()
 
 # ---------------------------------------------------------------------------
 # Match manager signal handlers
