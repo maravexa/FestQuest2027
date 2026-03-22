@@ -22,6 +22,7 @@ signal creature_frozen(card: TCGCardInstance)
 signal player_play_phase_started(spawn_points: int)
 signal player_combat_action_needed(creature: TCGCardInstance, valid_targets: Array[TCGCardInstance])
 signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
+signal player_all_attacks_resolved
 
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
 signal momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary])
@@ -595,6 +596,14 @@ func request_skip_combat() -> void:
 	_current_combat_creature = null
 	_execute_end_phase()
 
+## Battle controller request: advance to end phase after all attacks are resolved.
+## Called in response to the player_all_attacks_resolved signal so the battle controller
+## controls when phase advancement happens, not the attack resolution path.
+func request_advance_to_end_phase() -> void:
+	if current_phase != Constants.TurnPhase.COMBAT:
+		return
+	_execute_end_phase()
+
 ## Continues player combat from after a resolved attack.
 func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: TCGCardInstance) -> void:
 	# If last attacker still has turns, offer it again
@@ -634,7 +643,8 @@ func _continue_player_combat(attackers: Array[TCGCardInstance], last_attacker: T
 			player_combat_action_needed.emit(attacker, targets)
 			return
 
-	_execute_end_phase()
+	# No more attackers remain — notify the battle controller so it can decide when to advance.
+	player_all_attacks_resolved.emit()
 
 ## Returns all player creatures that can still attack this combat phase.
 func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
