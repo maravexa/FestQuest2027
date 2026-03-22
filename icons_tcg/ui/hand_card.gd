@@ -49,8 +49,7 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_font_size_override("font_size", 16)
 		lbl.add_theme_constant_override("outline_size", 5)
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
-	_info_label.add_theme_font_size_override("font_size", 9)
-	# modifier squares use per-square Label font overrides set in _add_modifier_square
+# modifier squares use per-square Label font overrides set in _add_modifier_square
 	if _gear_type_label != null:
 		_gear_type_label.add_theme_font_size_override("font_size", 13)
 		_gear_type_label.add_theme_constant_override("outline_size", 3)
@@ -270,7 +269,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_update_bottom_row(card)
 
 func _update_type_row(card: TCGCardInstance) -> void:
-	var type_str := Constants.CardClass.keys()[card.definition.card_class]
+	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#CD7F32"))
 
 	var style := StyleBoxFlat.new()

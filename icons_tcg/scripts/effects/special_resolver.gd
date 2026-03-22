@@ -12,8 +12,8 @@ static func get_target_type(card_def: CardDefinition) -> Constants.SpecialTarget
 	# Default is ALL_ENEMIES (0), so we also check splash_radius to detect explicit splash.
 	if card_def.splash_radius > 0:
 		# Has splash data — determine enemy vs ally splash
-		var desc := _get_combined_description(card_def)
-		if "ally" in desc or "allies" in desc or "heal" in desc or "restore" in desc or "buff" in desc:
+		var splash_desc := _get_combined_description(card_def)
+		if "ally" in splash_desc or "allies" in splash_desc or "heal" in splash_desc or "restore" in splash_desc or "buff" in splash_desc:
 			return Constants.SpecialTarget.SPLASH_ALLY
 		return Constants.SpecialTarget.SPLASH_ENEMY
 
