@@ -2,43 +2,39 @@
 
 [ext_resource type="Script" path="res://icons_tcg/scripts/tcg_main_controller.gd" id="1_ctrl"]
 
-[node name="TCGMain" type="Control"]
+[node name="TCGMain" type="PanelContainer"]
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 script = ExtResource("1_ctrl")
 
-[node name="VBoxContainer" type="VBoxContainer" parent="."]
-anchor_right = 1.0
-anchor_bottom = 1.0
+[node name="CenterContainer" type="CenterContainer" parent="."]
+layout_mode = 2
+
+[node name="ContentColumn" type="VBoxContainer" parent="CenterContainer"]
+layout_mode = 2
+custom_minimum_size = Vector2(400, 0)
 theme_override_constants/separation = 12
 
-[node name="TitleLabel" type="Label" parent="VBoxContainer"]
-text = "=== Icons TCG ==="
+[node name="TitleLabel" type="Label" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "ICONS & MINIONS"
 horizontal_alignment = 1
 
-[node name="Spacer" type="Control" parent="VBoxContainer"]
-custom_minimum_size = Vector2(0, 20)
+[node name="Spacer" type="Control" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 40)
 
-[node name="DeckBuilderButton" type="Button" parent="VBoxContainer"]
-text = "Deck Builder  [Coming soon]"
-disabled = true
-custom_minimum_size = Vector2(0, 48)
-
-[node name="QuickplayButton" type="Button" parent="VBoxContainer"]
+[node name="QuickplayButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
 text = "Quickplay vs AI"
-custom_minimum_size = Vector2(0, 48)
 
-[node name="SandboxButton" type="Button" parent="VBoxContainer"]
+[node name="SandboxButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
 text = "Sandbox"
-custom_minimum_size = Vector2(0, 48)
 
-[node name="BracketsButton" type="Button" parent="VBoxContainer"]
-text = "Tournament Brackets"
-custom_minimum_size = Vector2(0, 48)
-
-[node name="Spacer2" type="Control" parent="VBoxContainer"]
-custom_minimum_size = Vector2(0, 20)
-
-[node name="BackButton" type="Button" parent="VBoxContainer"]
-text = "< Back"
-custom_minimum_size = Vector2(0, 48)
+[node name="BackButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "Back"

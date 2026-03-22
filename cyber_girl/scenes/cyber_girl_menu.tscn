@@ -1,41 +1,47 @@
 [gd_scene format=3]
 
-[node name="CyberGirlMenu" type="Control"]
+[node name="CyberGirlMenu" type="PanelContainer"]
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="."]
-anchor_right = 1.0
-anchor_bottom = 1.0
+[node name="CenterContainer" type="CenterContainer" parent="."]
+layout_mode = 2
+
+[node name="ContentColumn" type="VBoxContainer" parent="CenterContainer"]
+layout_mode = 2
+custom_minimum_size = Vector2(400, 0)
 theme_override_constants/separation = 12
 
-[node name="HeadingLabel" type="Label" parent="VBoxContainer"]
+[node name="HeadingLabel" type="Label" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
 text = "===== CyberGIRL ====="
 horizontal_alignment = 1
 
-[node name="BuildLabel" type="Label" parent="VBoxContainer"]
+[node name="BuildLabel" type="Label" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
 text = "Build: 0.1.0"
 horizontal_alignment = 2
 
-[node name="Spacer" type="Control" parent="VBoxContainer"]
-custom_minimum_size = Vector2(0, 20)
+[node name="Spacer" type="Control" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 40)
 
-[node name="IconsTCGButton" type="Button" parent="VBoxContainer"]
-text = "1. Icons TCG"
-custom_minimum_size = Vector2(0, 48)
+[node name="IconsTCGButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "Icons & Minions"
 
-[node name="FestQuestButton" type="Button" parent="VBoxContainer"]
-text = "2. FestQuest RPG"
-custom_minimum_size = Vector2(0, 48)
+[node name="FestQuestButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "FestQuest"
 
-[node name="DatashardsButton" type="Button" parent="VBoxContainer"]
-text = "3. Datashards  [Coming in Phase 10]"
+[node name="DatashardsButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "Datashards"
 disabled = true
-custom_minimum_size = Vector2(0, 48)
 
-[node name="Spacer2" type="Control" parent="VBoxContainer"]
-custom_minimum_size = Vector2(0, 20)
-
-[node name="CloseButton" type="Button" parent="VBoxContainer"]
-text = "Close CyberGIRL"
-custom_minimum_size = Vector2(0, 48)
+[node name="BackButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "Back"
