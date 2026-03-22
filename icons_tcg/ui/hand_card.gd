@@ -295,10 +295,10 @@ func _update_stance_cells(card: TCGCardInstance) -> void:
 
 	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
 	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
-	_style_cell(_atk_cell, _atk_mod_container, atk_color, atk_ability)
-	_style_cell(_def_cell, _def_mod_container, def_color, def_ability)
+	_style_cell(_atk_cell, _atk_mod_container, atk_color, atk_ability, true)
+	_style_cell(_def_cell, _def_mod_container, def_color, def_ability, false)
 
-func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility) -> void:
+func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
 	style.corner_radius_top_left = 2
@@ -314,15 +314,19 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	for child: Node in mod_container.get_children():
 		child.queue_free()
 
-	if ability == null:
-		return
+	if ability != null:
+		if ability.damage_modifier != 0:
+			_add_modifier_square(mod_container, ability.damage_modifier, Color("#CC2222"))
+		if ability.shield_modifier != 0:
+			_add_modifier_square(mod_container, ability.shield_modifier, Color("#4488FF"))
+		if ability.speed_modifier != 0:
+			_add_modifier_square(mod_container, ability.speed_modifier, Color("#AA44FF"))
 
-	if ability.damage_modifier != 0:
-		_add_modifier_square(mod_container, ability.damage_modifier, Color("#CC2222"))
-	if ability.shield_modifier != 0:
-		_add_modifier_square(mod_container, ability.shield_modifier, Color("#4488FF"))
-	if ability.speed_modifier != 0:
-		_add_modifier_square(mod_container, ability.speed_modifier, Color("#AA44FF"))
+	if mod_container.get_child_count() == 0:
+		if is_attack_cell:
+			_add_modifier_square(mod_container, 0, Color("#CC2222"))
+		else:
+			_add_modifier_square(mod_container, 0, Color("#4488FF"))
 
 func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Color) -> void:
 	var square := PanelContainer.new()
