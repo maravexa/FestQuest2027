@@ -58,7 +58,7 @@ var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
 const AI_ACTION_DELAY: float = 0.4
-const HAND_PANEL_HEIGHT_RATIO: float = 0.25  # 25% of viewport height
+const HAND_PANEL_HEIGHT_RATIO: float = 0.38  # 38% of viewport height
 const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
 const BOTTOM_BAR_HEIGHT: float = 36.0
 
@@ -130,10 +130,10 @@ func _build_layout() -> void:
 	hand_panel_style.border_width_top = 2
 	hand_panel_style.corner_radius_top_left = 6
 	hand_panel_style.corner_radius_top_right = 6
-	hand_panel_style.content_margin_top = 4
-	hand_panel_style.content_margin_bottom = 4
-	hand_panel_style.content_margin_left = 8
-	hand_panel_style.content_margin_right = 8
+	hand_panel_style.content_margin_top = 2
+	hand_panel_style.content_margin_bottom = 2
+	hand_panel_style.content_margin_left = 4
+	hand_panel_style.content_margin_right = 4
 	_hand_panel = PanelContainer.new()
 	_hand_panel.anchor_left = 0.0
 	_hand_panel.anchor_right = 1.0

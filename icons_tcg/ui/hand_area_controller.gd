@@ -18,23 +18,9 @@ func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.133, 0.133, 0.133, 0.5)  # #222222 at 50%
-	style.border_color = Color(0.3, 0.3, 0.3, 0.6)
-	style.border_width_top = 2
-	style.corner_radius_top_left = 6
-	style.corner_radius_top_right = 6
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
+	# Transparent style — outer _hand_panel already provides the visible panel styling.
+	var style: StyleBoxEmpty = StyleBoxEmpty.new()
 	add_theme_stylebox_override("panel", style)
-
-	# Outer margin container for ~5% padding on each side
-	var margin: MarginContainer = MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(margin)
 
 	_hand_container = HBoxContainer.new()
 	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -42,7 +28,7 @@ func _build_ui() -> void:
 	_hand_container.add_theme_constant_override("separation", 6)
 	_hand_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	_hand_container.clip_contents = false
-	margin.add_child(_hand_container)
+	add_child(_hand_container)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -63,11 +49,11 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	# Wait one frame so the panel has its final size after becoming visible.
 	await get_tree().process_frame
 
-	# Cards fill the available height of the hand panel minus 8px padding (4px top + 4px bottom).
+	# Cards fill the available height of the hand panel minus outer panel padding (2px top + 2px bottom).
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
-	var available_height: float = size.y - 8.0
+	var available_height: float = size.y - 4.0
 	if available_height <= 10.0:
-		available_height = get_viewport_rect().size.y * 0.25 - 8.0
+		available_height = get_viewport_rect().size.y * 0.38 - 4.0
 	var card_height: float = available_height
 	var card_width: float = card_height * CARD_ASPECT_RATIO
 
