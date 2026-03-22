@@ -203,7 +203,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_hp_label.add_theme_color_override("font_color", Color("#22CC22"))
 	_d_label.text = str(card.get_effective_attack())
 	_d_label.add_theme_color_override("font_color", Color("#CC2222"))
-	_s_label.text = str(card.get_effective_shield())
+	_s_label.text = str(card.current_shield)
 	_s_label.add_theme_color_override("font_color", Color("#4488FF"))
 	_t_label.text = str(card.get_effective_speed())
 	_t_label.add_theme_color_override("font_color", Color("#AA44FF"))
