@@ -493,19 +493,37 @@ func _make_stat_label() -> Label:
 	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	return lbl
 
+const STAT_COLORS := {
+	"hp": Color("#22CC22"),
+	"dmg": Color("#CC2222"),
+	"shd": Color("#4488FF"),
+	"spd": Color("#AA44FF"),
+}
+
 func _update_stats_bar(
 	card_instance: TCGCardInstance,
 	hp_label: Label, d_label: Label, s_label: Label, t_label: Label
 ) -> void:
-	hp_label.text = str(card_instance.current_hp)
-	hp_label.add_theme_color_override("font_color", Color("#22CC22"))
-	d_label.text = str(card_instance.get_effective_attack())
-	d_label.add_theme_color_override("font_color", Color("#CC2222"))
-	print("DISPLAY: %s showing shield=%d" % [card_instance.definition.card_name, card_instance.current_shield])
-	s_label.text = str(card_instance.current_shield)
-	s_label.add_theme_color_override("font_color", Color("#4488FF"))
-	t_label.text = str(card_instance.get_effective_speed())
-	t_label.add_theme_color_override("font_color", Color("#AA44FF"))
+	_set_stat_label(hp_label, card_instance.current_hp, 0, STAT_COLORS.hp)
+	_set_stat_label(d_label, card_instance.get_effective_attack(), 0, STAT_COLORS.dmg)
+	_set_stat_label(s_label, card_instance.current_shield, 0, STAT_COLORS.shd)
+	_set_stat_label(t_label, card_instance.get_effective_speed(), 1, STAT_COLORS.spd)
+
+func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
+	if value == default_value:
+		label.text = "●"
+		label.add_theme_font_size_override("font_size", 10)
+		label.add_theme_color_override("font_color", stat_color)
+		label.add_theme_constant_override("outline_size", 2)
+		label.add_theme_color_override("font_outline_color", Color.WHITE)
+	else:
+		label.text = str(value)
+		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_color_override("font_color", stat_color)
+		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func _update_bottom_row(card: TCGCardInstance) -> void:
 	if card.definition.card_class == Constants.CardClass.GEAR:
