@@ -425,12 +425,16 @@ func _on_direct_attacks_pending(attackers: Array[TCGCardInstance]) -> void:
 	_enter_arrow_preview(attackers)
 
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
-	var dmg: int = result.get("hp_lost", 0)
+	var hp_lost: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
+	var total_dmg: int = hp_lost + shield_abs
 	var target_name: String = target.definition.card_name if target != null else "opponent"
-	var msg: String = "%s attacks %s for %d damage" % [attacker.definition.card_name, target_name, dmg]
+	var msg: String = "%s attacks %s for %d damage" % [attacker.definition.card_name, target_name, total_dmg]
 	if shield_abs > 0:
-		msg += " (%d absorbed)" % shield_abs
+		if hp_lost > 0:
+			msg += " (%d blocked by shield, %d to HP)" % [shield_abs, hp_lost]
+		else:
+			msg += " (fully blocked by shield)"
 	if result.get("killed", false):
 		msg += " — KILLED!"
 	_combat_log.add_event(msg, "combat")

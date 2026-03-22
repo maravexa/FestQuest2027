@@ -164,12 +164,12 @@ func _find_most_efficient_target(attacker: TCGCardInstance, targets: Array[TCGCa
 	var best: TCGCardInstance = targets[0]
 	var best_score: float = -999.0
 	for t: TCGCardInstance in targets:
-		var can_kill: bool = attacker.get_effective_attack() >= t.current_hp + t.get_effective_shield()
+		var can_kill: bool = attacker.get_effective_attack() >= t.current_hp + t.current_shield
 		var score: float = 0.0
 		if can_kill:
 			score = 10.0 + float(t.get_effective_attack())
 		else:
-			score = float(attacker.get_effective_attack()) - float(t.get_effective_shield()) * 0.5
+			score = float(attacker.get_effective_attack()) - float(t.current_shield) * 0.5
 		if score > best_score:
 			best_score = score
 			best = t

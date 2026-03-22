@@ -367,7 +367,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Stats — live effective values (large colored numbers)
 	_hp_stat.text = str(card.current_hp)
 	_dmg_stat.text = str(card.get_effective_attack())
-	_shd_stat.text = str(card.get_effective_shield())
+	_shd_stat.text = "%d / %d" % [card.current_shield, card.get_effective_shield()]
 	_spd_stat.text = str(card.get_effective_speed())
 
 	# Card name

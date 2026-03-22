@@ -120,10 +120,10 @@ func reset_turn_flags() -> void:
 	gear_equipped_this_turn = false
 	consumable_used_this_turn = false
 
-## Resets current_shield to base_shield. Gear bonuses are already baked into base_shield
-## by _apply_gear_stat_bonuses() at equip time, so no re-addition needed here.
+## Resets current_shield to the effective shield value at the start of each turn.
+## Accounts for base defense + gear bonuses + current stance modifier - skewer stacks.
 func reset_shields() -> void:
-	current_shield = base_shield
+	current_shield = get_effective_shield()
 
 ## Sets combat_turns_remaining from base speed as an initial estimate.
 ## The actual count is recalculated on the first attack once stance is committed.
@@ -151,9 +151,12 @@ func get_effective_attack() -> int:
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
 	return maxi(total, 0)
 
-## Effective shield = base(+gear already applied) + defense_ability modifier (DEFENSE stance only) - skewer_stacks. Floor at 0.
+## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
+## defense_ability modifier (DEFENSE stance only) - skewer_stacks. Floor at 0.
+## This is the value shields reset to at the start of each turn.
+## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
-	var total: int = current_shield  # already includes gear bonuses from reset_shields/_apply_gear_stat_bonuses
+	var total: int = base_shield  # base defense + gear bonuses (baked in at equip time)
 	# Stance ability modifier — ONLY when in defense stance
 	if stance == Constants.Stance.DEFENSE:
 		if definition != null and definition.defense_ability != null:
@@ -178,35 +181,36 @@ func get_effective_speed() -> int:
 # ---------------------------------------------------------------------------
 
 ## Applies damage — shields absorb first, then HP.
-## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int}.
+## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int, total_damage: int}.
 func take_damage(amount: int) -> Dictionary:
 	if amount <= 0:
-		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0}
-	var effective_shield: int = get_effective_shield()
-	var absorbed: int = mini(effective_shield, amount)
-	current_shield = maxi(current_shield - absorbed, 0)
-	var remaining: int = amount - absorbed
-	var hp_before: int = current_hp
-	current_hp -= remaining
-	var hp_lost: int = mini(remaining, hp_before)
-	var overkill: int = maxi(-current_hp, 0)
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
+	# current_shield is the actual remaining buffer — absorb from it directly
+	var shield_absorbed: int = mini(current_shield, amount)
+	current_shield -= shield_absorbed
+	var remaining: int = amount - shield_absorbed
+	var hp_lost: int = mini(current_hp, remaining)
+	current_hp -= hp_lost
+	var overkill: int = maxi(0, remaining - hp_lost)
 	return {
-		"shield_absorbed": absorbed,
+		"shield_absorbed": shield_absorbed,
 		"hp_lost": hp_lost,
 		"killed": current_hp <= 0,
 		"overkill": overkill,
+		"total_damage": amount,
 	}
 
 ## Applies true damage bypassing shields (for poison).
-## Returns {hp_lost: int, killed: bool}.
+## Returns {hp_lost: int, killed: bool, shield_absorbed: int}.
 func take_true_damage(amount: int) -> Dictionary:
 	if amount <= 0:
-		return {"hp_lost": 0, "killed": false}
+		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
 	var hp_before: int = current_hp
 	current_hp -= amount
 	return {
 		"hp_lost": mini(amount, hp_before),
 		"killed": current_hp <= 0,
+		"shield_absorbed": 0,
 	}
 
 # ---------------------------------------------------------------------------
@@ -369,13 +373,25 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 			current_shield = mini(current_shield, base_shield)
 
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
-	if gear_card.definition.attack_ability != null:
-		current_attack += gear_card.definition.attack_ability.damage_modifier
+	var def: CardDefinition = gear_card.definition
+	# Attack and speed bonuses from attack_ability
+	if def.attack_ability != null:
+		current_attack += def.attack_ability.damage_modifier
+		current_speed += def.attack_ability.speed_modifier
+	# Speed (and shield) bonuses from defense_ability
+	if def.defense_ability != null:
+		current_speed += def.defense_ability.speed_modifier
+	# Speed bonuses from class_ability
+	if def.class_ability != null:
+		current_speed += def.class_ability.speed_modifier
+	# Base speed stat on the gear card
+	if def.speed > 0:
+		current_speed += def.speed
 	# Base defense stat on the gear card contributes directly to shield
-	if gear_card.definition.defense > 0:
-		base_shield += gear_card.definition.defense
-		current_shield += gear_card.definition.defense
+	if def.defense > 0:
+		base_shield += def.defense
+		current_shield += def.defense
 	# Additional shield from the defense ability modifier
-	if gear_card.definition.defense_ability != null:
-		base_shield += gear_card.definition.defense_ability.shield_modifier
-		current_shield += gear_card.definition.defense_ability.shield_modifier
+	if def.defense_ability != null:
+		base_shield += def.defense_ability.shield_modifier
+		current_shield += def.defense_ability.shield_modifier
