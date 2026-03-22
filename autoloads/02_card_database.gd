@@ -100,6 +100,21 @@ func query(
 		result.append(card)
 	return result
 
+## Registers a single mod card into the database. The card's id should follow
+## the convention "mod_{mod_id}_{card_name}" so unregister_mod_cards can remove it.
+func register_mod_card(card_def: CardDefinition) -> void:
+	_cards[card_def.id] = card_def
+
+## Removes all cards whose id starts with "mod_{mod_id}_".
+func unregister_mod_cards(mod_id: String) -> void:
+	var prefix := "mod_%s_" % mod_id
+	var to_remove: Array[StringName] = []
+	for key: StringName in _cards.keys():
+		if str(key).begins_with(prefix):
+			to_remove.append(key)
+	for key: StringName in to_remove:
+		_cards.erase(key)
+
 ## Returns the exotic card associated with a specific Icon character.
 func get_exotic_for_character(char_id: StringName) -> CardDefinition:
 	for card: CardDefinition in _cards.values():
@@ -121,6 +136,14 @@ func get_cards_by_creature(tag: StringName) -> Array[CardDefinition]:
 func get_card_texture(card_id: StringName) -> Texture2D:
 	if card_id in _texture_cache:
 		return _texture_cache[card_id]
+
+	# Check ModLoader for mod textures
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader and mod_loader.has_method("get_mod_texture"):
+		var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
+		if mod_texture:
+			_texture_cache[card_id] = mod_texture
+			return mod_texture
 
 	for season_folder: String in ["s25", "s26", "s27"]:
 		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(card_id) + ".png"
