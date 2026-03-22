@@ -58,6 +58,7 @@ var consumable_used_this_turn: bool = false   ## 1 consumable per creature per t
 # ---------------------------------------------------------------------------
 
 var combat_turns_remaining: int = 0  ## Set from speed stat at start of COMBAT phase
+var _combat_turns_set: bool = false  ## True after stance is committed on first attack
 
 # ---------------------------------------------------------------------------
 # Buffs & status
@@ -119,17 +120,16 @@ func reset_turn_flags() -> void:
 	gear_equipped_this_turn = false
 	consumable_used_this_turn = false
 
-## Resets current_shield to base_shield + shield gear bonus.
+## Resets current_shield to base_shield. Gear bonuses are already baked into base_shield
+## by _apply_gear_stat_bonuses() at equip time, so no re-addition needed here.
 func reset_shields() -> void:
-	var gear_bonus: int = 0
-	if equipped_shield_gear != null and equipped_shield_gear.definition != null:
-		if equipped_shield_gear.definition.defense_ability != null:
-			gear_bonus = equipped_shield_gear.definition.defense_ability.shield_modifier
-	current_shield = base_shield + gear_bonus
+	current_shield = base_shield
 
-## Sets combat_turns_remaining from effective speed (includes stance speed modifier).
+## Sets combat_turns_remaining from base speed as an initial estimate.
+## The actual count is recalculated on the first attack once stance is committed.
 func prepare_for_combat() -> void:
 	combat_turns_remaining = get_effective_speed()
+	_combat_turns_set = false
 
 ## Switches stance to the given value.
 func switch_stance(new_stance: Constants.Stance) -> void:
@@ -371,6 +371,11 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	if gear_card.definition.attack_ability != null:
 		current_attack += gear_card.definition.attack_ability.damage_modifier
+	# Base defense stat on the gear card contributes directly to shield
+	if gear_card.definition.defense > 0:
+		base_shield += gear_card.definition.defense
+		current_shield += gear_card.definition.defense
+	# Additional shield from the defense ability modifier
 	if gear_card.definition.defense_ability != null:
 		base_shield += gear_card.definition.defense_ability.shield_modifier
 		current_shield += gear_card.definition.defense_ability.shield_modifier

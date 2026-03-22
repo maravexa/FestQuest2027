@@ -542,6 +542,11 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
+	# On the first attack, recalculate combat turns from effective speed now that
+	# stance is committed. prepare_for_combat() ran before stance was finalized.
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
 	_resolve_attack(attacker, target)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
@@ -564,6 +569,10 @@ func request_commit_direct_attacks() -> void:
 	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(true)
 	for attacker: TCGCardInstance in attackers:
 		while attacker.can_attack():
+			# Recalculate turns on first attack with the committed stance
+			if not attacker._combat_turns_set:
+				attacker._combat_turns_set = true
+				attacker.combat_turns_remaining = attacker.get_effective_speed()
 			_resolve_direct_player_damage(attacker, false)
 			attacker.combat_turns_remaining -= 1
 			if _check_hp_death():
@@ -633,6 +642,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 		while attacker.can_attack():
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
 			if targets.is_empty():
+				if not attacker._combat_turns_set:
+					attacker._combat_turns_set = true
+					attacker.combat_turns_remaining = attacker.get_effective_speed()
 				_resolve_direct_player_damage(attacker, true)
 				attacker.combat_turns_remaining -= 1
 				if _check_hp_death():
@@ -650,6 +662,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				target = targets[0]
 
 			attacker.switch_stance(chosen_stance)
+			if not attacker._combat_turns_set:
+				attacker._combat_turns_set = true
+				attacker.combat_turns_remaining = attacker.get_effective_speed()
 			_resolve_attack(attacker, target)
 			attacker.combat_turns_remaining -= 1
 			_cleanup_dead_creatures()

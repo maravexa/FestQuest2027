@@ -45,6 +45,7 @@ var _def_ability_cell: PanelContainer = null
 var _def_ability_text: RichTextLabel = null
 var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
+var _flavor_text_label: Label = null
 var _type_rarity_label: Label = null
 
 # Gear slots (right side)
@@ -183,10 +184,10 @@ func _build_card_detail_panel() -> VBoxContainer:
 	art_container.add_theme_stylebox_override("panel", art_style)
 	vbox.add_child(art_container)
 
-	# Card name — below art, larger heading weight — most prominent text after stat numbers
+	# Card name — same font size and outline weight as ATK/DEF/CLASS headings
 	_card_name_label = Label.new()
-	_card_name_label.add_theme_font_size_override("font_size", 15)
-	_card_name_label.add_theme_constant_override("outline_size", 3)
+	_card_name_label.add_theme_font_size_override("font_size", 11)
+	_card_name_label.add_theme_constant_override("outline_size", 2)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -241,10 +242,22 @@ func _build_card_detail_panel() -> VBoxContainer:
 	_class_ability_text = _make_ability_label()
 	_class_ability_cell.add_child(_class_ability_text)
 
-	# Type · Rarity line at bottom
+	# Flavor text — italic dimmed gray, hidden when empty
+	_flavor_text_label = Label.new()
+	_flavor_text_label.add_theme_font_size_override("font_size", 9)
+	_flavor_text_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55, 0.9))
+	_flavor_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_flavor_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_flavor_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flavor_text_label.visible = false
+	vbox.add_child(_flavor_text_label)
+
+	# Type · Rarity line at bottom — centered
 	_type_rarity_label = Label.new()
 	_type_rarity_label.add_theme_font_size_override("font_size", 11)
 	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
+	_type_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_type_rarity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_type_rarity_label)
 
@@ -377,6 +390,9 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_style_ability_cell(_def_ability_cell, _def_ability_text, card.definition.defense_ability, "DEF")
 	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability)
 
+	# Flavor text
+	_update_flavor_text(card)
+
 	# Type · Rarity line at bottom
 	_update_type_rarity(card)
 
@@ -391,6 +407,13 @@ func _update_type_rarity(card: TCGCardInstance) -> void:
 		Constants.Rarity.EXOTIC: Color("#7F77DD"),
 	}
 	_type_rarity_label.add_theme_color_override("font_color", rarity_colors.get(card.definition.rarity, Color.WHITE))
+
+func _update_flavor_text(card: TCGCardInstance) -> void:
+	if card.definition.flavor_text != null and card.definition.flavor_text != "":
+		_flavor_text_label.text = '"%s"' % card.definition.flavor_text
+		_flavor_text_label.visible = true
+	else:
+		_flavor_text_label.visible = false
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
