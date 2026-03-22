@@ -829,17 +829,47 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 		target.ward_triggered_this_combat = true
 		keyword_events.append({"keyword": "TRANSMUTATION_WARD", "text": "TRANSMUTATION_WARD: %s grows stronger! (max HP now %d)" % [target.definition.card_name, target.max_hp]})
 
-	# Step 13: REFLECT_MELEE — if attacker used melee, reflect X damage back
-	if _is_melee_attack(attacker) and target.is_alive():
-		var reflect_value: int = _get_reflect_value(target)
+	# === REFLECT/PARRY DEBUG ===
+	print("=== REFLECT/PARRY DEBUG ===")
+	print("  attacker: %s (alive=%s)" % [attacker.definition.card_name, attacker.is_alive()])
+	print("  target: %s (alive=%s)" % [target.definition.card_name, target.is_alive()])
+	print("  damage_result.killed: %s" % damage_result.get("killed", false))
+	print("  _is_melee_attack: %s" % _is_melee_attack(attacker))
+	if attacker.definition.attack_ability:
+		print("  attacker attack_type: %d (MELEE=%d, RANGED=%d, SPELL=%d)" % [
+			attacker.definition.attack_ability.attack_type,
+			Constants.AttackType.MELEE,
+			Constants.AttackType.RANGED,
+			Constants.AttackType.SPELL
+		])
+	else:
+		print("  attacker has NO attack_ability — defaults to melee")
+	print("  target keywords: %s" % str(target.definition.keywords))
+	print("  target has REFLECT_MELEE: %s" % target.has_keyword(&"REFLECT_MELEE"))
+	print("  target has ELEMENTAL_PARRY: %s" % target.has_keyword(&"ELEMENTAL_PARRY"))
+	var reflect_value: int = _get_reflect_value(target)
+	print("  _get_reflect_value returned: %d" % reflect_value)
+	if target.definition.defense_ability:
+		print("  target defense_ability.damage_modifier: %d" % target.definition.defense_ability.damage_modifier)
+		print("  target defense_ability.element: %d" % target.definition.defense_ability.element)
+	else:
+		print("  target has NO defense_ability")
+	print("=== END REFLECT/PARRY DEBUG ===")
+
+	# Step 13: REFLECT_MELEE — triggers even if target died (simultaneous reaction to being hit)
+	# NOTE: target.is_alive() intentionally NOT checked here — the reflect is a reaction to
+	# the blow landing, not to the target surviving. attacker.is_alive() checked to handle
+	# edge cases where the attacker was killed earlier in a multi-hit scenario.
+	if _is_melee_attack(attacker) and attacker.is_alive():
 		if reflect_value > 0:
 			attacker.current_hp -= reflect_value
 			keyword_events.append({"keyword": "REFLECT_MELEE", "text": "REFLECT: %s reflects %d damage back to %s!" % [target.definition.card_name, reflect_value, attacker.definition.card_name]})
 			if attacker.current_hp <= 0:
 				_handle_creature_death(attacker)
 
-	# Step 14: ELEMENTAL_PARRY — if attacker used melee and survived, apply 1 stack of target's defense element
-	if _is_melee_attack(attacker) and attacker.is_alive() and target.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
+	# Step 14: ELEMENTAL_PARRY — triggers even if target died (simultaneous reaction to being hit)
+	# NOTE: target.is_alive() intentionally NOT checked — same reasoning as REFLECT_MELEE above.
+	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
 		if target.definition.defense_ability:
 			var parry_element: Constants.ElementType = target.definition.defense_ability.element
 			if parry_element in Constants.STACKING_ELEMENTS:
