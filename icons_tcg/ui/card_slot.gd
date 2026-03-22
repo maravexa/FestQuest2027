@@ -547,8 +547,8 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 		def_element = card_instance.definition.defense_ability.element
 		def_ability = card_instance.definition.defense_ability
 
-	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#B09980"))
-	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#B09980"))
+	var atk_color: Color = Constants.ELEMENT_COLORS.get(atk_element, Color("#947A66"))
+	var def_color: Color = Constants.ELEMENT_COLORS.get(def_element, Color("#947A66"))
 
 	_style_cell(_portrait_atk_cell, _portrait_atk_mod_container, atk_color, atk_ability, true)
 	_style_cell(_portrait_def_cell, _portrait_def_mod_container, def_color, def_ability, false)

@@ -466,7 +466,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 		return
 	cell.visible = true
 
-	var element_color: Color = Constants.ELEMENT_COLORS.get(ability.element, Color("#B09980"))
+	var element_color: Color = Constants.ELEMENT_COLORS.get(ability.element, Color("#947A66"))
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
 	style.border_color = element_color

@@ -589,7 +589,7 @@ func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.Crea
 func _get_floating_text_color(element: Constants.ElementType) -> Color:
 	match element:
 		Constants.ElementType.PHYSICAL:
-			return Color("#B09980")
+			return Color("#947A66")
 		Constants.ElementType.FIRE:
 			return Color("#FF4400")
 		Constants.ElementType.STORM:
@@ -599,7 +599,7 @@ func _get_floating_text_color(element: Constants.ElementType) -> Color:
 		Constants.ElementType.POISON:
 			return Color("#000000")
 		Constants.ElementType.MAGIC:
-			return Color("#E066E0")
+			return Color("#8822CC")
 		Constants.ElementType.SANGUINE:
 			return Color("#CC0022")
 		Constants.ElementType.HEAL:

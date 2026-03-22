@@ -110,7 +110,7 @@ func _draw_arrow(arrow: Dictionary) -> void:
 		return
 
 	# Element color with current opacity
-	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#B09980"))
+	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#947A66"))
 	element_color.a = opacity
 
 	# Arrow thickness based on damage
