@@ -277,8 +277,8 @@ const ELEMENT_COLORS := {
 	ElementType.STORM:    Color(1.0, 0.9, 0.2),
 	ElementType.FROST:    Color(0.5, 0.9, 1.0),
 	ElementType.POISON:   Color(0.0, 0.0, 0.0),
-	ElementType.MAGIC:    Color(0.9, 0.4, 0.9),
-	ElementType.PHYSICAL: Color(0.7, 0.6, 0.5),
+	ElementType.MAGIC:    Color(0.533, 0.133, 0.800),  # Bards College purple
+	ElementType.PHYSICAL: Color(0.58, 0.48, 0.40),
 	ElementType.HEAL:     Color(0.3, 0.9, 0.3),
 	ElementType.SANGUINE: Color(0.5, 0.0, 0.1),
 	ElementType.HEX:      Color(0.2, 0.1, 0.9),

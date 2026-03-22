@@ -163,7 +163,6 @@ func get_effective_shield() -> int:
 			total += definition.defense_ability.shield_modifier
 	# Skewer stacks reduce shield
 	var skewer_stacks: int = element_stacks.get(Constants.ElementType.SKEWER, 0)
-	print("SKEWER DEBUG: stacks=%d, ElementType.SKEWER=%d, element_stacks keys=%s" % [skewer_stacks, Constants.ElementType.SKEWER, str(element_stacks.keys())])
 	total -= skewer_stacks
 	return maxi(total, 0)
 
@@ -220,10 +219,14 @@ func take_true_damage(amount: int) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 ## Applies element stacks. Only valid for STACKING_ELEMENTS.
+## SKEWER also immediately drains the current shield buffer by the stack count,
+## mirroring how HEX reduces get_effective_attack() inline on every attack.
 func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element not in Constants.STACKING_ELEMENTS:
 		return
 	element_stacks[element] = element_stacks.get(element, 0) + count
+	if element == Constants.ElementType.SKEWER:
+		current_shield = maxi(0, current_shield - count)
 
 ## Decays all element stacks by 1, removing at 0.
 func decay_element_stacks() -> void:
