@@ -270,7 +270,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 
 func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
-	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#A46628"))
+	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 
 	var style := StyleBoxFlat.new()
 	style.bg_color = rarity_color
