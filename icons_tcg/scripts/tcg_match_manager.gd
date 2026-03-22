@@ -872,11 +872,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
 		if target.definition.defense_ability:
 			var parry_element: Constants.ElementType = target.definition.defense_ability.element
+			print("PARRY EXECUTING: applying 1 %s stack to %s" % [Constants.ElementType.keys()[parry_element], attacker.definition.card_name])
 			if parry_element in Constants.STACKING_ELEMENTS:
 				attacker.apply_element_stack(parry_element, 1)
 				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
+				print("PARRY RESULT: %s now has %d %s stacks" % [attacker.definition.card_name, parry_count, Constants.ElementType.keys()[parry_element]])
 				element_stack_applied.emit(attacker, parry_element, parry_count)
 				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "PARRY: %s applies 1 %s stack to %s!" % [target.definition.card_name, Constants.ElementType.keys()[parry_element], attacker.definition.card_name]})
+		else:
+			print("PARRY FAILED: target has no defense_ability")
 
 	attack_resolved.emit(attacker, target, damage_result)
 
@@ -946,7 +950,18 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 		if dmg_mod > 0:
 			return dmg_mod
 
-	# Pattern 3: any keyword containing "REFLECT" — value from defense_ability.shield_modifier
+	# Pattern 3: PARRY keyword — alias for REFLECT_MELEE (Royal Guard uses this keyword name)
+	# Prefer shield_modifier, fall back to damage_modifier, default to 1 if both are 0
+	if creature.has_keyword(&"PARRY") and def.defense_ability:
+		var shield_mod: int = def.defense_ability.shield_modifier
+		if shield_mod > 0:
+			return shield_mod
+		var dmg_mod: int = def.defense_ability.damage_modifier
+		if dmg_mod > 0:
+			return dmg_mod
+		return 1  # PARRY always reflects at least 1
+
+	# Pattern 4: any keyword containing "REFLECT" — value from defense_ability.shield_modifier
 	# or damage_modifier, defaulting to 1 so reflect is never silently zero
 	for kw_str: String in all_keywords:
 		if "REFLECT" in kw_str and def.defense_ability:
