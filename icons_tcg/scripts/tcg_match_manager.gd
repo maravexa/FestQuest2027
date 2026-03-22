@@ -829,32 +829,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 		target.ward_triggered_this_combat = true
 		keyword_events.append({"keyword": "TRANSMUTATION_WARD", "text": "TRANSMUTATION_WARD: %s grows stronger! (max HP now %d)" % [target.definition.card_name, target.max_hp]})
 
-	# === REFLECT/PARRY DEBUG ===
-	print("=== REFLECT/PARRY DEBUG ===")
-	print("  attacker: %s (alive=%s)" % [attacker.definition.card_name, attacker.is_alive()])
-	print("  target: %s (alive=%s)" % [target.definition.card_name, target.is_alive()])
-	print("  damage_result.killed: %s" % damage_result.get("killed", false))
-	print("  _is_melee_attack: %s" % _is_melee_attack(attacker))
-	if attacker.definition.attack_ability:
-		print("  attacker attack_type: %d (MELEE=%d, RANGED=%d, SPELL=%d)" % [
-			attacker.definition.attack_ability.attack_type,
-			Constants.AttackType.MELEE,
-			Constants.AttackType.RANGED,
-			Constants.AttackType.SPELL
-		])
-	else:
-		print("  attacker has NO attack_ability — defaults to melee")
-	print("  target keywords: %s" % str(target.definition.keywords))
-	print("  target has REFLECT_MELEE: %s" % target.has_keyword(&"REFLECT_MELEE"))
-	print("  target has ELEMENTAL_PARRY: %s" % target.has_keyword(&"ELEMENTAL_PARRY"))
 	var reflect_value: int = _get_reflect_value(target)
-	print("  _get_reflect_value returned: %d" % reflect_value)
-	if target.definition.defense_ability:
-		print("  target defense_ability.damage_modifier: %d" % target.definition.defense_ability.damage_modifier)
-		print("  target defense_ability.element: %d" % target.definition.defense_ability.element)
-	else:
-		print("  target has NO defense_ability")
-	print("=== END REFLECT/PARRY DEBUG ===")
 
 	# Step 13: REFLECT_MELEE — triggers even if target died (simultaneous reaction to being hit)
 	# NOTE: target.is_alive() intentionally NOT checked here — the reflect is a reaction to
@@ -867,20 +842,28 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 			if attacker.current_hp <= 0:
 				_handle_creature_death(attacker)
 
-	# Step 14: ELEMENTAL_PARRY — triggers even if target died (simultaneous reaction to being hit)
-	# NOTE: target.is_alive() intentionally NOT checked — same reasoning as REFLECT_MELEE above.
+	# Step 14: ELEMENTAL_PARRY — reflects 1 elemental damage + applies 1 element stack.
+	# Triggers even if target died (simultaneous reaction to being hit).
+	# attacker.is_alive() checked here — step 13 (PARRY/REFLECT) may have killed the attacker.
+	# A creature with both PARRY and ELEMENTAL_PARRY triggers step 13 first (full reflect damage),
+	# then step 14 adds the elemental damage + stack on top if the attacker survived.
 	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
 		if target.definition.defense_ability:
 			var parry_element: Constants.ElementType = target.definition.defense_ability.element
-			print("PARRY EXECUTING: applying 1 %s stack to %s" % [Constants.ElementType.keys()[parry_element], attacker.definition.card_name])
-			if parry_element in Constants.STACKING_ELEMENTS:
+			var elem_name: String = Constants.ElementType.keys()[parry_element]
+
+			# 1 elemental damage to attacker (shields first, then HP)
+			var parry_dmg: Dictionary = attacker.take_damage(1)
+			keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s deals 1 %s damage to %s!" % [target.definition.card_name, elem_name, attacker.definition.card_name]})
+			if parry_dmg["killed"]:
+				_handle_creature_death(attacker)
+
+			# Apply 1 element stack only if attacker survived the flat damage
+			if attacker.is_alive() and parry_element in Constants.STACKING_ELEMENTS:
 				attacker.apply_element_stack(parry_element, 1)
 				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
-				print("PARRY RESULT: %s now has %d %s stacks" % [attacker.definition.card_name, parry_count, Constants.ElementType.keys()[parry_element]])
 				element_stack_applied.emit(attacker, parry_element, parry_count)
-				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "PARRY: %s applies 1 %s stack to %s!" % [target.definition.card_name, Constants.ElementType.keys()[parry_element], attacker.definition.card_name]})
-		else:
-			print("PARRY FAILED: target has no defense_ability")
+				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, parry_count]})
 
 	attack_resolved.emit(attacker, target, damage_result)
 
@@ -917,12 +900,17 @@ func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 		return attacker.definition.attack_ability.attack_type == Constants.AttackType.MELEE
 	return true  # default to melee if no ability defined
 
-## Returns the reflect damage value for a creature with REFLECT_MELEE or REFLECT_MELEE_X keyword.
-## Checks all keyword locations: top-level array and each ability's keyword field.
+## Returns the reflect damage value for a creature with REFLECT_MELEE, PARRY, or REFLECT_MELEE_X keyword.
+## PARRY and REFLECT_MELEE reflect the creature's current effective attack stat (stance + gear aware).
+## REFLECT_MELEE_X hardcoded keywords override with a fixed value.
 func _get_reflect_value(creature: TCGCardInstance) -> int:
-	var def: CardDefinition = creature.definition
+	# Pattern 1: REFLECT_MELEE or PARRY — reflects the creature's current effective attack.
+	# Stance and gear affect this value, creating interesting tactical choices for PARRY creatures.
+	if creature.has_keyword(&"REFLECT_MELEE") or creature.has_keyword(&"PARRY"):
+		return creature.get_effective_attack()
 
-	# Collect all keyword strings from every source
+	# Pattern 2: REFLECT_MELEE_X — hardcoded value override encoded in the keyword name.
+	var def: CardDefinition = creature.definition
 	var all_keywords: Array[String] = []
 	for kw: StringName in def.keywords:
 		all_keywords.append(str(kw))
@@ -933,42 +921,11 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 	if def.class_ability and str(def.class_ability.keyword) != "":
 		all_keywords.append(str(def.class_ability.keyword))
 
-	# Pattern 1: REFLECT_MELEE_X — value encoded in the keyword name (e.g., REFLECT_MELEE_2)
 	for kw_str: String in all_keywords:
 		if kw_str.begins_with("REFLECT_MELEE_"):
 			var value_str: String = kw_str.substr("REFLECT_MELEE_".length())
 			if value_str.is_valid_int():
 				return value_str.to_int()
-
-	# Pattern 2: REFLECT_MELEE keyword + value from defense_ability.shield_modifier (preferred)
-	# or damage_modifier as fallback — check both since authoring may vary
-	if creature.has_keyword(&"REFLECT_MELEE") and def.defense_ability:
-		var shield_mod: int = def.defense_ability.shield_modifier
-		if shield_mod > 0:
-			return shield_mod
-		var dmg_mod: int = def.defense_ability.damage_modifier
-		if dmg_mod > 0:
-			return dmg_mod
-
-	# Pattern 3: PARRY keyword — alias for REFLECT_MELEE (Royal Guard uses this keyword name)
-	# Prefer shield_modifier, fall back to damage_modifier, default to 1 if both are 0
-	if creature.has_keyword(&"PARRY") and def.defense_ability:
-		var shield_mod: int = def.defense_ability.shield_modifier
-		if shield_mod > 0:
-			return shield_mod
-		var dmg_mod: int = def.defense_ability.damage_modifier
-		if dmg_mod > 0:
-			return dmg_mod
-		return 1  # PARRY always reflects at least 1
-
-	# Pattern 4: any keyword containing "REFLECT" — value from defense_ability.shield_modifier
-	# or damage_modifier, defaulting to 1 so reflect is never silently zero
-	for kw_str: String in all_keywords:
-		if "REFLECT" in kw_str and def.defense_ability:
-			var shield_mod: int = def.defense_ability.shield_modifier
-			if shield_mod > 0:
-				return shield_mod
-			return maxi(1, def.defense_ability.damage_modifier)
 
 	return 0
 
