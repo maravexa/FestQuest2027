@@ -24,7 +24,7 @@ enum Guild {
 ##   Row 1 (south) = cells 1-3 → Z: -80 to -120
 ##   Row 2 (mid)   = cells 4-6 → Z: -40 to -80
 ##   Row 3 (north) = cells 7-9 → Z: 0 to -40
-## grid_col 1=west, 2=center, 3=east (X: 0-40, 40-80, 80-120)
+## grid_col 1=east, 2=center, 3=west (X: 80-120, 40-80, 0-40)
 const CELLS: Dictionary = {
 	1: {
 		"territory": Territory.PINEFROST_MOUNTAIN,
@@ -153,21 +153,21 @@ const GUILD_COLORS: Dictionary = {
 
 ## Returns the world-space center position for a given cell.
 ## Row 1 (south) → Z near -100; Row 3 (north) → Z near -20.
-## grid_col 1 → X=20, col 2 → X=60, col 3 → X=100.
+## grid_col 1 → X=100, col 2 → X=60, col 3 → X=20.
 static func get_cell_center(cell_id: int) -> Vector3:
 	var cell: Dictionary = CELLS[cell_id]
-	var x: float = (cell.grid_col - 1) * 40.0 + 20.0
+	var x: float = (3 - cell.grid_col) * 40.0 + 20.0
 	# Row 1 (south) is at Z=-100, row 3 (north) is at Z=-20.
 	var z: float = -(3 - cell.grid_row) * 40.0 - 20.0
 	return Vector3(x, cell.elevation, z)
 
 ## Returns the cell_id (1–9) for a given world position. Returns -1 if out of bounds.
-## col is derived from X (0-40=col1, 40-80=col2, 80-120=col3).
+## col is derived from X (80-120=col1, 40-80=col2, 0-40=col3).
 ## row is derived from Z (0 to -40=row3, -40 to -80=row2, -80 to -120=row1).
 static func get_cell_from_position(pos: Vector3) -> int:
 	if pos.x < 0.0 or pos.x > 120.0 or pos.z > 0.0 or pos.z < -120.0:
 		return -1
-	var col: int = clampi(int(pos.x / 40.0) + 1, 1, 3)
+	var col: int = clampi(3 - int(pos.x / 40.0), 1, 3)
 	# -pos.z goes from 0 (north) to 120 (south).
 	# int(-pos.z / 40) gives 0 for north zone, 1 for mid, 2 for south.
 	# row = 3 - that value (row 3 = north, row 1 = south).
