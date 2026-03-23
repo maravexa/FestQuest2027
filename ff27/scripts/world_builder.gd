@@ -536,8 +536,13 @@ func _make_emissive_material(color: Color, energy: float = 2.0, pulse_spd: float
 
 func _build_npcs() -> void:
 	var npc_scene: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
+	var dion_scene: PackedScene = preload("res://ff27/scenes/npc/quest_npc_dion.tscn")
 	for npc_def: Dictionary in NPCData.NPCS:
-		var npc: Node3D = npc_scene.instantiate()
+		var npc: Node3D
+		if npc_def.id == "imperial_clerk":
+			npc = dion_scene.instantiate()
+		else:
+			npc = npc_scene.instantiate()
 		var cell_center: Vector3 = ZoneData.get_cell_center(npc_def.cell)
 		var world_pos: Vector3 = cell_center + npc_def.position_offset
 		world_pos.y = _get_terrain_height(world_pos)
