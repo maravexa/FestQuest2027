@@ -12,6 +12,16 @@ const BUMP_BACK_DURATION := 0.12
 const TAB_COUNT := 3
 const BOOT_DURATION := 0.8
 
+# Synthwave / CyberGIRL palette
+const CYBER_BLACK := Color(0.0, 0.0, 0.0, 1.0)
+const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
+const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
+const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
+const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
+const CYBER_MAGENTA := Color(1.0, 0.0, 0.6, 1.0)
+const CYBER_MAGENTA_BG := Color(0.2, 0.0, 0.12, 0.75)
+const CYBER_DISABLED := Color(0.3, 0.3, 0.3, 0.4)
+
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
 const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
@@ -164,14 +174,14 @@ func _update_tab_indicators() -> void:
 		var tab_btn: Button = _tab_buttons[i]
 		if i == current_tab:
 			dot.scale = Vector2(1.4, 1.4)
-			dot.modulate = Color.WHITE
+			dot.modulate = CYBER_CYAN
 			tab_btn.add_theme_font_size_override("font_size", 14)
-			tab_btn.add_theme_color_override("font_color", Color.WHITE)
+			tab_btn.add_theme_color_override("font_color", CYBER_CYAN)
 		else:
 			dot.scale = Vector2.ONE
-			dot.modulate = Color(0.5, 0.5, 0.5, 0.4)
+			dot.modulate = CYBER_CYAN_FAINT
 			tab_btn.add_theme_font_size_override("font_size", 13)
-			tab_btn.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 0.8))
+			tab_btn.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
 
 
 # ---------------------------------------------------------------------------
@@ -256,12 +266,12 @@ func close_cleanup() -> void:
 func _on_save_pressed() -> void:
 	var success: bool = SaveManager.save_game(0)
 	if success:
-		_show_save_toast("GAME SAVED", Color(0.3, 1.0, 0.6))
+		_show_save_toast("GAME SAVED", CYBER_CYAN)
 	else:
 		_show_save_toast("SAVE FAILED", Color(1.0, 0.3, 0.3))
 
 
-func _show_save_toast(message: String, color: Color = Color(0.3, 1.0, 0.6)) -> void:
+func _show_save_toast(message: String, color: Color = CYBER_CYAN) -> void:
 	_boot_overlay.visible = true
 	_boot_label.text = message
 	_boot_label.add_theme_color_override("font_color", color)
@@ -275,7 +285,7 @@ func _show_save_toast(message: String, color: Color = Color(0.3, 1.0, 0.6)) -> v
 	tween.tween_callback(func() -> void:
 		_boot_overlay.visible = false
 		_boot_progress.visible = true
-		_boot_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
+		_boot_label.add_theme_color_override("font_color", CYBER_CYAN)
 	)
 
 
@@ -326,17 +336,17 @@ func _populate_minigames_panel() -> void:
 	_minigames_panel.add_child(label)
 
 	var tcg := _make_item("Icons & Minions", "Card game — 172 cards", "TCG",
-		Color(0.2, 0.6, 1.0), Color(0.05, 0.15, 0.35))
+		CYBER_CYAN, CYBER_DARK_GRAY)
 	tcg.pressed.connect(func() -> void: _launch_layer("icons_tcg"))
 	_minigames_panel.add_child(tcg)
 
 	var fq := _make_item("FestQuest 2D", "Side-scrolling JRPG", "RPG",
-		Color(0.3, 1.0, 0.5), Color(0.05, 0.25, 0.1))
+		CYBER_CYAN, CYBER_DARK_GRAY)
 	fq.pressed.connect(func() -> void: _launch_layer("festquest"))
 	_minigames_panel.add_child(fq)
 
 	var td := _make_item("Tower Defense", "Locked — coming soon", "TD",
-		Color(0.5, 0.5, 0.5), Color(0.15, 0.15, 0.15))
+		CYBER_DISABLED, Color(0.08, 0.08, 0.08, 0.5))
 	td.disabled = true
 	_minigames_panel.add_child(td)
 
@@ -347,13 +357,13 @@ func _populate_inventory_panel() -> void:
 
 	var items: Array[Dictionary] = [
 		{"title": "Inventory", "sub": "Items & equipment", "icon": "I",
-			"detail": "inventory_detail", "ic": Color(0.9, 0.7, 0.2), "bg": Color(0.25, 0.18, 0.0)},
+			"detail": "inventory_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
 		{"title": "Datashards", "sub": "Lore fragments", "icon": "D",
-			"detail": "datashard_detail", "ic": Color(0.4, 0.8, 1.0), "bg": Color(0.0, 0.15, 0.3)},
+			"detail": "datashard_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
 		{"title": "Crafting", "sub": "Portable — view only", "icon": "C",
-			"detail": "crafting_detail", "ic": Color(0.8, 0.4, 1.0), "bg": Color(0.15, 0.05, 0.25)},
+			"detail": "crafting_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
 		{"title": "Map", "sub": "Festival grounds", "icon": "M",
-			"detail": "map_detail", "ic": Color(0.3, 1.0, 0.6), "bg": Color(0.0, 0.2, 0.1)},
+			"detail": "map_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
 	]
 	for entry: Dictionary in items:
 		var item := _make_item(entry.title, entry.sub, entry.icon, entry.ic, entry.bg)
@@ -367,22 +377,23 @@ func _populate_controls_panel() -> void:
 	_controls_panel.add_child(label)
 
 	var save_item := _make_item("Save", "Write to slot", "S",
-		Color(0.3, 1.0, 0.4), Color(0.0, 0.2, 0.05))
+		CYBER_CYAN, CYBER_DARK_GRAY)
 	save_item.pressed.connect(_on_save_pressed)
 	_controls_panel.add_child(save_item)
 
 	var load_item := _make_item("Load", "Restore from slot", "L",
-		Color(0.3, 0.7, 1.0), Color(0.0, 0.1, 0.25))
+		CYBER_CYAN, CYBER_DARK_GRAY)
 	load_item.pressed.connect(func() -> void: _open_detail("save_load_detail"))
 	_controls_panel.add_child(load_item)
 
 	var settings_item := _make_item("Settings", "Audio, display, controls", "G",
-		Color(0.8, 0.8, 0.8), Color(0.18, 0.18, 0.18))
+		CYBER_CYAN, CYBER_DARK_GRAY)
 	settings_item.pressed.connect(func() -> void: _open_detail("settings_detail"))
 	_controls_panel.add_child(settings_item)
 
 	var power_item := _make_item("Power Off", "Exit to desktop", "X",
-		Color(1.0, 0.3, 0.3), Color(0.3, 0.05, 0.05))
+		CYBER_MAGENTA, CYBER_MAGENTA_BG)
+	power_item.is_danger = true
 	power_item.pressed.connect(func() -> void: _show_exit_confirmation())
 	_controls_panel.add_child(power_item)
 
@@ -395,7 +406,7 @@ func _make_panel_header(text: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = text.to_upper()
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6, 0.8))
+	lbl.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 	lbl.add_theme_constant_override("outline_size", 0)
 	return lbl
 
@@ -431,44 +442,45 @@ func _setup_tab_buttons() -> void:
 
 func _apply_device_styling() -> void:
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.05, 0.05, 0.08, 1.0)
-	bg.border_color = Color(0.2, 0.4, 0.6, 0.6)
+	bg.bg_color = CYBER_BLACK
+	bg.border_color = CYBER_CYAN_FAINT
 	bg.set_border_width_all(1)
 	add_theme_stylebox_override("panel", bg)
 
 	# Heading label
 	var heading: Label = $MarginContainer/DeviceLayout/HeaderBar/HeadingLabel
 	MenuStyle.style_heading(heading, "CyberGIRL", 28)
+	heading.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 
 	# Tab bar hint labels
 	var q_hint: Label = $MarginContainer/DeviceLayout/TabBar/QHint
 	var e_hint: Label = $MarginContainer/DeviceLayout/TabBar/EHint
 	for hint: Label in [q_hint, e_hint]:
 		hint.add_theme_font_size_override("font_size", 12)
-		hint.add_theme_color_override("font_color", Color(0.4, 0.6, 0.8, 0.7))
+		hint.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 
 	# Tab buttons
 	for btn: Button in _tab_buttons:
 		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 0.8))
-		btn.add_theme_color_override("font_hover_color", Color.WHITE)
-		btn.add_theme_color_override("font_pressed_color", Color(0.8, 0.9, 1.0))
+		btn.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
+		btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
+		btn.add_theme_color_override("font_pressed_color", CYBER_CYAN)
 
 	# Footer hint
 	var hint_label: Label = $MarginContainer/DeviceLayout/FooterBar/HintLabel
 	hint_label.add_theme_font_size_override("font_size", 11)
-	hint_label.add_theme_color_override("font_color", Color(0.35, 0.35, 0.45, 0.7))
+	hint_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 
 	# Boot label
 	_boot_label.add_theme_font_size_override("font_size", 14)
-	_boot_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
+	_boot_label.add_theme_color_override("font_color", CYBER_CYAN)
 
-	# Boot progress bar — style to match device aesthetic
+	# Boot progress bar — fill is cyan, track is dark gray
 	var pb_style := StyleBoxFlat.new()
-	pb_style.bg_color = Color(0.1, 0.6, 0.3, 0.9)
+	pb_style.bg_color = CYBER_CYAN
 	pb_style.set_corner_radius_all(2)
 	_boot_progress.add_theme_stylebox_override("fill", pb_style)
 	var pb_bg := StyleBoxFlat.new()
-	pb_bg.bg_color = Color(0.05, 0.15, 0.1, 0.8)
+	pb_bg.bg_color = CYBER_DARK_GRAY
 	pb_bg.set_corner_radius_all(2)
 	_boot_progress.add_theme_stylebox_override("background", pb_bg)
