@@ -1,0 +1,687 @@
+## InventoryPanel — SkyUI-style inventory view for the CyberGIRL menu.
+## Supports solo mode (browse inventory) and trading mode (dual-panel shop).
+class_name InventoryPanel
+extends PanelContainer
+
+# --- Solo mode state ---
+var _current_category: int = -1  # -1 = all
+var _current_sort: String = "name"
+var _sort_ascending: bool = true
+var _selected_item_id: String = ""
+
+# --- Trading mode state ---
+var trading_mode: bool = false
+var shop_inventory: Array[Dictionary] = []
+var shop_name: String = ""
+
+# --- Solo mode nodes ---
+var _title_label: Label
+var _gold_label: Label
+var _filter_buttons: Array[Button] = []
+var _sort_buttons: Dictionary = {}
+var _item_list_container: VBoxContainer
+var _item_scroll: ScrollContainer
+var _detail_name: Label
+var _detail_category: Label
+var _detail_rarity: Label
+var _detail_description: RichTextLabel
+var _detail_value: Label
+var _detail_quantity: Label
+var _detail_panel: VBoxContainer
+var _item_count_label: Label
+var _back_btn: Button
+
+# --- Trading mode nodes ---
+var _solo_content: Control
+var _trading_content: Control
+var _player_trade_list: VBoxContainer
+var _shop_trade_list: VBoxContainer
+var _player_gold_label: Label
+var _shop_gold_label: Label
+var _buy_btn: Button
+var _sell_btn: Button
+var _trade_price_label: Label
+var _trade_header: Label
+
+# --- Active filter highlight tracking ---
+var _active_filter_btn: Button
+
+
+func _ready() -> void:
+	_build_ui()
+	InventoryManager.inventory_changed.connect(_refresh_list)
+	_refresh_list()
+
+
+func setup(_context: Dictionary) -> void:
+	pass
+
+
+func _build_ui() -> void:
+	MenuStyle.apply_black_background(self)
+	anchors_preset = PRESET_FULL_RECT
+	anchor_right = 1.0
+	anchor_bottom = 1.0
+
+	# --- Solo content wrapper ---
+	_solo_content = VBoxContainer.new()
+	_solo_content.anchors_preset = PRESET_FULL_RECT
+	_solo_content.anchor_right = 1.0
+	_solo_content.anchor_bottom = 1.0
+	_solo_content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(_solo_content)
+
+	# === HEADER ===
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 20)
+	_solo_content.add_child(header)
+
+	_title_label = Label.new()
+	_title_label.text = "INVENTORY"
+	_title_label.add_theme_font_size_override("font_size", 28)
+	_title_label.add_theme_color_override("font_color", Color.WHITE)
+	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_title_label)
+
+	_gold_label = Label.new()
+	_gold_label.add_theme_font_size_override("font_size", 20)
+	_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	header.add_child(_gold_label)
+
+	# === FILTER BAR ===
+	var filter_bar: HBoxContainer = HBoxContainer.new()
+	filter_bar.add_theme_constant_override("separation", 4)
+	_solo_content.add_child(filter_bar)
+
+	var filter_categories: Array = [
+		{"label": "All", "category": -1},
+		{"label": "Weapons", "category": ItemDatabase.Category.WEAPON},
+		{"label": "Materials", "category": ItemDatabase.Category.MATERIAL},
+		{"label": "Datashards", "category": ItemDatabase.Category.DATASHARD},
+		{"label": "Consumables", "category": ItemDatabase.Category.CONSUMABLE},
+		{"label": "Quest", "category": ItemDatabase.Category.QUEST_ITEM},
+		{"label": "Equipment", "category": ItemDatabase.Category.EQUIPMENT},
+		{"label": "Currency", "category": ItemDatabase.Category.CURRENCY},
+	]
+	for fc: Dictionary in filter_categories:
+		var btn: Button = Button.new()
+		btn.text = fc.label
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.custom_minimum_size = Vector2(90, 30)
+		_style_filter_button(btn, fc.category == _current_category)
+		var cat: int = fc.category
+		btn.pressed.connect(_on_filter_pressed.bind(cat, btn))
+		filter_bar.add_child(btn)
+		_filter_buttons.append(btn)
+		if fc.category == -1:
+			_active_filter_btn = btn
+
+	# === SORT BAR ===
+	var sort_bar: HBoxContainer = HBoxContainer.new()
+	sort_bar.add_theme_constant_override("separation", 4)
+	_solo_content.add_child(sort_bar)
+
+	var sort_label: Label = Label.new()
+	sort_label.text = "Sort:"
+	sort_label.add_theme_font_size_override("font_size", 14)
+	sort_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	sort_bar.add_child(sort_label)
+
+	var sort_fields: Array = [
+		{"label": "Name", "field": "name"},
+		{"label": "Rarity", "field": "rarity"},
+		{"label": "Value", "field": "value"},
+		{"label": "Qty", "field": "quantity"},
+	]
+	for sf: Dictionary in sort_fields:
+		var btn: Button = Button.new()
+		btn.text = sf.label + " \u25B2"
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.custom_minimum_size = Vector2(80, 28)
+		_style_sort_button(btn)
+		var field: String = sf.field
+		btn.pressed.connect(_on_sort_pressed.bind(field, btn))
+		sort_bar.add_child(btn)
+		_sort_buttons[sf.field] = btn
+
+	# === CONTENT SPLIT ===
+	var content_split: HBoxContainer = HBoxContainer.new()
+	content_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_split.add_theme_constant_override("separation", 12)
+	_solo_content.add_child(content_split)
+
+	# Left: item list in scroll
+	_item_scroll = ScrollContainer.new()
+	_item_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_scroll.size_flags_stretch_ratio = 1.5
+	_item_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content_split.add_child(_item_scroll)
+
+	_item_list_container = VBoxContainer.new()
+	_item_list_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_list_container.add_theme_constant_override("separation", 2)
+	_item_scroll.add_child(_item_list_container)
+
+	# Right: detail panel
+	var detail_scroll: ScrollContainer = ScrollContainer.new()
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_stretch_ratio = 1.0
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content_split.add_child(detail_scroll)
+
+	_detail_panel = VBoxContainer.new()
+	_detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_panel.add_theme_constant_override("separation", 8)
+	detail_scroll.add_child(_detail_panel)
+
+	var detail_bg: StyleBoxFlat = StyleBoxFlat.new()
+	detail_bg.bg_color = Color(0.08, 0.08, 0.12, 0.9)
+	detail_bg.set_corner_radius_all(4)
+	detail_bg.content_margin_top = 12
+	detail_bg.content_margin_bottom = 12
+	detail_bg.content_margin_left = 12
+	detail_bg.content_margin_right = 12
+
+	_detail_name = Label.new()
+	_detail_name.add_theme_font_size_override("font_size", 22)
+	_detail_name.text = "Select an item"
+	_detail_panel.add_child(_detail_name)
+
+	_detail_category = Label.new()
+	_detail_category.add_theme_font_size_override("font_size", 14)
+	_detail_category.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	_detail_panel.add_child(_detail_category)
+
+	_detail_rarity = Label.new()
+	_detail_rarity.add_theme_font_size_override("font_size", 14)
+	_detail_panel.add_child(_detail_rarity)
+
+	var sep: HSeparator = HSeparator.new()
+	_detail_panel.add_child(sep)
+
+	_detail_description = RichTextLabel.new()
+	_detail_description.bbcode_enabled = false
+	_detail_description.fit_content = true
+	_detail_description.scroll_active = false
+	_detail_description.custom_minimum_size = Vector2(0, 60)
+	_detail_description.add_theme_font_size_override("normal_font_size", 15)
+	_detail_description.add_theme_color_override("default_color", Color(0.8, 0.8, 0.85))
+	_detail_panel.add_child(_detail_description)
+
+	_detail_value = Label.new()
+	_detail_value.add_theme_font_size_override("font_size", 14)
+	_detail_value.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	_detail_panel.add_child(_detail_value)
+
+	_detail_quantity = Label.new()
+	_detail_quantity.add_theme_font_size_override("font_size", 14)
+	_detail_quantity.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	_detail_panel.add_child(_detail_quantity)
+
+	# === FOOTER ===
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 20)
+	_solo_content.add_child(footer)
+
+	_item_count_label = Label.new()
+	_item_count_label.add_theme_font_size_override("font_size", 13)
+	_item_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+	_item_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(_item_count_label)
+
+	_back_btn = Button.new()
+	_back_btn.text = "Back"
+	MenuStyle.style_menu_button(_back_btn, 16, 100, 36)
+	_back_btn.pressed.connect(_on_back_pressed)
+	footer.add_child(_back_btn)
+
+	# === TRADING CONTENT (hidden by default) ===
+	_build_trading_ui()
+
+	# Apply padding to solo content
+	var margin: MarginContainer = MarginContainer.new()
+	margin.anchors_preset = PRESET_FULL_RECT
+	margin.anchor_right = 1.0
+	margin.anchor_bottom = 1.0
+	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 40)
+	margin.add_theme_constant_override("margin_right", 40)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+
+	# Reparent solo_content under margin
+	remove_child(_solo_content)
+	margin.add_child(_solo_content)
+	add_child(margin)
+
+
+func _build_trading_ui() -> void:
+	_trading_content = VBoxContainer.new()
+	_trading_content.visible = false
+	_trading_content.anchors_preset = PRESET_FULL_RECT
+	_trading_content.anchor_right = 1.0
+	_trading_content.anchor_bottom = 1.0
+	add_child(_trading_content)
+
+	# Header
+	_trade_header = Label.new()
+	_trade_header.text = "TRADING"
+	_trade_header.add_theme_font_size_override("font_size", 28)
+	_trade_header.add_theme_color_override("font_color", Color.WHITE)
+	_trade_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trading_content.add_child(_trade_header)
+
+	# Dual panel split
+	var trade_split: HBoxContainer = HBoxContainer.new()
+	trade_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	trade_split.add_theme_constant_override("separation", 20)
+	_trading_content.add_child(trade_split)
+
+	# Player side
+	var player_side: VBoxContainer = VBoxContainer.new()
+	player_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trade_split.add_child(player_side)
+
+	var player_label: Label = Label.new()
+	player_label.text = "YOUR INVENTORY"
+	player_label.add_theme_font_size_override("font_size", 18)
+	player_label.add_theme_color_override("font_color", Color(0.3, 0.8, 0.3))
+	player_side.add_child(player_label)
+
+	_player_gold_label = Label.new()
+	_player_gold_label.add_theme_font_size_override("font_size", 16)
+	_player_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	player_side.add_child(_player_gold_label)
+
+	var player_scroll: ScrollContainer = ScrollContainer.new()
+	player_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	player_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	player_side.add_child(player_scroll)
+
+	_player_trade_list = VBoxContainer.new()
+	_player_trade_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_player_trade_list.add_theme_constant_override("separation", 2)
+	player_scroll.add_child(_player_trade_list)
+
+	# Shop side
+	var shop_side: VBoxContainer = VBoxContainer.new()
+	shop_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trade_split.add_child(shop_side)
+
+	var shop_label: Label = Label.new()
+	shop_label.text = "SHOP"
+	shop_label.add_theme_font_size_override("font_size", 18)
+	shop_label.add_theme_color_override("font_color", Color(0.3, 0.5, 0.9))
+	shop_side.add_child(shop_label)
+
+	_shop_gold_label = Label.new()
+	_shop_gold_label.add_theme_font_size_override("font_size", 16)
+	_shop_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	_shop_gold_label.text = "Gold: ---"
+	shop_side.add_child(_shop_gold_label)
+
+	var shop_scroll: ScrollContainer = ScrollContainer.new()
+	shop_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	shop_side.add_child(shop_scroll)
+
+	_shop_trade_list = VBoxContainer.new()
+	_shop_trade_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shop_trade_list.add_theme_constant_override("separation", 2)
+	shop_scroll.add_child(_shop_trade_list)
+
+	# Trade action bar
+	var action_bar: HBoxContainer = HBoxContainer.new()
+	action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	action_bar.add_theme_constant_override("separation", 20)
+	_trading_content.add_child(action_bar)
+
+	_sell_btn = Button.new()
+	_sell_btn.text = "Sell \u2192"
+	MenuStyle.style_menu_button(_sell_btn, 16, 120, 40)
+	_sell_btn.pressed.connect(func() -> void: push_warning("InventoryPanel: Trading coming soon"))
+	action_bar.add_child(_sell_btn)
+
+	_trade_price_label = Label.new()
+	_trade_price_label.text = "---"
+	_trade_price_label.add_theme_font_size_override("font_size", 18)
+	_trade_price_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	action_bar.add_child(_trade_price_label)
+
+	_buy_btn = Button.new()
+	_buy_btn.text = "\u2190 Buy"
+	MenuStyle.style_menu_button(_buy_btn, 16, 120, 40)
+	_buy_btn.pressed.connect(func() -> void: push_warning("InventoryPanel: Trading coming soon"))
+	action_bar.add_child(_buy_btn)
+
+	# Trade back button
+	var trade_footer: HBoxContainer = HBoxContainer.new()
+	trade_footer.alignment = BoxContainer.ALIGNMENT_END
+	_trading_content.add_child(trade_footer)
+
+	var trade_back: Button = Button.new()
+	trade_back.text = "Close Trade"
+	MenuStyle.style_menu_button(trade_back, 16, 140, 36)
+	trade_back.pressed.connect(close_trading)
+	trade_footer.add_child(trade_back)
+
+
+# ---------------------------------------------------------------------------
+# Refresh / populate
+# ---------------------------------------------------------------------------
+
+func _refresh_list() -> void:
+	if trading_mode:
+		_refresh_trading()
+		return
+	var items: Array[Dictionary] = InventoryManager.get_items_filtered(_current_category, _current_sort, _sort_ascending)
+	_clear_item_rows()
+	for item: Dictionary in items:
+		_add_item_row(item)
+	_update_item_count(items.size())
+	_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
+
+	if not _selected_item_id.is_empty():
+		_update_detail_panel(_selected_item_id)
+
+
+func _clear_item_rows() -> void:
+	for child: Node in _item_list_container.get_children():
+		child.queue_free()
+
+
+func _add_item_row(item: Dictionary) -> void:
+	var row: PanelContainer = PanelContainer.new()
+	row.custom_minimum_size = Vector2(0, 36)
+
+	var row_bg: StyleBoxFlat = StyleBoxFlat.new()
+	row_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+	row_bg.set_corner_radius_all(3)
+	row_bg.content_margin_left = 4
+	row_bg.content_margin_right = 8
+	row_bg.content_margin_top = 4
+	row_bg.content_margin_bottom = 4
+	row.add_theme_stylebox_override("panel", row_bg)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	row.add_child(hbox)
+
+	# Rarity bar
+	var rarity_bar: ColorRect = ColorRect.new()
+	rarity_bar.custom_minimum_size = Vector2(3, 0)
+	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rarity_bar.color = ItemDatabase.get_rarity_color(item.rarity)
+	hbox.add_child(rarity_bar)
+
+	# Name
+	var name_label: Label = Label.new()
+	name_label.text = item.name
+	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.rarity))
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(name_label)
+
+	# Category
+	var cat_label: Label = Label.new()
+	cat_label.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "")
+	cat_label.add_theme_font_size_override("font_size", 12)
+	cat_label.add_theme_color_override("font_color", Color(0.45, 0.45, 0.5))
+	cat_label.custom_minimum_size = Vector2(80, 0)
+	hbox.add_child(cat_label)
+
+	# Quantity
+	var qty_label: Label = Label.new()
+	qty_label.text = "x%d" % item.quantity if item.get("stackable", false) and item.quantity > 1 else ""
+	qty_label.add_theme_font_size_override("font_size", 14)
+	qty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	qty_label.custom_minimum_size = Vector2(40, 0)
+	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(qty_label)
+
+	# Value
+	var val_label: Label = Label.new()
+	val_label.text = "%dg" % item.value if item.value > 0 else ""
+	val_label.add_theme_font_size_override("font_size", 13)
+	val_label.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
+	val_label.custom_minimum_size = Vector2(50, 0)
+	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(val_label)
+
+	# Click handler
+	var item_id: String = item.id
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_on_item_selected(item_id, row)
+	)
+
+	# Highlight if already selected
+	if item.id == _selected_item_id:
+		_highlight_row(row)
+
+	_item_list_container.add_child(row)
+
+
+func _highlight_row(row: PanelContainer) -> void:
+	var highlight_bg: StyleBoxFlat = StyleBoxFlat.new()
+	highlight_bg.bg_color = Color(0.18, 0.18, 0.28, 0.9)
+	highlight_bg.border_color = Color(0.4, 0.4, 0.6, 0.8)
+	highlight_bg.set_border_width_all(1)
+	highlight_bg.set_corner_radius_all(3)
+	highlight_bg.content_margin_left = 4
+	highlight_bg.content_margin_right = 8
+	highlight_bg.content_margin_top = 4
+	highlight_bg.content_margin_bottom = 4
+	row.add_theme_stylebox_override("panel", highlight_bg)
+
+
+func _update_item_count(count: int) -> void:
+	_item_count_label.text = "Showing %d item%s" % [count, "" if count == 1 else "s"]
+
+
+func _update_detail_panel(item_id: String) -> void:
+	var item: Dictionary = ItemDatabase.get_item(item_id)
+	if item.is_empty():
+		_detail_name.text = "Select an item"
+		_detail_category.text = ""
+		_detail_rarity.text = ""
+		_detail_description.text = ""
+		_detail_value.text = ""
+		_detail_quantity.text = ""
+		return
+
+	var rarity_color: Color = ItemDatabase.get_rarity_color(item.rarity)
+	_detail_name.text = item.name
+	_detail_name.add_theme_color_override("font_color", rarity_color)
+	_detail_category.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "Unknown")
+
+	var rarity_names: Array[String] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
+	var rarity_idx: int = int(item.rarity)
+	_detail_rarity.text = rarity_names[rarity_idx] if rarity_idx < rarity_names.size() else "Unknown"
+	_detail_rarity.add_theme_color_override("font_color", rarity_color)
+
+	_detail_description.text = item.description
+	_detail_value.text = "Value: %d gold" % item.value if item.value > 0 else "Value: Not sellable"
+	_detail_quantity.text = "Owned: %d" % InventoryManager.get_quantity(item_id)
+
+
+# ---------------------------------------------------------------------------
+# Filter / sort handlers
+# ---------------------------------------------------------------------------
+
+func _on_filter_pressed(category: int, btn: Button) -> void:
+	_current_category = category
+	if _active_filter_btn:
+		_style_filter_button(_active_filter_btn, false)
+	_style_filter_button(btn, true)
+	_active_filter_btn = btn
+	_refresh_list()
+
+
+func _on_sort_pressed(sort_field: String, btn: Button) -> void:
+	if _current_sort == sort_field:
+		_sort_ascending = not _sort_ascending
+	else:
+		_current_sort = sort_field
+		_sort_ascending = true
+
+	# Update sort button labels
+	for field: String in _sort_buttons:
+		var s_btn: Button = _sort_buttons[field]
+		var base: String = s_btn.text.split(" ")[0]
+		if field == _current_sort:
+			s_btn.text = base + (" \u25B2" if _sort_ascending else " \u25BC")
+		else:
+			s_btn.text = base + " \u25B2"
+
+	_refresh_list()
+
+
+func _on_item_selected(item_id: String, row: PanelContainer) -> void:
+	_selected_item_id = item_id
+	# Reset all row styles and highlight selected
+	for child: Node in _item_list_container.get_children():
+		if child is PanelContainer:
+			var default_bg: StyleBoxFlat = StyleBoxFlat.new()
+			default_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+			default_bg.set_corner_radius_all(3)
+			default_bg.content_margin_left = 4
+			default_bg.content_margin_right = 8
+			default_bg.content_margin_top = 4
+			default_bg.content_margin_bottom = 4
+			child.add_theme_stylebox_override("panel", default_bg)
+	_highlight_row(row)
+	_update_detail_panel(item_id)
+
+
+func _on_back_pressed() -> void:
+	GameLayerMgr.pop_layer()
+
+
+# ---------------------------------------------------------------------------
+# Trading mode
+# ---------------------------------------------------------------------------
+
+func open_trading(p_shop_name: String, p_shop_inventory: Array[Dictionary]) -> void:
+	trading_mode = true
+	shop_name = p_shop_name
+	shop_inventory = p_shop_inventory
+	_switch_to_trading_layout()
+
+
+func close_trading() -> void:
+	trading_mode = false
+	_switch_to_solo_layout()
+
+
+func _switch_to_trading_layout() -> void:
+	_solo_content.get_parent().visible = false  # margin container
+	_trading_content.visible = true
+	_trade_header.text = "TRADING WITH %s" % shop_name.to_upper()
+	_refresh_trading()
+
+
+func _switch_to_solo_layout() -> void:
+	_trading_content.visible = false
+	_solo_content.get_parent().visible = true  # margin container
+	_refresh_list()
+
+
+func _refresh_trading() -> void:
+	_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
+	# Populate player side
+	for child: Node in _player_trade_list.get_children():
+		child.queue_free()
+	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
+	for item: Dictionary in player_items:
+		_add_trade_row(_player_trade_list, item)
+
+	# Populate shop side
+	for child: Node in _shop_trade_list.get_children():
+		child.queue_free()
+	for item: Dictionary in shop_inventory:
+		_add_trade_row(_shop_trade_list, item)
+
+
+func _add_trade_row(parent: VBoxContainer, item: Dictionary) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.custom_minimum_size = Vector2(0, 30)
+	row.add_theme_constant_override("separation", 8)
+
+	var rarity_bar: ColorRect = ColorRect.new()
+	rarity_bar.custom_minimum_size = Vector2(3, 0)
+	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
+	row.add_child(rarity_bar)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = item.get("name", "???")
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_lbl)
+
+	var qty_lbl: Label = Label.new()
+	var qty: int = item.get("quantity", 1)
+	qty_lbl.text = "x%d" % qty if qty > 1 else ""
+	qty_lbl.add_theme_font_size_override("font_size", 13)
+	qty_lbl.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	row.add_child(qty_lbl)
+
+	var val_lbl: Label = Label.new()
+	val_lbl.text = "%dg" % item.get("value", 0) if item.get("value", 0) > 0 else ""
+	val_lbl.add_theme_font_size_override("font_size", 13)
+	val_lbl.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
+	row.add_child(val_lbl)
+
+	parent.add_child(row)
+
+
+# ---------------------------------------------------------------------------
+# Styling helpers
+# ---------------------------------------------------------------------------
+
+func _style_filter_button(btn: Button, active: bool) -> void:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	if active:
+		style.bg_color = Color(0.2, 0.25, 0.35, 0.9)
+		style.border_color = Color(0.4, 0.5, 0.7, 0.9)
+	else:
+		style.bg_color = Color(0.12, 0.12, 0.16, 0.7)
+		style.border_color = Color(0.3, 0.3, 0.35, 0.5)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	btn.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = style.bg_color.lightened(0.1)
+	hover.border_color = style.border_color.lightened(0.15)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("focus", hover)
+
+	btn.add_theme_color_override("font_color", Color.WHITE if active else Color(0.7, 0.7, 0.7))
+
+
+func _style_sort_button(btn: Button) -> void:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.13, 0.5)
+	style.border_color = Color(0.25, 0.25, 0.3, 0.4)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	btn.add_theme_stylebox_override("normal", style)
+
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = Color(0.15, 0.15, 0.2, 0.7)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("focus", hover)
+
+	btn.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	btn.add_theme_color_override("font_hover_color", Color(0.85, 0.85, 0.9))

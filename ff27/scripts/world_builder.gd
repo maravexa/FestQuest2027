@@ -636,14 +636,14 @@ func _apply_crafting_bench_materials(bench: Node3D) -> void:
 func _build_chests() -> void:
 	var scene: PackedScene = preload("res://ff27/scenes/terminals/normal_chest.tscn")
 	var chest_defs: Array = [
-		{"cell": 2, "offset": Vector3(12, 0, -5), "contents": ["Imperial Seal x1", "Gold Coin x5"]},
-		{"cell": 3, "offset": Vector3(-5, 0, -8), "contents": ["Old Map Fragment x1"]},
-		{"cell": 5, "offset": Vector3(-10, 0, 8), "contents": ["Recipe: Mushroom Stew x1", "Dried Herbs x3"]},
-		{"cell": 7, "offset": Vector3(3, 0, -7), "contents": ["Scrap Metal x5", "Tinker's Toolkit x1"]},
-		{"cell": 8, "offset": Vector3(-8, 0, 4), "contents": ["Waterlogged Journal x1", "Datashard Fragment x1"]},
-		{"cell": 9, "offset": Vector3(5, 0, -5), "contents": ["Swamp Crystal x1", "Datashard Fragment x2"]},
-		{"cell": 1, "offset": Vector3(-6, 0, 5), "contents": ["Frost Shard x1", "Datashard Fragment x3"]},
-		{"cell": 4, "offset": Vector3(-4, 0, 6), "contents": ["Climbing Rope x1", "Scrap Metal x3"]},
+		{"cell": 2, "offset": Vector3(12, 0, -5), "loot": [{"item_id": "imperial_seal", "quantity": 1}, {"item_id": "gold_coin", "quantity": 5}]},
+		{"cell": 3, "offset": Vector3(-5, 0, -8), "loot": [{"item_id": "old_map_fragment", "quantity": 1}]},
+		{"cell": 5, "offset": Vector3(-10, 0, 8), "loot": [{"item_id": "recipe_mushroom_stew", "quantity": 1}, {"item_id": "dried_herbs", "quantity": 3}]},
+		{"cell": 7, "offset": Vector3(3, 0, -7), "loot": [{"item_id": "scrap_metal", "quantity": 5}, {"item_id": "tinkers_toolkit", "quantity": 1}]},
+		{"cell": 8, "offset": Vector3(-8, 0, 4), "loot": [{"item_id": "waterlogged_journal", "quantity": 1}, {"item_id": "datashard_fragment", "quantity": 1}]},
+		{"cell": 9, "offset": Vector3(5, 0, -5), "loot": [{"item_id": "swamp_crystal", "quantity": 1}, {"item_id": "datashard_fragment", "quantity": 2}]},
+		{"cell": 1, "offset": Vector3(-6, 0, 5), "loot": [{"item_id": "frost_shard", "quantity": 1}, {"item_id": "datashard_fragment", "quantity": 3}]},
+		{"cell": 4, "offset": Vector3(-4, 0, 6), "loot": [{"item_id": "climbing_rope", "quantity": 1}, {"item_id": "scrap_metal", "quantity": 3}]},
 	]
 	for def: Dictionary in chest_defs:
 		var inst: Node3D = scene.instantiate()
@@ -651,7 +651,7 @@ func _build_chests() -> void:
 		var world_pos: Vector3 = center + def.offset
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
-		inst.contents = PackedStringArray(def.contents)
+		inst.loot_table = def.loot
 		_apply_chest_materials(inst, def.cell)
 		add_child(inst)
 
@@ -683,12 +683,12 @@ func _build_access_points() -> void:
 		{
 			"cell": 9, "offset": Vector3(-6, 0, -6),
 			"reward_type": "loot", "gate_from": -1, "gate_to": -1,
-			"loot": ["Encrypted Datashard Bundle x1", "Shadow Legion Cipher x1"]
+			"loot": [{"item_id": "encrypted_datashard_bundle", "quantity": 1}, {"item_id": "shadow_legion_cipher", "quantity": 1}]
 		},
 		{
 			"cell": 4, "offset": Vector3(5, 0, -6),
 			"reward_type": "loot", "gate_from": -1, "gate_to": -1,
-			"loot": ["Encrypted Datashard Bundle x1", "Trashfighter Schematics x1"]
+			"loot": [{"item_id": "encrypted_datashard_bundle", "quantity": 1}, {"item_id": "trashfighter_schematics", "quantity": 1}]
 		},
 	]
 	for def: Dictionary in ap_defs:
@@ -700,7 +700,7 @@ func _build_access_points() -> void:
 		inst.reward_type = def.reward_type
 		inst.gate_target_from = def.gate_from
 		inst.gate_target_to = def.gate_to
-		inst.loot_contents = PackedStringArray(def.loot)
+		inst.loot_table = def.loot
 		_apply_access_point_materials(inst)
 		add_child(inst)
 

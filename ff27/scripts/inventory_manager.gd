@@ -1,0 +1,125 @@
+## InventoryManager — autoload that tracks the player's inventory.
+## Provides add/remove/query API and signals for UI updates.
+extends Node
+
+signal item_added(item_id: String, quantity: int, new_total: int)
+signal item_removed(item_id: String, quantity: int, new_total: int)
+signal inventory_changed()
+
+var _inventory: Dictionary = {}
+
+
+func _ready() -> void:
+	add_item("gold_coin", 50)
+	add_item("health_potion", 3)
+
+
+func add_item(item_id: String, quantity: int = 1) -> bool:
+	var item_def: Dictionary = ItemDatabase.get_item(item_id)
+	if item_def.is_empty():
+		return false
+
+	var current: int = _inventory.get(item_id, 0)
+	var max_stack: int = item_def.get("max_stack", 99)
+	var new_total: int = mini(current + quantity, max_stack)
+
+	if new_total == current:
+		return false
+
+	_inventory[item_id] = new_total
+	item_added.emit(item_id, new_total - current, new_total)
+	inventory_changed.emit()
+	return true
+
+
+func remove_item(item_id: String, quantity: int = 1) -> bool:
+	var current: int = _inventory.get(item_id, 0)
+	if current < quantity:
+		return false
+
+	var new_total: int = current - quantity
+	if new_total <= 0:
+		_inventory.erase(item_id)
+		new_total = 0
+	else:
+		_inventory[item_id] = new_total
+
+	item_removed.emit(item_id, quantity, new_total)
+	inventory_changed.emit()
+	return true
+
+
+func has_item(item_id: String, quantity: int = 1) -> bool:
+	return _inventory.get(item_id, 0) >= quantity
+
+
+func get_quantity(item_id: String) -> int:
+	return _inventory.get(item_id, 0)
+
+
+func get_all_items() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for item_id: String in _inventory:
+		if _inventory[item_id] <= 0:
+			continue
+		var item: Dictionary = ItemDatabase.get_item(item_id)
+		if item.is_empty():
+			continue
+		item["quantity"] = _inventory[item_id]
+		result.append(item)
+	return result
+
+
+func get_items_filtered(category: int = -1, sort_by: String = "name", ascending: bool = true) -> Array[Dictionary]:
+	var items: Array[Dictionary] = get_all_items()
+
+	if category >= 0:
+		items = items.filter(func(item: Dictionary) -> bool: return item.category == category)
+
+	match sort_by:
+		"name":
+			items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.name.to_lower() < b.name.to_lower() if ascending else a.name.to_lower() > b.name.to_lower()
+			)
+		"rarity":
+			items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.rarity < b.rarity if ascending else a.rarity > b.rarity
+			)
+		"value":
+			items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.value < b.value if ascending else a.value > b.value
+			)
+		"category":
+			items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.category < b.category if ascending else a.category > b.category
+			)
+		"quantity":
+			items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return a.quantity < b.quantity if ascending else a.quantity > b.quantity
+			)
+
+	return items
+
+
+func get_gold() -> int:
+	return get_quantity("gold_coin")
+
+
+func spend_gold(amount: int) -> bool:
+	return remove_item("gold_coin", amount)
+
+
+func get_save_data() -> Dictionary:
+	return {"inventory": _inventory.duplicate()}
+
+
+func load_save_data(data: Dictionary) -> void:
+	_inventory = data.get("inventory", {}).duplicate()
+
+
+func serialize() -> Dictionary:
+	return get_save_data()
+
+
+func deserialize(data: Dictionary) -> void:
+	load_save_data(data)

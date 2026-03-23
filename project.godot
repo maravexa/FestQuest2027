@@ -32,6 +32,7 @@ ShopManager="*res://autoloads/08_shop_manager.gd"
 GameLayerMgr="*res://autoloads/09_game_layer_manager.gd"
 SaveManager="*res://autoloads/10_save_manager.gd"
 ModLoader="*res://autoloads/11_mod_loader.gd"
+InventoryManager="*res://ff27/scripts/inventory_manager.gd"
 
 [display]
 

@@ -9,6 +9,7 @@
 class_name CyberGirlController
 extends CanvasLayer
 
+const INVENTORY_PANEL_PATH: String = "res://cyber_girl/scenes/inventory_panel.tscn"
 const TCG_MAIN_PATH: String = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: String = "res://festquest/scenes/festquest_main.tscn"
 
@@ -16,6 +17,7 @@ const FESTQUEST_MAIN_PATH: String = "res://festquest/scenes/festquest_main.tscn"
 @onready var _content_column: VBoxContainer = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn
 @onready var _heading_label: Label = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/HeadingLabel
 @onready var _build_label: Label = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/BuildLabel
+@onready var _inventory_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/InventoryButton
 @onready var _icons_tcg_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/IconsTCGButton
 @onready var _festquest_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/FestQuestButton
 @onready var _datashards_btn: Button = $PanelContainer/SubViewportContainer/SubViewport/CyberGirlMenu/CenterContainer/ContentColumn/DatashardsButton
@@ -23,6 +25,7 @@ const FESTQUEST_MAIN_PATH: String = "res://festquest/scenes/festquest_main.tscn"
 
 func _ready() -> void:
 	_setup_menu_styling()
+	_inventory_btn.pressed.connect(_on_inventory_pressed)
 	_icons_tcg_btn.pressed.connect(_on_icons_tcg_pressed)
 	_festquest_btn.pressed.connect(_on_festquest_pressed)
 	_datashards_btn.pressed.connect(_on_datashards_pressed)
@@ -42,7 +45,7 @@ func _setup_menu_styling() -> void:
 	_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	# Menu buttons — large, uniform width, centered
-	for btn: Button in [_icons_tcg_btn, _festquest_btn, _datashards_btn, _close_btn]:
+	for btn: Button in [_inventory_btn, _icons_tcg_btn, _festquest_btn, _datashards_btn, _close_btn]:
 		MenuStyle.style_menu_button(btn, 22, 350, 50)
 
 	# Content column spacing
@@ -51,6 +54,9 @@ func _setup_menu_styling() -> void:
 # ---------------------------------------------------------------------------
 # Button handlers
 # ---------------------------------------------------------------------------
+
+func _on_inventory_pressed() -> void:
+	GameLayerMgr.push_layer(INVENTORY_PANEL_PATH, {"mode": "inventory"})
 
 func _on_icons_tcg_pressed() -> void:
 	# Full season access from the CyberGIRL (FF27 context or test harness).
