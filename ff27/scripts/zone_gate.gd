@@ -30,6 +30,23 @@ func get_save_id() -> String:
 	return save_id
 
 
+func force_closed() -> void:
+	## Reset gate to closed/locked state.
+	## Used by save/load to reset before applying saved state.
+	is_open = false
+	var col: CollisionShape3D = get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = false
+	var barrier: Node3D = get_node_or_null("GateMesh/Barrier")
+	if barrier:
+		barrier.position.y = 0.0
+	var glow: MeshInstance3D = get_node_or_null("GateMesh/GlowEffect")
+	if glow and glow.material_override:
+		var mat: ShaderMaterial = glow.material_override.duplicate()
+		mat.set_shader_parameter("emission_color", Color(0.8, 0.1, 0.1))
+		glow.material_override = mat
+
+
 func force_open() -> void:
 	## Set gate to open state without animation.
 	## Used by save/load to restore state.
