@@ -18,7 +18,7 @@ const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
 const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
 const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
 const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-const CYBER_MAGENTA := Color(1.0, 0.0, 0.6, 1.0)
+const CYBER_MAGENTA := Color(1.0, 0.2, 0.7, 1.0)
 const CYBER_MAGENTA_BG := Color(0.2, 0.0, 0.12, 0.75)
 const CYBER_DISABLED := Color(0.3, 0.3, 0.3, 0.4)
 
@@ -392,7 +392,7 @@ func _populate_controls_panel() -> void:
 	_controls_panel.add_child(settings_item)
 
 	var power_item := _make_item("Power Off", "Exit to desktop", "X",
-		CYBER_MAGENTA, CYBER_MAGENTA_BG)
+		CYBER_MAGENTA, CYBER_DARK_GRAY)
 	power_item.is_danger = true
 	power_item.pressed.connect(func() -> void: _show_exit_confirmation())
 	_controls_panel.add_child(power_item)
