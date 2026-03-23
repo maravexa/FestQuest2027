@@ -8,6 +8,7 @@ extends TerminalInteractable
 @export var gate_target_from: int = -1
 @export var gate_target_to: int = -1
 @export var loot_table: Array[Dictionary] = []  # Each: {"item_id": "x", "quantity": 1}
+@export var save_id: String = ""
 
 var _hack_progress: float = 0.0
 var _is_hacking: bool = false
@@ -27,11 +28,29 @@ var _is_hacked: bool = false
 
 func _ready() -> void:
 	super._ready()
+	add_to_group("saveable_access_point")
 	terminal_type = "access_point"
 	prompt_text = "[Hold E] Hack Access Point"
 	message_label.visible = false
 	_hide_progress_bar()
 	_set_emissive_state("locked")
+
+
+func get_save_id() -> String:
+	return save_id
+
+
+func force_hacked() -> void:
+	## Set AP to hacked state without animation.
+	## Used by save/load to restore state.
+	_is_hacked = true
+	_is_hacking = false
+	interaction_enabled = false
+	_hide_progress_bar()
+	_set_emissive_state("hacked")
+	prompt_label.visible = false
+	if reward_type == "gate":
+		_unlock_gate()
 
 
 ## Override base class input to handle hold-E mechanic.
@@ -87,6 +106,9 @@ func _complete_hack() -> void:
 		_drop_loot()
 
 	_complete_interaction()
+
+	# Trigger auto-save after hack completes.
+	FF27SaveManager.auto_save()
 
 
 func _unlock_gate() -> void:

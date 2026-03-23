@@ -1,6 +1,9 @@
 ## OverworldController — orchestrates the FF27 3D overworld.
-## Handles I-key CyberGIRL open/close flow and wires ZoneHUD to ZoneManager.
+## Handles I-key CyberGIRL open/close flow, wires ZoneHUD to ZoneManager,
+## and connects auto-save triggers to FF27SaveManager.
 extends Node
+
+@export var auto_load_on_start: bool = false
 
 @onready var player: CharacterBody3D = $"../Player"
 @onready var zone_manager: ZoneManager = $"../ZoneManager"
@@ -31,6 +34,14 @@ func _ready() -> void:
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	zone_hud.connect_to_zone_manager(zone_manager)
 
+	# Connect auto-save triggers to FF27SaveManager.
+	zone_manager.cell_changed.connect(func(_old: int, _new: int) -> void: FF27SaveManager.auto_save())
+
+	# Auto-load last save if available and enabled.
+	if auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
+		await get_tree().create_timer(0.5).timeout
+		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
+
 func _open_cyber_girl() -> void:
 	_cyber_girl_open = true
 
@@ -49,6 +60,9 @@ func _on_cyber_girl_closed() -> void:
 	# GameLayerMgr already restored our process_mode. Re-enable player input.
 	player.set_input_enabled(true)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	# Auto-save when returning to gameplay.
+	FF27SaveManager.auto_save()
 
 func _process(_delta: float) -> void:
 	if _cyber_girl_open:

@@ -20,12 +20,17 @@ var _bark_display_tween: Tween
 
 func _ready() -> void:
 	super._ready()
+	add_to_group("saveable_npc")
 	display_name = npc_name
 	prompt_text = "[E] Talk to " + npc_name
 	name_label.text = npc_name
 	name_label.visible = false
 	bark_label.visible = false
 	_setup_guild_appearance()
+
+
+func get_save_id() -> String:
+	return npc_id
 
 
 func _on_body_entered(body: Node3D) -> void:

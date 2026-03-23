@@ -46,6 +46,7 @@ var _auto_center_active: bool = false
 @onready var interaction_ray: RayCast3D = $InteractionRaycast
 
 func _ready() -> void:
+	add_to_group("player")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	floor_snap_length = FLOOR_SNAP_LENGTH
@@ -247,6 +248,26 @@ func _physics_process(delta: float) -> void:
 		)
 
 	move_and_slide()
+
+## Returns camera state for save/load.
+func get_camera_state() -> Dictionary:
+	return {
+		"yaw": camera_gimbal.rotation.y,
+		"pitch": camera_arm.rotation.x,
+		"zoom": _target_camera_distance,
+	}
+
+
+## Restores camera state from save data.
+func set_camera_state(data: Dictionary) -> void:
+	if "yaw" in data:
+		camera_gimbal.rotation.y = data.yaw
+	if "pitch" in data:
+		camera_arm.rotation.x = data.pitch
+	if "zoom" in data:
+		_target_camera_distance = data.zoom
+		camera.position.z = data.zoom
+
 
 ## Called by OverworldController when CyberGIRL opens or closes.
 func set_input_enabled(enabled: bool) -> void:

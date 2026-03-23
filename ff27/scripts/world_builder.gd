@@ -165,6 +165,7 @@ func _build_gates() -> void:
 		gate.gate_style = style
 		gate.gate_territory = ZoneData.CELLS[to_cell].display_name
 		gate.requires_hack = hack_required
+		gate.save_id = "gate_%d_to_%d" % [from_cell, to_cell]
 
 		add_child(gate)
 
@@ -652,6 +653,7 @@ func _build_chests() -> void:
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
 		inst.loot_table.assign(def.loot)
+		inst.save_id = "chest_cell%d" % def.cell
 		_apply_chest_materials(inst, def.cell)
 		add_child(inst)
 
@@ -701,6 +703,7 @@ func _build_access_points() -> void:
 		inst.gate_target_from = def.gate_from
 		inst.gate_target_to = def.gate_to
 		inst.loot_table.assign(def.loot)
+		inst.save_id = "ap_cell%d" % def.cell
 		_apply_access_point_materials(inst)
 		add_child(inst)
 

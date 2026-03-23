@@ -99,6 +99,7 @@ const ZONE_FOG_TINTS: Dictionary = {
 
 
 func _ready() -> void:
+	add_to_group("day_night")
 	time_of_day = start_time
 
 	# Find nodes in the scene tree.

@@ -1,0 +1,452 @@
+## FF27SaveManager — handles save/load for the FF27 3D overworld layer.
+## Persists player position, camera, zone progress, inventory, day/night,
+## and world object states (chests, access points, gates, NPCs).
+## Runs as an autoload alongside the existing cross-layer SaveManager.
+extends Node
+
+signal save_completed(slot: String)
+signal load_completed(slot: String)
+signal save_failed(slot: String, error: String)
+signal load_failed(slot: String, error: String)
+
+const SAVE_DIR: String = "user://saves/"
+const SAVE_EXTENSION: String = ".save"
+const AUTO_SAVE_SLOT: String = "autosave"
+const AUTO_SAVE_INTERVAL: float = 60.0
+const AUTO_SAVE_MIN_INTERVAL: float = 10.0
+
+var _play_time: float = 0.0
+var _auto_save_timer: float = 0.0
+var _auto_save_cooldown: float = 0.0
+var _auto_save_enabled: bool = true
+
+
+func _ready() -> void:
+	process_mode = PROCESS_MODE_ALWAYS
+	if not DirAccess.dir_exists_absolute(SAVE_DIR):
+		DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+
+
+func _process(delta: float) -> void:
+	_play_time += delta
+
+	if _auto_save_cooldown > 0.0:
+		_auto_save_cooldown -= delta
+
+	if _auto_save_enabled:
+		_auto_save_timer += delta
+		if _auto_save_timer >= AUTO_SAVE_INTERVAL:
+			_auto_save_timer = 0.0
+			auto_save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_game(AUTO_SAVE_SLOT)
+		get_tree().quit()
+
+
+# DEBUG — remove before release
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_F5:
+				save_game("quicksave")
+				push_warning("FF27SaveManager DEBUG: Quick-saved")
+			KEY_F8:
+				if has_save("quicksave"):
+					load_game("quicksave")
+					push_warning("FF27SaveManager DEBUG: Quick-loaded")
+				else:
+					push_warning("FF27SaveManager DEBUG: No quicksave found")
+			KEY_F9:
+				create_demo_save()
+				push_warning("FF27SaveManager DEBUG: Festival demo save created")
+
+
+## ---- SAVE ----
+
+func save_game(slot: String) -> bool:
+	var save_data: Dictionary = {}
+
+	save_data["metadata"] = {
+		"slot": slot,
+		"timestamp": Time.get_datetime_string_from_system(),
+		"play_time": _play_time,
+		"version": "0.2.0",
+	}
+
+	save_data["inventory"] = _save_inventory()
+	save_data["player"] = _save_player()
+	save_data["zone_manager"] = _save_zone_manager()
+	save_data["day_night"] = _save_day_night()
+	save_data["world_objects"] = _save_world_objects()
+
+	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		var err: int = FileAccess.get_open_error()
+		save_failed.emit(slot, "Could not open file: %s" % error_string(err))
+		return false
+
+	var json_string: String = JSON.stringify(save_data, "  ")
+	file.store_string(json_string)
+	file.close()
+
+	save_completed.emit(slot)
+	push_warning("FF27SaveManager: Saved to slot '%s'" % slot)
+	return true
+
+
+func auto_save() -> void:
+	if not _auto_save_enabled:
+		return
+	if _auto_save_cooldown > 0.0:
+		return
+	save_game(AUTO_SAVE_SLOT)
+	_auto_save_cooldown = AUTO_SAVE_MIN_INTERVAL
+
+
+## ---- LOAD ----
+
+func load_game(slot: String) -> bool:
+	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
+
+	if not FileAccess.file_exists(path):
+		load_failed.emit(slot, "Save file not found")
+		return false
+
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		load_failed.emit(slot, "Could not open file")
+		return false
+
+	var json_string: String = file.get_as_text()
+	file.close()
+
+	var json: JSON = JSON.new()
+	var parse_result: int = json.parse(json_string)
+	if parse_result != OK:
+		load_failed.emit(slot, "JSON parse error: %s" % json.get_error_message())
+		return false
+
+	var save_data: Dictionary = json.data
+
+	if "metadata" in save_data:
+		_play_time = save_data.metadata.get("play_time", 0.0)
+
+	if "inventory" in save_data:
+		_load_inventory(save_data.inventory)
+
+	call_deferred("_apply_scene_state", save_data)
+
+	load_completed.emit(slot)
+	push_warning("FF27SaveManager: Loaded slot '%s'" % slot)
+	return true
+
+
+func _apply_scene_state(save_data: Dictionary) -> void:
+	await get_tree().process_frame
+
+	if "player" in save_data:
+		_load_player(save_data.player)
+	if "zone_manager" in save_data:
+		_load_zone_manager(save_data.zone_manager)
+	if "day_night" in save_data:
+		_load_day_night(save_data.day_night)
+	if "world_objects" in save_data:
+		_load_world_objects(save_data.world_objects)
+
+
+## ---- SLOT MANAGEMENT ----
+
+func get_save_slots() -> Array[Dictionary]:
+	var slots: Array[Dictionary] = []
+	var dir: DirAccess = DirAccess.open(SAVE_DIR)
+	if dir == null:
+		return slots
+
+	dir.list_dir_begin()
+	var file_name: String = dir.get_next()
+	while file_name != "":
+		if file_name.ends_with(SAVE_EXTENSION):
+			var slot_name: String = file_name.trim_suffix(SAVE_EXTENSION)
+			var metadata: Dictionary = _read_metadata(slot_name)
+			if not metadata.is_empty():
+				slots.append(metadata)
+		file_name = dir.get_next()
+	dir.list_dir_end()
+
+	slots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.get("timestamp", "") > b.get("timestamp", "")
+	)
+	return slots
+
+
+func _read_metadata(slot: String) -> Dictionary:
+	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var json: JSON = JSON.new()
+	var text: String = file.get_as_text()
+	file.close()
+	if json.parse(text) != OK:
+		return {}
+	var data: Variant = json.data
+	if data is Dictionary and "metadata" in data:
+		return data.metadata
+	return {}
+
+
+func delete_save(slot: String) -> bool:
+	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+		return true
+	return false
+
+
+func has_save(slot: String) -> bool:
+	return FileAccess.file_exists(SAVE_DIR + slot + SAVE_EXTENSION)
+
+
+## ---- INDIVIDUAL SYSTEM SAVE/LOAD ----
+
+func _save_inventory() -> Dictionary:
+	var data: Dictionary = InventoryManager.get_save_data()
+	return data.get("inventory", {})
+
+
+func _load_inventory(data: Dictionary) -> void:
+	InventoryManager.load_save_data({"inventory": data})
+
+
+func _save_player() -> Dictionary:
+	var player: CharacterBody3D = _find_player()
+	if player == null:
+		return {}
+
+	var pos: Vector3 = player.global_position
+	var data: Dictionary = {
+		"position": {"x": pos.x, "y": pos.y, "z": pos.z},
+	}
+
+	if player.has_method("get_camera_state"):
+		data["camera"] = player.get_camera_state()
+
+	return data
+
+
+func _load_player(data: Dictionary) -> void:
+	var player: CharacterBody3D = _find_player()
+	if player == null:
+		return
+
+	if "position" in data:
+		var pos: Dictionary = data.position
+		player.global_position = Vector3(pos.x, pos.y, pos.z)
+
+	if "camera" in data:
+		var cam: Dictionary = data.camera
+		if player.has_method("set_camera_state"):
+			player.set_camera_state(cam)
+
+
+func _save_zone_manager() -> Dictionary:
+	var zm: Node = _find_zone_manager()
+	if zm == null:
+		return {}
+	return {
+		"current_cell": zm.current_cell,
+		"visited_cells": zm.visited_cells.duplicate(),
+		"shortcut_unlocked": zm.shortcut_unlocked,
+	}
+
+
+func _load_zone_manager(data: Dictionary) -> void:
+	var zm: Node = _find_zone_manager()
+	if zm == null:
+		return
+	if "current_cell" in data:
+		zm.current_cell = int(data.current_cell)
+	if "visited_cells" in data:
+		zm.visited_cells.clear()
+		for cell: Variant in data.visited_cells:
+			zm.visited_cells.append(int(cell))
+	if "shortcut_unlocked" in data:
+		zm.shortcut_unlocked = data.shortcut_unlocked
+
+
+func _save_day_night() -> Dictionary:
+	var dn: Node = _find_day_night()
+	if dn == null:
+		return {}
+	return {
+		"time_of_day": dn.time_of_day,
+		"paused": dn.paused,
+	}
+
+
+func _load_day_night(data: Dictionary) -> void:
+	var dn: Node = _find_day_night()
+	if dn == null:
+		return
+	if "time_of_day" in data:
+		dn.time_of_day = data.time_of_day
+	if "paused" in data:
+		dn.paused = data.paused
+	if dn.has_method("_update_sun"):
+		dn._update_sun()
+	if dn.has_method("_update_environment"):
+		dn._update_environment()
+
+
+func _save_world_objects() -> Dictionary:
+	var data: Dictionary = {
+		"chests": {},
+		"access_points": {},
+		"gates": {},
+		"npcs": {},
+	}
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
+		if node.has_method("get_save_id"):
+			data.chests[node.get_save_id()] = {
+				"is_opened": node._is_opened if "_is_opened" in node else false,
+			}
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_access_point"):
+		if node.has_method("get_save_id"):
+			data.access_points[node.get_save_id()] = {
+				"is_hacked": node._is_hacked if "_is_hacked" in node else false,
+			}
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_gate"):
+		if node.has_method("get_save_id"):
+			data.gates[node.get_save_id()] = {
+				"is_open": node.is_open if "is_open" in node else false,
+			}
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_npc"):
+		if node.has_method("get_save_id"):
+			data.npcs[node.get_save_id()] = {
+				"bark_index": node._bark_index if "_bark_index" in node else 0,
+			}
+
+	return data
+
+
+func _load_world_objects(data: Dictionary) -> void:
+	if "chests" in data:
+		for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
+			if node.has_method("get_save_id"):
+				var id: String = node.get_save_id()
+				if id in data.chests and data.chests[id].get("is_opened", false):
+					if node.has_method("force_open"):
+						node.force_open()
+
+	if "access_points" in data:
+		for node: Node in get_tree().get_nodes_in_group("saveable_access_point"):
+			if node.has_method("get_save_id"):
+				var id: String = node.get_save_id()
+				if id in data.access_points and data.access_points[id].get("is_hacked", false):
+					if node.has_method("force_hacked"):
+						node.force_hacked()
+
+	if "gates" in data:
+		for node: Node in get_tree().get_nodes_in_group("saveable_gate"):
+			if node.has_method("get_save_id"):
+				var id: String = node.get_save_id()
+				if id in data.gates and data.gates[id].get("is_open", false):
+					if node.has_method("force_open"):
+						node.force_open()
+
+	if "npcs" in data:
+		for node: Node in get_tree().get_nodes_in_group("saveable_npc"):
+			if node.has_method("get_save_id"):
+				var id: String = node.get_save_id()
+				if id in data.npcs:
+					node._bark_index = int(data.npcs[id].get("bark_index", 0))
+
+
+## ---- NODE FINDERS ----
+
+func _find_player() -> CharacterBody3D:
+	var players: Array[Node] = get_tree().get_nodes_in_group("player")
+	if players.size() > 0:
+		return players[0] as CharacterBody3D
+	return null
+
+
+func _find_zone_manager() -> Node:
+	var nodes: Array[Node] = get_tree().get_nodes_in_group("zone_manager")
+	if nodes.size() > 0:
+		return nodes[0]
+	return null
+
+
+func _find_day_night() -> Node:
+	var nodes: Array[Node] = get_tree().get_nodes_in_group("day_night")
+	if nodes.size() > 0:
+		return nodes[0]
+	return null
+
+
+## ---- FESTIVAL DEMO SAVE ----
+
+func create_demo_save() -> void:
+	## Creates a save file with mid-game progression for festival demo.
+	var demo_pos: Vector3 = ZoneData.get_cell_center(5)
+	var save_data: Dictionary = {
+		"metadata": {
+			"slot": "festival_demo",
+			"timestamp": Time.get_datetime_string_from_system(),
+			"play_time": 0.0,
+			"version": "0.2.0",
+		},
+		"inventory": {
+			"gold_coin": 100,
+			"health_potion": 5,
+			"datashard_fragment": 3,
+			"iron_scrap": 10,
+			"dried_herbs": 5,
+		},
+		"player": {
+			"position": {
+				"x": demo_pos.x,
+				"y": demo_pos.y + 2.0,
+				"z": demo_pos.z,
+			},
+			"camera": {"yaw": 0.0, "pitch": -0.4, "zoom": 8.0},
+		},
+		"zone_manager": {
+			"current_cell": 5,
+			"visited_cells": [6, 3, 2, 5],
+			"shortcut_unlocked": false,
+		},
+		"day_night": {
+			"time_of_day": 0.35,
+			"paused": false,
+		},
+		"world_objects": {
+			"chests": {
+				"chest_cell2": {"is_opened": true},
+				"chest_cell3": {"is_opened": true},
+			},
+			"access_points": {},
+			"gates": {
+				"gate_6_to_3": {"is_open": true},
+				"gate_3_to_2": {"is_open": true},
+				"gate_2_to_5": {"is_open": true},
+			},
+			"npcs": {},
+		},
+	}
+
+	var path: String = SAVE_DIR + "festival_demo" + SAVE_EXTENSION
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(save_data, "  "))
+		file.close()
+		push_warning("FF27SaveManager: Festival demo save created")
