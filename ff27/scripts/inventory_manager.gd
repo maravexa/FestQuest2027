@@ -5,6 +5,7 @@ extends Node
 signal item_added(item_id: String, quantity: int, new_total: int)
 signal item_removed(item_id: String, quantity: int, new_total: int)
 signal inventory_changed()
+signal open_trade_requested(shop_id: String, shop_name: String, shop_items: Array)
 
 var _inventory: Dictionary = {}
 

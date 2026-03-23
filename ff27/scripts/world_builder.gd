@@ -24,6 +24,7 @@ func _build_world() -> void:
 	_build_props()
 	_build_paths()
 	_build_npcs()
+	_build_shopkeepers()
 	_build_terminals()
 
 
@@ -556,6 +557,37 @@ func _build_npcs() -> void:
 		npc.barks = PackedStringArray(npc_def.barks)
 		npc.dialogue_tree_id = npc_def.dialogue_tree_id
 		add_child(npc)
+
+
+# ── Shopkeepers ───────────────────────────────────────────────────────────────
+
+func _build_shopkeepers() -> void:
+	var shopkeeper_scene: PackedScene = preload("res://ff27/scenes/npc/shopkeeper.tscn")
+	for shop_id: String in ShopData.SHOPS:
+		var shop_def: Dictionary = ShopData.SHOPS[shop_id]
+		var shopkeeper: Node3D = shopkeeper_scene.instantiate()
+
+		var cell_center: Vector3 = ZoneData.get_cell_center(shop_def.cell)
+		var world_pos: Vector3 = cell_center + shop_def.position_offset
+		world_pos.y = _get_terrain_height(world_pos)
+		shopkeeper.position = world_pos
+
+		var to_center: Vector3 = (cell_center - world_pos)
+		to_center.y = 0.0
+		if to_center.length_squared() > 0.01:
+			to_center = to_center.normalized()
+			var mesh_root: Node3D = shopkeeper.get_node_or_null("MeshRoot")
+			if mesh_root:
+				mesh_root.rotation.y = atan2(to_center.x, to_center.z)
+
+		shopkeeper.shop_id = shop_id
+		shopkeeper.npc_id = shop_id
+		shopkeeper.npc_name = shop_def.name
+		shopkeeper.guild = shop_def.guild
+		shopkeeper.barks = PackedStringArray(shop_def.barks)
+
+		add_child(shopkeeper)
+		shopkeeper.add_to_group("saveable_npc")
 
 
 # ── Terminals ─────────────────────────────────────────────────────────────────
