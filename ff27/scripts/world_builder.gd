@@ -17,11 +17,24 @@ func _ready() -> void:
 
 
 func _build_world() -> void:
+	await get_tree().physics_frame
 	_build_landmarks()
 	_build_guild_offices()
 	_build_gates()
 	_build_props()
 	_build_paths()
+
+
+func _get_terrain_height(world_pos: Vector3) -> float:
+	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var ray_origin: Vector3 = Vector3(world_pos.x, 100.0, world_pos.z)
+	var ray_end: Vector3 = Vector3(world_pos.x, -100.0, world_pos.z)
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(ray_origin, ray_end)
+	query.collision_mask = 1  # terrain layer
+	var result: Dictionary = space_state.intersect_ray(query)
+	if result:
+		return result.position.y
+	return world_pos.y  # fallback to original if ray misses
 
 
 # ── Landmarks ──────────────────────────────────────────────────────────────────
@@ -41,7 +54,9 @@ func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: f
 		return
 	var instance: Node3D = scene.instantiate()
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
-	instance.position = center + offset
+	var world_pos: Vector3 = center + offset
+	world_pos.y = _get_terrain_height(world_pos)
+	instance.position = world_pos
 	instance.rotation.y = rot_y
 	add_child(instance)
 
@@ -79,11 +94,11 @@ func _build_guild_offices() -> void:
 	# Place along the border between cells 2 and 5 (z ~ -80, x around 50-70)
 	var base_x: float = 48.0
 	var base_z: float = -80.0
-	var base_y: float = 12.0  # midpoint of cell 2 (14) and cell 5 (10) elevations
 
 	for i in range(guilds.size()):
 		var office: Node3D = office_scene.instantiate()
-		office.position = Vector3(base_x + float(i) * 5.0, base_y, base_z)
+		var office_xz: Vector3 = Vector3(base_x + float(i) * 5.0, 0.0, base_z)
+		office.position = Vector3(office_xz.x, _get_terrain_height(office_xz), office_xz.z)
 
 		add_child(office)
 
@@ -135,6 +150,7 @@ func _build_gates() -> void:
 		var midpoint: Vector3 = (pos_a + pos_b) / 2.0
 
 		gate.position = midpoint
+		gate.position.y = _get_terrain_height(midpoint)
 
 		# Rotate gate perpendicular to the path
 		var direction: Vector3 = (pos_b - pos_a).normalized()
@@ -313,9 +329,9 @@ func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: flo
 
 			if dist >= min_dist and dist <= max_dist:
 				# Check not too close to path corridors
-				var world_pos: Vector3 = Vector3(center.x + dx, center.y, center.z + dz)
-				if not _is_on_path_corridor(world_pos):
-					positions.append(world_pos)
+				var xz: Vector3 = Vector3(center.x + dx, 0.0, center.z + dz)
+				if not _is_on_path_corridor(xz):
+					positions.append(Vector3(xz.x, _get_terrain_height(xz), xz.z))
 					break
 			attempts += 1
 
@@ -323,7 +339,8 @@ func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: flo
 			# Fallback: just place it at min_dist
 			var angle: float = _rng.randf() * TAU
 			var d: float = min_dist + 1.0
-			positions.append(Vector3(center.x + cos(angle) * d, center.y, center.z + sin(angle) * d))
+			var xz: Vector3 = Vector3(center.x + cos(angle) * d, 0.0, center.z + sin(angle) * d)
+			positions.append(Vector3(xz.x, _get_terrain_height(xz), xz.z))
 
 	return positions
 
@@ -342,13 +359,13 @@ func _place_lanterns(cell_id: int, count: int) -> Array[Vector3]:
 			var path_pos: Vector3 = center + dir * 10.0
 			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x) * 2.5
 			path_pos += side
-			path_pos.y = center.y
+			path_pos.y = _get_terrain_height(path_pos)
 			positions.append(path_pos)
 		else:
 			# Extra lanterns near the building
 			var angle: float = _rng.randf() * TAU
 			var pos: Vector3 = center + Vector3(cos(angle) * 5.0, 0.0, sin(angle) * 5.0)
-			pos.y = center.y
+			pos.y = _get_terrain_height(pos)
 			positions.append(pos)
 
 	return positions
@@ -464,7 +481,7 @@ func _create_path_strip(cell_a: int, cell_b: int, width: float, is_stone: bool) 
 		var p0: Vector3 = pos_a.lerp(pos_b, t0)
 		var p1: Vector3 = pos_a.lerp(pos_b, t1)
 		var mid: Vector3 = (p0 + p1) / 2.0
-		mid.y += 0.08  # slightly above terrain
+		mid.y = _get_terrain_height(mid) + 0.08  # slightly above terrain
 
 		var mesh: BoxMesh = BoxMesh.new()
 		mesh.size = Vector3(width, 0.05, seg_length + 0.1)
