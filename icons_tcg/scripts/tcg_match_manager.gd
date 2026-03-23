@@ -313,6 +313,11 @@ func _process_healing_keywords(is_player: bool) -> void:
 			elif effective < 0:
 				card.take_true_damage(-effective)
 
+		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
+		if card.has_keyword(&"AURA_FARM"):
+			card.max_hp += 1
+			card.current_hp += 1
+
 # ---------------------------------------------------------------------------
 # PLAY phase — player/AI freely takes actions
 # ---------------------------------------------------------------------------
@@ -824,6 +829,19 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 		effective_damage = int(ceil(float(base_dmg) * 1.5))
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
+	# Step 8d: RESIST — reduce incoming damage if the attack element matches the creature's resist element.
+	# Works for RESIST from creature abilities and from equipped gear.
+	var resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST")
+	if resist_ability != null and resist_ability.element == attack_element and effective_damage > 0:
+		var reduced: int = int(effective_damage * (1.0 - resist_ability.resist_percent))
+		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%.0f%% reduction, %d → %d)!" % [
+			target.definition.card_name,
+			Constants.ElementType.keys()[attack_element],
+			resist_ability.resist_percent * 100.0,
+			effective_damage, reduced,
+		]})
+		effective_damage = reduced
+
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
 	damage_result["keyword_events"] = keyword_events
@@ -851,6 +869,18 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 		if randi() % 100 < PHYSICAL_STUN_CHANCE:
 			target.is_stunned = true
 			creature_stunned.emit(target)
+
+	# BURN_ON_HIT: apply 1 fire stack to target on hit (unconditional element stack)
+	if attacker.has_keyword(&"BURN_ON_HIT"):
+		target.apply_element_stack(Constants.ElementType.FIRE, 1)
+		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
+		element_stack_applied.emit(target, Constants.ElementType.FIRE, fire_count)
+
+	# POISON_BLADES: apply 1 poison stack to target on hit (ROTBORN immune)
+	if _find_keyword_ability(attacker, &"POISON_BLADES") != null and not target.has_keyword(&"ROTBORN"):
+		target.apply_element_stack(Constants.ElementType.POISON, 1)
+		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
+		element_stack_applied.emit(target, Constants.ElementType.POISON, poison_count)
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
@@ -924,6 +954,22 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 					_handle_creature_death(cr["target"])
 			momentum_chain.emit(attacker, chain_results)
 
+		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
+		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
+			attacker.bonus_attack += 1
+
+		# BONEHUNTER: +1 permanent shield on kill (survives shield resets via get_effective_shield)
+		if attacker.is_alive() and attacker.has_keyword(&"BONEHUNTER"):
+			attacker.bonus_shield += 1
+			attacker.current_shield += 1  # Immediate effect for the rest of current combat
+
+	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
+	if target.is_alive():
+		var stun_ability: CardAbility = _find_keyword_ability(attacker, &"STUN")
+		if stun_ability != null and randf() < stun_ability.stun_chance:
+			target.is_stunned = true
+			creature_stunned.emit(target)
+
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> void:
 	var effective_attack: int = attacker.get_effective_attack()
@@ -932,6 +978,26 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 # ---------------------------------------------------------------------------
 # Keyword helpers
 # ---------------------------------------------------------------------------
+
+## Finds the CardAbility carrying a specific keyword on a creature or its equipped gear.
+## Checks attack_ability, defense_ability, class_ability on the creature first,
+## then repeats for each gear slot. Returns null if the keyword is not found anywhere.
+## Use this for parameterized keywords (RESIST, STUN) where resist_percent / stun_chance
+## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_ho).
+static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
+	for ability: Variant in [card.definition.attack_ability, card.definition.defense_ability, card.definition.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword == keyword:
+			return ab
+	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		for ability: Variant in [gear_card.definition.attack_ability, gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+			var ab: CardAbility = ability as CardAbility
+			if ab != null and ab.keyword == keyword:
+				return ab
+	return null
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
