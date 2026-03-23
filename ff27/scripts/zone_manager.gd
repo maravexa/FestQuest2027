@@ -14,6 +14,7 @@ var shortcut_unlocked: bool = false
 var _player: CharacterBody3D
 
 func _ready() -> void:
+	add_to_group("zone_manager")
 	_player = get_parent().get_node_or_null("Player")
 	if not _player:
 		push_warning("ZoneManager: could not find Player node in parent scene.")

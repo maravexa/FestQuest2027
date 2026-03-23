@@ -5,6 +5,7 @@ extends StaticBody3D
 @export var gate_territory: StringName = &""
 @export var gate_style: StringName = &"stone"
 @export var requires_hack: bool = false
+@export var save_id: String = ""
 
 ## Set by WorldBuilder during gate creation for Access Point lookup.
 var from_cell: int = -1
@@ -14,6 +15,7 @@ var is_open: bool = false
 var _zone_manager: Node
 
 func _ready() -> void:
+	add_to_group("saveable_gate")
 	# Find zone manager in overworld
 	_zone_manager = _find_zone_manager()
 	if _zone_manager:
@@ -22,6 +24,30 @@ func _ready() -> void:
 		add_to_group("hackable_gate")
 	_apply_style()
 	_check_unlock()
+
+
+func get_save_id() -> String:
+	return save_id
+
+
+func force_open() -> void:
+	## Set gate to open state without animation.
+	## Used by save/load to restore state.
+	is_open = true
+	var col: CollisionShape3D = get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = true
+	var barrier: Node3D = get_node_or_null("GateMesh/Barrier")
+	if barrier:
+		barrier.position.y -= 3.0
+	var glow: MeshInstance3D = get_node_or_null("GateMesh/GlowEffect")
+	if glow and glow.material_override:
+		var mat: ShaderMaterial = glow.material_override.duplicate()
+		mat.set_shader_parameter("emission_color", Color(0.1, 0.8, 0.2))
+		glow.material_override = mat
+	var label: Label3D = get_node_or_null("Label3D")
+	if label:
+		label.text = str(gate_territory)
 
 func _find_zone_manager() -> Node:
 	var parent: Node = get_parent()

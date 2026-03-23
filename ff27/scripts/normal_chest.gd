@@ -4,6 +4,7 @@ extends TerminalInteractable
 ## One-time openable chest. Lid animates open, gives loot to InventoryManager, stays open.
 
 @export var loot_table: Array[Dictionary] = []  # Each: {"item_id": "x", "quantity": 1}
+@export var save_id: String = ""
 
 var _is_opened: bool = false
 var _lid_tween: Tween
@@ -15,9 +16,26 @@ var _lid_tween: Tween
 
 func _ready() -> void:
 	super._ready()
+	add_to_group("saveable_chest")
 	terminal_type = "chest"
 	prompt_text = "[E] Open Chest"
 	message_label.visible = false
+
+
+func get_save_id() -> String:
+	return save_id
+
+
+func force_open() -> void:
+	## Set chest to opened state without animation or loot drop.
+	## Used by save/load to restore state.
+	_is_opened = true
+	interaction_enabled = false
+	if lid:
+		lid.rotation_degrees.x = -100.0
+	if emissive_lock:
+		emissive_lock.visible = false
+	prompt_label.visible = false
 
 
 func _on_interact() -> void:
@@ -43,6 +61,9 @@ func _open_chest() -> void:
 
 	_give_loot()
 	_complete_interaction()
+
+	# Trigger auto-save after chest loot is added to inventory.
+	FF27SaveManager.auto_save()
 
 
 func _give_loot() -> void:

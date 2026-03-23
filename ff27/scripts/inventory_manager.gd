@@ -109,6 +109,11 @@ func spend_gold(amount: int) -> bool:
 	return remove_item("gold_coin", amount)
 
 
+func clear_inventory() -> void:
+	_inventory.clear()
+	inventory_changed.emit()
+
+
 func get_save_data() -> Dictionary:
 	return {"inventory": _inventory.duplicate()}
 
