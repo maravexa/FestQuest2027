@@ -1,11 +1,13 @@
 ## OverworldController — orchestrates the FF27 3D overworld.
 ## Registers as the GameLayerMgr base layer, handles terminal interaction to open CyberGIRL,
-## and listens for cyber_girl_closed to resume player control.
+## listens for cyber_girl_closed to resume player control, and wires ZoneHUD to ZoneManager.
 extends Node
 
 @onready var player: CharacterBody3D = $"../Player"
 @onready var terminal: StaticBody3D = $"../Terminal"
 @onready var interaction_prompt: Label = $"../UILayer/InteractionPrompt"
+@onready var zone_manager: ZoneManager = $"../ZoneManager"
+@onready var zone_hud: ZoneHUD = $"../ZoneHUD"
 
 var _cyber_girl_open: bool = false
 
@@ -22,6 +24,9 @@ func _ready() -> void:
 
 	terminal.interaction_requested.connect(_on_terminal_interact)
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
+
+	# Connect the zone HUD to the zone manager so it receives zone-change signals.
+	zone_hud.connect_to_zone_manager(zone_manager)
 
 	interaction_prompt.visible = false
 	_setup_interaction_prompt()
