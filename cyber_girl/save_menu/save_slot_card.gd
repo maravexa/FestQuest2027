@@ -1,0 +1,282 @@
+## SaveSlotCard — displays a single save slot with thumbnail, metadata, and save/load buttons.
+## Built programmatically in _ready(). Configure via exported properties before adding to tree.
+class_name SaveSlotCard
+extends PanelContainer
+
+signal save_requested(slot_index: int)
+signal load_requested(slot_index: int)
+
+# Synthwave palette (local copies to avoid cross-class dependency)
+const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
+const CYBER_DARK_GRAY_HOVER := Color(0.18, 0.18, 0.22, 0.85)
+const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
+const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
+const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
+
+@export var slot_index: int = 0
+@export var is_auto: bool = false
+
+var has_data: bool = false
+
+var _thumbnail: TextureRect
+var _empty_thumb: ColorRect
+var _empty_thumb_label: Label
+var _slot_label: Label
+var _layer_badge: Label
+var _timestamp_label: Label
+var _playtime_label: Label
+var _save_btn: Button
+var _load_btn: Button
+
+var _normal_style: StyleBoxFlat
+var _hover_style: StyleBoxFlat
+
+
+func _ready() -> void:
+	_build_ui()
+	mouse_entered.connect(_on_mouse_entered)
+	mouse_exited.connect(_on_mouse_exited)
+
+
+func _build_ui() -> void:
+	_normal_style = StyleBoxFlat.new()
+	_normal_style.bg_color = CYBER_DARK_GRAY
+	_normal_style.border_color = CYBER_CYAN_FAINT
+	_normal_style.set_border_width_all(1)
+	_normal_style.set_corner_radius_all(8)
+	_normal_style.content_margin_top = 14
+	_normal_style.content_margin_bottom = 14
+	_normal_style.content_margin_left = 14
+	_normal_style.content_margin_right = 14
+	add_theme_stylebox_override("panel", _normal_style)
+
+	_hover_style = _normal_style.duplicate()
+	_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 14)
+	add_child(hbox)
+
+	# -- Thumbnail --
+	var thumb_container := Control.new()
+	thumb_container.custom_minimum_size = Vector2(96, 54)
+	hbox.add_child(thumb_container)
+
+	_thumbnail = TextureRect.new()
+	_thumbnail.custom_minimum_size = Vector2(96, 54)
+	_thumbnail.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_thumbnail.visible = false
+	thumb_container.add_child(_thumbnail)
+
+	_empty_thumb = ColorRect.new()
+	_empty_thumb.custom_minimum_size = Vector2(96, 54)
+	_empty_thumb.color = Color(0.08, 0.08, 0.1, 0.8)
+	thumb_container.add_child(_empty_thumb)
+
+	_empty_thumb_label = Label.new()
+	_empty_thumb_label.text = "+"
+	_empty_thumb_label.add_theme_font_size_override("font_size", 24)
+	_empty_thumb_label.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
+	_empty_thumb_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_thumb_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty_thumb_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_empty_thumb.add_child(_empty_thumb_label)
+
+	# -- Info column --
+	var info_vbox := VBoxContainer.new()
+	info_vbox.size_flags_horizontal = SIZE_EXPAND_FILL
+	info_vbox.add_theme_constant_override("separation", 4)
+	hbox.add_child(info_vbox)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 8)
+	info_vbox.add_child(top_row)
+
+	_slot_label = Label.new()
+	_slot_label.add_theme_font_size_override("font_size", 18)
+	_slot_label.add_theme_color_override("font_color", CYBER_CYAN)
+	top_row.add_child(_slot_label)
+
+	_layer_badge = Label.new()
+	_layer_badge.add_theme_font_size_override("font_size", 12)
+	_layer_badge.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+	_layer_badge.visible = false
+	var badge_style := StyleBoxFlat.new()
+	badge_style.bg_color = Color(0.0, 0.15, 0.15, 0.6)
+	badge_style.set_corner_radius_all(4)
+	badge_style.content_margin_top = 2
+	badge_style.content_margin_bottom = 2
+	badge_style.content_margin_left = 6
+	badge_style.content_margin_right = 6
+	_layer_badge.add_theme_stylebox_override("normal", badge_style)
+	top_row.add_child(_layer_badge)
+
+	_timestamp_label = Label.new()
+	_timestamp_label.add_theme_font_size_override("font_size", 13)
+	_timestamp_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+	_timestamp_label.visible = false
+	info_vbox.add_child(_timestamp_label)
+
+	_playtime_label = Label.new()
+	_playtime_label.add_theme_font_size_override("font_size", 12)
+	_playtime_label.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
+	_playtime_label.visible = false
+	info_vbox.add_child(_playtime_label)
+
+	# -- Button column --
+	var btn_vbox := VBoxContainer.new()
+	btn_vbox.add_theme_constant_override("separation", 4)
+	btn_vbox.size_flags_vertical = SIZE_SHRINK_CENTER
+	hbox.add_child(btn_vbox)
+
+	_save_btn = Button.new()
+	_save_btn.text = "SAVE"
+	_style_slot_button(_save_btn, CYBER_CYAN)
+	_save_btn.pressed.connect(func() -> void: save_requested.emit(slot_index))
+	btn_vbox.add_child(_save_btn)
+
+	_load_btn = Button.new()
+	_load_btn.text = "LOAD"
+	_style_slot_button(_load_btn, CYBER_CYAN_DIM)
+	_load_btn.pressed.connect(func() -> void: load_requested.emit(slot_index))
+	btn_vbox.add_child(_load_btn)
+
+	# Initial state
+	if is_auto:
+		_save_btn.visible = false
+		_slot_label.text = "Auto-save"
+	else:
+		_slot_label.text = "Slot %d" % slot_index
+
+
+func populate(metadata: Dictionary) -> void:
+	has_data = true
+
+	# Thumbnail
+	var thumb_path: String = metadata.get("screenshot_path", "")
+	if thumb_path != "" and FileAccess.file_exists(thumb_path):
+		var img := Image.load_from_file(thumb_path)
+		if img != null:
+			var tex := ImageTexture.create_from_image(img)
+			_thumbnail.texture = tex
+			_thumbnail.visible = true
+			_empty_thumb.visible = false
+		else:
+			_thumbnail.visible = false
+			_empty_thumb.visible = true
+	else:
+		_thumbnail.visible = false
+		_empty_thumb.visible = true
+
+	# Layer badge
+	var layer_id: String = metadata.get("active_layer", "unknown")
+	_layer_badge.text = _layer_display_name(layer_id)
+	_layer_badge.visible = true
+
+	# Timestamp
+	var ts: String = metadata.get("timestamp", "")
+	_timestamp_label.text = _format_timestamp(ts)
+	_timestamp_label.visible = true
+
+	# Playtime
+	var seconds: int = int(metadata.get("playtime_seconds", 0))
+	_playtime_label.text = _format_playtime(seconds)
+	_playtime_label.visible = true
+
+	# Buttons
+	_save_btn.visible = not is_auto
+	_load_btn.visible = true
+
+	# Slot label
+	if is_auto:
+		_slot_label.text = "Auto-save"
+	else:
+		_slot_label.text = "Slot %d" % slot_index
+
+	modulate.a = 1.0
+
+
+func set_empty() -> void:
+	has_data = false
+	_thumbnail.visible = false
+	_empty_thumb.visible = true
+	_layer_badge.visible = false
+	_timestamp_label.visible = false
+	_playtime_label.visible = false
+	_save_btn.visible = not is_auto
+	_load_btn.visible = false
+
+	if is_auto:
+		_slot_label.text = "Auto-save — Empty"
+	else:
+		_slot_label.text = "Slot %d — Empty" % slot_index
+
+	modulate.a = 0.6
+
+
+func _layer_display_name(layer_id: String) -> String:
+	match layer_id:
+		"ff27":
+			return "3D Overworld"
+		"icons_tcg":
+			return "TCG Match"
+		"festquest":
+			return "FestQuest RPG"
+		_:
+			return "Unknown"
+
+
+func _format_timestamp(iso_string: String) -> String:
+	if iso_string.is_empty():
+		return "Unknown date"
+	var parts := iso_string.split("T")
+	if parts.size() < 2:
+		return iso_string
+	var date_part: String = parts[0]
+	var time_part: String = parts[1].left(5)
+	return "%s \u2014 %s" % [date_part, time_part]
+
+
+func _format_playtime(total_seconds: int) -> String:
+	var hours: int = total_seconds / 3600
+	var minutes: int = (total_seconds % 3600) / 60
+	if hours > 0:
+		return "%dh %02dm played" % [hours, minutes]
+	return "%dm played" % minutes
+
+
+func _style_slot_button(btn: Button, color: Color) -> void:
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.custom_minimum_size = Vector2(70, 28)
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0, 0, 0, 0)
+	normal.border_color = color
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(4)
+	normal.content_margin_top = 4
+	normal.content_margin_bottom = 4
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	btn.add_theme_stylebox_override("normal", normal)
+
+	var hover := normal.duplicate()
+	hover.bg_color = CYBER_DARK_GRAY_HOVER
+	btn.add_theme_stylebox_override("hover", hover)
+
+	var pressed := normal.duplicate()
+	pressed.bg_color = Color(0.1, 0.1, 0.12, 1.0)
+	btn.add_theme_stylebox_override("pressed", pressed)
+
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_color_override("font_color", color)
+	btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
+	btn.add_theme_color_override("font_pressed_color", CYBER_CYAN_DIM)
+
+
+func _on_mouse_entered() -> void:
+	add_theme_stylebox_override("panel", _hover_style)
+
+
+func _on_mouse_exited() -> void:
+	add_theme_stylebox_override("panel", _normal_style)
