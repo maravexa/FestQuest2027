@@ -10,9 +10,8 @@ const CYBER_DARK_GRAY_HOVER := Color(0.18, 0.18, 0.22, 0.85)
 const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
 const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
 const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-const CYBER_MAGENTA_DIM := Color(0.7, 0.0, 0.42, 1.0)
-const CYBER_MAGENTA_BG := Color(0.2, 0.0, 0.12, 0.75)
-const CYBER_MAGENTA_BG_HOVER := Color(0.25, 0.0, 0.15, 0.85)
+const CYBER_MAGENTA := Color(1.0, 0.2, 0.7, 1.0)
+const CYBER_MAGENTA_DIM := Color(0.85, 0.15, 0.55, 1.0)
 
 signal pressed
 
@@ -146,16 +145,20 @@ func _apply_icon_bg(color: Color) -> void:
 func _rebuild_styles() -> void:
 	if not _normal_style or not _hover_style:
 		return
+	_normal_style.bg_color = CYBER_DARK_GRAY
+	_normal_style.border_color = CYBER_CYAN_FAINT
+	_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
+	_hover_style.border_color = CYBER_CYAN_FAINT
+
 	if is_danger:
-		_normal_style.bg_color = CYBER_MAGENTA_BG
-		_normal_style.border_color = CYBER_MAGENTA_DIM
-		_hover_style.bg_color = CYBER_MAGENTA_BG_HOVER
-		_hover_style.border_color = CYBER_MAGENTA_DIM
-	else:
-		_normal_style.bg_color = CYBER_DARK_GRAY
-		_normal_style.border_color = CYBER_CYAN_FAINT
-		_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
-		_hover_style.border_color = CYBER_CYAN_FAINT
+		if _title_label:
+			_title_label.add_theme_color_override("font_color", CYBER_MAGENTA)
+		if _subtitle_label:
+			_subtitle_label.add_theme_color_override("font_color", CYBER_MAGENTA_DIM)
+		if _icon_label:
+			_icon_label.add_theme_color_override("font_color", CYBER_MAGENTA)
+		if _icon_rect:
+			_apply_icon_bg(CYBER_DARK_GRAY)
 
 
 func _apply_disabled_state() -> void:

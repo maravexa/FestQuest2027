@@ -67,6 +67,17 @@ func register_base_layer(scene: Node) -> void:
 func open_cyber_girl() -> void:
 	if cyber_girl_visible:
 		return
+
+	# Capture viewport thumbnail BEFORE the overlay covers the game view.
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		var tex: ViewportTexture = vp.get_texture()
+		if tex != null:
+			var img: Image = tex.get_image()
+			if img != null:
+				img.resize(384, 216, Image.INTERPOLATE_LANCZOS)
+				SaveManager.set_cached_thumbnail(img)
+
 	if _base_layer != null and is_instance_valid(_base_layer):
 		_base_layer.process_mode = Node.PROCESS_MODE_DISABLED
 

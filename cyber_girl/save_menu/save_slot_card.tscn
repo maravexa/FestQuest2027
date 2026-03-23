@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://cyber_girl/save_menu/save_slot_card.gd" id="1"]
+
+[node name="SaveSlotCard" type="PanelContainer"]
+script = ExtResource("1")

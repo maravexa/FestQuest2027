@@ -18,14 +18,13 @@ const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
 const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
 const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
 const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-const CYBER_MAGENTA := Color(1.0, 0.0, 0.6, 1.0)
-const CYBER_MAGENTA_BG := Color(0.2, 0.0, 0.12, 0.75)
+const CYBER_MAGENTA := Color(1.0, 0.2, 0.7, 1.0)
 const CYBER_DISABLED := Color(0.3, 0.3, 0.3, 0.4)
 
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
 const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
-const SaveLoadScene: PackedScene = preload("res://cyber_girl/scenes/save_load_panel.tscn")
+const SaveMenuScene: PackedScene = preload("res://cyber_girl/save_menu/save_menu.tscn")
 
 var current_tab: int = 1
 var is_sliding: bool = false
@@ -56,7 +55,7 @@ const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
 	"festquest": "INITIALIZING NEURAL LINK...",
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
-	"save_load_detail": "ACCESSING SAVE ARCHIVE...",
+	"save_menu": "ACCESSING SAVE ARCHIVE...",
 	"map_detail": "LOADING FESTIVAL GRID...",
 	"default": "BOOTING PROGRAM...",
 }
@@ -214,8 +213,8 @@ func _open_detail(detail_id: String) -> void:
 	match detail_id:
 		"inventory_detail":
 			scene = InventoryScene
-		"save_load_detail":
-			scene = SaveLoadScene
+		"save_menu":
+			scene = SaveMenuScene
 		_:
 			push_warning("CyberGirlMenu: unknown detail_id '%s'" % detail_id)
 			return
@@ -257,36 +256,6 @@ func _close_detail() -> void:
 ## Called by CyberGirlController before closing so any open detail is cleaned up.
 func close_cleanup() -> void:
 	_close_detail()
-
-
-# ---------------------------------------------------------------------------
-# Save toast
-# ---------------------------------------------------------------------------
-
-func _on_save_pressed() -> void:
-	var success: bool = SaveManager.save_game(0)
-	if success:
-		_show_save_toast("GAME SAVED", CYBER_CYAN)
-	else:
-		_show_save_toast("SAVE FAILED", Color(1.0, 0.3, 0.3))
-
-
-func _show_save_toast(message: String, color: Color = CYBER_CYAN) -> void:
-	_boot_overlay.visible = true
-	_boot_label.text = message
-	_boot_label.add_theme_color_override("font_color", color)
-	_boot_progress.visible = false
-	_boot_overlay.modulate.a = 0.0
-
-	var tween := create_tween()
-	tween.tween_property(_boot_overlay, "modulate:a", 1.0, 0.1)
-	tween.tween_interval(0.6)
-	tween.tween_property(_boot_overlay, "modulate:a", 0.0, 0.2)
-	tween.tween_callback(func() -> void:
-		_boot_overlay.visible = false
-		_boot_progress.visible = true
-		_boot_label.add_theme_color_override("font_color", CYBER_CYAN)
-	)
 
 
 func _play_boot_sequence(context_id: String, on_complete: Callable) -> void:
@@ -376,15 +345,10 @@ func _populate_controls_panel() -> void:
 	var label := _make_panel_header("Controls")
 	_controls_panel.add_child(label)
 
-	var save_item := _make_item("Save", "Write to slot", "S",
+	var save_load_item := _make_item("Save / Load", "Manage save slots", "S",
 		CYBER_CYAN, CYBER_DARK_GRAY)
-	save_item.pressed.connect(_on_save_pressed)
-	_controls_panel.add_child(save_item)
-
-	var load_item := _make_item("Load", "Restore from slot", "L",
-		CYBER_CYAN, CYBER_DARK_GRAY)
-	load_item.pressed.connect(func() -> void: _open_detail("save_load_detail"))
-	_controls_panel.add_child(load_item)
+	save_load_item.pressed.connect(func() -> void: _open_detail("save_menu"))
+	_controls_panel.add_child(save_load_item)
 
 	var settings_item := _make_item("Settings", "Audio, display, controls", "G",
 		CYBER_CYAN, CYBER_DARK_GRAY)
@@ -392,7 +356,7 @@ func _populate_controls_panel() -> void:
 	_controls_panel.add_child(settings_item)
 
 	var power_item := _make_item("Power Off", "Exit to desktop", "X",
-		CYBER_MAGENTA, CYBER_MAGENTA_BG)
+		CYBER_MAGENTA, CYBER_DARK_GRAY)
 	power_item.is_danger = true
 	power_item.pressed.connect(func() -> void: _show_exit_confirmation())
 	_controls_panel.add_child(power_item)

@@ -4,6 +4,11 @@ extends Node
 
 const SAVE_DIR: String = "user://saves/"
 const SAVE_VERSION: int = 1
+const THUMB_WIDTH: int = 384
+const THUMB_HEIGHT: int = 216
+
+## Cached viewport thumbnail captured when CyberGIRL opens.
+var _cached_thumbnail: Image = null
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
@@ -15,9 +20,91 @@ func _ready() -> void:
 func get_save_path(slot: int) -> String:
 	return SAVE_DIR + "slot_%d.save" % slot
 
+
+func get_thumb_path(slot: int) -> String:
+	return SAVE_DIR + "slot_%d_thumb.png" % slot
+
+
 ## Returns true if a save file exists for the given slot.
 func has_save(slot: int) -> bool:
 	return FileAccess.file_exists(get_save_path(slot))
+
+
+## Maps a slot index to the FF27SaveManager string slot name.
+func get_ff27_slot_name(slot: int) -> String:
+	if slot == 0:
+		return "autosave"
+	return "manual_%d" % slot
+
+# ---------------------------------------------------------------------------
+# Thumbnail
+# ---------------------------------------------------------------------------
+
+## Stores a viewport image to use as thumbnail for the next save.
+func set_cached_thumbnail(img: Image) -> void:
+	_cached_thumbnail = img
+
+
+## Writes the cached thumbnail to disk for the given slot.
+## Returns the saved path or "" on failure.
+func _save_thumbnail(slot: int) -> String:
+	if _cached_thumbnail == null:
+		return ""
+	var path: String = get_thumb_path(slot)
+	var err: int = _cached_thumbnail.save_png(path)
+	if err != OK:
+		push_warning("SaveManager: failed to save thumbnail for slot %d" % slot)
+		return ""
+	return path
+
+# ---------------------------------------------------------------------------
+# Metadata
+# ---------------------------------------------------------------------------
+
+## Reads only the metadata section from a slot without loading full game state.
+## Returns an empty Dictionary if the slot has no save or no metadata.
+func get_slot_metadata(slot: int) -> Dictionary:
+	if not has_save(slot):
+		return {}
+	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.READ)
+	if file == null:
+		return {}
+	var json_string: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(json_string)
+	if parsed == null or not parsed is Dictionary:
+		return {}
+	var data: Dictionary = parsed as Dictionary
+	if data.has("metadata"):
+		return data["metadata"]
+	# Legacy save — build minimal metadata from top-level fields.
+	return {
+		"slot_index": slot,
+		"is_auto": slot == 0,
+		"timestamp": data.get("timestamp", ""),
+		"playtime_seconds": 0,
+		"active_layer": "unknown",
+		"screenshot_path": "",
+	}
+
+
+## Detects which layer the player was using before opening CyberGIRL.
+func _detect_active_layer() -> String:
+	if GameLayerMgr.layer_stack.size() > 0:
+		var top_path: String = GameLayerMgr.layer_stack.back().get("scene_path", "")
+		if "icons_tcg" in top_path:
+			return "icons_tcg"
+		if "festquest" in top_path:
+			return "festquest"
+	return "ff27"
+
+
+## Returns FF27 play time in seconds, or 0 if FF27SaveManager is unavailable.
+func _get_playtime_seconds() -> int:
+	var ff27: Node = get_node_or_null("/root/FF27SaveManager")
+	if ff27 != null and "_play_time" in ff27:
+		return int(ff27._play_time)
+	return 0
 
 # ---------------------------------------------------------------------------
 # Save
@@ -28,9 +115,19 @@ func has_save(slot: int) -> bool:
 ## Note: GameLayerMgr layer stack is NOT saved — on load the player always starts fresh
 ## with the CyberGIRL closed. Only decryption_level persists.
 func save_game(slot: int) -> bool:
+	var thumb_path: String = _save_thumbnail(slot)
+	var ts: String = Time.get_datetime_string_from_system()
 	var data: Dictionary = {
 		"version": SAVE_VERSION,
-		"timestamp": Time.get_datetime_string_from_system(),
+		"timestamp": ts,
+		"metadata": {
+			"slot_index": slot,
+			"is_auto": slot == 0,
+			"timestamp": ts,
+			"playtime_seconds": _get_playtime_seconds(),
+			"active_layer": _detect_active_layer(),
+			"screenshot_path": thumb_path,
+		},
 		"card_collection": CardCollectionMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
 		"bracket_progress": _serialize_bracket_progress(),
