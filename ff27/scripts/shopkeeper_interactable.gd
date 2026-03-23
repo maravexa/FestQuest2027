@@ -20,8 +20,6 @@ func _ready() -> void:
 
 
 func _on_interact() -> void:
-	# Show greeting first time, then cycle barks
-	# Trading UI will be wired in a later pass
 	if _interact_count == 0 and not _shop_data.get("greeting", "").is_empty():
 		_show_bark(_shop_data.greeting)
 	else:
@@ -31,7 +29,15 @@ func _on_interact() -> void:
 			_bark_index = (_bark_index + 1) % barks.size()
 	_interact_count += 1
 
-	# TODO: Phase 4.5b will add _open_trade() call here
+	# Open trade after a short delay so the bark is visible first
+	var tween: Tween = create_tween()
+	tween.tween_interval(0.8)
+	tween.tween_callback(_open_trade)
+
+
+func _open_trade() -> void:
+	var shop_items: Array = ShopData.get_shop_items_for_display(shop_id)
+	InventoryManager.open_trade_requested.emit(shop_id, _shop_data.name, shop_items)
 
 
 func _add_shop_counter() -> void:

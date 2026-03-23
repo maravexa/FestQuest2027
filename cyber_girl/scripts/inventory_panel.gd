@@ -11,8 +11,9 @@ var _selected_item_id: String = ""
 
 # --- Trading mode state ---
 var trading_mode: bool = false
-var shop_inventory: Array[Dictionary] = []
-var shop_name: String = ""
+var _active_shop_id: String = ""
+var _active_shop_name: String = ""
+var _active_shop_items: Array = []
 
 # --- Solo mode nodes ---
 var _title_label: Label
@@ -49,12 +50,24 @@ var _active_filter_btn: Button
 
 func _ready() -> void:
 	_build_ui()
+	add_to_group("inventory_panel")
 	InventoryManager.inventory_changed.connect(_refresh_list)
 	_refresh_list()
 
 
-func setup(_context: Dictionary) -> void:
-	pass
+func setup(context: Dictionary) -> void:
+	if context.get("mode", "") == "trade":
+		open_trading(
+			context.get("shop_id", ""),
+			context.get("shop_name", ""),
+			context.get("shop_items", [])
+		)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_handle_back()
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:
@@ -339,7 +352,7 @@ func _build_trading_ui() -> void:
 	_sell_btn = Button.new()
 	_sell_btn.text = "Sell \u2192"
 	MenuStyle.style_menu_button(_sell_btn, 16, 120, 40)
-	_sell_btn.pressed.connect(func() -> void: push_warning("InventoryPanel: Trading coming soon"))
+	_sell_btn.pressed.connect(func() -> void: _trade_price_label.text = "Coming soon")
 	action_bar.add_child(_sell_btn)
 
 	_trade_price_label = Label.new()
@@ -351,7 +364,7 @@ func _build_trading_ui() -> void:
 	_buy_btn = Button.new()
 	_buy_btn.text = "\u2190 Buy"
 	MenuStyle.style_menu_button(_buy_btn, 16, 120, 40)
-	_buy_btn.pressed.connect(func() -> void: push_warning("InventoryPanel: Trading coming soon"))
+	_buy_btn.pressed.connect(func() -> void: _trade_price_label.text = "Coming soon")
 	action_bar.add_child(_buy_btn)
 
 	# Trade back button
@@ -555,6 +568,13 @@ func _on_item_selected(item_id: String, row: PanelContainer) -> void:
 
 
 func _on_back_pressed() -> void:
+	_handle_back()
+
+
+func _handle_back() -> void:
+	if trading_mode:
+		close_trading()
+		return
 	GameLayerMgr.pop_layer()
 
 
@@ -562,23 +582,29 @@ func _on_back_pressed() -> void:
 # Trading mode
 # ---------------------------------------------------------------------------
 
-func open_trading(p_shop_name: String, p_shop_inventory: Array[Dictionary]) -> void:
+func open_trading(shop_id: String, shop_name: String, shop_items: Array) -> void:
 	trading_mode = true
-	shop_name = p_shop_name
-	shop_inventory = p_shop_inventory
+	_active_shop_id = shop_id
+	_active_shop_name = shop_name
+	_active_shop_items = shop_items
 	_switch_to_trading_layout()
+	_populate_shop_panel()
+	_populate_player_sell_panel()
 
 
 func close_trading() -> void:
 	trading_mode = false
+	_active_shop_id = ""
+	_active_shop_name = ""
+	_active_shop_items.clear()
 	_switch_to_solo_layout()
 
 
 func _switch_to_trading_layout() -> void:
 	_solo_content.get_parent().visible = false  # margin container
 	_trading_content.visible = true
-	_trade_header.text = "TRADING WITH %s" % shop_name.to_upper()
-	_refresh_trading()
+	_trade_header.text = "TRADING WITH %s" % _active_shop_name.to_upper()
+	_trade_price_label.text = "---"
 
 
 func _switch_to_solo_layout() -> void:
@@ -588,22 +614,30 @@ func _switch_to_solo_layout() -> void:
 
 
 func _refresh_trading() -> void:
+	_populate_shop_panel()
+	_populate_player_sell_panel()
+
+
+func _populate_shop_panel() -> void:
+	for child: Node in _shop_trade_list.get_children():
+		child.queue_free()
+	_shop_gold_label.text = "Gold: ---"
+	for item: Dictionary in _active_shop_items:
+		_add_shop_row(item)
+
+
+func _populate_player_sell_panel() -> void:
 	_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
-	# Populate player side
 	for child: Node in _player_trade_list.get_children():
 		child.queue_free()
 	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
 	for item: Dictionary in player_items:
-		_add_trade_row(_player_trade_list, item)
-
-	# Populate shop side
-	for child: Node in _shop_trade_list.get_children():
-		child.queue_free()
-	for item: Dictionary in shop_inventory:
-		_add_trade_row(_shop_trade_list, item)
+		if item.category == ItemDatabase.Category.QUEST_ITEM:
+			continue
+		_add_player_sell_row(item)
 
 
-func _add_trade_row(parent: VBoxContainer, item: Dictionary) -> void:
+func _add_shop_row(item: Dictionary) -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.custom_minimum_size = Vector2(0, 30)
 	row.add_theme_constant_override("separation", 8)
@@ -621,20 +655,63 @@ func _add_trade_row(parent: VBoxContainer, item: Dictionary) -> void:
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_lbl)
 
-	var qty_lbl: Label = Label.new()
+	var stock: int = item.get("stock_remaining", -1)
+	var stock_lbl: Label = Label.new()
+	stock_lbl.text = "Stock: %s" % ("\u221E" if stock == -1 else str(stock))
+	stock_lbl.add_theme_font_size_override("font_size", 13)
+	stock_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	stock_lbl.custom_minimum_size = Vector2(70, 0)
+	row.add_child(stock_lbl)
+
+	var price_lbl: Label = Label.new()
+	price_lbl.text = "%dg" % item.get("sell_price", 0)
+	price_lbl.add_theme_font_size_override("font_size", 13)
+	price_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	price_lbl.custom_minimum_size = Vector2(40, 0)
+	price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(price_lbl)
+
+	_shop_trade_list.add_child(row)
+
+
+func _add_player_sell_row(item: Dictionary) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.custom_minimum_size = Vector2(0, 30)
+	row.add_theme_constant_override("separation", 8)
+
+	var rarity_bar: ColorRect = ColorRect.new()
+	rarity_bar.custom_minimum_size = Vector2(3, 0)
+	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
+	row.add_child(rarity_bar)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = item.get("name", "???")
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_lbl)
+
 	var qty: int = item.get("quantity", 1)
+	var qty_lbl: Label = Label.new()
 	qty_lbl.text = "x%d" % qty if qty > 1 else ""
 	qty_lbl.add_theme_font_size_override("font_size", 13)
 	qty_lbl.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	qty_lbl.custom_minimum_size = Vector2(32, 0)
 	row.add_child(qty_lbl)
 
-	var val_lbl: Label = Label.new()
-	val_lbl.text = "%dg" % item.get("value", 0) if item.get("value", 0) > 0 else ""
-	val_lbl.add_theme_font_size_override("font_size", 13)
-	val_lbl.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
-	row.add_child(val_lbl)
+	var buy_price: int = ShopData.get_buy_price(_active_shop_id, item.get("id", ""))
+	var sell_lbl: Label = Label.new()
+	if buy_price > 0:
+		sell_lbl.text = "Sell: %dg each" % buy_price
+		sell_lbl.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
+	else:
+		sell_lbl.text = "Not sellable"
+		sell_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
+	sell_lbl.add_theme_font_size_override("font_size", 13)
+	row.add_child(sell_lbl)
 
-	parent.add_child(row)
+	_player_trade_list.add_child(row)
 
 
 # ---------------------------------------------------------------------------

@@ -31,6 +31,8 @@ func _ready() -> void:
 
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
 
+	InventoryManager.open_trade_requested.connect(_on_trade_requested)
+
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	zone_hud.connect_to_zone_manager(zone_manager)
 
@@ -63,6 +65,22 @@ func _on_cyber_girl_closed() -> void:
 
 	# Auto-save when returning to gameplay.
 	FF27SaveManager.auto_save()
+
+func _on_trade_requested(shop_id: String, shop_name: String, shop_items: Array) -> void:
+	if not _cyber_girl_open:
+		_open_cyber_girl()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameLayerMgr.push_layer(
+		"res://cyber_girl/scenes/inventory_panel.tscn",
+		{
+			"mode": "trade",
+			"shop_id": shop_id,
+			"shop_name": shop_name,
+			"shop_items": shop_items
+		}
+	)
+
 
 func _process(_delta: float) -> void:
 	if _cyber_girl_open:
