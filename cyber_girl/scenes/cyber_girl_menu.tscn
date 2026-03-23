@@ -125,7 +125,7 @@ text = "[Q] prev  |  [E] next  |  [ESC] close"
 [node name="BootOverlay" type="ColorRect" parent="."]
 layout_mode = 2
 visible = false
-color = Color(0.05, 0.05, 0.08, 0.95)
+color = Color(0, 0, 0, 0.95)
 
 [node name="BootCenter" type="CenterContainer" parent="BootOverlay"]
 anchors_preset = 15

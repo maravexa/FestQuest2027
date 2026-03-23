@@ -4,6 +4,16 @@
 class_name CyberGirlMenuItem
 extends PanelContainer
 
+# Synthwave / CyberGIRL palette
+const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
+const CYBER_DARK_GRAY_HOVER := Color(0.18, 0.18, 0.22, 0.85)
+const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
+const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
+const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
+const CYBER_MAGENTA_DIM := Color(0.7, 0.0, 0.42, 1.0)
+const CYBER_MAGENTA_BG := Color(0.2, 0.0, 0.12, 0.75)
+const CYBER_MAGENTA_BG_HOVER := Color(0.25, 0.0, 0.15, 0.85)
+
 signal pressed
 
 @export var title_text: String = "":
@@ -42,6 +52,12 @@ signal pressed
 		if is_inside_tree():
 			_apply_disabled_state()
 
+@export var is_danger: bool = false:
+	set(v):
+		is_danger = v
+		if is_inside_tree():
+			_rebuild_styles()
+
 var _title_label: Label
 var _subtitle_label: Label
 var _icon_label: Label
@@ -52,6 +68,7 @@ var _hover_style: StyleBoxFlat
 
 func _ready() -> void:
 	_build_ui()
+	_rebuild_styles()
 	_apply_disabled_state()
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
@@ -60,8 +77,8 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	_normal_style = StyleBoxFlat.new()
-	_normal_style.bg_color = Color(0.12, 0.12, 0.18, 0.85)
-	_normal_style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	_normal_style.bg_color = CYBER_DARK_GRAY
+	_normal_style.border_color = CYBER_CYAN_FAINT
 	_normal_style.set_border_width_all(1)
 	_normal_style.set_corner_radius_all(18)
 	_normal_style.content_margin_top = 36
@@ -71,8 +88,8 @@ func _build_ui() -> void:
 	add_theme_stylebox_override("panel", _normal_style)
 
 	_hover_style = _normal_style.duplicate()
-	_hover_style.bg_color = Color(0.18, 0.18, 0.26, 0.95)
-	_hover_style.border_color = Color(0.5, 0.5, 0.65, 0.9)
+	_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
+	_hover_style.border_color = CYBER_CYAN_FAINT
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 30)
@@ -101,13 +118,13 @@ func _build_ui() -> void:
 	_title_label = Label.new()
 	_title_label.text = title_text
 	_title_label.add_theme_font_size_override("font_size", 42)
-	_title_label.add_theme_color_override("font_color", Color.WHITE)
+	_title_label.add_theme_color_override("font_color", CYBER_CYAN)
 	vbox.add_child(_title_label)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = subtitle_text
 	_subtitle_label.add_theme_font_size_override("font_size", 28)
-	_subtitle_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65, 0.9))
+	_subtitle_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 	vbox.add_child(_subtitle_label)
 
 
@@ -116,12 +133,29 @@ func _apply_icon_bg(color: Color) -> void:
 		return
 	var icon_style := StyleBoxFlat.new()
 	icon_style.bg_color = color
+	icon_style.border_color = CYBER_CYAN_FAINT
+	icon_style.set_border_width_all(1)
 	icon_style.set_corner_radius_all(16)
 	icon_style.content_margin_top = 12
 	icon_style.content_margin_bottom = 12
 	icon_style.content_margin_left = 12
 	icon_style.content_margin_right = 12
 	_icon_rect.add_theme_stylebox_override("panel", icon_style)
+
+
+func _rebuild_styles() -> void:
+	if not _normal_style or not _hover_style:
+		return
+	if is_danger:
+		_normal_style.bg_color = CYBER_MAGENTA_BG
+		_normal_style.border_color = CYBER_MAGENTA_DIM
+		_hover_style.bg_color = CYBER_MAGENTA_BG_HOVER
+		_hover_style.border_color = CYBER_MAGENTA_DIM
+	else:
+		_normal_style.bg_color = CYBER_DARK_GRAY
+		_normal_style.border_color = CYBER_CYAN_FAINT
+		_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
+		_hover_style.border_color = CYBER_CYAN_FAINT
 
 
 func _apply_disabled_state() -> void:
