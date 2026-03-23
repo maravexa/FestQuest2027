@@ -17,6 +17,11 @@ const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.t
 const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
 const SaveMenuScene: PackedScene = preload("res://cyber_girl/save_menu/save_menu.tscn")
 
+## Screen effect shaders.
+const _CleanDigitalShader: Shader = preload("res://cyber_girl/theme/shaders/clean_digital.gdshader")
+const _CRTScanlineShader: Shader = preload("res://cyber_girl/theme/shaders/crt_scanline.gdshader")
+const _EInkShader: Shader = preload("res://cyber_girl/theme/shaders/e_ink.gdshader")
+
 var current_tab: int = 1
 var is_sliding: bool = false
 var panel_width: float
@@ -38,6 +43,7 @@ var _active_detail: Control = null
 @onready var _boot_overlay: ColorRect = $BootOverlay
 @onready var _boot_label: Label = $BootOverlay/BootCenter/BootVBox/BootLabel
 @onready var _boot_progress: ProgressBar = $BootOverlay/BootCenter/BootVBox/BootProgressBar
+@onready var _screen_effect_layer: ColorRect = $ScreenEffectLayer
 
 var _tab_dots: Array
 var _tab_buttons: Array
@@ -49,6 +55,9 @@ var _boot_pb_bg_style: StyleBoxFlat
 
 ## Panel header labels for re-coloring on theme change.
 var _panel_header_labels: Array[Label] = []
+
+## Screen effect ShaderMaterial instances, keyed by effect StringName.
+var _shader_map: Dictionary = {}
 
 const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
@@ -65,6 +74,7 @@ func _ready() -> void:
 	_tab_buttons = [_tab_btn0, _tab_btn1, _tab_btn2]
 
 	_create_panel_styles()
+	_init_screen_effects()
 	_populate_panels()
 	_setup_tab_buttons()
 
@@ -461,3 +471,32 @@ func _apply_theme() -> void:
 	# Panel section headers
 	for lbl: Label in _panel_header_labels:
 		lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
+
+	# Screen effect (applied last so it's always in sync with color scheme)
+	_apply_screen_effect()
+
+
+# ---------------------------------------------------------------------------
+# Screen effects
+# ---------------------------------------------------------------------------
+
+func _init_screen_effects() -> void:
+	## Build the shader material map once on startup.
+	_shader_map[&"clean_digital"] = _create_shader_material(_CleanDigitalShader)
+	_shader_map[&"crt_scanline"] = _create_shader_material(_CRTScanlineShader)
+	_shader_map[&"e_ink"] = _create_shader_material(_EInkShader)
+
+
+func _create_shader_material(shader: Shader) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	return mat
+
+
+func _apply_screen_effect() -> void:
+	if not _screen_effect_layer or _shader_map.is_empty():
+		return
+	var effect_id := CyberDeckThemeMgr.get_screen_effect()
+	var mat: ShaderMaterial = _shader_map.get(effect_id,
+		_shader_map.get(&"clean_digital"))
+	_screen_effect_layer.material = mat

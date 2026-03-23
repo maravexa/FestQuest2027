@@ -259,27 +259,33 @@ func _apply_active_theme() -> void:
 	call_deferred("emit_signal", "theme_changed")
 
 
-# ── Debug: F9 cycles schemes (debug builds only, remove before ship) ──
+# ── Debug: F9 cycles schemes, F10 cycles screen effects (debug builds only) ──
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not OS.is_debug_build():
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if event.keycode != KEY_F9:
-		return
 
-	var schemes := get_all_color_schemes()
-	if schemes.is_empty():
-		return
+	match event.keycode:
+		KEY_F9:
+			var schemes := get_all_color_schemes()
+			if schemes.is_empty():
+				return
+			var idx := 0
+			for i: int in schemes.size():
+				if active_colors != null and schemes[i].scheme_id == active_colors.scheme_id:
+					idx = (i + 1) % schemes.size()
+					break
+			unlock_color_scheme(schemes[idx].scheme_id)
+			set_color_scheme(schemes[idx].scheme_id)
+			push_warning("CyberDeckThemeMgr [debug]: color scheme '%s'" % schemes[idx].display_name)
 
-	var idx := 0
-	for i: int in schemes.size():
-		if active_colors != null and schemes[i].scheme_id == active_colors.scheme_id:
-			idx = (i + 1) % schemes.size()
-			break
-
-	# Temporarily unlock for testing
-	unlock_color_scheme(schemes[idx].scheme_id)
-	set_color_scheme(schemes[idx].scheme_id)
-	push_warning("CyberDeckThemeMgr [debug]: switched to '%s'" % schemes[idx].display_name)
+		KEY_F10:
+			if _screen_effects.is_empty():
+				return
+			var idx := _screen_effects.find(active_screen_effect)
+			idx = (idx + 1) % _screen_effects.size()
+			unlock_screen_effect(_screen_effects[idx])
+			set_screen_effect(_screen_effects[idx])
+			push_warning("CyberDeckThemeMgr [debug]: screen effect '%s'" % _screen_effects[idx])
