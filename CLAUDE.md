@@ -4,6 +4,19 @@
 
 FestQuest 2027 is a Godot 4.6 / GDScript game with three nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
 
+## Architecture Documentation
+
+Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on that system.
+
+| Doc | Read when working on... |
+|-----|------------------------|
+| `docs/CORE_DATA_SPINE.md` | Autoloads, Constants, CardDatabase, CardDefinition, TCGCardInstance, season filtering, save/load, modding pipeline |
+| `docs/ICONS_AND_MINIONS.md` | Card game: combat engine, damage pipeline, keywords, stance system, card slots, card preview, deck builder, card editor, card browser |
+| `docs/FESTQUEST_RPG.md` | 2D JRPG: battle engine, party system, zone progression, shops, Act 1 content |
+| `docs/FESTQUEST_2027.md` | 3D overworld: player controller, terminal interaction, CyberGIRL integration, layer transitions, scene organization |
+| `docs/AI_LOGIC.md` | AI personalities, deck analysis, flavor detection, synergy-aware decisions, spawn/target/stance/gear scoring |
+| `docs/ELEMENTAL_MATRIX.md` | Element types, stacking mechanics, proc resolution, damage modifiers, resistances, HealEffMatrix |
+
 ## Architecture — The Nesting
 
 Three game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
