@@ -9,27 +9,38 @@ extends Node3D
 const RESOLUTION: int = 48
 const WORLD_SIZE: float = 120.0
 
-## Elevation grid [row_idx][col_idx].
-## row_idx 0 = north row (cells 7,8,9, z center at -20)
-## row_idx 1 = mid row   (cells 4,5,6, z center at -60)
-## row_idx 2 = south row (cells 1,2,3, z center at -100)
-## col_idx 0 = west (x=20), col_idx 1 = center (x=60), col_idx 2 = east (x=100)
-const ELEVATION_GRID: Array = [
-	[12.0,  4.0,  0.0],  # cells 7, 8, 9
-	[16.0, 10.0,  8.0],  # cells 4, 5, 6
-	[20.0, 14.0,  8.0],  # cells 1, 2, 3
-]
-
-## Color grid mirrors ELEVATION_GRID layout.
-const COLOR_GRID: Array = [
-	[Color(0.15, 0.45, 0.10), Color(0.30, 0.15, 0.50), Color(0.30, 0.15, 0.50)],  # 7, 8, 9
-	[Color(0.15, 0.45, 0.10), Color(0.70, 0.30, 0.10), Color(0.35, 0.35, 0.32)],  # 4, 5, 6
-	[Color(0.10, 0.20, 0.60), Color(0.60, 0.15, 0.15), Color(0.35, 0.35, 0.32)],  # 1, 2, 3
-]
+## Elevation and color grids indexed [t_idx][s_idx], populated from ZoneData at startup.
+## t_idx 0 = north (row 3), t_idx 1 = mid (row 2), t_idx 2 = south (row 1).
+## s_idx 0 = west (col 3, small x), s_idx 1 = center (col 2), s_idx 2 = east (col 1, large x).
+var _elev_grid: Array = []
+var _color_grid: Array = []
+## World-space distance between adjacent cell centers, derived from ZoneData.
+var _cell_spacing: float = 0.0
 
 func _ready() -> void:
+	_build_zone_grids()
 	_generate_terrain()
 	_add_boundary_walls()
+
+## Populates _elev_grid, _color_grid, and _cell_spacing from ZoneData cell definitions.
+## Mapping: t_idx = 3 - grid_row, s_idx = 3 - grid_col.
+func _build_zone_grids() -> void:
+	_elev_grid = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+	_color_grid = [[Color(), Color(), Color()], [Color(), Color(), Color()], [Color(), Color(), Color()]]
+
+	for cell_id: int in ZoneData.CELLS.keys():
+		var center: Vector3 = ZoneData.get_cell_center(cell_id)
+		var cell: Dictionary = ZoneData.CELLS[cell_id]
+		# t_idx: grid_row 3 (north) → 0, grid_row 2 (mid) → 1, grid_row 1 (south) → 2.
+		var t_idx: int = 3 - cell.grid_row
+		# s_idx: grid_col 3 (west, small x) → 0, col 2 → 1, grid_col 1 (east, large x) → 2.
+		var s_idx: int = 3 - cell.grid_col
+		_elev_grid[t_idx][s_idx] = center.y
+		_color_grid[t_idx][s_idx] = cell.color
+
+	# Derive spacing from adjacent cell centers in the same row.
+	# Cell 9 (col 3, west) and cell 8 (col 2, center) share row 3; one column step apart.
+	_cell_spacing = ZoneData.get_cell_center(8).x - ZoneData.get_cell_center(9).x
 
 func _generate_terrain() -> void:
 	var st := SurfaceTool.new()
@@ -91,10 +102,10 @@ func _sample_elevation(x: float, z: float) -> float:
 	var sf: float = st.x - float(si)
 	var tf: float = st.y - float(ti)
 
-	var e00: float = ELEVATION_GRID[ti][si]
-	var e10: float = ELEVATION_GRID[ti][si + 1]
-	var e01: float = ELEVATION_GRID[ti + 1][si]
-	var e11: float = ELEVATION_GRID[ti + 1][si + 1]
+	var e00: float = _elev_grid[ti][si]
+	var e10: float = _elev_grid[ti][si + 1]
+	var e01: float = _elev_grid[ti + 1][si]
+	var e11: float = _elev_grid[ti + 1][si + 1]
 
 	return lerpf(lerpf(e00, e10, sf), lerpf(e01, e11, sf), tf)
 
@@ -107,22 +118,31 @@ func _sample_color(x: float, z: float) -> Color:
 	var sf: float = st.x - float(si)
 	var tf: float = st.y - float(ti)
 
-	var c00: Color = COLOR_GRID[ti][si]
-	var c10: Color = COLOR_GRID[ti][si + 1]
-	var c01: Color = COLOR_GRID[ti + 1][si]
-	var c11: Color = COLOR_GRID[ti + 1][si + 1]
+	var c00: Color = _color_grid[ti][si]
+	var c10: Color = _color_grid[ti][si + 1]
+	var c01: Color = _color_grid[ti + 1][si]
+	var c11: Color = _color_grid[ti + 1][si + 1]
 
 	return c00.lerp(c10, sf).lerp(c01.lerp(c11, sf), tf)
 
-## Converts world (x, z) to normalized grid coords (s, t) as a Vector2.
-## s: 0.0 = col-1 center (x=20), 1.0 = col-2 center (x=60), 2.0 = col-3 center (x=100).
-## t: 0.0 = row-3 center (z=-20), 1.0 = row-2 center (z=-60), 2.0 = row-1 center (z=-100).
-## Clamped so boundary cells extend cleanly to world edges.
+## Maps world (x, z) to continuous grid coords (s, t) for bilinear interpolation.
+## Uses ZoneData.get_cell_from_position() to identify the owning cell and
+## ZoneData.get_cell_center() to compute the fractional offset within it.
+## s ∈ [0, 2]: 0 = west cell centers (col 3), 2 = east cell centers (col 1).
+## t ∈ [0, 2]: 0 = north cell centers (row 3), 2 = south cell centers (row 1).
 func _grid_coords(x: float, z: float) -> Vector2:
-	return Vector2(
-		clampf((x - 20.0) / 40.0, 0.0, 2.0),
-		clampf((-z - 20.0) / 40.0, 0.0, 2.0)
-	)
+	# Clamp into valid world bounds so get_cell_from_position always returns a valid cell.
+	var pos := Vector3(clampf(x, 0.5, WORLD_SIZE - 0.5), 0.0, clampf(z, -WORLD_SIZE + 0.5, -0.5))
+	var cell_id: int = ZoneData.get_cell_from_position(pos)
+	if cell_id == -1:
+		return Vector2(1.0, 1.0)
+	var cell: Dictionary = ZoneData.CELLS[cell_id]
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	# s_idx for this cell, offset by fractional position relative to its center.
+	var s: float = float(3 - cell.grid_col) + (x - center.x) / _cell_spacing
+	# t_idx for this cell; (-z) used so t increases southward, matching _elev_grid layout.
+	var t: float = float(3 - cell.grid_row) + ((-z) - (-center.z)) / _cell_spacing
+	return Vector2(clampf(s, 0.0, 2.0), clampf(t, 0.0, 2.0))
 
 ## Adds four invisible StaticBody3D walls at the world perimeter.
 ## Each wall spans y=-5 to y=25, covering all terrain elevations plus player height.
