@@ -1,6 +1,6 @@
 ## ZoneManager — manages FestQuest zone progression.
 ## Zones unlock linearly: beat boss → level up → unlock next zone.
-class_name ZoneManager
+class_name FQZoneManager
 extends Node
 
 signal zone_unlocked(zone_id: StringName)
