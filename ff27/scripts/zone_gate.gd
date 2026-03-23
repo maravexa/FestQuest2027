@@ -4,6 +4,11 @@ extends StaticBody3D
 @export var required_cell_visited: int = -1
 @export var gate_territory: StringName = &""
 @export var gate_style: StringName = &"stone"
+@export var requires_hack: bool = false
+
+## Set by WorldBuilder during gate creation for Access Point lookup.
+var from_cell: int = -1
+var to_cell: int = -1
 
 var is_open: bool = false
 var _zone_manager: Node
@@ -13,6 +18,8 @@ func _ready() -> void:
 	_zone_manager = _find_zone_manager()
 	if _zone_manager:
 		_zone_manager.cell_changed.connect(_on_cell_changed)
+	if requires_hack:
+		add_to_group("hackable_gate")
 	_apply_style()
 	_check_unlock()
 
@@ -32,6 +39,8 @@ func _on_cell_changed(_old_cell: int, _new_cell: int) -> void:
 func _check_unlock() -> void:
 	if is_open:
 		return
+	if requires_hack:
+		return  # Only opens when hacked by an AccessPoint
 	if required_cell_visited == -1:
 		_open_gate()
 		return

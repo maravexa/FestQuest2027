@@ -23,6 +23,8 @@ func _build_world() -> void:
 	_build_gates()
 	_build_props()
 	_build_paths()
+	_build_npcs()
+	_build_terminals()
 
 
 func _get_terrain_height(world_pos: Vector3) -> float:
@@ -129,7 +131,7 @@ func _build_gates() -> void:
 		[7, 4, 7, &"scrap"],        # highlands inner
 		[4, 1, 4, &"ice"],          # highlands to peak
 		[1, 2, -1, &"stone"],       # peak return — always open
-		[5, 4, 4, &"scrap"],        # shortcut
+		[5, 4, 4, &"scrap", true],   # shortcut — requires Access Point hack
 	]
 
 	var gate_scene: PackedScene = load("res://ff27/scenes/gates/zone_gate.tscn")
@@ -142,6 +144,7 @@ func _build_gates() -> void:
 		var to_cell: int = def[1]
 		var required_visit: int = def[2]
 		var style: StringName = def[3]
+		var hack_required: bool = def[4] if def.size() > 4 else false
 
 		var gate: Node3D = gate_scene.instantiate()
 
@@ -156,9 +159,12 @@ func _build_gates() -> void:
 		var direction: Vector3 = (pos_b - pos_a).normalized()
 		gate.rotation.y = atan2(direction.x, direction.z)
 
+		gate.from_cell = from_cell
+		gate.to_cell = to_cell
 		gate.required_cell_visited = required_visit
 		gate.gate_style = style
 		gate.gate_territory = ZoneData.CELLS[to_cell].display_name
+		gate.requires_hack = hack_required
 
 		add_child(gate)
 
@@ -522,3 +528,194 @@ func _make_emissive_material(color: Color, energy: float = 2.0, pulse_spd: float
 	mat.set_shader_parameter("pulse_speed", pulse_spd)
 	mat.set_shader_parameter("pulse_min", pulse_mn)
 	return mat
+
+
+# ── NPCs ──────────────────────────────────────────────────────────────────────
+
+func _build_npcs() -> void:
+	var npc_scene: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
+	for npc_def: Dictionary in NPCData.NPCS:
+		var npc: Node3D = npc_scene.instantiate()
+		var cell_center: Vector3 = ZoneData.get_cell_center(npc_def.cell)
+		var world_pos: Vector3 = cell_center + npc_def.position_offset
+		world_pos.y = _get_terrain_height(world_pos)
+		npc.position = world_pos
+
+		# Face toward cell center from offset position
+		var to_center: Vector3 = (cell_center - world_pos)
+		to_center.y = 0.0
+		if to_center.length_squared() > 0.01:
+			to_center = to_center.normalized()
+			npc.get_node("MeshRoot").rotation.y = atan2(to_center.x, to_center.z)
+
+		# Configure NPC properties
+		npc.npc_id = npc_def.id
+		npc.npc_name = npc_def.name
+		npc.guild = npc_def.guild
+		npc.barks = PackedStringArray(npc_def.barks)
+		npc.dialogue_tree_id = npc_def.dialogue_tree_id
+		add_child(npc)
+
+
+# ── Terminals ─────────────────────────────────────────────────────────────────
+
+func _build_terminals() -> void:
+	_build_card_tables()
+	_build_crafting_benches()
+	_build_chests()
+	_build_access_points()
+
+
+func _build_card_tables() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/card_table.tscn")
+	# One card table near each guild HQ building
+	var placements: Array = [
+		{"cell": 2, "offset": Vector3(10, 0, 8), "guild": ZoneData.Guild.IMPERIAL_LEGION},
+		{"cell": 5, "offset": Vector3(-9, 0, 6), "guild": ZoneData.Guild.GOURMET_GUILD},
+		{"cell": 8, "offset": Vector3(8, 0, -6), "guild": ZoneData.Guild.BARDS_COLLEGE},
+		{"cell": 7, "offset": Vector3(-7, 0, 7), "guild": ZoneData.Guild.TRASHFIGHTERS},
+		{"cell": 1, "offset": Vector3(7, 0, 6), "guild": ZoneData.Guild.MAGES_GUILD},
+	]
+	for def: Dictionary in placements:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset
+		world_pos.y = _get_terrain_height(world_pos)
+		inst.position = world_pos
+		inst.guild_affiliation = def.guild
+		_apply_card_table_materials(inst, def.guild)
+		add_child(inst)
+
+
+func _apply_card_table_materials(table: Node3D, guild: ZoneData.Guild) -> void:
+	var table_mesh: MeshInstance3D = table.get_node_or_null("MeshRoot/Table")
+	if table_mesh:
+		table_mesh.material_override = _make_toon_material(Color(0.35, 0.25, 0.15))
+	var stool_l: MeshInstance3D = table.get_node_or_null("MeshRoot/StoolLeft")
+	var stool_r: MeshInstance3D = table.get_node_or_null("MeshRoot/StoolRight")
+	var stool_mat: ShaderMaterial = _make_toon_material(Color(0.4, 0.3, 0.2))
+	if stool_l:
+		stool_l.material_override = stool_mat
+	if stool_r:
+		stool_r.material_override = stool_mat
+	var surface: MeshInstance3D = table.get_node_or_null("MeshRoot/PlaySurface")
+	if surface:
+		var guild_color: Color = ZoneData.GUILD_COLORS.get(guild, Color.WHITE)
+		surface.material_override = _make_emissive_material(guild_color, 1.5, 0.3, 0.8)
+
+
+func _build_crafting_benches() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/crafting_bench.tscn")
+	var placements: Array = [
+		{"cell": 2, "offset": Vector3(-8, 0, 7)},
+		{"cell": 5, "offset": Vector3(7, 0, -5)},
+		{"cell": 7, "offset": Vector3(8, 0, 5)},
+	]
+	for def: Dictionary in placements:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset
+		world_pos.y = _get_terrain_height(world_pos)
+		inst.position = world_pos
+		_apply_crafting_bench_materials(inst)
+		add_child(inst)
+
+
+func _apply_crafting_bench_materials(bench: Node3D) -> void:
+	var bench_mesh: MeshInstance3D = bench.get_node_or_null("MeshRoot/Bench")
+	if bench_mesh:
+		bench_mesh.material_override = _make_toon_material(Color(0.5, 0.35, 0.2))
+	var tools: MeshInstance3D = bench.get_node_or_null("MeshRoot/Tools")
+	if tools:
+		tools.material_override = _make_toon_material(Color(0.4, 0.4, 0.42))
+	var indicator: MeshInstance3D = bench.get_node_or_null("MeshRoot/Indicator")
+	if indicator:
+		indicator.material_override = _make_emissive_material(Color(0.9, 0.6, 0.1), 2.0, 0.5, 0.7)
+
+
+func _build_chests() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/normal_chest.tscn")
+	var chest_defs: Array = [
+		{"cell": 2, "offset": Vector3(12, 0, -5), "contents": ["Imperial Seal x1", "Gold Coin x5"]},
+		{"cell": 3, "offset": Vector3(-5, 0, -8), "contents": ["Old Map Fragment x1"]},
+		{"cell": 5, "offset": Vector3(-10, 0, 8), "contents": ["Recipe: Mushroom Stew x1", "Dried Herbs x3"]},
+		{"cell": 7, "offset": Vector3(3, 0, -7), "contents": ["Scrap Metal x5", "Tinker's Toolkit x1"]},
+		{"cell": 8, "offset": Vector3(-8, 0, 4), "contents": ["Waterlogged Journal x1", "Datashard Fragment x1"]},
+		{"cell": 9, "offset": Vector3(5, 0, -5), "contents": ["Swamp Crystal x1", "Datashard Fragment x2"]},
+		{"cell": 1, "offset": Vector3(-6, 0, 5), "contents": ["Frost Shard x1", "Datashard Fragment x3"]},
+		{"cell": 4, "offset": Vector3(-4, 0, 6), "contents": ["Climbing Rope x1", "Scrap Metal x3"]},
+	]
+	for def: Dictionary in chest_defs:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset
+		world_pos.y = _get_terrain_height(world_pos)
+		inst.position = world_pos
+		inst.contents = PackedStringArray(def.contents)
+		_apply_chest_materials(inst, def.cell)
+		add_child(inst)
+
+
+func _apply_chest_materials(chest: Node3D, cell_id: int) -> void:
+	var guild_color: Color = _get_zone_guild_color(cell_id)
+	var body: MeshInstance3D = chest.get_node_or_null("MeshRoot/Body")
+	if body:
+		body.material_override = _make_toon_material(Color(0.45, 0.3, 0.15))
+	var lid_node: Node3D = chest.get_node_or_null("MeshRoot/Lid")
+	if lid_node:
+		var lid_mesh: MeshInstance3D = lid_node.get_node_or_null("LidMesh")
+		if lid_mesh:
+			var lid_color: Color = Color(0.45, 0.3, 0.15).lerp(guild_color, 0.3)
+			lid_mesh.material_override = _make_toon_material(lid_color)
+	var lock: MeshInstance3D = chest.get_node_or_null("MeshRoot/EmissiveLock")
+	if lock:
+		lock.material_override = _make_emissive_material(guild_color, 2.0, 0.5, 0.7)
+
+
+func _build_access_points() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/access_point.tscn")
+	var ap_defs: Array = [
+		{
+			"cell": 5, "offset": Vector3(10, 0, -8),
+			"reward_type": "gate", "gate_from": 5, "gate_to": 4,
+			"loot": []
+		},
+		{
+			"cell": 9, "offset": Vector3(-6, 0, -6),
+			"reward_type": "loot", "gate_from": -1, "gate_to": -1,
+			"loot": ["Encrypted Datashard Bundle x1", "Shadow Legion Cipher x1"]
+		},
+		{
+			"cell": 4, "offset": Vector3(5, 0, -6),
+			"reward_type": "loot", "gate_from": -1, "gate_to": -1,
+			"loot": ["Encrypted Datashard Bundle x1", "Trashfighter Schematics x1"]
+		},
+	]
+	for def: Dictionary in ap_defs:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset
+		world_pos.y = _get_terrain_height(world_pos)
+		inst.position = world_pos
+		inst.reward_type = def.reward_type
+		inst.gate_target_from = def.gate_from
+		inst.gate_target_to = def.gate_to
+		inst.loot_contents = PackedStringArray(def.loot)
+		_apply_access_point_materials(inst)
+		add_child(inst)
+
+
+func _apply_access_point_materials(ap: Node3D) -> void:
+	var pillar: MeshInstance3D = ap.get_node_or_null("MeshRoot/Pillar")
+	if pillar:
+		pillar.material_override = _make_toon_material(Color(0.15, 0.15, 0.18))
+	var antenna: MeshInstance3D = ap.get_node_or_null("MeshRoot/Antenna")
+	if antenna:
+		antenna.material_override = _make_toon_material(Color(0.3, 0.3, 0.35))
+	# Progress bar materials
+	var bg: MeshInstance3D = ap.get_node_or_null("ProgressBar/Background")
+	if bg:
+		bg.material_override = _make_toon_material(Color(0.2, 0.2, 0.2))
+	var fill: MeshInstance3D = ap.get_node_or_null("ProgressBar/Fill")
+	if fill:
+		fill.material_override = _make_emissive_material(Color(0.1, 0.8, 0.2), 2.0)

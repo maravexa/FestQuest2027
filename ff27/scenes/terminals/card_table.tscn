@@ -1,0 +1,64 @@
+[gd_scene load_steps=7 format=3 uid="uid://card_table_scene"]
+
+[ext_resource type="Script" path="res://ff27/scripts/card_table.gd" id="1"]
+
+[sub_resource type="BoxMesh" id="table_mesh"]
+size = Vector3(1.5, 0.8, 0.8)
+
+[sub_resource type="BoxMesh" id="surface_mesh"]
+size = Vector3(1.3, 0.02, 0.6)
+
+[sub_resource type="BoxMesh" id="stool_mesh"]
+size = Vector3(0.3, 0.5, 0.3)
+
+[sub_resource type="BoxShape3D" id="collision_box"]
+size = Vector3(1.5, 0.8, 0.8)
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 2.5
+
+[node name="CardTable" type="StaticBody3D"]
+script = ExtResource("1")
+
+[node name="MeshRoot" type="Node3D" parent="."]
+
+[node name="Table" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+mesh = SubResource("table_mesh")
+
+[node name="PlaySurface" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.81, 0)
+mesh = SubResource("surface_mesh")
+
+[node name="StoolLeft" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, -0.7)
+mesh = SubResource("stool_mesh")
+
+[node name="StoolRight" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.7)
+mesh = SubResource("stool_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+shape = SubResource("collision_box")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+billboard = 1
+modulate = Color(1, 0.9, 0.3, 1)
+font_size = 22
+outline_size = 8
