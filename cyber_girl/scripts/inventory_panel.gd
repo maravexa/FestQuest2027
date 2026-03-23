@@ -14,6 +14,9 @@ var trading_mode: bool = false
 var _active_shop_id: String = ""
 var _active_shop_name: String = ""
 var _active_shop_items: Array = []
+var _selected_player_item: Dictionary = {}
+var _selected_shop_item: Dictionary = {}
+var _shop_stock_tracker: Dictionary = {}
 
 # --- Solo mode nodes ---
 var _title_label: Label
@@ -43,6 +46,12 @@ var _buy_btn: Button
 var _sell_btn: Button
 var _trade_price_label: Label
 var _trade_header: Label
+var _player_detail_name: Label
+var _player_detail_info: Label
+var _shop_detail_name: Label
+var _shop_detail_info: Label
+var _trade_msg_label: Label
+var _trade_msg_tween: Tween
 
 # --- Active filter highlight tracking ---
 var _active_filter_btn: Button
@@ -316,6 +325,36 @@ func _build_trading_ui() -> void:
 	_player_trade_list.add_theme_constant_override("separation", 2)
 	player_scroll.add_child(_player_trade_list)
 
+	# Player detail area (below list)
+	var player_detail_bg: PanelContainer = PanelContainer.new()
+	var player_detail_style: StyleBoxFlat = StyleBoxFlat.new()
+	player_detail_style.bg_color = Color(0.08, 0.14, 0.1, 0.85)
+	player_detail_style.set_corner_radius_all(3)
+	player_detail_style.content_margin_left = 8
+	player_detail_style.content_margin_right = 8
+	player_detail_style.content_margin_top = 6
+	player_detail_style.content_margin_bottom = 6
+	player_detail_bg.add_theme_stylebox_override("panel", player_detail_style)
+	player_detail_bg.visible = false
+	player_side.add_child(player_detail_bg)
+
+	var player_detail_vbox: VBoxContainer = VBoxContainer.new()
+	player_detail_vbox.add_theme_constant_override("separation", 3)
+	player_detail_bg.add_child(player_detail_vbox)
+
+	_player_detail_name = Label.new()
+	_player_detail_name.add_theme_font_size_override("font_size", 15)
+	_player_detail_name.add_theme_color_override("font_color", Color(0.9, 0.95, 0.9))
+	player_detail_vbox.add_child(_player_detail_name)
+
+	_player_detail_info = Label.new()
+	_player_detail_info.add_theme_font_size_override("font_size", 13)
+	_player_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
+	player_detail_vbox.add_child(_player_detail_info)
+
+	# Store a reference via metadata so we can show/hide it
+	_player_trade_list.set_meta("detail_panel", player_detail_bg)
+
 	# Shop side
 	var shop_side: VBoxContainer = VBoxContainer.new()
 	shop_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -329,8 +368,8 @@ func _build_trading_ui() -> void:
 
 	_shop_gold_label = Label.new()
 	_shop_gold_label.add_theme_font_size_override("font_size", 16)
-	_shop_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
-	_shop_gold_label.text = "Gold: ---"
+	_shop_gold_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	_shop_gold_label.text = "SHOP"
 	shop_side.add_child(_shop_gold_label)
 
 	var shop_scroll: ScrollContainer = ScrollContainer.new()
@@ -343,6 +382,35 @@ func _build_trading_ui() -> void:
 	_shop_trade_list.add_theme_constant_override("separation", 2)
 	shop_scroll.add_child(_shop_trade_list)
 
+	# Shop detail area (below list)
+	var shop_detail_bg: PanelContainer = PanelContainer.new()
+	var shop_detail_style: StyleBoxFlat = StyleBoxFlat.new()
+	shop_detail_style.bg_color = Color(0.06, 0.1, 0.2, 0.85)
+	shop_detail_style.set_corner_radius_all(3)
+	shop_detail_style.content_margin_left = 8
+	shop_detail_style.content_margin_right = 8
+	shop_detail_style.content_margin_top = 6
+	shop_detail_style.content_margin_bottom = 6
+	shop_detail_bg.add_theme_stylebox_override("panel", shop_detail_style)
+	shop_detail_bg.visible = false
+	shop_side.add_child(shop_detail_bg)
+
+	var shop_detail_vbox: VBoxContainer = VBoxContainer.new()
+	shop_detail_vbox.add_theme_constant_override("separation", 3)
+	shop_detail_bg.add_child(shop_detail_vbox)
+
+	_shop_detail_name = Label.new()
+	_shop_detail_name.add_theme_font_size_override("font_size", 15)
+	_shop_detail_name.add_theme_color_override("font_color", Color(0.9, 0.92, 1.0))
+	shop_detail_vbox.add_child(_shop_detail_name)
+
+	_shop_detail_info = Label.new()
+	_shop_detail_info.add_theme_font_size_override("font_size", 13)
+	_shop_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
+	shop_detail_vbox.add_child(_shop_detail_info)
+
+	_shop_trade_list.set_meta("detail_panel", shop_detail_bg)
+
 	# Trade action bar
 	var action_bar: HBoxContainer = HBoxContainer.new()
 	action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -351,20 +419,28 @@ func _build_trading_ui() -> void:
 
 	_sell_btn = Button.new()
 	_sell_btn.text = "Sell \u2192"
+	_sell_btn.disabled = true
 	MenuStyle.style_menu_button(_sell_btn, 16, 120, 40)
-	_sell_btn.pressed.connect(func() -> void: _trade_price_label.text = "Coming soon")
+	_sell_btn.pressed.connect(_on_sell_pressed)
 	action_bar.add_child(_sell_btn)
 
-	_trade_price_label = Label.new()
-	_trade_price_label.text = "---"
-	_trade_price_label.add_theme_font_size_override("font_size", 18)
-	_trade_price_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
-	action_bar.add_child(_trade_price_label)
+	_trade_msg_label = Label.new()
+	_trade_msg_label.text = ""
+	_trade_msg_label.add_theme_font_size_override("font_size", 16)
+	_trade_msg_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.4))
+	_trade_msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trade_msg_label.custom_minimum_size = Vector2(220, 0)
+	_trade_msg_label.visible = false
+	action_bar.add_child(_trade_msg_label)
+
+	# Keep _trade_price_label as a no-op placeholder so existing references don't break
+	_trade_price_label = _trade_msg_label
 
 	_buy_btn = Button.new()
 	_buy_btn.text = "\u2190 Buy"
+	_buy_btn.disabled = true
 	MenuStyle.style_menu_button(_buy_btn, 16, 120, 40)
-	_buy_btn.pressed.connect(func() -> void: _trade_price_label.text = "Coming soon")
+	_buy_btn.pressed.connect(_on_buy_pressed)
 	action_bar.add_child(_buy_btn)
 
 	# Trade back button
@@ -587,9 +663,17 @@ func open_trading(shop_id: String, shop_name: String, shop_items: Array) -> void
 	_active_shop_id = shop_id
 	_active_shop_name = shop_name
 	_active_shop_items = shop_items
+	_selected_player_item = {}
+	_selected_shop_item = {}
+	_shop_stock_tracker.clear()
+	for item: Dictionary in _active_shop_items:
+		if item.get("stock_remaining", -1) != -1:
+			_shop_stock_tracker[item.id] = item.stock_remaining
 	_switch_to_trading_layout()
 	_populate_shop_panel()
 	_populate_player_sell_panel()
+	_update_gold_displays()
+	_update_button_states()
 
 
 func close_trading() -> void:
@@ -597,6 +681,9 @@ func close_trading() -> void:
 	_active_shop_id = ""
 	_active_shop_name = ""
 	_active_shop_items.clear()
+	_selected_player_item = {}
+	_selected_shop_item = {}
+	_shop_stock_tracker.clear()
 	_switch_to_solo_layout()
 
 
@@ -621,47 +708,69 @@ func _refresh_trading() -> void:
 func _populate_shop_panel() -> void:
 	for child: Node in _shop_trade_list.get_children():
 		child.queue_free()
-	_shop_gold_label.text = "Gold: ---"
 	for item: Dictionary in _active_shop_items:
+		var remaining: int = _get_stock_remaining(item.get("id", ""))
+		if remaining == 0:
+			continue
 		_add_shop_row(item)
+	# Re-hide detail area if selected item is gone
+	if not _selected_shop_item.is_empty():
+		var still_exists: bool = false
+		for child: Node in _shop_trade_list.get_children():
+			if child.get_meta("item_id", "") == _selected_shop_item.get("id", ""):
+				still_exists = true
+				break
+		if not still_exists:
+			_shop_trade_list.get_meta("detail_panel").visible = false
 
 
 func _populate_player_sell_panel() -> void:
-	_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
 	for child: Node in _player_trade_list.get_children():
 		child.queue_free()
 	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
 	for item: Dictionary in player_items:
 		if item.category == ItemDatabase.Category.QUEST_ITEM:
 			continue
+		var sell_value: int = ShopData.get_buy_price(_active_shop_id, item.get("id", ""))
+		if sell_value <= 0:
+			continue
+		item["trade_price"] = sell_value
 		_add_player_sell_row(item)
 
 
 func _add_shop_row(item: Dictionary) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.custom_minimum_size = Vector2(0, 30)
-	row.add_theme_constant_override("separation", 8)
+	var item_id: String = item.get("id", "")
+	var is_selected: bool = (item_id == _selected_shop_item.get("id", ""))
+
+	var row: PanelContainer = PanelContainer.new()
+	row.custom_minimum_size = Vector2(0, 32)
+	row.set_meta("item_id", item_id)
+	_apply_trade_row_style(row, is_selected, true)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	row.add_child(hbox)
 
 	var rarity_bar: ColorRect = ColorRect.new()
 	rarity_bar.custom_minimum_size = Vector2(3, 0)
 	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
-	row.add_child(rarity_bar)
+	hbox.add_child(rarity_bar)
 
 	var name_lbl: Label = Label.new()
 	name_lbl.text = item.get("name", "???")
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(name_lbl)
+	hbox.add_child(name_lbl)
 
-	var stock: int = item.get("stock_remaining", -1)
+	var remaining: int = _get_stock_remaining(item_id)
 	var stock_lbl: Label = Label.new()
-	stock_lbl.text = "Stock: %s" % ("\u221E" if stock == -1 else str(stock))
+	stock_lbl.text = "Stock: %s" % ("\u221E" if remaining == -1 else str(remaining))
 	stock_lbl.add_theme_font_size_override("font_size", 13)
 	stock_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	stock_lbl.custom_minimum_size = Vector2(70, 0)
-	row.add_child(stock_lbl)
+	hbox.add_child(stock_lbl)
 
 	var price_lbl: Label = Label.new()
 	price_lbl.text = "%dg" % item.get("sell_price", 0)
@@ -669,28 +778,41 @@ func _add_shop_row(item: Dictionary) -> void:
 	price_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	price_lbl.custom_minimum_size = Vector2(40, 0)
 	price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(price_lbl)
+	hbox.add_child(price_lbl)
+
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_on_shop_item_selected(item, row)
+	)
 
 	_shop_trade_list.add_child(row)
 
 
 func _add_player_sell_row(item: Dictionary) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.custom_minimum_size = Vector2(0, 30)
-	row.add_theme_constant_override("separation", 8)
+	var item_id: String = item.get("id", "")
+	var is_selected: bool = (item_id == _selected_player_item.get("id", ""))
+
+	var row: PanelContainer = PanelContainer.new()
+	row.custom_minimum_size = Vector2(0, 32)
+	row.set_meta("item_id", item_id)
+	_apply_trade_row_style(row, is_selected, false)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	row.add_child(hbox)
 
 	var rarity_bar: ColorRect = ColorRect.new()
 	rarity_bar.custom_minimum_size = Vector2(3, 0)
 	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
-	row.add_child(rarity_bar)
+	hbox.add_child(rarity_bar)
 
 	var name_lbl: Label = Label.new()
 	name_lbl.text = item.get("name", "???")
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(name_lbl)
+	hbox.add_child(name_lbl)
 
 	var qty: int = item.get("quantity", 1)
 	var qty_lbl: Label = Label.new()
@@ -698,18 +820,21 @@ func _add_player_sell_row(item: Dictionary) -> void:
 	qty_lbl.add_theme_font_size_override("font_size", 13)
 	qty_lbl.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	qty_lbl.custom_minimum_size = Vector2(32, 0)
-	row.add_child(qty_lbl)
+	hbox.add_child(qty_lbl)
 
-	var buy_price: int = ShopData.get_buy_price(_active_shop_id, item.get("id", ""))
+	var sell_price: int = item.get("trade_price", 0)
 	var sell_lbl: Label = Label.new()
-	if buy_price > 0:
-		sell_lbl.text = "Sell: %dg each" % buy_price
-		sell_lbl.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
-	else:
-		sell_lbl.text = "Not sellable"
-		sell_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
+	sell_lbl.text = "Sell: %dg" % sell_price
 	sell_lbl.add_theme_font_size_override("font_size", 13)
-	row.add_child(sell_lbl)
+	sell_lbl.add_theme_color_override("font_color", Color(0.85, 0.72, 0.2))
+	sell_lbl.custom_minimum_size = Vector2(70, 0)
+	sell_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(sell_lbl)
+
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_on_player_item_selected(item, row)
+	)
 
 	_player_trade_list.add_child(row)
 
@@ -762,3 +887,207 @@ func _style_sort_button(btn: Button) -> void:
 
 	btn.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
 	btn.add_theme_color_override("font_hover_color", Color(0.85, 0.85, 0.9))
+
+
+# ---------------------------------------------------------------------------
+# Trading — row styling
+# ---------------------------------------------------------------------------
+
+func _apply_trade_row_style(row: PanelContainer, selected: bool, is_shop: bool) -> void:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	if selected:
+		if is_shop:
+			style.bg_color = Color(0.08, 0.12, 0.22, 0.9)
+			style.border_color = Color(0.3, 0.4, 0.7, 0.85)
+		else:
+			style.bg_color = Color(0.07, 0.17, 0.1, 0.9)
+			style.border_color = Color(0.2, 0.55, 0.35, 0.85)
+		style.set_border_width_all(1)
+	else:
+		style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+		style.border_color = Color(0.0, 0.0, 0.0, 0.0)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 4
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	row.add_theme_stylebox_override("panel", style)
+
+
+# ---------------------------------------------------------------------------
+# Trading — selection handlers
+# ---------------------------------------------------------------------------
+
+func _on_shop_item_selected(item: Dictionary, row: PanelContainer) -> void:
+	# Reset all shop row styles then highlight the clicked one
+	for child: Node in _shop_trade_list.get_children():
+		if child is PanelContainer:
+			_apply_trade_row_style(child, false, true)
+	_apply_trade_row_style(row, true, true)
+	_selected_shop_item = item
+	_update_shop_detail_area(item)
+	_update_button_states()
+
+
+func _on_player_item_selected(item: Dictionary, row: PanelContainer) -> void:
+	for child: Node in _player_trade_list.get_children():
+		if child is PanelContainer:
+			_apply_trade_row_style(child, false, false)
+	_apply_trade_row_style(row, true, false)
+	_selected_player_item = item
+	_update_player_detail_area(item)
+	_update_button_states()
+
+
+func _update_shop_detail_area(item: Dictionary) -> void:
+	var detail_panel: Node = _shop_trade_list.get_meta("detail_panel")
+	if item.is_empty():
+		detail_panel.visible = false
+		return
+	var item_id: String = item.get("id", "")
+	var remaining: int = _get_stock_remaining(item_id)
+	var stock_str: String = "\u221E" if remaining == -1 else str(remaining)
+	_shop_detail_name.text = item.get("name", "???")
+	_shop_detail_info.text = "Price: %dg  |  Stock: %s" % [item.get("sell_price", 0), stock_str]
+	detail_panel.visible = true
+
+
+func _update_player_detail_area(item: Dictionary) -> void:
+	var detail_panel: Node = _player_trade_list.get_meta("detail_panel")
+	if item.is_empty():
+		detail_panel.visible = false
+		return
+	_player_detail_name.text = item.get("name", "???")
+	_player_detail_info.text = "Sell value: %dg" % item.get("trade_price", 0)
+	detail_panel.visible = true
+
+
+func _reselect_shop_item(item_id: String) -> void:
+	for item: Dictionary in _active_shop_items:
+		if item.get("id", "") == item_id:
+			_selected_shop_item = item
+			_update_shop_detail_area(item)
+			return
+
+
+func _reselect_player_item(item_id: String) -> void:
+	var items: Array[Dictionary] = InventoryManager.get_all_items()
+	for item: Dictionary in items:
+		if item.get("id", "") == item_id:
+			var sell_value: int = ShopData.get_buy_price(_active_shop_id, item_id)
+			item["trade_price"] = sell_value
+			_selected_player_item = item
+			_update_player_detail_area(item)
+			return
+
+
+# ---------------------------------------------------------------------------
+# Trading — buy / sell logic
+# ---------------------------------------------------------------------------
+
+func _on_buy_pressed() -> void:
+	if _selected_shop_item.is_empty():
+		return
+
+	var item_id: String = _selected_shop_item.get("id", "")
+	var price: int = _selected_shop_item.get("sell_price", 0)
+
+	if InventoryManager.get_gold() < price:
+		_show_trade_message("Not enough gold!")
+		return
+
+	var remaining: int = _get_stock_remaining(item_id)
+	if remaining == 0:
+		_show_trade_message("Sold out!")
+		return
+
+	InventoryManager.spend_gold(price)
+	InventoryManager.add_item(item_id, 1)
+
+	if remaining > 0:
+		_shop_stock_tracker[item_id] = remaining - 1
+
+	_populate_shop_panel()
+	_populate_player_sell_panel()
+	_update_gold_displays()
+	_show_trade_message("Bought %s!" % _selected_shop_item.get("name", "item"))
+
+	if _get_stock_remaining(item_id) != 0:
+		_reselect_shop_item(item_id)
+	else:
+		_selected_shop_item = {}
+		_shop_trade_list.get_meta("detail_panel").visible = false
+
+	_update_button_states()
+
+
+func _on_sell_pressed() -> void:
+	if _selected_player_item.is_empty():
+		return
+
+	var item_id: String = _selected_player_item.get("id", "")
+	var price: int = ShopData.get_buy_price(_active_shop_id, item_id)
+
+	if price <= 0:
+		_show_trade_message("Can't sell that!")
+		return
+
+	if not InventoryManager.has_item(item_id):
+		return
+
+	InventoryManager.remove_item(item_id, 1)
+	InventoryManager.add_item("gold_coin", price)
+
+	_populate_shop_panel()
+	_populate_player_sell_panel()
+	_update_gold_displays()
+	_show_trade_message("Sold %s for %dg!" % [_selected_player_item.get("name", "item"), price])
+
+	if InventoryManager.has_item(item_id):
+		_reselect_player_item(item_id)
+	else:
+		_selected_player_item = {}
+		_player_trade_list.get_meta("detail_panel").visible = false
+
+	_update_button_states()
+
+
+func _get_stock_remaining(item_id: String) -> int:
+	if item_id in _shop_stock_tracker:
+		return _shop_stock_tracker[item_id]
+	return -1  # infinite
+
+
+# ---------------------------------------------------------------------------
+# Trading — gold display, button states, trade message
+# ---------------------------------------------------------------------------
+
+func _update_gold_displays() -> void:
+	_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
+	_shop_gold_label.text = "SHOP"
+
+
+func _update_button_states() -> void:
+	_buy_btn.disabled = _selected_shop_item.is_empty()
+	_sell_btn.disabled = _selected_player_item.is_empty()
+
+
+func _disable_buy_button() -> void:
+	_buy_btn.disabled = true
+
+
+func _disable_sell_button() -> void:
+	_sell_btn.disabled = true
+
+
+func _show_trade_message(text: String) -> void:
+	_trade_msg_label.text = text
+	_trade_msg_label.visible = true
+	_trade_msg_label.modulate.a = 1.0
+
+	if _trade_msg_tween and _trade_msg_tween.is_running():
+		_trade_msg_tween.kill()
+	_trade_msg_tween = create_tween()
+	_trade_msg_tween.tween_interval(1.5)
+	_trade_msg_tween.tween_property(_trade_msg_label, "modulate:a", 0.0, 0.5)
+	_trade_msg_tween.tween_callback(func() -> void: _trade_msg_label.visible = false)
