@@ -28,39 +28,41 @@ vec2 barrel_distortion(vec2 uv) {
 }
 
 void fragment() {
-	// Apply barrel distortion
 	vec2 uv = barrel_distortion(SCREEN_UV);
 
-	// Pixels outside the barrel get black
+	vec4 final_color;
+
 	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-		COLOR = vec4(0.0, 0.0, 0.0, 1.0);
-		return;
+		// Outside barrel — black
+		final_color = vec4(0.0, 0.0, 0.0, 1.0);
+	} else {
+		// Sample base color
+		vec4 color = texture(screen_texture, uv);
+
+		// Scanlines — darken alternating horizontal rows
+		float scanline = sin(uv.y * scanline_frequency * 3.14159) * 0.5 + 0.5;
+		color.rgb -= scanline_opacity * (1.0 - scanline);
+
+		// Phosphor glow — sample offset neighbours and blend
+		vec4 glow = texture(screen_texture, uv + vec2(0.001, 0.0));
+		glow += texture(screen_texture, uv - vec2(0.001, 0.0));
+		glow += texture(screen_texture, uv + vec2(0.0, 0.001));
+		glow += texture(screen_texture, uv - vec2(0.0, 0.001));
+		glow /= 4.0;
+		color.rgb = mix(color.rgb, glow.rgb, glow_strength);
+
+		// Vignette — darken edges
+		vec2 vig_uv = SCREEN_UV * (1.0 - SCREEN_UV);
+		float vignette = vig_uv.x * vig_uv.y * 15.0;
+		vignette = pow(vignette, vignette_strength);
+		color.rgb *= vignette;
+
+		// Subtle flicker — time-based brightness variation
+		float flicker = 1.0 - flicker_strength * sin(TIME * 8.0);
+		color.rgb *= flicker;
+
+		final_color = color;
 	}
 
-	// Sample base color
-	vec4 color = texture(screen_texture, uv);
-
-	// Scanlines — darken alternating horizontal rows
-	float scanline = sin(uv.y * scanline_frequency * 3.14159) * 0.5 + 0.5;
-	color.rgb -= scanline_opacity * (1.0 - scanline);
-
-	// Phosphor glow — sample offset neighbours and blend
-	vec4 glow = texture(screen_texture, uv + vec2(0.001, 0.0));
-	glow += texture(screen_texture, uv - vec2(0.001, 0.0));
-	glow += texture(screen_texture, uv + vec2(0.0, 0.001));
-	glow += texture(screen_texture, uv - vec2(0.0, 0.001));
-	glow *= 0.25;
-	color.rgb = mix(color.rgb, glow.rgb, glow_strength);
-
-	// Vignette — darken edges
-	vec2 vig_uv = SCREEN_UV * (1.0 - SCREEN_UV);
-	float vignette = vig_uv.x * vig_uv.y * 15.0;
-	vignette = pow(vignette, vignette_strength);
-	color.rgb *= vignette;
-
-	// Subtle flicker — time-based brightness variation
-	float flicker = 1.0 - flicker_strength * sin(TIME * 8.0);
-	color.rgb *= flicker;
-
-	COLOR = color;
+	COLOR = final_color;
 }
