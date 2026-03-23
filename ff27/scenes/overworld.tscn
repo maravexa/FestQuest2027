@@ -1,0 +1,141 @@
+[gd_scene load_steps=14 format=3 uid="uid://c3doverworld01"]
+
+[ext_resource type="Script" path="res://ff27/scripts/player_controller.gd" id="1_player"]
+[ext_resource type="Script" path="res://ff27/scripts/terminal.gd" id="2_terminal"]
+[ext_resource type="Script" path="res://ff27/scripts/overworld_controller.gd" id="3_controller"]
+
+[sub_resource type="Environment" id="Environment_env"]
+background_mode = 1
+background_color = Color(0.02, 0.02, 0.05, 1)
+ambient_light_source = 1
+ambient_light_color = Color(0.3, 0.3, 0.4, 1)
+ambient_light_energy = 0.4
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
+size = Vector2(100, 100)
+
+[sub_resource type="StandardMaterial3D" id="Material_ground"]
+albedo_color = Color(0.15, 0.15, 0.15, 1)
+roughness = 0.9
+
+[sub_resource type="BoxShape3D" id="BoxShape_ground"]
+size = Vector3(100, 0.1, 100)
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_player"]
+radius = 0.3
+height = 1.6
+
+[sub_resource type="StandardMaterial3D" id="Material_player"]
+albedo_color = Color(0.2, 0.5, 0.9, 1)
+emission_enabled = true
+emission = Color(0.1, 0.2, 0.4, 1)
+emission_energy_multiplier = 0.3
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
+radius = 0.3
+height = 1.6
+
+[sub_resource type="BoxMesh" id="BoxMesh_terminal"]
+size = Vector3(0.8, 1.2, 0.4)
+
+[sub_resource type="StandardMaterial3D" id="Material_terminal"]
+albedo_color = Color(0.05, 0.05, 0.1, 1)
+emission_enabled = true
+emission = Color(0, 0.6, 0.4, 1)
+emission_energy_multiplier = 1.5
+
+[sub_resource type="BoxShape3D" id="BoxShape_terminal"]
+size = Vector3(0.8, 1.2, 0.4)
+
+[sub_resource type="SphereShape3D" id="SphereShape_interact"]
+radius = 3.0
+
+[node name="Overworld" type="Node3D"]
+
+[node name="Environment" type="Node3D" parent="."]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Environment"]
+environment = SubResource("Environment_env")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="Environment"]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 10, 0)
+light_color = Color(0.9, 0.85, 0.7, 1)
+light_energy = 0.8
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent="Environment"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Environment/Ground"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
+shape = SubResource("BoxShape_ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Environment/Ground"]
+mesh = SubResource("PlaneMesh_ground")
+surface_material_override/0 = SubResource("Material_ground")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("CapsuleShape_player")
+
+[node name="PlayerMesh" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("CapsuleMesh_player")
+surface_material_override/0 = SubResource("Material_player")
+
+[node name="CameraPivot" type="Node3D" parent="Player"]
+
+[node name="Camera3D" type="Camera3D" parent="Player/CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 0.894, 0.447, 0, -0.447, 0.894, 0, 2.5, 5)
+
+[node name="InteractionRaycast" type="RayCast3D" parent="Player"]
+target_position = Vector3(0, 0, -3)
+collision_mask = 2
+
+[node name="Terminal" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0.6, -3)
+collision_layer = 2
+script = ExtResource("2_terminal")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Terminal"]
+shape = SubResource("BoxShape_terminal")
+
+[node name="TerminalMesh" type="MeshInstance3D" parent="Terminal"]
+mesh = SubResource("BoxMesh_terminal")
+surface_material_override/0 = SubResource("Material_terminal")
+
+[node name="InteractionArea" type="Area3D" parent="Terminal"]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Terminal/InteractionArea"]
+shape = SubResource("SphereShape_interact")
+
+[node name="PromptLabel" type="Label3D" parent="Terminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+text = "Press E to open CyberGIRL"
+font_size = 24
+modulate = Color(0, 0.8, 0.6, 1)
+billboard = 1
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+process_mode = 1
+
+[node name="InteractionPrompt" type="Label" parent="UILayer"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -60.0
+offset_right = 200.0
+grow_horizontal = 2
+grow_vertical = 0
+text = "Press E — CyberGIRL"
+horizontal_alignment = 1
+
+[node name="OverworldController" type="Node" parent="."]
+process_mode = 1
+script = ExtResource("3_controller")
