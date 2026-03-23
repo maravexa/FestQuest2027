@@ -119,6 +119,16 @@ func _build_humanoid_mesh() -> void:
 	player_model.add_child(right_arm)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Recapture mouse on left-click when it has escaped (e.g. after alt-tab back in).
+	# Guard: only when the menu is closed (_input_enabled) so clicking menu buttons
+	# doesn't steal the cursor back into captured mode.
+	if event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT \
+			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and _input_enabled:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+
 	if not _input_enabled:
 		return
 
@@ -139,6 +149,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		else:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _notification(what: int) -> void:
+	# Release mouse when the window loses focus so the OS isn't fighting for it.
+	# When the player clicks back in, the left-click handler in _unhandled_input
+	# recaptures it (only if the menu is closed).
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
 	if not _input_enabled:

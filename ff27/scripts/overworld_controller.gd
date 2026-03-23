@@ -19,6 +19,13 @@ func _ready() -> void:
 		event.keycode = KEY_E
 		InputMap.action_add_event("interact", event)
 
+	# Global shortcut to open CyberGIRL from anywhere in the overworld.
+	if not InputMap.has_action("open_inventory"):
+		InputMap.add_action("open_inventory")
+		var inv_event := InputEventKey.new()
+		inv_event.keycode = KEY_I
+		InputMap.action_add_event("open_inventory", inv_event)
+
 	# Register overworld root as the base layer for GameLayerMgr.
 	GameLayerMgr.register_base_layer(get_parent())
 
@@ -58,6 +65,11 @@ func _on_cyber_girl_closed() -> void:
 func _process(_delta: float) -> void:
 	if _cyber_girl_open:
 		interaction_prompt.visible = false
+		return
+
+	# I key opens CyberGIRL from anywhere in the overworld.
+	if Input.is_action_just_pressed("open_inventory"):
+		_open_cyber_girl()
 		return
 
 	var near_terminal: bool = terminal._player_in_range if terminal else false
