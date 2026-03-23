@@ -291,7 +291,7 @@ func _populate_controls_panel() -> void:
 
 	var save_item := _make_item("Save", "Write to slot", "S",
 		Color(0.3, 1.0, 0.4), Color(0.0, 0.2, 0.05))
-	save_item.pressed.connect(func() -> void: SaveManager.save_game())
+	save_item.pressed.connect(func() -> void: SaveManager.save_game(0))
 	_controls_panel.add_child(save_item)
 
 	var load_item := _make_item("Load", "Restore from slot", "L",
