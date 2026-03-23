@@ -187,11 +187,13 @@ func _physics_process(delta: float) -> void:
 
 		# Auto-center camera behind player when mouse is not recently active
 		if _mouse_cooldown <= 0.0:
-			camera_gimbal.rotation.y = lerp_angle(
-				camera_gimbal.rotation.y,
-				player_model.rotation.y,
-				CAMERA_AUTO_CENTER_SPEED * delta
-			)
+			var angle_diff = angle_difference(camera_gimbal.rotation.y, player_model.rotation.y)
+			if absf(angle_diff) > deg_to_rad(2.0):
+				camera_gimbal.rotation.y = lerp_angle(
+					camera_gimbal.rotation.y,
+					player_model.rotation.y,
+					CAMERA_AUTO_CENTER_SPEED * delta
+				)
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
