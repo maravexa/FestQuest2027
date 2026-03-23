@@ -12,15 +12,6 @@ const BUMP_BACK_DURATION := 0.12
 const TAB_COUNT := 3
 const BOOT_DURATION := 0.8
 
-# Synthwave / CyberGIRL palette
-const CYBER_BLACK := Color(0.0, 0.0, 0.0, 1.0)
-const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
-const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
-const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
-const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-const CYBER_MAGENTA := Color(1.0, 0.2, 0.7, 1.0)
-const CYBER_DISABLED := Color(0.3, 0.3, 0.3, 0.4)
-
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
 const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
@@ -51,6 +42,14 @@ var _active_detail: Control = null
 var _tab_dots: Array
 var _tab_buttons: Array
 
+## Stored style instances for hot-swap support.
+var _device_bg_style: StyleBoxFlat
+var _boot_pb_fill_style: StyleBoxFlat
+var _boot_pb_bg_style: StyleBoxFlat
+
+## Panel header labels for re-coloring on theme change.
+var _panel_header_labels: Array[Label] = []
+
 const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
 	"festquest": "INITIALIZING NEURAL LINK...",
@@ -65,7 +64,7 @@ func _ready() -> void:
 	_tab_dots = [_dot0, _dot1, _dot2]
 	_tab_buttons = [_tab_btn0, _tab_btn1, _tab_btn2]
 
-	_apply_device_styling()
+	_create_panel_styles()
 	_populate_panels()
 	_setup_tab_buttons()
 
@@ -74,6 +73,9 @@ func _ready() -> void:
 
 	# Defer layout init so ClipContainer has a valid size after the first layout pass.
 	call_deferred("_init_layout")
+
+	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
+	_apply_theme()
 
 
 ## Called by CyberGirlController every time CyberGIRL is opened.
@@ -173,14 +175,14 @@ func _update_tab_indicators() -> void:
 		var tab_btn: Button = _tab_buttons[i]
 		if i == current_tab:
 			dot.scale = Vector2(1.4, 1.4)
-			dot.modulate = CYBER_CYAN
+			dot.modulate = CyberDeckThemeMgr.get_color(&"primary")
 			tab_btn.add_theme_font_size_override("font_size", 14)
-			tab_btn.add_theme_color_override("font_color", CYBER_CYAN)
+			tab_btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 		else:
 			dot.scale = Vector2.ONE
-			dot.modulate = CYBER_CYAN_FAINT
+			dot.modulate = CyberDeckThemeMgr.get_color(&"faint")
 			tab_btn.add_theme_font_size_override("font_size", 13)
-			tab_btn.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
+			tab_btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
 
 
 # ---------------------------------------------------------------------------
@@ -304,18 +306,15 @@ func _populate_minigames_panel() -> void:
 	var label := _make_panel_header("Mini-games")
 	_minigames_panel.add_child(label)
 
-	var tcg := _make_item("Icons & Minions", "Card game — 172 cards", "TCG",
-		CYBER_CYAN, CYBER_DARK_GRAY)
+	var tcg := _make_item("Icons & Minions", "Card game — 172 cards", "TCG")
 	tcg.pressed.connect(func() -> void: _launch_layer("icons_tcg"))
 	_minigames_panel.add_child(tcg)
 
-	var fq := _make_item("FestQuest 2D", "Side-scrolling JRPG", "RPG",
-		CYBER_CYAN, CYBER_DARK_GRAY)
+	var fq := _make_item("FestQuest 2D", "Side-scrolling JRPG", "RPG")
 	fq.pressed.connect(func() -> void: _launch_layer("festquest"))
 	_minigames_panel.add_child(fq)
 
-	var td := _make_item("Tower Defense", "Locked — coming soon", "TD",
-		CYBER_DISABLED, Color(0.08, 0.08, 0.08, 0.5))
+	var td := _make_item("Tower Defense", "Locked — coming soon", "TD")
 	td.disabled = true
 	_minigames_panel.add_child(td)
 
@@ -326,16 +325,16 @@ func _populate_inventory_panel() -> void:
 
 	var items: Array[Dictionary] = [
 		{"title": "Inventory", "sub": "Items & equipment", "icon": "I",
-			"detail": "inventory_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
+			"detail": "inventory_detail"},
 		{"title": "Datashards", "sub": "Lore fragments", "icon": "D",
-			"detail": "datashard_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
+			"detail": "datashard_detail"},
 		{"title": "Crafting", "sub": "Portable — view only", "icon": "C",
-			"detail": "crafting_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
+			"detail": "crafting_detail"},
 		{"title": "Map", "sub": "Festival grounds", "icon": "M",
-			"detail": "map_detail", "ic": CYBER_CYAN, "bg": CYBER_DARK_GRAY},
+			"detail": "map_detail"},
 	]
 	for entry: Dictionary in items:
-		var item := _make_item(entry.title, entry.sub, entry.icon, entry.ic, entry.bg)
+		var item := _make_item(entry.title, entry.sub, entry.icon)
 		var detail_id: String = entry.detail
 		item.pressed.connect(func() -> void: _open_detail(detail_id))
 		_inventory_panel.add_child(item)
@@ -345,18 +344,15 @@ func _populate_controls_panel() -> void:
 	var label := _make_panel_header("Controls")
 	_controls_panel.add_child(label)
 
-	var save_load_item := _make_item("Save / Load", "Manage save slots", "S",
-		CYBER_CYAN, CYBER_DARK_GRAY)
+	var save_load_item := _make_item("Save / Load", "Manage save slots", "S")
 	save_load_item.pressed.connect(func() -> void: _open_detail("save_menu"))
 	_controls_panel.add_child(save_load_item)
 
-	var settings_item := _make_item("Settings", "Audio, display, controls", "G",
-		CYBER_CYAN, CYBER_DARK_GRAY)
+	var settings_item := _make_item("Settings", "Audio, display, controls", "G")
 	settings_item.pressed.connect(func() -> void: _open_detail("settings_detail"))
 	_controls_panel.add_child(settings_item)
 
-	var power_item := _make_item("Power Off", "Exit to desktop", "X",
-		CYBER_MAGENTA, CYBER_DARK_GRAY)
+	var power_item := _make_item("Power Off", "Exit to desktop", "X")
 	power_item.is_danger = true
 	power_item.pressed.connect(func() -> void: _show_exit_confirmation())
 	_controls_panel.add_child(power_item)
@@ -370,21 +366,17 @@ func _make_panel_header(text: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = text.to_upper()
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+	lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 	lbl.add_theme_constant_override("outline_size", 0)
+	_panel_header_labels.append(lbl)
 	return lbl
 
 
-func _make_item(
-	title: String, subtitle: String, icon: String,
-	ic: Color, bg: Color
-) -> CyberGirlMenuItem:
+func _make_item(title: String, subtitle: String, icon: String) -> CyberGirlMenuItem:
 	var item := CyberGirlMenuItem.new()
 	item.title_text = title
 	item.subtitle_text = subtitle
 	item.icon_text = icon
-	item.icon_color = ic
-	item.icon_bg_color = bg
 	item.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	return item
 
@@ -401,50 +393,71 @@ func _setup_tab_buttons() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Device styling
+# Device styling — create and apply theme
 # ---------------------------------------------------------------------------
 
-func _apply_device_styling() -> void:
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = CYBER_BLACK
-	bg.border_color = CYBER_CYAN_FAINT
-	bg.set_border_width_all(1)
-	add_theme_stylebox_override("panel", bg)
+func _create_panel_styles() -> void:
+	## Creates StyleBoxFlat instances attached to UI nodes.
+	## Call once from _ready(). Colors are populated by _apply_theme().
+	_device_bg_style = StyleBoxFlat.new()
+	_device_bg_style.set_border_width_all(1)
+	add_theme_stylebox_override("panel", _device_bg_style)
+
+	_boot_pb_fill_style = StyleBoxFlat.new()
+	_boot_pb_fill_style.set_corner_radius_all(2)
+	_boot_progress.add_theme_stylebox_override("fill", _boot_pb_fill_style)
+
+	_boot_pb_bg_style = StyleBoxFlat.new()
+	_boot_pb_bg_style.set_corner_radius_all(2)
+	_boot_progress.add_theme_stylebox_override("background", _boot_pb_bg_style)
+
+
+func _apply_theme() -> void:
+	if not _device_bg_style:
+		return
+
+	# Panel frame
+	_device_bg_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_solid")
+	_device_bg_style.border_color = CyberDeckThemeMgr.get_color(&"faint")
+
+	# Boot overlay background
+	_boot_overlay.color = CyberDeckThemeMgr.get_color(&"bg_solid")
 
 	# Heading label
 	var heading: Label = $MarginContainer/DeviceLayout/HeaderBar/HeadingLabel
 	MenuStyle.style_heading(heading, "CyberGIRL", 28)
-	heading.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+	heading.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Tab bar hint labels
 	var q_hint: Label = $MarginContainer/DeviceLayout/TabBar/QHint
 	var e_hint: Label = $MarginContainer/DeviceLayout/TabBar/EHint
 	for hint: Label in [q_hint, e_hint]:
 		hint.add_theme_font_size_override("font_size", 12)
-		hint.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+		hint.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
-	# Tab buttons
+	# Tab buttons (base colors — _update_tab_indicators overwrites active tab)
 	for btn: Button in _tab_buttons:
 		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
-		btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
-		btn.add_theme_color_override("font_pressed_color", CYBER_CYAN)
+		btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+		btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
+		btn.add_theme_color_override("font_pressed_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 	# Footer hint
 	var hint_label: Label = $MarginContainer/DeviceLayout/FooterBar/HintLabel
 	hint_label.add_theme_font_size_override("font_size", 11)
-	hint_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
+	hint_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Boot label
 	_boot_label.add_theme_font_size_override("font_size", 14)
-	_boot_label.add_theme_color_override("font_color", CYBER_CYAN)
+	_boot_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 
-	# Boot progress bar — fill is cyan, track is dark gray
-	var pb_style := StyleBoxFlat.new()
-	pb_style.bg_color = CYBER_CYAN
-	pb_style.set_corner_radius_all(2)
-	_boot_progress.add_theme_stylebox_override("fill", pb_style)
-	var pb_bg := StyleBoxFlat.new()
-	pb_bg.bg_color = CYBER_DARK_GRAY
-	pb_bg.set_corner_radius_all(2)
-	_boot_progress.add_theme_stylebox_override("background", pb_bg)
+	# Boot progress bar
+	_boot_pb_fill_style.bg_color = CyberDeckThemeMgr.get_color(&"primary")
+	_boot_pb_bg_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_cell")
+
+	# Tab indicators (respects current active tab)
+	_update_tab_indicators()
+
+	# Panel section headers
+	for lbl: Label in _panel_header_labels:
+		lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))

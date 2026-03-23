@@ -6,13 +6,6 @@ extends PanelContainer
 signal save_requested(slot_index: int)
 signal load_requested(slot_index: int)
 
-# Synthwave palette (local copies to avoid cross-class dependency)
-const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
-const CYBER_DARK_GRAY_HOVER := Color(0.18, 0.18, 0.22, 0.85)
-const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
-const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
-const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-
 @export var slot_index: int = 0
 @export var is_auto: bool = false
 
@@ -30,18 +23,19 @@ var _load_btn: Button
 
 var _normal_style: StyleBoxFlat
 var _hover_style: StyleBoxFlat
+var _badge_style: StyleBoxFlat
 
 
 func _ready() -> void:
 	_build_ui()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
+	_apply_theme()
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
 
 
 func _build_ui() -> void:
 	_normal_style = StyleBoxFlat.new()
-	_normal_style.bg_color = CYBER_DARK_GRAY
-	_normal_style.border_color = CYBER_CYAN_FAINT
 	_normal_style.set_border_width_all(1)
 	_normal_style.set_corner_radius_all(8)
 	_normal_style.content_margin_top = 14
@@ -51,7 +45,6 @@ func _build_ui() -> void:
 	add_theme_stylebox_override("panel", _normal_style)
 
 	_hover_style = _normal_style.duplicate()
-	_hover_style.bg_color = CYBER_DARK_GRAY_HOVER
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 14)
@@ -76,7 +69,6 @@ func _build_ui() -> void:
 	_empty_thumb_label = Label.new()
 	_empty_thumb_label.text = "+"
 	_empty_thumb_label.add_theme_font_size_override("font_size", 24)
-	_empty_thumb_label.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
 	_empty_thumb_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_thumb_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_thumb_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -94,32 +86,27 @@ func _build_ui() -> void:
 
 	_slot_label = Label.new()
 	_slot_label.add_theme_font_size_override("font_size", 18)
-	_slot_label.add_theme_color_override("font_color", CYBER_CYAN)
 	top_row.add_child(_slot_label)
 
 	_layer_badge = Label.new()
 	_layer_badge.add_theme_font_size_override("font_size", 12)
-	_layer_badge.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 	_layer_badge.visible = false
-	var badge_style := StyleBoxFlat.new()
-	badge_style.bg_color = Color(0.0, 0.15, 0.15, 0.6)
-	badge_style.set_corner_radius_all(4)
-	badge_style.content_margin_top = 2
-	badge_style.content_margin_bottom = 2
-	badge_style.content_margin_left = 6
-	badge_style.content_margin_right = 6
-	_layer_badge.add_theme_stylebox_override("normal", badge_style)
+	_badge_style = StyleBoxFlat.new()
+	_badge_style.set_corner_radius_all(4)
+	_badge_style.content_margin_top = 2
+	_badge_style.content_margin_bottom = 2
+	_badge_style.content_margin_left = 6
+	_badge_style.content_margin_right = 6
+	_layer_badge.add_theme_stylebox_override("normal", _badge_style)
 	top_row.add_child(_layer_badge)
 
 	_timestamp_label = Label.new()
 	_timestamp_label.add_theme_font_size_override("font_size", 13)
-	_timestamp_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
 	_timestamp_label.visible = false
 	info_vbox.add_child(_timestamp_label)
 
 	_playtime_label = Label.new()
 	_playtime_label.add_theme_font_size_override("font_size", 12)
-	_playtime_label.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
 	_playtime_label.visible = false
 	info_vbox.add_child(_playtime_label)
 
@@ -131,13 +118,11 @@ func _build_ui() -> void:
 
 	_save_btn = Button.new()
 	_save_btn.text = "SAVE"
-	_style_slot_button(_save_btn, CYBER_CYAN)
 	_save_btn.pressed.connect(func() -> void: save_requested.emit(slot_index))
 	btn_vbox.add_child(_save_btn)
 
 	_load_btn = Button.new()
 	_load_btn.text = "LOAD"
-	_style_slot_button(_load_btn, CYBER_CYAN_DIM)
 	_load_btn.pressed.connect(func() -> void: load_requested.emit(slot_index))
 	btn_vbox.add_child(_load_btn)
 
@@ -147,6 +132,40 @@ func _build_ui() -> void:
 		_slot_label.text = "Auto-save"
 	else:
 		_slot_label.text = "Slot %d" % slot_index
+
+
+func _apply_theme() -> void:
+	if not _normal_style or not _hover_style:
+		return
+
+	_normal_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_cell")
+	_normal_style.border_color = CyberDeckThemeMgr.get_color(&"border_normal")
+	_hover_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_hover")
+	_hover_style.border_color = CyberDeckThemeMgr.get_color(&"border_normal")
+
+	if _badge_style:
+		_badge_style.bg_color = CyberDeckThemeMgr.get_color(&"border_faint")
+
+	if _empty_thumb_label:
+		_empty_thumb_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"faint"))
+	if _slot_label:
+		_slot_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"primary"))
+	if _layer_badge:
+		_layer_badge.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"dim"))
+	if _timestamp_label:
+		_timestamp_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"dim"))
+	if _playtime_label:
+		_playtime_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"faint"))
+
+	if _save_btn:
+		_style_slot_button(_save_btn, CyberDeckThemeMgr.get_color(&"primary"))
+	if _load_btn:
+		_style_slot_button(_load_btn, CyberDeckThemeMgr.get_color(&"dim"))
 
 
 func populate(metadata: Dictionary) -> void:
@@ -261,7 +280,7 @@ func _style_slot_button(btn: Button, color: Color) -> void:
 	btn.add_theme_stylebox_override("normal", normal)
 
 	var hover := normal.duplicate()
-	hover.bg_color = CYBER_DARK_GRAY_HOVER
+	hover.bg_color = CyberDeckThemeMgr.get_color(&"bg_hover")
 	btn.add_theme_stylebox_override("hover", hover)
 
 	var pressed := normal.duplicate()
@@ -270,8 +289,8 @@ func _style_slot_button(btn: Button, color: Color) -> void:
 
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.add_theme_color_override("font_color", color)
-	btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
-	btn.add_theme_color_override("font_pressed_color", CYBER_CYAN_DIM)
+	btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
+	btn.add_theme_color_override("font_pressed_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 
 func _on_mouse_entered() -> void:

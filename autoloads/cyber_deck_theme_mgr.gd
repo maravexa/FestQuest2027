@@ -257,3 +257,29 @@ func _apply_active_theme() -> void:
 	## Called on startup to ensure all connected nodes get the initial theme.
 	## Deferred so all nodes have time to connect in _ready().
 	call_deferred("emit_signal", "theme_changed")
+
+
+# ── Debug: F9 cycles schemes (debug builds only, remove before ship) ──
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not OS.is_debug_build():
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode != KEY_F9:
+		return
+
+	var schemes := get_all_color_schemes()
+	if schemes.is_empty():
+		return
+
+	var idx := 0
+	for i: int in schemes.size():
+		if active_colors != null and schemes[i].scheme_id == active_colors.scheme_id:
+			idx = (i + 1) % schemes.size()
+			break
+
+	# Temporarily unlock for testing
+	unlock_color_scheme(schemes[idx].scheme_id)
+	set_color_scheme(schemes[idx].scheme_id)
+	push_warning("CyberDeckThemeMgr [debug]: switched to '%s'" % schemes[idx].display_name)
