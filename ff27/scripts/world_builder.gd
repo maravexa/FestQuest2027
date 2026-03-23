@@ -646,12 +646,12 @@ func _build_chests() -> void:
 		{"cell": 4, "offset": Vector3(-4, 0, 6), "loot": [{"item_id": "climbing_rope", "quantity": 1}, {"item_id": "scrap_metal", "quantity": 3}]},
 	]
 	for def: Dictionary in chest_defs:
-		var inst: Node3D = scene.instantiate()
+		var inst: NormalChest = scene.instantiate() as NormalChest
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
-		inst.loot_table = def.loot
+		inst.loot_table.assign(def.loot)
 		_apply_chest_materials(inst, def.cell)
 		add_child(inst)
 
@@ -692,7 +692,7 @@ func _build_access_points() -> void:
 		},
 	]
 	for def: Dictionary in ap_defs:
-		var inst: Node3D = scene.instantiate()
+		var inst: AccessPoint = scene.instantiate() as AccessPoint
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset
 		world_pos.y = _get_terrain_height(world_pos)
@@ -700,7 +700,7 @@ func _build_access_points() -> void:
 		inst.reward_type = def.reward_type
 		inst.gate_target_from = def.gate_from
 		inst.gate_target_to = def.gate_to
-		inst.loot_table = def.loot
+		inst.loot_table.assign(def.loot)
 		_apply_access_point_materials(inst)
 		add_child(inst)
 
