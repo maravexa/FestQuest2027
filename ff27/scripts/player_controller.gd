@@ -188,7 +188,7 @@ func _physics_process(delta: float) -> void:
 		# --- Auto-center: only after sustained steady movement ---
 		if _mouse_cooldown <= 0.0:
 			# Check if the player's heading has been stable (not turning)
-			var yaw_rate := abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
+			var yaw_rate: float = abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
 			if yaw_rate < DIRECTION_STABLE_THRESHOLD:
 				_steady_move_timer += delta
 			else:
