@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "KnivesPoison"
 description = "+1 ranged DMG, successful attacks stack poison"
-keyword = &"POISON_STACK"
+keyword = &"POISON_BLADES"
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0

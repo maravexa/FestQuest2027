@@ -33,12 +33,12 @@ elemental_resistances = Array[int]([])
 script = ExtResource("2_ability")
 ability_name = "Firebreather"
 description = "Melee Attacks +1 FIRE stack"
-keyword = &"FIREBREATHER"
-damage_modifier = 0
+keyword = &"ELEMENTAL_PARRY"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
