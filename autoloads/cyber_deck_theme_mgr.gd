@@ -1,4 +1,3 @@
-class_name CyberDeckThemeMgr
 extends Node
 
 ## Manages the active CyberGIRL visual theme.
