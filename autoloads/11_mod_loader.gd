@@ -112,7 +112,7 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 		push_warning("ModLoader: Skipping '%s' — no mod.json" % folder_name)
 		return
 
-	var manifest := _read_json_file(manifest_path)
+	var manifest: Variant = _read_json_file(manifest_path)
 	if manifest == null or not manifest is Dictionary:
 		mod_error.emit(folder_name, "Invalid mod.json")
 		push_warning("ModLoader: Skipping '%s' — invalid mod.json" % folder_name)
@@ -124,7 +124,7 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 	var card_count := 0
 	var cards_path := mod_path + "cards.json"
 	if FileAccess.file_exists(cards_path):
-		var cards_json := _read_json_file(cards_path)
+		var cards_json: Variant = _read_json_file(cards_path)
 		if cards_json is Array:
 			for card_data in cards_json:
 				var card_def := _convert_mod_card(card_data, mod_id)
@@ -254,7 +254,7 @@ func get_mod_texture(card_id: StringName) -> Texture2D:
 # ---------------------------------------------------------------------------
 
 func disable_mod(mod_id: String) -> void:
-	var mod := _get_mod_by_id(mod_id)
+	var mod: Variant = _get_mod_by_id(mod_id)
 	if mod == null:
 		return
 	var source: String = mod.path
