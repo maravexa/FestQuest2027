@@ -3,7 +3,7 @@
 extends Node
 
 const SAVE_DIR: String = "user://saves/"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const THUMB_WIDTH: int = 384
 const THUMB_HEIGHT: int = 216
 
@@ -117,6 +117,7 @@ func _get_playtime_seconds() -> int:
 func save_game(slot: int) -> bool:
 	var thumb_path: String = _save_thumbnail(slot)
 	var ts: String = Time.get_datetime_string_from_system()
+	var icons_save_mgr: Node = get_node_or_null("/root/IconsSaveManager")
 	var data: Dictionary = {
 		"version": SAVE_VERSION,
 		"timestamp": ts,
@@ -129,11 +130,17 @@ func save_game(slot: int) -> bool:
 			"screenshot_path": thumb_path,
 		},
 		"card_collection": CardCollectionMgr.serialize(),
+		"deck_mgr": DeckMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
-		"bracket_progress": _serialize_bracket_progress(),
+		"tournament": TournamentMgr.serialize(),
 		"game_layer_mgr": GameLayerMgr.get_save_data(),
 		"shop_manager": ShopManager.serialize(),
+		"icons_tcg": icons_save_mgr.serialize() if icons_save_mgr != null else {},
 		"festquest": _serialize_festquest(),
+		# Stub keys for future systems (0.3.0+)
+		"character_identity": {},
+		"compute_ram": {},
+		"minigame_unlocks": {},
 	}
 	var json_string: String = JSON.stringify(data, "\t")
 	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.WRITE)
@@ -165,16 +172,30 @@ func load_game(slot: int) -> bool:
 		push_warning("SaveManager.load_game: invalid JSON in slot %d" % slot)
 		return false
 	var data: Dictionary = parsed as Dictionary
+
+	# Migrate v1 saves to v2 layout.
+	var version: int = data.get("version", 1)
+	if version < SAVE_VERSION:
+		data = _migrate(data, version)
+
 	if data.has("card_collection"):
 		CardCollectionMgr.deserialize(data["card_collection"])
+	if data.has("deck_mgr"):
+		DeckMgr.deserialize(data["deck_mgr"])
+	elif data.get("card_collection", {}).has("player_decks"):
+		# v1 migration: decks were embedded in card_collection
+		DeckMgr.deserialize({"player_decks": data["card_collection"]["player_decks"]})
 	if data.has("currency"):
 		CurrencyMgr.deserialize(data["currency"])
-	if data.has("bracket_progress"):
-		_deserialize_bracket_progress(data["bracket_progress"])
+	if data.has("tournament"):
+		TournamentMgr.deserialize(data["tournament"])
 	if data.has("game_layer_mgr"):
 		GameLayerMgr.load_save_data(data["game_layer_mgr"])
 	if data.has("shop_manager"):
 		ShopManager.deserialize(data["shop_manager"])
+	var icons_save_mgr: Node = get_node_or_null("/root/IconsSaveManager")
+	if icons_save_mgr != null and data.has("icons_tcg"):
+		icons_save_mgr.deserialize(data["icons_tcg"])
 	# FestQuest state is restored when the FestQuest layer is pushed;
 	# store it so the layer context can read it on setup().
 	if data.has("festquest"):
@@ -182,24 +203,20 @@ func load_game(slot: int) -> bool:
 	return true
 
 # ---------------------------------------------------------------------------
-# Bracket progress helpers
+# Save file migration
 # ---------------------------------------------------------------------------
 
-## Serializes all registered BracketProgress instances, keyed by bracket_id.
-func _serialize_bracket_progress() -> Dictionary:
-	var result: Dictionary = {}
-	var all_progress: Dictionary = BracketProgress.get_all_registered()
-	for bracket_id: StringName in all_progress.keys():
-		var bp: BracketProgress = all_progress[bracket_id]
-		result[str(bracket_id)] = bp.serialize()
-	return result
-
-## Restores BracketProgress instances from save data.
-## Clears the registry first so stale entries don't persist.
-func _deserialize_bracket_progress(data: Dictionary) -> void:
-	BracketProgress.clear_registry()
-	for key: String in data.keys():
-		BracketProgress.deserialize(data[key])
+## Migrates older save data to the current version layout.
+func _migrate(data: Dictionary, from_version: int) -> Dictionary:
+	if from_version == 1:
+		# v1 → v2: bracket_progress key renamed to tournament.
+		if data.has("bracket_progress") and not data.has("tournament"):
+			data["tournament"] = data["bracket_progress"]
+			data.erase("bracket_progress")
+		# v1 → v2: deck_mgr split from card_collection.
+		# Handled during load via the elif branch above.
+		data["version"] = 2
+	return data
 
 # ---------------------------------------------------------------------------
 # FestQuest state

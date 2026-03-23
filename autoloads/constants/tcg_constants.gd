@@ -1,0 +1,143 @@
+## tcg_constants.gd — TCG-specific enums and gameplay constants.
+## Imported by the Constants facade autoload. Never import this directly;
+## access everything through the Constants autoload.
+extends RefCounted
+
+# ---------------------------------------------------------------------------
+# TCG Enums
+# ---------------------------------------------------------------------------
+
+enum CardClass {
+	ICON    = 0,
+	MINION  = 1,
+	GEAR    = 2,
+	SPECIAL = 3,
+}
+
+enum Stance {
+	ATTACK  = 0,
+	DEFENSE = 1,
+}
+
+enum CreatureState {
+	SLEEPING   = 0,
+	AWAKENING  = 1,
+	ACTIVE     = 2,
+}
+
+enum BoardRow {
+	FRONT = 0,
+	BACK  = 1,
+}
+
+enum TurnPhase {
+	DRAW   = 0,
+	PLAY   = 1,
+	COMBAT = 2,
+	END    = 3,
+}
+
+enum DeckMode {
+	STANDARD = 0,
+	XL       = 1,
+	RAINBOW  = 2,
+	TEST     = 3,
+}
+
+enum BracketType {
+	WINNERS = 0,
+	LOSERS  = 1,
+}
+
+enum AIPersonalityMode {
+	ALL_IN       = 0,
+	DEFENSIVE    = 1,
+	CONTROL      = 2,
+	ATTRITION    = 3,
+	COUNTERSTEAL = 4,
+}
+
+# ---------------------------------------------------------------------------
+# Board dimensions
+# ---------------------------------------------------------------------------
+const FRONT_ROW_SIZE: int = 9
+const BACK_ROW_SIZE: int  = 4
+
+# ---------------------------------------------------------------------------
+# Player HP and hand limits
+# ---------------------------------------------------------------------------
+const PLAYER_MAX_HP: int        = 40
+const SPAWN_POINTS_PER_TURN: int = 3
+const CARDS_DRAWN_PER_TURN: int  = 3
+const MAX_HAND_SIZE: int         = 7
+const DECKOUT_DAMAGE: int        = 4
+
+# ---------------------------------------------------------------------------
+# Spawn costs
+# ---------------------------------------------------------------------------
+const SPAWN_COST_ICON: int         = 3
+const SPAWN_COST_MINION_ODD: int   = 2
+const SPAWN_COST_MINION_COMMON: int = 1
+
+# ---------------------------------------------------------------------------
+# Summoning sickness duration (turns until ACTIVE)
+# ---------------------------------------------------------------------------
+const SUMMON_SICKNESS: Dictionary = {
+	CardClass.ICON:   2,  # Sleeping → Awakening → Active (2 draw phases)
+	CardClass.MINION: 1,  # Awakening → Active (1 draw phase)
+}
+
+# ---------------------------------------------------------------------------
+# Deck building rules
+# ---------------------------------------------------------------------------
+const DECK_RULES: Dictionary = {
+	DeckMode.STANDARD: { "size": 40, "max_guilds": 1 },
+	DeckMode.XL:       { "size": 80, "max_guilds": 2 },
+	DeckMode.RAINBOW:  { "size_options": [40, 80], "max_guilds": 6 },
+	DeckMode.TEST:     { "size": 10, "max_guilds": 6 },
+}
+
+# ---------------------------------------------------------------------------
+# Keywords (StringName array — not an enum, these will grow)
+# ---------------------------------------------------------------------------
+const KEYWORDS: Array[StringName] = [
+	# Spec keywords
+	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
+	&"BURN_ON_HIT", &"REFLECT_MELEE_2", &"DODGE_50", &"TAUNT", &"HEAL",
+	&"MOMENTUM",
+	# Imperial Legion
+	&"COMPANION", &"INSPIRATION", &"FORMATION", &"TIGHT_FORMATIONS", &"BOUNTY_HUNTER",
+	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
+	# Mages Guild
+	&"ENERGY_SIPHON", &"BIND", &"ANTIDOTE", &"MAGIC_CIRCLE",
+	&"ELEMENTAL_ATTUNEMENT", &"MAGE_ROBES",
+	# Trashfighters
+	&"TRANSMUTATION_WARD", &"BERSERK", &"AURA100", &"AURA_FARM", &"FORAGER", &"BLOODLUST",
+	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"MEADOWMIST", &"ROTBORN", &"MAX_HEAL",
+	&"ELEMENTAL_PARRY",
+	# Gourmet Guild
+	&"HIGH_HEAT", &"HEARTY_CONSTITUTION", &"REGENERATE", &"CHEF_MASTERY",
+	# Bards College
+	&"GRACEFUL_TRANSITIONS", &"DJ_BOOTH", &"TALL_STAGE", &"FIREBREATHER", &"MESMERIZE",
+	# Shadow Legion
+	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONE_COLLECTOR", &"BONEY", &"LIFESTEAL",
+	# Special effect keywords
+	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
+	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+]
+
+# ---------------------------------------------------------------------------
+# Master keyword list — canonical superset used by mod validation
+# ---------------------------------------------------------------------------
+const ALL_KEYWORDS: Array[StringName] = [
+	&"DIRECT", &"RANGED", &"MOMENTUM", &"BURN_ON_HIT",
+	&"DODGE_50", &"REFLECT_MELEE", &"PARRY", &"ELEMENTAL_PARRY", &"TAUNT",
+	&"FURY", &"ACROBAT", &"GRACEFUL_TRANSITIONS",
+	&"RALLY", &"LOOT", &"BODY_DOUBLE", &"COMPANION",
+	&"INSPIRATION", &"INSPIRE", &"VALOR", &"FORMATION",
+	&"BOUNTY_HUNTER", &"UNDEAD_BANE", &"LIFESTEAL",
+	&"TRANSMUTATION_WARD", &"CHEF_MASTERY",
+	&"REGENERATE", &"FORAGE", &"HIGH_HEAT",
+	&"STEALTH_100", &"ROTBORN",
+	&"BONE_COLLECTOR", &"BONEY", &"POISON_BLADES", &"LAUNCHER",
+]

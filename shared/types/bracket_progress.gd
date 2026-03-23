@@ -1,30 +1,8 @@
 ## BracketProgress — tracks a player's current position in a tournament run.
 ## Persisted in save data. first_clears survives tournament restarts (exotic drops once, ever).
-## One BracketProgress exists per bracket_id; registered globally for SaveManager access.
+## One BracketProgress exists per bracket_id; owned by TournamentMgr (autoload #5).
 class_name BracketProgress
 extends Resource
-
-# ---------------------------------------------------------------------------
-# Static registry — allows SaveManager to iterate all active progress objects.
-# ---------------------------------------------------------------------------
-
-static var _registry: Dictionary = {}  # StringName bracket_id -> BracketProgress
-
-## Registers a BracketProgress in the global registry (called on creation/load).
-static func register(progress: BracketProgress) -> void:
-	_registry[progress.bracket_id] = progress
-
-## Returns the registered progress for a bracket_id, or null if not found.
-static func get_progress(id: StringName) -> BracketProgress:
-	return _registry.get(id, null)
-
-## Returns a copy of the full registry (used by SaveManager).
-static func get_all_registered() -> Dictionary:
-	return _registry.duplicate()
-
-## Clears the registry (called on new game or when loading a save).
-static func clear_registry() -> void:
-	_registry.clear()
 
 # ---------------------------------------------------------------------------
 # Per-bracket progress state
@@ -43,17 +21,6 @@ var first_clears: Dictionary = {}  # {StringName -> bool}
 var tournament_complete_winners: bool = false
 ## True once the losers bracket has been fully cleared.
 var tournament_complete_losers: bool = false
-
-# ---------------------------------------------------------------------------
-# Factory
-# ---------------------------------------------------------------------------
-
-## Creates a new BracketProgress for the given bracket and registers it.
-static func create_for(id: StringName) -> BracketProgress:
-	var bp: BracketProgress = BracketProgress.new()
-	bp.bracket_id = id
-	BracketProgress.register(bp)
-	return bp
 
 # ---------------------------------------------------------------------------
 # State mutations
@@ -112,7 +79,7 @@ func restart_tournament() -> void:
 	tournament_complete_losers = false
 
 # ---------------------------------------------------------------------------
-# Serialization helpers (called by SaveManager)
+# Serialization helpers (called by TournamentMgr via SaveManager)
 # ---------------------------------------------------------------------------
 
 func serialize() -> Dictionary:
@@ -129,7 +96,9 @@ func serialize() -> Dictionary:
 		"tournament_complete_losers": tournament_complete_losers,
 	}
 
-static func deserialize(data: Dictionary) -> BracketProgress:
+## Creates a BracketProgress from serialized data. Does NOT register with TournamentMgr;
+## the caller (TournamentMgr.deserialize) is responsible for registration.
+static func from_dict(data: Dictionary) -> BracketProgress:
 	var bp: BracketProgress = BracketProgress.new()
 	bp.bracket_id = StringName(data.get("bracket_id", ""))
 	bp.current_bracket_type = data.get("current_bracket_type", Constants.BracketType.WINNERS) as Constants.BracketType
@@ -140,5 +109,4 @@ static func deserialize(data: Dictionary) -> BracketProgress:
 	var fc: Dictionary = data.get("first_clears", {})
 	for key: String in fc.keys():
 		bp.first_clears[StringName(key)] = fc[key]
-	BracketProgress.register(bp)
 	return bp
