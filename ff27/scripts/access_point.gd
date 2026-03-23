@@ -7,7 +7,7 @@ extends TerminalInteractable
 @export var reward_type: String = "gate"  # "gate" or "loot"
 @export var gate_target_from: int = -1
 @export var gate_target_to: int = -1
-@export var loot_contents: PackedStringArray = []
+@export var loot_table: Array[Dictionary] = []  # Each: {"item_id": "x", "quantity": 1}
 
 var _hack_progress: float = 0.0
 var _is_hacking: bool = false
@@ -99,12 +99,16 @@ func _unlock_gate() -> void:
 
 
 func _drop_loot() -> void:
-	if loot_contents.is_empty():
+	if loot_table.is_empty():
 		return
-	var text: String = "Found:\n"
-	for item: String in loot_contents:
-		text += item + "\n"
-	_show_message(text.strip_edges())
+	var loot_text: String = "Found:\n"
+	for entry: Dictionary in loot_table:
+		var item: Dictionary = ItemDatabase.get_item(entry.item_id)
+		if item.is_empty():
+			continue
+		InventoryManager.add_item(entry.item_id, entry.quantity)
+		loot_text += "%s x%d\n" % [item.name, entry.quantity]
+	_show_message(loot_text.strip_edges())
 
 
 func _show_message(text: String) -> void:

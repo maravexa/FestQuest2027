@@ -1,0 +1,265 @@
+## ItemDatabase — static data defining all items in the game.
+## Pure data, no scene dependencies. Any script can call ItemDatabase.get_item("frost_shard").
+class_name ItemDatabase
+
+enum Category {
+	WEAPON,
+	MATERIAL,
+	DATASHARD,
+	CONSUMABLE,
+	QUEST_ITEM,
+	EQUIPMENT,
+	CURRENCY
+}
+
+enum Rarity {
+	COMMON,
+	UNCOMMON,
+	RARE,
+	EPIC,
+	LEGENDARY
+}
+
+const RARITY_COLORS: Dictionary = {
+	Rarity.COMMON: Color(0.7, 0.7, 0.7),
+	Rarity.UNCOMMON: Color(0.3, 0.8, 0.3),
+	Rarity.RARE: Color(0.3, 0.5, 0.9),
+	Rarity.EPIC: Color(0.6, 0.3, 0.8),
+	Rarity.LEGENDARY: Color(0.9, 0.6, 0.1)
+}
+
+const CATEGORY_NAMES: Dictionary = {
+	Category.WEAPON: "Weapons",
+	Category.MATERIAL: "Materials",
+	Category.DATASHARD: "Datashards",
+	Category.CONSUMABLE: "Consumables",
+	Category.QUEST_ITEM: "Quest Items",
+	Category.EQUIPMENT: "Equipment",
+	Category.CURRENCY: "Currency"
+}
+
+const ITEMS: Dictionary = {
+	# === CURRENCY ===
+	"gold_coin": {
+		"name": "Gold Coin",
+		"category": Category.CURRENCY,
+		"rarity": Rarity.COMMON,
+		"description": "Standard currency of the faire. Accepted by all guilds.",
+		"value": 1,
+		"stackable": true,
+		"max_stack": 9999
+	},
+
+	# === MATERIALS ===
+	"iron_scrap": {
+		"name": "Iron Scrap",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "Salvaged metal. The Trashfighters can make something useful out of this.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"scrap_metal": {
+		"name": "Scrap Metal",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A chunk of reclaimed metal. Building material for the resourceful.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"dried_herbs": {
+		"name": "Dried Herbs",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "Aromatic herbs gathered from the Highlands. Used in cooking and alchemy.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"swamp_crystal": {
+		"name": "Swamp Crystal",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A crystalline formation from the deep marsh. Faintly hums with energy.",
+		"value": 25,
+		"stackable": true,
+		"max_stack": 10
+	},
+	"frost_shard": {
+		"name": "Frost Shard",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A sliver of ice from Pinefrost Mountain that never melts. The Mages Guild is very interested in these.",
+		"value": 30,
+		"stackable": true,
+		"max_stack": 10
+	},
+	"climbing_rope": {
+		"name": "Climbing Rope",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Sturdy hemp rope. Essential for Highland expeditions.",
+		"value": 8,
+		"stackable": true,
+		"max_stack": 5
+	},
+
+	# === DATASHARDS ===
+	"datashard_fragment": {
+		"name": "Datashard Fragment",
+		"category": Category.DATASHARD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A fragment of encrypted data. Collect enough to reconstruct a full datashard.",
+		"value": 10,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"encrypted_datashard_bundle": {
+		"name": "Encrypted Datashard Bundle",
+		"category": Category.DATASHARD,
+		"rarity": Rarity.RARE,
+		"description": "A locked data package recovered from an Access Point. Requires decryption.",
+		"value": 50,
+		"stackable": true,
+		"max_stack": 10
+	},
+	"shadow_legion_cipher": {
+		"name": "Shadow Legion Cipher",
+		"category": Category.DATASHARD,
+		"rarity": Rarity.EPIC,
+		"description": "A decryption key used by the Shadow Legion. What secrets does it unlock?",
+		"value": 75,
+		"stackable": true,
+		"max_stack": 5
+	},
+
+	# === QUEST ITEMS ===
+	"imperial_seal": {
+		"name": "Imperial Seal",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.RARE,
+		"description": "The official seal of the Imperial Legion. Grants access to restricted areas.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"old_map_fragment": {
+		"name": "Old Map Fragment",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A torn piece of an old map. Shows a path that doesn't appear on modern maps.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"waterlogged_journal": {
+		"name": "Waterlogged Journal",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A soggy journal recovered from the Marsh. Most of the ink has run, but some entries are legible.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"tinkers_toolkit": {
+		"name": "Tinker's Toolkit",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A well-worn set of tools. Tinker Cog would probably appreciate having this back.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"trashfighter_schematics": {
+		"name": "Trashfighter Schematics",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.RARE,
+		"description": "Technical blueprints for some kind of reclamation device. The Trashfighters clearly have ambitions.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+
+	# === CONSUMABLES ===
+	"recipe_mushroom_stew": {
+		"name": "Recipe: Mushroom Stew",
+		"category": Category.CONSUMABLE,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A Gourmet Guild recipe card. Teaches how to prepare a hearty mushroom stew.",
+		"value": 15,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"health_potion": {
+		"name": "Health Potion",
+		"category": Category.CONSUMABLE,
+		"rarity": Rarity.COMMON,
+		"description": "A basic restorative brew. Tastes like mint and regret.",
+		"value": 10,
+		"stackable": true,
+		"max_stack": 20
+	},
+	"energy_tonic": {
+		"name": "Energy Tonic",
+		"category": Category.CONSUMABLE,
+		"rarity": Rarity.COMMON,
+		"description": "A fizzy drink that restores energy. The Gourmet Guild's best seller.",
+		"value": 8,
+		"stackable": true,
+		"max_stack": 20
+	},
+	"smoke_bomb": {
+		"name": "Smoke Bomb",
+		"category": Category.CONSUMABLE,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A Trashfighter special. Creates a cloud of concealing smoke.",
+		"value": 20,
+		"stackable": true,
+		"max_stack": 10
+	},
+
+	# === EQUIPMENT ===
+	"frost_ward_charm": {
+		"name": "Frost Ward Charm",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.RARE,
+		"description": "A Mages Guild enchantment that protects against cold. Useful on Pinefrost.",
+		"value": 45,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"shadow_cloak": {
+		"name": "Shadow Cloak",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.EPIC,
+		"description": "A cloak woven by the Shadow Legion. Makes the wearer harder to notice.",
+		"value": 100,
+		"stackable": false,
+		"max_stack": 1
+	}
+}
+
+
+static func get_item(item_id: String) -> Dictionary:
+	if item_id in ITEMS:
+		var item: Dictionary = ITEMS[item_id].duplicate()
+		item["id"] = item_id
+		return item
+	push_warning("ItemDatabase: Unknown item_id '%s'" % item_id)
+	return {}
+
+
+static func get_items_by_category(category: Category) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for item_id: String in ITEMS:
+		if ITEMS[item_id].category == category:
+			var item: Dictionary = ITEMS[item_id].duplicate()
+			item["id"] = item_id
+			result.append(item)
+	return result
+
+
+static func get_rarity_color(rarity: Rarity) -> Color:
+	return RARITY_COLORS.get(rarity, Color.WHITE)

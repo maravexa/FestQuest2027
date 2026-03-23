@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ff27/scripts/loot_popup.gd" id="1_popup"]
+
+[node name="LootPopup" type="CanvasLayer"]
+layer = 5
+script = ExtResource("1_popup")
