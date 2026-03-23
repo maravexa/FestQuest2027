@@ -1,6 +1,8 @@
-[gd_scene load_steps=8 format=3 uid="uid://access_point_scene"]
+[gd_scene load_steps=10 format=3 uid="uid://access_point_scene"]
 
 [ext_resource type="Script" path="res://ff27/scripts/access_point.gd" id="1"]
+[ext_resource type="Material" path="res://ff27/materials/toon_default.tres" id="2_fallback"]
+[ext_resource type="Material" path="res://ff27/materials/emissive_terminal.tres" id="3_fallback_emissive"]
 
 [sub_resource type="BoxMesh" id="pillar_mesh"]
 size = Vector3(0.3, 1.5, 0.3)
@@ -29,26 +31,32 @@ script = ExtResource("1")
 
 [node name="Pillar" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+material_override = ExtResource("2_fallback")
 mesh = SubResource("pillar_mesh")
 
 [node name="Antenna" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
+material_override = ExtResource("2_fallback")
 mesh = SubResource("antenna_mesh")
 
 [node name="PanelFront" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, -0.16)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("panel_mesh")
 
 [node name="PanelBack" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0.16)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("panel_mesh")
 
 [node name="PanelLeft" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(-4.37114e-08, 0, -1, 0, 1, 0, 1, 0, -4.37114e-08, -0.16, 0.75, 0)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("panel_mesh")
 
 [node name="PanelRight" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(-4.37114e-08, 0, 1, 0, 1, 0, -1, 0, -4.37114e-08, 0.16, 0.75, 0)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("panel_mesh")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
@@ -66,10 +74,12 @@ shape = SubResource("interaction_sphere")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9, 0)
 
 [node name="Background" type="MeshInstance3D" parent="ProgressBar"]
+material_override = ExtResource("2_fallback")
 mesh = SubResource("progress_bg_mesh")
 
 [node name="Fill" type="MeshInstance3D" parent="ProgressBar"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.01)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("progress_bg_mesh")
 
 [node name="PromptLabel" type="Label3D" parent="."]

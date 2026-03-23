@@ -1,6 +1,8 @@
-[gd_scene load_steps=7 format=3 uid="uid://card_table_scene"]
+[gd_scene load_steps=9 format=3 uid="uid://card_table_scene"]
 
 [ext_resource type="Script" path="res://ff27/scripts/card_table.gd" id="1"]
+[ext_resource type="Material" path="res://ff27/materials/toon_default.tres" id="2_fallback"]
+[ext_resource type="Material" path="res://ff27/materials/emissive_terminal.tres" id="3_fallback_emissive"]
 
 [sub_resource type="BoxMesh" id="table_mesh"]
 size = Vector3(1.5, 0.8, 0.8)
@@ -24,18 +26,22 @@ script = ExtResource("1")
 
 [node name="Table" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+material_override = ExtResource("2_fallback")
 mesh = SubResource("table_mesh")
 
 [node name="PlaySurface" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.81, 0)
+material_override = ExtResource("3_fallback_emissive")
 mesh = SubResource("surface_mesh")
 
 [node name="StoolLeft" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, -0.7)
+material_override = ExtResource("2_fallback")
 mesh = SubResource("stool_mesh")
 
 [node name="StoolRight" type="MeshInstance3D" parent="MeshRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0.7)
+material_override = ExtResource("2_fallback")
 mesh = SubResource("stool_mesh")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
