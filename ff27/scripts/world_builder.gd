@@ -304,12 +304,13 @@ func _build_props() -> void:
 				# Set lantern color to match zone guild
 				_tint_lantern(lantern, cell_id)
 
-		# Signs
+		# Signs — scatter within cell like barrels/benches, not along paths like lanterns.
+		# _scatter_positions zeroes Y before raycasting so the terrain height is always clean.
 		if sign_count > 0:
-			var positions: Array[Vector3] = _place_lanterns(cell_id, sign_count)
+			var positions: Array[Vector3] = _scatter_positions(cell_id, sign_count, 4.0, 14.0)
 			for pos: Vector3 in positions:
 				var sign_inst: Node3D = sign_scene.instantiate()
-				sign_inst.position = pos + Vector3(2.0, 0.0, 2.0)
+				sign_inst.position = pos
 				add_child(sign_inst)
 				_tint_sign(sign_inst, cell_id)
 
