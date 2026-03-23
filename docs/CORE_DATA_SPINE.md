@@ -1,0 +1,89 @@
+# Core Data Spine — Architecture Reference
+
+## Autoload Order
+
+1. Constants — enums, colors, gameplay constants
+2. CardDatabase — all card definitions (core + mod), texture cache
+3. CardCollectionMgr — player's owned cards
+4. CurrencyMgr — doubloons, credits
+5. TournamentMgr — bracket state
+6. DeckMgr — saved decks
+7. AudioMgr — sound effects, music
+8. ResponsiveUI — DEPRECATED (Godot stretch mode handles scaling)
+9. GameLayerMgr — CyberGIRL menu, push/pop layer stack
+10. SaveManager — JSON save/load to user://
+11. ModLoader — scans user://mods/, loads custom cards and art
+
+## Key Constants
+
+- FRONT_ROW_SIZE: 9
+- BACK_ROW_SIZE: 4
+- PLAYER_MAX_HP: 40
+- OPENING_HAND_SIZE: 5
+- CARDS_DRAWN_PER_TURN: 3
+- MAX_HAND_SIZE: 7
+- BUILD_VERSION: "0.2.0"
+
+## Enums (in Constants)
+
+- Season { S25, S26, S27, MOD }
+- GuildFaction { IMPERIAL_LEGION, MAGES_GUILD, TRASHFIGHTERS, BARDS_COLLEGE, GOURMET_GUILD, SHADOW_LEGION }
+- CardClass { ICON, MINION, GEAR, SPECIAL }
+- Rarity { COMMON, ODD, RARE, EXOTIC }
+- Stance { ATTACK, DEFENSE }
+- LivingType { LIVING, UNDEAD }
+- ElementType { FIRE, STORM, FROST, POISON, MAGIC, PHYSICAL, HEAL, SANGUINE, HEX, SKEWER }
+- AttackType { MELEE, RANGED, SPELL }
+- CreatureState { SLEEPING, AWAKENING, ACTIVE }
+- BoardRow { FRONT, BACK }
+- TurnPhase { DRAW, PLAY, COMBAT, END }
+
+## CardDefinition Resource
+
+The .tres resource for each card. Fields: id, card_name, season, faction, card_class, rarity, subclass, living_type, hp, attack, defense, speed, flavor_text, keywords (Array[StringName]), attack_ability, defense_ability, class_ability (all CardAbility resources), creature_tag.
+
+## CardAbility Resource
+
+Fields: ability_name, description, keyword (StringName), element, attack_type, damage_modifier, shield_modifier, speed_modifier, elemental_chance, elemental_resistances.
+
+## TCGCardInstance
+
+Runtime instance of a card on the board. Created from CardDefinition. Has: current_hp, max_hp, current_attack, current_defense, current_speed, current_shield, stance, creature_state, element_stacks (Dictionary), equipped gear slots (weapon, shield_gear, armor, amulet), combat_turns_remaining, ward_triggered_this_combat, turns_on_board, _cached_aura_bonuses, _has_friendly_allies.
+
+Key methods:
+- has_keyword(keyword: StringName) — checks definition.keywords AND all ability keywords
+- get_effective_attack() / get_effective_shield() / get_effective_speed() — base + gear + stance + auras + buffs - debuffs
+- take_damage(amount) — shields absorb first, returns {shield_absorbed, hp_lost, killed, overkill}
+- take_true_damage(amount) — bypasses shields (poison)
+- reset_shields() — regenerate to get_effective_shield() at turn start
+- switch_stance(new_stance)
+- is_undead() / can_heal() / can_be_targeted() / is_alive()
+
+## Season Filtering
+
+Applied at READ boundary. CardDatabase stores all cards. Filters applied when building deck pools, match card lists, browser displays. MOD season includes modded cards. Tournament brackets exclude MOD.
+
+## Modding Pipeline
+
+Mod = folder in user://mods/ with mod.json + cards.json + art/. ModLoader scans on startup, converts JSON to CardDefinition, registers with CardDatabase. Card IDs prefixed with "mod_{mod_id}_" to prevent collisions. Art loaded via Image.load() from user:// (not res://). Custom cards from Card Editor saved to user://mods/_custom_cards/ as a standard mod.
+
+## Save Format
+
+JSON at user://save_data.json. Contains: player position, card collection, currency, deck configs, FestQuest progress, tournament brackets.
+
+## Resolution / Scaling
+
+Base viewport: 1920×1080. Stretch mode: canvas_items + keep_height. All font sizes authored for 1080p. Godot handles scaling to other resolutions automatically. No manual responsive scaling.
+
+## Architecture Rules
+
+1. HealEffMatrix defined once in Constants
+2. Season filtering at READ boundary, not WRITE
+3. CyberGIRL IS GameLayerMgr — push/pop layer stack
+4. All card acquisition through CardCollectionMgr.add_card()
+5. Never use resource_name, resource_path as field names
+6. Compatibility renderer (OpenGL 3.3)
+7. All UI authored for 1080p base
+8. has_keyword() checks ALL keyword locations (top-level array + all three ability keywords)
+9. No child ever sets custom_minimum_size in response to a resized signal
+10. Effective stat methods read cached aura bonuses, recalculated during board refresh

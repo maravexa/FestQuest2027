@@ -1,0 +1,88 @@
+# Icons & Minions TCG — Architecture Reference
+
+## Turn Structure
+
+4-phase turns: DRAW → PLAY → COMBAT → END
+
+- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger REGENERATE/FORAGE. Increment turns_on_board.
+- PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
+- COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
+- END: Element stacks proc (fire damage, poison true damage, frost → lost turns, storm → stun check, sanguine → max HP drain). All stacks decay by 1. Temp buffs decrement.
+
+## Board Layout
+
+- Front row: 9 slots per player (minions)
+- Back row: 4 creature slots + identity + deck + graveyard = 11 positions per player
+- Card aspect ratio: 5:7 portrait (attack), 7:5 landscape (defense)
+- Square slot bounding box. Card frame sits inside.
+
+## Card Instance Display (Board)
+
+Top: Stats bar (HP green, DMG red, SHD blue, SPD purple) — white outline, size 16. Stat-colored circles (●) replace default values (0 for HP/DMG/SHD, 1 for SPD).
+Middle: Square card art (TextureRect, KEEP_ASPECT_COVERED, stretch_ratio=6).
+Bottom: Stance modifier cells (element-colored backgrounds, stat-colored small squares with white text/black outline for modifier values) OR gear type label (WEAPON/SHIELD/ARMOR/AMULET/POTION) OR "SPECIAL" for special cards.
+
+Rarity-colored type row on hand cards: bronze=Common, silver(#999999)=Odd, gold(#CCAC00)=Rare, purple(#7C26CC)=Exotic. All darkened 20% toward black. Spawn cost number anchored bottom-right.
+
+## Card Preview Panel
+
+Floating hover panel. Background: guild color darkened 80% at 88% opacity. Border: 3px vibrant guild color. Max: 40% viewport width, 55% height. mouse_filter = IGNORE.
+
+Layout: Stats → sub-labels → Full Art → Card Name (same size/weight as ATK/DEF/CLASS) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → Type label (centered, rarity-colored).
+
+## Attack Arrows
+
+Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (0.5s, full arrow + damage number), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
+
+Persistent arrows for end-of-combat preview (no animation, no fade).
+
+## Combat Damage Pipeline (17 steps)
+
+1. Declare attack
+2. DODGE check (DODGE_50 or dodge_buff)
+3. Calculate effective_damage = get_effective_attack()
+4. UNDEAD_BANE: ×1.5 if target undead
+5. BOUNTY_HUNTER: +1 if target is Icon
+6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
+7. ROTBORN: immune if target has ROTBORN and element is POISON
+8. UNDEAD physical resistance: ×0.5 if target undead and element PHYSICAL
+8b. HEAL vs living = healing (CHEF_MASTERY doubles)
+8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
+9. take_damage() — shields absorb first, then HP
+10. Element stack application
+11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
+12. TRANSMUTATION_WARD: +1 max/current HP if target survived HP damage (once/combat)
+13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
+14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
+15. Kill check → LOOT → graveyard → MOMENTUM chain
+16. Decrement combat_turns_remaining
+
+## Keyword Reference
+
+See docs/AI_LOGIC.md for the full keyword list with synergy groups.
+
+## Aura System
+
+Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura_bonuses() scans all allies. Cached on each creature as _cached_aura_bonuses.
+
+- VALOR: all allies +1 damage
+- INSPIRATION/INSPIRE: all allies +1 shield
+- RALLY: front-row minions +1 damage
+- COMPANION: specific pairs +2 damage
+- FORMATION: +1 shield per adjacent creature (max +2)
+
+## Sandbox Mode
+
+Extends CardBattleController. Identical UI to quickplay. Ctrl+Click: empty slot → card browser spawn menu, occupied slot → creature editor (stats, abilities, keywords, attack types), opponent identity → AI toggle.
+
+## Deck Builder
+
+Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — 172 card instances created once, visibility toggled on filter. Batch loading 15/frame. Stub deck panel (right 20%).
+
+## Card Editor
+
+Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards. Saves to user://mods/_custom_cards/ as a standard mod. Round-trip: save → load → edit → delete → new.
+
+## Hotkeys
+
+SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. ESCAPE: cancel selection. All guarded against firing when popups are open or text inputs are focused.
