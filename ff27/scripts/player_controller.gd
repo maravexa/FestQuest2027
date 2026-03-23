@@ -16,6 +16,9 @@ var _input_enabled: bool = true
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Snap to sloped terrain when walking downhill so the player doesn't float.
+	floor_snap_length = 0.5
+	floor_max_angle = deg_to_rad(50.0)  # allow walking up steeper slopes than default 45°
 
 	camera.position = Vector3(0, camera_height, camera_distance)
 	camera.look_at(global_position + Vector3.UP * 1.0)
