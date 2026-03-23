@@ -1,0 +1,116 @@
+## Constants — facade autoload that imports domain-specific constant files.
+## Each domain file is self-contained and can be toggled on/off per game layer.
+## All external code accesses everything through Constants.ENUM_NAME.
+## Never duplicate HealEffMatrix elsewhere. (Architecture Invariant #1)
+extends Node
+
+# ── Architecture Invariants (Rules 11–15) ────────────────────────────────────
+# 11. All currency mutations through CurrencyMgr. Credits → Doubloons exchange
+#     enforced at manager level, never in UI code.
+# 12. CyberGIRL theme values read from CyberDeckThemeMgr, never hardcoded.
+#     CYBER_ color constants in Constants are fallback defaults only.
+# 13. Each autoload owns its serialize() -> Dictionary and deserialize(data).
+#     SaveManager orchestrates but never reaches into autoload internals.
+# 14. Mod types identified by folder: user://mods/cards/, /cosmetics/, /themes/.
+#     ModLoader routes to type-specific handlers. The filesystem is the schema.
+# 15. NetworkManager is transparent. MatchManager never checks if networked.
+# ─────────────────────────────────────────────────────────────────────────────
+
+## Single source of truth for the build number.
+const BUILD_VERSION: String = "0.2.0"
+
+# ---------------------------------------------------------------------------
+# Domain file imports
+# ---------------------------------------------------------------------------
+const _Core = preload("res://autoloads/constants/core_enums.gd")
+const _TCG  = preload("res://autoloads/constants/tcg_constants.gd")
+const _OW   = preload("res://autoloads/constants/overworld_constants.gd")
+# Planned: _RPG (0.5.0), _Stock (0.6.0), _TD (0.8.0)
+
+# ---------------------------------------------------------------------------
+# Core enums (re-exported from core_enums.gd)
+# ---------------------------------------------------------------------------
+const LivingType   = _Core.LivingType
+const Season       = _Core.Season
+const Rarity       = _Core.Rarity
+const GuildFaction = _Core.GuildFaction
+const ElementType  = _Core.ElementType
+const AttackType   = _Core.AttackType
+
+# ---------------------------------------------------------------------------
+# TCG enums (re-exported from tcg_constants.gd)
+# ---------------------------------------------------------------------------
+const CardClass         = _TCG.CardClass
+const Stance            = _TCG.Stance
+const CreatureState     = _TCG.CreatureState
+const BoardRow          = _TCG.BoardRow
+const TurnPhase         = _TCG.TurnPhase
+const DeckMode          = _TCG.DeckMode
+const BracketType       = _TCG.BracketType
+const AIPersonalityMode = _TCG.AIPersonalityMode
+
+# ---------------------------------------------------------------------------
+# Overworld enums (re-exported from overworld_constants.gd)
+# ---------------------------------------------------------------------------
+const GearSubtype   = _OW.GearSubtype
+const DamageType    = _OW.DamageType
+const TargetType    = _OW.TargetType
+const SpecialTarget = _OW.SpecialTarget
+
+# ---------------------------------------------------------------------------
+# Core constants (re-exported from core_enums.gd)
+# ---------------------------------------------------------------------------
+const HealEffMatrix             = _Core.HealEffMatrix
+const COPPER                    = _Core.COPPER
+const SILVER                    = _Core.SILVER
+const GOLD                      = _Core.GOLD
+const MAX_COPIES                = _Core.MAX_COPIES
+const DATASHARD_CONTENT_RANGES  = _Core.DATASHARD_CONTENT_RANGES
+const DATASHARD_EXOTIC_MAX_ITEMS = _Core.DATASHARD_EXOTIC_MAX_ITEMS
+const STACKING_ELEMENTS         = _Core.STACKING_ELEMENTS
+const ELEMENT_EFFECTS           = _Core.ELEMENT_EFFECTS
+const RARITY_COLORS             = _Core.RARITY_COLORS
+const GUILD_COLORS              = _Core.GUILD_COLORS
+const GUILD_ALT_COLORS          = _Core.GUILD_ALT_COLORS
+const GUILD_FILL_COLORS         = _Core.GUILD_FILL_COLORS
+const GUILD_DISPLAY_NAMES       = _Core.GUILD_DISPLAY_NAMES
+const ELEMENT_COLORS            = _Core.ELEMENT_COLORS
+
+# ---------------------------------------------------------------------------
+# TCG constants (re-exported from tcg_constants.gd)
+# ---------------------------------------------------------------------------
+const FRONT_ROW_SIZE            = _TCG.FRONT_ROW_SIZE
+const BACK_ROW_SIZE             = _TCG.BACK_ROW_SIZE
+const PLAYER_MAX_HP             = _TCG.PLAYER_MAX_HP
+const SPAWN_POINTS_PER_TURN     = _TCG.SPAWN_POINTS_PER_TURN
+const CARDS_DRAWN_PER_TURN      = _TCG.CARDS_DRAWN_PER_TURN
+const MAX_HAND_SIZE             = _TCG.MAX_HAND_SIZE
+const DECKOUT_DAMAGE            = _TCG.DECKOUT_DAMAGE
+const SPAWN_COST_ICON           = _TCG.SPAWN_COST_ICON
+const SPAWN_COST_MINION_ODD     = _TCG.SPAWN_COST_MINION_ODD
+const SPAWN_COST_MINION_COMMON  = _TCG.SPAWN_COST_MINION_COMMON
+const SUMMON_SICKNESS           = _TCG.SUMMON_SICKNESS
+const DECK_RULES                = _TCG.DECK_RULES
+const KEYWORDS                  = _TCG.KEYWORDS
+const ALL_KEYWORDS              = _TCG.ALL_KEYWORDS
+
+# ---------------------------------------------------------------------------
+# Static helper: resolve_heal_multiplier
+# Returns the effect multiplier for (effect_type, target_living_type).
+# Positive = healing, negative = damage, zero = no effect.
+# ---------------------------------------------------------------------------
+func resolve_heal_multiplier(effect_type: String, target_living_type: int) -> float:
+	if not HealEffMatrix.has(effect_type):
+		push_warning("Constants.resolve_heal_multiplier: unknown effect_type '%s'" % effect_type)
+		return 0.0
+	var row: Vector3 = HealEffMatrix[effect_type]
+	match target_living_type:
+		LivingType.LIVING:
+			return row.x
+		LivingType.UNDEAD:
+			return row.y
+		LivingType.MECH:
+			return row.z
+		_:
+			push_warning("Constants.resolve_heal_multiplier: unknown LivingType %d" % target_living_type)
+			return 0.0

@@ -1,0 +1,187 @@
+## core_enums.gd — shared enums and constants used across all game layers.
+## Imported by the Constants facade autoload. Never import this directly;
+## access everything through the Constants autoload.
+extends RefCounted
+
+# ---------------------------------------------------------------------------
+# Core Enums (shared across all layers)
+# ---------------------------------------------------------------------------
+
+enum LivingType {
+	LIVING = 0,
+	UNDEAD = 1,
+	MECH   = 2,
+}
+
+enum Season {
+	S25 = 0,
+	S26 = 1,
+	S27 = 2,
+	MOD = 3,
+}
+
+enum Rarity {
+	COMMON = 0,
+	ODD    = 1,
+	RARE   = 2,
+	EXOTIC = 3,
+}
+
+enum GuildFaction {
+	IMPERIAL_LEGION = 0,
+	MAGES_GUILD     = 1,
+	TRASHFIGHTERS   = 2,
+	BARDS_COLLEGE   = 3,
+	GOURMET_GUILD   = 4,
+	SHADOW_LEGION   = 5,
+}
+
+enum ElementType {
+	FIRE      = 0,
+	STORM     = 1,
+	FROST     = 2,
+	POISON    = 3,
+	MAGIC     = 4,
+	PHYSICAL  = 5,
+	HEAL      = 6,
+	SANGUINE  = 7,
+	HEX       = 8,
+	SKEWER    = 9,
+}
+
+enum AttackType {
+	MELEE  = 0,
+	RANGED = 1,
+	SPELL  = 2,
+}
+
+# ---------------------------------------------------------------------------
+# Heal Effect Matrix
+# Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)
+#
+#              Living   Undead   Mech
+# Heal    [  +1.0,   -1.0,    0.0  ]
+# Repair  [   0.0,    0.0,   +1.0  ]
+# ---------------------------------------------------------------------------
+const HealEffMatrix: Dictionary = {
+	"heal":   Vector3( 1.0, -1.0,  0.0),
+	"repair": Vector3( 0.0,  0.0,  1.0),
+}
+
+# ---------------------------------------------------------------------------
+# Currency (stored as copper int)
+# ---------------------------------------------------------------------------
+const COPPER: int = 1
+const SILVER: int = 10
+const GOLD:   int = 100
+
+# ---------------------------------------------------------------------------
+# Max copies per rarity
+# ---------------------------------------------------------------------------
+const MAX_COPIES: Dictionary = {
+	Rarity.COMMON: 5,
+	Rarity.ODD:    3,
+	Rarity.RARE:   1,
+	Rarity.EXOTIC: 1,
+}
+
+# ---------------------------------------------------------------------------
+# Datashard content count ranges [min, max] per rarity tier
+# ---------------------------------------------------------------------------
+const DATASHARD_CONTENT_RANGES: Dictionary = {
+	Rarity.COMMON: [1, 2],
+	Rarity.ODD:    [1, 3],
+	Rarity.RARE:   [2, 4],
+	Rarity.EXOTIC: [3, 5],
+}
+
+const DATASHARD_EXOTIC_MAX_ITEMS: int = 2
+
+# ---------------------------------------------------------------------------
+# Elements that use stack-based mechanics
+# ---------------------------------------------------------------------------
+const STACKING_ELEMENTS: Array[ElementType] = [
+	ElementType.FIRE, ElementType.STORM, ElementType.FROST,
+	ElementType.POISON, ElementType.HEX, ElementType.SKEWER,
+]
+
+# ---------------------------------------------------------------------------
+# Element effect descriptions (reference data for UI tooltips)
+# ---------------------------------------------------------------------------
+const ELEMENT_EFFECTS: Dictionary = {
+	ElementType.FIRE:     "Burn stacks deal damage over time",
+	ElementType.STORM:    "Shock chance scales with stack count",
+	ElementType.FROST:    "Freeze removes combat turns",
+	ElementType.POISON:   "True damage per stack (bypasses shields)",
+	ElementType.MAGIC:    "No stacks, no procs",
+	ElementType.PHYSICAL: "No stacks, on-hit stun chance",
+	ElementType.HEAL:     "Restores creature HP",
+	ElementType.SANGUINE: "Drains max HP",
+	ElementType.HEX:      "Reduces effective attack per stack",
+	ElementType.SKEWER:   "Reduces effective shield per stack",
+}
+
+# ---------------------------------------------------------------------------
+# Rarity color map
+# ---------------------------------------------------------------------------
+const RARITY_COLORS: Dictionary = {
+	Rarity.COMMON: Color("#835220"),
+	Rarity.ODD:    Color("#7A7A7A"),
+	Rarity.RARE:   Color("#A38A00"),
+	Rarity.EXOTIC: Color("#631EA3"),
+}
+
+# ---------------------------------------------------------------------------
+# Guild color maps
+# ---------------------------------------------------------------------------
+const GUILD_COLORS: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION: Color(0.184, 0.078, 0.086),
+	GuildFaction.MAGES_GUILD:     Color(0.075, 0.098, 0.192),
+	GuildFaction.TRASHFIGHTERS:   Color(0.075, 0.161, 0.086),
+	GuildFaction.BARDS_COLLEGE:   Color(0.141, 0.078, 0.192),
+	GuildFaction.GOURMET_GUILD:   Color(0.192, 0.141, 0.063),
+	GuildFaction.SHADOW_LEGION:   Color(0.075, 0.078, 0.086),
+}
+
+const GUILD_ALT_COLORS: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION: Color(1.000, 0.400, 0.400),
+	GuildFaction.MAGES_GUILD:     Color(0.400, 0.533, 1.000),
+	GuildFaction.TRASHFIGHTERS:   Color(0.400, 0.867, 0.400),
+	GuildFaction.BARDS_COLLEGE:   Color(0.733, 0.400, 1.000),
+	GuildFaction.GOURMET_GUILD:   Color(1.000, 0.733, 0.267),
+	GuildFaction.SHADOW_LEGION:   Color(0.733, 0.733, 0.733),
+}
+
+const GUILD_FILL_COLORS: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION: Color(0.800, 0.133, 0.133),
+	GuildFaction.MAGES_GUILD:     Color(0.133, 0.267, 0.800),
+	GuildFaction.TRASHFIGHTERS:   Color(0.133, 0.667, 0.133),
+	GuildFaction.BARDS_COLLEGE:   Color(0.533, 0.133, 0.800),
+	GuildFaction.GOURMET_GUILD:   Color(0.867, 0.533, 0.000),
+	GuildFaction.SHADOW_LEGION:   Color(0.333, 0.333, 0.333),
+}
+
+const GUILD_DISPLAY_NAMES: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION: "Imperial Legion",
+	GuildFaction.MAGES_GUILD:     "Mages Guild",
+	GuildFaction.TRASHFIGHTERS:   "Trashfighters",
+	GuildFaction.BARDS_COLLEGE:   "Bards College",
+	GuildFaction.GOURMET_GUILD:   "Gourmet Guild",
+	GuildFaction.SHADOW_LEGION:   "Shadow Legion",
+}
+
+# ---------------------------------------------------------------------------
+# Element color map
+# ---------------------------------------------------------------------------
+const ELEMENT_COLORS: Dictionary = {
+	ElementType.FIRE:     Color(1.0, 0.3, 0.0),
+	ElementType.STORM:    Color(1.0, 0.9, 0.2),
+	ElementType.FROST:    Color(0.5, 0.9, 1.0),
+	ElementType.POISON:   Color(0.0, 0.0, 0.0),
+	ElementType.MAGIC:    Color(0.533, 0.133, 0.800),
+	ElementType.PHYSICAL: Color(0.58, 0.48, 0.40),
+	ElementType.HEAL:     Color(0.3, 0.9, 0.3),
+	ElementType.SANGUINE: Color(0.5, 0.0, 0.1),
+	ElementType.HEX:      Color(0.2, 0.1, 0.9),
+	ElementType.SKEWER:   Color("#555555"),
+}

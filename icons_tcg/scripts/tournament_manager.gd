@@ -52,7 +52,7 @@ func start_tournament(bracket: TournamentBracket, existing_progress: BracketProg
 	if existing_progress != null:
 		progress = existing_progress
 	else:
-		progress = BracketProgress.create_for(bracket.bracket_id)
+		progress = TournamentMgr.get_or_create(bracket.bracket_id)
 
 	# Initialize round counter for a brand-new run.
 	if progress.current_round == -1:

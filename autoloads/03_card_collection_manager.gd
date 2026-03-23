@@ -1,6 +1,6 @@
-## CardCollectionMgr — tracks which cards the player owns, in what quantities,
-## and maintains the player's saved decks.
+## CardCollectionMgr — tracks which cards the player owns and in what quantities.
 ## Season filtering happens HERE at the read boundary (invariant #2).
+## Deck management has been moved to DeckMgr (autoload #6).
 extends Node
 
 signal card_added(card_id: StringName, source: String)
@@ -8,9 +8,6 @@ signal card_removed(card_id: StringName)
 
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
-
-## Player-authored decks.
-var player_decks: Array[DeckDefinition] = []
 
 # ---------------------------------------------------------------------------
 # Card ownership
@@ -61,42 +58,17 @@ func get_available_cards(seasons: Array) -> Array[CardDefinition]:
 	return result
 
 # ---------------------------------------------------------------------------
-# Deck helpers
-# ---------------------------------------------------------------------------
-
-## Returns the type vector [Living, Undead, Mech] for a deck.
-func get_deck_type_vector(deck: DeckDefinition) -> Vector3i:
-	return deck.get_type_vector(CardDatabase)
-
-# ---------------------------------------------------------------------------
 # Serialization helpers (called by SaveManager)
 # ---------------------------------------------------------------------------
 
 func serialize() -> Dictionary:
-	var decks_data: Array = []
-	for deck: DeckDefinition in player_decks:
-		var ids: Array = []
-		for cid: StringName in deck.card_ids:
-			ids.append(str(cid))
-		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids})
 	var owned_data: Dictionary = {}
 	for id: StringName in owned_cards.keys():
 		owned_data[str(id)] = owned_cards[id]
-	return {
-		"owned_cards": owned_data,
-		"player_decks": decks_data,
-	}
+	return {"owned_cards": owned_data}
 
 func deserialize(data: Dictionary) -> void:
 	owned_cards.clear()
-	player_decks.clear()
 	if data.has("owned_cards"):
 		for key: String in data["owned_cards"].keys():
 			owned_cards[StringName(key)] = data["owned_cards"][key]
-	if data.has("player_decks"):
-		for deck_data: Dictionary in data["player_decks"]:
-			var deck: DeckDefinition = DeckDefinition.new()
-			deck.deck_name = deck_data.get("deck_name", "")
-			for cid: String in deck_data.get("card_ids", []):
-				deck.card_ids.append(StringName(cid))
-			player_decks.append(deck)
