@@ -59,11 +59,10 @@ func _ready() -> void:
 	_build_humanoid_mesh()
 
 func _build_humanoid_mesh() -> void:
-	var skin_mat := StandardMaterial3D.new()
-	skin_mat.albedo_color = Color(0.85, 0.75, 0.55)
+	var skin_mat: ShaderMaterial = preload("res://ff27/materials/toon_player.tres")
 
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.3, 0.3, 0.3)
+	var dark_mat: ShaderMaterial = preload("res://ff27/materials/toon_player.tres").duplicate() as ShaderMaterial
+	dark_mat.set_shader_parameter("albedo_color", Color(0.3, 0.3, 0.3))
 
 	# Body — centered at CharacterBody3D origin (capsule center)
 	var body := MeshInstance3D.new()

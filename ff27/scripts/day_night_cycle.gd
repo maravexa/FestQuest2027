@@ -1,0 +1,308 @@
+## Day/night cycle controller for the FF27 overworld.
+## Manages the single DirectionalLight3D and WorldEnvironment over time.
+## Rotates a sun/moon light, interpolates environment properties across four phases,
+## and blends zone-specific fog tinting on territory changes.
+class_name DayNightCycle
+extends Node
+
+@export var cycle_duration: float = 600.0  ## Seconds for one full day (10 minutes).
+@export var start_time: float = 0.3  ## 0.0–1.0, start at morning (0.3 = mid-morning).
+@export var paused: bool = false
+
+var time_of_day: float = 0.3  ## 0.0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk.
+
+signal time_changed(time_of_day: float)
+signal phase_changed(phase_name: String)
+
+## Node references — assigned in _ready from the scene tree.
+var sun_light: DirectionalLight3D
+var world_env: WorldEnvironment
+
+## Current phase name for signal dedup.
+var _current_phase: String = ""
+
+## Zone fog tinting.
+var _zone_fog_tint: Color = Color(1, 1, 1)
+var _target_zone_fog_tint: Color = Color(1, 1, 1)
+var _fog_tint_speed: float = 0.5  ## Lerp speed for zone fog transitions (~2-3 sec).
+
+## DEBUG — remove before release
+var _fog_enabled: bool = true
+var _debug_time_presets: Array[float] = [0.25, 0.5, 0.75, 0.0]  # dawn, noon, dusk, midnight
+var _debug_preset_idx: int = 0
+
+## Phase keyframe structure.
+## time_start/time_end define the phase window. Properties are interpolated between phases.
+const PHASES: Array[Dictionary] = [
+	{  # NIGHT: 0.0 – 0.2 (and wraps from 0.85 – 1.0)
+		"name": "night",
+		"time_center": 0.0,
+		"sun_color": Color(0.4, 0.5, 0.8),
+		"sun_energy": 0.25,
+		"fog_color": Color(0.15, 0.15, 0.3),
+		"fog_density": 0.02,
+		"sky_top": Color(0.05, 0.05, 0.15),
+		"sky_horizon": Color(0.1, 0.1, 0.2),
+		"ambient_color": Color(0.2, 0.2, 0.35),
+		"ambient_energy": 0.15,
+		"glow_intensity": 0.6,
+	},
+	{  # DAWN: 0.2 – 0.35
+		"name": "dawn",
+		"time_center": 0.25,
+		"sun_color": Color(1.0, 0.7, 0.5),
+		"sun_energy": 0.6,
+		"fog_color": Color(0.8, 0.6, 0.5),
+		"fog_density": 0.015,
+		"sky_top": Color(0.5, 0.5, 0.8),
+		"sky_horizon": Color(0.9, 0.6, 0.4),
+		"ambient_color": Color(0.6, 0.5, 0.5),
+		"ambient_energy": 0.3,
+		"glow_intensity": 0.4,
+	},
+	{  # DAY: 0.35 – 0.65
+		"name": "day",
+		"time_center": 0.5,
+		"sun_color": Color(1.0, 0.95, 0.8),
+		"sun_energy": 1.0,
+		"fog_color": Color(0.75, 0.7, 0.6),
+		"fog_density": 0.008,
+		"sky_top": Color(0.3, 0.5, 0.9),
+		"sky_horizon": Color(0.7, 0.75, 0.8),
+		"ambient_color": Color(0.7, 0.7, 0.75),
+		"ambient_energy": 0.4,
+		"glow_intensity": 0.4,
+	},
+	{  # DUSK: 0.65 – 0.85
+		"name": "dusk",
+		"time_center": 0.75,
+		"sun_color": Color(1.0, 0.4, 0.2),
+		"sun_energy": 0.5,
+		"fog_color": Color(0.6, 0.3, 0.3),
+		"fog_density": 0.015,
+		"sky_top": Color(0.2, 0.15, 0.4),
+		"sky_horizon": Color(0.8, 0.4, 0.2),
+		"ambient_color": Color(0.5, 0.3, 0.4),
+		"ambient_energy": 0.25,
+		"glow_intensity": 0.5,
+	},
+]
+
+## Zone fog tint colors — multiplied with base fog color per territory.
+const ZONE_FOG_TINTS: Dictionary = {
+	ZoneData.Territory.PARKING_LOT: Color(0.7, 0.7, 0.65),
+	ZoneData.Territory.THE_CAPITOL: Color(0.8, 0.6, 0.4),
+	ZoneData.Territory.MURKWATER_MARSH: Color(0.4, 0.5, 0.6),
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: Color(0.5, 0.7, 0.4),
+	ZoneData.Territory.PINEFROST_MOUNTAIN: Color(0.6, 0.7, 0.9),
+}
+
+
+func _ready() -> void:
+	time_of_day = start_time
+
+	# Find nodes in the scene tree.
+	sun_light = _find_child_of_type(get_tree().current_scene, "DirectionalLight3D") as DirectionalLight3D
+	world_env = _find_child_of_type(get_tree().current_scene, "WorldEnvironment") as WorldEnvironment
+
+	if sun_light:
+		# Disable shadows per performance budget.
+		sun_light.shadow_enabled = false
+
+	# Connect to ZoneManager territory_changed signal.
+	var zone_mgr: Node = get_tree().current_scene.find_child("ZoneManager", true, false)
+	if zone_mgr and zone_mgr.has_signal("territory_changed"):
+		zone_mgr.territory_changed.connect(_on_territory_changed)
+
+	# Initial update.
+	_update_sun()
+	_update_environment()
+	_emit_phase_if_changed()
+
+
+func _physics_process(delta: float) -> void:
+	if paused:
+		return
+
+	time_of_day += delta / cycle_duration
+	if time_of_day >= 1.0:
+		time_of_day -= 1.0
+
+	_update_sun()
+	_update_environment()
+	_emit_phase_if_changed()
+
+	# Smooth zone fog tint transition.
+	_zone_fog_tint = _zone_fog_tint.lerp(_target_zone_fog_tint, _fog_tint_speed * delta)
+
+	time_changed.emit(time_of_day)
+
+
+# DEBUG — remove before release
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_T:  # Cycle time presets: dawn, noon, dusk, midnight
+				time_of_day = _debug_time_presets[_debug_preset_idx]
+				_debug_preset_idx = (_debug_preset_idx + 1) % _debug_time_presets.size()
+				_update_sun()
+				_update_environment()
+				_emit_phase_if_changed()
+				time_changed.emit(time_of_day)
+				push_warning("DayNightCycle DEBUG: time jumped to %.2f (%s)" % [time_of_day, _get_phase_name()])
+			KEY_Y:  # Toggle cycle pause
+				paused = not paused
+				push_warning("DayNightCycle DEBUG: paused = %s" % str(paused))
+			KEY_G:  # Toggle fog
+				_fog_enabled = not _fog_enabled
+				if world_env and world_env.environment:
+					world_env.environment.fog_enabled = _fog_enabled
+				push_warning("DayNightCycle DEBUG: fog = %s" % str(_fog_enabled))
+
+
+func _update_sun() -> void:
+	if not sun_light:
+		return
+
+	# Rotate the light: full 360° over one cycle.
+	# At noon (0.5): sun high above. At midnight (0.0): from below/opposite side.
+	var angle: float = time_of_day * TAU
+	sun_light.rotation.x = -angle + PI * 0.25
+
+	# Interpolate sun color and energy.
+	var props: Dictionary = _get_interpolated_properties()
+	sun_light.light_color = props["sun_color"]
+	sun_light.light_energy = props["sun_energy"]
+
+
+func _update_environment() -> void:
+	if not world_env or not world_env.environment:
+		return
+
+	var env: Environment = world_env.environment
+	var props: Dictionary = _get_interpolated_properties()
+
+	# Fog.
+	if _fog_enabled:
+		env.fog_enabled = true
+		var base_fog: Color = props["fog_color"]
+		env.fog_light_color = Color(
+			base_fog.r * _zone_fog_tint.r,
+			base_fog.g * _zone_fog_tint.g,
+			base_fog.b * _zone_fog_tint.b
+		)
+		env.fog_density = props["fog_density"]
+		env.fog_sun_scatter = 0.3
+
+	# Sky — update ProceduralSkyMaterial if available.
+	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
+		var sky_mat: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
+		sky_mat.sky_top_color = props["sky_top"]
+		sky_mat.sky_horizon_color = props["sky_horizon"]
+
+	# Ambient light.
+	env.ambient_light_color = props["ambient_color"]
+	env.ambient_light_energy = props["ambient_energy"]
+
+	# Glow/bloom.
+	env.glow_enabled = true
+	env.glow_intensity = props["glow_intensity"]
+	env.glow_bloom = 0.3
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 1.0
+	# Enable only levels 1 and 2 for performance.
+	env.set_glow_level(0, true)
+	env.set_glow_level(1, true)
+	for i: int in range(2, 7):
+		env.set_glow_level(i, false)
+
+	# Tonemap (nice-to-have, may not fully work on Compatibility).
+	env.tonemap_mode = Environment.TONE_MAP_FILMIC
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 1.0
+
+	# Adjustments.
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.9
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.05
+
+
+## Returns interpolated properties between the two nearest phase keyframes.
+func _get_interpolated_properties() -> Dictionary:
+	# Find which two phases we're between by sorting phases by circular distance.
+	var best_a: Dictionary = PHASES[0]
+	var best_b: Dictionary = PHASES[0]
+	var best_a_dist: float = 1.0
+	var best_b_dist: float = 1.0
+
+	# Find two closest phase centers.
+	var sorted_phases: Array[Dictionary] = []
+	for phase: Dictionary in PHASES:
+		var dist: float = _circular_distance(time_of_day, phase["time_center"])
+		sorted_phases.append({"phase": phase, "dist": dist})
+
+	sorted_phases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+
+	best_a = sorted_phases[0]["phase"]
+	best_b = sorted_phases[1]["phase"]
+
+	# Calculate blend factor between the two closest phases.
+	var dist_a: float = sorted_phases[0]["dist"]
+	var dist_b: float = sorted_phases[1]["dist"]
+	var total: float = dist_a + dist_b
+	var blend: float = 0.0
+	if total > 0.001:
+		blend = dist_a / total  # 0 = fully A, 1 = fully B
+
+	var result: Dictionary = {}
+	for key: String in best_a.keys():
+		if key == "name" or key == "time_center":
+			continue
+		var val_a: Variant = best_a[key]
+		var val_b: Variant = best_b[key]
+		if val_a is Color:
+			result[key] = (val_a as Color).lerp(val_b as Color, blend)
+		elif val_a is float:
+			result[key] = lerpf(val_a as float, val_b as float, blend)
+	return result
+
+
+## Circular distance on [0, 1) range, accounting for wrap-around.
+func _circular_distance(a: float, b: float) -> float:
+	var d: float = absf(a - b)
+	return minf(d, 1.0 - d)
+
+
+func _get_phase_name() -> String:
+	var best_name: String = "night"
+	var best_dist: float = 1.0
+	for phase: Dictionary in PHASES:
+		var dist: float = _circular_distance(time_of_day, phase["time_center"])
+		if dist < best_dist:
+			best_dist = dist
+			best_name = phase["name"]
+	return best_name
+
+
+func _emit_phase_if_changed() -> void:
+	var new_phase: String = _get_phase_name()
+	if new_phase != _current_phase:
+		_current_phase = new_phase
+		phase_changed.emit(_current_phase)
+
+
+func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
+	if new_territory in ZONE_FOG_TINTS:
+		_target_zone_fog_tint = ZONE_FOG_TINTS[new_territory]
+
+
+## Recursively find a child node of a specific class.
+func _find_child_of_type(node: Node, type_name: String) -> Node:
+	if node.get_class() == type_name:
+		return node
+	for child: Node in node.get_children():
+		var found: Node = _find_child_of_type(child, type_name)
+		if found:
+			return found
+	return null

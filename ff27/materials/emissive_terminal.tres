@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="1_emissive"]
+
+[resource]
+shader = ExtResource("1_emissive")
+shader_parameter/emission_color = Color(0, 0.8, 0.7, 1)
+shader_parameter/emission_energy = 2.5
+shader_parameter/pulse_speed = 1.5
+shader_parameter/pulse_min = 0.7
