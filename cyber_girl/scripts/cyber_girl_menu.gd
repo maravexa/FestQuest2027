@@ -14,10 +14,13 @@ const BOOT_DURATION := 0.8
 
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
+const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
+const SaveLoadScene: PackedScene = preload("res://cyber_girl/scenes/save_load_panel.tscn")
 
 var current_tab: int = 1
 var is_sliding: bool = false
 var panel_width: float
+var _active_detail: Control = null
 
 @onready var _clip_container: Control = $MarginContainer/DeviceLayout/ClipContainer
 @onready var _panel_strip: HBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip
@@ -30,6 +33,8 @@ var panel_width: float
 @onready var _tab_btn0: Button = $MarginContainer/DeviceLayout/TabBar/Tab0Button
 @onready var _tab_btn1: Button = $MarginContainer/DeviceLayout/TabBar/Tab1Button
 @onready var _tab_btn2: Button = $MarginContainer/DeviceLayout/TabBar/Tab2Button
+@onready var _detail_container: Control = $MarginContainer/DeviceLayout/ClipContainer/DetailContainer
+@onready var _tab_bar: HBoxContainer = $MarginContainer/DeviceLayout/TabBar
 @onready var _boot_overlay: ColorRect = $BootOverlay
 @onready var _boot_label: Label = $BootOverlay/BootCenter/BootVBox/BootLabel
 @onready var _boot_progress: ProgressBar = $BootOverlay/BootCenter/BootVBox/BootProgressBar
@@ -41,6 +46,7 @@ const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
 	"festquest": "INITIALIZING NEURAL LINK...",
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
+	"save_load_detail": "ACCESSING SAVE ARCHIVE...",
 	"map_detail": "LOADING FESTIVAL GRID...",
 	"default": "BOOTING PROGRAM...",
 }
@@ -65,6 +71,7 @@ func _ready() -> void:
 func open() -> void:
 	current_tab = 1
 	_boot_overlay.visible = false
+	_close_detail()
 	if panel_width > 0.0:
 		_panel_strip.position.x = -panel_width
 	_update_tab_indicators()
@@ -192,9 +199,83 @@ func _launch_layer(layer_id: String) -> void:
 
 
 func _open_detail(detail_id: String) -> void:
+	var scene: PackedScene = null
+
+	match detail_id:
+		"inventory_detail":
+			scene = InventoryScene
+		"save_load_detail":
+			scene = SaveLoadScene
+		_:
+			push_warning("CyberGirlMenu: unknown detail_id '%s'" % detail_id)
+			return
+
 	_play_boot_sequence(detail_id, func() -> void:
-		# Stub: detail scenes are implemented in follow-up prompts.
-		push_warning("CyberGirlMenu: _open_detail stub called for '%s'" % detail_id)
+		_show_detail_scene(scene)
+	)
+
+
+func _show_detail_scene(scene: PackedScene) -> void:
+	if _active_detail:
+		_active_detail.queue_free()
+		_active_detail = null
+
+	_active_detail = scene.instantiate()
+	_detail_container.add_child(_active_detail)
+
+	if _active_detail is Control:
+		_active_detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	if "back_callback" in _active_detail:
+		_active_detail.back_callback = _close_detail
+
+	_detail_container.visible = true
+	_panel_strip.visible = false
+	_tab_bar.visible = false
+
+
+func _close_detail() -> void:
+	if _active_detail:
+		_active_detail.queue_free()
+		_active_detail = null
+
+	_detail_container.visible = false
+	_panel_strip.visible = true
+	_tab_bar.visible = true
+
+
+## Called by CyberGirlController before closing so any open detail is cleaned up.
+func close_cleanup() -> void:
+	_close_detail()
+
+
+# ---------------------------------------------------------------------------
+# Save toast
+# ---------------------------------------------------------------------------
+
+func _on_save_pressed() -> void:
+	var success: bool = SaveManager.save_game(0)
+	if success:
+		_show_save_toast("GAME SAVED", Color(0.3, 1.0, 0.6))
+	else:
+		_show_save_toast("SAVE FAILED", Color(1.0, 0.3, 0.3))
+
+
+func _show_save_toast(message: String, color: Color = Color(0.3, 1.0, 0.6)) -> void:
+	_boot_overlay.visible = true
+	_boot_label.text = message
+	_boot_label.add_theme_color_override("font_color", color)
+	_boot_progress.visible = false
+	_boot_overlay.modulate.a = 0.0
+
+	var tween := create_tween()
+	tween.tween_property(_boot_overlay, "modulate:a", 1.0, 0.1)
+	tween.tween_interval(0.6)
+	tween.tween_property(_boot_overlay, "modulate:a", 0.0, 0.2)
+	tween.tween_callback(func() -> void:
+		_boot_overlay.visible = false
+		_boot_progress.visible = true
+		_boot_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
 	)
 
 
@@ -291,7 +372,7 @@ func _populate_controls_panel() -> void:
 
 	var save_item := _make_item("Save", "Write to slot", "S",
 		Color(0.3, 1.0, 0.4), Color(0.0, 0.2, 0.05))
-	save_item.pressed.connect(func() -> void: SaveManager.save_game(0))
+	save_item.pressed.connect(_on_save_pressed)
 	_controls_panel.add_child(save_item)
 
 	var load_item := _make_item("Load", "Restore from slot", "L",
