@@ -18,7 +18,9 @@ const CAMERA_DISTANCE: float = 8.0        # meters behind player
 const CAMERA_HEIGHT: float = 2.0          # meters above player pivot
 const CAMERA_PITCH_MIN: float = -70.0     # degrees (looking up limit)
 const CAMERA_PITCH_MAX: float = -15.0     # degrees (not quite horizontal)
-const CAMERA_AUTO_CENTER_SPEED: float = 2.0   # lerp factor for auto-centering
+const AUTO_CENTER_DELAY: float = 2.0              # seconds of steady movement before auto-center engages
+const AUTO_CENTER_SPEED: float = 1.5               # lerp factor — intentionally slow
+const DIRECTION_STABLE_THRESHOLD: float = 0.1       # radians/sec — heading must be this still
 const MOUSE_ACTIVE_COOLDOWN: float = 0.3  # seconds before auto-center resumes
 const CAMERA_START_PITCH: float = -25.0   # degrees, initial camera angle
 
@@ -28,6 +30,9 @@ const FLOOR_SNAP_LENGTH: float = 0.5
 
 var _input_enabled: bool = true
 var _mouse_cooldown: float = 0.0
+var _steady_move_timer: float = 0.0
+var _last_model_yaw: float = 0.0
+var _auto_center_active: bool = false
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -160,14 +165,11 @@ func _physics_process(delta: float) -> void:
 	input_dir = input_dir.normalized()
 
 	if input_dir.length_squared() > 0.01:
-		# Choose movement reference: camera when mouse-aiming, player model when auto-centering
-		var use_camera_ref := _mouse_cooldown > 0.0 or input_dir.length() < 0.1
-		var ref_node := camera_gimbal if use_camera_ref else player_model
-
-		var forward := -ref_node.global_basis.z
+		# Movement is always camera-relative
+		var forward := -camera_gimbal.global_basis.z
 		forward.y = 0.0
 		forward = forward.normalized()
-		var right := ref_node.global_basis.x
+		var right := camera_gimbal.global_basis.x
 		right.y = 0.0
 		right = right.normalized()
 
@@ -183,18 +185,35 @@ func _physics_process(delta: float) -> void:
 			player_model.rotation.y, target_angle, ROTATION_SPEED * delta
 		)
 
-		# Auto-center camera behind player when mouse is not recently active
+		# --- Auto-center: only after sustained steady movement ---
 		if _mouse_cooldown <= 0.0:
-			var angle_diff = angle_difference(camera_gimbal.rotation.y, player_model.rotation.y)
-			if absf(angle_diff) > deg_to_rad(5.0):
-				camera_gimbal.rotation.y = lerp_angle(
-					camera_gimbal.rotation.y,
-					player_model.rotation.y,
-					CAMERA_AUTO_CENTER_SPEED * delta
-				)
+			# Check if the player's heading has been stable (not turning)
+			var yaw_rate := abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
+			if yaw_rate < DIRECTION_STABLE_THRESHOLD:
+				_steady_move_timer += delta
+			else:
+				_steady_move_timer = 0.0
+			_last_model_yaw = player_model.rotation.y
+
+			# Only engage auto-center after sustained steady walking
+			if _steady_move_timer > AUTO_CENTER_DELAY:
+				_auto_center_active = true
+		else:
+			_steady_move_timer = 0.0
+			_auto_center_active = false
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		_steady_move_timer = 0.0
+		_auto_center_active = false
+
+	# Apply auto-center rotation separately
+	if _auto_center_active:
+		camera_gimbal.rotation.y = lerp_angle(
+			camera_gimbal.rotation.y,
+			player_model.rotation.y,
+			AUTO_CENTER_SPEED * delta
+		)
 
 	move_and_slide()
 
