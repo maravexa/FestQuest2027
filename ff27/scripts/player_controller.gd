@@ -23,12 +23,17 @@ const AUTO_CENTER_SPEED: float = 1.5               # lerp factor — intentional
 const DIRECTION_STABLE_THRESHOLD: float = 0.1       # radians/sec — heading must be this still
 const MOUSE_ACTIVE_COOLDOWN: float = 0.3  # seconds before auto-center resumes
 const CAMERA_START_PITCH: float = -25.0   # degrees, initial camera angle
+const CAMERA_DISTANCE_MIN: float = 2.0      # closest zoom — tight over-the-shoulder
+const CAMERA_DISTANCE_MAX: float = 16.0     # furthest zoom — wide overhead view
+const CAMERA_ZOOM_STEP: float = 1.0         # meters per scroll tick
+const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
 const FLOOR_SNAP_LENGTH: float = 0.5
 
 var _input_enabled: bool = true
+var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _mouse_cooldown: float = 0.0
 var _steady_move_timer: float = 0.0
 var _last_model_yaw: float = 0.0
@@ -132,6 +137,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_target_camera_distance = maxf(_target_camera_distance - CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MIN)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_target_camera_distance = minf(_target_camera_distance + CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MAX)
+
 	if event is InputEventMouseMotion and event.relative.length() > 2.0:
 		# Yaw: rotate gimbal left/right
 		camera_gimbal.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
@@ -159,6 +170,9 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
+	# Zoom lerp runs even when input is disabled so in-progress transitions finish cleanly.
+	camera.position.z = lerpf(camera.position.z, _target_camera_distance, CAMERA_ZOOM_SMOOTH * delta)
+
 	if not _input_enabled:
 		return
 
