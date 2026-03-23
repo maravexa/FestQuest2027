@@ -1,0 +1,506 @@
+## WorldBuilder — instantiates all buildings, gates, props, and paths at runtime.
+## Added as a child of the overworld scene, runs after TerrainGenerator.
+class_name WorldBuilder
+extends Node3D
+
+const TOON_SHADER: Shader = preload("res://ff27/shaders/toon.gdshader")
+const EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
+
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _terrain: TerrainGenerator
+
+
+func _ready() -> void:
+	_rng.seed = 42
+	_terrain = get_parent().get_node_or_null("TerrainGenerator")
+	call_deferred("_build_world")
+
+
+func _build_world() -> void:
+	_build_landmarks()
+	_build_guild_offices()
+	_build_gates()
+	_build_props()
+	_build_paths()
+
+
+# ── Landmarks ──────────────────────────────────────────────────────────────────
+
+func _build_landmarks() -> void:
+	_place_building("res://ff27/scenes/buildings/imperial_palace.tscn", 2, Vector3(5.0, 0.0, 5.0))
+	_place_building("res://ff27/scenes/buildings/gourmet_hall.tscn", 5, Vector3(-5.0, 0.0, -3.0))
+	_place_building("res://ff27/scenes/buildings/bards_amphitheater.tscn", 8, Vector3.ZERO)
+	_place_building("res://ff27/scenes/buildings/trashfighter_outpost.tscn", 7, Vector3.ZERO)
+	_place_building("res://ff27/scenes/buildings/mages_spire.tscn", 1, Vector3.ZERO)
+
+
+func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: float = 0.0) -> void:
+	var scene: PackedScene = load(scene_path)
+	if not scene:
+		push_warning("WorldBuilder: could not load " + scene_path)
+		return
+	var instance: Node3D = scene.instantiate()
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	instance.position = center + offset
+	instance.rotation.y = rot_y
+	add_child(instance)
+
+
+# ── Guild Offices ──────────────────────────────────────────────────────────────
+
+func _build_guild_offices() -> void:
+	var office_scene: PackedScene = load("res://ff27/scenes/buildings/guild_office.tscn")
+	if not office_scene:
+		push_warning("WorldBuilder: could not load guild_office.tscn")
+		return
+
+	var guilds: Array = [
+		ZoneData.Guild.IMPERIAL_LEGION,
+		ZoneData.Guild.MAGES_GUILD,
+		ZoneData.Guild.TRASHFIGHTERS,
+		ZoneData.Guild.GOURMET_GUILD,
+		ZoneData.Guild.BARDS_COLLEGE,
+	]
+	var guild_colors: Array[Color] = [
+		Color(0.7, 0.15, 0.12),
+		Color(0.2, 0.4, 0.9),
+		Color(0.2, 0.6, 0.15),
+		Color(0.9, 0.5, 0.1),
+		Color(0.6, 0.2, 0.8),
+	]
+	var tints: Array[Color] = [
+		Color(0.62, 0.55, 0.5),
+		Color(0.55, 0.58, 0.62),
+		Color(0.58, 0.6, 0.52),
+		Color(0.63, 0.57, 0.48),
+		Color(0.58, 0.52, 0.58),
+	]
+
+	# Place along the border between cells 2 and 5 (z ~ -80, x around 50-70)
+	var base_x: float = 48.0
+	var base_z: float = -80.0
+	var base_y: float = 12.0  # midpoint of cell 2 (14) and cell 5 (10) elevations
+
+	for i in range(guilds.size()):
+		var office: Node3D = office_scene.instantiate()
+		office.position = Vector3(base_x + float(i) * 5.0, base_y, base_z)
+
+		add_child(office)
+
+		# Tint the main room material
+		var main_mesh: MeshInstance3D = office.get_node_or_null("MainRoom")
+		if main_mesh:
+			var mat: ShaderMaterial = _make_toon_material(tints[i])
+			main_mesh.set_surface_override_material(0, mat)
+
+		# Set emissive sign color per guild
+		var sign_mesh: MeshInstance3D = office.get_node_or_null("Sign")
+		if sign_mesh:
+			var emat: ShaderMaterial = _make_emissive_material(guild_colors[i], 2.0, 0.0)
+			sign_mesh.set_surface_override_material(0, emat)
+
+
+# ── Gates ──────────────────────────────────────────────────────────────────────
+
+func _build_gates() -> void:
+	# Gate definitions: [from_cell, to_cell, required_visit, style]
+	var gate_defs: Array = [
+		[6, 3, -1, &"stone"],       # driveway — always open
+		[3, 2, 3, &"stone"],        # parking to capitol
+		[2, 5, 2, &"stone"],        # capitol inner
+		[5, 8, 5, &"vine"],         # capitol to marsh
+		[8, 9, 8, &"vine"],         # marsh deep
+		[8, 7, 8, &"scrap"],        # marsh to highlands
+		[7, 4, 7, &"scrap"],        # highlands inner
+		[4, 1, 4, &"ice"],          # highlands to peak
+		[1, 2, -1, &"stone"],       # peak return — always open
+		[5, 4, 4, &"scrap"],        # shortcut
+	]
+
+	var gate_scene: PackedScene = load("res://ff27/scenes/gates/zone_gate.tscn")
+	if not gate_scene:
+		push_warning("WorldBuilder: could not load zone_gate.tscn")
+		return
+
+	for def: Array in gate_defs:
+		var from_cell: int = def[0]
+		var to_cell: int = def[1]
+		var required_visit: int = def[2]
+		var style: StringName = def[3]
+
+		var gate: Node3D = gate_scene.instantiate()
+
+		var pos_a: Vector3 = ZoneData.get_cell_center(from_cell)
+		var pos_b: Vector3 = ZoneData.get_cell_center(to_cell)
+		var midpoint: Vector3 = (pos_a + pos_b) / 2.0
+
+		gate.position = midpoint
+
+		# Rotate gate perpendicular to the path
+		var direction: Vector3 = (pos_b - pos_a).normalized()
+		gate.rotation.y = atan2(direction.x, direction.z)
+
+		gate.required_cell_visited = required_visit
+		gate.gate_style = style
+		gate.gate_territory = ZoneData.CELLS[to_cell].display_name
+
+		add_child(gate)
+
+		# Apply style-specific materials
+		_apply_gate_style(gate, style)
+
+
+func _apply_gate_style(gate: Node3D, style: StringName) -> void:
+	var left_post: MeshInstance3D = gate.get_node_or_null("GateMesh/LeftPost")
+	var right_post: MeshInstance3D = gate.get_node_or_null("GateMesh/RightPost")
+	var barrier: MeshInstance3D = gate.get_node_or_null("GateMesh/Barrier")
+
+	match style:
+		&"vine":
+			var post_mat: ShaderMaterial = _make_toon_material(Color(0.35, 0.3, 0.2))
+			var barrier_mat: ShaderMaterial = _make_toon_material(Color(0.25, 0.4, 0.15))
+			if left_post:
+				left_post.set_surface_override_material(0, post_mat)
+			if right_post:
+				right_post.set_surface_override_material(0, post_mat)
+			if barrier:
+				barrier.set_surface_override_material(0, barrier_mat)
+		&"scrap":
+			var post_mat: ShaderMaterial = _make_toon_material(Color(0.4, 0.38, 0.3))
+			var barrier_mat: ShaderMaterial = _make_toon_material(Color(0.45, 0.4, 0.32))
+			if left_post:
+				left_post.set_surface_override_material(0, post_mat)
+			if right_post:
+				right_post.set_surface_override_material(0, _make_toon_material(Color(0.42, 0.36, 0.28)))
+			if barrier:
+				barrier.set_surface_override_material(0, barrier_mat)
+		&"ice":
+			var post_mat: ShaderMaterial = _make_toon_material(Color(0.7, 0.8, 0.9))
+			var barrier_mat: ShaderMaterial = _make_toon_material(Color(0.6, 0.75, 0.9))
+			if left_post:
+				left_post.set_surface_override_material(0, post_mat)
+			if right_post:
+				right_post.set_surface_override_material(0, post_mat)
+			if barrier:
+				barrier.set_surface_override_material(0, barrier_mat)
+		# "stone" is default in the scene, no changes needed
+
+
+# ── Props ──────────────────────────────────────────────────────────────────────
+
+func _build_props() -> void:
+	# Prop placement per cell: [cell_id, tree_type, tree_count, barrels, benches, stalls, rocks, lanterns, signs]
+	var cell_props: Array = [
+		[1, &"pine", 6, 1, 0, 0, 8, 2, 1],
+		[2, &"oak", 3, 3, 4, 3, 0, 4, 2],
+		[3, &"oak", 1, 2, 1, 0, 0, 2, 1],
+		[4, &"pine", 5, 2, 0, 0, 5, 1, 1],
+		[5, &"oak", 3, 4, 3, 4, 0, 5, 2],
+		[6, &"none", 0, 1, 1, 0, 0, 2, 1],
+		[7, &"pine", 4, 3, 1, 0, 4, 2, 1],
+		[8, &"willow", 4, 2, 2, 0, 2, 3, 1],
+		[9, &"willow", 5, 1, 0, 0, 3, 1, 0],
+	]
+
+	var tree_scenes: Dictionary = {
+		&"pine": preload("res://ff27/scenes/props/tree_pine.tscn"),
+		&"oak": preload("res://ff27/scenes/props/tree_oak.tscn"),
+		&"willow": preload("res://ff27/scenes/props/tree_willow.tscn"),
+	}
+	var barrel_scene: PackedScene = preload("res://ff27/scenes/props/barrel.tscn")
+	var bench_scene: PackedScene = preload("res://ff27/scenes/props/bench.tscn")
+	var stall_scene: PackedScene = preload("res://ff27/scenes/props/market_stall.tscn")
+	var rock_scene: PackedScene = preload("res://ff27/scenes/props/rock.tscn")
+	var lantern_scene: PackedScene = preload("res://ff27/scenes/props/lantern_post.tscn")
+	var sign_scene: PackedScene = preload("res://ff27/scenes/props/sign_post.tscn")
+
+	for def: Array in cell_props:
+		var cell_id: int = def[0]
+		var tree_type: StringName = def[1]
+		var tree_count: int = def[2]
+		var barrel_count: int = def[3]
+		var bench_count: int = def[4]
+		var stall_count: int = def[5]
+		var rock_count: int = def[6]
+		var lantern_count: int = def[7]
+		var sign_count: int = def[8]
+
+		var center: Vector3 = ZoneData.get_cell_center(cell_id)
+
+		# Trees — scatter randomly in cell
+		if tree_type != &"none" and tree_count > 0:
+			var positions: Array[Vector3] = _scatter_positions(cell_id, tree_count, 8.0, 16.0)
+			for pos: Vector3 in positions:
+				var tree: Node3D = tree_scenes[tree_type].instantiate()
+				tree.position = pos
+				tree.rotation.y = _rng.randf() * TAU
+				var s: float = _rng.randf_range(0.8, 1.2)
+				tree.scale = Vector3(s, s, s)
+				add_child(tree)
+
+		# Rocks
+		if rock_count > 0:
+			var positions: Array[Vector3] = _scatter_positions(cell_id, rock_count, 6.0, 17.0)
+			for pos: Vector3 in positions:
+				var rock: Node3D = rock_scene.instantiate()
+				rock.position = pos
+				rock.rotation.y = _rng.randf() * TAU
+				var sx: float = _rng.randf_range(0.7, 1.4)
+				var sy: float = _rng.randf_range(0.6, 1.2)
+				var sz: float = _rng.randf_range(0.7, 1.4)
+				rock.scale = Vector3(sx, sy, sz)
+				add_child(rock)
+
+		# Barrels — near center
+		if barrel_count > 0:
+			var positions: Array[Vector3] = _scatter_positions(cell_id, barrel_count, 4.0, 10.0)
+			for pos: Vector3 in positions:
+				var barrel: Node3D = barrel_scene.instantiate()
+				barrel.position = pos
+				barrel.rotation.y = _rng.randf() * TAU
+				add_child(barrel)
+
+		# Benches — near center
+		if bench_count > 0:
+			var positions: Array[Vector3] = _scatter_positions(cell_id, bench_count, 5.0, 12.0)
+			for pos: Vector3 in positions:
+				var bench: Node3D = bench_scene.instantiate()
+				bench.position = pos
+				bench.rotation.y = _rng.randf() * TAU
+				add_child(bench)
+
+		# Stalls — only in capitol cells
+		if stall_count > 0:
+			var positions: Array[Vector3] = _scatter_positions(cell_id, stall_count, 7.0, 14.0)
+			for pos: Vector3 in positions:
+				var stall_inst: Node3D = stall_scene.instantiate()
+				stall_inst.position = pos
+				stall_inst.rotation.y = _rng.randf() * TAU
+				add_child(stall_inst)
+
+		# Lanterns — along paths and near buildings
+		if lantern_count > 0:
+			var positions: Array[Vector3] = _place_lanterns(cell_id, lantern_count)
+			for pos: Vector3 in positions:
+				var lantern: Node3D = lantern_scene.instantiate()
+				lantern.position = pos
+				add_child(lantern)
+				# Set lantern color to match zone guild
+				_tint_lantern(lantern, cell_id)
+
+		# Signs
+		if sign_count > 0:
+			var positions: Array[Vector3] = _place_lanterns(cell_id, sign_count)
+			for pos: Vector3 in positions:
+				var sign_inst: Node3D = sign_scene.instantiate()
+				sign_inst.position = pos + Vector3(2.0, 0.0, 2.0)
+				add_child(sign_inst)
+				_tint_sign(sign_inst, cell_id)
+
+
+func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: float) -> Array[Vector3]:
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	var positions: Array[Vector3] = []
+	var cell_data: Dictionary = ZoneData.CELLS[cell_id]
+	var half_cell: float = 18.0  # stay within cell bounds (40/2 - margin)
+
+	for i in range(count):
+		var attempts: int = 0
+		while attempts < 20:
+			var dx: float = _rng.randf_range(-half_cell, half_cell)
+			var dz: float = _rng.randf_range(-half_cell, half_cell)
+			var dist: float = sqrt(dx * dx + dz * dz)
+
+			if dist >= min_dist and dist <= max_dist:
+				# Check not too close to path corridors
+				var world_pos: Vector3 = Vector3(center.x + dx, center.y, center.z + dz)
+				if not _is_on_path_corridor(world_pos):
+					positions.append(world_pos)
+					break
+			attempts += 1
+
+		if positions.size() < i + 1:
+			# Fallback: just place it at min_dist
+			var angle: float = _rng.randf() * TAU
+			var d: float = min_dist + 1.0
+			positions.append(Vector3(center.x + cos(angle) * d, center.y, center.z + sin(angle) * d))
+
+	return positions
+
+
+func _place_lanterns(cell_id: int, count: int) -> Array[Vector3]:
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	var connections: Array = ZoneData.CONNECTIONS.get(cell_id, [])
+	var positions: Array[Vector3] = []
+
+	# Place lanterns along paths to connected cells
+	for i in range(count):
+		if i < connections.size():
+			var neighbor_center: Vector3 = ZoneData.get_cell_center(connections[i])
+			var dir: Vector3 = (neighbor_center - center).normalized()
+			# Place at ~30% along the path, offset to the side
+			var path_pos: Vector3 = center + dir * 10.0
+			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x) * 2.5
+			path_pos += side
+			path_pos.y = center.y
+			positions.append(path_pos)
+		else:
+			# Extra lanterns near the building
+			var angle: float = _rng.randf() * TAU
+			var pos: Vector3 = center + Vector3(cos(angle) * 5.0, 0.0, sin(angle) * 5.0)
+			pos.y = center.y
+			positions.append(pos)
+
+	return positions
+
+
+func _is_on_path_corridor(pos: Vector3) -> bool:
+	# Check if position is within 4m of any path between connected cells
+	for cell_id: int in ZoneData.CONNECTIONS.keys():
+		var connections: Array = ZoneData.CONNECTIONS[cell_id]
+		var center_a: Vector3 = ZoneData.get_cell_center(cell_id)
+		for neighbor: int in connections:
+			if neighbor < cell_id:
+				continue  # avoid checking both directions
+			var center_b: Vector3 = ZoneData.get_cell_center(neighbor)
+			var dist: float = _point_to_segment_dist_xz(pos, center_a, center_b)
+			if dist < 4.0:
+				return true
+	return false
+
+
+func _point_to_segment_dist_xz(point: Vector3, seg_a: Vector3, seg_b: Vector3) -> float:
+	var px: float = point.x - seg_a.x
+	var pz: float = point.z - seg_a.z
+	var dx: float = seg_b.x - seg_a.x
+	var dz: float = seg_b.z - seg_a.z
+	var len_sq: float = dx * dx + dz * dz
+	if len_sq < 0.001:
+		return sqrt(px * px + pz * pz)
+	var t: float = clampf((px * dx + pz * dz) / len_sq, 0.0, 1.0)
+	var proj_x: float = dx * t - px
+	var proj_z: float = dz * t - pz
+	return sqrt(proj_x * proj_x + proj_z * proj_z)
+
+
+func _tint_lantern(lantern: Node3D, cell_id: int) -> void:
+	var color: Color = _get_zone_guild_color(cell_id)
+	var lamp: MeshInstance3D = lantern.get_node_or_null("Lantern")
+	if lamp:
+		var mat: ShaderMaterial = _make_emissive_material(color, 2.0, 0.5, 0.7)
+		lamp.set_surface_override_material(0, mat)
+
+
+func _tint_sign(sign_inst: Node3D, cell_id: int) -> void:
+	var color: Color = _get_zone_guild_color(cell_id)
+	var panel: MeshInstance3D = sign_inst.get_node_or_null("SignPanel")
+	if panel:
+		var mat: ShaderMaterial = _make_emissive_material(color, 1.5, 0.0)
+		panel.set_surface_override_material(0, mat)
+
+
+func _get_zone_guild_color(cell_id: int) -> Color:
+	var cell: Dictionary = ZoneData.CELLS[cell_id]
+	var hq_guild = cell.get("guild_hq")
+	if hq_guild != null and ZoneData.GUILD_COLORS.has(hq_guild):
+		return ZoneData.GUILD_COLORS[hq_guild]
+	# For cells without HQ, use territory color
+	match cell.territory:
+		ZoneData.Territory.PARKING_LOT:
+			return Color(0.6, 0.6, 0.5)
+		ZoneData.Territory.THE_CAPITOL:
+			return Color(0.9, 0.5, 0.1)
+		ZoneData.Territory.MURKWATER_MARSH:
+			return Color(0.6, 0.2, 0.8)
+		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS:
+			return Color(0.2, 0.6, 0.15)
+		ZoneData.Territory.PINEFROST_MOUNTAIN:
+			return Color(0.2, 0.4, 0.9)
+	return Color.WHITE
+
+
+# ── Paths ──────────────────────────────────────────────────────────────────────
+
+func _build_paths() -> void:
+	# Path definitions: [cell_a, cell_b, width, is_stone]
+	var path_defs: Array = [
+		[6, 3, 4.0, false],   # driveway
+		[3, 2, 3.0, true],    # parking to capitol
+		[2, 5, 3.0, true],    # capitol inner
+		[2, 1, 3.0, true],    # capitol to peak
+		[5, 8, 2.0, false],   # capitol to marsh
+		[8, 9, 2.0, false],   # marsh deep
+		[8, 7, 2.0, false],   # marsh to highlands
+		[7, 4, 2.0, false],   # highlands inner
+		[4, 1, 2.0, false],   # highlands to peak
+		[5, 4, 1.5, false],   # shortcut trail
+	]
+
+	for def: Array in path_defs:
+		var cell_a: int = def[0]
+		var cell_b: int = def[1]
+		var width: float = def[2]
+		var is_stone: bool = def[3]
+		_create_path_strip(cell_a, cell_b, width, is_stone)
+
+
+func _create_path_strip(cell_a: int, cell_b: int, width: float, is_stone: bool) -> void:
+	var pos_a: Vector3 = ZoneData.get_cell_center(cell_a)
+	var pos_b: Vector3 = ZoneData.get_cell_center(cell_b)
+
+	var color: Color = Color(0.5, 0.48, 0.45) if is_stone else Color(0.55, 0.45, 0.3)
+	var mat: ShaderMaterial = _make_toon_material(color)
+
+	# Number of segments to approximate terrain following
+	var segments: int = 8
+	var dir: Vector3 = pos_b - pos_a
+	var length: float = dir.length()
+	var seg_length: float = length / float(segments)
+	var dir_norm: Vector3 = dir.normalized()
+
+	for i in range(segments):
+		var t0: float = float(i) / float(segments)
+		var t1: float = float(i + 1) / float(segments)
+		var p0: Vector3 = pos_a.lerp(pos_b, t0)
+		var p1: Vector3 = pos_a.lerp(pos_b, t1)
+		var mid: Vector3 = (p0 + p1) / 2.0
+		mid.y += 0.08  # slightly above terrain
+
+		var mesh: BoxMesh = BoxMesh.new()
+		mesh.size = Vector3(width, 0.05, seg_length + 0.1)
+
+		var mesh_inst: MeshInstance3D = MeshInstance3D.new()
+		mesh_inst.mesh = mesh
+		mesh_inst.material_override = mat
+
+		# Position at segment midpoint, rotate to face direction
+		mesh_inst.position = mid
+		mesh_inst.rotation.y = atan2(dir_norm.x, dir_norm.z)
+
+		add_child(mesh_inst)
+
+
+# ── Material Helpers ───────────────────────────────────────────────────────────
+
+func _make_toon_material(color: Color) -> ShaderMaterial:
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = TOON_SHADER
+	mat.set_shader_parameter("albedo_color", color)
+	mat.set_shader_parameter("shadow_threshold", 0.4)
+	mat.set_shader_parameter("shadow_softness", 0.02)
+	mat.set_shader_parameter("shadow_color", Color(0.6, 0.5, 0.7, 1.0))
+	mat.set_shader_parameter("rim_power", 3.0)
+	mat.set_shader_parameter("rim_intensity", 0.3)
+	mat.set_shader_parameter("rim_color", Color(1.0, 1.0, 1.0, 1.0))
+	mat.set_shader_parameter("use_vertex_color", false)
+	return mat
+
+
+func _make_emissive_material(color: Color, energy: float = 2.0, pulse_spd: float = 0.0, pulse_mn: float = 0.7) -> ShaderMaterial:
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = EMISSIVE_SHADER
+	mat.set_shader_parameter("emission_color", color)
+	mat.set_shader_parameter("emission_energy", energy)
+	mat.set_shader_parameter("pulse_speed", pulse_spd)
+	mat.set_shader_parameter("pulse_min", pulse_mn)
+	return mat

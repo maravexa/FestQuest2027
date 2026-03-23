@@ -1,0 +1,196 @@
+[gd_scene load_steps=30 format=3 uid="uid://mages_spire"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="mat_base"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.45, 0.45, 0.5, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.55, 0.55, 0.6, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_spire"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.55, 0.65, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.6, 0.65, 0.75, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_crystal"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.4, 0.55, 0.85, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.5, 0.65, 0.95, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_buttress"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.5, 0.55, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.6, 0.6, 0.65, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_entrance"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.15, 0.15, 0.2, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.25, 0.25, 0.3, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_crystal_emissive"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(0.2, 0.4, 0.9, 1)
+shader_parameter/emission_energy = 3.5
+shader_parameter/pulse_speed = 1.5
+shader_parameter/pulse_min = 0.5
+
+[sub_resource type="ShaderMaterial" id="mat_base_emissive"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(0.2, 0.4, 0.9, 1)
+shader_parameter/emission_energy = 1.5
+shader_parameter/pulse_speed = 0.0
+shader_parameter/pulse_min = 0.0
+
+[sub_resource type="CylinderMesh" id="mesh_base_ring"]
+top_radius = 4.0
+bottom_radius = 4.0
+height = 0.5
+
+[sub_resource type="CylinderMesh" id="mesh_spire_lower"]
+top_radius = 1.5
+bottom_radius = 1.5
+height = 10.0
+
+[sub_resource type="CylinderMesh" id="mesh_spire_upper"]
+top_radius = 1.0
+bottom_radius = 1.0
+height = 4.0
+
+[sub_resource type="PrismMesh" id="mesh_crystal"]
+size = Vector3(0.5, 3, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_buttress"]
+size = Vector3(0.3, 6, 0.3)
+
+[sub_resource type="BoxMesh" id="mesh_entrance"]
+size = Vector3(1, 2.5, 0.2)
+
+[sub_resource type="CylinderMesh" id="mesh_base_glow"]
+top_radius = 4.1
+bottom_radius = 4.1
+height = 0.1
+
+[sub_resource type="BoxShape3D" id="collision_spire"]
+size = Vector3(3, 14, 3)
+
+[node name="MagesSpire" type="StaticBody3D"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 0)
+shape = SubResource("collision_spire")
+
+[node name="BaseRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+mesh = SubResource("mesh_base_ring")
+material_override = SubResource("mat_base")
+
+[node name="BaseGlow" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("mesh_base_glow")
+material_override = SubResource("mat_base_emissive")
+
+[node name="SpireLower" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
+mesh = SubResource("mesh_spire_lower")
+material_override = SubResource("mat_spire")
+
+[node name="SpireUpper" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 12, 0)
+mesh = SubResource("mesh_spire_upper")
+material_override = SubResource("mat_spire")
+
+[node name="Crystal1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 15, 0)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal")
+
+[node name="Crystal1Glow" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 15, 0)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal_emissive")
+
+[node name="Crystal2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -0.6, 15, 0)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal")
+
+[node name="Crystal2Glow" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -0.6, 15, 0)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal_emissive")
+
+[node name="Crystal3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0.6)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal")
+
+[node name="Crystal3Glow" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0.6)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal_emissive")
+
+[node name="Crystal4" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 15, -0.6)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal")
+
+[node name="Crystal4Glow" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 15, -0.6)
+mesh = SubResource("mesh_crystal")
+material_override = SubResource("mat_crystal_emissive")
+
+[node name="Buttress1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.5, -0.866, 0, 0.866, 0.5, 2.5, 3, 0)
+mesh = SubResource("mesh_buttress")
+material_override = SubResource("mat_buttress")
+
+[node name="Buttress2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0.866, 0, -0.866, 0.5, -2.5, 3, 0)
+mesh = SubResource("mesh_buttress")
+material_override = SubResource("mat_buttress")
+
+[node name="Buttress3" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.5, 0, 0.866, 0, 1, 0, -0.866, 0, 0.5, 0, 3, 2.5)
+mesh = SubResource("mesh_buttress")
+material_override = SubResource("mat_buttress")
+
+[node name="Buttress4" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.5, 0, -0.866, 0, 1, 0, 0.866, 0, 0.5, 0, 3, -2.5)
+mesh = SubResource("mesh_buttress")
+material_override = SubResource("mat_buttress")
+
+[node name="Entrance" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 1.6)
+mesh = SubResource("mesh_entrance")
+material_override = SubResource("mat_entrance")

@@ -1,0 +1,255 @@
+[gd_scene load_steps=32 format=3 uid="uid://trashfighter_outpost"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="mat_tower"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.4, 0.42, 0.35, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.5, 0.52, 0.45, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_leanto"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.45, 0.3, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.6, 0.55, 0.4, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_platform"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.35, 0.33, 0.3, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.45, 0.43, 0.4, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_junk1"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.38, 0.36, 0.32, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.48, 0.46, 0.42, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_junk2"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.42, 0.38, 0.3, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.52, 0.48, 0.4, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_green"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.2, 0.6, 0.15, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.3, 0.7, 0.25, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_lantern"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(0.2, 0.6, 0.15, 1)
+shader_parameter/emission_energy = 2.0
+shader_parameter/pulse_speed = 3.0
+shader_parameter/pulse_min = 0.4
+
+[sub_resource type="BoxMesh" id="mesh_main_tower"]
+size = Vector3(3, 7, 3)
+
+[sub_resource type="BoxMesh" id="mesh_leanto1"]
+size = Vector3(4, 3, 0.15)
+
+[sub_resource type="BoxMesh" id="mesh_leanto2"]
+size = Vector3(3, 2.5, 0.15)
+
+[sub_resource type="BoxMesh" id="mesh_leanto3"]
+size = Vector3(3.5, 3, 0.15)
+
+[sub_resource type="BoxMesh" id="mesh_watchtower"]
+size = Vector3(4, 0.2, 4)
+
+[sub_resource type="BoxMesh" id="mesh_railing"]
+size = Vector3(0.05, 0.8, 4)
+
+[sub_resource type="BoxMesh" id="mesh_junk_box1"]
+size = Vector3(0.6, 0.5, 0.7)
+
+[sub_resource type="BoxMesh" id="mesh_junk_box2"]
+size = Vector3(0.8, 0.4, 0.5)
+
+[sub_resource type="CylinderMesh" id="mesh_junk_cyl1"]
+top_radius = 0.25
+bottom_radius = 0.25
+height = 0.8
+
+[sub_resource type="CylinderMesh" id="mesh_junk_cyl2"]
+top_radius = 0.3
+bottom_radius = 0.3
+height = 1.0
+
+[sub_resource type="BoxMesh" id="mesh_junk_box3"]
+size = Vector3(0.5, 0.6, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_gate_post"]
+size = Vector3(0.4, 3.5, 0.4)
+
+[sub_resource type="BoxMesh" id="mesh_gate_lintel"]
+size = Vector3(3.4, 0.4, 0.4)
+
+[sub_resource type="SphereMesh" id="mesh_lantern"]
+radius = 0.2
+height = 0.4
+
+[sub_resource type="CylinderMesh" id="mesh_flag_pole"]
+top_radius = 0.03
+bottom_radius = 0.03
+height = 2.0
+
+[sub_resource type="BoxMesh" id="mesh_flag"]
+size = Vector3(0.05, 1.5, 0.6)
+
+[sub_resource type="BoxShape3D" id="collision_tower"]
+size = Vector3(3, 7, 3)
+
+[sub_resource type="BoxShape3D" id="collision_gate_left"]
+size = Vector3(0.4, 3.5, 0.4)
+
+[sub_resource type="BoxShape3D" id="collision_gate_right"]
+size = Vector3(0.4, 3.5, 0.4)
+
+[node name="TrashfighterOutpost" type="StaticBody3D"]
+
+[node name="CollisionTower" type="CollisionShape3D" parent="."]
+transform = Transform3D(0.9986, 0, 0.0523, 0, 1, 0, -0.0523, 0, 0.9986, 0, 3.5, 0)
+shape = SubResource("collision_tower")
+
+[node name="CollisionGateLeft" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.75, 3)
+shape = SubResource("collision_gate_left")
+
+[node name="CollisionGateRight" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.75, 3)
+shape = SubResource("collision_gate_right")
+
+[node name="MainTower" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9986, 0, 0.0523, 0, 1, 0, -0.0523, 0, 0.9986, 0, 3.5, 0)
+mesh = SubResource("mesh_main_tower")
+material_override = SubResource("mat_tower")
+
+[node name="LeanTo1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.866, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866, -2.5, 1.5, 1.5)
+mesh = SubResource("mesh_leanto1")
+material_override = SubResource("mat_leanto")
+
+[node name="LeanTo2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9397, 0, -0.342, 0, 1, 0, 0.342, 0, 0.9397, 2.2, 1.25, 0.5)
+mesh = SubResource("mesh_leanto2")
+material_override = SubResource("mat_leanto")
+
+[node name="LeanTo3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -2.5)
+mesh = SubResource("mesh_leanto3")
+material_override = SubResource("mat_leanto")
+
+[node name="WatchtowerPlatform" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.2, 0)
+mesh = SubResource("mesh_watchtower")
+material_override = SubResource("mat_platform")
+
+[node name="RailingFront" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.7, 2)
+mesh = SubResource("mesh_railing")
+material_override = SubResource("mat_platform")
+
+[node name="RailingBack" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.7, -2)
+mesh = SubResource("mesh_railing")
+material_override = SubResource("mat_platform")
+
+[node name="RailingLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -2, 7.7, 0)
+mesh = SubResource("mesh_railing")
+material_override = SubResource("mat_platform")
+
+[node name="RailingRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 2, 7.7, 0)
+mesh = SubResource("mesh_railing")
+material_override = SubResource("mat_platform")
+
+[node name="JunkBox1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9659, 0, 0.2588, 0, 1, 0, -0.2588, 0, 0.9659, -2, 0.25, 2)
+mesh = SubResource("mesh_junk_box1")
+material_override = SubResource("mat_junk1")
+
+[node name="JunkBox2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9063, 0, -0.4226, 0, 1, 0, 0.4226, 0, 0.9063, 2.5, 0.2, 1.5)
+mesh = SubResource("mesh_junk_box2")
+material_override = SubResource("mat_junk2")
+
+[node name="JunkCyl1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9659, -0.2588, 0, 0.2588, 0.9659, -1.5, 0.4, -2)
+mesh = SubResource("mesh_junk_cyl1")
+material_override = SubResource("mat_junk1")
+
+[node name="JunkCyl2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9848, 0.1736, 0, -0.1736, 0.9848, 0, 0, 0, 1, 2, 0.5, -1.8)
+mesh = SubResource("mesh_junk_cyl2")
+material_override = SubResource("mat_junk2")
+
+[node name="JunkBox3" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.8192, 0, 0.5736, 0, 1, 0, -0.5736, 0, 0.8192, -2.5, 0.3, -1)
+mesh = SubResource("mesh_junk_box3")
+material_override = SubResource("mat_junk1")
+
+[node name="GatePostLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.75, 3)
+mesh = SubResource("mesh_gate_post")
+material_override = SubResource("mat_tower")
+
+[node name="GatePostRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.75, 3)
+mesh = SubResource("mesh_gate_post")
+material_override = SubResource("mat_tower")
+
+[node name="GateLintel" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9994, 0.0349, 0, -0.0349, 0.9994, 0, 0, 0, 1, 0, 3.3, 3)
+mesh = SubResource("mesh_gate_lintel")
+material_override = SubResource("mat_tower")
+
+[node name="Lantern" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.8, 0)
+mesh = SubResource("mesh_lantern")
+material_override = SubResource("mat_lantern")
+
+[node name="FlagPole" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 8.3, -1.5)
+mesh = SubResource("mesh_flag_pole")
+material_override = SubResource("mat_platform")
+
+[node name="Flag" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 8.8, -1.5)
+mesh = SubResource("mesh_flag")
+material_override = SubResource("mat_green")

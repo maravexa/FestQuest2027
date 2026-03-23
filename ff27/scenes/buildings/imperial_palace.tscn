@@ -1,0 +1,193 @@
+[gd_scene load_steps=22 format=3 uid="uid://imperial_palace"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="mat_platform"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.48, 0.44, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.6, 0.58, 0.54, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_main"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.65, 0.6, 0.55, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.75, 0.7, 0.65, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_tower"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.55, 0.5, 0.48, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.65, 0.6, 0.58, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_red"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.7, 0.15, 0.12, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.8, 0.25, 0.2, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_entrance"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.2, 0.18, 0.15, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.3, 0.28, 0.25, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_emblem"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(0.7, 0.15, 0.12, 1)
+shader_parameter/emission_energy = 2.5
+shader_parameter/pulse_speed = 0.0
+shader_parameter/pulse_min = 0.0
+
+[sub_resource type="BoxMesh" id="mesh_platform"]
+size = Vector3(14, 1, 10)
+
+[sub_resource type="BoxMesh" id="mesh_hall"]
+size = Vector3(12, 5, 8)
+
+[sub_resource type="CylinderMesh" id="mesh_tower"]
+top_radius = 1.2
+bottom_radius = 1.2
+height = 8.0
+
+[sub_resource type="CylinderMesh" id="mesh_tower_cap"]
+top_radius = 1.4
+bottom_radius = 1.4
+height = 0.5
+
+[sub_resource type="BoxMesh" id="mesh_entrance_section"]
+size = Vector3(3, 6, 8.5)
+
+[sub_resource type="BoxMesh" id="mesh_doorway"]
+size = Vector3(1.5, 3, 0.3)
+
+[sub_resource type="CylinderMesh" id="mesh_pole"]
+top_radius = 0.05
+bottom_radius = 0.05
+height = 4.0
+
+[sub_resource type="BoxMesh" id="mesh_banner"]
+size = Vector3(0.3, 2, 3)
+
+[sub_resource type="BoxMesh" id="mesh_emblem"]
+size = Vector3(1, 1, 0.1)
+
+[sub_resource type="BoxShape3D" id="collision_main"]
+size = Vector3(14, 10, 10)
+
+[node name="ImperialPalace" type="StaticBody3D"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
+shape = SubResource("collision_main")
+
+[node name="Platform" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("mesh_platform")
+material_override = SubResource("mat_platform")
+
+[node name="MainHall" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0)
+mesh = SubResource("mesh_hall")
+material_override = SubResource("mat_main")
+
+[node name="TowerFrontLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 5, -4)
+mesh = SubResource("mesh_tower")
+material_override = SubResource("mat_tower")
+
+[node name="TowerFrontRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 5, -4)
+mesh = SubResource("mesh_tower")
+material_override = SubResource("mat_tower")
+
+[node name="TowerBackLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 5, 4)
+mesh = SubResource("mesh_tower")
+material_override = SubResource("mat_tower")
+
+[node name="TowerBackRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 5, 4)
+mesh = SubResource("mesh_tower")
+material_override = SubResource("mat_tower")
+
+[node name="CapFrontLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 9.25, -4)
+mesh = SubResource("mesh_tower_cap")
+material_override = SubResource("mat_tower")
+
+[node name="CapFrontRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 9.25, -4)
+mesh = SubResource("mesh_tower_cap")
+material_override = SubResource("mat_tower")
+
+[node name="CapBackLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 9.25, 4)
+mesh = SubResource("mesh_tower_cap")
+material_override = SubResource("mat_tower")
+
+[node name="CapBackRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 9.25, 4)
+mesh = SubResource("mesh_tower_cap")
+material_override = SubResource("mat_tower")
+
+[node name="EntranceSection" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 4.25)
+mesh = SubResource("mesh_entrance_section")
+material_override = SubResource("mat_main")
+
+[node name="Doorway" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 5.15)
+mesh = SubResource("mesh_doorway")
+material_override = SubResource("mat_entrance")
+
+[node name="BannerPoleLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 3, 5.15)
+mesh = SubResource("mesh_pole")
+material_override = SubResource("mat_tower")
+
+[node name="BannerPoleRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 3, 5.15)
+mesh = SubResource("mesh_pole")
+material_override = SubResource("mat_tower")
+
+[node name="RedPanelLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 4, 4.25)
+mesh = SubResource("mesh_banner")
+material_override = SubResource("mat_red")
+
+[node name="RedPanelRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 4, 4.25)
+mesh = SubResource("mesh_banner")
+material_override = SubResource("mat_red")
+
+[node name="Emblem" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5.5, 5.15)
+mesh = SubResource("mesh_emblem")
+material_override = SubResource("mat_emblem")
