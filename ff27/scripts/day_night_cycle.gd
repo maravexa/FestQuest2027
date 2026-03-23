@@ -217,7 +217,7 @@ func _update_environment() -> void:
 		env.set_glow_level(i, false)
 
 	# Tonemap (nice-to-have, may not fully work on Compatibility).
-	env.tonemap_mode = Environment.TONE_MAP_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 1.0
 
