@@ -160,21 +160,19 @@ func _physics_process(delta: float) -> void:
 	input_dir = input_dir.normalized()
 
 	if input_dir.length_squared() > 0.01:
-		# Camera-relative horizontal directions (Y-flattened)
-		var cam_forward := -camera_gimbal.global_basis.z
-		cam_forward.y = 0.0
-		if cam_forward.length_squared() > 0.001:
-			cam_forward = cam_forward.normalized()
+		# Choose movement reference: camera when mouse-aiming, player model when auto-centering
+		var use_camera_ref := _mouse_cooldown > 0.0 or input_dir.length() < 0.1
+		var ref_node := camera_gimbal if use_camera_ref else player_model
 
-		var cam_right := camera_gimbal.global_basis.x
-		cam_right.y = 0.0
-		if cam_right.length_squared() > 0.001:
-			cam_right = cam_right.normalized()
+		var forward := -ref_node.global_basis.z
+		forward.y = 0.0
+		forward = forward.normalized()
+		var right := ref_node.global_basis.x
+		right.y = 0.0
+		right = right.normalized()
 
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
-		var move_dir := cam_forward * (-input_dir.y) + cam_right * input_dir.x
-		if move_dir.length_squared() > 0.001:
-			move_dir = move_dir.normalized()
+		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
 		velocity.x = move_dir.x * MOVE_SPEED
 		velocity.z = move_dir.z * MOVE_SPEED
