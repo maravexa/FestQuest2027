@@ -93,17 +93,17 @@ grow_vertical = 2
 [node name="MiniGamesPanel" type="VBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer/PanelStrip"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 16
 
 [node name="InventoryPanel" type="VBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer/PanelStrip"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 16
 
 [node name="ControlsPanel" type="VBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer/PanelStrip"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 16
 
 [node name="DetailContainer" type="Control" parent="MarginContainer/DeviceLayout/ClipContainer"]
 anchors_preset = 15

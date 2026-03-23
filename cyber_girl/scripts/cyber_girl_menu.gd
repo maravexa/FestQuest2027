@@ -340,8 +340,6 @@ func _populate_minigames_panel() -> void:
 	td.disabled = true
 	_minigames_panel.add_child(td)
 
-	_minigames_panel.add_child(_make_spacer())
-
 
 func _populate_inventory_panel() -> void:
 	var label := _make_panel_header("Inventory")
@@ -362,8 +360,6 @@ func _populate_inventory_panel() -> void:
 		var detail_id: String = entry.detail
 		item.pressed.connect(func() -> void: _open_detail(detail_id))
 		_inventory_panel.add_child(item)
-
-	_inventory_panel.add_child(_make_spacer())
 
 
 func _populate_controls_panel() -> void:
@@ -390,8 +386,6 @@ func _populate_controls_panel() -> void:
 	power_item.pressed.connect(func() -> void: _show_exit_confirmation())
 	_controls_panel.add_child(power_item)
 
-	_controls_panel.add_child(_make_spacer())
-
 
 # ---------------------------------------------------------------------------
 # Panel helpers
@@ -416,13 +410,8 @@ func _make_item(
 	item.icon_text = icon
 	item.icon_color = ic
 	item.icon_bg_color = bg
+	item.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	return item
-
-
-func _make_spacer() -> Control:
-	var spacer := Control.new()
-	spacer.size_flags_vertical = SIZE_EXPAND_FILL
-	return spacer
 
 
 # ---------------------------------------------------------------------------
