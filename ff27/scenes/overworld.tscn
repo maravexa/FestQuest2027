@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3 uid="uid://c3doverworld01"]
+[gd_scene load_steps=16 format=3 uid="uid://c3doverworld01"]
 
 [ext_resource type="Script" path="res://ff27/scripts/player_controller.gd" id="1_player"]
 [ext_resource type="Script" path="res://ff27/scripts/terminal.gd" id="2_terminal"]
@@ -30,19 +30,9 @@ ambient_light_sky_contribution = 0.3
 fog_enabled = false
 tonemap_mode = 0
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_player"]
-radius = 0.3
-height = 1.6
-
-[sub_resource type="StandardMaterial3D" id="Material_player"]
-albedo_color = Color(0.2, 0.5, 0.9, 1)
-emission_enabled = true
-emission = Color(0.1, 0.2, 0.4, 1)
-emission_energy_multiplier = 0.3
-
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
 radius = 0.3
-height = 1.6
+height = 1.8
 
 [sub_resource type="BoxMesh" id="BoxMesh_terminal"]
 size = Vector3(0.8, 1.2, 0.4)
@@ -83,14 +73,13 @@ script = ExtResource("1_player")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
 shape = SubResource("CapsuleShape_player")
 
-[node name="PlayerMesh" type="MeshInstance3D" parent="Player"]
-mesh = SubResource("CapsuleMesh_player")
-surface_material_override/0 = SubResource("Material_player")
+[node name="PlayerModel" type="Node3D" parent="Player"]
 
-[node name="CameraPivot" type="Node3D" parent="Player"]
+[node name="CameraGimbal" type="Node3D" parent="Player"]
 
-[node name="Camera3D" type="Camera3D" parent="Player/CameraPivot"]
-transform = Transform3D(1, 0, 0, 0, 0.894, 0.447, 0, -0.447, 0.894, 0, 2.5, 5)
+[node name="CameraArm" type="Node3D" parent="Player/CameraGimbal"]
+
+[node name="Camera3D" type="Camera3D" parent="Player/CameraGimbal/CameraArm"]
 
 [node name="InteractionRaycast" type="RayCast3D" parent="Player"]
 target_position = Vector3(0, 0, -3)
