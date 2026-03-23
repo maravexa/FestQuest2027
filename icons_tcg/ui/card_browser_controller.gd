@@ -25,6 +25,7 @@ var _pool_initialized: bool = false     # true once _initialize_pool() has been 
 var _pool_ready: bool = false           # true once all cards are loaded and ready to filter
 var _total_to_load: int = 0
 var _loaded_count: int = 0
+var _load_generation: int = 0           # incremented on reset to cancel in-flight _load_batch coroutines
 
 const BATCH_SIZE: int = 15
 
@@ -57,6 +58,7 @@ func _ready() -> void:
 
 func _on_mods_reloaded() -> void:
 	_pool_initialized = false
+	_load_generation += 1  # Cancel any in-flight _load_batch coroutines
 	_card_pool.clear()
 	_pool_ready = false
 	# Clear existing card instances from the grid
@@ -89,15 +91,17 @@ func _initialize_pool() -> void:
 	if _pool_initialized:
 		return
 	_pool_initialized = true  # Prevent double-init
+	_load_generation += 1
+	var generation: int = _load_generation
 
 	var all_cards: Array = CardDatabase.get_all_cards()
 	_total_to_load = all_cards.size()
 	_loaded_count = 0
 
 	_show_loading_indicator()
-	_load_batch(all_cards, 0)
+	_load_batch(all_cards, 0, generation)
 
-func _load_batch(all_cards: Array, start_index: int) -> void:
+func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 	var end_index: int = mini(start_index + BATCH_SIZE, all_cards.size())
 
 	for i: int in range(start_index, end_index):
@@ -125,7 +129,9 @@ func _load_batch(all_cards: Array, start_index: int) -> void:
 
 	if end_index < all_cards.size():
 		await get_tree().process_frame
-		_load_batch(all_cards, end_index)
+		if generation != _load_generation:
+			return  # Pool was reset mid-load; discard this stale batch
+		_load_batch(all_cards, end_index, generation)
 	else:
 		# Apply current _card_size to all cards (set_compact_mode may have changed it mid-load)
 		for entry: Dictionary in _card_pool:
