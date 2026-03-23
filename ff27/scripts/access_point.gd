@@ -40,6 +40,18 @@ func get_save_id() -> String:
 	return save_id
 
 
+func force_reset() -> void:
+	## Reset access point to unhacked state.
+	## Used by save/load to reset before applying saved state.
+	_is_hacked = false
+	_is_hacking = false
+	_hack_progress = 0.0
+	interaction_enabled = true
+	_hide_progress_bar()
+	_set_emissive_state("locked")
+	prompt_label.visible = false
+
+
 func force_hacked() -> void:
 	## Set AP to hacked state without animation.
 	## Used by save/load to restore state.

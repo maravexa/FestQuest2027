@@ -256,14 +256,15 @@ func _on_confirm_load() -> void:
 	_showing_confirm = false
 
 	if _selected_slot == "__new_game__":
-		# Delete all saves and restart.
+		# Delete all saves and reset to initial state.
 		var slots: Array[Dictionary] = FF27SaveManager.get_save_slots()
 		for slot_meta: Dictionary in slots:
 			FF27SaveManager.delete_save(slot_meta.get("slot", ""))
+		FF27SaveManager.new_game()
 		_show_status("Starting fresh...")
-		# Reload the scene to start fresh.
-		await get_tree().create_timer(0.5).timeout
-		get_tree().reload_current_scene()
+		await get_tree().create_timer(0.3).timeout
+		GameLayerMgr.pop_layer()
+		GameLayerMgr.close_cyber_girl()
 		return
 
 	_hide_slots()

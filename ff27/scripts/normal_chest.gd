@@ -26,6 +26,18 @@ func get_save_id() -> String:
 	return save_id
 
 
+func force_closed() -> void:
+	## Reset chest to closed/unopened state.
+	## Used by save/load to reset before applying saved state.
+	_is_opened = false
+	interaction_enabled = true
+	if lid:
+		lid.rotation_degrees.x = 0.0
+	if emissive_lock:
+		emissive_lock.visible = true
+	prompt_label.visible = false
+
+
 func force_open() -> void:
 	## Set chest to opened state without animation or loot drop.
 	## Used by save/load to restore state.

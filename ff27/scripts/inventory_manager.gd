@@ -119,7 +119,9 @@ func get_save_data() -> Dictionary:
 
 
 func load_save_data(data: Dictionary) -> void:
+	clear_inventory()
 	_inventory = data.get("inventory", {}).duplicate()
+	inventory_changed.emit()
 
 
 func serialize() -> Dictionary:

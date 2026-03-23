@@ -338,6 +338,24 @@ func _save_world_objects() -> Dictionary:
 
 
 func _load_world_objects(data: Dictionary) -> void:
+	# STEP 1: Reset EVERYTHING to default closed/locked/unhacked state.
+	for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
+		if node.has_method("force_closed"):
+			node.force_closed()
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_access_point"):
+		if node.has_method("force_reset"):
+			node.force_reset()
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_gate"):
+		if node.has_method("force_closed"):
+			node.force_closed()
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_npc"):
+		if "_bark_index" in node:
+			node._bark_index = 0
+
+	# STEP 2: Now apply only the saved state on top of clean defaults.
 	if "chests" in data:
 		for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
 			if node.has_method("get_save_id"):
@@ -368,6 +386,27 @@ func _load_world_objects(data: Dictionary) -> void:
 				var id: String = node.get_save_id()
 				if id in data.npcs:
 					node._bark_index = int(data.npcs[id].get("bark_index", 0))
+
+
+## ---- NEW GAME ----
+
+func new_game() -> void:
+	## Reset all systems to initial state — clear inventory, reset world, move to spawn.
+	InventoryManager.clear_inventory()
+	InventoryManager.add_item("gold_coin", 50)
+	InventoryManager.add_item("health_potion", 3)
+
+	_load_zone_manager({"current_cell": ZoneData.SPAWN_CELL, "visited_cells": [ZoneData.SPAWN_CELL], "shortcut_unlocked": false})
+	_load_day_night({"time_of_day": 0.3, "paused": false})
+	_load_world_objects({})
+
+	var player: CharacterBody3D = _find_player()
+	if player:
+		var spawn_pos: Vector3 = ZoneData.get_cell_center(ZoneData.SPAWN_CELL)
+		player.global_position = Vector3(spawn_pos.x, spawn_pos.y + 5.0, spawn_pos.z)
+
+	_play_time = 0.0
+	delete_save(AUTO_SAVE_SLOT)
 
 
 ## ---- NODE FINDERS ----
