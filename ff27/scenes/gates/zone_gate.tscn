@@ -1,0 +1,89 @@
+[gd_scene load_steps=15 format=3 uid="uid://zone_gate_scene"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="2"]
+[ext_resource type="Script" path="res://ff27/scripts/zone_gate.gd" id="3"]
+
+[sub_resource type="ShaderMaterial" id="1"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.55, 0.52, 0.48, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="BoxMesh" id="2"]
+size = Vector3(0.6, 3.5, 0.6)
+
+[sub_resource type="ShaderMaterial" id="3"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.35, 0.33, 0.3, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="BoxMesh" id="4"]
+size = Vector3(3.4, 2.5, 0.3)
+
+[sub_resource type="ShaderMaterial" id="5"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(0.8, 0.15, 0.1, 1)
+shader_parameter/emission_energy = 2.0
+shader_parameter/pulse_speed = 1.0
+shader_parameter/pulse_min = 0.6
+
+[sub_resource type="BoxMesh" id="6"]
+size = Vector3(3.4, 0.2, 0.35)
+
+[sub_resource type="BoxShape3D" id="7"]
+size = Vector3(5, 3.5, 0.6)
+
+[sub_resource type="SphereShape3D" id="8"]
+radius = 5.0
+
+[node name="ZoneGate" type="StaticBody3D"]
+script = ExtResource("3")
+
+[node name="GateMesh" type="Node3D" parent="."]
+
+[node name="LeftPost" type="MeshInstance3D" parent="GateMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.0, 1.75, 0)
+material_override = SubResource("1")
+mesh = SubResource("2")
+
+[node name="RightPost" type="MeshInstance3D" parent="GateMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.0, 1.75, 0)
+material_override = SubResource("1")
+mesh = SubResource("2")
+
+[node name="Barrier" type="MeshInstance3D" parent="GateMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.75, 0)
+material_override = SubResource("3")
+mesh = SubResource("4")
+
+[node name="GlowEffect" type="MeshInstance3D" parent="GateMesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+material_override = SubResource("5")
+mesh = SubResource("6")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.75, 0)
+shape = SubResource("7")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("8")
+
+[node name="Label3D" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.0, 0)
+billboard = 1
+modulate = Color(0.6, 0.2, 0.8, 1)
+text = "Locked"

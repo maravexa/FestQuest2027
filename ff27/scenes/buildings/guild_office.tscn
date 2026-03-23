@@ -1,0 +1,85 @@
+[gd_scene load_steps=14 format=3 uid="uid://guild_office"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Shader" path="res://ff27/shaders/emissive.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="mat_walls"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.6, 0.55, 0.5, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.7, 0.65, 0.6, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_roof"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.4, 0.35, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.6, 0.5, 0.45, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_door"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.2, 0.18, 0.15, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(0.3, 0.28, 0.25, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="ShaderMaterial" id="mat_sign"]
+shader = ExtResource("2")
+shader_parameter/emission_color = Color(1, 1, 1, 1)
+shader_parameter/emission_energy = 1.5
+shader_parameter/pulse_speed = 0.0
+shader_parameter/pulse_min = 0.0
+
+[sub_resource type="BoxMesh" id="mesh_room"]
+size = Vector3(4, 3, 3)
+
+[sub_resource type="PrismMesh" id="mesh_roof"]
+size = Vector3(4, 1.5, 3)
+
+[sub_resource type="BoxMesh" id="mesh_door"]
+size = Vector3(0.8, 2, 0.1)
+
+[sub_resource type="BoxMesh" id="mesh_sign"]
+size = Vector3(1, 0.4, 0.05)
+
+[sub_resource type="BoxShape3D" id="collision_room"]
+size = Vector3(4, 4.5, 3)
+
+[node name="GuildOffice" type="StaticBody3D"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.25, 0)
+shape = SubResource("collision_room")
+
+[node name="MainRoom" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+mesh = SubResource("mesh_room")
+material_override = SubResource("mat_walls")
+
+[node name="Roof" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.75, 0)
+mesh = SubResource("mesh_roof")
+material_override = SubResource("mat_roof")
+
+[node name="Door" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1.55)
+mesh = SubResource("mesh_door")
+material_override = SubResource("mat_door")
+
+[node name="Sign" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.5, 1.55)
+mesh = SubResource("mesh_sign")
+material_override = SubResource("mat_sign")
