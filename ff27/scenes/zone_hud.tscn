@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3 uid="uid://c3dzonehud01"]
+[gd_scene format=3 uid="uid://c3d0onehud01"]
 
 [ext_resource type="Script" path="res://ff27/scripts/zone_hud.gd" id="1_script"]
 
