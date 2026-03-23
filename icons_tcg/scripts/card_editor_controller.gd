@@ -38,6 +38,10 @@ var _selected_art_texture: Texture2D = null
 var _art_tab: String = "core"
 
 const CUSTOM_ART_DIR := "user://mods/_custom_cards/art/"
+const CUSTOM_MOD_PATH := "user://mods/_custom_cards/"
+const CUSTOM_MOD_ID := "_custom_cards"
+
+var _editing_card_id: String = ""
 
 # -- Art selector nodes --
 var _core_art_tab: Button
@@ -76,12 +80,16 @@ var _flavor_input: TextEdit
 
 func _ready() -> void:
 	_build_layout()
+	_save_btn.pressed.connect(_on_save_pressed)
+	_delete_btn.pressed.connect(_on_delete_pressed)
+	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
 	_build_editor_form()
 	_setup_previews()
 	_setup_art_tabs()
 	_populate_core_art()
 	_refresh_all_previews()
+	_refresh_my_cards_bar()
 
 # ===========================================================================
 # Layout construction
@@ -312,6 +320,11 @@ func _rebuild_preview_instance() -> void:
 
 func _refresh_all_previews() -> void:
 	_rebuild_preview_instance()
+
+	if _selected_art_texture:
+		CardDatabase._texture_cache[_preview_definition.id] = _selected_art_texture
+	else:
+		CardDatabase._texture_cache.erase(_preview_definition.id)
 
 	# Attack stance preview
 	if _attack_preview:
@@ -871,3 +884,371 @@ func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: i
 	spin.add_theme_font_size_override("font_size", 11)
 	container.add_child(spin)
 	return {container = container, spin = spin}
+
+# ===========================================================================
+# Apply all form fields to the preview definition
+# ===========================================================================
+
+func _apply_all_fields() -> void:
+	_apply_stats()
+	_apply_ability(true, _atk_data)
+	_apply_ability(false, _def_data)
+	_apply_class_ability()
+
+# ===========================================================================
+# Save pipeline
+# ===========================================================================
+
+func _on_save_pressed() -> void:
+	if _name_input.text.strip_edges() == "":
+		push_warning("Card Editor: Card name is empty")
+		return
+
+	DirAccess.make_dir_recursive_absolute(CUSTOM_MOD_PATH)
+	DirAccess.make_dir_recursive_absolute(CUSTOM_MOD_PATH + "art/")
+
+	# Generate card ID from name
+	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
+	var clean_id := ""
+	for c: String in raw_id:
+		if c.is_valid_identifier() or c == "_":
+			clean_id += c
+	var card_id: String = clean_id if clean_id != "" else "custom_%d" % Time.get_ticks_msec()
+
+	# Save art if selected
+	if _selected_art_texture:
+		var image: Image = _selected_art_texture.get_image()
+		if image:
+			image.save_png(CUSTOM_MOD_PATH + "art/" + card_id + ".png")
+
+	# Build card JSON and upsert into cards.json
+	var card_json := _definition_to_json(card_id)
+	var all_cards: Array = _load_existing_custom_cards()
+	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
+	all_cards.append(card_json)
+	_save_json_file(CUSTOM_MOD_PATH + "cards.json", all_cards)
+
+	# Update mod.json manifest
+	var manifest := {
+		"mod_id": CUSTOM_MOD_ID,
+		"name": "My Custom Cards",
+		"author": "Player",
+		"version": "1.0.0",
+		"description": "Custom cards created in the Card Editor",
+		"card_count": all_cards.size(),
+		"season": "MOD",
+	}
+	_save_json_file(CUSTOM_MOD_PATH + "mod.json", manifest)
+
+	# Reload the custom mod so it's live in CardDatabase
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader:
+		mod_loader.unregister_mod(CUSTOM_MOD_ID)
+		mod_loader._load_mod(CUSTOM_MOD_PATH, CUSTOM_MOD_ID)
+
+	_editing_card_id = card_id
+	_refresh_my_cards_bar()
+
+	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
+
+
+func _definition_to_json(card_id: String) -> Dictionary:
+	var json: Dictionary = {
+		"id": card_id,
+		"name": _preview_definition.card_name,
+		"guild": Constants.GuildFaction.keys()[_preview_definition.faction],
+		"card_class": Constants.CardClass.keys()[_preview_definition.card_class],
+		"rarity": Constants.Rarity.keys()[_preview_definition.rarity],
+		"base_health": _preview_definition.hp,
+		"base_damage": _preview_definition.attack,
+		"base_shield": _preview_definition.defense,
+		"base_speed": _preview_definition.speed,
+		"default_life_state": Constants.LivingType.keys()[_preview_definition.living_type],
+		"flavor_text": _preview_definition.flavor_text,
+		"subclass": _preview_definition.subclass,
+		"keywords": [],
+	}
+
+	if _preview_definition.attack_ability:
+		json["attack_ability"] = _ability_to_json(_preview_definition.attack_ability)
+	if _preview_definition.defense_ability:
+		json["defense_ability"] = _ability_to_json(_preview_definition.defense_ability)
+	if _preview_definition.class_ability:
+		json["class_ability"] = _ability_to_json(_preview_definition.class_ability)
+
+	# Collect keywords from all abilities
+	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
+		if ability and ability.keyword != &"":
+			var kw_str := str(ability.keyword)
+			if kw_str not in json["keywords"]:
+				json["keywords"].append(kw_str)
+
+	return json
+
+
+func _ability_to_json(ability: CardAbility) -> Dictionary:
+	return {
+		"name": ability.ability_name,
+		"description": ability.description,
+		"keyword": str(ability.keyword) if ability.keyword != &"" else "",
+		"damage_modifier": ability.damage_modifier,
+		"shield_modifier": ability.shield_modifier,
+		"speed_modifier": ability.speed_modifier,
+		"attack_type": Constants.AttackType.keys()[ability.attack_type],
+		"element": Constants.ElementType.keys()[ability.element],
+		"elemental_chance": ability.elemental_chance,
+	}
+
+# ===========================================================================
+# File I/O helpers
+# ===========================================================================
+
+func _load_existing_custom_cards() -> Array:
+	var path := CUSTOM_MOD_PATH + "cards.json"
+	if not FileAccess.file_exists(path):
+		return []
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return []
+	var text := file.get_as_text()
+	file.close()
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return []
+	if json.data is Array:
+		return json.data
+	return []
+
+
+func _save_json_file(path: String, data: Variant) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_warning("Card Editor: Cannot write to '%s'" % path)
+		return
+	file.store_string(JSON.stringify(data, "  "))
+	file.close()
+
+# ===========================================================================
+# Bottom bar — My Cards list
+# ===========================================================================
+
+func _refresh_my_cards_bar() -> void:
+	for child: Node in _my_cards_container.get_children():
+		_my_cards_container.remove_child(child)
+		child.queue_free()
+
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	var cards := _load_existing_custom_cards()
+	for card_data: Dictionary in cards:
+		var card_name: String = card_data.get("name", card_data.get("id", "?"))
+		var card_id: String = card_data.get("id", "")
+		var guild_str: String = card_data.get("guild", "IMPERIAL_LEGION")
+
+		var guild_color := Color.GRAY
+		if mod_loader and ModLoader.GUILD_MAP.has(guild_str):
+			guild_color = Constants.GUILD_FILL_COLORS.get(ModLoader.GUILD_MAP[guild_str], Color.GRAY)
+
+		var button := Button.new()
+		button.text = card_name
+		button.add_theme_font_size_override("font_size", 12)
+
+		if card_id == _editing_card_id:
+			button.add_theme_color_override("font_color", Color.WHITE)
+		else:
+			button.add_theme_color_override("font_color", guild_color)
+
+		var data := card_data
+		button.pressed.connect(func(): _load_card_for_editing(data))
+		_my_cards_container.add_child(button)
+
+
+func _load_card_for_editing(card_data: Dictionary) -> void:
+	_editing_card_id = card_data.get("id", "")
+
+	_name_input.text = card_data.get("name", "")
+
+	# Guild
+	var guild_str: String = card_data.get("guild", "IMPERIAL_LEGION")
+	for i: int in range(_guild_dropdown.get_item_count()):
+		if Constants.GuildFaction.keys()[_guild_dropdown.get_item_id(i)] == guild_str:
+			_guild_dropdown.selected = i
+			break
+
+	# Card type
+	var class_str: String = card_data.get("card_class", "MINION")
+	for i: int in range(_type_dropdown.get_item_count()):
+		if Constants.CardClass.keys()[_type_dropdown.get_item_id(i)] == class_str:
+			_type_dropdown.selected = i
+			break
+
+	# Rarity
+	var rarity_str: String = card_data.get("rarity", "COMMON")
+	for i: int in range(_rarity_dropdown.get_item_count()):
+		if Constants.Rarity.keys()[_rarity_dropdown.get_item_id(i)] == rarity_str:
+			_rarity_dropdown.selected = i
+			break
+
+	# Living type
+	var life_str: String = card_data.get("default_life_state", "LIVING")
+	_living_dropdown.selected = 1 if life_str == "UNDEAD" else 0
+
+	# Stats
+	_hp_spin.spin.value = card_data.get("base_health", 1)
+	_dmg_spin.spin.value = card_data.get("base_damage", 1)
+	_shd_spin.spin.value = card_data.get("base_shield", 1)
+	_spd_spin.spin.value = card_data.get("base_speed", 1)
+
+	# Abilities
+	_load_ability_data(card_data.get("attack_ability", {}), _atk_data)
+	_load_ability_data(card_data.get("defense_ability", {}), _def_data)
+
+	# Class ability keyword
+	var class_kw := ""
+	if card_data.has("class_ability") and card_data["class_ability"] is Dictionary:
+		class_kw = card_data["class_ability"].get("keyword", "")
+	_select_keyword_in_dropdown(_class_keyword_dropdown, class_kw)
+
+	# Flavor text
+	_flavor_input.text = card_data.get("flavor_text", "")
+
+	# Load saved art
+	var art_path := CUSTOM_MOD_PATH + "art/" + _editing_card_id + ".png"
+	if FileAccess.file_exists(art_path):
+		var image := Image.new()
+		if image.load(art_path) == OK:
+			var texture := ImageTexture.create_from_image(image)
+			_select_art(StringName(_editing_card_id), texture)
+	else:
+		_selected_art_id = &""
+		_selected_art_texture = null
+
+	_apply_all_fields()
+	_refresh_all_previews()
+	_refresh_my_cards_bar()
+
+
+func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
+	if ability_data.is_empty():
+		ui_data.element.selected = 0
+		ui_data.atk_type.selected = 0
+		ui_data.dmg_mod.spin.value = 0
+		ui_data.shd_mod.spin.value = 0
+		ui_data.spd_mod.spin.value = 0
+		ui_data.ele_chance.value = 0
+		_select_keyword_in_dropdown(ui_data.keyword, "")
+		return
+
+	# Element
+	var elem_str: String = ability_data.get("element", "PHYSICAL")
+	if ModLoader.ELEMENT_MAP.has(elem_str):
+		var elem_val: int = ModLoader.ELEMENT_MAP[elem_str]
+		for i: int in range(ui_data.element.get_item_count()):
+			if ui_data.element.get_item_id(i) == elem_val:
+				ui_data.element.selected = i
+				break
+
+	# Attack type
+	var type_str: String = ability_data.get("attack_type", "MELEE")
+	if ModLoader.ATTACK_TYPE_MAP.has(type_str):
+		var type_val: int = ModLoader.ATTACK_TYPE_MAP[type_str]
+		for i: int in range(ui_data.atk_type.get_item_count()):
+			if ui_data.atk_type.get_item_id(i) == type_val:
+				ui_data.atk_type.selected = i
+				break
+
+	ui_data.dmg_mod.spin.value = ability_data.get("damage_modifier", 0)
+	ui_data.shd_mod.spin.value = ability_data.get("shield_modifier", 0)
+	ui_data.spd_mod.spin.value = ability_data.get("speed_modifier", 0)
+	ui_data.ele_chance.value = ability_data.get("elemental_chance", 0)
+	_select_keyword_in_dropdown(ui_data.keyword, ability_data.get("keyword", ""))
+
+
+func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) -> void:
+	if keyword_str == "":
+		dropdown.selected = 0
+		return
+	for i: int in range(1, dropdown.get_item_count()):
+		if dropdown.get_item_text(i) == keyword_str:
+			dropdown.selected = i
+			return
+	dropdown.selected = 0
+
+# ===========================================================================
+# New card / Delete card
+# ===========================================================================
+
+func _on_new_pressed() -> void:
+	_editing_card_id = ""
+	_name_input.text = ""
+	_guild_dropdown.selected = 0
+	_type_dropdown.selected = 0
+	_rarity_dropdown.selected = 0
+	_living_dropdown.selected = 0
+
+	_hp_spin.spin.value = 3
+	_dmg_spin.spin.value = 2
+	_shd_spin.spin.value = 1
+	_spd_spin.spin.value = 1
+
+	# Attack stance — Physical Melee, DMG+1
+	_atk_data.element.selected = Constants.ElementType.PHYSICAL
+	_atk_data.atk_type.selected = 0
+	_atk_data.dmg_mod.spin.value = 1
+	_atk_data.shd_mod.spin.value = 0
+	_atk_data.spd_mod.spin.value = 0
+	_atk_data.ele_chance.value = 0
+	_atk_data.keyword.selected = 0
+
+	# Defense stance — Physical Melee, SHD+1
+	_def_data.element.selected = Constants.ElementType.PHYSICAL
+	_def_data.atk_type.selected = 0
+	_def_data.dmg_mod.spin.value = 0
+	_def_data.shd_mod.spin.value = 1
+	_def_data.spd_mod.spin.value = 0
+	_def_data.ele_chance.value = 0
+	_def_data.keyword.selected = 0
+
+	_class_keyword_dropdown.selected = 0
+	_flavor_input.text = ""
+	_selected_art_id = &""
+	_selected_art_texture = null
+
+	_apply_all_fields()
+	_refresh_all_previews()
+	_refresh_my_cards_bar()
+
+
+func _on_delete_pressed() -> void:
+	if _editing_card_id == "":
+		return
+
+	var all_cards := _load_existing_custom_cards()
+	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != _editing_card_id)
+	_save_json_file(CUSTOM_MOD_PATH + "cards.json", all_cards)
+
+	# Delete art file
+	var art_path := CUSTOM_MOD_PATH + "art/" + _editing_card_id + ".png"
+	if FileAccess.file_exists(art_path):
+		DirAccess.remove_absolute(art_path)
+
+	# Update manifest
+	var manifest := {
+		"mod_id": CUSTOM_MOD_ID,
+		"name": "My Custom Cards",
+		"author": "Player",
+		"version": "1.0.0",
+		"description": "Custom cards created in the Card Editor",
+		"card_count": all_cards.size(),
+		"season": "MOD",
+	}
+	_save_json_file(CUSTOM_MOD_PATH + "mod.json", manifest)
+
+	# Reload mod
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader:
+		mod_loader.unregister_mod(CUSTOM_MOD_ID)
+		if all_cards.size() > 0:
+			mod_loader._load_mod(CUSTOM_MOD_PATH, CUSTOM_MOD_ID)
+
+	_on_new_pressed()
+	_refresh_my_cards_bar()
