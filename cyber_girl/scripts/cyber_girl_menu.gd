@@ -425,7 +425,6 @@ func _create_panel_styles() -> void:
 func _apply_theme() -> void:
 	if not _device_bg_style:
 		return
-
 	# Panel frame
 	_device_bg_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_solid")
 	_device_bg_style.border_color = CyberDeckThemeMgr.get_color(&"faint")

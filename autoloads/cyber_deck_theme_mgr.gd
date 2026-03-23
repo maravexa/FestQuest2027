@@ -89,7 +89,20 @@ func _load_built_in_fonts() -> void:
 func get_color(color_name: StringName) -> Color:
 	## Get a named color from the active scheme.
 	if not active_colors:
-		return Color.WHITE
+		# Hardcoded synthwave_cyan fallback — prevents white-on-white when schemes fail to load.
+		match color_name:
+			&"primary":       return Color(0.0, 1.0, 1.0, 1.0)
+			&"dim":           return Color(0.0, 0.7, 0.7, 1.0)
+			&"faint":         return Color(0.0, 0.4, 0.4, 0.6)
+			&"danger":        return Color(1.0, 0.2, 0.7, 1.0)
+			&"danger_dim":    return Color(0.85, 0.15, 0.55, 1.0)
+			&"bg_solid":      return Color(0.0, 0.0, 0.0, 1.0)
+			&"bg_cell":       return Color(0.12, 0.12, 0.14, 0.75)
+			&"bg_hover":      return Color(0.18, 0.18, 0.22, 0.85)
+			&"border_normal": return Color(0.0, 0.4, 0.4, 0.6)
+			&"border_faint":  return Color(0.0, 0.4, 0.4, 0.3)
+			&"disabled":      return Color(0.3, 0.3, 0.3, 0.4)
+			_:                return Color.MAGENTA
 	match color_name:
 		&"primary":       return active_colors.primary
 		&"dim":           return active_colors.dim
@@ -222,6 +235,9 @@ func _load_preferences() -> void:
 	if config.load(CONFIG_PATH) != OK:
 		# First run — use defaults.
 		active_colors = _color_schemes.get(&"synthwave_cyan")
+		if not active_colors:
+			push_warning("CyberDeckThemeMgr: synthwave_cyan failed to load — using code fallback")
+			active_colors = _make_fallback_scheme()
 		active_fonts = _font_sets.get(&"default_mono")
 		active_screen_effect = &"clean_digital"
 		return
@@ -249,13 +265,36 @@ func _load_preferences() -> void:
 		_unlocked_screens.append(StringName(s))
 
 	active_colors = _color_schemes.get(scheme_id, _color_schemes.get(&"synthwave_cyan"))
+	if not active_colors:
+		push_warning("CyberDeckThemeMgr: All .tres schemes failed to load — using code fallback")
+		active_colors = _make_fallback_scheme()
 	active_fonts = _font_sets.get(font_id, _font_sets.get(&"default_mono"))
+
+
+func _make_fallback_scheme() -> CyberDeckColorScheme:
+	## Constructs a synthwave_cyan-equivalent scheme entirely in code.
+	## Used when .tres files cannot be loaded from disk.
+	var s := CyberDeckColorScheme.new()
+	s.scheme_id     = &"synthwave_cyan"
+	s.display_name  = "Synthwave Cyan"
+	s.primary       = Color(0.0, 1.0, 1.0, 1.0)
+	s.dim           = Color(0.0, 0.7, 0.7, 1.0)
+	s.faint         = Color(0.0, 0.4, 0.4, 0.6)
+	s.danger        = Color(1.0, 0.2, 0.7, 1.0)
+	s.danger_dim    = Color(0.85, 0.15, 0.55, 1.0)
+	s.bg_solid      = Color(0.0, 0.0, 0.0, 1.0)
+	s.bg_cell       = Color(0.12, 0.12, 0.14, 0.75)
+	s.bg_hover      = Color(0.18, 0.18, 0.22, 0.85)
+	s.border_normal = Color(0.0, 0.4, 0.4, 0.6)
+	s.border_faint  = Color(0.0, 0.4, 0.4, 0.3)
+	s.disabled      = Color(0.3, 0.3, 0.3, 0.4)
+	return s
 
 
 func _apply_active_theme() -> void:
 	## Called on startup to ensure all connected nodes get the initial theme.
 	## Deferred so all nodes have time to connect in _ready().
-	call_deferred("emit_signal", "theme_changed")
+	theme_changed.emit.call_deferred()
 
 
 # ── Debug: F9 cycles schemes, F10 cycles screen effects (debug builds only) ──
