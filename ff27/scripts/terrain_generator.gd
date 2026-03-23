@@ -85,7 +85,8 @@ func _generate_terrain() -> void:
 	mesh_instance.mesh = array_mesh
 	add_child(mesh_instance)
 
-	# ConcavePolygonShape3D so the player walks on the actual sloped surface.
+	# Collision must be built from array_mesh AFTER st.commit() so all vertex positions are final.
+	# create_trimesh_shape() mirrors the visual mesh exactly — no sync drift possible.
 	var static_body := StaticBody3D.new()
 	static_body.name = "TerrainBody"
 	add_child(static_body)
