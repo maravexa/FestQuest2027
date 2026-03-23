@@ -4,14 +4,6 @@
 class_name SaveMenu
 extends Control
 
-# Synthwave palette
-const CYBER_BLACK := Color(0.0, 0.0, 0.0, 1.0)
-const CYBER_DARK_GRAY := Color(0.12, 0.12, 0.14, 0.75)
-const CYBER_DARK_GRAY_HOVER := Color(0.18, 0.18, 0.22, 0.85)
-const CYBER_CYAN := Color(0.0, 1.0, 1.0, 1.0)
-const CYBER_CYAN_DIM := Color(0.0, 0.7, 0.7, 1.0)
-const CYBER_CYAN_FAINT := Color(0.0, 0.4, 0.4, 0.6)
-
 const SLOT_COUNT: int = 6
 
 ## Set by CyberGirlMenu._show_detail_scene() for back navigation.
@@ -21,11 +13,20 @@ var _slot_cards: Array[SaveSlotCard] = []
 var _slot_list: VBoxContainer
 var _dimmer: ColorRect
 var _dialog_panel: PanelContainer
+var _dialog_style: StyleBoxFlat
 var _dialog_label: Label
+var _dialog_sub_label: Label
 var _confirm_btn: Button
 var _cancel_btn: Button
 var _toast_label: Label
 var _toast_tween: Tween
+
+## Stored references for _apply_theme() to update.
+var _bg: ColorRect
+var _sep: ColorRect
+var _title: Label
+var _back_btn: Button
+var _section_headers: Array[Label] = []
 
 var _pending_overwrite_slot: int = -1
 
@@ -33,14 +34,15 @@ var _pending_overwrite_slot: int = -1
 func _ready() -> void:
 	_build_ui()
 	_refresh_all_slots()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
+	_apply_theme()
 
 
 func _build_ui() -> void:
 	# Background
-	var bg := ColorRect.new()
-	bg.color = CYBER_BLACK
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	_bg = ColorRect.new()
+	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_bg)
 
 	# Main layout
 	var vbox := VBoxContainer.new()
@@ -59,25 +61,22 @@ func _build_ui() -> void:
 	header_margin.add_child(header)
 	vbox.add_child(header_margin)
 
-	var title := Label.new()
-	title.text = "SAVE / LOAD"
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", CYBER_CYAN_DIM)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_title = Label.new()
+	_title.text = "SAVE / LOAD"
+	_title.add_theme_font_size_override("font_size", 16)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_title)
 
-	var back_btn := Button.new()
-	back_btn.text = "BACK"
-	back_btn.add_theme_font_size_override("font_size", 12)
-	_style_header_button(back_btn)
-	back_btn.pressed.connect(_on_back_pressed)
-	header.add_child(back_btn)
+	_back_btn = Button.new()
+	_back_btn.text = "BACK"
+	_back_btn.add_theme_font_size_override("font_size", 12)
+	_back_btn.pressed.connect(_on_back_pressed)
+	header.add_child(_back_btn)
 
 	# Separator
-	var sep := ColorRect.new()
-	sep.color = CYBER_CYAN_FAINT
-	sep.custom_minimum_size.y = 1
-	vbox.add_child(sep)
+	_sep = ColorRect.new()
+	_sep.custom_minimum_size.y = 1
+	vbox.add_child(_sep)
 
 	# Scroll area
 	var scroll := ScrollContainer.new()
@@ -124,7 +123,6 @@ func _build_ui() -> void:
 	# Toast label (floating, bottom center)
 	_toast_label = Label.new()
 	_toast_label.add_theme_font_size_override("font_size", 14)
-	_toast_label.add_theme_color_override("font_color", CYBER_CYAN)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_toast_label.offset_top = -40
@@ -140,8 +138,8 @@ func _add_section_header(text: String) -> void:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
 	_slot_list.add_child(lbl)
+	_section_headers.append(lbl)
 
 
 func _create_slot_card(idx: int, auto: bool) -> SaveSlotCard:
@@ -167,16 +165,14 @@ func _build_confirm_dialog() -> void:
 	_dialog_panel.visible = false
 	add_child(_dialog_panel)
 
-	var dialog_style := StyleBoxFlat.new()
-	dialog_style.bg_color = Color(0.06, 0.06, 0.08, 0.98)
-	dialog_style.border_color = CYBER_CYAN_FAINT
-	dialog_style.set_border_width_all(1)
-	dialog_style.set_corner_radius_all(12)
-	dialog_style.content_margin_top = 24
-	dialog_style.content_margin_bottom = 24
-	dialog_style.content_margin_left = 32
-	dialog_style.content_margin_right = 32
-	_dialog_panel.add_theme_stylebox_override("panel", dialog_style)
+	_dialog_style = StyleBoxFlat.new()
+	_dialog_style.set_border_width_all(1)
+	_dialog_style.set_corner_radius_all(12)
+	_dialog_style.content_margin_top = 24
+	_dialog_style.content_margin_bottom = 24
+	_dialog_style.content_margin_left = 32
+	_dialog_style.content_margin_right = 32
+	_dialog_panel.add_theme_stylebox_override("panel", _dialog_style)
 
 	var dvbox := VBoxContainer.new()
 	dvbox.add_theme_constant_override("separation", 16)
@@ -185,16 +181,14 @@ func _build_confirm_dialog() -> void:
 	_dialog_label = Label.new()
 	_dialog_label.text = "OVERWRITE SLOT?"
 	_dialog_label.add_theme_font_size_override("font_size", 20)
-	_dialog_label.add_theme_color_override("font_color", CYBER_CYAN)
 	_dialog_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dvbox.add_child(_dialog_label)
 
-	var sub_label := Label.new()
-	sub_label.text = "This action cannot be undone."
-	sub_label.add_theme_font_size_override("font_size", 13)
-	sub_label.add_theme_color_override("font_color", CYBER_CYAN_DIM)
-	sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dvbox.add_child(sub_label)
+	_dialog_sub_label = Label.new()
+	_dialog_sub_label.text = "This action cannot be undone."
+	_dialog_sub_label.add_theme_font_size_override("font_size", 13)
+	_dialog_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dvbox.add_child(_dialog_sub_label)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -203,15 +197,46 @@ func _build_confirm_dialog() -> void:
 
 	_confirm_btn = Button.new()
 	_confirm_btn.text = "OVERWRITE"
-	_style_dialog_button(_confirm_btn, CYBER_CYAN)
 	_confirm_btn.pressed.connect(_execute_overwrite)
 	btn_row.add_child(_confirm_btn)
 
 	_cancel_btn = Button.new()
 	_cancel_btn.text = "CANCEL"
-	_style_dialog_button(_cancel_btn, CYBER_CYAN_DIM)
 	_cancel_btn.pressed.connect(_cancel_overwrite)
 	btn_row.add_child(_cancel_btn)
+
+
+func _apply_theme() -> void:
+	if not _bg:
+		return
+
+	_bg.color = CyberDeckThemeMgr.get_color(&"bg_solid")
+	_sep.color = CyberDeckThemeMgr.get_color(&"faint")
+
+	_title.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
+
+	_style_header_button(_back_btn)
+
+	for lbl: Label in _section_headers:
+		lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+
+	if _toast_label:
+		_toast_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"primary"))
+
+	if _dialog_style:
+		_dialog_style.bg_color = CyberDeckThemeMgr.get_color(&"bg_solid")
+		_dialog_style.border_color = CyberDeckThemeMgr.get_color(&"faint")
+	if _dialog_label:
+		_dialog_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"primary"))
+	if _dialog_sub_label:
+		_dialog_sub_label.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"dim"))
+	if _confirm_btn:
+		_style_dialog_button(_confirm_btn, CyberDeckThemeMgr.get_color(&"primary"))
+	if _cancel_btn:
+		_style_dialog_button(_cancel_btn, CyberDeckThemeMgr.get_color(&"dim"))
 
 
 # ---------------------------------------------------------------------------
@@ -287,7 +312,7 @@ func _execute_save(slot_index: int) -> void:
 		ff27.save_game(ff27_name)
 
 	if success:
-		_show_toast("SAVED TO SLOT %d" % slot_index)
+		_show_toast("SAVED TO SLOT %d" % slot_index, CyberDeckThemeMgr.get_color(&"primary"))
 		# Refresh just this slot
 		var metadata: Dictionary = SaveManager.get_slot_metadata(slot_index)
 		var card := _find_card(slot_index)
@@ -313,7 +338,7 @@ func _on_load_requested(slot_index: int) -> void:
 			ff27.load_game(ff27_name)
 
 	if success:
-		_show_toast("LOADING...")
+		_show_toast("LOADING...", CyberDeckThemeMgr.get_color(&"primary"))
 		# Close CyberGIRL after a short delay
 		await get_tree().create_timer(0.3).timeout
 		GameLayerMgr.close_cyber_girl()
@@ -325,7 +350,7 @@ func _on_load_requested(slot_index: int) -> void:
 # Toast
 # ---------------------------------------------------------------------------
 
-func _show_toast(message: String, color: Color = CYBER_CYAN) -> void:
+func _show_toast(message: String, color: Color) -> void:
 	if _toast_tween != null and _toast_tween.is_running():
 		_toast_tween.kill()
 
@@ -359,7 +384,7 @@ func _on_back_pressed() -> void:
 func _style_header_button(btn: Button) -> void:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(0, 0, 0, 0)
-	normal.border_color = CYBER_CYAN_FAINT
+	normal.border_color = CyberDeckThemeMgr.get_color(&"faint")
 	normal.set_border_width_all(1)
 	normal.set_corner_radius_all(4)
 	normal.content_margin_top = 4
@@ -369,12 +394,12 @@ func _style_header_button(btn: Button) -> void:
 	btn.add_theme_stylebox_override("normal", normal)
 
 	var hover := normal.duplicate()
-	hover.bg_color = CYBER_DARK_GRAY_HOVER
+	hover.bg_color = CyberDeckThemeMgr.get_color(&"bg_hover")
 	btn.add_theme_stylebox_override("hover", hover)
 
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	btn.add_theme_color_override("font_color", CYBER_CYAN_FAINT)
-	btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
+	btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+	btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 
 func _style_dialog_button(btn: Button, color: Color) -> void:
@@ -393,7 +418,7 @@ func _style_dialog_button(btn: Button, color: Color) -> void:
 	btn.add_theme_stylebox_override("normal", normal)
 
 	var hover := normal.duplicate()
-	hover.bg_color = CYBER_DARK_GRAY_HOVER
+	hover.bg_color = CyberDeckThemeMgr.get_color(&"bg_hover")
 	btn.add_theme_stylebox_override("hover", hover)
 
 	var pressed := normal.duplicate()
@@ -402,4 +427,4 @@ func _style_dialog_button(btn: Button, color: Color) -> void:
 
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.add_theme_color_override("font_color", color)
-	btn.add_theme_color_override("font_hover_color", CYBER_CYAN)
+	btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
