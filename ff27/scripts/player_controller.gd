@@ -20,6 +20,31 @@ func _ready() -> void:
 	camera.position = Vector3(0, camera_height, camera_distance)
 	camera.look_at(global_position + Vector3.UP * 1.0)
 
+	_setup_direction_indicator()
+
+func _setup_direction_indicator() -> void:
+	var indicator := MeshInstance3D.new()
+	indicator.name = "DirectionIndicator"
+
+	# Use a prism/cone pointing forward (-Z)
+	var cone := PrismMesh.new()
+	cone.size = Vector3(0.3, 0.15, 0.5)  # narrow, flat, extending forward
+	indicator.mesh = cone
+
+	# Bright colored material so it's easy to see
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0, 0.9, 0.6)  # cyan-green matching CyberGIRL theme
+	mat.emission_enabled = true
+	mat.emission = Color(0, 0.6, 0.4)
+	mat.emission_energy_multiplier = 1.0
+	indicator.material_override = mat
+
+	# Position in front of and below the capsule
+	indicator.position = Vector3(0, -0.5, -0.5)  # forward (-Z) and below center
+	indicator.rotation_degrees = Vector3(90, 0, 0)  # rotate cone to point forward
+
+	add_child(indicator)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return

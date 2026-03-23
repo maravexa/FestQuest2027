@@ -15,7 +15,7 @@ var _filter_source: String = "all"  # "all", "core", "modded"
 var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
 var _filter_rarity: int = -1        # -1 = all, or Constants.Rarity value
 var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
-var _sort_field: String = "name"    # name, guild, rarity, hp, dmg, shd, spd
+var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(120, 170)
 
