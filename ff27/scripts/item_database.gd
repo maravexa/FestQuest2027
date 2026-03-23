@@ -181,6 +181,24 @@ const ITEMS: Dictionary = {
 		"stackable": false,
 		"max_stack": 1
 	},
+	"cybergirl_compass_module": {
+		"name": "CyberGIRL Compass Module",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A navigation firmware upgrade for your CyberGIRL device. Enables a compass heading display.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"cybergirl_map_module": {
+		"name": "CyberGIRL Map Module",
+		"category": Category.QUEST_ITEM,
+		"rarity": Rarity.RARE,
+		"description": "An advanced cartographic module for your CyberGIRL device. Enables a real-time terrain minimap.",
+		"value": 0,
+		"stackable": false,
+		"max_stack": 1
+	},
 
 	# === CONSUMABLES ===
 	"recipe_mushroom_stew": {

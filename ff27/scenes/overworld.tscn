@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3 uid="uid://c3doverworld01"]
+[gd_scene load_steps=17 format=3 uid="uid://c3doverworld01"]
 
 [ext_resource type="Script" path="res://ff27/scripts/player_controller.gd" id="1_player"]
 [ext_resource type="Script" path="res://ff27/scripts/overworld_controller.gd" id="3_controller"]
@@ -8,6 +8,8 @@
 [ext_resource type="Script" path="res://ff27/scripts/day_night_cycle.gd" id="7_daynightcycle"]
 [ext_resource type="Script" path="res://ff27/scripts/world_builder.gd" id="9_worldbuilder"]
 [ext_resource type="PackedScene" path="res://ff27/scenes/loot_popup.tscn" id="10_lootpopup"]
+[ext_resource type="Script" path="res://ff27/scripts/map_manager.gd" id="11_mapmanager"]
+[ext_resource type="PackedScene" path="res://ff27/scenes/compass_bar.tscn" id="12_compassbar"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.3, 0.5, 0.9, 1)
@@ -121,6 +123,11 @@ text = "Press I — CyberGIRL"
 horizontal_alignment = 1
 
 [node name="LootPopup" parent="." instance=ExtResource("10_lootpopup")]
+
+[node name="MapManager" type="Node" parent="."]
+script = ExtResource("11_mapmanager")
+
+[node name="CompassBar" parent="." instance=ExtResource("12_compassbar")]
 
 [node name="OverworldController" type="Node" parent="."]
 process_mode = 1

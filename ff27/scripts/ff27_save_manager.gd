@@ -82,6 +82,10 @@ func save_game(slot: String) -> bool:
 	save_data["day_night"] = _save_day_night()
 	save_data["world_objects"] = _save_world_objects()
 
+	var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
+	if mm_nodes.size() > 0:
+		save_data["map"] = {"hud_mode": mm_nodes[0].current_hud_mode}
+
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -156,6 +160,11 @@ func _apply_scene_state(save_data: Dictionary) -> void:
 		_load_day_night(save_data.day_night)
 	if "world_objects" in save_data:
 		_load_world_objects(save_data.world_objects)
+
+	if "map" in save_data:
+		var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
+		if mm_nodes.size() > 0:
+			mm_nodes[0].set_hud_mode(int(save_data.map.get("hud_mode", 0)))
 
 
 ## ---- SLOT MANAGEMENT ----
