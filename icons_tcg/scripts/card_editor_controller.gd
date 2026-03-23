@@ -32,6 +32,17 @@ var _my_cards_container: HBoxContainer
 var _delete_btn: Button
 var _new_btn: Button
 
+# -- Art selector state --
+var _selected_art_id: StringName = &""
+var _selected_art_texture: Texture2D = null
+
+# -- Art selector nodes --
+var _core_art_tab: Button
+var _my_art_tab: Button
+var _art_grid_scroll: ScrollContainer
+var _art_grid: FlowContainer
+var _import_button: Button
+
 # -- Preview slots --
 var _attack_preview: Control = null
 var _defense_preview: Control = null
@@ -65,6 +76,8 @@ func _ready() -> void:
 	_init_preview_data()
 	_build_editor_form()
 	_setup_previews()
+	_setup_art_tabs()
+	_populate_core_art()
 	_refresh_all_previews()
 
 # ===========================================================================
@@ -140,15 +153,40 @@ func _build_layout() -> void:
 	_art_column.add_theme_constant_override("separation", 8)
 	_main_content.add_child(_art_column)
 
-	var art_header := _make_section_header("Art Selector")
-	_art_column.add_child(art_header)
-	var art_placeholder := Label.new()
-	art_placeholder.text = "(Art selection coming soon)"
-	art_placeholder.add_theme_font_size_override("font_size", 13)
-	art_placeholder.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
-	art_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	art_placeholder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_column.add_child(art_placeholder)
+	var art_label := Label.new()
+	art_label.text = "Card Art"
+	art_label.add_theme_font_size_override("font_size", 14)
+	art_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	art_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_art_column.add_child(art_label)
+
+	var art_tab_bar := HBoxContainer.new()
+	art_tab_bar.add_theme_constant_override("separation", 4)
+	_art_column.add_child(art_tab_bar)
+
+	_core_art_tab = Button.new()
+	_core_art_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	art_tab_bar.add_child(_core_art_tab)
+
+	_my_art_tab = Button.new()
+	_my_art_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	art_tab_bar.add_child(_my_art_tab)
+
+	_art_grid_scroll = ScrollContainer.new()
+	_art_grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_art_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_art_column.add_child(_art_grid_scroll)
+
+	_art_grid = FlowContainer.new()
+	_art_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_grid.add_theme_constant_override("h_separation", 6)
+	_art_grid.add_theme_constant_override("v_separation", 6)
+	_art_grid_scroll.add_child(_art_grid)
+
+	_import_button = Button.new()
+	_art_column.add_child(_import_button)
 
 	# -- Bottom bar --
 	_bottom_bar = HBoxContainer.new()
@@ -623,6 +661,63 @@ func _rebuild_keywords_from_abilities() -> void:
 		if ability and ability.keyword != &"":
 			if ability.keyword not in _preview_definition.keywords:
 				_preview_definition.keywords.append(ability.keyword)
+
+# ===========================================================================
+# Art selector
+# ===========================================================================
+
+func _setup_art_tabs() -> void:
+	_core_art_tab.text = "Core Art"
+	_core_art_tab.add_theme_font_size_override("font_size", 13)
+	_core_art_tab.add_theme_color_override("font_color", Color.WHITE)
+	_core_art_tab.pressed.connect(func(): _populate_core_art())
+
+	_my_art_tab.text = "My Art"
+	_my_art_tab.add_theme_font_size_override("font_size", 13)
+	_my_art_tab.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
+	_my_art_tab.disabled = true  # enabled in 5B
+
+	_import_button.text = "Import Image"
+	_import_button.add_theme_font_size_override("font_size", 13)
+	_import_button.disabled = true  # enabled in 5B
+
+func _populate_core_art() -> void:
+	for child: Node in _art_grid.get_children():
+		_art_grid.remove_child(child)
+		child.queue_free()
+
+	for card_def: CardDefinition in CardDatabase.get_all_cards():
+		if card_def.season == Constants.Season.MOD:
+			continue
+		var texture: Texture2D = CardDatabase.get_card_texture(card_def.id)
+		if texture == null:
+			continue
+
+		var thumb := TextureRect.new()
+		thumb.texture = texture
+		thumb.custom_minimum_size = Vector2(80, 54)
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.mouse_filter = Control.MOUSE_FILTER_STOP
+		thumb.tooltip_text = card_def.card_name
+
+		var card_id := card_def.id
+		var tex := texture
+		thumb.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_select_art(card_id, tex)
+		)
+
+		thumb.mouse_entered.connect(func(): thumb.modulate = Color(1.3, 1.3, 1.3))
+		thumb.mouse_exited.connect(func(): thumb.modulate = Color.WHITE)
+
+		_art_grid.add_child(thumb)
+
+func _select_art(art_id: StringName, texture: Texture2D) -> void:
+	_selected_art_id = art_id
+	_selected_art_texture = texture
+	CardDatabase._texture_cache[_preview_definition.id] = texture
+	_refresh_all_previews()
 
 # ===========================================================================
 # Shared UI builder helpers
