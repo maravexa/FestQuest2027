@@ -75,9 +75,7 @@ func _generate_terrain() -> void:
 	st.generate_normals()
 	var array_mesh: ArrayMesh = st.commit()
 
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.85
+	var mat: ShaderMaterial = preload("res://ff27/materials/toon_terrain.tres")
 	array_mesh.surface_set_material(0, mat)
 
 	var mesh_instance := MeshInstance3D.new()

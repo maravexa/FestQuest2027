@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3 uid="uid://c3doverworld01"]
+[gd_scene load_steps=20 format=3 uid="uid://c3doverworld01"]
 
 [ext_resource type="Script" path="res://ff27/scripts/player_controller.gd" id="1_player"]
 [ext_resource type="Script" path="res://ff27/scripts/terminal.gd" id="2_terminal"]
@@ -6,12 +6,14 @@
 [ext_resource type="Script" path="res://ff27/scripts/terrain_generator.gd" id="4_terrain"]
 [ext_resource type="Script" path="res://ff27/scripts/zone_manager.gd" id="5_zonemanager"]
 [ext_resource type="PackedScene" path="res://ff27/scenes/zone_hud.tscn" id="6_zonehud"]
+[ext_resource type="Script" path="res://ff27/scripts/day_night_cycle.gd" id="7_daynightcycle"]
+[ext_resource type="Material" path="res://ff27/materials/emissive_terminal.tres" id="8_emissive_terminal"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
-sky_top_color = Color(0.15, 0.25, 0.5, 1)
-sky_horizon_color = Color(0.55, 0.45, 0.35, 1)
+sky_top_color = Color(0.3, 0.5, 0.9, 1)
+sky_horizon_color = Color(0.7, 0.75, 0.8, 1)
 sky_curve = 0.15
-ground_bottom_color = Color(0.1, 0.08, 0.05, 1)
+ground_bottom_color = Color(0.15, 0.12, 0.08, 1)
 ground_horizon_color = Color(0.45, 0.38, 0.28, 1)
 ground_curve = 0.02
 sun_angle_max = 30.0
@@ -24,11 +26,32 @@ sky_material = SubResource("ProceduralSkyMaterial_sky")
 background_mode = 2
 sky = SubResource("Sky_main")
 ambient_light_source = 3
-ambient_light_color = Color(0.55, 0.5, 0.45, 1)
-ambient_light_energy = 0.5
+ambient_light_color = Color(0.7, 0.7, 0.75, 1)
+ambient_light_energy = 0.4
 ambient_light_sky_contribution = 0.3
-fog_enabled = false
-tonemap_mode = 0
+fog_enabled = true
+fog_light_color = Color(0.75, 0.7, 0.6, 1)
+fog_density = 0.008
+fog_sun_scatter = 0.3
+tonemap_mode = 2
+tonemap_exposure = 1.0
+tonemap_white = 1.0
+glow_enabled = true
+glow_levels/1 = true
+glow_levels/2 = true
+glow_levels/3 = false
+glow_levels/4 = false
+glow_levels/5 = false
+glow_levels/6 = false
+glow_levels/7 = false
+glow_intensity = 0.4
+glow_bloom = 0.3
+glow_blend_mode = 0
+glow_hdr_threshold = 1.0
+adjustment_enabled = true
+adjustment_brightness = 1.0
+adjustment_contrast = 1.05
+adjustment_saturation = 0.9
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
 radius = 0.3
@@ -49,6 +72,9 @@ size = Vector3(0.8, 1.2, 0.4)
 [sub_resource type="SphereShape3D" id="SphereShape_interact"]
 radius = 3.0
 
+[sub_resource type="BoxMesh" id="BoxMesh_emissive_panel"]
+size = Vector3(0.6, 0.4, 0.05)
+
 [node name="Overworld" type="Node3D"]
 
 [node name="Environment" type="Node3D" parent="."]
@@ -58,10 +84,9 @@ environment = SubResource("Environment_env")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="Environment"]
 transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 60, 30, -60)
-light_color = Color(1.0, 0.88, 0.72, 1)
-light_energy = 1.1
-shadow_enabled = true
-directional_shadow_mode = 0
+light_color = Color(1.0, 0.95, 0.8, 1)
+light_energy = 1.0
+shadow_enabled = false
 
 [node name="TerrainGenerator" type="Node3D" parent="."]
 script = ExtResource("4_terrain")
@@ -97,6 +122,11 @@ shape = SubResource("BoxShape_terminal")
 mesh = SubResource("BoxMesh_terminal")
 surface_material_override/0 = SubResource("Material_terminal")
 
+[node name="EmissivePanel" type="MeshInstance3D" parent="Terminal"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, -0.22)
+mesh = SubResource("BoxMesh_emissive_panel")
+surface_material_override/0 = ExtResource("8_emissive_terminal")
+
 [node name="InteractionArea" type="Area3D" parent="Terminal"]
 collision_layer = 0
 collision_mask = 1
@@ -114,6 +144,9 @@ billboard = 1
 [node name="ZoneManager" type="Node" parent="."]
 script = ExtResource("5_zonemanager")
 
+[node name="DayNightCycle" type="Node" parent="."]
+script = ExtResource("7_daynightcycle")
+
 [node name="ZoneHUD" parent="." instance=ExtResource("6_zonehud")]
 
 [node name="UILayer" type="CanvasLayer" parent="."]
@@ -130,7 +163,7 @@ offset_top = -60.0
 offset_right = 200.0
 grow_horizontal = 2
 grow_vertical = 0
-text = "Press E \u2014 CyberGIRL"
+text = "Press E — CyberGIRL"
 horizontal_alignment = 1
 
 [node name="OverworldController" type="Node" parent="."]
