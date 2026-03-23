@@ -1,0 +1,60 @@
+[gd_scene load_steps=7 format=3 uid="uid://crafting_bench_scene"]
+
+[ext_resource type="Script" path="res://ff27/scripts/crafting_bench.gd" id="1"]
+
+[sub_resource type="BoxMesh" id="bench_mesh"]
+size = Vector3(1.8, 1.0, 0.7)
+
+[sub_resource type="BoxMesh" id="tools_mesh"]
+size = Vector3(0.6, 0.3, 0.4)
+
+[sub_resource type="BoxMesh" id="indicator_mesh"]
+size = Vector3(0.15, 0.15, 0.15)
+
+[sub_resource type="BoxShape3D" id="collision_box"]
+size = Vector3(1.8, 1.0, 0.7)
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 2.5
+
+[node name="CraftingBench" type="StaticBody3D"]
+script = ExtResource("1")
+
+[node name="MeshRoot" type="Node3D" parent="."]
+
+[node name="Bench" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("bench_mesh")
+
+[node name="Tools" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 1.15, 0)
+mesh = SubResource("tools_mesh")
+
+[node name="Indicator" type="MeshInstance3D" parent="MeshRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 1.1, 0)
+mesh = SubResource("indicator_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("collision_box")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+billboard = 1
+modulate = Color(1, 0.9, 0.3, 1)
+font_size = 22
+outline_size = 8

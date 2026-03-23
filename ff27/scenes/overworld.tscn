@@ -1,13 +1,11 @@
-[gd_scene load_steps=21 format=3 uid="uid://c3doverworld01"]
+[gd_scene load_steps=14 format=3 uid="uid://c3doverworld01"]
 
 [ext_resource type="Script" path="res://ff27/scripts/player_controller.gd" id="1_player"]
-[ext_resource type="Script" path="res://ff27/scripts/terminal.gd" id="2_terminal"]
 [ext_resource type="Script" path="res://ff27/scripts/overworld_controller.gd" id="3_controller"]
 [ext_resource type="Script" path="res://ff27/scripts/terrain_generator.gd" id="4_terrain"]
 [ext_resource type="Script" path="res://ff27/scripts/zone_manager.gd" id="5_zonemanager"]
 [ext_resource type="PackedScene" path="res://ff27/scenes/zone_hud.tscn" id="6_zonehud"]
 [ext_resource type="Script" path="res://ff27/scripts/day_night_cycle.gd" id="7_daynightcycle"]
-[ext_resource type="Material" path="res://ff27/materials/emissive_terminal.tres" id="8_emissive_terminal"]
 [ext_resource type="Script" path="res://ff27/scripts/world_builder.gd" id="9_worldbuilder"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
@@ -58,24 +56,6 @@ adjustment_saturation = 0.9
 radius = 0.3
 height = 1.8
 
-[sub_resource type="BoxMesh" id="BoxMesh_terminal"]
-size = Vector3(0.8, 1.2, 0.4)
-
-[sub_resource type="StandardMaterial3D" id="Material_terminal"]
-albedo_color = Color(0.05, 0.05, 0.1, 1)
-emission_enabled = true
-emission = Color(0, 0.6, 0.4, 1)
-emission_energy_multiplier = 1.5
-
-[sub_resource type="BoxShape3D" id="BoxShape_terminal"]
-size = Vector3(0.8, 1.2, 0.4)
-
-[sub_resource type="SphereShape3D" id="SphereShape_interact"]
-radius = 3.0
-
-[sub_resource type="BoxMesh" id="BoxMesh_emissive_panel"]
-size = Vector3(0.6, 0.4, 0.05)
-
 [node name="Overworld" type="Node3D"]
 
 [node name="Environment" type="Node3D" parent="."]
@@ -114,37 +94,6 @@ shape = SubResource("CapsuleShape_player")
 target_position = Vector3(0, 0, -3)
 collision_mask = 2
 
-[node name="Terminal" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 60, 14.6, -100)
-collision_layer = 2
-script = ExtResource("2_terminal")
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Terminal"]
-shape = SubResource("BoxShape_terminal")
-
-[node name="TerminalMesh" type="MeshInstance3D" parent="Terminal"]
-mesh = SubResource("BoxMesh_terminal")
-surface_material_override/0 = SubResource("Material_terminal")
-
-[node name="EmissivePanel" type="MeshInstance3D" parent="Terminal"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, -0.22)
-mesh = SubResource("BoxMesh_emissive_panel")
-surface_material_override/0 = ExtResource("8_emissive_terminal")
-
-[node name="InteractionArea" type="Area3D" parent="Terminal"]
-collision_layer = 0
-collision_mask = 1
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Terminal/InteractionArea"]
-shape = SubResource("SphereShape_interact")
-
-[node name="PromptLabel" type="Label3D" parent="Terminal"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
-text = "Press E to open CyberGIRL"
-font_size = 24
-modulate = Color(0, 0.8, 0.6, 1)
-billboard = 1
-
 [node name="ZoneManager" type="Node" parent="."]
 script = ExtResource("5_zonemanager")
 
@@ -167,7 +116,7 @@ offset_top = -60.0
 offset_right = 200.0
 grow_horizontal = 2
 grow_vertical = 0
-text = "Press E — CyberGIRL"
+text = "Press I — CyberGIRL"
 horizontal_alignment = 1
 
 [node name="OverworldController" type="Node" parent="."]
