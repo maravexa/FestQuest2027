@@ -118,7 +118,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 
-	if event is InputEventMouseMotion:
+	if event is InputEventMouseMotion and event.relative.length() > 2.0:
 		# Yaw: rotate gimbal left/right
 		camera_gimbal.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
 		# Pitch: rotate arm up/down, clamped to prevent flipping or clipping terrain
