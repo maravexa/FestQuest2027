@@ -281,7 +281,7 @@ func unregister_mod(mod_id: String) -> void:
 # Helpers
 # ---------------------------------------------------------------------------
 
-func _get_mod_by_id(mod_id: String):
+func _get_mod_by_id(mod_id: String) -> Variant:
 	for mod in _loaded_mods:
 		if mod.mod_id == mod_id:
 			return mod
@@ -305,7 +305,7 @@ func get_loaded_mods() -> Array[Dictionary]:
 # JSON file reader utility
 # ---------------------------------------------------------------------------
 
-func _read_json_file(path: String):
+func _read_json_file(path: String) -> Variant:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return null
