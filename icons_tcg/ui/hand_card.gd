@@ -1,6 +1,15 @@
 ## HandCard — a card in the player's hand, portrait-oriented for the drop-up panel.
+##
+## StyleBox caching: art panel, type row, and stance cell StyleBoxes are shared across
+## all instances via static dictionaries. Cards of the same guild/rarity/element share
+## the same StyleBox object — safe for static display, never modify after setup.
 class_name HandCard
 extends PanelContainer
+
+# Shared StyleBox caches — created once per unique key, reused across all HandCard instances.
+static var _shared_art_styles: Dictionary = {}        # faction int -> StyleBoxFlat
+static var _shared_type_row_styles: Dictionary = {}   # rarity int -> StyleBoxFlat
+static var _shared_stance_cell_styles: Dictionary = {} # color rgba32 int -> StyleBoxFlat
 
 signal hand_card_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)
@@ -248,11 +257,14 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_base_style.border_color = guild_color
 	_base_style.bg_color = Color("#2A2A3E").lerp(guild_color, 0.1)
 
-	# Guild-tinted art background
-	var art_style: StyleBoxFlat = StyleBoxFlat.new()
-	art_style.bg_color = guild_color * Color(1, 1, 1, 0.15)
-	art_style.set_corner_radius_all(2)
-	_art_panel.add_theme_stylebox_override("panel", art_style)
+	# Guild-tinted art background — cached per faction (shared across all cards of same guild)
+	var faction_key: int = card.definition.faction
+	if not _shared_art_styles.has(faction_key):
+		var art_style := StyleBoxFlat.new()
+		art_style.bg_color = guild_color * Color(1, 1, 1, 0.15)
+		art_style.set_corner_radius_all(2)
+		_shared_art_styles[faction_key] = art_style
+	_art_panel.add_theme_stylebox_override("panel", _shared_art_styles[faction_key])
 	_guild_fallback.color = guild_color * Color(1, 1, 1, 0.3)
 
 	# Card art
@@ -272,15 +284,19 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = rarity_color
-	style.corner_radius_bottom_left = 2
-	style.corner_radius_bottom_right = 2
-	style.content_margin_left = 4
-	style.content_margin_right = 4
-	style.content_margin_top = 1
-	style.content_margin_bottom = 1
-	_type_row_panel.add_theme_stylebox_override("panel", style)
+	# Rarity footer style — cached per rarity value (shared across all cards of same rarity)
+	var rarity_key: int = card.definition.rarity
+	if not _shared_type_row_styles.has(rarity_key):
+		var style := StyleBoxFlat.new()
+		style.bg_color = rarity_color
+		style.corner_radius_bottom_left = 2
+		style.corner_radius_bottom_right = 2
+		style.content_margin_left = 4
+		style.content_margin_right = 4
+		style.content_margin_top = 1
+		style.content_margin_bottom = 1
+		_shared_type_row_styles[rarity_key] = style
+	_type_row_panel.add_theme_stylebox_override("panel", _shared_type_row_styles[rarity_key])
 
 	_type_label.text = type_str
 
@@ -351,17 +367,21 @@ func _update_stance_cells(card: TCGCardInstance) -> void:
 	_style_cell(_def_cell, _def_mod_container, def_color, def_ability, false)
 
 func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = element_color
-	style.corner_radius_top_left = 2
-	style.corner_radius_top_right = 2
-	style.corner_radius_bottom_left = 2
-	style.corner_radius_bottom_right = 2
-	style.content_margin_top = 2
-	style.content_margin_bottom = 2
-	style.content_margin_left = 2
-	style.content_margin_right = 2
-	cell.add_theme_stylebox_override("panel", style)
+	# Element cell style — cached per color (shared across all cards with the same element)
+	var color_key: int = element_color.to_rgba32()
+	if not _shared_stance_cell_styles.has(color_key):
+		var style := StyleBoxFlat.new()
+		style.bg_color = element_color
+		style.corner_radius_top_left = 2
+		style.corner_radius_top_right = 2
+		style.corner_radius_bottom_left = 2
+		style.corner_radius_bottom_right = 2
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
+		style.content_margin_left = 2
+		style.content_margin_right = 2
+		_shared_stance_cell_styles[color_key] = style
+	cell.add_theme_stylebox_override("panel", _shared_stance_cell_styles[color_key])
 
 	for child: Node in mod_container.get_children():
 		child.queue_free()

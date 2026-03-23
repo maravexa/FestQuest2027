@@ -23,6 +23,7 @@ enum Season {
 	S25 = 0,
 	S26 = 1,
 	S27 = 2,
+	MOD = 3,
 }
 
 enum Rarity {
@@ -323,6 +324,22 @@ const KEYWORDS: Array[StringName] = [
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+]
+
+# ---------------------------------------------------------------------------
+# Master keyword list — canonical superset used by mod validation
+# ---------------------------------------------------------------------------
+const ALL_KEYWORDS: Array[StringName] = [
+	&"DIRECT", &"RANGED", &"MOMENTUM", &"BURN_ON_HIT",
+	&"DODGE_50", &"REFLECT_MELEE", &"PARRY", &"ELEMENTAL_PARRY", &"TAUNT",
+	&"FURY", &"ACROBAT", &"GRACEFUL_TRANSITIONS",
+	&"RALLY", &"LOOT", &"BODY_DOUBLE", &"COMPANION",
+	&"INSPIRATION", &"INSPIRE", &"VALOR", &"FORMATION",
+	&"BOUNTY_HUNTER", &"UNDEAD_BANE", &"LIFESTEAL",
+	&"TRANSMUTATION_WARD", &"CHEF_MASTERY",
+	&"REGENERATE", &"FORAGE", &"HIGH_HEAT",
+	&"STEALTH_100", &"ROTBORN",
+	&"BONE_COLLECTOR", &"BONEY", &"POISON_BLADES", &"LAUNCHER",
 ]
 
 # ---------------------------------------------------------------------------

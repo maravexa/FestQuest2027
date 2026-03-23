@@ -39,6 +39,10 @@ text = "Sandbox"
 layout_mode = 2
 text = "Deck Builder"
 
+[node name="CardEditorButton" type="Button" parent="CenterContainer/ContentColumn"]
+layout_mode = 2
+text = "Card Editor"
+
 [node name="BackButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Back"
