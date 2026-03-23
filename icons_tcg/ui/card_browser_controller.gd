@@ -245,7 +245,7 @@ func _setup_filter_bar() -> void:
 	_sort_row.add_theme_constant_override("separation", 4)
 	_sort_row.add_child(_make_filter_label("Sort:"))
 	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
-		_add_sort_button(_sort_row, sort_opt[0], sort_opt[1])
+		_add_sort_button(sort_opt[0], sort_opt[1])
 	_filter_bar.add_child(_sort_row)
 
 	# Apply initial highlights
