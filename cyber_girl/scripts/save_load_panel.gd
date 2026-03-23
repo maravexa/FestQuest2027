@@ -3,6 +3,8 @@
 class_name SaveLoadPanel
 extends PanelContainer
 
+var back_callback: Callable
+
 var _content: VBoxContainer
 var _heading: Label
 var _save_btn: Button
@@ -291,4 +293,7 @@ func _hide_confirm() -> void:
 
 
 func _on_back_pressed() -> void:
-	GameLayerMgr.pop_layer()
+	if back_callback.is_valid():
+		back_callback.call()
+	else:
+		GameLayerMgr.pop_layer()

@@ -39,4 +39,5 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _close_cybergirl() -> void:
+	_menu.close_cleanup()
 	GameLayerMgr.close_cyber_girl()

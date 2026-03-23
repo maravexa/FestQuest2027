@@ -3,6 +3,8 @@
 class_name InventoryPanel
 extends PanelContainer
 
+var back_callback: Callable
+
 # --- Solo mode state ---
 var _current_category: int = -1  # -1 = all
 var _current_sort: String = "name"
@@ -651,7 +653,10 @@ func _handle_back() -> void:
 	if trading_mode:
 		close_trading()
 		return
-	GameLayerMgr.pop_layer()
+	if back_callback.is_valid():
+		back_callback.call()
+	else:
+		GameLayerMgr.pop_layer()
 
 
 # ---------------------------------------------------------------------------
