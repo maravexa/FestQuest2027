@@ -64,6 +64,19 @@ func _ready() -> void:
 	add_to_group("inventory_panel")
 	InventoryManager.inventory_changed.connect(_refresh_list)
 	_refresh_list()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
+	_apply_theme()
+
+
+func _apply_theme() -> void:
+	if _title_label:
+		_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
+	if _trade_header:
+		_trade_header.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
+	for btn: Button in _filter_buttons:
+		var is_active: bool = (btn == _active_filter_btn)
+		btn.add_theme_color_override("font_color",
+			CyberDeckThemeMgr.get_color(&"primary") if is_active else CyberDeckThemeMgr.get_color(&"disabled"))
 
 
 func setup(context: Dictionary) -> void:
@@ -103,7 +116,7 @@ func _build_ui() -> void:
 	_title_label = Label.new()
 	_title_label.text = "INVENTORY"
 	_title_label.add_theme_font_size_override("font_size", 28)
-	_title_label.add_theme_color_override("font_color", Color.WHITE)
+	_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 
@@ -291,7 +304,7 @@ func _build_trading_ui() -> void:
 	_trade_header = Label.new()
 	_trade_header.text = "TRADING"
 	_trade_header.add_theme_font_size_override("font_size", 28)
-	_trade_header.add_theme_color_override("font_color", Color.WHITE)
+	_trade_header.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_trade_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trading_content.add_child(_trade_header)
 
@@ -870,7 +883,8 @@ func _style_filter_button(btn: Button, active: bool) -> void:
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("focus", hover)
 
-	btn.add_theme_color_override("font_color", Color.WHITE if active else Color(0.7, 0.7, 0.7))
+	btn.add_theme_color_override("font_color",
+		CyberDeckThemeMgr.get_color(&"primary") if active else CyberDeckThemeMgr.get_color(&"disabled"))
 
 
 func _style_sort_button(btn: Button) -> void:
