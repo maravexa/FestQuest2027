@@ -63,11 +63,11 @@ func _build_ui() -> void:
 	_normal_style.bg_color = Color(0.12, 0.12, 0.18, 0.85)
 	_normal_style.border_color = Color(0.3, 0.3, 0.4, 0.6)
 	_normal_style.set_border_width_all(1)
-	_normal_style.set_corner_radius_all(6)
-	_normal_style.content_margin_top = 10
-	_normal_style.content_margin_bottom = 10
-	_normal_style.content_margin_left = 12
-	_normal_style.content_margin_right = 12
+	_normal_style.set_corner_radius_all(18)
+	_normal_style.content_margin_top = 36
+	_normal_style.content_margin_bottom = 36
+	_normal_style.content_margin_left = 48
+	_normal_style.content_margin_right = 48
 	add_theme_stylebox_override("panel", _normal_style)
 
 	_hover_style = _normal_style.duplicate()
@@ -75,11 +75,11 @@ func _build_ui() -> void:
 	_hover_style.border_color = Color(0.5, 0.5, 0.65, 0.9)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
+	hbox.add_theme_constant_override("separation", 30)
 	add_child(hbox)
 
 	_icon_rect = PanelContainer.new()
-	_icon_rect.custom_minimum_size = Vector2(36, 36)
+	_icon_rect.custom_minimum_size = Vector2(108, 108)
 	_apply_icon_bg(icon_bg_color)
 	hbox.add_child(_icon_rect)
 
@@ -89,24 +89,24 @@ func _build_ui() -> void:
 	_icon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_icon_label.size_flags_horizontal = SIZE_EXPAND_FILL
 	_icon_label.size_flags_vertical = SIZE_EXPAND_FILL
-	_icon_label.add_theme_font_size_override("font_size", 12)
+	_icon_label.add_theme_font_size_override("font_size", 48)
 	_icon_label.add_theme_color_override("font_color", icon_color)
 	_icon_rect.add_child(_icon_label)
 
 	var vbox := VBoxContainer.new()
 	vbox.size_flags_horizontal = SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 2)
+	vbox.add_theme_constant_override("separation", 8)
 	hbox.add_child(vbox)
 
 	_title_label = Label.new()
 	_title_label.text = title_text
-	_title_label.add_theme_font_size_override("font_size", 14)
+	_title_label.add_theme_font_size_override("font_size", 42)
 	_title_label.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(_title_label)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = subtitle_text
-	_subtitle_label.add_theme_font_size_override("font_size", 11)
+	_subtitle_label.add_theme_font_size_override("font_size", 28)
 	_subtitle_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65, 0.9))
 	vbox.add_child(_subtitle_label)
 
@@ -116,11 +116,11 @@ func _apply_icon_bg(color: Color) -> void:
 		return
 	var icon_style := StyleBoxFlat.new()
 	icon_style.bg_color = color
-	icon_style.set_corner_radius_all(4)
-	icon_style.content_margin_top = 4
-	icon_style.content_margin_bottom = 4
-	icon_style.content_margin_left = 4
-	icon_style.content_margin_right = 4
+	icon_style.set_corner_radius_all(16)
+	icon_style.content_margin_top = 12
+	icon_style.content_margin_bottom = 12
+	icon_style.content_margin_left = 12
+	icon_style.content_margin_right = 12
 	_icon_rect.add_theme_stylebox_override("panel", icon_style)
 
 
