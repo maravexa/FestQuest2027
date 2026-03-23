@@ -35,6 +35,9 @@ var _new_btn: Button
 # -- Art selector state --
 var _selected_art_id: StringName = &""
 var _selected_art_texture: Texture2D = null
+var _art_tab: String = "core"
+
+const CUSTOM_ART_DIR := "user://mods/_custom_cards/art/"
 
 # -- Art selector nodes --
 var _core_art_tab: Button
@@ -670,16 +673,30 @@ func _setup_art_tabs() -> void:
 	_core_art_tab.text = "Core Art"
 	_core_art_tab.add_theme_font_size_override("font_size", 13)
 	_core_art_tab.add_theme_color_override("font_color", Color.WHITE)
-	_core_art_tab.pressed.connect(func(): _populate_core_art())
+	_core_art_tab.pressed.connect(func(): _switch_to_core_art())
 
 	_my_art_tab.text = "My Art"
 	_my_art_tab.add_theme_font_size_override("font_size", 13)
-	_my_art_tab.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
-	_my_art_tab.disabled = true  # enabled in 5B
+	_my_art_tab.add_theme_color_override("font_color", Color.WHITE)
+	_my_art_tab.disabled = false
+	_my_art_tab.pressed.connect(func(): _switch_to_custom_art())
 
 	_import_button.text = "Import Image"
 	_import_button.add_theme_font_size_override("font_size", 13)
-	_import_button.disabled = true  # enabled in 5B
+	_import_button.disabled = false
+	_import_button.pressed.connect(_on_import_pressed)
+
+func _switch_to_core_art() -> void:
+	_art_tab = "core"
+	_core_art_tab.add_theme_color_override("font_color", Color.WHITE)
+	_my_art_tab.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+	_populate_core_art()
+
+func _switch_to_custom_art() -> void:
+	_art_tab = "custom"
+	_my_art_tab.add_theme_color_override("font_color", Color.WHITE)
+	_core_art_tab.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+	_populate_custom_art()
 
 func _populate_core_art() -> void:
 	for child: Node in _art_grid.get_children():
@@ -712,6 +729,100 @@ func _populate_core_art() -> void:
 		thumb.mouse_exited.connect(func(): thumb.modulate = Color.WHITE)
 
 		_art_grid.add_child(thumb)
+
+func _populate_custom_art() -> void:
+	for child: Node in _art_grid.get_children():
+		_art_grid.remove_child(child)
+		child.queue_free()
+
+	if not DirAccess.dir_exists_absolute(CUSTOM_ART_DIR):
+		var placeholder := Label.new()
+		placeholder.text = "No custom art yet.\nClick 'Import Image' to add some."
+		placeholder.add_theme_font_size_override("font_size", 12)
+		placeholder.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
+		placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_art_grid.add_child(placeholder)
+		return
+
+	var dir := DirAccess.open(CUSTOM_ART_DIR)
+	if dir == null:
+		return
+
+	var found_any := false
+	dir.list_dir_begin()
+	var filename := dir.get_next()
+	while filename != "":
+		if not dir.current_is_dir() and (filename.ends_with(".png") or filename.ends_with(".jpg")):
+			var full_path := CUSTOM_ART_DIR + filename
+			var image := Image.new()
+			var err := image.load(full_path)
+			if err == OK:
+				var texture := ImageTexture.create_from_image(image)
+				var art_id := StringName(filename.get_basename())
+
+				var thumb := TextureRect.new()
+				thumb.texture = texture
+				thumb.custom_minimum_size = Vector2(80, 54)
+				thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+				thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				thumb.mouse_filter = Control.MOUSE_FILTER_STOP
+				thumb.tooltip_text = filename.get_basename()
+
+				var tex := texture
+				var aid := art_id
+				thumb.gui_input.connect(func(event: InputEvent):
+					if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+						_select_art(aid, tex)
+				)
+				thumb.mouse_entered.connect(func(): thumb.modulate = Color(1.3, 1.3, 1.3))
+				thumb.mouse_exited.connect(func(): thumb.modulate = Color.WHITE)
+
+				_art_grid.add_child(thumb)
+				found_any = true
+		filename = dir.get_next()
+	dir.list_dir_end()
+
+	if not found_any:
+		var placeholder := Label.new()
+		placeholder.text = "No custom art yet.\nClick 'Import Image' to add some."
+		placeholder.add_theme_font_size_override("font_size", 12)
+		placeholder.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
+		placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_art_grid.add_child(placeholder)
+
+func _on_import_pressed() -> void:
+	var dialog := FileDialog.new()
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.filters = PackedStringArray(["*.png ; PNG Images", "*.jpg ; JPEG Images", "*.jpeg ; JPEG Images"])
+	dialog.title = "Import Card Art"
+	dialog.file_selected.connect(_on_image_file_selected)
+	dialog.canceled.connect(func(): dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2(700, 500))
+
+func _on_image_file_selected(path: String) -> void:
+	DirAccess.make_dir_recursive_absolute(CUSTOM_ART_DIR)
+
+	var image := Image.new()
+	var err := image.load(path)
+	if err != OK:
+		push_warning("Card Editor: Failed to load image: %s" % path)
+		return
+
+	if image.get_width() != 756 or image.get_height() != 512:
+		image.resize(756, 512, Image.INTERPOLATE_LANCZOS)
+
+	var filename := path.get_file().get_basename() + ".png"
+	var dest := CUSTOM_ART_DIR + filename
+	image.save_png(dest)
+
+	push_warning("Card Editor: Imported '%s' → %s" % [path.get_file(), dest])
+
+	_switch_to_custom_art()
+
+	var texture := ImageTexture.create_from_image(image)
+	_select_art(StringName(filename.get_basename()), texture)
 
 func _select_art(art_id: StringName, texture: Texture2D) -> void:
 	_selected_art_id = art_id
