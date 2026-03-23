@@ -867,7 +867,7 @@ func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
 		valid.append(c)
 	_game_board.highlight_valid_targets(valid, "valid_target")
 
-func _highlight_special_targets_by_type(card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
+func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
 	_special_targeting_enemies = SpecialResolver.targets_enemy_side(target_type)
 	if _special_targeting_enemies:
 		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
