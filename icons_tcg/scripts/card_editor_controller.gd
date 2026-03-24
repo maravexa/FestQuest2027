@@ -56,8 +56,8 @@ var _mini_hand_preview: Control = null
 var _mini_attack_preview: Control = null
 var _mini_defense_preview: Control = null
 
-# -- Detail view (bottom ~80% of left pane) — embedded CardPreviewController --
-var _card_preview: CardPreviewController = null
+# -- Detail view (bottom ~80% of left pane) — creature-only detail (no gear column) --
+var _card_preview: CardDetailCreaturePanel = null
 
 # -- Form inputs --
 var _name_input: LineEdit
@@ -87,6 +87,7 @@ func _ready() -> void:
 	_setup_previews()
 	_setup_art_tabs()
 	_populate_core_art()
+	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
 	_refresh_my_cards_bar()
 
@@ -241,10 +242,28 @@ func _init_preview_data() -> void:
 	_preview_definition.speed = 1
 	_preview_definition.season = Constants.Season.MOD
 	_preview_definition.keywords = []
+	# Pre-populate abilities so the detail preview renders a complete card from the start.
+	# _apply_all_fields() will update element/modifiers from form widgets, preserving these names.
+	var atk_ability := CardAbility.new()
+	atk_ability.ability_name = "Basic Attack"
+	atk_ability.description = "A standard attack."
+	atk_ability.element = Constants.ElementType.PHYSICAL
+	atk_ability.attack_type = Constants.AttackType.MELEE
+	atk_ability.damage_modifier = 1
+	_preview_definition.attack_ability = atk_ability
+	var def_ability := CardAbility.new()
+	def_ability.ability_name = "Basic Defense"
+	def_ability.description = "A standard defense."
+	def_ability.element = Constants.ElementType.PHYSICAL
+	def_ability.attack_type = Constants.AttackType.MELEE
+	def_ability.shield_modifier = 1
+	_preview_definition.defense_ability = def_ability
 
 func _setup_previews() -> void:
 	_setup_mini_preview_strip()
-	_card_preview = CardPreviewController.new()
+	# Use CardDetailCreaturePanel directly — no gear column needed in the editor.
+	# The creature detail fills the full left-pane width (no wasted right column).
+	_card_preview = CardDetailCreaturePanel.new()
 	_card_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_card_preview.size_flags_stretch_ratio = 4.0  # ~80% of left pane height
 	_preview_column.add_child(_card_preview)
@@ -416,7 +435,8 @@ func _deferred_update_mini_defense() -> void:
 func _update_detail_preview() -> void:
 	if _card_preview == null:
 		return
-	_card_preview.show_card_static(_preview_instance)
+	_card_preview.update_card(_preview_instance)
+	_card_preview.apply_guild_style(_preview_definition.faction)
 
 # ===========================================================================
 # Editor form construction
@@ -627,7 +647,15 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	return section
 
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
-	var ability := CardAbility.new()
+	# Reuse the existing ability object to preserve ability_name and description,
+	# since the editor form does not expose those fields for editing.
+	var existing: CardAbility = _preview_definition.attack_ability if is_attack else _preview_definition.defense_ability
+	var ability: CardAbility = existing if existing != null else CardAbility.new()
+	# Ensure a default name exists so the detail preview never shows a blank ability block.
+	if ability.ability_name == "":
+		ability.ability_name = "Basic Attack" if is_attack else "Basic Defense"
+	if ability.description == "":
+		ability.description = "A standard attack." if is_attack else "A standard defense."
 	ability.element = data.element.get_selected_id()
 	ability.attack_type = data.atk_type.get_selected_id()
 	ability.damage_modifier = int(data.dmg_mod.spin.value)
@@ -1243,6 +1271,11 @@ func _on_new_pressed() -> void:
 	_flavor_input.text = ""
 	_selected_art_id = &""
 	_selected_art_texture = null
+
+	# Null out abilities so _apply_ability() creates fresh instances with default names.
+	_preview_definition.attack_ability = null
+	_preview_definition.defense_ability = null
+	_preview_definition.class_ability = null
 
 	_apply_all_fields()
 	_refresh_all_previews()
