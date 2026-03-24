@@ -29,6 +29,7 @@ var _selected_card: TCGCardInstance = null
 var selected_attacker: TCGCardInstance = null
 var _combat_creature: TCGCardInstance = null
 var _arrow_preview_attackers: Array[TCGCardInstance] = []
+var _attack_toggles: Dictionary = {}  ## TCGCardInstance → bool (true = attacking) during attack selection
 var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is launching
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
 var _is_processing_input: bool = false
@@ -119,7 +120,6 @@ func _build_layout() -> void:
 	_bottom_bar.size_flags_vertical = Control.SIZE_SHRINK_END
 	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
 	_bottom_bar.hand_toggle_pressed.connect(_toggle_hand)
-	_bottom_bar.skip_attacks_pressed.connect(_on_skip_attacks_pressed)
 	vbox.add_child(_bottom_bar)
 
 	# Attach the combat log expandable panel as an overlay on top of the board.
@@ -277,6 +277,9 @@ func _connect_signals() -> void:
 	match_manager.poison_tick.connect(_on_poison_tick)
 	match_manager.sanguine_drain.connect(_on_sanguine_drain)
 
+	# Direct player damage
+	match_manager.direct_damage_dealt.connect(_on_direct_damage_dealt)
+
 	# Other
 	match_manager.shield_reset.connect(_on_shield_reset)
 	match_manager.deckout_damage.connect(_on_deckout)
@@ -331,10 +334,10 @@ func _cancel_current_selection() -> void:
 			_game_board.clear_all_highlights()
 			_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
 		InteractionState.COMBAT_ARROW_PREVIEW:
-			# Cancelling from arrow preview returns to COMBAT_IDLE
+			# Cancelling from attack selection returns to COMBAT_IDLE
 			_clear_attack_arrows()
 			_arrow_preview_attackers.clear()
-			_bottom_bar.hide_arrow_preview_buttons()
+			_attack_toggles.clear()
 			_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
@@ -398,6 +401,7 @@ func _on_match_ended(result: String) -> void:
 	selected_attacker = null
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
+	_attack_toggles.clear()
 	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal")
 	_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
@@ -661,6 +665,24 @@ func _on_deckout(is_player: bool, damage: int) -> void:
 		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
 	_refresh_all()
 
+func _on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
+	# Flash arrow from attacker to target player
+	if _attack_arrows_overlay != null:
+		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+		var target_pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
+		if attacker_pos != Vector2.ZERO:
+			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, damage, element)
+
+	# Floating damage number at target player
+	if _floating_combat_text != null and damage > 0:
+		var pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
+		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
+
+	var who: String = "Opponent" if target_is_player else "You"
+	_combat_log.add_event("%s hit %s for %d direct damage" % [
+		attacker.definition.card_name, who, damage], "combat")
+	_refresh_all()
+
 func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
 	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
@@ -800,7 +822,7 @@ func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool
 		InteractionState.COMBAT_LAUNCHER_SACRIFICE:
 			_handle_launcher_sacrifice_click(slot_index, is_front_row, is_player)
 		InteractionState.COMBAT_ARROW_PREVIEW:
-			pass  # Left-clicks ignored during arrow preview — no targeted attacks
+			_handle_attack_selection_click(slot_index, is_front_row, is_player)
 
 func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if not is_player:
@@ -1053,16 +1075,19 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		_is_processing_input = false
 		return
 
-	# During arrow preview: toggle stance on this creature and redraw arrows
+	# During attack selection: toggle stance on this creature, refresh board and tracers
 	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
 		if not is_player:
 			_is_processing_input = false
 			return
 		var preview_creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-		if preview_creature == null or not preview_creature.can_attack():
+		if preview_creature == null or preview_creature not in _attack_toggles:
 			_is_processing_input = false
 			return
 		_toggle_stance(preview_creature)
+		_game_board.refresh_full_board()
+		_game_board.clear_all_highlights()
+		_refresh_attack_selection_highlights()
 		_redraw_attack_arrows()
 		_is_processing_input = false
 		return
@@ -1216,6 +1241,35 @@ func _handle_launcher_sacrifice_click(slot_index: int, is_front_row: bool, is_pl
 	_combat_log.add_event("LAUNCHER: %s selected as %s — click an enemy to attack" % [
 		creature.definition.card_name, sac_type], "combat")
 
+## Handles left-click during attack selection phase — toggles a creature's attack ON/OFF.
+func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if not is_player:
+		return  # Enemy creatures cannot be toggled
+	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+	if creature == null or creature not in _attack_toggles:
+		return  # Not a valid attacker
+
+	# Toggle
+	_attack_toggles[creature] = not _attack_toggles[creature]
+	var is_on: bool = _attack_toggles[creature]
+
+	var stance_name: String = "ON" if is_on else "OFF"
+	_combat_log.add_event("%s attack toggled %s" % [creature.definition.card_name, stance_name], "combat")
+
+	# Update visuals
+	_game_board.clear_all_highlights()
+	_refresh_attack_selection_highlights()
+	_draw_attack_arrows()
+
+## Applies highlights for all creatures during attack selection based on toggle state.
+func _refresh_attack_selection_highlights() -> void:
+	for creature: TCGCardInstance in _attack_toggles.keys():
+		if not creature.is_alive():
+			continue
+		if _attack_toggles[creature]:
+			_game_board.highlight_valid_targets([creature], "attackable")
+		# OFF creatures get no highlight (default/neutral appearance)
+
 func _get_remaining_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
 	if match_manager == null or match_manager.board_state == null:
@@ -1229,17 +1283,26 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
 	interaction_state = InteractionState.COMBAT_ARROW_PREVIEW
 	_arrow_preview_attackers = attackers
 	selected_attacker = null
-	_game_board.clear_all_highlights()
+	_attack_toggles.clear()
 
+	# Default all surviving creatures to attack ON
+	for creature: TCGCardInstance in attackers:
+		if creature.is_alive():
+			_attack_toggles[creature] = true
+
+	_game_board.clear_all_highlights()
+	_refresh_attack_selection_highlights()
 	_draw_attack_arrows()
 
-	_bottom_bar.show_arrow_preview_buttons()
+	# Show End Turn button
+	_bottom_bar.set_end_phase_label("End Turn")
+	_bottom_bar.set_end_phase_visible(true)
 
 	var total_damage: int = 0
 	for attacker: TCGCardInstance in attackers:
 		total_damage += attacker.get_effective_attack() * attacker.combat_turns_remaining
 	_combat_log.add_event(
-		"%d creature(s) ready to deal %d total damage — right-click to adjust stances, then Commit" % [
+		"%d creature(s) ready — click to toggle attacks, right-click for stance, End Turn to confirm (%d damage)" % [
 		attackers.size(), total_damage], "combat")
 
 func _draw_attack_arrows() -> void:
@@ -1250,6 +1313,9 @@ func _draw_attack_arrows() -> void:
 
 	for attacker: TCGCardInstance in _arrow_preview_attackers:
 		if not attacker.can_attack():
+			continue
+		# Only draw arrows for creatures toggled ON
+		if not _attack_toggles.get(attacker, false):
 			continue
 		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
 		if attacker_pos == Vector2.ZERO:
@@ -1302,14 +1368,51 @@ func _check_arrow_preview_transition() -> void:
 	# No creature targets remain — show arrow preview for direct HP damage
 	_enter_arrow_preview(remaining_attackers)
 
-func _commit_arrow_attacks() -> void:
+## Resolves selected attacks sequentially with 0.3s delay between each hit.
+func _resolve_sequential_attacks() -> void:
 	_clear_attack_arrows()
+	_game_board.clear_all_highlights()
+
+	# Collect selected attackers in board order (front L→R, back L→R)
+	var attackers: Array[TCGCardInstance] = []
+	var front: Array = match_manager.board_state.get_front_row(true)
+	for card in front:
+		if card != null and _attack_toggles.get(card, false) and card.is_alive():
+			attackers.append(card)
+	var back: Array = match_manager.board_state.get_back_row(true)
+	for card in back:
+		if card != null and _attack_toggles.get(card, false) and card.is_alive():
+			attackers.append(card)
+
+	_attack_toggles.clear()
 	_arrow_preview_attackers.clear()
 	interaction_state = InteractionState.WAITING
-	print("STATE SET TO WAITING at: ", get_stack())
-	_bottom_bar.hide_arrow_preview_buttons()
-	_combat_log.add_event("Committing all remaining attacks as direct damage!", "combat")
-	match_manager.request_commit_direct_attacks()
+
+	if attackers.is_empty():
+		# No attackers selected — skip to end phase with no damage
+		match_manager.request_skip_combat()
+		return
+
+	# Sequential resolution — each hit is a separate damage event
+	var hit_count: int = 0
+	for i: int in range(attackers.size()):
+		var creature: TCGCardInstance = attackers[i]
+		while creature.is_alive() and creature.can_attack():
+			# Highlight the attacking creature briefly
+			_game_board.highlight_valid_targets([creature], "selected")
+
+			var result: Dictionary = match_manager.request_resolve_single_direct_attack(creature)
+			if result.get("dead", false):
+				return  # Match ended — opponent HP reached 0
+
+			_game_board.clear_all_highlights()
+			hit_count += 1
+
+			# 0.3s delay before next hit (skip after last hit)
+			if creature.can_attack() or i < attackers.size() - 1:
+				await get_tree().create_timer(0.3).timeout
+
+	match_manager.request_advance_to_end_phase()
 
 func _on_identity_clicked(p_is_player: bool) -> void:
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
@@ -1337,8 +1440,7 @@ func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> v
 	# Suppress preview during active selection states — it would distract from targeting
 	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
 			InteractionState.PLAY_CHOOSING_TARGET,
-			InteractionState.COMBAT_ATTACKER_SELECTED,
-			InteractionState.COMBAT_ARROW_PREVIEW]:
+			InteractionState.COMBAT_ATTACKER_SELECTED]:
 		return
 	if match_manager == null or match_manager.board_state == null:
 		return
@@ -1400,20 +1502,8 @@ func _on_end_phase_pressed() -> void:
 					_cancel_current_selection()
 					_enter_arrow_preview(remaining)
 		InteractionState.COMBAT_ARROW_PREVIEW:
-			# Second press: commit all remaining attacks as direct damage
-			_commit_arrow_attacks()
-
-func _on_skip_attacks_pressed() -> void:
-	if interaction_state != InteractionState.COMBAT_ARROW_PREVIEW:
-		return
-	_clear_attack_arrows()
-	_arrow_preview_attackers.clear()
-	interaction_state = InteractionState.WAITING
-	print("STATE SET TO WAITING at: ", get_stack())
-	_bottom_bar.hide_arrow_preview_buttons()
-	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
-	match_manager.request_skip_combat()
-	_combat_log.add_event("Skipped remaining attacks.", "combat")
+			# Lock in attack selection and resolve sequentially
+			_resolve_sequential_attacks()
 
 func _on_exit_requested() -> void:
 	# Return to menu
