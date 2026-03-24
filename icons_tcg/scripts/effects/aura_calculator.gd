@@ -43,6 +43,24 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
 		bonuses["shield"] += adjacent_count
 
+	# MAGIC_CIRCLE — self-buff: +2 damage per friendly ICON on the board (including self)
+	if creature.has_keyword(&"MAGIC_CIRCLE"):
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
+				bonuses["damage"] += 2
+
+	# ENERGY_SIPHON — self-buff: +1 damage per friendly creature on the board (excluding self)
+	if creature.has_keyword(&"ENERGY_SIPHON"):
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally != creature:
+				bonuses["damage"] += 1
+
+	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION)
+	if creature.has_keyword(&"COMMAND"):
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
+				bonuses["damage"] += 1
+
 	return bonuses
 
 ## Returns human-readable descriptions of active aura effects on a creature.
@@ -74,6 +92,30 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 		var adj: int = _count_adjacent(creature, board_state, is_player)
 		if adj > 0:
 			descriptions.append("FORMATION: +%d SHD from %d adjacent allies" % [adj, adj])
+
+	if creature.has_keyword(&"MAGIC_CIRCLE"):
+		var icon_count: int = 0
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
+				icon_count += 1
+		if icon_count > 0:
+			descriptions.append("MAGIC_CIRCLE: +%d DMG from %d friendly ICONs" % [icon_count * 2, icon_count])
+
+	if creature.has_keyword(&"ENERGY_SIPHON"):
+		var ally_count: int = 0
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally != creature:
+				ally_count += 1
+		if ally_count > 0:
+			descriptions.append("ENERGY_SIPHON: +%d DMG from %d friendly creatures" % [ally_count, ally_count])
+
+	if creature.has_keyword(&"COMMAND"):
+		var minion_count: int = 0
+		for ally: TCGCardInstance in allies:
+			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
+				minion_count += 1
+		if minion_count > 0:
+			descriptions.append("COMMAND: +%d DMG from %d friendly MINIONs" % [minion_count, minion_count])
 
 	return descriptions
 
@@ -109,20 +151,9 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 	return mini(count, 2)
 
 ## Directional companion check: companion_creature HAS the COMPANION keyword;
-## potential_partner is the Icon whose presence on the board activates the bonus.
+## potential_partner is the card whose presence on the board activates the bonus.
 ## The partner does NOT need COMPANION — only the creature receiving the buff does.
+## Partner IDs are read from companion_creature.definition.companion_partner_ids,
+## making COMPANION fully data-driven and moddable.
 static func _is_companion_target(companion_creature: TCGCardInstance, potential_partner: TCGCardInstance) -> bool:
-	var companion_id: StringName = companion_creature.definition.id
-	var partner_id: StringName = potential_partner.definition.id
-
-	# Map: creature with COMPANION → the partner that activates it.
-	# Lucy Furr has COMPANION → Rachel on board gives Lucy +2 DMG.
-	# Gem & Zozo have COMPANION → Rachel on board gives them +2 DMG.
-	# Stormy Dark Cloud has COMPANION → Arch Mage Mara gives it +2 DMG.
-	var companion_partners: Dictionary = {
-		&"il_lucy_furr": &"il_empress_rachel",
-		&"il_gem_and_zozo": &"il_empress_rachel",
-		&"mg_stormy_dark_cloud": &"mg_arch_mage_mara",
-	}
-
-	return companion_partners.get(companion_id, &"") == partner_id
+	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids

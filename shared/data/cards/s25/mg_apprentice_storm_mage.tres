@@ -33,14 +33,15 @@ elemental_resistances = Array[int]([])
 script = ExtResource("2_ability")
 ability_name = "Mage Robes"
 description = "Resist Storm"
-keyword = &"MAGE_ROBES"
+keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([1])
+resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

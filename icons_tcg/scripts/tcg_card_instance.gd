@@ -79,6 +79,15 @@ var dodge_buff_turns: int = 0
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
 var is_frozen: bool = false
+## LAUNCHER: turns remaining where this creature cannot attack (2 after a launch fire).
+## Decremented once per end phase for the owning player's creatures.
+var lost_turn_count: int = 0
+
+## Permanent combat bonuses from kill triggers (BLOODLUST, BONEHUNTER).
+## Added to effective stats in get_effective_attack() / get_effective_shield().
+## Persist through aura recalculation, stance changes, and shield resets.
+var bonus_attack: int = 0
+var bonus_shield: int = 0
 
 # ---------------------------------------------------------------------------
 # Aura / board awareness — recalculated each board refresh
@@ -161,7 +170,7 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # Effective stats (include gear, stance, element stacks)
 # ---------------------------------------------------------------------------
 
-## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses. Floor at 0.
+## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack. Floor at 0.
 func get_effective_attack() -> int:
 	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance
@@ -172,10 +181,13 @@ func get_effective_attack() -> int:
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
 	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, etc.)
 	total += _cached_aura_bonuses.get("damage", 0)
+	# Permanent kill-trigger bonus (BLOODLUST)
+	total += bonus_attack
 	return maxi(total, 0)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
-## defense_ability modifier (DEFENSE stance only) - skewer_stacks. Floor at 0.
+## defense_ability modifier (DEFENSE stance only) - skewer_stacks + bonus_shield. Floor at 0.
+## ARMOR_BREAK doubles the SKEWER stack reduction on this creature.
 ## This is the value shields reset to at the start of each turn.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
@@ -187,11 +199,17 @@ func get_effective_shield() -> int:
 	# Skewer stacks reduce shield
 	var skewer_stacks: int = element_stacks.get(Constants.ElementType.SKEWER, 0)
 	total -= skewer_stacks
+	# ARMOR_BREAK: additional shield reduction per SKEWER stack (doubles SKEWER effect)
+	if has_keyword(&"ARMOR_BREAK"):
+		total -= skewer_stacks
 	# Aura bonuses from friendly sources (INSPIRATION, FORMATION, etc.)
 	total += _cached_aura_bonuses.get("shield", 0)
+	# Permanent kill-trigger bonus (BONEHUNTER)
+	total += bonus_shield
 	return maxi(total, 0)
 
-## Effective speed = base + speed modifier from active stance ability + aura bonuses. Minimum 1.
+## Effective speed = base + speed modifier from active stance ability + aura bonuses
+## + BERSERK (+1) + HERDSTRIKE (+current_hp). Minimum 1.
 func get_effective_speed() -> int:
 	var total: int = current_speed
 	if stance == Constants.Stance.ATTACK:
@@ -202,6 +220,12 @@ func get_effective_speed() -> int:
 			total += definition.defense_ability.speed_modifier
 	# Aura bonuses (speed auras from future keywords)
 	total += _cached_aura_bonuses.get("speed", 0)
+	# BERSERK: +1 combat turn
+	if has_keyword(&"BERSERK"):
+		total += 1
+	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
+	if has_keyword(&"HERDSTRIKE"):
+		total += current_hp
 	return maxi(total, 1)
 
 # ---------------------------------------------------------------------------
@@ -311,7 +335,8 @@ func can_attack() -> bool:
 	return (creature_state == Constants.CreatureState.ACTIVE
 		and combat_turns_remaining > 0
 		and not is_stunned
-		and not is_frozen)
+		and not is_frozen
+		and lost_turn_count <= 0)
 
 ## Returns true if this creature can be targeted by attacks.
 func can_be_targeted() -> bool:

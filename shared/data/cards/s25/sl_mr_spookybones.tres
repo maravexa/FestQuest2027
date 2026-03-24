@@ -33,7 +33,7 @@ elemental_resistances = Array[int]([])
 script = ExtResource("2_ability")
 ability_name = "Boney"
 description = "50% DMG reduction from physical attacks"
-keyword = &"BONEY"
+keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -41,6 +41,7 @@ attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
+resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
