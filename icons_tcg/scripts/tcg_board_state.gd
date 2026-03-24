@@ -200,7 +200,12 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		var taunt_targets: Array[TCGCardInstance] = all_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
 		if not taunt_targets.is_empty():
 			return taunt_targets
-		# No TAUNT blockers — return empty so the caller routes to direct Icon damage.
+		# No TAUNT blockers — DIRECT targets the opponent's Icon in the back row.
+		# Player HP is only reachable when no creatures (including Icons) are in play.
+		var icon_targets: Array[TCGCardInstance] = back_targets.filter(func(c: TCGCardInstance) -> bool: return c.definition.card_class == Constants.CardClass.ICON)
+		if not icon_targets.is_empty():
+			return icon_targets
+		# No Icon on the board — return empty so the caller routes to direct player HP damage.
 		return []
 
 	# Front row first: only target back row if front is empty
