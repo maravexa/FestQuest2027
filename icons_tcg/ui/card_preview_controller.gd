@@ -475,8 +475,8 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_weapon_slot.update_slot(card.equipped_weapon, "Weapon", "")
 	_shield_slot.update_slot(card.equipped_shield_gear, "Shield", "")
 
-	# Potion slot — consumable status (single-use per turn)
-	_potion_slot.update_slot(null, "Potion", "")
+	# Potion slot — shows equipped consumable, single-use per turn
+	_potion_slot.update_slot(card.equipped_consumable, "Potion", "")
 	if card.consumable_used_this_turn:
 		_potion_slot.set_status_text("Used this turn")
 	else:

@@ -573,6 +573,13 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 		atk_element = card_instance.definition.attack_ability.element
 		atk_ability = card_instance.definition.attack_ability
 
+	# Equipped weapon with a non-PHYSICAL element overrides the attack cell color
+	if card_instance.equipped_weapon != null:
+		var weapon_def: CardDefinition = card_instance.equipped_weapon.definition
+		if weapon_def != null and weapon_def.attack_ability != null:
+			if weapon_def.attack_ability.element != Constants.ElementType.PHYSICAL:
+				atk_element = weapon_def.attack_ability.element
+
 	var def_element: Constants.ElementType = Constants.ElementType.PHYSICAL
 	var def_ability: CardAbility = null
 	if card_instance.definition.defense_ability != null:
