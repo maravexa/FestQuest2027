@@ -79,6 +79,9 @@ var dodge_buff_turns: int = 0
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
 var is_frozen: bool = false
+## LAUNCHER: turns remaining where this creature cannot attack (2 after a launch fire).
+## Decremented once per end phase for the owning player's creatures.
+var lost_turn_count: int = 0
 
 ## Permanent combat bonuses from kill triggers (BLOODLUST, BONEHUNTER).
 ## Added to effective stats in get_effective_attack() / get_effective_shield().
@@ -332,7 +335,8 @@ func can_attack() -> bool:
 	return (creature_state == Constants.CreatureState.ACTIVE
 		and combat_turns_remaining > 0
 		and not is_stunned
-		and not is_frozen)
+		and not is_frozen
+		and lost_turn_count <= 0)
 
 ## Returns true if this creature can be targeted by attacks.
 func can_be_targeted() -> bool:

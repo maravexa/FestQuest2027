@@ -740,6 +740,21 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 			if not attacker._combat_turns_set:
 				attacker._combat_turns_set = true
 				attacker.combat_turns_remaining = attacker.get_effective_speed()
+
+			# LAUNCHER: AI checks whether to fire a launch attack instead of a normal attack
+			if attacker.has_keyword(&"LAUNCHER"):
+				var friendly_board: Array[TCGCardInstance] = board_state.get_all_creatures(false)
+				var candidates: Dictionary = _get_launch_candidates(attacker, friendly_board)
+				var enemy_board: Array[TCGCardInstance] = board_state.get_all_creatures(true)
+				if _ai_should_launch(attacker, candidates, enemy_board):
+					var sacrifice: TCGCardInstance = _ai_select_launch_target(candidates)
+					if sacrifice != null:
+						_execute_launch_attack(attacker, sacrifice, target)
+						attacker.lost_turn_count += 2
+						if _check_hp_death():
+							return
+						continue  # re-check can_attack() — will be false due to lost_turn_count
+
 			_resolve_attack(attacker, target)
 			attacker.combat_turns_remaining -= 1
 			_cleanup_dead_creatures()
@@ -756,7 +771,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
 ##   TRANSMUTATION_WARD → REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
-func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
+## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
+func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.definition.get_attack_element()
 
 	# Step 2: DODGE check
@@ -775,8 +791,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> void
 		attack_resolved.emit(attacker, target, dodge_result)
 		return
 
-	# Step 3: Calculate base damage
-	var effective_damage: int = attacker.get_effective_attack()
+	# Step 3: Calculate base damage (bonus_damage added here for LAUNCHER launch attacks)
+	var effective_damage: int = attacker.get_effective_attack() + bonus_damage
 	var keyword_events: Array[Dictionary] = []
 
 	# Step 4: UNDEAD_BANE — +50% damage to undead
@@ -1005,6 +1021,114 @@ func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 		return attacker.definition.attack_ability.attack_type == Constants.AttackType.MELEE
 	return true  # default to melee if no ability defined
 
+# ---------------------------------------------------------------------------
+# LAUNCHER helpers — launch targeting, execution, and AI decision
+# ---------------------------------------------------------------------------
+
+## Returns true if the launcher has at least one valid launch candidate on the friendly board.
+## LAUNCHABLE creatures are always valid. Non-LAUNCHABLE creatures must pass can_be_targeted()
+## (so BODY_DOUBLE + allies present excludes Empress Rachel as expected).
+static func _has_valid_launch_targets(launcher: TCGCardInstance, friendly_board: Array) -> bool:
+	for ally: TCGCardInstance in friendly_board:
+		if ally == launcher or not ally.is_alive():
+			continue
+		if ally.has_keyword(&"LAUNCHABLE") or ally.can_be_targeted():
+			return true
+	return false
+
+## Returns categorised launch candidates: LAUNCHABLE (survive) and sacrifice (destroyed).
+## Result: {"launchable": Array[TCGCardInstance], "sacrifice": Array[TCGCardInstance]}
+static func _get_launch_candidates(launcher: TCGCardInstance, friendly_board: Array) -> Dictionary:
+	var launchable: Array[TCGCardInstance] = []
+	var sacrifice: Array[TCGCardInstance] = []
+	for ally: TCGCardInstance in friendly_board:
+		if ally == launcher or not ally.is_alive():
+			continue
+		if ally.has_keyword(&"LAUNCHABLE"):
+			launchable.append(ally)
+		elif ally.can_be_targeted():
+			sacrifice.append(ally)
+	return {"launchable": launchable, "sacrifice": sacrifice}
+
+## Executes the launch: optionally destroys the sacrifice, then resolves an attack with
+## bonus_damage = sacrifice.current_hp added to the launcher's effective attack.
+## Sets up turn-tracking (combat_turns_set), decrements combat_turns_remaining, and
+## runs cleanup. Does NOT set lost_turn_count — callers are responsible for that.
+func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstance, target: TCGCardInstance) -> void:
+	var bonus_damage: int = sacrifice.current_hp
+	# LAUNCHABLE creatures survive the launch unharmed
+	if not sacrifice.has_keyword(&"LAUNCHABLE"):
+		_handle_creature_death(sacrifice)
+	# Commit stance / speed on first attack
+	if not launcher._combat_turns_set:
+		launcher._combat_turns_set = true
+		launcher.combat_turns_remaining = launcher.get_effective_speed()
+	_resolve_attack(launcher, target, bonus_damage)
+	launcher.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+
+## Player request: execute a launch attack. Validates that it is the player's combat turn,
+## kills or preserves the sacrifice, resolves the boosted attack, then stuns the launcher
+## for 2 turns (lost_turn_count) before resuming free-order combat.
+func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
+		sacrifice: TCGCardInstance, target: TCGCardInstance) -> void:
+	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
+		return
+	if not _waiting_for_player_combat:
+		return
+	if not launcher.can_attack() or not board_state.get_all_creatures(true).has(launcher):
+		return
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+	launcher.switch_stance(stance)
+	_execute_launch_attack(launcher, sacrifice, target)
+	launcher.lost_turn_count += 2
+	if _check_hp_death():
+		return
+	_resume_free_order_combat(launcher)
+
+## AI: returns true if launching is worth it given the current board state.
+## Always launches if a LAUNCHABLE (free bonus damage) is available.
+## For real sacrifices, only launches if the kill value of a killable enemy exceeds the
+## sacrifice value of the best candidate.
+static func _ai_should_launch(launcher: TCGCardInstance, candidates: Dictionary, enemy_board: Array) -> bool:
+	if candidates["launchable"].is_empty() and candidates["sacrifice"].is_empty():
+		return false
+	# Free damage — always take it
+	if not candidates["launchable"].is_empty():
+		return true
+	# Find highest-HP sacrifice and check if its bonus kills a valuable enemy
+	var best_sacrifice: TCGCardInstance = null
+	var best_hp: int = 0
+	for c: TCGCardInstance in candidates["sacrifice"]:
+		if c.current_hp > best_hp:
+			best_hp = c.current_hp
+			best_sacrifice = c
+	if best_sacrifice == null:
+		return false
+	var launch_damage: int = launcher.get_effective_attack() + best_hp
+	for enemy: TCGCardInstance in enemy_board:
+		if enemy.is_alive() and enemy.current_hp <= launch_damage:
+			var sac_value: int = best_sacrifice.get_effective_attack() * 2 + best_sacrifice.current_hp
+			var kill_value: int = enemy.get_effective_attack() * 2 + enemy.current_hp
+			if kill_value > sac_value:
+				return true
+	return false
+
+## AI: picks the best sacrifice from the candidate list.
+## Prefers LAUNCHABLE (no cost). Otherwise picks the lowest-value friendly creature.
+static func _ai_select_launch_target(candidates: Dictionary) -> TCGCardInstance:
+	if not candidates["launchable"].is_empty():
+		return candidates["launchable"][0]
+	var worst: TCGCardInstance = null
+	var worst_value: int = 999999
+	for c: TCGCardInstance in candidates["sacrifice"]:
+		var v: int = c.get_effective_attack() * 2 + c.current_hp
+		if v < worst_value:
+			worst_value = v
+			worst = c
+	return worst
+
 ## Returns the reflect damage value for a creature with REFLECT_MELEE, PARRY, or REFLECT_MELEE_X keyword.
 ## PARRY and REFLECT_MELEE reflect the creature's current effective attack stat (stance + gear aware).
 ## REFLECT_MELEE_X hardcoded keywords override with a fixed value.
@@ -1135,9 +1259,17 @@ func _execute_end_phase() -> void:
 	for card: TCGCardInstance in all_creatures:
 		card.tick_buffs()
 
-	# 5. Clear stun/frost on current player's creatures
+	# 5. Clear stun/frost on current player's creatures; decrement LAUNCHER lost_turn_count
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
-		card.is_stunned = false
+		if card.lost_turn_count > 0:
+			card.lost_turn_count -= 1
+			# Keep is_stunned true if turns remain, clear it when counter hits 0
+			if card.lost_turn_count > 0:
+				card.is_stunned = true
+			else:
+				card.is_stunned = false
+		else:
+			card.is_stunned = false
 		card.is_frozen = false
 
 	# Cleanup dead
