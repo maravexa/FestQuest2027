@@ -115,10 +115,10 @@ func _build_detail_vbox() -> VBoxContainer:
 	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_half)
 
-	# Stats area — absorbs all space above the art
+	# Stats area — shrinks to minimum height so art_container absorbs all remaining space.
 	var stats_area: VBoxContainer = VBoxContainer.new()
 	stats_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stats_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stats_area.add_theme_constant_override("separation", 2)
 	stats_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_half.add_child(stats_area)
