@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Lightning Strike"
 description = "+3 storm DMG, DIRECT, 50% chance to shock"
-keyword = &""
+keyword = &"DIRECT"
 damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Direct"
-description = "Can bypass front row and attack Icons directly"
-keyword = &"DIRECT"
+ability_name = "Poison Blades"
+description = "Attacks add 1 poison token"
+keyword = &"POISON_BLADES"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
