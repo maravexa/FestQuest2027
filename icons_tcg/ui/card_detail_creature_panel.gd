@@ -4,6 +4,12 @@
 ## Use this component directly in contexts that only need creature info (e.g. the card editor).
 ## Use CardPreviewController for the full two-column layout (creature + gear side by side).
 ##
+## Layout (50/50 vertical split):
+##   TOP 50%  — base stats filling above, card art anchored to bottom
+##   BOTTOM 50% — title (10%), ATK/DEF abilities (40%), class ability (40%), type/rarity (10%)
+##
+## All text auto-scales proportionally to card height via _scale_fonts().
+##
 ## Public API:
 ##   update_card(card, is_hand_card, board_state, is_player) — populates all fields
 ##   apply_guild_style(guild) — applies guild-themed background/border to this panel
@@ -32,8 +38,8 @@ var _def_ability_text: RichTextLabel = null
 var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
-var _type_rarity_panel: PanelContainer = null
-var _type_rarity_label: Label = null
+var _type_label: Label = null
+var _rarity_label: Label = null
 var _aura_section: VBoxContainer = null
 var _aura_text: Label = null
 
@@ -47,6 +53,8 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_apply_default_style()
 	add_child(_build_detail_vbox())
+	resized.connect(_scale_fonts)
+	call_deferred("_scale_fonts")
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -92,17 +100,34 @@ func _apply_default_style() -> void:
 	add_theme_stylebox_override("panel", style)
 
 func _build_detail_vbox() -> VBoxContainer:
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 4)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var main_vbox: VBoxContainer = VBoxContainer.new()
+	main_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_theme_constant_override("separation", 0)
+	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# ---- TOP HALF (50%) — stats fill above, art anchored at bottom ----
+	var top_half: VBoxContainer = VBoxContainer.new()
+	top_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	top_half.size_flags_stretch_ratio = 1.0
+	top_half.add_theme_constant_override("separation", 4)
+	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(top_half)
+
+	# Stats area — absorbs all space above the art
+	var stats_area: VBoxContainer = VBoxContainer.new()
+	stats_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stats_area.add_theme_constant_override("separation", 2)
+	stats_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_half.add_child(stats_area)
 
 	# Stats row: 4 bold color-coded numbers (HP/DMG/SHD/SPD)
 	var stats_row: HBoxContainer = HBoxContainer.new()
 	stats_row.add_theme_constant_override("separation", 8)
 	stats_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(stats_row)
+	stats_area.add_child(stats_row)
 
 	_hp_stat = _make_stat_label()
 	_hp_stat.add_theme_color_override("font_color", Color("#22CC22"))
@@ -124,7 +149,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	var sub_row: HBoxContainer = HBoxContainer.new()
 	sub_row.add_theme_constant_override("separation", 8)
 	sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(sub_row)
+	stats_area.add_child(sub_row)
 
 	_hp_sub = _make_sub_label("HP")
 	sub_row.add_child(_hp_sub)
@@ -135,16 +160,18 @@ func _build_detail_vbox() -> VBoxContainer:
 	_spd_sub = _make_sub_label("SPD")
 	sub_row.add_child(_spd_sub)
 
-	# Card art — full uncropped 756×512, STRETCH_KEEP_ASPECT
+	# Card art — anchored to bottom of top half (no SIZE_EXPAND_FILL).
+	# EXPAND_FIT_WIDTH derives height from the texture's aspect ratio automatically.
+	# custom_minimum_size.y prevents collapse when no texture is assigned.
 	var art_container: PanelContainer = PanelContainer.new()
 	art_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	art_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art_container.custom_minimum_size = Vector2(0.0, 60.0)
 	art_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
 	art_style.bg_color = Color(0.1, 0.1, 0.15, 1.0)
 	art_style.set_corner_radius_all(4)
 	art_container.add_theme_stylebox_override("panel", art_style)
-	vbox.add_child(art_container)
+	top_half.add_child(art_container)
 
 	_art_fallback = ColorRect.new()
 	_art_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -155,28 +182,49 @@ func _build_detail_vbox() -> VBoxContainer:
 	_art_rect = TextureRect.new()
 	_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art_rect.expand_mode = TextureRect.EXPAND_FIT_WIDTH
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)
 
-	# Card name — same weight as ATK/DEF/CLASS headings
+	# ---- BOTTOM HALF (50%) — title 10%, atk/def 40%, class 40%, type/rarity 10% ----
+	var bottom_half: VBoxContainer = VBoxContainer.new()
+	bottom_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom_half.size_flags_stretch_ratio = 1.0
+	bottom_half.add_theme_constant_override("separation", 2)
+	bottom_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(bottom_half)
+
+	# Title row — 10% of bottom half
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	title_row.size_flags_stretch_ratio = 0.1
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_half.add_child(title_row)
+
 	_card_name_label = Label.new()
+	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_name_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_card_name_label.add_theme_font_size_override("font_size", 14)
 	_card_name_label.add_theme_constant_override("outline_size", 2)
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_card_name_label)
+	title_row.add_child(_card_name_label)
 
-	# Abilities: ATK + DEF side by side, CLASS full width below
+	# ATK/DEF ability row — 40% of bottom half, split 50/50 horizontally
 	var atk_def_row: HBoxContainer = HBoxContainer.new()
 	atk_def_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atk_def_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	atk_def_row.size_flags_stretch_ratio = 0.4
 	atk_def_row.add_theme_constant_override("separation", 3)
 	atk_def_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(atk_def_row)
+	bottom_half.add_child(atk_def_row)
 
 	_atk_ability_cell = PanelContainer.new()
 	_atk_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -196,20 +244,31 @@ func _build_detail_vbox() -> VBoxContainer:
 	_def_ability_text = _make_ability_label()
 	_def_ability_cell.add_child(_def_ability_text)
 
+	# Class ability section — 40% of bottom half, full width.
+	# Also houses aura info and flavor text (contextual, hidden by default).
 	_class_ability_cell = PanelContainer.new()
 	_class_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_class_ability_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_class_ability_cell.size_flags_stretch_ratio = 0.4
 	_class_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_class_ability_cell)
+	bottom_half.add_child(_class_ability_cell)
+
+	var class_inner_vbox: VBoxContainer = VBoxContainer.new()
+	class_inner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	class_inner_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	class_inner_vbox.add_theme_constant_override("separation", 2)
+	class_inner_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_class_ability_cell.add_child(class_inner_vbox)
 
 	_class_ability_text = _make_ability_label()
-	_class_ability_cell.add_child(_class_ability_text)
+	class_inner_vbox.add_child(_class_ability_text)
 
 	# Aura section — hidden when no active auras; shown in light green
 	_aura_section = VBoxContainer.new()
 	_aura_section.add_theme_constant_override("separation", 1)
 	_aura_section.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_aura_section.visible = false
-	vbox.add_child(_aura_section)
+	class_inner_vbox.add_child(_aura_section)
 
 	_aura_text = Label.new()
 	_aura_text.add_theme_font_size_override("font_size", 10)
@@ -227,21 +286,85 @@ func _build_detail_vbox() -> VBoxContainer:
 	_flavor_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_flavor_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flavor_text_label.visible = false
-	vbox.add_child(_flavor_text_label)
+	class_inner_vbox.add_child(_flavor_text_label)
 
-	# Type/rarity footer — rarity-colored panel with centered type text
-	_type_rarity_panel = PanelContainer.new()
-	_type_rarity_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_type_rarity_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_type_rarity_panel)
+	# Type/rarity footer — 10% of bottom half.
+	# Card type left-aligned, rarity name right-aligned in its rarity color.
+	var type_rarity_row: HBoxContainer = HBoxContainer.new()
+	type_rarity_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	type_rarity_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	type_rarity_row.size_flags_stretch_ratio = 0.1
+	type_rarity_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_half.add_child(type_rarity_row)
 
-	_type_rarity_label = Label.new()
-	_type_rarity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_type_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_type_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_type_rarity_panel.add_child(_type_rarity_label)
+	_type_label = Label.new()
+	_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_type_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_type_label.add_theme_font_size_override("font_size", 11)
+	_type_label.add_theme_color_override("font_color", Color.WHITE)
+	_type_label.add_theme_constant_override("outline_size", 1)
+	_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_type_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	type_rarity_row.add_child(_type_label)
 
-	return vbox
+	_rarity_label = Label.new()
+	_rarity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_rarity_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rarity_label.add_theme_font_size_override("font_size", 11)
+	_rarity_label.add_theme_color_override("font_color", Color.WHITE)
+	_rarity_label.add_theme_constant_override("outline_size", 1)
+	_rarity_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	type_rarity_row.add_child(_rarity_label)
+
+	return main_vbox
+
+# ---------------------------------------------------------------------------
+# Font auto-scaling
+# ---------------------------------------------------------------------------
+
+## Recalculate all font sizes proportional to card height.
+## Connected to the resized signal. Only sets font_size overrides — never custom_minimum_size.
+func _scale_fonts() -> void:
+	var card_height: float = size.y
+	if card_height <= 0.0:
+		return
+
+	# Stat numbers (large colored values)
+	var stat_size: int = int(card_height * 0.028)
+	for lbl: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat]:
+		if lbl:
+			lbl.add_theme_font_size_override("font_size", stat_size)
+
+	# Sub-labels (HP, DMG, SHD, SPD)
+	var sub_size: int = int(card_height * 0.020)
+	for lbl: Label in [_hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
+		if lbl:
+			lbl.add_theme_font_size_override("font_size", sub_size)
+
+	# Card name
+	if _card_name_label:
+		_card_name_label.add_theme_font_size_override("font_size", int(card_height * 0.035))
+
+	# Ability text (RichTextLabel uses normal_font_size)
+	var ability_size: int = int(card_height * 0.022)
+	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _class_ability_text]:
+		if rtl:
+			rtl.add_theme_font_size_override("normal_font_size", ability_size)
+
+	# Aura and flavor (smaller contextual text)
+	if _aura_text:
+		_aura_text.add_theme_font_size_override("font_size", int(card_height * 0.018))
+	if _flavor_text_label:
+		_flavor_text_label.add_theme_font_size_override("font_size", int(card_height * 0.016))
+
+	# Type and rarity badges
+	var badge_size: int = int(card_height * 0.020)
+	for lbl: Label in [_type_label, _rarity_label]:
+		if lbl:
+			lbl.add_theme_font_size_override("font_size", badge_size)
 
 # ---------------------------------------------------------------------------
 # Populate
@@ -292,23 +415,12 @@ func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_p
 
 func _update_type_rarity(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
+	var rarity_str: String = Constants.Rarity.keys()[card.definition.rarity]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = rarity_color
-	style.corner_radius_bottom_left = 4
-	style.corner_radius_bottom_right = 4
-	style.content_margin_left = 6
-	style.content_margin_right = 6
-	style.content_margin_top = 3
-	style.content_margin_bottom = 3
-	_type_rarity_panel.add_theme_stylebox_override("panel", style)
-
-	_type_rarity_label.text = type_str
-	_type_rarity_label.add_theme_font_size_override("font_size", 11)
-	_type_rarity_label.add_theme_color_override("font_color", Color.WHITE)
-	_type_rarity_label.add_theme_constant_override("outline_size", 2)
-	_type_rarity_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_type_label.text = type_str
+	_rarity_label.text = rarity_str
+	_rarity_label.add_theme_color_override("font_color", rarity_color)
 
 func _update_flavor_text(card: TCGCardInstance) -> void:
 	if card.definition.flavor_text != null and card.definition.flavor_text != "":
