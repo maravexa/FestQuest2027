@@ -106,6 +106,20 @@ func hide_preview() -> void:
 	_preview_panel.visible = false
 	_preview_visible = false
 
+## Show card detail immediately, filling this node's natural bounds.
+## Used by the card editor to embed this as a static detail view — no hover delay,
+## no absolute positioning. Call again whenever the card data changes.
+func show_card_static(card: TCGCardInstance) -> void:
+	_populate_card_detail(card, false)
+	_populate_aura_info(card, null, true)
+	_populate_gear_slots(card)
+	_style_preview_for_guild(card.definition.faction)
+	# Remove absolute sizing/positioning so the panel fills its parent container naturally.
+	_preview_panel.custom_minimum_size = Vector2.ZERO
+	_preview_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_panel.visible = true
+	_preview_visible = true
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
