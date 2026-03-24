@@ -171,11 +171,19 @@ func find_card_position(card: TCGCardInstance) -> Dictionary:
 
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
-## DIRECT attackers bypass all minions and hit the Icon directly unless TAUNT is blocking.
+## DIRECT attackers can target any creature on the field (bypasses front-row-first rule).
 ## SLEEPING and STEALTH_100 (first turn) creatures are invisible to targeting.
 ## TAUNT creatures must be targeted first if present.
+## Board awareness (BODY_DOUBLE etc.) is refreshed here so game logic and AI see correct state.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
+
+	# Refresh board awareness for all defending creatures so BODY_DOUBLE and similar
+	# keyword checks in can_be_targeted() reflect the current board state, even when
+	# the UI board controller hasn't had a chance to push an update (e.g. AI targeting).
+	for card: TCGCardInstance in get_all_creatures(defending_player):
+		card.update_board_awareness(self, defending_player)
+
 	var has_direct: bool = attacker.has_keyword(&"DIRECT")
 
 	var front: Array = get_front_row(defending_player)
@@ -191,8 +199,8 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		if card != null and card.can_be_targeted():
 			back_targets.append(card)
 
-	# DIRECT keyword bypasses all minions to target the Icon directly.
-	# TAUNT still intercepts — a DIRECT attacker must hit any TAUNT creature first.
+	# DIRECT keyword bypasses the front-row-first rule — the attacker may target any
+	# creature on the field. TAUNT still intercepts first.
 	if has_direct:
 		var all_targets: Array[TCGCardInstance] = []
 		all_targets.append_array(front_targets)
@@ -200,18 +208,20 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		var taunt_targets: Array[TCGCardInstance] = all_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
 		if not taunt_targets.is_empty():
 			return taunt_targets
-		# No TAUNT blockers — DIRECT targets the opponent's Icon in the back row.
-		# Player HP is only reachable when no creatures (including Icons) are in play.
-		# Check the raw back row so SLEEPING Icons are found — a SLEEPING Icon is still
-		# a creature in play and blocks player HP damage.
-		var icon_targets: Array[TCGCardInstance] = []
-		for card: TCGCardInstance in get_back_row(defending_player):
-			if card != null and card.is_alive() and card.definition.card_class == Constants.CardClass.ICON:
-				icon_targets.append(card)
-		if not icon_targets.is_empty():
-			return icon_targets
-		# No Icon on the board — return empty so the caller routes to direct player HP damage.
-		return []
+		# No TAUNT blockers — DIRECT can hit any targetable creature.
+		# Return empty only when no creatures remain, so the caller routes to direct player HP damage.
+		# Check the raw rows for any alive creature (including SLEEPING Icons) to block HP damage.
+		if all_targets.is_empty():
+			var any_alive: bool = false
+			for card: TCGCardInstance in get_all_creatures(defending_player):
+				if card.is_alive():
+					any_alive = true
+					break
+			if any_alive:
+				# Creatures exist but none are currently targetable (e.g. all SLEEPING).
+				# Don't route to player HP — return empty to stall.
+				return []
+		return all_targets
 
 	# Front row first: only target back row if front is empty
 	if not front_targets.is_empty():
