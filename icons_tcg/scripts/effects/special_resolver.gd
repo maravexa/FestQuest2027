@@ -1,73 +1,8 @@
 ## SpecialResolver — central handler for special card effects.
-## Resolves targeting, splash damage with radius/decay, and buff/heal specials.
+## Dispatches by card ID for explicit, per-card effect resolution.
 ## Returns result dictionaries — the caller (match manager) handles death and signals.
 class_name SpecialResolver
 extends RefCounted
-
-
-## Infer the target type for a special card from its definition fields.
-## Checks the explicit special_target_type first, then falls back to description inference.
-static func get_target_type(card_def: CardDefinition) -> Constants.SpecialTarget:
-	# If the card has an explicitly set special_target_type (non-default), use it.
-	# Default is ALL_ENEMIES (0), so we also check splash_radius to detect explicit splash.
-	if card_def.splash_radius > 0:
-		# Has splash data — determine enemy vs ally splash
-		var splash_desc := _get_combined_description(card_def)
-		if "ally" in splash_desc or "allies" in splash_desc or "heal" in splash_desc or "restore" in splash_desc or "buff" in splash_desc:
-			return Constants.SpecialTarget.SPLASH_ALLY
-		return Constants.SpecialTarget.SPLASH_ENEMY
-
-	# Check if the card_def has a non-default special_target_type set explicitly
-	# We use a heuristic: if special_target_type != ALL_ENEMIES, it was set intentionally
-	if card_def.special_target_type != Constants.SpecialTarget.ALL_ENEMIES:
-		return card_def.special_target_type
-
-	# Infer from description and card data
-	var desc := _get_combined_description(card_def)
-	var card_id := str(card_def.id).to_lower()
-
-	# Healing specials
-	if "heal" in desc or "restore" in desc:
-		if "all" in desc:
-			return Constants.SpecialTarget.ALL_ALLIES
-		return Constants.SpecialTarget.SINGLE_ALLY
-
-	# Buff specials
-	if "buff" in desc or "fortify" in desc or "shield wall" in desc or "conscription" in desc:
-		return Constants.SpecialTarget.ALL_ALLIES
-	if "fortify" in card_id or "shield_wall" in card_id or "conscription" in card_id:
-		return Constants.SpecialTarget.ALL_ALLIES
-
-	# Bounce/Recall
-	if "recall" in card_id or "bounce" in desc:
-		return Constants.SpecialTarget.SINGLE_ENEMY
-
-	# Steal
-	if "steal" in desc or "loot" in desc:
-		return Constants.SpecialTarget.SINGLE_ENEMY
-
-	# Resurrect
-	if "resurrect" in desc or "necromancy" in card_id:
-		return Constants.SpecialTarget.SINGLE_ALLY
-
-	# Stun
-	if "stun" in desc:
-		return Constants.SpecialTarget.SINGLE_ENEMY
-
-	# Splash keywords
-	if "splash" in desc or "explosion" in desc or "bomb" in card_id:
-		return Constants.SpecialTarget.SPLASH_ENEMY
-
-	# Explicit AoE damage
-	if "all enem" in desc or "volley" in card_id or "bombard" in card_id or "siege" in card_id:
-		return Constants.SpecialTarget.ALL_ENEMIES
-
-	# Single target damage
-	if "target" in desc or "one enemy" in desc or "one creature" in desc:
-		return Constants.SpecialTarget.SINGLE_ENEMY
-
-	# Default: ALL_ENEMIES for damage specials
-	return Constants.SpecialTarget.ALL_ENEMIES
 
 
 ## Resolve a special card's effect.
@@ -79,8 +14,10 @@ static func resolve_special(
 	is_player: bool
 ) -> Dictionary:
 	var card_def := card.definition
-	var target_type := get_target_type(card_def)
-	var results := {
+	var friendly: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
+	var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player)
+
+	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
 		"total_damage": 0,
 		"total_healed": 0,
@@ -88,55 +25,351 @@ static func resolve_special(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
-	var base_damage: int = 0
-	var base_heal: int = 0
-	var element: Constants.ElementType = Constants.ElementType.MAGIC
+	match card_def.id:
 
-	if card_def.attack_ability:
-		base_damage = card_def.attack_ability.damage_modifier
-		element = card_def.attack_ability.element
-	if card_def.defense_ability:
-		base_heal = card_def.defense_ability.shield_modifier
+		# ── Imperial Legion ────────────────────────────────────────────────
+		&"il_special_arrow_volley":
+			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 3, 0, results)
 
-	match target_type:
-		Constants.SpecialTarget.ALL_ENEMIES:
-			results = _resolve_all_enemies(base_damage, element, board_state, is_player)
-
-		Constants.SpecialTarget.SINGLE_ENEMY:
+		&"il_special_bombard":
 			if target:
-				results = _resolve_single_damage(target, base_damage, element)
+				_single_damage(target, Constants.ElementType.PHYSICAL, 7, 0, results)
 
-		Constants.SpecialTarget.ALL_ALLIES:
-			results = _resolve_all_allies(card_def, base_heal, base_damage, board_state, is_player)
-
-		Constants.SpecialTarget.SINGLE_ALLY:
+		&"il_special_fire_bomb":
 			if target:
-				results = _resolve_single_heal(target, base_heal)
+				_single_damage(target, Constants.ElementType.FIRE, 3, 3, results)
 
-		Constants.SpecialTarget.SPLASH_ENEMY:
+		&"il_special_siege_volley":
 			if target:
-				var radius: int = card_def.splash_radius if card_def.splash_radius > 0 else 1
-				var decay: int = card_def.splash_decay
-				results = _resolve_splash_damage(target, base_damage, element, radius, decay, board_state, is_player)
+				_single_damage(target, Constants.ElementType.FIRE, 5, 2, results)
 
-		Constants.SpecialTarget.SPLASH_ALLY:
+		&"il_special_fortify":
+			_aoe_heal(friendly, 3, false, false, results)
+
+		&"il_special_conscription":
+			# All friendly MINIONS +2 ATK for 2 turns
+			for creature: TCGCardInstance in friendly:
+				if creature.definition.card_class == Constants.CardClass.MINION:
+					creature.apply_buff("attack", 2, 2)
+					results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"il_special_rally_the_banner":
+			# All friendly ICONS +2 ATK +2 DEF for 1 turn
+			for creature: TCGCardInstance in friendly:
+				if creature.definition.card_class == Constants.CardClass.ICON:
+					creature.apply_buff("attack", 2, 1)
+					creature.apply_buff("defense", 2, 1)
+					results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"il_special_shield_wall":
+			# All friendly +3 DEF for 2 turns
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("defense", 3, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		# ── Mages Guild ────────────────────────────────────────────────────
+		&"mg_special_blizzard":
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 0, 25, "freeze", results)
+
+		&"mg_special_chain_lightning":
+			# 4 storm to primary, 2 storm to up to 2 adjacent in same row
 			if target:
-				var radius: int = card_def.splash_radius if card_def.splash_radius > 0 else 1
-				var decay: int = card_def.splash_decay
-				results = _resolve_splash_heal(target, base_heal, radius, decay, board_state, is_player)
+				_single_damage(target, Constants.ElementType.STORM, 4, 0, results)
+				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
+				for adj: TCGCardInstance in adjacent:
+					_single_damage(adj, Constants.ElementType.STORM, 2, 0, results)
 
-		Constants.SpecialTarget.SELF_PLAYER:
-			if base_heal > 0:
-				board_state.damage_player(is_player, -base_heal)  # Negative damage = heal
-			results["special_effect"] = "self_player"
+		&"mg_special_firestorm":
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 25, "burn", results)
 
-		Constants.SpecialTarget.ENEMY_PLAYER:
-			board_state.damage_player(not is_player, base_damage)
-			results["total_damage"] = base_damage
-			results["special_effect"] = "player_damage"
+		&"mg_special_thunderstorm":
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 0, 25, "stun", results)
+
+		&"mg_special_arcane_barrier":
+			# All friendly 25% dodge for 2 turns
+			for creature: TCGCardInstance in friendly:
+				creature.apply_dodge_buff(0.25, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"mg_special_mana_surge":
+			# All friendly +3 ATK for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 3, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"mg_special_recall":
+			# Return friendly creature to hand and reset transient state
+			if target:
+				_recall_creature(target, board_state, results)
+
+		&"mg_special_mass_dispel":
+			# Strip all temp buffs from every enemy creature
+			for enemy: TCGCardInstance in enemies:
+				enemy.clear_all_buffs()
+				results["targets_hit"].append({"creature": enemy})
+			results["special_effect"] = "dispel"
+
+		# ── Bards College ──────────────────────────────────────────────────
+		&"bc_special_fire_dance":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 2, results)
+
+		&"bc_special_pyrotechnics":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 5, 2, results)
+
+		&"bc_special_encore":
+			# All friendly +1 combat turn for 1 turn (speed feeds into combat_turns_remaining)
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("speed", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"bc_special_war_drums":
+			# All friendly +1 ATK +1 DEF +1 max HP for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 1, 1)
+				creature.apply_buff("defense", 1, 1)
+				creature.apply_buff("hp", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"bc_special_showstopper":
+			# Stun ALL enemy creatures for 1 turn
+			for enemy: TCGCardInstance in enemies:
+				if enemy.is_alive():
+					enemy.lost_turn_count += 1
+					enemy.is_stunned = true
+					results["targets_hit"].append({"creature": enemy})
+			results["special_effect"] = "stun"
+
+		&"bc_special_lullaby":
+			# Sleep 1 enemy for 3 turns + auto-heal most-injured friendly 4 HP
+			if target:
+				target.lost_turn_count += 3
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			# Best-effort ally heal (dual-target card; UI only selects the enemy)
+			var best_ally: TCGCardInstance = null
+			var most_missing: int = 0
+			for creature: TCGCardInstance in friendly:
+				if creature.can_heal():
+					var missing: int = creature.max_hp - creature.current_hp
+					if missing > most_missing:
+						most_missing = missing
+						best_ally = creature
+			if best_ally and most_missing > 0:
+				var actual_heal: int = mini(4, best_ally.max_hp - best_ally.current_hp)
+				best_ally.current_hp += actual_heal
+				results["total_healed"] = actual_heal
+			results["special_effect"] = "lullaby"
+
+		&"bc_special_tangled_silks":
+			# Stun center + adjacent same-row enemies for 1 turn
+			if target:
+				target.lost_turn_count += 1
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
+				for adj: TCGCardInstance in adjacent:
+					if adj.is_alive():
+						adj.lost_turn_count += 1
+						adj.is_stunned = true
+						results["targets_hit"].append({"creature": adj})
+			results["special_effect"] = "stun"
+
+		&"bc_special_ring_toss":
+			# Stun 1 enemy for 2 turns
+			if target:
+				target.lost_turn_count += 2
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "stun"
+
+		# ── Shadow Legion ──────────────────────────────────────────────────
+		&"sl_special_poison_cloud":
+			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 3, results)
+
+		&"sl_special_fog_of_war":
+			# All friendly 35% dodge for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_dodge_buff(0.35, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"sl_special_shadowcloak":
+			# All friendly 50% dodge for 2 turns
+			for creature: TCGCardInstance in friendly:
+				creature.apply_dodge_buff(0.50, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"sl_special_assassinate":
+			# Deal half target's current HP as damage (minimum 3)
+			if target:
+				var dmg: int = maxi(3, target.current_hp / 2)
+				var dmg_result: Dictionary = target.take_damage(dmg)
+				results["targets_hit"].append({"creature": target, "damage": dmg, "result": dmg_result})
+				results["total_damage"] = dmg
+			results["special_effect"] = "assassinate"
+
+		&"sl_special_steal":
+			# Steal gear: 1st always, 2nd 50%, 3rd 10% (random order)
+			if target:
+				_steal_gear(target, is_player, board_state, results)
+
+		&"sl_special_blood_ritual":
+			# Sacrifice ally (target) → deal its current HP as true damage to the strongest enemy.
+			# If the sacrifice was undead, apply 3 sanguine stacks to the damage target.
+			if target and target.is_alive():
+				var sacrifice_hp: int = target.current_hp
+				var sacrifice_is_undead: bool = target.is_undead()
+				target.current_hp = 0
+				results["targets_hit"].append({
+					"creature": target,
+					"result": {
+						"killed": true, "hp_lost": sacrifice_hp, "shield_absorbed": 0,
+						"overkill": 0, "total_damage": sacrifice_hp,
+					},
+				})
+				# Auto-target the highest-value enemy for the true damage
+				var strongest: TCGCardInstance = null
+				var best_val: int = -1
+				for enemy: TCGCardInstance in enemies:
+					if enemy.is_alive():
+						var val: int = enemy.get_effective_attack() + enemy.current_hp
+						if val > best_val:
+							best_val = val
+							strongest = enemy
+				if strongest:
+					var td: Dictionary = strongest.take_true_damage(sacrifice_hp)
+					if sacrifice_is_undead:
+						strongest.apply_element_stack(Constants.ElementType.SANGUINE, 3)
+					results["targets_hit"].append({
+						"creature": strongest, "damage": sacrifice_hp, "result": td,
+					})
+					results["total_damage"] = sacrifice_hp
+			results["special_effect"] = "blood_ritual"
+
+		&"sl_special_necromancy":
+			# Raise most-valuable creature from enemy graveyard as UNDEAD on caster's side
+			_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+
+		&"sl_special_grave_robbing":
+			# Same mechanic as Necromancy — steal from opponent graveyard, raise as undead
+			_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+
+		# ── Trashfighters ──────────────────────────────────────────────────
+		&"tf_special_animal_stampede":
+			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 4, 0, results)
+
+		&"tf_special_venomcloud":
+			_aoe_damage(enemies, Constants.ElementType.POISON, 1, 3, results)
+
+		&"tf_special_rusted_chains":
+			# Stun 1 enemy for 2 turns
+			if target:
+				target.lost_turn_count += 2
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "stun"
+
+		&"tf_special_natures_mending":
+			# Heal all friendly 3 HP + clear poison stacks
+			_aoe_heal(friendly, 3, true, false, results)
+
+		&"tf_special_feral_rage":
+			# All friendly +2 combat turns for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("speed", 2, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"tf_special_horn_of_fury":
+			# All friendly +1 combat turn for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("speed", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"tf_special_overgrowth":
+			# All friendly +2 max HP and +2 current HP (permanent — direct stat write)
+			for creature: TCGCardInstance in friendly:
+				creature.max_hp += 2
+				creature.current_hp += 2
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"tf_special_regrowth":
+			# Return most-valuable creature from OWN graveyard in Awakening state (alive, not undead)
+			_resurrect_from_graveyard(is_player, is_player, false, board_state, results)
+
+		# ── Gourmet Guild ──────────────────────────────────────────────────
+		&"gg_special_kitchen_fire":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 1, results)
+
+		&"gg_special_spice_bomb":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)
+
+		&"gg_special_food_coma":
+			# Stun 1 enemy for 2 turns
+			if target:
+				target.lost_turn_count += 2
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "stun"
+
+		&"gg_special_liquid_courage":
+			# All friendly +2 ATK for 2 turns
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"gg_special_iron_chef":
+			# All friendly +1 ATK +2 DEF for 2 turns
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 1, 2)
+				creature.apply_buff("defense", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"gg_special_soothing_broth":
+			# Heal all friendly 2 HP + clear ALL element stacks
+			_aoe_heal(friendly, 2, false, true, results)
+
+		&"gg_special_royal_feast":
+			_aoe_heal(friendly, 4, false, false, results)
+
+		&"gg_special_feast_of_champions":
+			# Heal all to full, clear all negatives, grant +1 ATK +1 DEF for rest of match (99 turns)
+			for creature: TCGCardInstance in friendly:
+				if not creature.is_alive():
+					continue
+				var healed: int = creature.max_hp - creature.current_hp
+				creature.current_hp = creature.max_hp
+				creature.element_stacks.clear()
+				creature.is_stunned = false
+				creature.is_frozen = false
+				creature.lost_turn_count = 0
+				creature.apply_buff("attack", 1, 99)
+				creature.apply_buff("defense", 1, 99)
+				results["targets_hit"].append({"creature": creature, "healed": healed})
+				results["total_healed"] += healed
+			results["special_effect"] = "feast"
+
+		_:
+			push_warning("SpecialResolver: unhandled special card id '%s'" % str(card_def.id))
 
 	return results
 
+
+# ---------------------------------------------------------------------------
+# Public helpers used by UI and AI
+# ---------------------------------------------------------------------------
 
 ## Returns true if this special target type requires the player to pick a target.
 static func is_targeted(target_type: Constants.SpecialTarget) -> bool:
@@ -156,7 +389,13 @@ static func targets_enemy_side(target_type: Constants.SpecialTarget) -> bool:
 	]
 
 
-## Calculate a splash damage preview for UI hover display.
+## Returns the resolved target type for a card.
+## Now simply reads the explicit special_target_type field (set on all .tres files).
+static func get_target_type(card_def: CardDefinition) -> Constants.SpecialTarget:
+	return card_def.special_target_type
+
+
+## Calculate a splash damage/stun preview for UI hover display.
 ## Returns Array[Dictionary] with {slot, row, distance, damage} for each affected creature.
 static func get_splash_preview(
 	center_target: TCGCardInstance,
@@ -165,32 +404,26 @@ static func get_splash_preview(
 	is_player: bool
 ) -> Array[Dictionary]:
 	var preview: Array[Dictionary] = []
-	var target_type := get_target_type(card_def)
-
-	var base_value: int = 0
-	if target_type == Constants.SpecialTarget.SPLASH_ENEMY and card_def.attack_ability:
-		base_value = card_def.attack_ability.damage_modifier
-	elif target_type == Constants.SpecialTarget.SPLASH_ALLY and card_def.defense_ability:
-		base_value = card_def.defense_ability.shield_modifier
-
-	if base_value <= 0:
+	if card_def.special_target_type != Constants.SpecialTarget.SPLASH_ENEMY:
 		return preview
 
 	var radius: int = card_def.splash_radius if card_def.splash_radius > 0 else 1
 	var decay: int = card_def.splash_decay
 
+	# For damage preview use attack_ability.damage_modifier; for stun cards use 1 as indicator
+	var base_value: int = 1
+	if card_def.attack_ability and card_def.attack_ability.damage_modifier > 0:
+		base_value = card_def.attack_ability.damage_modifier
+
 	var center_pos: Dictionary = board_state.find_card_position(center_target)
 	if center_pos.is_empty():
 		return preview
 
-	var is_enemy_splash: bool = (target_type == Constants.SpecialTarget.SPLASH_ENEMY)
-	var target_side: bool = (not is_player) if is_enemy_splash else is_player
-
 	var row_array: Array
 	if center_pos["row"] == Constants.BoardRow.FRONT:
-		row_array = board_state.get_front_row(target_side)
+		row_array = board_state.get_front_row(not is_player)
 	else:
-		row_array = board_state.get_back_row(target_side)
+		row_array = board_state.get_back_row(not is_player)
 
 	var center_slot: int = center_pos["slot"]
 
@@ -198,7 +431,6 @@ static func get_splash_preview(
 		var value_at_distance: int = maxi(0, base_value - (decay * distance))
 		if value_at_distance <= 0:
 			break
-
 		var slots_to_check: Array[int] = []
 		if distance == 0:
 			slots_to_check.append(center_slot)
@@ -207,7 +439,6 @@ static func get_splash_preview(
 				slots_to_check.append(center_slot - distance)
 			if center_slot + distance < row_array.size():
 				slots_to_check.append(center_slot + distance)
-
 		for slot: int in slots_to_check:
 			if row_array[slot] != null:
 				preview.append({
@@ -221,290 +452,249 @@ static func get_splash_preview(
 
 
 # ---------------------------------------------------------------------------
-# Internal resolution methods
+# Internal helpers
 # ---------------------------------------------------------------------------
 
-static func _get_combined_description(card_def: CardDefinition) -> String:
-	var desc := ""
-	if card_def.attack_ability:
-		desc += card_def.attack_ability.description.to_lower()
-	if card_def.class_ability:
-		desc += " " + card_def.class_ability.description.to_lower()
-	if card_def.defense_ability:
-		desc += " " + card_def.defense_ability.description.to_lower()
-	return desc
-
-
-## ALL_ENEMIES — damage every enemy creature.
-static func _resolve_all_enemies(
-	damage: int,
+## AoE damage to all living targets. Applies element stacks if stacks > 0.
+static func _aoe_damage(
+	targets: Array[TCGCardInstance],
 	element: Constants.ElementType,
-	board_state: TCGBoardState,
-	is_player: bool
-) -> Dictionary:
-	var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player)
-	var results := {
-		"targets_hit": [] as Array[Dictionary],
-		"total_damage": 0,
-		"total_healed": 0,
-		"special_effect": "aoe_damage",
-		"splash_pattern": [] as Array[Dictionary],
-	}
-
-	for enemy: TCGCardInstance in enemies:
-		var dmg_result: Dictionary = enemy.take_damage(damage)
-		results["targets_hit"].append({
-			"creature": enemy,
-			"damage": damage,
-			"distance": 0,
-			"result": dmg_result,
-		})
+	damage: int,
+	stacks: int,
+	results: Dictionary
+) -> void:
+	for target: TCGCardInstance in targets:
+		if not target.is_alive():
+			continue
+		var dmg_result: Dictionary = target.take_damage(damage)
+		if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+			target.apply_element_stack(element, stacks)
+		results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
 		results["total_damage"] += damage
-
-		# Apply element stacks if applicable
-		if element in Constants.STACKING_ELEMENTS:
-			enemy.apply_element_stack(element, 1)
-
-	return results
+	results["special_effect"] = "aoe_damage"
 
 
-## SINGLE_ENEMY — damage one target.
-static func _resolve_single_damage(
-	target: TCGCardInstance,
-	damage: int,
-	element: Constants.ElementType
-) -> Dictionary:
-	var dmg_result: Dictionary = target.take_damage(damage)
-
-	if element in Constants.STACKING_ELEMENTS:
-		target.apply_element_stack(element, 1)
-
-	return {
-		"targets_hit": [{
-			"creature": target,
-			"damage": damage,
-			"distance": 0,
-			"result": dmg_result,
-		}] as Array[Dictionary],
-		"total_damage": damage,
-		"total_healed": 0,
-		"special_effect": "single_damage",
-		"splash_pattern": [] as Array[Dictionary],
-	}
-
-
-## SPLASH_ENEMY — damage a target + adjacent creatures with radius and decay.
-static func _resolve_splash_damage(
-	center_target: TCGCardInstance,
-	base_damage: int,
+## AoE damage with a per-target proc chance for a secondary effect.
+## proc_effect: "stun" | "freeze" | "burn"
+static func _aoe_damage_with_proc(
+	targets: Array[TCGCardInstance],
 	element: Constants.ElementType,
-	radius: int,
-	decay: int,
-	board_state: TCGBoardState,
-	is_player: bool
-) -> Dictionary:
-	var results := {
-		"targets_hit": [] as Array[Dictionary],
-		"total_damage": 0,
-		"total_healed": 0,
-		"special_effect": "splash_damage",
-		"splash_pattern": [] as Array[Dictionary],
-	}
-
-	var center_pos: Dictionary = board_state.find_card_position(center_target)
-	if center_pos.is_empty():
-		return results
-
-	var row_array: Array
-	if center_pos["row"] == Constants.BoardRow.FRONT:
-		row_array = board_state.get_front_row(not is_player)
-	else:
-		row_array = board_state.get_back_row(not is_player)
-
-	var center_slot: int = center_pos["slot"]
-
-	# Build splash targets: center + outward in both directions
-	var splash_targets: Array[Dictionary] = []
-
-	for distance: int in range(0, radius + 1):
-		var damage_at_distance: int = maxi(0, base_damage - (decay * distance))
-		if damage_at_distance <= 0:
-			break
-
-		if distance == 0:
-			splash_targets.append({
-				"creature": center_target,
-				"distance": 0,
-				"damage": damage_at_distance,
-			})
-		else:
-			# Left neighbor
-			var left_slot: int = center_slot - distance
-			if left_slot >= 0 and row_array[left_slot] != null:
-				splash_targets.append({
-					"creature": row_array[left_slot],
-					"distance": distance,
-					"damage": damage_at_distance,
-				})
-			# Right neighbor
-			var right_slot: int = center_slot + distance
-			if right_slot < row_array.size() and row_array[right_slot] != null:
-				splash_targets.append({
-					"creature": row_array[right_slot],
-					"distance": distance,
-					"damage": damage_at_distance,
-				})
-
-	# Apply damage to each splash target
-	for splash: Dictionary in splash_targets:
-		var creature: TCGCardInstance = splash["creature"]
-		var splash_damage: int = splash["damage"]
-
-		var dmg_result: Dictionary = creature.take_damage(splash_damage)
-		var creature_pos: Dictionary = board_state.find_card_position(creature)
-		results["targets_hit"].append({
-			"creature": creature,
-			"damage": splash_damage,
-			"distance": splash["distance"],
-			"result": dmg_result,
-		})
-		results["total_damage"] += splash_damage
-		results["splash_pattern"].append({
-			"slot": creature_pos.get("slot", -1),
-			"row": creature_pos.get("row", Constants.BoardRow.FRONT),
-			"distance": splash["distance"],
-			"damage": splash_damage,
-		})
-
-		# Element stacks on all splash targets
-		if element in Constants.STACKING_ELEMENTS:
-			creature.apply_element_stack(element, 1)
-
-	return results
+	damage: int,
+	stacks: int,
+	proc_chance_pct: int,
+	proc_effect: String,
+	results: Dictionary
+) -> void:
+	for target: TCGCardInstance in targets:
+		if not target.is_alive():
+			continue
+		var dmg_result: Dictionary = target.take_damage(damage)
+		if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+			target.apply_element_stack(element, stacks)
+		if randi() % 100 < proc_chance_pct:
+			match proc_effect:
+				"stun":
+					target.lost_turn_count += 1
+					target.is_stunned = true
+				"freeze":
+					target.is_frozen = true
+				"burn":
+					target.apply_element_stack(Constants.ElementType.FIRE, 1)
+		results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
+		results["total_damage"] += damage
+	results["special_effect"] = "aoe_damage"
 
 
-## SPLASH_ALLY — heal a target + adjacent allies with radius and decay.
-static func _resolve_splash_heal(
-	center_target: TCGCardInstance,
-	base_heal: int,
-	radius: int,
-	decay: int,
-	board_state: TCGBoardState,
-	is_player: bool
-) -> Dictionary:
-	var results := {
-		"targets_hit": [] as Array[Dictionary],
-		"total_damage": 0,
-		"total_healed": 0,
-		"special_effect": "splash_heal",
-		"splash_pattern": [] as Array[Dictionary],
-	}
-
-	var center_pos: Dictionary = board_state.find_card_position(center_target)
-	if center_pos.is_empty():
-		return results
-
-	var row_array: Array
-	if center_pos["row"] == Constants.BoardRow.FRONT:
-		row_array = board_state.get_front_row(is_player)
-	else:
-		row_array = board_state.get_back_row(is_player)
-
-	var center_slot: int = center_pos["slot"]
-
-	for distance: int in range(0, radius + 1):
-		var heal_at_distance: int = maxi(0, base_heal - (decay * distance))
-		if heal_at_distance <= 0:
-			break
-
-		var slots_to_check: Array[int] = []
-		if distance == 0:
-			slots_to_check.append(center_slot)
-		else:
-			if center_slot - distance >= 0:
-				slots_to_check.append(center_slot - distance)
-			if center_slot + distance < row_array.size():
-				slots_to_check.append(center_slot + distance)
-
-		for slot: int in slots_to_check:
-			var creature: TCGCardInstance = row_array[slot] as TCGCardInstance
-			if creature != null and creature.can_heal():
-				var actual_heal: int = mini(heal_at_distance, creature.max_hp - creature.current_hp)
-				if actual_heal > 0:
-					creature.current_hp += actual_heal
-					results["targets_hit"].append({
-						"creature": creature,
-						"healed": actual_heal,
-						"distance": distance,
-					})
-					results["total_healed"] += actual_heal
-
-	return results
-
-
-## ALL_ALLIES — buff or heal all friendly creatures.
-static func _resolve_all_allies(
-	card_def: CardDefinition,
-	heal_amount: int,
-	damage_buff: int,
-	board_state: TCGBoardState,
-	is_player: bool
-) -> Dictionary:
-	var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
-	var results := {
-		"targets_hit": [] as Array[Dictionary],
-		"total_damage": 0,
-		"total_healed": 0,
-		"special_effect": "buff",
-		"splash_pattern": [] as Array[Dictionary],
-	}
-
-	for ally: TCGCardInstance in allies:
-		# Healing component
-		if heal_amount > 0 and ally.can_heal():
-			var actual_heal: int = mini(heal_amount, ally.max_hp - ally.current_hp)
-			if actual_heal > 0:
-				ally.current_hp += actual_heal
-				results["total_healed"] += actual_heal
-
-		# Shield buff component
-		if card_def.defense_ability and card_def.defense_ability.shield_modifier > 0:
-			ally.current_shield += card_def.defense_ability.shield_modifier
-
-		# Damage buff component (temporary)
-		if damage_buff > 0:
-			ally.buffs.append({
-				"id": str(card_def.id) + "_buff",
-				"stat": "attack",
-				"amount": damage_buff,
-				"turns_remaining": 2,
-			})
-
-		results["targets_hit"].append({"creature": ally})
-
-	return results
-
-
-## SINGLE_ALLY — heal one target.
-static func _resolve_single_heal(
+## Single-target damage with optional element stacks.
+static func _single_damage(
 	target: TCGCardInstance,
-	heal_amount: int
-) -> Dictionary:
-	var results := {
-		"targets_hit": [] as Array[Dictionary],
-		"total_damage": 0,
-		"total_healed": 0,
-		"special_effect": "single_heal",
-		"splash_pattern": [] as Array[Dictionary],
-	}
+	element: Constants.ElementType,
+	damage: int,
+	stacks: int,
+	results: Dictionary
+) -> void:
+	if not target.is_alive():
+		return
+	var dmg_result: Dictionary = target.take_damage(damage)
+	if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+		target.apply_element_stack(element, stacks)
+	results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
+	results["total_damage"] += damage
+	results["special_effect"] = "single_damage"
 
-	if not target.can_heal():
-		return results
 
-	var actual_heal: int = mini(heal_amount, target.max_hp - target.current_hp)
-	if actual_heal > 0:
-		target.current_hp += actual_heal
+## AoE heal. Skips undead (can_heal() = false). Optionally clears element stacks.
+static func _aoe_heal(
+	targets: Array[TCGCardInstance],
+	amount: int,
+	clear_poison: bool,
+	clear_all_stacks: bool,
+	results: Dictionary
+) -> void:
+	for target: TCGCardInstance in targets:
+		if not target.is_alive() or not target.can_heal():
+			continue
+		var actual_heal: int = mini(amount, target.max_hp - target.current_hp)
+		if actual_heal > 0:
+			target.current_hp += actual_heal
+		if clear_poison:
+			target.element_stacks.erase(Constants.ElementType.POISON)
+		if clear_all_stacks:
+			target.element_stacks.clear()
 		results["targets_hit"].append({"creature": target, "healed": actual_heal})
-		results["total_healed"] = actual_heal
+		results["total_healed"] += actual_heal
+	results["special_effect"] = "heal"
 
-	return results
+
+## Returns the up-to-2 adjacent creatures in the same row as center_target on the given side.
+static func _get_adjacent_in_row(
+	center: TCGCardInstance,
+	board_state: TCGBoardState,
+	target_is_player: bool
+) -> Array[TCGCardInstance]:
+	var pos: Dictionary = board_state.find_card_position(center)
+	if pos.is_empty():
+		return []
+	var row: Array
+	if pos["row"] == Constants.BoardRow.FRONT:
+		row = board_state.get_front_row(target_is_player)
+	else:
+		row = board_state.get_back_row(target_is_player)
+	var center_slot: int = pos["slot"]
+	var adjacent: Array[TCGCardInstance] = []
+	if center_slot - 1 >= 0 and row[center_slot - 1] != null:
+		adjacent.append(row[center_slot - 1] as TCGCardInstance)
+	if center_slot + 1 < row.size() and row[center_slot + 1] != null:
+		adjacent.append(row[center_slot + 1] as TCGCardInstance)
+	return adjacent
+
+
+## Recall: return a creature to its owner's hand and wipe all transient combat state.
+## Gear remains equipped on the creature instance in hand (no stat reversal needed;
+## gear bonuses are already baked into the creature's stats from equip time).
+static func _recall_creature(
+	target: TCGCardInstance,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	target.element_stacks.clear()
+	target.clear_all_buffs()
+	target.is_stunned = false
+	target.is_frozen = false
+	target.lost_turn_count = 0
+	target._living_type_overridden = false
+	# Reimpose summon sickness so it must be replayed properly
+	var sickness: int = Constants.SUMMON_SICKNESS.get(target.definition.card_class, 1)
+	target.turns_until_active = sickness
+	target.creature_state = Constants.CreatureState.SLEEPING if sickness >= 2 else Constants.CreatureState.AWAKENING
+	board_state.remove_from_board(target)
+	var hand: Array[TCGCardInstance] = board_state.get_hand(target.owner_is_player)
+	hand.append(target)
+	results["targets_hit"].append({"creature": target})
+	results["special_effect"] = "recall"
+
+
+## Resurrect the most valuable creature (by base ATK+HP+DEF) from a graveyard onto the board.
+## source_is_player: whose graveyard to draw from.
+## dest_is_player: whose board side to place on.
+## make_undead: if true, overrides living_type to UNDEAD at runtime.
+static func _resurrect_from_graveyard(
+	source_is_player: bool,
+	dest_is_player: bool,
+	make_undead: bool,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
+	var best: TCGCardInstance = null
+	var best_value: int = -1
+	for card: TCGCardInstance in graveyard:
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.SPECIAL or cc == Constants.CardClass.GEAR:
+			continue
+		var val: int = card.definition.attack + card.definition.hp + card.definition.defense
+		if val > best_value:
+			best_value = val
+			best = card
+
+	if best == null:
+		results["special_effect"] = "no_target"
+		push_warning("SpecialResolver: resurrect — graveyard has no valid creatures")
+		return
+
+	graveyard.erase(best)
+
+	# Reset to a fresh Awakening state
+	best.current_hp = best.max_hp
+	best.element_stacks.clear()
+	best.clear_all_buffs()
+	best.is_stunned = false
+	best.is_frozen = false
+	best.lost_turn_count = 0
+	best.creature_state = Constants.CreatureState.AWAKENING
+	best.turns_until_active = 1
+	best.owner_is_player = dest_is_player
+	best.controller_is_player = dest_is_player
+
+	if make_undead:
+		best._living_type_overridden = true
+		best.current_living_type = Constants.LivingType.UNDEAD
+	else:
+		best._living_type_overridden = false
+		best.current_living_type = best.definition.living_type
+
+	# Icons → back row, Minions → front row
+	var row: Constants.BoardRow = Constants.BoardRow.FRONT
+	if best.definition.card_class == Constants.CardClass.ICON:
+		row = Constants.BoardRow.BACK
+	var slot: int = board_state.get_first_empty_slot(dest_is_player, row)
+	if slot < 0:
+		var alt_row: Constants.BoardRow = Constants.BoardRow.BACK if row == Constants.BoardRow.FRONT else Constants.BoardRow.FRONT
+		slot = board_state.get_first_empty_slot(dest_is_player, alt_row)
+		if slot >= 0:
+			row = alt_row
+	if slot >= 0:
+		board_state.place_creature(best, row, slot, dest_is_player)
+		results["targets_hit"].append({"creature": best})
+		results["special_effect"] = "resurrect"
+	else:
+		graveyard.append(best)
+		results["special_effect"] = "no_space"
+		push_warning("SpecialResolver: resurrect — no empty board slot for '%s'" % best.definition.card_name)
+
+
+## Steal gear from target in random order: 1st piece always, 2nd 50%, 3rd 10%.
+static func _steal_gear(
+	target: TCGCardInstance,
+	is_player: bool,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	var all_gear: Array[TCGCardInstance] = []
+	if target.equipped_weapon:
+		all_gear.append(target.equipped_weapon)
+	if target.equipped_shield_gear:
+		all_gear.append(target.equipped_shield_gear)
+	if target.equipped_armor:
+		all_gear.append(target.equipped_armor)
+	if target.equipped_amulet:
+		all_gear.append(target.equipped_amulet)
+	all_gear.shuffle()
+
+	if all_gear.is_empty():
+		results["special_effect"] = "steal"
+		return
+
+	var steal_chances: Array[float] = [1.0, 0.5, 0.1]
+	var hand: Array[TCGCardInstance] = board_state.get_hand(is_player)
+
+	for i: int in range(mini(all_gear.size(), steal_chances.size())):
+		if randf() < steal_chances[i]:
+			var gear_card: TCGCardInstance = all_gear[i]
+			if target.strip_gear(gear_card):
+				hand.append(gear_card)
+				results["targets_hit"].append({
+					"creature": target,
+					"stolen_gear": gear_card.definition.card_name,
+				})
+	results["special_effect"] = "steal"
