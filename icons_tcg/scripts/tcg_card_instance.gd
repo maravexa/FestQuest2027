@@ -208,6 +208,35 @@ func get_effective_shield() -> int:
 	total += bonus_shield
 	return maxi(total, 0)
 
+## Returns the CardAbility that drives the creature's current stance.
+## ATTACK stance → attack_ability; DEFENSE stance → defense_ability.
+## Falls back to attack_ability if the active stance's ability is null.
+func get_active_ability() -> CardAbility:
+	match stance:
+		Constants.Stance.ATTACK:
+			if definition != null and definition.attack_ability != null:
+				return definition.attack_ability
+		Constants.Stance.DEFENSE:
+			if definition != null and definition.defense_ability != null:
+				return definition.defense_ability
+	if definition != null:
+		return definition.attack_ability
+	return null
+
+## Returns the element the creature attacks with given its current stance.
+func get_active_element() -> Constants.ElementType:
+	var ability: CardAbility = get_active_ability()
+	if ability != null:
+		return ability.element
+	return Constants.ElementType.PHYSICAL
+
+## Returns the attack type the creature uses given its current stance.
+func get_active_attack_type() -> Constants.AttackType:
+	var ability: CardAbility = get_active_ability()
+	if ability != null:
+		return ability.attack_type
+	return Constants.AttackType.MELEE
+
 ## Effective speed = base + speed modifier from active stance ability + aura bonuses
 ## + BERSERK (+1) + HERDSTRIKE (+current_hp). Minimum 1.
 func get_effective_speed() -> int:
