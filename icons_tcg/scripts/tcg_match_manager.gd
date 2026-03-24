@@ -279,7 +279,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 			continue
 
 		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
-		if card.has_keyword(&"MAX_HEAL"):
+		if card.has_active_stance_keyword(&"MAX_HEAL"):
 			if card.current_hp >= card.max_hp:
 				card.max_hp += 1
 				card.current_hp = card.max_hp
@@ -288,22 +288,22 @@ func _process_healing_keywords(is_player: bool) -> void:
 			continue
 
 		# REGENERATE: +1 HP per turn. Skips undead (can_heal() returns false for undead).
-		if card.has_keyword(&"REGENERATE") and card.can_heal():
+		if card.has_active_stance_keyword(&"REGENERATE") and card.can_heal():
 			var regen_heal: int = mini(1, card.max_hp - card.current_hp)
 			if regen_heal > 0:
 				card.current_hp += regen_heal
 
 		# FORAGE: +2 HP per turn. Skips undead.
-		if card.has_keyword(&"FORAGE") and card.can_heal():
+		if card.has_active_stance_keyword(&"FORAGE") and card.can_heal():
 			var forage_heal: int = mini(2, card.max_hp - card.current_hp)
 			if forage_heal > 0:
 				card.current_hp += forage_heal
 
 		# Healing keywords — use HealResolver for type interaction (damages undead)
 		var heal_amount: int = 0
-		if card.has_keyword(&"FORAGER"):
+		if card.has_active_stance_keyword(&"FORAGER"):
 			heal_amount = 2
-		elif card.has_keyword(&"SCAVENGER"):
+		elif card.has_active_stance_keyword(&"SCAVENGER"):
 			heal_amount = 1
 
 		if heal_amount > 0:
@@ -314,7 +314,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 				card.take_true_damage(-effective)
 
 		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
-		if card.has_keyword(&"AURA_FARM"):
+		if card.has_active_stance_keyword(&"AURA_FARM"):
 			card.max_hp += 1
 			card.current_hp += 1
 

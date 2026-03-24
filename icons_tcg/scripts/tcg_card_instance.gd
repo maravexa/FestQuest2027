@@ -407,6 +407,26 @@ func has_keyword(keyword: StringName) -> bool:
 		return true
 	return false
 
+## Stance-aware keyword check for per-turn triggered effects (DRAW phase keywords).
+## Keywords on attack_ability fire only in ATTACK stance.
+## Keywords on defense_ability fire only in DEFENSE stance.
+## Keywords on the top-level array or class_ability always fire (not stance-gated).
+## Use has_keyword() for combat checks that must see all abilities regardless of stance.
+func has_active_stance_keyword(keyword: StringName) -> bool:
+	var kw_str: String = str(keyword)
+	for kw: StringName in definition.keywords:
+		if str(kw) == kw_str:
+			return true
+	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
+		return true
+	if stance == Constants.Stance.ATTACK:
+		if definition.attack_ability and str(definition.attack_ability.keyword) == kw_str:
+			return true
+	else:
+		if definition.defense_ability and str(definition.defense_ability.keyword) == kw_str:
+			return true
+	return false
+
 ## Recalculates and caches aura stat bonuses from all friendly sources on the board.
 ## Call this every time board state changes (creature spawned, killed, or moved).
 func update_aura_bonuses(board_state: TCGBoardState, is_player: bool) -> void:
