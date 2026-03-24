@@ -186,7 +186,7 @@
   },
   {
 	"id": "sl_bone_collector_squatch",
-	"name": "Bone Collector Squatch",
+	"name": "Bonehunter Squatch",
 	"original_csv_id": "156",
 	"guild": "SHADOW_LEGION",
 	"color": "BLACK",
@@ -214,8 +214,8 @@
 	  "element": "PHYSICAL"
 	},
 	"class_ability": {
-	  "keyword": "BONE_COLLECTOR",
-	  "name": "Bone Collector",
+	  "keyword": "BONE_HUNTER",
+	  "name": "Bonehunter",
 	  "description": "+1 Def token per kill"
 	},
 	"flavor_text": "A mythical creature of death",
@@ -751,6 +751,6 @@
 	  "sanguine_if_undead": 3,
 	  "description": "Sacrifice a friendly creature. Deal its current HP as true damage to one enemy. If the sacrifice was undead, apply 3 sanguine stacks."
 	},
-	"flavor_text": "Bone Collector Squatch knows the old rites. Every death fuels the next."
+	"flavor_text": "Bonehunter Squatch knows the old rites. Every death fuels the next."
   }
 ]

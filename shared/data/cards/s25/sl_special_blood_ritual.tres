@@ -39,5 +39,5 @@ creature_tag = &"sl_special_blood_ritual"
 special_target_type = 1
 art_battle = null
 art_thumbnail = null
-flavor_text = "Bone Collector Squatch knows the old rites. Every death fuels the next."
+flavor_text = "Bonehunter Squatch knows the old rites. Every death fuels the next."
 original_csv_id = ""

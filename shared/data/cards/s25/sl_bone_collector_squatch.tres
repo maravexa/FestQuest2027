@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bone Collector"
+ability_name = "Bonehunter"
 description = "+1 Def token per kill"
-keyword = &"BONEHUNTER"
+keyword = &"BONE_HUNTER"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -45,7 +45,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"sl_bone_collector_squatch"
-card_name = "Bone Collector Squatch"
+card_name = "Bonehunter Squatch"
 season = 0
 rarity = 2
 card_class = 0
