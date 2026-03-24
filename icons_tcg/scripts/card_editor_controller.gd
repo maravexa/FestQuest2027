@@ -260,15 +260,16 @@ func _setup_previews() -> void:
 	# Use CardDetailCreaturePanel directly — no gear column needed in the editor.
 	# The creature detail fills the full left-pane width (no wasted right column).
 	_card_preview = CardDetailCreaturePanel.new()
-	_card_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# No vertical size flag on _card_preview — AspectRatioContainer sizes the child.
 
-	# Wrap in AspectRatioContainer to lock the detail card to the standard 5:7 portrait ratio.
-	# The mini strip above absorbs all remaining vertical space (SIZE_EXPAND_FILL, no ratio).
+	# Wrap in AspectRatioContainer to maintain the standard 5:7 portrait ratio.
+	# STRETCH_FIT: card is as large as possible while fitting within the allocated bounds.
+	# The AspectRatioContainer fills remaining vertical space after the compact mini strip.
 	var detail_aspect := AspectRatioContainer.new()
 	detail_aspect.ratio = 5.0 / 7.0  # standard card portrait ratio (width / height)
-	detail_aspect.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
+	detail_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	detail_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# No SIZE_EXPAND_FILL vertical — takes only the height derived from the constrained width.
+	detail_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_aspect.add_child(_card_preview)
 	_preview_column.add_child(detail_aspect)
 
@@ -280,7 +281,7 @@ func _setup_mini_preview_strip() -> void:
 	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
 
 	_mini_strip = PanelContainer.new()
-	_mini_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mini_strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var strip_style := StyleBoxFlat.new()
 	strip_style.bg_color = Color(0.08, 0.08, 0.1, 0.9)
 	strip_style.border_color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.3)
