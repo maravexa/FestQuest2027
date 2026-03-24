@@ -185,7 +185,7 @@
 	"default_life_state": "LIVING"
   },
   {
-	"id": "sl_bone_collector_squatch",
+	"id": "sl_bonehunter_squatch",
 	"name": "Bonehunter Squatch",
 	"original_csv_id": "156",
 	"guild": "SHADOW_LEGION",
