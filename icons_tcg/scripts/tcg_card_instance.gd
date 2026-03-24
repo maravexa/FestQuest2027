@@ -177,7 +177,7 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # Effective stats (include gear, stance, element stacks)
 # ---------------------------------------------------------------------------
 
-## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack. Floor at 0.
+## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack + VITALITY (current_hp, ATTACK stance only). Floor at 0.
 func get_effective_attack() -> int:
 	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance
@@ -190,6 +190,9 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
+	# VITALITY: +1 damage per current HP (attack stance only)
+	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY"):
+		total += current_hp
 	return maxi(total, 0)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +

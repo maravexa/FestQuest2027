@@ -7,8 +7,8 @@
 script = ExtResource("2_ability")
 ability_name = "Acorns!"
 description = "+1 DMG per current HP"
-keyword = &""
-damage_modifier = 1
+keyword = &"VITALITY"
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 2
