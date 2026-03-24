@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Backstab"
-description = ""
-keyword = &""
+description = "+3 DMG, DIRECT"
+keyword = &"DIRECT"
 damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0

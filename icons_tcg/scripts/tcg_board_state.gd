@@ -171,11 +171,12 @@ func find_card_position(card: TCGCardInstance) -> Dictionary:
 
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
+## DIRECT attackers bypass all minions and hit the Icon directly unless TAUNT is blocking.
 ## SLEEPING and STEALTH_100 (first turn) creatures are invisible to targeting.
 ## TAUNT creatures must be targeted first if present.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
-	var has_direct: bool = attacker.definition.keywords.has(&"DIRECT")
+	var has_direct: bool = attacker.has_keyword(&"DIRECT")
 
 	var front: Array = get_front_row(defending_player)
 	var back: Array = get_back_row(defending_player)
@@ -190,16 +191,17 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		if card != null and card.can_be_targeted():
 			back_targets.append(card)
 
-	# DIRECT keyword bypasses front-row-first rule
+	# DIRECT keyword bypasses all minions to target the Icon directly.
+	# TAUNT still intercepts — a DIRECT attacker must hit any TAUNT creature first.
 	if has_direct:
 		var all_targets: Array[TCGCardInstance] = []
 		all_targets.append_array(front_targets)
 		all_targets.append_array(back_targets)
-		# DIRECT still respects TAUNT
 		var taunt_targets: Array[TCGCardInstance] = all_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
 		if not taunt_targets.is_empty():
 			return taunt_targets
-		return all_targets
+		# No TAUNT blockers — return empty so the caller routes to direct Icon damage.
+		return []
 
 	# Front row first: only target back row if front is empty
 	if not front_targets.is_empty():
