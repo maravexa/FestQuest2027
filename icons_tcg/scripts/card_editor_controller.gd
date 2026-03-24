@@ -74,7 +74,18 @@ var _spd_spin: Dictionary
 var _atk_data: Dictionary  # stance ability input refs
 var _def_data: Dictionary
 
-var _class_keyword_dropdown: OptionButton
+# Class ability — full data dict matching _atk_data/_def_data structure, plus enable toggle
+var _class_data: Dictionary = {}
+var _class_enabled: CheckButton = null
+
+# Keywords read-only display — updated by _rebuild_keywords_from_abilities()
+var _keywords_display: Label = null
+
+# Additional identity fields
+var _season_dropdown: OptionButton = null
+var _subclass_input: LineEdit = null
+var _creature_tag_input: LineEdit = null
+
 var _flavor_input: TextEdit
 
 func _ready() -> void:
@@ -242,22 +253,7 @@ func _init_preview_data() -> void:
 	_preview_definition.speed = 1
 	_preview_definition.season = Constants.Season.MOD
 	_preview_definition.keywords = []
-	# Pre-populate abilities so the detail preview renders a complete card from the start.
-	# _apply_all_fields() will update element/modifiers from form widgets, preserving these names.
-	var atk_ability := CardAbility.new()
-	atk_ability.ability_name = "Basic Attack"
-	atk_ability.description = "A standard attack."
-	atk_ability.element = Constants.ElementType.PHYSICAL
-	atk_ability.attack_type = Constants.AttackType.MELEE
-	atk_ability.damage_modifier = 1
-	_preview_definition.attack_ability = atk_ability
-	var def_ability := CardAbility.new()
-	def_ability.ability_name = "Basic Defense"
-	def_ability.description = "A standard defense."
-	def_ability.element = Constants.ElementType.PHYSICAL
-	def_ability.attack_type = Constants.AttackType.MELEE
-	def_ability.shield_modifier = 1
-	_preview_definition.defense_ability = def_ability
+	# Abilities will be populated by _apply_all_fields() after the form is built.
 
 func _setup_previews() -> void:
 	_setup_mini_preview_strip()
@@ -450,10 +446,11 @@ func _update_detail_preview() -> void:
 # ===========================================================================
 
 func _build_editor_form() -> void:
-	_editor_form.add_child(_build_identity_section())
+	# Order mirrors the detail card preview left-to-right read: stats → identity → abilities → flavor
 	_editor_form.add_child(_build_stats_section())
-	_editor_form.add_child(_build_ability_section("Attack", true))
-	_editor_form.add_child(_build_ability_section("Defense", false))
+	_editor_form.add_child(_build_identity_section())
+	_editor_form.add_child(_build_keywords_display_section())
+	_editor_form.add_child(_build_ability_row())
 	_editor_form.add_child(_build_class_ability_section())
 	_editor_form.add_child(_build_flavor_section())
 	_editor_form.add_theme_constant_override("separation", 16)
@@ -526,6 +523,42 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	section.add_child(_make_labeled_row("Living:", _living_dropdown))
 
+	# Season — custom cards are MOD; other values usable for specialized mods
+	_season_dropdown = OptionButton.new()
+	for s: int in Constants.Season.values():
+		_season_dropdown.add_item(Constants.Season.keys()[s], s)
+	_season_dropdown.add_theme_font_size_override("font_size", 13)
+	# Default to MOD
+	for i: int in range(_season_dropdown.get_item_count()):
+		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
+			_season_dropdown.selected = i
+			break
+	_season_dropdown.item_selected.connect(func(_idx: int):
+		_preview_definition.season = _season_dropdown.get_selected_id()
+		_refresh_all_previews()
+	)
+	section.add_child(_make_labeled_row("Season:", _season_dropdown))
+
+	# Subclass — display label tied to class ability (e.g. "Arch Mage", "Pit Fighter")
+	_subclass_input = LineEdit.new()
+	_subclass_input.placeholder_text = "e.g. Arch Mage"
+	_subclass_input.add_theme_font_size_override("font_size", 13)
+	_subclass_input.text_changed.connect(func(t: String):
+		_preview_definition.subclass = t
+		_refresh_all_previews()
+	)
+	section.add_child(_make_labeled_row("Subclass:", _subclass_input))
+
+	# Creature tag — StringName used for loot table matching
+	_creature_tag_input = LineEdit.new()
+	_creature_tag_input.placeholder_text = "e.g. scraphopper"
+	_creature_tag_input.add_theme_font_size_override("font_size", 13)
+	_creature_tag_input.text_changed.connect(func(t: String):
+		_preview_definition.creature_tag = StringName(t)
+		_refresh_all_previews()
+	)
+	section.add_child(_make_labeled_row("Tag:", _creature_tag_input))
+
 	return section
 
 # ---------------------------------------------------------------------------
@@ -584,6 +617,37 @@ func _apply_stats() -> void:
 	_preview_definition.speed = int(_spd_spin.spin.value)
 
 # ---------------------------------------------------------------------------
+# Keywords read-only display
+# ---------------------------------------------------------------------------
+
+func _build_keywords_display_section() -> VBoxContainer:
+	var section := VBoxContainer.new()
+	section.add_theme_constant_override("separation", 4)
+	section.add_child(_make_section_header("Keywords"))
+	_keywords_display = Label.new()
+	_keywords_display.text = "(none)"
+	_keywords_display.add_theme_font_size_override("font_size", 11)
+	_keywords_display.add_theme_color_override("font_color", Color(0.55, 0.55, 0.65))
+	_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	section.add_child(_keywords_display)
+	return section
+
+# ---------------------------------------------------------------------------
+# Ability row — Attack and Defense side-by-side (50/50)
+# ---------------------------------------------------------------------------
+
+func _build_ability_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var atk := _build_ability_section("Attack", true)
+	atk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(atk)
+	var def := _build_ability_section("Defense", false)
+	def.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(def)
+	return row
+
+# ---------------------------------------------------------------------------
 # Stance Ability sections
 # ---------------------------------------------------------------------------
 
@@ -593,6 +657,23 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	section.add_child(_make_section_header("%s Stance" % title))
 
 	var data := {}
+
+	# Ability name
+	data.ability_name_input = LineEdit.new()
+	data.ability_name_input.placeholder_text = "Basic Attack" if is_attack else "Basic Defense"
+	data.ability_name_input.text = "Basic Attack" if is_attack else "Basic Defense"
+	data.ability_name_input.add_theme_font_size_override("font_size", 12)
+	data.ability_name_input.text_changed.connect(func(_t: String): _apply_ability(is_attack, data); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Name:", data.ability_name_input))
+
+	# Description
+	data.description_input = TextEdit.new()
+	data.description_input.placeholder_text = "Ability description..."
+	data.description_input.text = "A standard attack." if is_attack else "A standard defense."
+	data.description_input.custom_minimum_size.y = 36
+	data.description_input.add_theme_font_size_override("font_size", 11)
+	data.description_input.text_changed.connect(func(): _apply_ability(is_attack, data); _refresh_all_previews())
+	section.add_child(data.description_input)
 
 	# Element
 	data.element = OptionButton.new()
@@ -646,6 +727,26 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	data.keyword.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
+	# Elemental resistances — one CheckBox per ElementType
+	var resist_label := Label.new()
+	resist_label.text = "Resistances:"
+	resist_label.add_theme_font_size_override("font_size", 11)
+	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	section.add_child(resist_label)
+
+	var resist_flow := FlowContainer.new()
+	resist_flow.add_theme_constant_override("h_separation", 4)
+	resist_flow.add_theme_constant_override("v_separation", 2)
+	data.resist_checks = []
+	for elem: int in Constants.ElementType.values():
+		var cb := CheckBox.new()
+		cb.text = Constants.ElementType.keys()[elem].capitalize()
+		cb.add_theme_font_size_override("font_size", 10)
+		cb.toggled.connect(func(_on: bool): _apply_ability(is_attack, data); _refresh_all_previews())
+		resist_flow.add_child(cb)
+		data.resist_checks.append(cb)
+	section.add_child(resist_flow)
+
 	if is_attack:
 		_atk_data = data
 	else:
@@ -654,33 +755,26 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	return section
 
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
-	# Reuse the existing ability object to preserve ability_name and description,
-	# since the editor form does not expose those fields for editing.
 	var existing: CardAbility = _preview_definition.attack_ability if is_attack else _preview_definition.defense_ability
 	var ability: CardAbility = existing if existing != null else CardAbility.new()
-	# Ensure a default name exists so the detail preview never shows a blank ability block.
-	if ability.ability_name == "":
-		ability.ability_name = "Basic Attack" if is_attack else "Basic Defense"
-	if ability.description == "":
-		ability.description = "A standard attack." if is_attack else "A standard defense."
+	ability.ability_name = data.ability_name_input.text.strip_edges()
+	ability.description = data.description_input.text.strip_edges()
 	ability.element = data.element.get_selected_id()
 	ability.attack_type = data.atk_type.get_selected_id()
 	ability.damage_modifier = int(data.dmg_mod.spin.value)
 	ability.shield_modifier = int(data.shd_mod.spin.value)
 	ability.speed_modifier = int(data.spd_mod.spin.value)
 	ability.elemental_chance = int(data.ele_chance.value)
-
 	var kw_idx: int = data.keyword.selected
-	if kw_idx > 0:
-		ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1]
-	else:
-		ability.keyword = &""
-
+	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	ability.elemental_resistances.clear()
+	for i: int in range(data.resist_checks.size()):
+		if data.resist_checks[i].button_pressed:
+			ability.elemental_resistances.append(Constants.ElementType.values()[i])
 	if is_attack:
 		_preview_definition.attack_ability = ability
 	else:
 		_preview_definition.defense_ability = ability
-
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
@@ -690,28 +784,127 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 func _build_class_ability_section() -> VBoxContainer:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 6)
-	section.add_child(_make_section_header("Class Ability"))
+	section.add_child(_make_section_header("Class Ability (Optional)"))
 
-	_class_keyword_dropdown = OptionButton.new()
-	_class_keyword_dropdown.add_item("(none)", 0)
+	# Enable toggle — when off, class_ability = null
+	_class_enabled = CheckButton.new()
+	_class_enabled.text = "Enable Class Ability"
+	_class_enabled.add_theme_font_size_override("font_size", 12)
+	_class_enabled.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_class_enabled)
+
+	# All same fields as attack/defense, stored in _class_data
+	_class_data = {}
+
+	# Ability name
+	_class_data.ability_name_input = LineEdit.new()
+	_class_data.ability_name_input.placeholder_text = "Class ability name"
+	_class_data.ability_name_input.add_theme_font_size_override("font_size", 12)
+	_class_data.ability_name_input.text_changed.connect(func(_t: String): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Name:", _class_data.ability_name_input))
+
+	# Description
+	_class_data.description_input = TextEdit.new()
+	_class_data.description_input.placeholder_text = "Ability description..."
+	_class_data.description_input.custom_minimum_size.y = 36
+	_class_data.description_input.add_theme_font_size_override("font_size", 11)
+	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_class_data.description_input)
+
+	# Element
+	_class_data.element = OptionButton.new()
+	for element: int in Constants.ElementType.values():
+		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
+	_class_data.element.add_theme_font_size_override("font_size", 12)
+	_class_data.element.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Element:", _class_data.element))
+
+	# Attack type
+	_class_data.atk_type = OptionButton.new()
+	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
+	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
+	_class_data.atk_type.add_item("Spell", Constants.AttackType.SPELL)
+	_class_data.atk_type.add_theme_font_size_override("font_size", 12)
+	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
+
+	# Modifier row
+	var mod_row := HBoxContainer.new()
+	mod_row.add_theme_constant_override("separation", 12)
+	_class_data.dmg_mod = _make_small_spin("DMG", Color("#CC2222"), -5, 10, 0)
+	_class_data.shd_mod = _make_small_spin("SHD", Color("#4488FF"), -5, 10, 0)
+	_class_data.spd_mod = _make_small_spin("SPD", Color("#AA44FF"), -3, 3, 0)
+	mod_row.add_child(_class_data.dmg_mod.container)
+	mod_row.add_child(_class_data.shd_mod.container)
+	mod_row.add_child(_class_data.spd_mod.container)
+	section.add_child(mod_row)
+	for spin_data: Dictionary in [_class_data.dmg_mod, _class_data.shd_mod, _class_data.spd_mod]:
+		spin_data.spin.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
+
+	# Elemental chance
+	_class_data.ele_chance = SpinBox.new()
+	_class_data.ele_chance.min_value = 0
+	_class_data.ele_chance.max_value = 100
+	_class_data.ele_chance.suffix = "%"
+	_class_data.ele_chance.custom_minimum_size.x = 80
+	_class_data.ele_chance.add_theme_font_size_override("font_size", 12)
+	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
+
+	# Keyword
+	_class_data.keyword = OptionButton.new()
+	_class_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
-		_class_keyword_dropdown.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_class_keyword_dropdown.add_theme_font_size_override("font_size", 12)
-	_class_keyword_dropdown.item_selected.connect(func(_idx: int):
-		_apply_class_ability()
-		_refresh_all_previews()
-	)
-	section.add_child(_make_labeled_row("Keyword:", _class_keyword_dropdown))
+		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
+	_class_data.keyword.add_theme_font_size_override("font_size", 12)
+	_class_data.keyword.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
+
+	# Elemental resistances
+	var resist_label := Label.new()
+	resist_label.text = "Resistances:"
+	resist_label.add_theme_font_size_override("font_size", 11)
+	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	section.add_child(resist_label)
+
+	var resist_flow := FlowContainer.new()
+	resist_flow.add_theme_constant_override("h_separation", 4)
+	resist_flow.add_theme_constant_override("v_separation", 2)
+	_class_data.resist_checks = []
+	for elem: int in Constants.ElementType.values():
+		var cb := CheckBox.new()
+		cb.text = Constants.ElementType.keys()[elem].capitalize()
+		cb.add_theme_font_size_override("font_size", 10)
+		cb.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
+		resist_flow.add_child(cb)
+		_class_data.resist_checks.append(cb)
+	section.add_child(resist_flow)
+
 	return section
 
 func _apply_class_ability() -> void:
-	var kw_idx: int = _class_keyword_dropdown.selected
-	if kw_idx > 0:
-		if _preview_definition.class_ability == null:
-			_preview_definition.class_ability = CardAbility.new()
-		_preview_definition.class_ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1]
-	else:
+	if _class_enabled == null or not _class_enabled.button_pressed:
 		_preview_definition.class_ability = null
+		_rebuild_keywords_from_abilities()
+		return
+	var ability: CardAbility = _preview_definition.class_ability
+	if ability == null:
+		ability = CardAbility.new()
+		_preview_definition.class_ability = ability
+	ability.ability_name = _class_data.ability_name_input.text.strip_edges()
+	ability.description = _class_data.description_input.text.strip_edges()
+	ability.element = _class_data.element.get_selected_id()
+	ability.attack_type = _class_data.atk_type.get_selected_id()
+	ability.damage_modifier = int(_class_data.dmg_mod.spin.value)
+	ability.shield_modifier = int(_class_data.shd_mod.spin.value)
+	ability.speed_modifier = int(_class_data.spd_mod.spin.value)
+	ability.elemental_chance = int(_class_data.ele_chance.value)
+	var kw_idx: int = _class_data.keyword.selected
+	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	ability.elemental_resistances.clear()
+	for i: int in range(_class_data.resist_checks.size()):
+		if _class_data.resist_checks[i].button_pressed:
+			ability.elemental_resistances.append(Constants.ElementType.values()[i])
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
@@ -743,6 +936,13 @@ func _rebuild_keywords_from_abilities() -> void:
 		if ability and ability.keyword != &"":
 			if ability.keyword not in _preview_definition.keywords:
 				_preview_definition.keywords.append(ability.keyword)
+	_update_keywords_display()
+
+func _update_keywords_display() -> void:
+	if _keywords_display == null:
+		return
+	var kws: Array = _preview_definition.keywords
+	_keywords_display.text = " · ".join(kws.map(func(k: StringName) -> String: return str(k))) if not kws.is_empty() else "(none)"
 
 # ===========================================================================
 # Art selector
@@ -1025,6 +1225,7 @@ func _definition_to_json(card_id: String) -> Dictionary:
 		"guild": Constants.GuildFaction.keys()[_preview_definition.faction],
 		"card_class": Constants.CardClass.keys()[_preview_definition.card_class],
 		"rarity": Constants.Rarity.keys()[_preview_definition.rarity],
+		"season": Constants.Season.keys()[_preview_definition.season],
 		"base_health": _preview_definition.hp,
 		"base_damage": _preview_definition.attack,
 		"base_shield": _preview_definition.defense,
@@ -1032,6 +1233,7 @@ func _definition_to_json(card_id: String) -> Dictionary:
 		"default_life_state": Constants.LivingType.keys()[_preview_definition.living_type],
 		"flavor_text": _preview_definition.flavor_text,
 		"subclass": _preview_definition.subclass,
+		"creature_tag": str(_preview_definition.creature_tag),
 		"keywords": [],
 	}
 
@@ -1063,6 +1265,7 @@ func _ability_to_json(ability: CardAbility) -> Dictionary:
 		"attack_type": Constants.AttackType.keys()[ability.attack_type],
 		"element": Constants.ElementType.keys()[ability.element],
 		"elemental_chance": ability.elemental_chance,
+		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
 	}
 
 # ===========================================================================
@@ -1158,6 +1361,17 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	var life_str: String = card_data.get("default_life_state", "LIVING")
 	_living_dropdown.selected = 1 if life_str == "UNDEAD" else 0
 
+	# Season
+	var season_str: String = card_data.get("season", "MOD")
+	for i: int in range(_season_dropdown.get_item_count()):
+		if Constants.Season.keys()[_season_dropdown.get_item_id(i)] == season_str:
+			_season_dropdown.selected = i
+			break
+
+	# Subclass + creature tag
+	_subclass_input.text = card_data.get("subclass", "")
+	_creature_tag_input.text = card_data.get("creature_tag", "")
+
 	# Stats
 	_hp_spin.spin.value = card_data.get("base_health", 1)
 	_dmg_spin.spin.value = card_data.get("base_damage", 1)
@@ -1168,11 +1382,13 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_load_ability_data(card_data.get("attack_ability", {}), _atk_data)
 	_load_ability_data(card_data.get("defense_ability", {}), _def_data)
 
-	# Class ability keyword
-	var class_kw := ""
-	if card_data.has("class_ability") and card_data["class_ability"] is Dictionary:
-		class_kw = card_data["class_ability"].get("keyword", "")
-	_select_keyword_in_dropdown(_class_keyword_dropdown, class_kw)
+	# Class ability
+	var has_class_ability: bool = card_data.has("class_ability") and card_data["class_ability"] is Dictionary
+	_class_enabled.button_pressed = has_class_ability
+	if has_class_ability:
+		_load_ability_data(card_data["class_ability"], _class_data)
+	else:
+		_load_ability_data({}, _class_data)
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
@@ -1195,6 +1411,8 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	if ability_data.is_empty():
+		ui_data.ability_name_input.text = ""
+		ui_data.description_input.text = ""
 		ui_data.element.selected = 0
 		ui_data.atk_type.selected = 0
 		ui_data.dmg_mod.spin.value = 0
@@ -1202,7 +1420,12 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		ui_data.spd_mod.spin.value = 0
 		ui_data.ele_chance.value = 0
 		_select_keyword_in_dropdown(ui_data.keyword, "")
+		for cb: CheckBox in ui_data.resist_checks:
+			cb.button_pressed = false
 		return
+
+	ui_data.ability_name_input.text = ability_data.get("name", "")
+	ui_data.description_input.text = ability_data.get("description", "")
 
 	# Element
 	var elem_str: String = ability_data.get("element", "PHYSICAL")
@@ -1227,6 +1450,11 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	ui_data.spd_mod.spin.value = ability_data.get("speed_modifier", 0)
 	ui_data.ele_chance.value = ability_data.get("elemental_chance", 0)
 	_select_keyword_in_dropdown(ui_data.keyword, ability_data.get("keyword", ""))
+
+	# Elemental resistances
+	var resist_keys: Array = ability_data.get("elemental_resistances", [])
+	for i: int in range(ui_data.resist_checks.size()):
+		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.keys()[i] in resist_keys)
 
 
 func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) -> void:
@@ -1257,6 +1485,8 @@ func _on_new_pressed() -> void:
 	_spd_spin.spin.value = 1
 
 	# Attack stance — Physical Melee, DMG+1
+	_atk_data.ability_name_input.text = "Basic Attack"
+	_atk_data.description_input.text = "A standard attack."
 	_atk_data.element.selected = Constants.ElementType.PHYSICAL
 	_atk_data.atk_type.selected = 0
 	_atk_data.dmg_mod.spin.value = 1
@@ -1264,8 +1494,12 @@ func _on_new_pressed() -> void:
 	_atk_data.spd_mod.spin.value = 0
 	_atk_data.ele_chance.value = 0
 	_atk_data.keyword.selected = 0
+	for cb: CheckBox in _atk_data.resist_checks:
+		cb.button_pressed = false
 
 	# Defense stance — Physical Melee, SHD+1
+	_def_data.ability_name_input.text = "Basic Defense"
+	_def_data.description_input.text = "A standard defense."
 	_def_data.element.selected = Constants.ElementType.PHYSICAL
 	_def_data.atk_type.selected = 0
 	_def_data.dmg_mod.spin.value = 0
@@ -1273,16 +1507,34 @@ func _on_new_pressed() -> void:
 	_def_data.spd_mod.spin.value = 0
 	_def_data.ele_chance.value = 0
 	_def_data.keyword.selected = 0
+	for cb: CheckBox in _def_data.resist_checks:
+		cb.button_pressed = false
 
-	_class_keyword_dropdown.selected = 0
+	# Class ability — disable and clear
+	_class_enabled.button_pressed = false
+	_class_data.ability_name_input.text = ""
+	_class_data.description_input.text = ""
+	_class_data.element.selected = 0
+	_class_data.atk_type.selected = 0
+	_class_data.dmg_mod.spin.value = 0
+	_class_data.shd_mod.spin.value = 0
+	_class_data.spd_mod.spin.value = 0
+	_class_data.ele_chance.value = 0
+	_class_data.keyword.selected = 0
+	for cb: CheckBox in _class_data.resist_checks:
+		cb.button_pressed = false
+
+	# Identity extras
+	for i: int in range(_season_dropdown.get_item_count()):
+		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
+			_season_dropdown.selected = i
+			break
+	_subclass_input.text = ""
+	_creature_tag_input.text = ""
+
 	_flavor_input.text = ""
 	_selected_art_id = &""
 	_selected_art_texture = null
-
-	# Null out abilities so _apply_ability() creates fresh instances with default names.
-	_preview_definition.attack_ability = null
-	_preview_definition.defense_ability = null
-	_preview_definition.class_ability = null
 
 	_apply_all_fields()
 	_refresh_all_previews()
