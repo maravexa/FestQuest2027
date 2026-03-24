@@ -321,9 +321,10 @@ func _setup_mini_preview_strip() -> void:
 	var hand_scene: PackedScene = load(HAND_CARD_SCENE)
 	if hand_scene:
 		_mini_hand_preview = hand_scene.instantiate()
-		_mini_hand_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mini_hand_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		hand_slot.add_child(_mini_hand_preview)
+		# Set after add_child so these override HandCard._build_ui() which runs on _ready().
+		_mini_hand_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mini_hand_preview.custom_minimum_size = Vector2(0, 90)
 
 	var hand_label := Label.new()
 	hand_label.text = "HAND"
@@ -342,9 +343,10 @@ func _setup_mini_preview_strip() -> void:
 	var atk_scene: PackedScene = load(CARD_SLOT_SCENE)
 	if atk_scene:
 		_mini_attack_preview = atk_scene.instantiate()
-		_mini_attack_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mini_attack_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		atk_slot.add_child(_mini_attack_preview)
+		# Set after add_child — CardSlot._build_ui() does not set custom_minimum_size,
+		# so this persists. slot_size = 70 anchors _update_card_frame_for_stance().
+		_mini_attack_preview.custom_minimum_size = Vector2(0, 70)
 
 	var atk_label := Label.new()
 	atk_label.text = "ATK"
@@ -370,9 +372,9 @@ func _setup_mini_preview_strip() -> void:
 	var def_scene: PackedScene = load(CARD_SLOT_SCENE)
 	if def_scene:
 		_mini_defense_preview = def_scene.instantiate()
-		_mini_defense_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mini_defense_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		def_slot.add_child(_mini_defense_preview)
+		# Same as ATK — set after add_child so custom_minimum_size.y = 70 persists.
+		_mini_defense_preview.custom_minimum_size = Vector2(0, 70)
 
 	var def_label := Label.new()
 	def_label.text = "DEF"
