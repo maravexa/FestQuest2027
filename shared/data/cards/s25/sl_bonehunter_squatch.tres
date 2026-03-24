@@ -44,7 +44,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"sl_bone_collector_squatch"
+id = &"sl_bonehunter_squatch"
 card_name = "Bonehunter Squatch"
 season = 0
 rarity = 2
@@ -61,7 +61,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
-creature_tag = &"sl_bone_collector_squatch"
+creature_tag = &"sl_bonehunter_squatch"
 art_battle = null
 art_thumbnail = null
 flavor_text = "A mythical creature of death"
