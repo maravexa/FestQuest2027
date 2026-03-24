@@ -28,6 +28,7 @@ var _stats_panel_style: StyleBoxFlat = null
 var _art_panel: PanelContainer = null
 var _art_rect: TextureRect = null
 var _guild_fallback: ColorRect = null
+var _fallback_name_label: Label = null
 var _hp_label: Label = null
 var _d_label: Label = null
 var _s_label: Label = null
@@ -135,6 +136,18 @@ func _build_ui() -> void:
 	_guild_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
 	_art_panel.add_child(_guild_fallback)
+
+	_fallback_name_label = Label.new()
+	_fallback_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fallback_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fallback_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fallback_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fallback_name_label.add_theme_font_size_override("font_size", 11)
+	_fallback_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_fallback_name_label.add_theme_constant_override("outline_size", 3)
+	_fallback_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_fallback_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guild_fallback.add_child(_fallback_name_label)
 
 	_art_rect = TextureRect.new()
 	_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -276,6 +289,7 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	else:
 		_art_rect.visible = false
 		_guild_fallback.visible = true
+		_fallback_name_label.text = card.definition.card_name
 
 	_update_type_row(card)
 	_update_bottom_row(card)

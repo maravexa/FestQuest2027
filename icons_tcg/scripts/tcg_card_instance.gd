@@ -51,6 +51,7 @@ var equipped_weapon: TCGCardInstance = null
 var equipped_shield_gear: TCGCardInstance = null
 var equipped_armor: TCGCardInstance = null
 var equipped_amulet: TCGCardInstance = null
+var equipped_consumable: TCGCardInstance = null
 var gear_equipped_this_turn: bool = false    ## 1 permanent gear per creature per turn
 var consumable_used_this_turn: bool = false   ## 1 consumable per creature per turn
 
@@ -230,7 +231,14 @@ func get_active_ability() -> CardAbility:
 	return null
 
 ## Returns the element the creature attacks with given its current stance.
+## If a weapon with a non-PHYSICAL element is equipped and the creature is in ATTACK stance,
+## the weapon's element overrides the creature's natural element.
 func get_active_element() -> Constants.ElementType:
+	if stance == Constants.Stance.ATTACK and equipped_weapon != null:
+		var weapon_def: CardDefinition = equipped_weapon.definition
+		if weapon_def != null and weapon_def.attack_ability != null:
+			if weapon_def.attack_ability.element != Constants.ElementType.PHYSICAL:
+				return weapon_def.attack_ability.element
 	var ability: CardAbility = get_active_ability()
 	if ability != null:
 		return ability.element
@@ -522,6 +530,9 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 		success = true
 	elif subtype_str == "amulet" and equipped_amulet == null:
 		equipped_amulet = gear_card
+		success = true
+	elif subtype_str == "potion" and equipped_consumable == null:
+		equipped_consumable = gear_card
 		success = true
 
 	if success:
