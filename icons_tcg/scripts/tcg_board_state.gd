@@ -202,7 +202,12 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 			return taunt_targets
 		# No TAUNT blockers — DIRECT targets the opponent's Icon in the back row.
 		# Player HP is only reachable when no creatures (including Icons) are in play.
-		var icon_targets: Array[TCGCardInstance] = back_targets.filter(func(c: TCGCardInstance) -> bool: return c.definition.card_class == Constants.CardClass.ICON)
+		# Check the raw back row so SLEEPING Icons are found — a SLEEPING Icon is still
+		# a creature in play and blocks player HP damage.
+		var icon_targets: Array[TCGCardInstance] = []
+		for card: TCGCardInstance in get_back_row(defending_player):
+			if card != null and card.is_alive() and card.definition.card_class == Constants.CardClass.ICON:
+				icon_targets.append(card)
 		if not icon_targets.is_empty():
 			return icon_targets
 		# No Icon on the board — return empty so the caller routes to direct player HP damage.
