@@ -737,6 +737,22 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				target = targets[0]
 
 			attacker.switch_stance(chosen_stance)
+
+			# HEAL element: AI checks whether an injured ally needs healing more than an enemy needs attacking
+			if attacker.get_active_element() == Constants.ElementType.HEAL:
+				var best_heal_target: TCGCardInstance = null
+				var most_damage_taken: int = 0
+				for ally: TCGCardInstance in board_state.get_all_creatures(false):
+					if ally == attacker or not ally.is_alive() or ally.is_undead():
+						continue
+					var damage_taken: int = ally.max_hp - ally.current_hp
+					if damage_taken > most_damage_taken:
+						most_damage_taken = damage_taken
+						best_heal_target = ally
+				# Heal if an ally is below 50% HP
+				if best_heal_target != null and most_damage_taken > best_heal_target.max_hp / 2:
+					target = best_heal_target
+
 			if not attacker._combat_turns_set:
 				attacker._combat_turns_set = true
 				attacker.combat_turns_remaining = attacker.get_effective_speed()
@@ -773,7 +789,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 ##   TRANSMUTATION_WARD → REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
-	var attack_element: Constants.ElementType = attacker.definition.get_attack_element()
+	var attack_element: Constants.ElementType = attacker.get_active_element()
 
 	# Step 2: DODGE check
 	var dodge_chance: float = 0.0
@@ -868,12 +884,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	else:
 		match_stats["opponent_damage_dealt"] += dealt
 
-	# Step 10: Element stacks (elemental proc)
-	if attacker.definition.attack_ability != null:
+	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
+	var _active_ability: CardAbility = attacker.get_active_ability()
+	if _active_ability != null:
 		# ROTBORN blocks poison stack application
 		var skip_element: bool = target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON
 		if not skip_element:
-			var proc_chance: int = attacker.definition.attack_ability.elemental_chance
+			var proc_chance: int = _active_ability.elemental_chance
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
 				attacker, target, attack_element, proc_chance
 			)
@@ -1017,9 +1034,7 @@ static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) ->
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
-	if attacker.definition.attack_ability:
-		return attacker.definition.attack_ability.attack_type == Constants.AttackType.MELEE
-	return true  # default to melee if no ability defined
+	return attacker.get_active_attack_type() == Constants.AttackType.MELEE
 
 # ---------------------------------------------------------------------------
 # LAUNCHER helpers — launch targeting, execution, and AI decision

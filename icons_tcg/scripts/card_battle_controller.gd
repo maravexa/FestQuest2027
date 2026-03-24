@@ -493,6 +493,22 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		_refresh_all()
 		return
 
+	# HEAL result: attacker healed a target — show heal message and green text
+	var healed: int = result.get("healed", 0)
+	if healed > 0:
+		var heal_name: String = target.definition.card_name if target != null else "unknown"
+		_combat_log.add_event("HEAL: %s heals %s for %d HP" % [attacker.definition.card_name, heal_name, healed], "keywords")
+		_log_keyword_events(result)
+		if _floating_combat_text != null and target != null:
+			_floating_combat_text.spawn_text(
+				_game_board.get_card_global_center(target),
+				"+%d" % healed,
+				Color("#44FF44"),
+				1.0
+			)
+		_refresh_all()
+		return
+
 	var hp_lost: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
 	var total_dmg: int = hp_lost + shield_abs
@@ -519,7 +535,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		else:
 			target_pos = _game_board.get_identity_global_center(false)
 		var flash_damage: int = total_dmg
-		var element: Constants.ElementType = attacker.definition.get_attack_element()
+		var element: Constants.ElementType = attacker.get_active_element()
 		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
 
 	# Floating damage numbers
@@ -530,7 +546,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		else:
 			ft_target_pos = _game_board.get_identity_global_center(false)
 
-		var ft_element: Constants.ElementType = attacker.definition.get_attack_element()
+		var ft_element: Constants.ElementType = attacker.get_active_element()
 
 		if target == null:
 			# Direct player damage — large white number
@@ -902,7 +918,8 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 		return
 
 	# LAUNCHER: if this creature has LAUNCHER and there are valid launch candidates,
-	# show the "Normal Attack / Launch" choice dialog before proceeding.
+	# enter simultaneous-highlight mode: enemies (normal attack), red friendlies
+	# (sacrifice), green friendlies (LAUNCHABLE). No pop-up dialog.
 	if creature.has_keyword(&"LAUNCHER"):
 		var friendly: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
 		var can_launch: bool = false
@@ -913,7 +930,8 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 				can_launch = true
 				break
 		if can_launch:
-			_show_launcher_choice(creature)
+			_launch_attacker = creature
+			_on_launcher_choice_launch()
 			return
 
 	_select_attacker(creature)
@@ -936,6 +954,12 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	if not is_player and creature != null:
 		var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
 		if creature in valid_targets:
+			_execute_player_attack(creature)
+			return
+
+	# HEAL element: friendly creature is also a valid target (heals living, damages undead)
+	if is_player and creature != null and creature.is_alive() and creature != selected_attacker:
+		if selected_attacker.get_active_element() == Constants.ElementType.HEAL:
 			_execute_player_attack(creature)
 			return
 
@@ -1098,7 +1122,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			slots[idx].set_highlight("selected")
 
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
-	var atk_element: Constants.ElementType = attacker.definition.get_attack_element()
+	var atk_element: Constants.ElementType = attacker.get_active_element()
 	if not valid_targets.is_empty():
 		if atk_element == Constants.ElementType.HEAL:
 			for target: TCGCardInstance in valid_targets:
@@ -1109,40 +1133,33 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 		else:
 			_game_board.highlight_valid_targets(valid_targets, "valid_target")
 
+	# HEAL element: also highlight friendly creatures as valid targets
+	if atk_element == Constants.ElementType.HEAL:
+		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+			if ally == attacker or not ally.is_alive():
+				continue
+			if ally.is_undead():
+				_game_board.highlight_valid_targets([ally], "valid_target")  # Red — heal damages undead
+			else:
+				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
+
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
 			_game_board.highlight_valid_targets([other], "attackable")
 
-## Shows a ConfirmationDialog letting the player choose between a normal attack and
-## a launch attack. "Launch!" = confirmed, "Normal Attack" = canceled or X button.
-func _show_launcher_choice(launcher: TCGCardInstance) -> void:
-	_launch_attacker = launcher
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "LAUNCHER"
-	dialog.dialog_text = "%s can fire a launch attack!\nSacrifice or launch a friendly creature for bonus damage?" % launcher.definition.card_name
-	dialog.ok_button_text = "Launch!"
-	dialog.cancel_button_text = "Normal Attack"
-	dialog.confirmed.connect(func() -> void: dialog.queue_free(); _on_launcher_choice_launch())
-	dialog.canceled.connect(func() -> void: dialog.queue_free(); _on_launcher_choice_normal())
-	add_child(dialog)
-	dialog.popup_centered()
-
-## Called when player picks "Launch!" — highlight sacrifice candidates and wait for selection.
+## Enters LAUNCHER selection: highlights enemies (normal attack), red friendlies
+## (sacrifice), and green friendlies (LAUNCHABLE) all at once. No dialog required.
 func _on_launcher_choice_launch() -> void:
 	var launcher: TCGCardInstance = _launch_attacker
 	if launcher == null:
 		return
 	_game_board.clear_all_highlights()
 	_highlight_launch_candidates(launcher)
+	# Also highlight valid enemy targets in standard color for the normal-attack path
+	var enemies: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(launcher, true)
+	_game_board.highlight_valid_targets(enemies, "valid_target")
 	interaction_state = InteractionState.COMBAT_LAUNCHER_SACRIFICE
-	_combat_log.add_event("LAUNCHER: %s — select a friendly creature (red=sacrifice, green=LAUNCHABLE)" % launcher.definition.card_name, "combat")
-
-## Called when player picks "Normal Attack" — proceed as a normal combat selection.
-func _on_launcher_choice_normal() -> void:
-	var launcher: TCGCardInstance = _launch_attacker
-	_launch_attacker = null
-	if launcher != null:
-		_select_attacker(launcher)
+	_combat_log.add_event("LAUNCHER: %s — click enemy (normal attack), red creature (sacrifice), or green creature (LAUNCHABLE)" % launcher.definition.card_name, "combat")
 
 ## Highlights sacrifice candidates (red) and LAUNCHABLE creatures (green) on the player's board.
 func _highlight_launch_candidates(launcher: TCGCardInstance) -> void:
@@ -1163,18 +1180,33 @@ func _highlight_launch_candidates(launcher: TCGCardInstance) -> void:
 	_game_board.highlight_valid_targets([launcher], "attackable")
 
 ## Handles a board slot click while in COMBAT_LAUNCHER_SACRIFICE state.
-## Player must click a friendly sacrifice or LAUNCHABLE creature.
+## Enemy click → normal attack (no sacrifice). Friendly click → sacrifice/LAUNCHABLE path.
 func _handle_launcher_sacrifice_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	if not is_player:
-		return  # Only friendly creatures can be sacrificed
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-	if creature == null or creature == _launch_attacker or not creature.is_alive():
+	if creature == null or not creature.is_alive():
 		return
-	# Validate this creature is a valid launch candidate
+
+	if not is_player:
+		# Enemy clicked → execute a normal attack with no sacrifice
+		var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(_launch_attacker, true)
+		if creature not in valid_targets:
+			return
+		var launcher: TCGCardInstance = _launch_attacker
+		_launch_attacker = null
+		_launch_sacrifice = null
+		selected_attacker = launcher
+		interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
+		_game_board.clear_all_highlights()
+		_execute_player_attack(creature)
+		return
+
+	# Friendly creature clicked — must be a valid launch candidate (not the launcher itself)
+	if creature == _launch_attacker:
+		return
 	if not creature.has_keyword(&"LAUNCHABLE") and not creature.can_be_targeted():
 		return
 	_launch_sacrifice = creature
-	# Transition to target selection: show enemy highlights using the launcher
+	# Transition to enemy-target selection: show enemy highlights using the launcher
 	selected_attacker = _launch_attacker
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 	_game_board.clear_all_highlights()
@@ -1222,7 +1254,7 @@ func _draw_attack_arrows() -> void:
 		if attacker_pos == Vector2.ZERO:
 			continue
 		var damage: int = attacker.get_effective_attack()
-		var element: Constants.ElementType = attacker.definition.get_attack_element()
+		var element: Constants.ElementType = attacker.get_active_element()
 
 		# One arrow per remaining combat turn (multi-speed creatures show multiple arrows)
 		for _i: int in range(attacker.combat_turns_remaining):
