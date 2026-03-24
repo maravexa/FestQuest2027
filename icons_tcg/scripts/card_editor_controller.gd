@@ -50,14 +50,29 @@ var _art_grid_scroll: ScrollContainer
 var _art_grid: FlowContainer
 var _import_button: Button
 
-# -- Preview slots --
-var _attack_preview: Control = null
-var _defense_preview: Control = null
-var _hand_preview: Control = null
-var _detail_preview: PanelContainer = null
+# -- Mini preview strip (top ~20% of left pane) --
+var _mini_strip: PanelContainer = null
+var _mini_hand_preview: Control = null
+var _mini_attack_preview: Control = null
+var _mini_defense_preview: Control = null
+
+# -- Detail view (bottom ~80% of left pane) --
+var _detail_panel: PanelContainer = null
+var _detail_art_rect: TextureRect = null
+var _detail_art_fallback: ColorRect = null
 var _detail_name_label: Label = null
-var _detail_stats_label: Label = null
-var _detail_keywords_label: Label = null
+var _detail_cost_label: Label = null
+var _detail_guild_badge: Label = null
+var _detail_element_badge: Label = null
+var _detail_type_badge: Label = null
+var _detail_rarity_badge: Label = null
+var _detail_living_badge: Label = null
+var _detail_atk_value: Label = null
+var _detail_def_value: Label = null
+var _detail_hp_value: Label = null
+var _detail_spd_value: Label = null
+var _detail_keyword_flow: HBoxContainer = null
+var _detail_abilities_vbox: VBoxContainer = null
 var _detail_flavor_label: Label = null
 
 # -- Form inputs --
@@ -244,72 +259,339 @@ func _init_preview_data() -> void:
 	_preview_definition.keywords = []
 
 func _setup_previews() -> void:
-	var preview_label := Label.new()
-	preview_label.text = "Preview"
-	preview_label.add_theme_font_size_override("font_size", 14)
-	preview_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_preview_column.add_child(preview_label)
+	_setup_mini_preview_strip()
+	_setup_detail_view()
 
-	# Attack preview slot
-	var atk_scene: PackedScene = load(CARD_SLOT_SCENE)
-	if atk_scene:
-		_attack_preview = atk_scene.instantiate()
-		_attack_preview.custom_minimum_size = Vector2(100, 100)
-		_preview_column.add_child(_attack_preview)
+# ---------------------------------------------------------------------------
+# Mini Preview Strip — three card instances (Hand, ATK, DEF) in a horizontal row
+# ---------------------------------------------------------------------------
 
-	# Defense preview slot
-	var def_scene: PackedScene = load(CARD_SLOT_SCENE)
-	if def_scene:
-		_defense_preview = def_scene.instantiate()
-		_defense_preview.custom_minimum_size = Vector2(100, 100)
-		_preview_column.add_child(_defense_preview)
+func _setup_mini_preview_strip() -> void:
+	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
 
-	# Hand card preview
+	_mini_strip = PanelContainer.new()
+	_mini_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mini_strip.size_flags_stretch_ratio = 1.0  # ~20% (detail gets ratio 4)
+	var strip_style := StyleBoxFlat.new()
+	strip_style.bg_color = Color(0.08, 0.08, 0.1, 0.9)
+	strip_style.border_color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.3)
+	strip_style.border_width_bottom = 1
+	strip_style.set_corner_radius_all(4)
+	strip_style.set_content_margin_all(10)
+	strip_style.content_margin_top = 6
+	_mini_strip.add_theme_stylebox_override("panel", strip_style)
+	_preview_column.add_child(_mini_strip)
+
+	var strip_vbox := VBoxContainer.new()
+	strip_vbox.add_theme_constant_override("separation", 4)
+	_mini_strip.add_child(strip_vbox)
+
+	var strip_label := Label.new()
+	strip_label.text = "CARD INSTANCES"
+	strip_label.add_theme_font_size_override("font_size", 9)
+	strip_label.add_theme_color_override("font_color", colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6))
+	strip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	strip_label.uppercase = true
+	strip_vbox.add_child(strip_label)
+
+	var card_row := HBoxContainer.new()
+	card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_row.add_theme_constant_override("separation", 8)
+	card_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	strip_vbox.add_child(card_row)
+
+	var faint_color: Color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6)
+
+	# Hand preview
+	var hand_slot := VBoxContainer.new()
+	hand_slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	hand_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_row.add_child(hand_slot)
+
 	var hand_scene: PackedScene = load(HAND_CARD_SCENE)
 	if hand_scene:
-		_hand_preview = hand_scene.instantiate()
-		_hand_preview.custom_minimum_size = Vector2(100, 140)
-		_preview_column.add_child(_hand_preview)
+		_mini_hand_preview = hand_scene.instantiate()
+		_mini_hand_preview.custom_minimum_size = Vector2(70, 98)
+		hand_slot.add_child(_mini_hand_preview)
 
-	# Detail preview
-	_detail_preview = PanelContainer.new()
-	_detail_preview.custom_minimum_size = Vector2(0, 200)
-	_detail_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var hand_label := Label.new()
+	hand_label.text = "HAND"
+	hand_label.add_theme_font_size_override("font_size", 8)
+	hand_label.add_theme_color_override("font_color", faint_color)
+	hand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hand_label.uppercase = true
+	hand_slot.add_child(hand_label)
+
+	# ATK preview (portrait — attack stance)
+	var atk_slot := VBoxContainer.new()
+	atk_slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	atk_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_row.add_child(atk_slot)
+
+	var atk_scene: PackedScene = load(CARD_SLOT_SCENE)
+	if atk_scene:
+		_mini_attack_preview = atk_scene.instantiate()
+		_mini_attack_preview.custom_minimum_size = Vector2(70, 70)
+		atk_slot.add_child(_mini_attack_preview)
+
+	var atk_label := Label.new()
+	atk_label.text = "ATK"
+	atk_label.add_theme_font_size_override("font_size", 8)
+	atk_label.add_theme_color_override("font_color", faint_color)
+	atk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	atk_label.uppercase = true
+	atk_slot.add_child(atk_label)
+
+	# Stance indicator bar under ATK
+	var atk_bar := ColorRect.new()
+	atk_bar.custom_minimum_size = Vector2(0, 2)
+	atk_bar.color = Color("#ff6644")
+	atk_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atk_slot.add_child(atk_bar)
+
+	# DEF preview (landscape — defense stance)
+	var def_slot := VBoxContainer.new()
+	def_slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	def_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_row.add_child(def_slot)
+
+	var def_scene: PackedScene = load(CARD_SLOT_SCENE)
+	if def_scene:
+		_mini_defense_preview = def_scene.instantiate()
+		_mini_defense_preview.custom_minimum_size = Vector2(70, 70)
+		def_slot.add_child(_mini_defense_preview)
+
+	var def_label := Label.new()
+	def_label.text = "DEF"
+	def_label.add_theme_font_size_override("font_size", 8)
+	def_label.add_theme_color_override("font_color", faint_color)
+	def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	def_label.uppercase = true
+	def_slot.add_child(def_label)
+
+	# Stance indicator bar under DEF
+	var def_bar := ColorRect.new()
+	def_bar.custom_minimum_size = Vector2(0, 2)
+	def_bar.color = Color("#4488ff")
+	def_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	def_slot.add_child(def_bar)
+
+# ---------------------------------------------------------------------------
+# Detailed Card View — full card breakdown panel
+# ---------------------------------------------------------------------------
+
+func _setup_detail_view() -> void:
+	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
+	var bg_cell_color: Color = colors.bg_cell if colors else Color(0.12, 0.12, 0.14, 0.75)
+	var border_faint_color: Color = colors.border_faint if colors else Color(0.0, 0.4, 0.4, 0.3)
+	var primary_color: Color = colors.primary if colors else Color(0.0, 1.0, 1.0, 1.0)
+	var dim_color: Color = colors.dim if colors else Color(0.0, 0.7, 0.7, 1.0)
+	var faint_color: Color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6)
+
+	_detail_panel = PanelContainer.new()
+	_detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_detail_panel.size_flags_stretch_ratio = 4.0  # ~80%
 	var detail_style := StyleBoxFlat.new()
-	detail_style.bg_color = Color(0.1, 0.1, 0.15)
-	detail_style.set_corner_radius_all(4)
-	detail_style.set_content_margin_all(8)
-	_detail_preview.add_theme_stylebox_override("panel", detail_style)
+	detail_style.bg_color = bg_cell_color
+	detail_style.border_color = border_faint_color
+	detail_style.set_border_width_all(1)
+	detail_style.set_corner_radius_all(8)
+	detail_style.set_content_margin_all(0)
+	_detail_panel.add_theme_stylebox_override("panel", detail_style)
+	_preview_column.add_child(_detail_panel)
 
-	var detail_vbox := VBoxContainer.new()
-	detail_vbox.add_theme_constant_override("separation", 4)
-	_detail_preview.add_child(detail_vbox)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_detail_panel.add_child(scroll)
+
+	var body_vbox := VBoxContainer.new()
+	body_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_vbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(body_vbox)
+
+	# -- Art area with name/cost overlay --
+	var art_container := PanelContainer.new()
+	art_container.custom_minimum_size = Vector2(0, 150)
+	art_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var art_panel_style := StyleBoxFlat.new()
+	art_panel_style.bg_color = Color(0.08, 0.08, 0.12)
+	art_panel_style.set_content_margin_all(0)
+	art_container.add_theme_stylebox_override("panel", art_panel_style)
+	body_vbox.add_child(art_container)
+
+	_detail_art_fallback = ColorRect.new()
+	_detail_art_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_detail_art_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_art_fallback.color = Color(0.15, 0.15, 0.2)
+	art_container.add_child(_detail_art_fallback)
+
+	_detail_art_rect = TextureRect.new()
+	_detail_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_detail_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_detail_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_detail_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_art_rect.visible = false
+	art_container.add_child(_detail_art_rect)
+
+	# Name/cost overlay anchored to bottom of art area
+	var name_overlay := HBoxContainer.new()
+	name_overlay.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	name_overlay.offset_top = -36
+	name_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_overlay.add_theme_constant_override("separation", 6)
+	art_container.add_child(name_overlay)
+
+	# Semi-transparent bg strip behind name
+	var name_bg := ColorRect.new()
+	name_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	name_bg.color = Color(0.0, 0.0, 0.0, 0.6)
+	name_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_overlay.add_child(name_bg)
+	name_overlay.move_child(name_bg, 0)
 
 	_detail_name_label = Label.new()
-	_detail_name_label.add_theme_font_size_override("font_size", 14)
+	_detail_name_label.add_theme_font_size_override("font_size", 16)
 	_detail_name_label.add_theme_color_override("font_color", Color.WHITE)
-	detail_vbox.add_child(_detail_name_label)
+	_detail_name_label.add_theme_constant_override("outline_size", 3)
+	_detail_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_detail_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_detail_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_detail_name_label.clip_text = true
+	name_overlay.add_child(_detail_name_label)
 
-	_detail_stats_label = Label.new()
-	_detail_stats_label.add_theme_font_size_override("font_size", 11)
-	_detail_stats_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	detail_vbox.add_child(_detail_stats_label)
+	_detail_cost_label = Label.new()
+	_detail_cost_label.add_theme_font_size_override("font_size", 16)
+	_detail_cost_label.add_theme_color_override("font_color", primary_color)
+	_detail_cost_label.add_theme_constant_override("outline_size", 3)
+	_detail_cost_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_detail_cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_detail_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	name_overlay.add_child(_detail_cost_label)
 
-	_detail_keywords_label = Label.new()
-	_detail_keywords_label.add_theme_font_size_override("font_size", 11)
-	_detail_keywords_label.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0))
-	_detail_keywords_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	detail_vbox.add_child(_detail_keywords_label)
+	# -- Content area below art (with padding) --
+	var content_vbox := VBoxContainer.new()
+	content_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_vbox.add_theme_constant_override("separation", 8)
+	body_vbox.add_child(content_vbox)
 
+	# Left/right padding wrapper
+	var padded := MarginContainer.new()
+	padded.add_theme_constant_override("margin_left", 10)
+	padded.add_theme_constant_override("margin_right", 10)
+	padded.add_theme_constant_override("margin_top", 2)
+	padded.add_theme_constant_override("margin_bottom", 6)
+	padded.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	padded.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_vbox.add_child(padded)
+
+	var inner_vbox := VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 8)
+	inner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	padded.add_child(inner_vbox)
+
+	# -- Type line badges --
+	var type_line := HBoxContainer.new()
+	type_line.add_theme_constant_override("separation", 4)
+	inner_vbox.add_child(type_line)
+
+	_detail_guild_badge = _make_detail_badge("Guild", Color(0.5, 0.5, 0.5))
+	_detail_element_badge = _make_detail_badge("Element", Color(0.5, 0.5, 0.5))
+	_detail_type_badge = _make_detail_badge("Type", Color(0.5, 0.5, 0.5))
+	_detail_rarity_badge = _make_detail_badge("Rarity", Color(0.5, 0.5, 0.5))
+	_detail_living_badge = _make_detail_badge("Living", Color(0.5, 0.5, 0.5))
+	type_line.add_child(_detail_guild_badge)
+	type_line.add_child(_detail_element_badge)
+	type_line.add_child(_detail_type_badge)
+	type_line.add_child(_detail_rarity_badge)
+	type_line.add_child(_detail_living_badge)
+
+	# -- Stats grid (4 stat cells) --
+	var stats_row := HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 6)
+	inner_vbox.add_child(stats_row)
+
+	_detail_atk_value = _make_stat_cell("ATK", "0", Color("#ff6644"))
+	_detail_def_value = _make_stat_cell("DEF", "0", Color("#4488ff"))
+	_detail_hp_value = _make_stat_cell("HP", "0", Color("#44ff88"))
+	_detail_spd_value = _make_stat_cell("SPD", "0", Color("#aa44ff"))
+	stats_row.add_child(_detail_atk_value.get_parent())
+	stats_row.add_child(_detail_def_value.get_parent())
+	stats_row.add_child(_detail_hp_value.get_parent())
+	stats_row.add_child(_detail_spd_value.get_parent())
+
+	# -- Keyword flow --
+	_detail_keyword_flow = HBoxContainer.new()
+	_detail_keyword_flow.add_theme_constant_override("separation", 4)
+	inner_vbox.add_child(_detail_keyword_flow)
+
+	# -- Abilities --
+	_detail_abilities_vbox = VBoxContainer.new()
+	_detail_abilities_vbox.add_theme_constant_override("separation", 6)
+	inner_vbox.add_child(_detail_abilities_vbox)
+
+	# -- Flavor text --
 	_detail_flavor_label = Label.new()
 	_detail_flavor_label.add_theme_font_size_override("font_size", 10)
-	_detail_flavor_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
-	_detail_flavor_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_detail_flavor_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_vbox.add_child(_detail_flavor_label)
+	_detail_flavor_label.add_theme_color_override("font_color", faint_color)
+	_detail_flavor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_flavor_label.visible = false
+	inner_vbox.add_child(_detail_flavor_label)
 
-	_preview_column.add_child(_detail_preview)
+# ---------------------------------------------------------------------------
+# Detail view helpers — badge and stat cell builders
+# ---------------------------------------------------------------------------
+
+func _make_detail_badge(text: String, bg_color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 9)
+	label.add_theme_color_override("font_color", bg_color.lightened(0.6))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(bg_color, 0.2)
+	sb.border_color = Color(bg_color, 0.4)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	label.add_theme_stylebox_override("normal", sb)
+	return label
+
+func _make_stat_cell(label_text: String, value_text: String, color: Color) -> Label:
+	var cell := PanelContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(color, 0.1)
+	sb.border_color = Color(color, 0.3)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(4)
+	cell.add_theme_stylebox_override("panel", sb)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	cell.add_child(vbox)
+
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.add_theme_font_size_override("font_size", 8)
+	lbl.add_theme_color_override("font_color", Color(color, 0.6))
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(lbl)
+
+	var val := Label.new()
+	val.text = value_text
+	val.add_theme_font_size_override("font_size", 14)
+	val.add_theme_color_override("font_color", color)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(val)
+
+	return val
 
 # ===========================================================================
 # Preview refresh
@@ -317,6 +599,10 @@ func _setup_previews() -> void:
 
 func _rebuild_preview_instance() -> void:
 	_preview_instance = TCGCardInstance.create_from_definition(_preview_definition, true)
+	# Fix face-down bug: force ACTIVE state so editor previews always show face-up.
+	# Without this, ICONs get SLEEPING (sickness=2) and show the "ZZZ" card-back overlay.
+	_preview_instance.creature_state = Constants.CreatureState.ACTIVE
+	_preview_instance.turns_until_active = 0
 
 func _refresh_all_previews() -> void:
 	_rebuild_preview_instance()
@@ -326,66 +612,226 @@ func _refresh_all_previews() -> void:
 	else:
 		CardDatabase._texture_cache.erase(_preview_definition.id)
 
-	# Attack stance preview
-	if _attack_preview:
+	# Mini preview: attack stance (portrait)
+	if _mini_attack_preview:
 		_preview_instance.stance = Constants.Stance.ATTACK
-		_attack_preview.update_display(_preview_instance)
-		call_deferred("_deferred_update_attack_preview")
+		_mini_attack_preview.update_display(_preview_instance)
+		call_deferred("_deferred_update_mini_attack")
 
-	# Defense stance preview
-	if _defense_preview:
+	# Mini preview: defense stance (landscape)
+	if _mini_defense_preview:
 		_preview_instance.stance = Constants.Stance.DEFENSE
-		_defense_preview.update_display(_preview_instance)
-		call_deferred("_deferred_update_defense_preview")
+		_mini_defense_preview.update_display(_preview_instance)
+		call_deferred("_deferred_update_mini_defense")
 
-	# Hand card preview (attack stance)
-	if _hand_preview:
+	# Mini preview: hand card
+	if _mini_hand_preview:
 		_preview_instance.stance = Constants.Stance.ATTACK
-		_hand_preview.setup(_preview_instance, 0)
+		_mini_hand_preview.setup(_preview_instance, 0)
 
-	# Detail preview
+	# Detail view
 	_update_detail_preview()
 
-func _deferred_update_attack_preview() -> void:
-	if _attack_preview and _preview_instance:
+func _deferred_update_mini_attack() -> void:
+	if _mini_attack_preview and _preview_instance:
 		_preview_instance.stance = Constants.Stance.ATTACK
-		_attack_preview.update_display(_preview_instance)
+		_mini_attack_preview.update_display(_preview_instance)
 
-func _deferred_update_defense_preview() -> void:
-	if _defense_preview and _preview_instance:
+func _deferred_update_mini_defense() -> void:
+	if _mini_defense_preview and _preview_instance:
 		_preview_instance.stance = Constants.Stance.DEFENSE
-		_defense_preview.update_display(_preview_instance)
+		_mini_defense_preview.update_display(_preview_instance)
 
 func _update_detail_preview() -> void:
 	if not _detail_name_label:
 		return
+
+	# Name and cost
 	_detail_name_label.text = _preview_definition.card_name if _preview_definition.card_name != "" else "Unnamed"
+	_detail_cost_label.text = str(_get_spawn_cost())
 
-	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(_preview_definition.faction, "Unknown")
-	var type_name: String = Constants.CardClass.keys()[_preview_definition.card_class]
-	var rarity_name: String = Constants.Rarity.keys()[_preview_definition.rarity]
-	_detail_stats_label.text = "%s | %s | %s | HP:%d DMG:%d SHD:%d SPD:%d" % [
-		guild_name, type_name.capitalize(), rarity_name.capitalize(),
-		_preview_definition.hp, _preview_definition.attack,
-		_preview_definition.defense, _preview_definition.speed
-	]
-
-	if _preview_definition.keywords.size() > 0:
-		var kw_strings: PackedStringArray = []
-		for kw: StringName in _preview_definition.keywords:
-			kw_strings.append(str(kw))
-		_detail_keywords_label.text = "Keywords: " + ", ".join(kw_strings)
-		_detail_keywords_label.visible = true
+	# Art
+	var art_tex: Texture2D = CardDatabase._texture_cache.get(_preview_definition.id, null)
+	if art_tex:
+		_detail_art_rect.texture = art_tex
+		_detail_art_rect.visible = true
 	else:
-		_detail_keywords_label.text = ""
-		_detail_keywords_label.visible = false
+		_detail_art_rect.visible = false
 
+	# Art fallback color — guild-tinted
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(_preview_definition.faction, Color(0.3, 0.3, 0.3))
+	_detail_art_fallback.color = guild_fill.darkened(0.7)
+
+	# Type line badges
+	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(_preview_definition.faction, "Unknown")
+	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_preview_definition.faction, Color.GRAY)
+	_update_badge(_detail_guild_badge, guild_name, guild_color)
+
+	var element_name: String = _get_primary_element_name()
+	var element_val: int = _get_primary_element_value()
+	var element_color: Color = Constants.ELEMENT_COLORS.get(element_val, Color(0.5, 0.5, 0.5))
+	_update_badge(_detail_element_badge, element_name, element_color)
+
+	var type_name: String = Constants.CardClass.keys()[_preview_definition.card_class]
+	_update_badge(_detail_type_badge, type_name.capitalize(), Color(0.5, 0.6, 0.7))
+
+	var rarity_name: String = Constants.Rarity.keys()[_preview_definition.rarity]
+	var rarity_color: Color = Constants.RARITY_COLORS.get(_preview_definition.rarity, Color.GRAY)
+	_update_badge(_detail_rarity_badge, rarity_name.capitalize(), rarity_color)
+
+	var living_name: String = Constants.LivingType.keys()[_preview_definition.living_type]
+	_update_badge(_detail_living_badge, living_name.capitalize(), Color(0.5, 0.6, 0.5))
+
+	# Stats
+	_detail_atk_value.text = str(_preview_definition.attack)
+	_detail_def_value.text = str(_preview_definition.defense)
+	_detail_hp_value.text = str(_preview_definition.hp)
+	_detail_spd_value.text = str(_preview_definition.speed)
+
+	# Keywords — clear and rebuild
+	for child: Node in _detail_keyword_flow.get_children():
+		child.queue_free()
+	var all_kw: Array[StringName] = _preview_definition.keywords.duplicate()
+	# Also gather ability keywords not already in the top-level list
+	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
+		if ability and ability.keyword != &"" and ability.keyword not in all_kw:
+			all_kw.append(ability.keyword)
+	for kw: StringName in all_kw:
+		var tag := _make_keyword_tag(str(kw))
+		_detail_keyword_flow.add_child(tag)
+	_detail_keyword_flow.visible = all_kw.size() > 0
+
+	# Abilities — clear and rebuild
+	for child: Node in _detail_abilities_vbox.get_children():
+		child.queue_free()
+	_add_ability_block(_preview_definition.attack_ability, "Attack")
+	_add_ability_block(_preview_definition.defense_ability, "Defense")
+	_add_ability_block(_preview_definition.class_ability, "Class")
+	_detail_abilities_vbox.visible = _detail_abilities_vbox.get_child_count() > 0
+
+	# Flavor text
 	if _preview_definition.flavor_text != "":
 		_detail_flavor_label.text = _preview_definition.flavor_text
 		_detail_flavor_label.visible = true
 	else:
 		_detail_flavor_label.text = ""
 		_detail_flavor_label.visible = false
+
+# ---------------------------------------------------------------------------
+# Detail preview helpers
+# ---------------------------------------------------------------------------
+
+func _get_spawn_cost() -> int:
+	match _preview_definition.card_class:
+		Constants.CardClass.ICON:
+			return Constants.SPAWN_COST_ICON
+		Constants.CardClass.MINION:
+			if _preview_definition.rarity == Constants.Rarity.ODD or _preview_definition.rarity == Constants.Rarity.RARE or _preview_definition.rarity == Constants.Rarity.EXOTIC:
+				return Constants.SPAWN_COST_MINION_ODD
+			return Constants.SPAWN_COST_MINION_COMMON
+		_:
+			return 0
+
+func _get_primary_element_name() -> String:
+	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability]:
+		if ability:
+			return Constants.ElementType.keys()[ability.element]
+	return "PHYSICAL"
+
+func _get_primary_element_value() -> int:
+	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability]:
+		if ability:
+			return ability.element
+	return Constants.ElementType.PHYSICAL
+
+func _update_badge(badge: Label, text: String, color: Color) -> void:
+	badge.text = text
+	badge.add_theme_color_override("font_color", color.lightened(0.4))
+	var sb := badge.get_theme_stylebox("normal") as StyleBoxFlat
+	if sb:
+		sb.bg_color = Color(color, 0.2)
+		sb.border_color = Color(color, 0.4)
+
+func _make_keyword_tag(text: String) -> Label:
+	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
+	var primary: Color = colors.primary if colors else Color(0.0, 1.0, 1.0)
+	var dim: Color = colors.dim if colors else Color(0.0, 0.7, 0.7)
+
+	var tag := Label.new()
+	tag.text = text
+	tag.add_theme_font_size_override("font_size", 9)
+	tag.add_theme_color_override("font_color", dim)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(primary, 0.06)
+	sb.border_color = Color(primary, 0.08)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	tag.add_theme_stylebox_override("normal", sb)
+	return tag
+
+func _add_ability_block(ability: CardAbility, stance_label: String) -> void:
+	if ability == null:
+		return
+	# Only show if ability has meaningful content (keyword or modifiers)
+	if ability.keyword == &"" and ability.damage_modifier == 0 and ability.shield_modifier == 0 and ability.speed_modifier == 0:
+		return
+
+	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
+	var primary: Color = colors.primary if colors else Color(0.0, 1.0, 1.0)
+	var faint: Color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6)
+	var dim: Color = colors.dim if colors else Color(0.0, 0.7, 0.7)
+
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(primary, 0.03)
+	sb.border_color = faint
+	sb.border_width_left = 2
+	sb.set_corner_radius_all(4)
+	sb.corner_radius_top_left = 0
+	sb.corner_radius_bottom_left = 0
+	sb.set_content_margin_all(6)
+	sb.content_margin_left = 10
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	panel.add_child(vbox)
+
+	var name_label := Label.new()
+	var ability_title: String = stance_label
+	if ability.keyword != &"":
+		ability_title += ": " + str(ability.keyword)
+	name_label.text = ability_title
+	name_label.add_theme_font_size_override("font_size", 10)
+	name_label.add_theme_color_override("font_color", primary)
+	vbox.add_child(name_label)
+
+	# Build modifier description
+	var parts: PackedStringArray = []
+	var element_name: String = Constants.ElementType.keys()[ability.element]
+	var atk_type_name: String = Constants.AttackType.keys()[ability.attack_type]
+	parts.append("%s %s" % [element_name.capitalize(), atk_type_name.capitalize()])
+	if ability.damage_modifier != 0:
+		parts.append("DMG%+d" % ability.damage_modifier)
+	if ability.shield_modifier != 0:
+		parts.append("SHD%+d" % ability.shield_modifier)
+	if ability.speed_modifier != 0:
+		parts.append("SPD%+d" % ability.speed_modifier)
+	if ability.elemental_chance > 0:
+		parts.append("%d%% proc" % ability.elemental_chance)
+
+	var desc_label := Label.new()
+	desc_label.text = " | ".join(parts)
+	desc_label.add_theme_font_size_override("font_size", 9)
+	desc_label.add_theme_color_override("font_color", dim)
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc_label)
+
+	_detail_abilities_vbox.add_child(panel)
 
 # ===========================================================================
 # Editor form construction
