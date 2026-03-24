@@ -59,6 +59,7 @@ var _portrait_t_label: Label = null
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
 var _portrait_guild_fallback: ColorRect = null
+var _portrait_fallback_name_label: Label = null
 # Stance row — two element-colored cells side by side
 var _portrait_stance_row: HBoxContainer = null
 var _portrait_atk_cell: PanelContainer = null
@@ -234,6 +235,18 @@ func _build_portrait_layout() -> void:
 	_portrait_guild_fallback.color = Color(0.2, 0.2, 0.3, 0.3)
 	_portrait_art_panel.add_child(_portrait_guild_fallback)
 
+	_portrait_fallback_name_label = Label.new()
+	_portrait_fallback_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_portrait_fallback_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_portrait_fallback_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_portrait_fallback_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_portrait_fallback_name_label.add_theme_font_size_override("font_size", 10)
+	_portrait_fallback_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_portrait_fallback_name_label.add_theme_constant_override("outline_size", 3)
+	_portrait_fallback_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_portrait_fallback_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait_guild_fallback.add_child(_portrait_fallback_name_label)
+
 	_portrait_art_rect = TextureRect.new()
 	_portrait_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_portrait_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -399,6 +412,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	# Update layout — single portrait VBoxContainer used for all stances
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
+	_portrait_fallback_name_label.text = _card.definition.card_name
 
 	# Update bottom row (stance cells for creatures, type label for gear/special)
 	_update_bottom_row(_card)
