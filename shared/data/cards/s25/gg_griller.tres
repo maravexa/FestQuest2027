@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Sear"
-description = "+2 fire DMG"
+ability_name = "Red Hot"
+description = "+1 DMG, 50% chance to apply fire stack"
 keyword = &""
-damage_modifier = 2
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,14 +18,14 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Ice Bath"
-description = "+2 DEF, applies 1 frost stack to melee attackers"
+ability_name = "Grill Lid"
+description = "+1 DEF"
 keyword = &""
 damage_modifier = 0
-shield_modifier = 2
+shield_modifier = 1
 speed_modifier = 0
 attack_type = 0
-element = 2
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -44,16 +44,16 @@ elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"gg_grilltender"
-card_name = "GrillTender"
+id = &"gg_griller"
+card_name = "Griller"
 season = 0
-rarity = 1
+rarity = 0
 card_class = 1
 subclass = "Griller"
 faction = 4
 living_type = 0
-hp = 5
-attack = 2
+hp = 3
+attack = 1
 defense = 1
 speed = 1
 keywords = Array[StringName]([])
@@ -61,8 +61,8 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
-creature_tag = &"gg_grilltender"
+creature_tag = &"gg_griller"
 art_battle = null
 art_thumbnail = null
-flavor_text = "Sear it hot, shock it cold. That's how you lock in the flavor."
-original_csv_id = "102"
+flavor_text = ""
+original_csv_id = "105"
