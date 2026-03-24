@@ -160,11 +160,13 @@ func _build_detail_vbox() -> VBoxContainer:
 	_spd_sub = _make_sub_label("SPD")
 	sub_row.add_child(_spd_sub)
 
-	# Card art — anchored to bottom of top half (no SIZE_EXPAND_FILL).
-	# EXPAND_FIT_WIDTH derives height from the texture's aspect ratio automatically.
+	# Card art — fills the remaining space in the top half.
+	# SIZE_EXPAND_FILL with stretch_ratio 2.0 gives art ~2/3 of top half, stats ~1/3.
 	# custom_minimum_size.y prevents collapse when no texture is assigned.
 	var art_container: PanelContainer = PanelContainer.new()
 	art_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	art_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	art_container.size_flags_stretch_ratio = 2.0
 	art_container.custom_minimum_size = Vector2(0.0, 60.0)
 	art_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
@@ -174,15 +176,17 @@ func _build_detail_vbox() -> VBoxContainer:
 	top_half.add_child(art_container)
 
 	_art_fallback = ColorRect.new()
-	_art_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_art_fallback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_fallback.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_fallback.color = Color(0.2, 0.2, 0.3, 0.5)
 	_art_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	art_container.add_child(_art_fallback)
 
 	_art_rect = TextureRect.new()
-	_art_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	_art_rect.expand_mode = TextureRect.EXPAND_FIT_WIDTH
+	_art_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)

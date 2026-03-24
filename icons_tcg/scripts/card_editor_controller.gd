@@ -305,7 +305,7 @@ func _setup_mini_preview_strip() -> void:
 	strip_vbox.add_child(strip_label)
 
 	var card_row := HBoxContainer.new()
-	card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	card_row.add_theme_constant_override("separation", 8)
 	card_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	strip_vbox.add_child(card_row)
@@ -321,7 +321,8 @@ func _setup_mini_preview_strip() -> void:
 	var hand_scene: PackedScene = load(HAND_CARD_SCENE)
 	if hand_scene:
 		_mini_hand_preview = hand_scene.instantiate()
-		_mini_hand_preview.custom_minimum_size = Vector2(70, 98)
+		_mini_hand_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mini_hand_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		hand_slot.add_child(_mini_hand_preview)
 
 	var hand_label := Label.new()
@@ -341,7 +342,8 @@ func _setup_mini_preview_strip() -> void:
 	var atk_scene: PackedScene = load(CARD_SLOT_SCENE)
 	if atk_scene:
 		_mini_attack_preview = atk_scene.instantiate()
-		_mini_attack_preview.custom_minimum_size = Vector2(70, 70)
+		_mini_attack_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mini_attack_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		atk_slot.add_child(_mini_attack_preview)
 
 	var atk_label := Label.new()
@@ -368,7 +370,8 @@ func _setup_mini_preview_strip() -> void:
 	var def_scene: PackedScene = load(CARD_SLOT_SCENE)
 	if def_scene:
 		_mini_defense_preview = def_scene.instantiate()
-		_mini_defense_preview.custom_minimum_size = Vector2(70, 70)
+		_mini_defense_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mini_defense_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		def_slot.add_child(_mini_defense_preview)
 
 	var def_label := Label.new()
