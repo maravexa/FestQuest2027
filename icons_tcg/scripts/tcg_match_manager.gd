@@ -33,6 +33,8 @@ signal shield_reset(card: TCGCardInstance, shield_value: int)
 signal gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance)
 signal special_played(card: TCGCardInstance, result: Dictionary)
 
+signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType)
+
 signal burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
@@ -629,26 +631,21 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	# Resume combat — player freely picks next attacker
 	_resume_free_order_combat(attacker)
 
-## Player request: commit all remaining attacks as direct player damage (arrow preview commit).
-func request_commit_direct_attacks() -> void:
+## Resolves a single direct-damage hit from one creature to the opponent player.
+## Returns {"damage": int, "dead": bool}. The caller is responsible for looping
+## over selected attackers and inserting delays between hits.
+func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
-		return
-	if not _waiting_for_player_combat:
-		return
+		return {"damage": 0, "dead": false}
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(true)
-	for attacker: TCGCardInstance in attackers:
-		while attacker.can_attack():
-			# Recalculate turns on first attack with the committed stance
-			if not attacker._combat_turns_set:
-				attacker._combat_turns_set = true
-				attacker.combat_turns_remaining = attacker.get_effective_speed()
-			_resolve_direct_player_damage(attacker, false)
-			attacker.combat_turns_remaining -= 1
-			if _check_hp_death():
-				return
-	_execute_end_phase()
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	var damage: int = _resolve_direct_player_damage(attacker, false)
+	attacker.combat_turns_remaining -= 1
+	var dead: bool = _check_hp_death()
+	return {"damage": damage, "dead": dead}
 
 ## Player request: skip remaining combat actions.
 func request_skip_combat() -> void:
@@ -724,6 +721,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				attacker.combat_turns_remaining -= 1
 				if _check_hp_death():
 					return
+				if is_inside_tree():
+					await get_tree().create_timer(0.3).timeout
 				continue
 
 			if ai_action_delay > 0.0 and is_inside_tree():
@@ -1004,9 +1003,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			creature_stunned.emit(target)
 
 ## Resolves direct damage to player HP when no creatures to target.
-func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> void:
+func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:
 	var effective_attack: int = attacker.get_effective_attack()
+	var element: Constants.ElementType = attacker.get_active_element()
 	board_state.damage_player(target_is_player, effective_attack)
+	direct_damage_dealt.emit(attacker, target_is_player, effective_attack, element)
+	return effective_attack
 
 # ---------------------------------------------------------------------------
 # Keyword helpers

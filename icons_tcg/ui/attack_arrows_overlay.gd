@@ -115,16 +115,16 @@ func _draw_arrow(arrow: Dictionary) -> void:
 
 	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#B09980"))
 
-	# Arrow thickness based on damage
+	# Arrow thickness based on damage (scaled up for visibility)
 	var thickness: float
 	if damage <= 2:
-		thickness = 2.0
+		thickness = 6.0
 	elif damage <= 4:
-		thickness = 3.5
+		thickness = 10.5
 	elif damage <= 6:
-		thickness = 5.0
+		thickness = 15.0
 	else:
-		thickness = 6.5
+		thickness = 19.5
 
 	# Contrasting border color
 	var brightness: float = element_color.r * 0.299 + element_color.g * 0.587 + element_color.b * 0.114
