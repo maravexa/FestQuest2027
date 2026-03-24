@@ -1,4 +1,4 @@
-[gd_resource type="CyberDeckColorScheme" script_class="CyberDeckColorScheme" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="CyberDeckColorScheme" load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://cyber_girl/theme/cyber_deck_color_scheme.gd" id="1_scheme"]
 
