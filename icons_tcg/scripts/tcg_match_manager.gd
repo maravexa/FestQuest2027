@@ -791,12 +791,12 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 
-	# Step 2: DODGE check
+	# Step 2: DODGE check — additive stacking, capped at 100%
 	var dodge_chance: float = 0.0
 	if target.has_keyword(&"DODGE_50"):
 		dodge_chance = 0.5
-	if target.dodge_buff_active and target.dodge_buff_chance > dodge_chance:
-		dodge_chance = target.dodge_buff_chance
+	if target.dodge_buff_active:
+		dodge_chance = minf(1.0, dodge_chance + target.dodge_buff_chance)
 
 	if dodge_chance > 0.0 and randf() < dodge_chance:
 		var dodge_result: Dictionary = {

@@ -78,6 +78,11 @@ var dodge_buff_turns: int = 0
 ## Array of {id: StringName, stat: String, amount: int, turns_remaining: int}
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
+
+## Runtime living-type override (used by Necromancy / Grave Robbing to convert a
+## creature to UNDEAD without touching the immutable CardDefinition).
+var _living_type_overridden: bool = false
+var current_living_type: Constants.LivingType = Constants.LivingType.LIVING
 var is_frozen: bool = false
 ## LAUNCHER: turns remaining where this creature cannot attack (2 after a launch fire).
 ## Decremented once per end phase for the owning player's creatures.
@@ -116,6 +121,7 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 	inst.current_shield = inst.base_shield
 	inst.owner_is_player = is_player
 	inst.controller_is_player = is_player
+	inst.current_living_type = card_def.living_type
 
 	# Summoning sickness based on card class
 	var sickness: int = Constants.SUMMON_SICKNESS.get(card_def.card_class, 1)
@@ -355,6 +361,43 @@ func tick_buffs() -> void:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
 
+## Applies a temporary dodge chance buff. Dodge stacks additively with DODGE_50
+## and other dodge buffs. Duration takes the longest of current vs new.
+func apply_dodge_buff(chance: float, turns: int) -> void:
+	dodge_buff_active = true
+	dodge_buff_chance += chance
+	dodge_buff_turns = maxi(dodge_buff_turns, turns)
+
+## Removes all active temporary buffs and reverses their stat effects.
+## Also clears the dodge buff. Used by Mass Dispel and Feast of Champions.
+func clear_all_buffs() -> void:
+	for buff: Dictionary in buffs:
+		_remove_stat_modifier(buff["stat"], buff["amount"])
+	buffs.clear()
+	dodge_buff_active = false
+	dodge_buff_chance = 0.0
+	dodge_buff_turns = 0
+
+## Removes a specific gear card from its slot and reverses the stat bonuses.
+## Returns true if the gear was found and stripped.
+func strip_gear(gear_card: TCGCardInstance) -> bool:
+	var removed: bool = false
+	if equipped_weapon == gear_card:
+		equipped_weapon = null
+		removed = true
+	elif equipped_shield_gear == gear_card:
+		equipped_shield_gear = null
+		removed = true
+	elif equipped_armor == gear_card:
+		equipped_armor = null
+		removed = true
+	elif equipped_amulet == gear_card:
+		equipped_amulet = null
+		removed = true
+	if removed:
+		_reverse_gear_stat_bonuses(gear_card)
+	return removed
+
 # ---------------------------------------------------------------------------
 # Queries
 # ---------------------------------------------------------------------------
@@ -384,7 +427,10 @@ func is_alive() -> bool:
 	return current_hp > 0
 
 ## Returns true if this creature is undead.
+## Respects runtime living_type override (e.g. from Necromancy / Grave Robbing).
 func is_undead() -> bool:
+	if _living_type_overridden:
+		return current_living_type == Constants.LivingType.UNDEAD
 	return definition.living_type == Constants.LivingType.UNDEAD
 
 ## Returns true if this creature can receive healing (not undead).
@@ -530,6 +576,30 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 		"shield":
 			base_shield -= amount
 			current_shield = mini(current_shield, base_shield)
+
+## Reverses stat bonuses that were applied when a gear card was equipped.
+## Mirror of _apply_gear_stat_bonuses — called by strip_gear() when gear is stolen mid-combat.
+func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
+	var def: CardDefinition = gear_card.definition
+	if def.attack_ability != null:
+		current_attack -= def.attack_ability.damage_modifier
+		current_speed -= def.attack_ability.speed_modifier
+	if def.defense_ability != null:
+		current_speed -= def.defense_ability.speed_modifier
+	if def.class_ability != null:
+		current_speed -= def.class_ability.speed_modifier
+	if def.speed > 0:
+		current_speed -= def.speed
+	if def.defense > 0:
+		base_shield -= def.defense
+		current_shield = mini(current_shield, base_shield)
+	if def.defense_ability != null:
+		base_shield -= def.defense_ability.shield_modifier
+		current_shield = mini(current_shield, base_shield)
+	current_attack = maxi(current_attack, 0)
+	current_speed = maxi(current_speed, 0)
+	base_shield = maxi(base_shield, 0)
+	current_shield = maxi(current_shield, 0)
 
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
