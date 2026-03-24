@@ -944,6 +944,13 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 		_cancel_current_selection()
 		return
 
+	# HEAL element: friendly creature is a valid target — check BEFORE the "switch attacker"
+	# branch so that clicking an ally who can_attack() heals them rather than selecting them.
+	if is_player and creature != null and creature.is_alive():
+		if selected_attacker.get_active_element() == Constants.ElementType.HEAL:
+			_execute_player_attack(creature)
+			return
+
 	# Clicking a different friendly attackable creature → switch to it
 	if is_player and creature != null and creature.can_attack():
 		_cancel_current_selection()
@@ -954,12 +961,6 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	if not is_player and creature != null:
 		var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(selected_attacker, true)
 		if creature in valid_targets:
-			_execute_player_attack(creature)
-			return
-
-	# HEAL element: friendly creature is also a valid target (heals living, damages undead)
-	if is_player and creature != null and creature.is_alive() and creature != selected_attacker:
-		if selected_attacker.get_active_element() == Constants.ElementType.HEAL:
 			_execute_player_attack(creature)
 			return
 
