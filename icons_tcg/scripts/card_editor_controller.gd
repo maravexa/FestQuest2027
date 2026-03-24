@@ -265,8 +265,16 @@ func _setup_previews() -> void:
 	# The creature detail fills the full left-pane width (no wasted right column).
 	_card_preview = CardDetailCreaturePanel.new()
 	_card_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_preview.size_flags_stretch_ratio = 4.0  # ~80% of left pane height
-	_preview_column.add_child(_card_preview)
+
+	# Wrap in AspectRatioContainer to lock the detail card to the standard 5:7 portrait ratio.
+	# The mini strip above absorbs all remaining vertical space (SIZE_EXPAND_FILL, no ratio).
+	var detail_aspect := AspectRatioContainer.new()
+	detail_aspect.ratio = 5.0 / 7.0  # standard card portrait ratio (width / height)
+	detail_aspect.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
+	detail_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# No SIZE_EXPAND_FILL vertical — takes only the height derived from the constrained width.
+	detail_aspect.add_child(_card_preview)
+	_preview_column.add_child(detail_aspect)
 
 # ---------------------------------------------------------------------------
 # Mini Preview Strip — three card instances (Hand, ATK, DEF) in a horizontal row
@@ -277,7 +285,6 @@ func _setup_mini_preview_strip() -> void:
 
 	_mini_strip = PanelContainer.new()
 	_mini_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_mini_strip.size_flags_stretch_ratio = 1.0  # ~20% (detail gets ratio 4)
 	var strip_style := StyleBoxFlat.new()
 	strip_style.bg_color = Color(0.08, 0.08, 0.1, 0.9)
 	strip_style.border_color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.3)
