@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Hot Tongs"
+ability_name = "Red Hot"
 description = "+1 DMG, 50% chance to apply fire stack"
 keyword = &""
 damage_modifier = 1
@@ -18,7 +18,7 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Asbestos Apron"
+ability_name = "Grill Lid"
 description = "+1 DEF"
 keyword = &""
 damage_modifier = 0
@@ -45,7 +45,7 @@ elemental_resistances = Array[int]([0])
 [resource]
 script = ExtResource("1_carddef")
 id = &"gg_griller_apprentice"
-card_name = "Griller Apprentice"
+card_name = "Griller"
 season = 0
 rarity = 0
 card_class = 1
