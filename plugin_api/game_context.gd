@@ -38,7 +38,10 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary) -> GameContext:
 	var ctx := GameContext.new()
 	if d.has("season_filter"):
-		ctx.season_filter = d["season_filter"]
+		var raw: Array = d["season_filter"]
+		var typed: Array[int] = []
+		typed.assign(raw)
+		ctx.season_filter = typed
 	if d.has("launch_mode"):
 		ctx.launch_mode = d["launch_mode"]
 	# Everything else goes into extras
