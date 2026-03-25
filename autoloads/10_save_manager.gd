@@ -142,6 +142,11 @@ func save_game(slot: int) -> bool:
 		"compute_ram": {},
 		"minigame_unlocks": {},
 	}
+	# Collect per-plugin save data via SaveOrchestrator (plugin_api pattern).
+	var orch: Node = get_node_or_null("/root/SaveOrchestrator")
+	if orch != null:
+		data["minigames"] = orch.extract_all()
+
 	var json_string: String = JSON.stringify(data, "\t")
 	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.WRITE)
 	if file == null:
@@ -200,6 +205,12 @@ func load_game(slot: int) -> bool:
 	# store it so the layer context can read it on setup().
 	if data.has("festquest"):
 		_festquest_save_data = data["festquest"]
+
+	# Restore per-plugin save data via SaveOrchestrator (plugin_api pattern).
+	var orch: Node = get_node_or_null("/root/SaveOrchestrator")
+	if orch != null and data.has("minigames"):
+		orch.restore_all(data["minigames"])
+
 	return true
 
 # ---------------------------------------------------------------------------
