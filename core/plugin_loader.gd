@@ -12,9 +12,37 @@ signal plugin_started(game_id: StringName, context: GameContext)
 signal plugin_suspended(game_id: StringName)
 signal plugin_resumed(game_id: StringName)
 
+## First-party plugins shipped with the game.
+## Each entry must provide "script" (path to the IMiniGame .gd) and "node_name".
+## Add new entries here as layers are built.
+const _FIRST_PARTY_PLUGINS: Array[Dictionary] = [
+	{"script": "res://addons/icons_and_minions/icons_and_minions_entry.gd", "node_name": "IconsAndMinionsEntry"},
+	# Future: {"script": "res://addons/festquest_rpg/festquest_entry.gd", "node_name": "FestQuestEntry"},
+]
+
 ## Registered plugins keyed by game_id.
 var _plugins: Dictionary = {}  # StringName → IMiniGame
 var _active_id: StringName = &""
+
+# ---------------------------------------------------------------------------
+# Bootstrap
+# ---------------------------------------------------------------------------
+
+func _ready() -> void:
+	_register_first_party_plugins()
+
+
+func _register_first_party_plugins() -> void:
+	for info: Dictionary in _FIRST_PARTY_PLUGINS:
+		var script = load(info["script"])
+		if script == null:
+			push_warning("PluginLoader: Failed to load first-party plugin: %s" % info["script"])
+			continue
+		var entry: IMiniGame = script.new()
+		if entry is Node:
+			entry.name = info["node_name"]
+			add_child(entry)
+		register(entry)
 
 # ---------------------------------------------------------------------------
 # Registration
@@ -26,8 +54,7 @@ func register(plugin: IMiniGame) -> void:
 		push_warning("PluginLoader.register: plugin returned empty game_id")
 		return
 	if _plugins.has(id):
-		push_warning("PluginLoader.register: duplicate game_id '%s'" % id)
-		return
+		return  # Already registered — silent skip (handles editor + runtime overlap)
 	_plugins[id] = plugin
 	plugin_registered.emit(id)
 
