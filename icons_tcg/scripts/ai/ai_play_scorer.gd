@@ -172,6 +172,10 @@ static func _score_special(
 		Constants.AIPersonalityMode.DEFENSIVE:
 			score += 1.0
 
+	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard
+	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, false):
+		score -= 10.0
+
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
 	var best_target: TCGCardInstance = null
