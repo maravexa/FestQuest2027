@@ -1,5 +1,4 @@
 # core/mod_registry.gd
-class_name ModRegistry
 extends Node
 
 ## Manages IModHook registrations. Mods register hooks at load time.
