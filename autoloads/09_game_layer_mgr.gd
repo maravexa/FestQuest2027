@@ -129,7 +129,15 @@ func close_cyber_girl() -> void:
 ## scene_path: res:// path to a PackedScene.
 ## context: Dictionary — may contain season_filter, mode, opponent_config, etc.
 ## Calls setup(context) on the new scene if that method exists.
-func push_layer(scene_path: String, context: Dictionary = {}) -> void:
+func push_layer(scene_path: String, context: Variant = null) -> void:
+	# --- Normalize context to GameContext ---
+	var game_ctx: GameContext = GameContext.normalize(context)
+
+	# --- Plugin dispatch ---
+	var plugin: IMiniGame = PluginLoader.get_plugin(scene_path)
+	if plugin != null:
+		plugin.start(game_ctx)
+
 	if layer_stack.size() >= 3:
 		push_warning("GameLayerMgr.push_layer: max stack depth (3) reached")
 		return
@@ -150,8 +158,8 @@ func push_layer(scene_path: String, context: Dictionary = {}) -> void:
 			top_scene.visible = false
 
 	# Update season filter from context.
-	if context.has("season_filter"):
-		current_season_filter = context["season_filter"]
+	if not game_ctx.season_filter.is_empty():
+		current_season_filter = game_ctx.season_filter
 
 	# Load and instantiate scene.
 	var packed: PackedScene = load(scene_path)
@@ -167,16 +175,26 @@ func push_layer(scene_path: String, context: Dictionary = {}) -> void:
 
 	# Pass context via setup() if the scene implements it.
 	if scene_instance.has_method("setup"):
-		scene_instance.setup(context)
+		scene_instance.setup(game_ctx.to_dict())
+
+	# Build stored context: omit season_filter if empty to preserve pop_layer
+	# restore semantics (pop_layer only updates current_season_filter when the
+	# key is present, matching the original Dictionary-based contract).
+	var stored_ctx: Dictionary = game_ctx.to_dict()
+	if game_ctx.season_filter.is_empty():
+		stored_ctx.erase("season_filter")
 
 	layer_stack.append({
 		"scene_instance": scene_instance,
 		"process_mode_backup": Node.PROCESS_MODE_INHERIT,
-		"context": context,
+		"context": stored_ctx,
 		"scene_path": scene_path,
 	})
 
 	layer_pushed.emit(scene_path)
+
+	# --- Emit lifecycle signal ---
+	SignalBus.layer_became_active.emit(scene_path, game_ctx)
 
 ## Pops the top layer. Restores the previous layer or the CyberGIRL menu.
 func pop_layer() -> void:

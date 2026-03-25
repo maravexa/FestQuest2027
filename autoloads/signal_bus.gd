@@ -11,6 +11,10 @@ extends Node
 signal mini_game_started(game_id: StringName)
 signal mini_game_suspended(game_id: StringName)
 signal mini_game_resumed(game_id: StringName)
+## Emitted after GameLayerMgr successfully pushes a new layer.
+## layer_id: String — the scene_path (or game_id) of the layer that became active
+## context: GameContext — the normalized context passed to the layer
+signal layer_became_active(layer_id: String, context: GameContext)
 
 # ── CyberGIRL overlay ────────────────────────────────────────────────────────
 signal cyber_girl_opened
