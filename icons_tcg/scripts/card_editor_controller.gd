@@ -74,9 +74,8 @@ var _spd_spin: Dictionary
 var _atk_data: Dictionary  # stance ability input refs
 var _def_data: Dictionary
 
-# Class ability — full data dict matching _atk_data/_def_data structure, plus enable toggle
+# Class ability — full data dict matching _atk_data/_def_data structure
 var _class_data: Dictionary = {}
-var _class_enabled: CheckButton = null
 
 # Keywords read-only display — updated by _rebuild_keywords_from_abilities()
 var _keywords_display: Label = null
@@ -790,21 +789,15 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 func _build_class_ability_section() -> VBoxContainer:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 6)
-	section.add_child(_make_section_header("Class Ability (Optional)"))
-
-	# Enable toggle — when off, class_ability = null
-	_class_enabled = CheckButton.new()
-	_class_enabled.text = "Enable Class Ability"
-	_class_enabled.add_theme_font_size_override("font_size", 12)
-	_class_enabled.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_class_enabled)
+	section.add_child(_make_section_header("Class Ability"))
 
 	# All same fields as attack/defense, stored in _class_data
 	_class_data = {}
 
 	# Ability name
 	_class_data.ability_name_input = LineEdit.new()
-	_class_data.ability_name_input.placeholder_text = "Class ability name"
+	_class_data.ability_name_input.placeholder_text = "Class Ability"
+	_class_data.ability_name_input.text = "Class Ability"
 	_class_data.ability_name_input.add_theme_font_size_override("font_size", 12)
 	_class_data.ability_name_input.text_changed.connect(func(_t: String): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Name:", _class_data.ability_name_input))
@@ -812,6 +805,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	# Description
 	_class_data.description_input = TextEdit.new()
 	_class_data.description_input.placeholder_text = "Ability description..."
+	_class_data.description_input.text = "A passive ability unique to this creature."
 	_class_data.description_input.custom_minimum_size.y = 36
 	_class_data.description_input.add_theme_font_size_override("font_size", 11)
 	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
@@ -889,10 +883,6 @@ func _build_class_ability_section() -> VBoxContainer:
 	return section
 
 func _apply_class_ability() -> void:
-	if _class_enabled == null or not _class_enabled.button_pressed:
-		_preview_definition.class_ability = null
-		_rebuild_keywords_from_abilities()
-		return
 	var ability: CardAbility = _preview_definition.class_ability
 	if ability == null:
 		ability = CardAbility.new()
@@ -1388,13 +1378,8 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_load_ability_data(card_data.get("attack_ability", {}), _atk_data)
 	_load_ability_data(card_data.get("defense_ability", {}), _def_data)
 
-	# Class ability
-	var has_class_ability: bool = card_data.has("class_ability") and card_data["class_ability"] is Dictionary
-	_class_enabled.button_pressed = has_class_ability
-	if has_class_ability:
-		_load_ability_data(card_data["class_ability"], _class_data)
-	else:
-		_load_ability_data({}, _class_data)
+	# Class ability — always present
+	_load_ability_data(card_data.get("class_ability", {}), _class_data)
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
@@ -1516,11 +1501,10 @@ func _on_new_pressed() -> void:
 	for cb: CheckBox in _def_data.resist_checks:
 		cb.button_pressed = false
 
-	# Class ability — disable and clear
-	_class_enabled.button_pressed = false
-	_class_data.ability_name_input.text = ""
-	_class_data.description_input.text = ""
-	_class_data.element.selected = 0
+	# Class ability — always required, pre-populate with placeholder data
+	_class_data.ability_name_input.text = "Class Ability"
+	_class_data.description_input.text = "A passive ability unique to this creature."
+	_class_data.element.selected = Constants.ElementType.PHYSICAL
 	_class_data.atk_type.selected = 0
 	_class_data.dmg_mod.spin.value = 0
 	_class_data.shd_mod.spin.value = 0
