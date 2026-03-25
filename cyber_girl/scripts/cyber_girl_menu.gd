@@ -14,6 +14,23 @@ const BOOT_DURATION := 0.8
 
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
 const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
+
+## Non-plugin layers that appear in the MiniGames panel until they migrate to the plugin API.
+## Keys must match the layer_id strings passed to _launch_layer().
+const _NON_PLUGIN_LAYERS: Dictionary = {
+	"festquest": {
+		"display_name": "FestQuest 2D",
+		"description": "Side-scrolling JRPG",
+		"icon_hint": "RPG",
+		"enabled": true,
+	},
+	"tower_defense": {
+		"display_name": "Tower Defense",
+		"description": "Locked — coming soon",
+		"icon_hint": "TD",
+		"enabled": false,
+	},
+}
 const InventoryScene: PackedScene = preload("res://cyber_girl/scenes/inventory_panel.tscn")
 const SaveMenuScene: PackedScene = preload("res://cyber_girl/save_menu/save_menu.tscn")
 
@@ -86,6 +103,8 @@ func _ready() -> void:
 
 	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
 	_apply_theme()
+
+	PluginLoader.plugin_registered.connect(_on_plugin_registered)
 
 
 ## Called by CyberGirlController every time CyberGIRL is opened.
@@ -201,14 +220,15 @@ func _update_tab_indicators() -> void:
 
 func _launch_layer(layer_id: String) -> void:
 	_play_boot_sequence(layer_id, func() -> void:
+		# Route registered plugins through PluginLoader — their start() handles push_layer().
+		var sn_id := StringName(layer_id)
+		if PluginLoader.is_registered(sn_id):
+			var ctx := GameContext.new()
+			ctx.season_filter = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+			ctx.launch_mode = "menu"
+			PluginLoader.start_game(sn_id, ctx)
+			return
 		match layer_id:
-			"icons_tcg":
-				var filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
-				GameLayerMgr.push_layer(TCG_MAIN_PATH, {
-					"season_filter": filter,
-					"board_theme": "cyber",
-					"mode": "menu",
-				})
 			"festquest":
 				GameLayerMgr.push_layer(FESTQUEST_MAIN_PATH, {
 					"season_filter": [Constants.Season.S25],
@@ -313,20 +333,84 @@ func _populate_panels() -> void:
 
 
 func _populate_minigames_panel() -> void:
+	_clear_minigame_entries()
+
 	var label := _make_panel_header("Mini-games")
 	_minigames_panel.add_child(label)
 
-	var tcg := _make_item("Icons & Minions", "Card game — 172 cards", "TCG")
-	tcg.pressed.connect(func() -> void: _launch_layer("icons_tcg"))
-	_minigames_panel.add_child(tcg)
+	# --- Dynamic: registered IMiniGame plugins ---
+	for game_id: StringName in PluginLoader.get_all_game_ids():
+		var plugin: IMiniGame = PluginLoader.get_plugin(game_id)
+		if plugin == null:
+			continue
+		_add_minigame_entry(
+			str(game_id),
+			_get_plugin_display_name(plugin, game_id),
+			_get_plugin_description(plugin, game_id),
+			_get_plugin_icon_hint(plugin, game_id),
+			true
+		)
 
-	var fq := _make_item("FestQuest 2D", "Side-scrolling JRPG", "RPG")
-	fq.pressed.connect(func() -> void: _launch_layer("festquest"))
-	_minigames_panel.add_child(fq)
+	# --- Static: non-plugin layers (fallback until they migrate) ---
+	var registered_ids: Array[StringName] = PluginLoader.get_all_game_ids()
+	for layer_id: String in _NON_PLUGIN_LAYERS:
+		# Skip if this layer already registered as a plugin (migration overlap guard).
+		if StringName(layer_id) in registered_ids:
+			continue
+		var info: Dictionary = _NON_PLUGIN_LAYERS[layer_id]
+		_add_minigame_entry(
+			layer_id,
+			info["display_name"],
+			info["description"],
+			info["icon_hint"],
+			info["enabled"]
+		)
 
-	var td := _make_item("Tower Defense", "Locked — coming soon", "TD")
-	td.disabled = true
-	_minigames_panel.add_child(td)
+
+## Clear all children from the MiniGames panel and remove their header labels from tracking.
+func _clear_minigame_entries() -> void:
+	_panel_header_labels = _panel_header_labels.filter(
+		func(lbl: Label) -> bool: return lbl.get_parent() != _minigames_panel
+	)
+	for child: Node in _minigames_panel.get_children():
+		child.free()
+
+
+## Add one entry to the MiniGames panel using the same node pattern as other panels.
+func _add_minigame_entry(layer_id: String, display_name: String,
+		description: String, icon_hint: String, enabled: bool) -> void:
+	var item := _make_item(display_name, description, icon_hint)
+	if enabled:
+		item.pressed.connect(func() -> void: _launch_layer(layer_id))
+	else:
+		item.disabled = true
+	_minigames_panel.add_child(item)
+
+
+## Repopulate when a new plugin registers so hot-loaded mods appear immediately.
+func _on_plugin_registered(_game_id: StringName) -> void:
+	_populate_minigames_panel()
+
+
+## Extract display name from plugin with humanized fallback.
+func _get_plugin_display_name(plugin: IMiniGame, game_id: StringName) -> String:
+	if plugin.has_method("get_display_name"):
+		return plugin.call("get_display_name")
+	return str(game_id).replace("_", " ").capitalize()
+
+
+## Extract description from plugin with empty fallback.
+func _get_plugin_description(plugin: IMiniGame, game_id: StringName) -> String:
+	if plugin.has_method("get_description"):
+		return plugin.call("get_description")
+	return ""
+
+
+## Extract icon hint from plugin with "?" fallback.
+func _get_plugin_icon_hint(plugin: IMiniGame, game_id: StringName) -> String:
+	if plugin.has_method("get_icon_hint"):
+		return plugin.call("get_icon_hint")
+	return "?"
 
 
 func _populate_inventory_panel() -> void:

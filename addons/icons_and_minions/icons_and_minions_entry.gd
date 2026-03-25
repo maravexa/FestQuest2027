@@ -15,6 +15,19 @@ func get_game_id() -> StringName:
 	return GAME_ID
 
 
+## Optional display metadata for the CyberGIRL MiniGames panel.
+func get_display_name() -> String:
+	return "Icons & Minions"
+
+
+func get_description() -> String:
+	return "Card game — 172 cards"
+
+
+func get_icon_hint() -> String:
+	return "TCG"
+
+
 func get_save_version() -> int:
 	return SAVE_VERSION
 
