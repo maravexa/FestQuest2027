@@ -21,6 +21,12 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+; ── Platform kernel (load before spine — no deps on spine autoloads) ─────────
+SignalBus="*res://autoloads/signal_bus.gd"
+PluginLoader="*res://core/plugin_loader.gd"
+SaveOrchestrator="*res://core/save_orchestrator.gd"
+ModRegistry="*res://core/mod_registry.gd"
+
 ; ── Numbered spine (load order matters) ─────────────────────────────────────
 Constants="*res://autoloads/constants/constants.gd"
 CardDatabase="*res://autoloads/02_card_database.gd"
@@ -92,6 +98,10 @@ cybergirl_tab_right={
 "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":69,"physical_keycode":0,"key_label":0,"unicode":101,"location":0,"echo":false,"script":null)
 ]
 }
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg")
 
 [rendering]
 
