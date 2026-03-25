@@ -152,6 +152,46 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 		card_count,
 	])
 
+	# Load mod hook if present — runs after primary content is confirmed valid.
+	_load_mod_hook(mod_path, mod_id)
+
+# ---------------------------------------------------------------------------
+# Hook loading
+# ---------------------------------------------------------------------------
+
+## Load and register a mod's hook.gd with ModRegistry if it exists.
+## Uses source-code compilation because load() is unreliable for user:// GDScript.
+func _load_mod_hook(mod_path: String, mod_id: String) -> void:
+	var hook_path := mod_path.path_join("hook.gd")
+	if not FileAccess.file_exists(hook_path):
+		return  # No hook — totally normal, most mods won't have one
+
+	var file := FileAccess.open(hook_path, FileAccess.READ)
+	if file == null:
+		push_warning("ModLoader: Cannot read hook.gd in mod '%s'" % mod_id)
+		return
+	var source := file.get_as_text()
+	file.close()
+
+	var hook_script := GDScript.new()
+	hook_script.source_code = source
+	var err := hook_script.reload()
+	if err != OK:
+		push_warning("ModLoader: Failed to compile hook.gd in mod '%s' (error %d)" % [mod_id, err])
+		return
+
+	var hook_instance: Variant = hook_script.new()
+
+	# Validate it implements IModHook (check all three required methods).
+	if not hook_instance.has_method("get_mod_id") \
+			or not hook_instance.has_method("get_hook_names") \
+			or not hook_instance.has_method("on_hook"):
+		push_warning("ModLoader: hook.gd in '%s' does not implement IModHook interface" % mod_id)
+		return
+
+	ModRegistry.register_mod(hook_instance)
+	push_warning("ModLoader: Registered hook for mod '%s'" % mod_id)
+
 # ---------------------------------------------------------------------------
 # Card conversion
 # ---------------------------------------------------------------------------
@@ -263,6 +303,7 @@ func disable_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
+	ModRegistry.unregister_mod(StringName(mod_id))
 
 
 func enable_mod(mod_id: String) -> void:
@@ -276,6 +317,7 @@ func unregister_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
+	ModRegistry.unregister_mod(StringName(mod_id))
 
 # ---------------------------------------------------------------------------
 # Helpers
