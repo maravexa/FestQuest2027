@@ -21,7 +21,7 @@ const MINIGAME_KEY: String = "minigames"
 ## key exists for future restore calls.
 func extract_all() -> Dictionary:
 	var result: Dictionary = {}
-	var loader: PluginLoader = _get_loader()
+	var loader: Node = _get_loader()
 	if loader == null:
 		return result
 	for id: StringName in loader.get_all_game_ids():
@@ -42,7 +42,7 @@ func extract_all() -> Dictionary:
 ## data is the dict stored at save["minigames"].
 ## Unknown game_ids are silently skipped (plugin not loaded this session).
 func restore_all(data: Dictionary) -> void:
-	var loader: PluginLoader = _get_loader()
+	var loader: Node = _get_loader()
 	if loader == null:
 		return
 	for raw_id: String in data.keys():
@@ -58,9 +58,9 @@ func restore_all(data: Dictionary) -> void:
 # Internal
 # ---------------------------------------------------------------------------
 
-func _get_loader() -> PluginLoader:
+func _get_loader() -> Node:
 	var node: Node = get_node_or_null("/root/PluginLoader")
 	if node == null:
 		push_warning("SaveOrchestrator: PluginLoader autoload not found")
 		return null
-	return node as PluginLoader
+	return node

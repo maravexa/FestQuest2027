@@ -1,5 +1,4 @@
 # core/plugin_loader.gd
-class_name PluginLoader
 extends Node
 
 ## Discovers, registers, and lifecycle-manages IMiniGame plugins.
