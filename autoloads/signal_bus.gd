@@ -1,5 +1,4 @@
 # autoloads/signal_bus.gd
-class_name SignalBus
 extends Node
 
 ## Platform-wide pub/sub hub. No system holds a direct reference to another's node.
