@@ -42,6 +42,7 @@ var _type_label: Label = null
 var _rarity_label: Label = null
 var _aura_section: VBoxContainer = null
 var _aura_text: Label = null
+var _last_scaled_height: float = -1.0
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -335,6 +336,12 @@ func _scale_fonts() -> void:
 	var card_height: float = size.y
 	if card_height <= 0.0:
 		return
+	# Guard against layout feedback loops: resized → _scale_fonts → font change →
+	# fit_content RTL minimum size change → parent relayout → resized → ...
+	# Skip if the height hasn't meaningfully changed since last scaling.
+	if absf(card_height - _last_scaled_height) < 1.0:
+		return
+	_last_scaled_height = card_height
 
 	# Stat numbers (large colored values)
 	var stat_size: int = int(card_height * 0.028)
@@ -459,7 +466,9 @@ func _make_ability_label() -> RichTextLabel:
 	var rtl: RichTextLabel = RichTextLabel.new()
 	rtl.bbcode_enabled = true
 	rtl.scroll_active = false
-	rtl.fit_content = true
+	rtl.fit_content = false
+	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rtl.add_theme_font_size_override("normal_font_size", 11)
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE

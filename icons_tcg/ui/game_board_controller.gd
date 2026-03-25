@@ -242,29 +242,19 @@ func refresh_full_board() -> void:
 		creature.update_aura_bonuses(board_state, true)
 		creature.update_board_awareness(board_state, true)
 		var new_effective: int = creature.get_effective_shield()
-		print("SHIELD REFRESH: %s old_eff=%d new_eff=%d current_shield=%d" % [
-			creature.definition.card_name, old_effective, new_effective, creature.current_shield
-		])
 		if new_effective > old_effective:
 			creature.current_shield += (new_effective - old_effective)
-			print("  TOPPED UP by %d, now current_shield=%d" % [new_effective - old_effective, creature.current_shield])
 		elif new_effective < old_effective:
 			creature.current_shield = mini(creature.current_shield, new_effective)
-			print("  CLAMPED to %d" % creature.current_shield)
 	for creature: TCGCardInstance in board_state.get_all_creatures(false):
 		var old_effective: int = creature.get_effective_shield()
 		creature.update_aura_bonuses(board_state, false)
 		creature.update_board_awareness(board_state, false)
 		var new_effective: int = creature.get_effective_shield()
-		print("SHIELD REFRESH: %s old_eff=%d new_eff=%d current_shield=%d" % [
-			creature.definition.card_name, old_effective, new_effective, creature.current_shield
-		])
 		if new_effective > old_effective:
 			creature.current_shield += (new_effective - old_effective)
-			print("  TOPPED UP by %d, now current_shield=%d" % [new_effective - old_effective, creature.current_shield])
 		elif new_effective < old_effective:
 			creature.current_shield = mini(creature.current_shield, new_effective)
-			print("  CLAMPED to %d" % creature.current_shield)
 
 	# Front rows
 	_refresh_slot_array(_player_front_slots, board_state.player_front_row)

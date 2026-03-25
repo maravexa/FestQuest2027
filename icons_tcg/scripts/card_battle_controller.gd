@@ -397,7 +397,6 @@ func _on_match_started() -> void:
 
 func _on_match_ended(result: String) -> void:
 	interaction_state = InteractionState.WAITING
-	print("STATE SET TO WAITING at: ", get_stack())
 	selected_attacker = null
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
@@ -421,7 +420,6 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	_combat_log.add_event("--- Turn %d: %s ---" % [turn_num, side], "normal")
 	if not is_player:
 		interaction_state = InteractionState.WAITING
-		print("STATE SET TO WAITING at: ", get_stack())
 		_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
 
@@ -1473,7 +1471,6 @@ func _on_end_phase_pressed() -> void:
 		InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET:
 			_cancel_current_selection()
 			interaction_state = InteractionState.WAITING
-			print("STATE SET TO WAITING at: ", get_stack())
 			match_manager.request_end_play_phase()
 		InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED:
 			var remaining: Array[TCGCardInstance] = _get_remaining_attackers()
@@ -1482,7 +1479,6 @@ func _on_end_phase_pressed() -> void:
 				selected_attacker = null
 				_game_board.clear_all_highlights()
 				interaction_state = InteractionState.WAITING
-				print("STATE SET TO WAITING at: ", get_stack())
 				match_manager.request_skip_combat()
 			else:
 				# Check if enemy creatures still exist — if so, skip combat entirely
@@ -1495,7 +1491,6 @@ func _on_end_phase_pressed() -> void:
 				if has_creature_targets:
 					_cancel_current_selection()
 					interaction_state = InteractionState.WAITING
-					print("STATE SET TO WAITING at: ", get_stack())
 					match_manager.request_skip_combat()
 				else:
 					# Enemy board is empty — show arrow preview for direct HP damage
