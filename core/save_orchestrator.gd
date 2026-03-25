@@ -1,5 +1,4 @@
 # core/save_orchestrator.gd
-class_name SaveOrchestrator
 extends Node
 
 ## Collects and restores per-mini-game save data across all registered plugins.
