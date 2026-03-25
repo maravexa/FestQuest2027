@@ -3,7 +3,7 @@
 extends Node
 
 const SAVE_DIR: String = "user://saves/"
-const SAVE_VERSION: int = 2
+const SAVE_VERSION: int = 3
 const THUMB_WIDTH: int = 384
 const THUMB_HEIGHT: int = 216
 
@@ -117,7 +117,6 @@ func _get_playtime_seconds() -> int:
 func save_game(slot: int) -> bool:
 	var thumb_path: String = _save_thumbnail(slot)
 	var ts: String = Time.get_datetime_string_from_system()
-	var icons_save_mgr: Node = get_node_or_null("/root/IconsSaveManager")
 	var data: Dictionary = {
 		"version": SAVE_VERSION,
 		"timestamp": ts,
@@ -135,7 +134,6 @@ func save_game(slot: int) -> bool:
 		"tournament": TournamentMgr.serialize(),
 		"game_layer_mgr": GameLayerMgr.get_save_data(),
 		"shop_manager": ShopManager.serialize(),
-		"icons_tcg": icons_save_mgr.serialize() if icons_save_mgr != null else {},
 		"festquest": _serialize_festquest(),
 		# Stub keys for future systems (0.3.0+)
 		"character_identity": {},
@@ -145,7 +143,7 @@ func save_game(slot: int) -> bool:
 	# Collect per-plugin save data via SaveOrchestrator (plugin_api pattern).
 	var orch: Node = get_node_or_null("/root/SaveOrchestrator")
 	if orch != null:
-		data["minigames"] = orch.extract_all()
+		data["plugins"] = orch.extract_all()
 
 	var json_string: String = JSON.stringify(data, "\t")
 	var file: FileAccess = FileAccess.open(get_save_path(slot), FileAccess.WRITE)
@@ -208,8 +206,8 @@ func load_game(slot: int) -> bool:
 
 	# Restore per-plugin save data via SaveOrchestrator (plugin_api pattern).
 	var orch: Node = get_node_or_null("/root/SaveOrchestrator")
-	if orch != null and data.has("minigames"):
-		orch.restore_all(data["minigames"])
+	if orch != null:
+		orch.restore_all(data.get("plugins", {}))
 
 	return true
 
@@ -227,6 +225,31 @@ func _migrate(data: Dictionary, from_version: int) -> Dictionary:
 		# v1 → v2: deck_mgr split from card_collection.
 		# Handled during load via the elif branch above.
 		data["version"] = 2
+	# v2 → v3: Move plugin saves under "plugins" namespace.
+	if data.get("version", 1) < 3:
+		var plugins: Dictionary = {}
+		# Migrate any existing "minigames" entries (plugin API PR format) to v3 format.
+		# "minigames" used save_version/payload keys; v3 uses version/data.
+		if data.has("minigames"):
+			for game_id: String in data["minigames"]:
+				var entry: Dictionary = data["minigames"][game_id]
+				plugins[game_id] = {
+					"version": entry.get("save_version", 1),
+					"data": entry.get("payload", {}),
+				}
+			data.erase("minigames")
+		# Migrate legacy icons_tcg top-level key → plugins/icons_and_minions.
+		# Skip if already present from the minigames migration above.
+		if data.has("icons_tcg"):
+			if not plugins.has("icons_and_minions"):
+				plugins["icons_and_minions"] = {
+					"version": 1,
+					"data": data["icons_tcg"],
+				}
+			data.erase("icons_tcg")
+		data["plugins"] = plugins
+		data["version"] = 3
+		push_warning("SaveManager: Migrated save v2 → v3 (plugin namespace)")
 	return data
 
 # ---------------------------------------------------------------------------
