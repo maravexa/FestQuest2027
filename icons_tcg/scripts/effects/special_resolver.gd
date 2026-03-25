@@ -395,6 +395,28 @@ static func get_target_type(card_def: CardDefinition) -> Constants.SpecialTarget
 	return card_def.special_target_type
 
 
+## Returns true if this special card draws from a graveyard as its source.
+## is_player: the side playing the card (false = AI).
+## The source graveyard differs per card: steal specials read the opponent's
+## graveyard; regrowth reads the caster's own graveyard.
+static func graveyard_has_valid_source(card_def: CardDefinition, board_state: TCGBoardState, is_player: bool) -> bool:
+	var steal_ids: Array[StringName] = [&"sl_special_necromancy", &"sl_special_grave_robbing"]
+	var own_ids: Array[StringName] = [&"tf_special_regrowth"]
+	var source_is_player: bool
+	if card_def.id in steal_ids:
+		source_is_player = not is_player  # steal from opponent
+	elif card_def.id in own_ids:
+		source_is_player = is_player      # return from own graveyard
+	else:
+		return true  # not a graveyard-source card — no constraint
+	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
+	for card: TCGCardInstance in graveyard:
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
+			return true
+	return false
+
+
 ## Calculate a splash damage/stun preview for UI hover display.
 ## Returns Array[Dictionary] with {slot, row, distance, damage} for each affected creature.
 static func get_splash_preview(
