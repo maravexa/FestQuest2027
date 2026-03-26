@@ -73,6 +73,15 @@ enum LoreType {
 	MAP_FRAGMENT     = 5,
 }
 
+enum WikiArticleType {
+	OVERVIEW   = 0,   # top-level game/world overview pages
+	FACTION    = 1,   # guild or faction detail pages
+	CHARACTER  = 2,   # NPC or player character pages
+	LOCATION   = 3,   # zones, landmarks
+	ITEM       = 4,   # crafting specs, notable items
+	STUB       = 5,   # short reference articles linked from others
+}
+
 # ---------------------------------------------------------------------------
 # Heal Effect Matrix
 # Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)
@@ -114,6 +123,10 @@ const DATASHARD_CONTENT_RANGES: Dictionary = {
 }
 
 const DATASHARD_EXOTIC_MAX_ITEMS: int = 2
+
+## Wiki debug flag — when true, all wiki articles appear as unlocked regardless of save state.
+## Set to false before release build.
+const WIKI_FULL_UNLOCK_DEBUG := true
 
 # ---------------------------------------------------------------------------
 # Elements that use stack-based mechanics

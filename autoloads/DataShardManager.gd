@@ -11,6 +11,7 @@ signal decrypt_completed(lore_shard_id: String)
 signal decrypt_progress(shard_id: String, pct: float)
 signal set_completed(set_id: String)
 signal queue_changed()
+signal wiki_article_unlocked(article_id: String)
 
 ## Duration in seconds for one shard to decrypt (3s for testing, bump to 5–10 for release).
 const DECRYPT_DURATION_SEC := 3.0
@@ -23,6 +24,7 @@ var active_decrypt_shard: String = ""         # shard_id currently decrypting, "
 var active_decrypt_elapsed: float = 0.0       # seconds elapsed on active shard
 var completed_sets: Array[String] = []        # set_ids fully collected
 var cybergirl_decrypt_level: int = 1          # player progression value
+var unlocked_wiki_articles: Array[String] = [] # article_ids whose wiki page is accessible
 
 # ---------------------------------------------------------------------------
 # Accessors
@@ -96,6 +98,10 @@ func _complete_decrypt(shard_id: String) -> void:
 	active_decrypt_elapsed = 0.0
 	decrypt_completed.emit(shard.lore_shard_id)
 	_check_set_completion(shard.set_id)
+	# Unlock the wiki article whose article_id matches this shard's set_id by convention.
+	if shard.set_id not in unlocked_wiki_articles:
+		unlocked_wiki_articles.append(shard.set_id)
+		wiki_article_unlocked.emit(shard.set_id)
 	_advance_queue()
 
 
@@ -182,17 +188,19 @@ func serialize() -> Dictionary:
 		"active_decrypt_elapsed":   active_decrypt_elapsed,
 		"completed_sets":           completed_sets,
 		"cybergirl_decrypt_level":  cybergirl_decrypt_level,
+		"unlocked_wiki_articles":   unlocked_wiki_articles,
 	}
 
 
 func deserialize(data: Dictionary) -> void:
-	encrypted_inventory     = _str_array(data.get("encrypted_inventory", []))
-	decrypted_lore          = _str_array(data.get("decrypted_lore", []))
-	decrypt_queue           = _str_array(data.get("decrypt_queue", []))
-	active_decrypt_shard    = str(data.get("active_decrypt_shard", ""))
-	active_decrypt_elapsed  = float(data.get("active_decrypt_elapsed", 0.0))
-	completed_sets          = _str_array(data.get("completed_sets", []))
-	cybergirl_decrypt_level = int(data.get("cybergirl_decrypt_level", 1))
+	encrypted_inventory      = _str_array(data.get("encrypted_inventory", []))
+	decrypted_lore           = _str_array(data.get("decrypted_lore", []))
+	decrypt_queue            = _str_array(data.get("decrypt_queue", []))
+	active_decrypt_shard     = str(data.get("active_decrypt_shard", ""))
+	active_decrypt_elapsed   = float(data.get("active_decrypt_elapsed", 0.0))
+	completed_sets           = _str_array(data.get("completed_sets", []))
+	cybergirl_decrypt_level  = int(data.get("cybergirl_decrypt_level", 1))
+	unlocked_wiki_articles   = _str_array(data.get("unlocked_wiki_articles", []))
 	# If a shard was mid-decrypt when saved, resume the queue from where it left off.
 	if active_decrypt_shard != "" and active_decrypt_elapsed >= DECRYPT_DURATION_SEC:
 		_complete_decrypt(active_decrypt_shard)
