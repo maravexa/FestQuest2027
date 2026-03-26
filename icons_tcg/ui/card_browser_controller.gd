@@ -18,7 +18,7 @@ var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
 var _filter_season: int = -1        # -1 = all, or Constants.Season value
 var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
-var _card_size: Vector2 = Vector2(120, 170)
+var _card_size: Vector2 = Vector2(240, 340)
 
 # Object pool — cards created once, shown/hidden per filter
 var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
@@ -71,9 +71,9 @@ func _on_mods_reloaded() -> void:
 ## Switch between compact mode (popup) and full mode (deck builder).
 func set_compact_mode(enabled: bool) -> void:
 	if enabled:
-		_card_size = Vector2(100, 140)
+		_card_size = Vector2(200, 280)
 	else:
-		_card_size = Vector2(120, 170)
+		_card_size = Vector2(240, 340)
 	if _pool_ready:
 		for entry: Dictionary in _card_pool:
 			entry.instance.custom_minimum_size = _card_size
