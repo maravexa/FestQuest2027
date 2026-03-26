@@ -74,6 +74,7 @@ const GUILD_COLORS              = _Core.GUILD_COLORS
 const GUILD_ALT_COLORS          = _Core.GUILD_ALT_COLORS
 const GUILD_FILL_COLORS         = _Core.GUILD_FILL_COLORS
 const GUILD_DISPLAY_NAMES       = _Core.GUILD_DISPLAY_NAMES
+const GUILD_SEASON_MAP          = _Core.GUILD_SEASON_MAP
 const ELEMENT_COLORS            = _Core.ELEMENT_COLORS
 
 # ---------------------------------------------------------------------------
