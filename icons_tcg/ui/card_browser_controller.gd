@@ -337,6 +337,7 @@ func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_co
 	row.add_child(button)
 
 func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color: Color) -> void:
+	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
@@ -345,7 +346,7 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = guild_color.lerp(Color.BLACK, 0.7)
-	style.border_color = guild_color
+	style.border_color = guild_alt
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
 	style.content_margin_left = 8
@@ -358,7 +359,7 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	hover.bg_color = guild_color.lerp(Color.BLACK, 0.5)
 	button.add_theme_stylebox_override("hover", hover)
 
-	button.add_theme_color_override("font_color", guild_color)
+	button.add_theme_color_override("font_color", guild_alt)
 	row.add_child(button)
 
 func _add_sort_button(label: String, field: String) -> void:
