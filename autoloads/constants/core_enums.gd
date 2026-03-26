@@ -170,7 +170,7 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.CRIMSON_COVE:     Color(0.420, 0.455, 0.478),  # Gunmetal Gray
 	GuildFaction.CRESCENT_ACADEMY: Color(0.710, 0.651, 0.259),  # Brass
 	GuildFaction.SCRAPHAULERS:     Color(0.400, 1.000, 0.000),  # Lime Green
-	GuildFaction.GILDED_GALLEY:    Color(0.529, 0.808, 0.922),  # Light Blue
+	GuildFaction.GILDED_GALLEY:    Color(1.000, 0.459, 0.094),  # Pumpkin Orange
 	GuildFaction.MOTLEY_FLOTILLA:  Color(1.000, 0.843, 0.000),  # Gold
 	GuildFaction.PAINTED_SIRENS:   Color(0.961, 0.941, 0.910),  # Pearl White
 	GuildFaction.BLACK_BANNER:     Color(0.910, 0.863, 0.784),  # Bone White
