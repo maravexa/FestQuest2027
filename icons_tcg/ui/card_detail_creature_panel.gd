@@ -43,6 +43,8 @@ var _rarity_label: Label = null
 var _aura_section: VBoxContainer = null
 var _aura_text: Label = null
 var _last_scaled_height: float = -1.0
+var _art_container_style: StyleBoxFlat = null
+var _current_guild_accent: Color = Color.GRAY
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -72,8 +74,10 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
-	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.8)
-	bg_color.a = 0.88
+	_current_guild_accent = guild_accent
+	# Minimal darkening: much more transparent so guild fill shows through
+	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
+	bg_color.a = 0.35
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
 	style.border_color = guild_accent
@@ -84,6 +88,9 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	style.content_margin_left = 10
 	style.content_margin_right = 10
 	add_theme_stylebox_override("panel", style)
+	if _art_container_style != null:
+		_art_container_style.border_color = guild_accent
+		_art_container_style.set_border_width_all(2)
 
 # ---------------------------------------------------------------------------
 # Build
@@ -171,10 +178,10 @@ func _build_detail_vbox() -> VBoxContainer:
 	art_container.size_flags_stretch_ratio = 2.0
 	art_container.custom_minimum_size = Vector2(0.0, 60.0)
 	art_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var art_style: StyleBoxFlat = StyleBoxFlat.new()
-	art_style.bg_color = Color(0.1, 0.1, 0.15, 1.0)
-	art_style.set_corner_radius_all(4)
-	art_container.add_theme_stylebox_override("panel", art_style)
+	_art_container_style = StyleBoxFlat.new()
+	_art_container_style.bg_color = Color(0.1, 0.1, 0.15, 1.0)
+	_art_container_style.set_corner_radius_all(4)
+	art_container.add_theme_stylebox_override("panel", _art_container_style)
 	top_half.add_child(art_container)
 
 	_art_fallback = ColorRect.new()
@@ -486,7 +493,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 	var element_color: Color = Constants.ELEMENT_COLORS.get(ability.element, Color("#947A66"))
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
-	style.border_color = element_color
+	style.border_color = _current_guild_accent
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(3)
 	style.content_margin_top = 4

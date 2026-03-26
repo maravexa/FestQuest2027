@@ -21,6 +21,7 @@ var _card: TCGCardInstance = null
 var _dimmed: bool = false
 var _selected: bool = false
 var _guild_color: Color = Color.GRAY
+var _guild_accent: Color = Color.GRAY
 
 var _base_style: StyleBoxFlat = null
 var _stats_panel: PanelContainer = null
@@ -257,9 +258,12 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(card.definition.faction, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 	_guild_color = guild_accent
+	_guild_accent = guild_accent
 
-	# Stats bar background = dark (non-vivid) guild color
+	# Stats bar: dark bg + guild accent border
 	_stats_panel_style.bg_color = guild_dark
+	_stats_panel_style.border_color = guild_accent
+	_stats_panel_style.set_border_width_all(1)
 
 	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
 	_set_stat_label(_hp_label, card.current_hp, 0, STAT_COLORS.hp)
@@ -271,14 +275,19 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_base_style.border_color = guild_accent
 	_base_style.bg_color = Color("#2A2A3E").lerp(guild_fill, 0.1)
 
-	# Guild-tinted art background — cached per faction (shared across all cards of same guild)
+	# Art panel: minimal tint overlay + guild accent border (cached per faction)
 	var faction_key: int = card.definition.faction
+	var art_style: StyleBoxFlat
 	if not _shared_art_styles.has(faction_key):
-		var art_style := StyleBoxFlat.new()
-		art_style.bg_color = guild_fill * Color(1, 1, 1, 0.15)
+		art_style = StyleBoxFlat.new()
+		art_style.bg_color = guild_fill * Color(1, 1, 1, 0.05)
 		art_style.set_corner_radius_all(2)
+		art_style.set_border_width_all(1)
 		_shared_art_styles[faction_key] = art_style
-	_art_panel.add_theme_stylebox_override("panel", _shared_art_styles[faction_key])
+	else:
+		art_style = _shared_art_styles[faction_key]
+	art_style.border_color = guild_accent
+	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_guild_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 
 	# Card art
@@ -299,19 +308,18 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 
-	# Rarity footer style — cached per rarity value (shared across all cards of same rarity)
-	var rarity_key: int = card.definition.rarity
-	if not _shared_type_row_styles.has(rarity_key):
-		var style := StyleBoxFlat.new()
-		style.bg_color = rarity_color
-		style.corner_radius_bottom_left = 2
-		style.corner_radius_bottom_right = 2
-		style.content_margin_left = 4
-		style.content_margin_right = 4
-		style.content_margin_top = 1
-		style.content_margin_bottom = 1
-		_shared_type_row_styles[rarity_key] = style
-	_type_row_panel.add_theme_stylebox_override("panel", _shared_type_row_styles[rarity_key])
+	# Rarity footer: rarity bg + guild accent border (fresh per call — not cacheable across guilds)
+	var rarity_style := StyleBoxFlat.new()
+	rarity_style.bg_color = rarity_color
+	rarity_style.border_color = _guild_accent
+	rarity_style.set_border_width_all(1)
+	rarity_style.corner_radius_bottom_left = 2
+	rarity_style.corner_radius_bottom_right = 2
+	rarity_style.content_margin_left = 4
+	rarity_style.content_margin_right = 4
+	rarity_style.content_margin_top = 1
+	rarity_style.content_margin_bottom = 1
+	_type_row_panel.add_theme_stylebox_override("panel", rarity_style)
 
 	_type_label.text = type_str
 
@@ -382,21 +390,20 @@ func _update_stance_cells(card: TCGCardInstance) -> void:
 	_style_cell(_def_cell, _def_mod_container, def_color, def_ability, false)
 
 func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
-	# Element cell style — cached per color (shared across all cards with the same element)
-	var color_key: int = element_color.to_rgba32()
-	if not _shared_stance_cell_styles.has(color_key):
-		var style := StyleBoxFlat.new()
-		style.bg_color = element_color
-		style.corner_radius_top_left = 2
-		style.corner_radius_top_right = 2
-		style.corner_radius_bottom_left = 2
-		style.corner_radius_bottom_right = 2
-		style.content_margin_top = 2
-		style.content_margin_bottom = 2
-		style.content_margin_left = 2
-		style.content_margin_right = 2
-		_shared_stance_cell_styles[color_key] = style
-	cell.add_theme_stylebox_override("panel", _shared_stance_cell_styles[color_key])
+	# Element bg + guild accent border (fresh per call — border varies per guild)
+	var style := StyleBoxFlat.new()
+	style.bg_color = element_color
+	style.border_color = _guild_color
+	style.set_border_width_all(1)
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	style.content_margin_left = 2
+	style.content_margin_right = 2
+	cell.add_theme_stylebox_override("panel", style)
 
 	for child: Node in mod_container.get_children():
 		child.queue_free()

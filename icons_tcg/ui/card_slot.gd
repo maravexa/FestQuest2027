@@ -96,6 +96,7 @@ const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
 # ---------------------------------------------------------------------------
 
 var _base_style: StyleBoxFlat = null
+var _guild_accent: Color = Color.GRAY
 
 func _ready() -> void:
 	_build_ui()
@@ -401,12 +402,15 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(_card.definition.faction, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(_card.definition.faction, Color(0.08, 0.08, 0.12))
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
+	_guild_accent = guild_accent
 
 	# Card frame border color = guild accent color
 	_card_frame_style.border_color = guild_accent
 
-	# Stats bar background = dark (non-vivid) guild color
+	# Stats bar: dark bg + guild accent border
 	_portrait_title_panel_style.bg_color = guild_dark
+	_portrait_title_panel_style.border_color = guild_accent
+	_portrait_title_panel_style.set_border_width_all(1)
 
 	_card_frame.visible = true
 
@@ -609,8 +613,11 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 	_style_cell(_portrait_def_cell, _portrait_def_mod_container, def_color, def_ability, false)
 
 func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
+	# Element bg + guild accent border
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
+	style.border_color = _guild_accent
+	style.set_border_width_all(1)
 	style.corner_radius_top_left = 2
 	style.corner_radius_top_right = 2
 	style.corner_radius_bottom_left = 2
@@ -671,8 +678,8 @@ func _update_art_panel(
 	guild_color: Color
 ) -> void:
 	var art_style: StyleBoxFlat = StyleBoxFlat.new()
-	art_style.bg_color = guild_color * Color(1, 1, 1, 0.2)
-	art_style.border_color = guild_color
+	art_style.bg_color = guild_color * Color(1, 1, 1, 0.05)
+	art_style.border_color = _guild_accent
 	art_style.set_border_width_all(1)
 	art_style.set_corner_radius_all(2)
 	art_panel.add_theme_stylebox_override("panel", art_style)

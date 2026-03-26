@@ -226,9 +226,9 @@ func _position_preview(hovered_card_global_pos: Vector2) -> void:
 func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
-	# Background: fill color heavily darkened + semi-transparent
-	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.8)
-	bg_color.a = 0.88
+	# Background: minimal darkening, much more transparent
+	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
+	bg_color.a = 0.35
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
 	style.border_color = guild_accent  # accent color for border
