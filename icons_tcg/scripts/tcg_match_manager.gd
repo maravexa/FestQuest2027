@@ -25,6 +25,7 @@ signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 signal player_all_attacks_resolved
 
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
+signal splash_resolved(attacker: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
 signal parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType)
 signal momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary])
 signal element_stack_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int)
@@ -926,6 +927,11 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		target.ward_triggered_this_combat = true
 		keyword_events.append({"keyword": "TRANSMUTATION_WARD", "text": "TRANSMUTATION_WARD: %s grows stronger! (max HP now %d)" % [target.definition.card_name, target.max_hp]})
 
+	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
+	# DODGE applies normally. 50% chance to apply 1 element stack to each adjacent target.
+	if attacker.has_keyword(&"SPLASH") and effective_damage > 0:
+		_resolve_splash_damage(attacker, target, effective_damage, attack_element)
+
 	var reflect_value: int = _get_reflect_value(target)
 
 	# Step 13: REFLECT_MELEE — triggers even if target died (simultaneous reaction to being hit)
@@ -1001,6 +1007,51 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if stun_ability != null and randf() < stun_ability.stun_chance:
 			target.is_stunned = true
 			creature_stunned.emit(target)
+
+## Resolves SPLASH damage to creatures adjacent to the primary target.
+## Deals floor(effective_damage/2) to each alive adjacent creature in the same row.
+## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
+func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
+	var splash_damage: int = effective_damage / 2
+	if splash_damage <= 0:
+		return
+	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
+	for adj: TCGCardInstance in adjacents:
+		# DODGE check for each adjacent target
+		var dodge_chance: float = 0.0
+		if adj.has_keyword(&"DODGE_50"):
+			dodge_chance = 0.5
+		if adj.dodge_buff_active:
+			dodge_chance = minf(1.0, dodge_chance + adj.dodge_buff_chance)
+		if dodge_chance > 0.0 and randf() < dodge_chance:
+			var dodge_result: Dictionary = {
+				"dodged": true, "shield_absorbed": 0, "hp_lost": 0,
+				"killed": false, "overkill": 0, "total_damage": 0,
+				"keyword_events": [{"keyword": "DODGE", "text": "DODGE: %s evaded the splash!" % adj.definition.card_name}],
+			}
+			splash_resolved.emit(attacker, adj, dodge_result)
+			continue
+
+		var splash_result: Dictionary = adj.take_damage(splash_damage)
+		splash_result["keyword_events"] = []
+
+		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
+		if attacker.controller_is_player:
+			match_stats["player_damage_dealt"] += dealt
+		else:
+			match_stats["opponent_damage_dealt"] += dealt
+
+		# 50% chance to apply 1 element stack to adjacent target
+		if attack_element in Constants.STACKING_ELEMENTS and randf() < 0.5:
+			adj.apply_element_stack(attack_element, 1)
+			var stack_count: int = adj.element_stacks.get(attack_element, 0)
+			element_stack_applied.emit(adj, attack_element, stack_count)
+
+		splash_resolved.emit(attacker, adj, splash_result)
+
+		# Kill check for adjacent target
+		if splash_result["killed"]:
+			_handle_creature_death(adj)
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:

@@ -165,6 +165,23 @@ func find_card_position(card: TCGCardInstance) -> Dictionary:
 				return {"row": Constants.BoardRow.BACK, "slot": i, "is_player": is_player}
 	return {}
 
+## Returns the alive creatures directly adjacent (slot-1, slot+1) to the given card in the same row.
+## Adjacent means same side, same row, one slot to the left or right. Returns up to 2 entries.
+func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
+	var pos: Dictionary = find_card_position(card)
+	if pos.is_empty():
+		return []
+	var row: Array = get_front_row(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else get_back_row(pos["is_player"])
+	var result: Array[TCGCardInstance] = []
+	for offset: int in [-1, 1]:
+		var adj_slot: int = pos["slot"] + offset
+		if adj_slot < 0 or adj_slot >= row.size():
+			continue
+		var adj: TCGCardInstance = row[adj_slot] as TCGCardInstance
+		if adj != null and adj.is_alive():
+			result.append(adj)
+	return result
+
 # ---------------------------------------------------------------------------
 # Targeting
 # ---------------------------------------------------------------------------
