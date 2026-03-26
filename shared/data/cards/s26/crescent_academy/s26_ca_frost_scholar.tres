@@ -18,8 +18,8 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Frost Scholar DEF"
-description = ""
+ability_name = "Research"
+description = "Generate +1 Research Points for Professors"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
