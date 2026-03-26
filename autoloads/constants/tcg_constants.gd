@@ -123,6 +123,23 @@ const KEYWORDS: Array[StringName] = [
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+	# S26 — Crimson Cove
+	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
+	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
+	&"RAID_PLUNDER", &"RAID_BURN", &"RAID_CRIMSON_TIDE", &"RAID_TERROR",
+	# S26 — Crescent Academy
+	&"RESEARCH",
+	# S26 — Painted Sirens
+	&"NOTE_A", &"NOTE_B", &"NOTE_C", &"NOTE_D", &"NOTE_E",
+	&"NOTE_F", &"NOTE_G", &"NOTE_H", &"NOTE_I", &"CHARM",
+	# S26 — Motley Flotilla
+	&"VANISH", &"PERFORMER", &"STAGEHAND",
+	# S26 — ScrapHaulers
+	&"SALVAGE", &"RETROFIT", &"ELEMENTAL_SCRAPPER",
+	# S26 — Gilded Galley
+	&"DEVOUR",
+	# S26 — Black Banner
+	&"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY",
 ]
 
 # ---------------------------------------------------------------------------
@@ -140,4 +157,13 @@ const ALL_KEYWORDS: Array[StringName] = [
 	&"STEALTH_100", &"ROTBORN",
 	&"BONEHUNTER", &"POISON_BLADES", &"LAUNCHER", &"LAUNCHABLE",
 	&"RESIST", &"STUN", &"SPLASH",
+	# S26 keywords
+	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
+	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
+	&"RAID_PLUNDER", &"RAID_BURN", &"RAID_CRIMSON_TIDE", &"RAID_TERROR",
+	&"RESEARCH", &"NOTE_A", &"NOTE_B", &"NOTE_C", &"NOTE_D", &"NOTE_E",
+	&"NOTE_F", &"NOTE_G", &"NOTE_H", &"NOTE_I", &"CHARM",
+	&"VANISH", &"PERFORMER", &"STAGEHAND",
+	&"SALVAGE", &"RETROFIT", &"ELEMENTAL_SCRAPPER",
+	&"DEVOUR", &"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY",
 ]

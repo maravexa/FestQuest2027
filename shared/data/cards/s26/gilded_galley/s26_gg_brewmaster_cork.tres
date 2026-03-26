@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Brewmaster Cork ATK"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Brewmaster Cork DEF"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Brewmaster Cork Class"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_gg_brewmaster_cork"
+card_name = "Brewmaster Cork"
+season = 1
+rarity = 2
+card_class = 1
+subclass = "Brewmaster Cork"
+faction = 11
+living_type = 0
+hp = 4
+attack = 3
+defense = 2
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"s26_gg_brewmaster_cork"
+art_battle = null
+art_thumbnail = null
+flavor_text = ""
+original_csv_id = ""

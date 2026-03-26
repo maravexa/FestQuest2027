@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Storm Scholar ATK"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Storm Scholar DEF"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Storm Scholar Class"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ca_storm_scholar"
+card_name = "Storm Scholar"
+season = 1
+rarity = 0
+card_class = 1
+subclass = "Storm Scholar"
+faction = 7
+living_type = 1
+hp = 2
+attack = 2
+defense = 1
+speed = 1
+keywords = Array[StringName]([&"RESEARCH"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"s26_ca_storm_scholar"
+art_battle = null
+art_thumbnail = null
+flavor_text = ""
+original_csv_id = ""

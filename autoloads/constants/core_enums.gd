@@ -28,12 +28,21 @@ enum Rarity {
 }
 
 enum GuildFaction {
-	IMPERIAL_LEGION = 0,
-	MAGES_GUILD     = 1,
-	TRASHFIGHTERS   = 2,
-	BARDS_COLLEGE   = 3,
-	GOURMET_GUILD   = 4,
-	SHADOW_LEGION   = 5,
+	# S25 guilds
+	IMPERIAL_LEGION  = 0,
+	MAGES_GUILD      = 1,
+	TRASHFIGHTERS    = 2,
+	BARDS_COLLEGE    = 3,
+	GOURMET_GUILD    = 4,
+	SHADOW_LEGION    = 5,
+	# S26 guilds
+	CRIMSON_COVE     = 6,
+	CRESCENT_ACADEMY = 7,
+	PAINTED_SIRENS   = 8,
+	MOTLEY_FLOTILLA  = 9,
+	SCRAPHAULERS     = 10,
+	GILDED_GALLEY    = 11,
+	BLACK_BANNER     = 12,
 }
 
 enum ElementType {
@@ -135,39 +144,67 @@ const RARITY_COLORS: Dictionary = {
 # Guild color maps
 # ---------------------------------------------------------------------------
 const GUILD_COLORS: Dictionary = {
-	GuildFaction.IMPERIAL_LEGION: Color(0.184, 0.078, 0.086),
-	GuildFaction.MAGES_GUILD:     Color(0.075, 0.098, 0.192),
-	GuildFaction.TRASHFIGHTERS:   Color(0.075, 0.161, 0.086),
-	GuildFaction.BARDS_COLLEGE:   Color(0.141, 0.078, 0.192),
-	GuildFaction.GOURMET_GUILD:   Color(0.192, 0.141, 0.063),
-	GuildFaction.SHADOW_LEGION:   Color(0.075, 0.078, 0.086),
+	GuildFaction.IMPERIAL_LEGION:  Color(0.184, 0.078, 0.086),
+	GuildFaction.MAGES_GUILD:      Color(0.075, 0.098, 0.192),
+	GuildFaction.TRASHFIGHTERS:    Color(0.075, 0.161, 0.086),
+	GuildFaction.BARDS_COLLEGE:    Color(0.141, 0.078, 0.192),
+	GuildFaction.GOURMET_GUILD:    Color(0.192, 0.141, 0.063),
+	GuildFaction.SHADOW_LEGION:    Color(0.075, 0.078, 0.086),
+	GuildFaction.CRIMSON_COVE:     Color(0.137, 0.020, 0.020),
+	GuildFaction.CRESCENT_ACADEMY: Color(0.039, 0.039, 0.141),
+	GuildFaction.PAINTED_SIRENS:   Color(0.192, 0.180, 0.157),
+	GuildFaction.MOTLEY_FLOTILLA:  Color(0.180, 0.075, 0.141),
+	GuildFaction.SCRAPHAULERS:     Color(0.133, 0.110, 0.063),
+	GuildFaction.GILDED_GALLEY:    Color(0.192, 0.165, 0.039),
+	GuildFaction.BLACK_BANNER:     Color(0.055, 0.055, 0.055),
 }
 
 const GUILD_ALT_COLORS: Dictionary = {
-	GuildFaction.IMPERIAL_LEGION: Color(1.000, 0.400, 0.400),
-	GuildFaction.MAGES_GUILD:     Color(0.400, 0.533, 1.000),
-	GuildFaction.TRASHFIGHTERS:   Color(0.400, 0.867, 0.400),
-	GuildFaction.BARDS_COLLEGE:   Color(0.733, 0.400, 1.000),
-	GuildFaction.GOURMET_GUILD:   Color(1.000, 0.733, 0.267),
-	GuildFaction.SHADOW_LEGION:   Color(0.733, 0.733, 0.733),
+	GuildFaction.IMPERIAL_LEGION:  Color(1.000, 0.400, 0.400),
+	GuildFaction.MAGES_GUILD:      Color(0.400, 0.533, 1.000),
+	GuildFaction.TRASHFIGHTERS:    Color(0.400, 0.867, 0.400),
+	GuildFaction.BARDS_COLLEGE:    Color(0.733, 0.400, 1.000),
+	GuildFaction.GOURMET_GUILD:    Color(1.000, 0.733, 0.267),
+	GuildFaction.SHADOW_LEGION:    Color(0.733, 0.733, 0.733),
+	GuildFaction.CRIMSON_COVE:     Color(0.863, 0.078, 0.235),
+	GuildFaction.CRESCENT_ACADEMY: Color(0.678, 0.847, 0.902),
+	GuildFaction.PAINTED_SIRENS:   Color(1.000, 0.992, 0.816),
+	GuildFaction.MOTLEY_FLOTILLA:  Color(0.933, 0.400, 0.800),
+	GuildFaction.SCRAPHAULERS:     Color(0.804, 0.667, 0.400),
+	GuildFaction.GILDED_GALLEY:    Color(1.000, 0.843, 0.000),
+	GuildFaction.BLACK_BANNER:     Color(0.600, 0.600, 0.600),
 }
 
 const GUILD_FILL_COLORS: Dictionary = {
-	GuildFaction.IMPERIAL_LEGION: Color(0.800, 0.133, 0.133),
-	GuildFaction.MAGES_GUILD:     Color(0.133, 0.267, 0.800),
-	GuildFaction.TRASHFIGHTERS:   Color(0.133, 0.667, 0.133),
-	GuildFaction.BARDS_COLLEGE:   Color(0.533, 0.133, 0.800),
-	GuildFaction.GOURMET_GUILD:   Color(0.867, 0.533, 0.000),
-	GuildFaction.SHADOW_LEGION:   Color(0.333, 0.333, 0.333),
+	GuildFaction.IMPERIAL_LEGION:  Color(0.800, 0.133, 0.133),
+	GuildFaction.MAGES_GUILD:      Color(0.133, 0.267, 0.800),
+	GuildFaction.TRASHFIGHTERS:    Color(0.133, 0.667, 0.133),
+	GuildFaction.BARDS_COLLEGE:    Color(0.533, 0.133, 0.800),
+	GuildFaction.GOURMET_GUILD:    Color(0.867, 0.533, 0.000),
+	GuildFaction.SHADOW_LEGION:    Color(0.333, 0.333, 0.333),
+	GuildFaction.CRIMSON_COVE:     Color(0.545, 0.000, 0.000),
+	GuildFaction.CRESCENT_ACADEMY: Color(0.098, 0.098, 0.439),
+	GuildFaction.PAINTED_SIRENS:   Color(0.800, 0.733, 0.600),
+	GuildFaction.MOTLEY_FLOTILLA:  Color(0.733, 0.200, 0.533),
+	GuildFaction.SCRAPHAULERS:     Color(0.600, 0.467, 0.200),
+	GuildFaction.GILDED_GALLEY:    Color(0.800, 0.667, 0.000),
+	GuildFaction.BLACK_BANNER:     Color(0.200, 0.200, 0.200),
 }
 
 const GUILD_DISPLAY_NAMES: Dictionary = {
-	GuildFaction.IMPERIAL_LEGION: "Imperial Legion",
-	GuildFaction.MAGES_GUILD:     "Mages Guild",
-	GuildFaction.TRASHFIGHTERS:   "Trashfighters",
-	GuildFaction.BARDS_COLLEGE:   "Bards College",
-	GuildFaction.GOURMET_GUILD:   "Gourmet Guild",
-	GuildFaction.SHADOW_LEGION:   "Shadow Legion",
+	GuildFaction.IMPERIAL_LEGION:  "Imperial Legion",
+	GuildFaction.MAGES_GUILD:      "Mages Guild",
+	GuildFaction.TRASHFIGHTERS:    "Trashfighters",
+	GuildFaction.BARDS_COLLEGE:    "Bards College",
+	GuildFaction.GOURMET_GUILD:    "Gourmet Guild",
+	GuildFaction.SHADOW_LEGION:    "Shadow Legion",
+	GuildFaction.CRIMSON_COVE:     "Crimson Cove",
+	GuildFaction.CRESCENT_ACADEMY: "Crescent Academy",
+	GuildFaction.PAINTED_SIRENS:   "Painted Sirens",
+	GuildFaction.MOTLEY_FLOTILLA:  "Motley Flotilla",
+	GuildFaction.SCRAPHAULERS:     "ScrapHaulers",
+	GuildFaction.GILDED_GALLEY:    "Gilded Galley",
+	GuildFaction.BLACK_BANNER:     "Black Banner",
 }
 
 # ---------------------------------------------------------------------------
