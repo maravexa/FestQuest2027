@@ -253,9 +253,10 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	if card == null:
 		return
 
-	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
+	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(card.definition.faction, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
-	_guild_color = guild_color
+	_guild_color = guild_accent
 
 	# Stats bar background = dark (non-vivid) guild color
 	_stats_panel_style.bg_color = guild_dark
@@ -266,19 +267,19 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_set_stat_label(_s_label, card.current_shield, 0, STAT_COLORS.shd)
 	_set_stat_label(_t_label, card.get_effective_speed(), 1, STAT_COLORS.spd)
 
-	# Vibrant guild-colored border
-	_base_style.border_color = guild_color
-	_base_style.bg_color = Color("#2A2A3E").lerp(guild_color, 0.1)
+	# Accent-colored border, fill-tinted card background
+	_base_style.border_color = guild_accent
+	_base_style.bg_color = Color("#2A2A3E").lerp(guild_fill, 0.1)
 
 	# Guild-tinted art background — cached per faction (shared across all cards of same guild)
 	var faction_key: int = card.definition.faction
 	if not _shared_art_styles.has(faction_key):
 		var art_style := StyleBoxFlat.new()
-		art_style.bg_color = guild_color * Color(1, 1, 1, 0.15)
+		art_style.bg_color = guild_fill * Color(1, 1, 1, 0.15)
 		art_style.set_corner_radius_all(2)
 		_shared_art_styles[faction_key] = art_style
 	_art_panel.add_theme_stylebox_override("panel", _shared_art_styles[faction_key])
-	_guild_fallback.color = guild_color * Color(1, 1, 1, 0.3)
+	_guild_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 
 	# Card art
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)

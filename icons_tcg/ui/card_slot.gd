@@ -397,12 +397,13 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	_portrait_layout.visible = true
 
 	# Build shared data
-	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
+	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(_card.definition.faction, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(_card.definition.faction, Color(0.08, 0.08, 0.12))
 	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
 
-	# Card frame border color = guild fill color
-	_card_frame_style.border_color = guild_color
+	# Card frame border color = guild accent color
+	_card_frame_style.border_color = guild_accent
 
 	# Stats bar background = dark (non-vivid) guild color
 	_portrait_title_panel_style.bg_color = guild_dark
@@ -411,7 +412,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Update layout — single portrait VBoxContainer used for all stances
 	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
-	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_color)
+	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_fill)
 	_portrait_fallback_name_label.text = _card.definition.card_name
 
 	# Update bottom row (stance cells for creatures, type label for gear/special)
@@ -476,8 +477,9 @@ func set_highlight(highlight_type: String) -> void:
 			style.border_color = EMPTY_BORDER
 			style.set_border_width_all(1)
 			if _card != null:
-				_card_frame_style.border_color = Constants.GUILD_FILL_COLORS.get(
-					_card.definition.faction, EMPTY_BORDER
+				var _fill: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, EMPTY_BORDER)
+				_card_frame_style.border_color = Constants.GUILD_ALT_COLORS.get(
+					_card.definition.faction, _fill
 				)
 	style.corner_radius_top_left = 3
 	style.corner_radius_top_right = 3
