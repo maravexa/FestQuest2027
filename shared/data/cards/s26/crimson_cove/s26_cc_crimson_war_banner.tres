@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_cc_crimson_war_banner"
-card_name = "Crimson War Banner"
+card_name = "Flamespitter"
 season = 1
 rarity = 3
 card_class = 2

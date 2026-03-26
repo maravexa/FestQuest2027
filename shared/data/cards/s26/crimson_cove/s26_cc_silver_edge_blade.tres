@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_cc_silver_edge_blade"
-card_name = "Silver-Edge Blade"
+card_name = "Silver Sword"
 season = 1
 rarity = 0
 card_class = 2

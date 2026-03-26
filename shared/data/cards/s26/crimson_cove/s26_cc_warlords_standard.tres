@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Warlord's Standard"
+ability_name = "Sea Saw"
 description = ""
 keyword = &""
 damage_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_cc_warlords_standard"
-card_name = "Warlord's Standard"
+card_name = "Sea Saw"
 season = 1
 rarity = 2
 card_class = 2
