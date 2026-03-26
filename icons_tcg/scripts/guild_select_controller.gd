@@ -72,11 +72,12 @@ func _build_ui() -> void:
 		btn.custom_minimum_size = Vector2(200, 55)
 
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+		var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 		var dark_guild: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
 
 		var style := StyleBoxFlat.new()
 		style.bg_color = dark_guild
-		style.border_color = guild_color
+		style.border_color = guild_alt
 		style.set_border_width_all(2)
 		style.set_corner_radius_all(6)
 		style.content_margin_top = 8
@@ -93,7 +94,7 @@ func _build_ui() -> void:
 		pressed_style.bg_color = guild_color.lerp(Color.BLACK, 0.3)
 		btn.add_theme_stylebox_override("pressed", pressed_style)
 
-		btn.add_theme_color_override("font_color", guild_color)
+		btn.add_theme_color_override("font_color", guild_alt)
 		btn.add_theme_color_override("font_hover_color", Color.WHITE)
 
 		var captured_guild: Constants.GuildFaction = guild
@@ -186,6 +187,7 @@ func _select_guild(guild: Constants.GuildFaction) -> void:
 		var btn: Button = entry[0]
 		var g: Constants.GuildFaction = entry[1]
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(g, Color.GRAY)
+		var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(g, guild_color)
 		var dark_guild: Color = Constants.GUILD_COLORS.get(g, Color(0.1, 0.1, 0.1))
 
 		if g == guild:
@@ -203,10 +205,10 @@ func _select_guild(guild: Constants.GuildFaction) -> void:
 			btn.add_theme_color_override("font_color", Color.WHITE)
 			btn.modulate = Color.WHITE
 		else:
-			# Unselected — dark background, guild-colored border
+			# Unselected — dark background, guild alt-colored border and text
 			var style := StyleBoxFlat.new()
 			style.bg_color = dark_guild
-			style.border_color = guild_color
+			style.border_color = guild_alt
 			style.set_border_width_all(2)
 			style.set_corner_radius_all(6)
 			style.content_margin_top = 8
@@ -214,7 +216,7 @@ func _select_guild(guild: Constants.GuildFaction) -> void:
 			style.content_margin_left = 16
 			style.content_margin_right = 16
 			btn.add_theme_stylebox_override("normal", style)
-			btn.add_theme_color_override("font_color", guild_color)
+			btn.add_theme_color_override("font_color", guild_alt)
 			btn.modulate = Color(0.7, 0.7, 0.7, 0.8)
 
 func _on_start_pressed() -> void:

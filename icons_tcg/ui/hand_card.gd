@@ -309,10 +309,13 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 	var guild_dark_col: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
+	var guild_fill_col: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
 
-	# Rarity footer: guild dark bg + guild accent border, type text in rarity color centered
+	# Rarity footer: same translucent bg as stats bar so both sections share identical styling
+	var type_row_bg: Color = guild_dark_col.lerp(guild_fill_col, 0.35)
+	type_row_bg.a = 0.55
 	var rarity_style := StyleBoxFlat.new()
-	rarity_style.bg_color = guild_dark_col
+	rarity_style.bg_color = type_row_bg
 	rarity_style.border_color = _guild_accent
 	rarity_style.set_border_width_all(1)
 	rarity_style.corner_radius_bottom_left = 2

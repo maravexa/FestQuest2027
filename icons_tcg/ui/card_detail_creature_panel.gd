@@ -95,7 +95,9 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 		_art_container_style.set_border_width_all(2)
 	if _rarity_panel_style != null:
 		_rarity_panel_style.border_color = guild_accent
-		_rarity_panel_style.bg_color = guild_dark
+		var rarity_bg: Color = guild_fill
+		rarity_bg.a = 0.05
+		_rarity_panel_style.bg_color = rarity_bg
 
 # ---------------------------------------------------------------------------
 # Build
@@ -447,13 +449,15 @@ func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_p
 func _update_type_rarity(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
-	var guild_dark: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
 
 	_type_label.text = type_str
 	_type_label.add_theme_color_override("font_color", rarity_color)
 
 	if _rarity_panel_style != null:
-		_rarity_panel_style.bg_color = guild_dark
+		var rarity_bg: Color = guild_fill
+		rarity_bg.a = 0.05
+		_rarity_panel_style.bg_color = rarity_bg
 
 func _update_flavor_text(card: TCGCardInstance) -> void:
 	if card.definition.flavor_text != null and card.definition.flavor_text != "":
