@@ -36,6 +36,7 @@ const Rarity       = _Core.Rarity
 const GuildFaction = _Core.GuildFaction
 const ElementType  = _Core.ElementType
 const AttackType   = _Core.AttackType
+const LoreType     = _Core.LoreType
 
 # ---------------------------------------------------------------------------
 # TCG enums (re-exported from tcg_constants.gd)

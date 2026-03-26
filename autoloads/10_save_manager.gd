@@ -10,8 +10,28 @@ const THUMB_HEIGHT: int = 216
 ## Cached viewport thumbnail captured when CyberGIRL opens.
 var _cached_thumbnail: Image = null
 
+## DataShardManager — companion object, owned here and ticked in _process.
+## Not a separate autoload. Access via SaveManager.datashard.
+var datashard: DataShardManager = DataShardManager.new()
+
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+
+
+func _process(delta: float) -> void:
+	datashard._tick(delta)
+
+
+# ---------------------------------------------------------------------------
+# DataShard decrypt level accessors (thin wrappers over the companion)
+# ---------------------------------------------------------------------------
+
+func get_cybergirl_decrypt_level() -> int:
+	return datashard.get_cybergirl_decrypt_level()
+
+
+func set_cybergirl_decrypt_level(level: int) -> void:
+	datashard.set_cybergirl_decrypt_level(level)
 
 # ---------------------------------------------------------------------------
 # Path helpers
@@ -135,6 +155,7 @@ func save_game(slot: int) -> bool:
 		"game_layer_mgr": GameLayerMgr.get_save_data(),
 		"shop_manager": ShopManager.serialize(),
 		"festquest": _serialize_festquest(),
+		"datashard": datashard.serialize(),
 		# Stub keys for future systems (0.3.0+)
 		"character_identity": {},
 		"compute_ram": {},
@@ -203,6 +224,8 @@ func load_game(slot: int) -> bool:
 	# store it so the layer context can read it on setup().
 	if data.has("festquest"):
 		_festquest_save_data = data["festquest"]
+	if data.has("datashard"):
+		datashard.deserialize(data["datashard"])
 
 	# Restore per-plugin save data via SaveOrchestrator (plugin_api pattern).
 	var orch: Node = get_node_or_null("/root/SaveOrchestrator")

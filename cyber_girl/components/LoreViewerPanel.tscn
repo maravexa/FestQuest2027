@@ -1,0 +1,80 @@
+[gd_scene load_steps=2 format=3 uid="uid://loreviewerpanel"]
+
+[ext_resource type="Script" path="res://cyber_girl/components/LoreViewerPanel.gd" id="1_lvp"]
+
+[node name="LoreViewerPanel" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_lvp")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="MetaBar" type="HBoxContainer" parent="VBoxContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ShardNameLabel" type="Label" parent="VBoxContainer/MetaBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Shard Name"
+theme_override_font_sizes/font_size = 16
+
+[node name="SetNameLabel" type="Label" parent="VBoxContainer/MetaBar"]
+layout_mode = 2
+text = "Set Name"
+theme_override_font_sizes/font_size = 12
+
+[node name="TypeBadge" type="Label" parent="VBoxContainer/MetaBar"]
+layout_mode = 2
+text = "JOURNAL"
+theme_override_font_sizes/font_size = 11
+
+[node name="PartLabel" type="Label" parent="VBoxContainer/MetaBar"]
+layout_mode = 2
+text = "Part 1 of 4"
+theme_override_font_sizes/font_size = 11
+
+[node name="ContentArea" type="MarginContainer" parent="VBoxContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="TextViewer" type="RichTextLabel" parent="VBoxContainer/ContentArea"]
+layout_mode = 2
+size_flags_vertical = 3
+bbcode_enabled = true
+scroll_active = true
+visible = false
+
+[node name="ImageViewer" type="TextureRect" parent="VBoxContainer/ContentArea"]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+stretch_mode = 5
+visible = false
+
+[node name="AudioStub" type="VBoxContainer" parent="VBoxContainer/ContentArea"]
+layout_mode = 2
+visible = false
+
+[node name="TranscriptLabel" type="Label" parent="VBoxContainer/ContentArea/AudioStub"]
+layout_mode = 2
+text = "[AUDIO TRANSCRIPT]"
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="StubLabel" type="Label" parent="VBoxContainer/ContentArea/AudioStub"]
+layout_mode = 2
+text = "[AUDIO PLAYBACK NOT YET IMPLEMENTED]"
+theme_override_font_sizes/font_size = 12
+
+[node name="CompositeMapGrid" type="GridContainer" parent="VBoxContainer/ContentArea"]
+layout_mode = 2
+columns = 2
+visible = false
+
+[node name="BackButton" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+text = "< BACK"
+theme_override_font_sizes/font_size = 13

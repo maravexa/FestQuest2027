@@ -64,6 +64,15 @@ enum AttackType {
 	SPELL  = 2,
 }
 
+enum LoreType {
+	RESEARCH_JOURNAL = 0,
+	CONCEPT_ART      = 1,
+	AUDIO_LOG        = 2,
+	BLUEPRINT        = 3,
+	CORRESPONDENCE   = 4,
+	MAP_FRAGMENT     = 5,
+}
+
 # ---------------------------------------------------------------------------
 # Heal Effect Matrix
 # Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)
