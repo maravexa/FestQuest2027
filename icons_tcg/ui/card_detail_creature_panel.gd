@@ -45,6 +45,9 @@ var _aura_text: Label = null
 var _last_scaled_height: float = -1.0
 var _art_container_style: StyleBoxFlat = null
 var _current_guild_accent: Color = Color.GRAY
+var _stats_border_style: StyleBoxFlat = null
+var _title_border_style: StyleBoxFlat = null
+var _rarity_panel_style: StyleBoxFlat = null
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -74,10 +77,11 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
+	var guild_dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
 	_current_guild_accent = guild_accent
-	# Minimal darkening: much more transparent so guild fill shows through
+	# 5% opacity overlay so guild fill barely tints the background
 	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
-	bg_color.a = 0.35
+	bg_color.a = 0.05
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
 	style.border_color = guild_accent
@@ -91,6 +95,13 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	if _art_container_style != null:
 		_art_container_style.border_color = guild_accent
 		_art_container_style.set_border_width_all(2)
+	if _stats_border_style != null:
+		_stats_border_style.border_color = guild_accent
+	if _title_border_style != null:
+		_title_border_style.border_color = guild_accent
+	if _rarity_panel_style != null:
+		_rarity_panel_style.border_color = guild_accent
+		_rarity_panel_style.bg_color = guild_dark
 
 # ---------------------------------------------------------------------------
 # Build
@@ -98,7 +109,7 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 
 func _apply_default_style() -> void:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.92)
+	style.bg_color = Color(0.05, 0.05, 0.1, 0.05)
 	style.border_color = Color(0.3, 0.3, 0.5, 0.8)
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(6)
@@ -124,13 +135,28 @@ func _build_detail_vbox() -> VBoxContainer:
 	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_half)
 
-	# Stats area — shrinks to minimum height so art_container absorbs all remaining space.
+	# Stats area with guild accent border — shrinks to minimum so art_container absorbs remaining space.
+	var stats_wrapper: PanelContainer = PanelContainer.new()
+	stats_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_wrapper.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	stats_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_border_style = StyleBoxFlat.new()
+	_stats_border_style.bg_color = Color(0.05, 0.05, 0.1, 0.25)
+	_stats_border_style.set_border_width_all(1)
+	_stats_border_style.border_color = Color.GRAY
+	_stats_border_style.set_corner_radius_all(3)
+	_stats_border_style.content_margin_top = 2
+	_stats_border_style.content_margin_bottom = 2
+	_stats_border_style.content_margin_left = 4
+	_stats_border_style.content_margin_right = 4
+	stats_wrapper.add_theme_stylebox_override("panel", _stats_border_style)
+	top_half.add_child(stats_wrapper)
+
 	var stats_area: VBoxContainer = VBoxContainer.new()
 	stats_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stats_area.add_theme_constant_override("separation", 2)
 	stats_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_half.add_child(stats_area)
+	stats_wrapper.add_child(stats_area)
 
 	# Stats row: 4 bold color-coded numbers (HP/DMG/SHD/SPD)
 	var stats_row: HBoxContainer = HBoxContainer.new()
@@ -209,13 +235,28 @@ func _build_detail_vbox() -> VBoxContainer:
 	bottom_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(bottom_half)
 
-	# Title row — 10% of bottom half
+	# Title row — 10% of bottom half, wrapped in a guild-bordered panel
+	var title_wrapper: PanelContainer = PanelContainer.new()
+	title_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	title_wrapper.size_flags_stretch_ratio = 0.1
+	title_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_border_style = StyleBoxFlat.new()
+	_title_border_style.bg_color = Color(0.05, 0.05, 0.1, 0.2)
+	_title_border_style.set_border_width_all(1)
+	_title_border_style.border_color = Color.GRAY
+	_title_border_style.set_corner_radius_all(3)
+	_title_border_style.content_margin_top = 2
+	_title_border_style.content_margin_bottom = 2
+	_title_border_style.content_margin_left = 6
+	_title_border_style.content_margin_right = 6
+	title_wrapper.add_theme_stylebox_override("panel", _title_border_style)
+	bottom_half.add_child(title_wrapper)
+
 	var title_row: HBoxContainer = HBoxContainer.new()
 	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	title_row.size_flags_stretch_ratio = 0.1
 	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_half.add_child(title_row)
+	title_wrapper.add_child(title_row)
 
 	_card_name_label = Label.new()
 	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -302,35 +343,37 @@ func _build_detail_vbox() -> VBoxContainer:
 	class_inner_vbox.add_child(_flavor_text_label)
 
 	# Type/rarity footer — 10% of bottom half.
-	# Card type left-aligned, rarity name right-aligned in its rarity color.
-	var type_rarity_row: HBoxContainer = HBoxContainer.new()
-	type_rarity_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	type_rarity_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	type_rarity_row.size_flags_stretch_ratio = 0.1
-	type_rarity_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_half.add_child(type_rarity_row)
+	# Guild dark bg, card type centered in rarity color (enlarged). _rarity_label left null.
+	var rarity_wrapper: PanelContainer = PanelContainer.new()
+	rarity_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rarity_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rarity_wrapper.size_flags_stretch_ratio = 0.1
+	rarity_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rarity_panel_style = StyleBoxFlat.new()
+	_rarity_panel_style.bg_color = Color(0.08, 0.08, 0.12)
+	_rarity_panel_style.set_border_width_all(1)
+	_rarity_panel_style.border_color = Color.GRAY
+	_rarity_panel_style.corner_radius_bottom_left = 3
+	_rarity_panel_style.corner_radius_bottom_right = 3
+	_rarity_panel_style.content_margin_top = 2
+	_rarity_panel_style.content_margin_bottom = 2
+	_rarity_panel_style.content_margin_left = 4
+	_rarity_panel_style.content_margin_right = 4
+	rarity_wrapper.add_theme_stylebox_override("panel", _rarity_panel_style)
+	bottom_half.add_child(rarity_wrapper)
 
 	_type_label = Label.new()
 	_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_type_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_type_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_type_label.add_theme_font_size_override("font_size", 11)
+	_type_label.add_theme_font_size_override("font_size", 13)
 	_type_label.add_theme_color_override("font_color", Color.WHITE)
-	_type_label.add_theme_constant_override("outline_size", 1)
+	_type_label.add_theme_constant_override("outline_size", 2)
 	_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_type_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	type_rarity_row.add_child(_type_label)
-
-	_rarity_label = Label.new()
-	_rarity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rarity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_rarity_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_rarity_label.add_theme_font_size_override("font_size", 11)
-	_rarity_label.add_theme_color_override("font_color", Color.WHITE)
-	_rarity_label.add_theme_constant_override("outline_size", 1)
-	_rarity_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_rarity_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	type_rarity_row.add_child(_rarity_label)
+	rarity_wrapper.add_child(_type_label)
+	# _rarity_label stays null — card type in rarity color replaces the separate rarity badge
 
 	return main_vbox
 
@@ -390,6 +433,9 @@ func _scale_fonts() -> void:
 # ---------------------------------------------------------------------------
 
 func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
+	# Ensure guild accent is set before styling ability cells (in case apply_guild_style wasn't called first)
+	_current_guild_accent = Constants.GUILD_ALT_COLORS.get(card.definition.faction, _current_guild_accent)
+
 	# Stats — live effective values (large colored numbers)
 	_hp_stat.text = str(card.current_hp)
 	_dmg_stat.text = str(card.get_effective_attack())
@@ -434,12 +480,14 @@ func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_p
 
 func _update_type_rarity(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
-	var rarity_str: String = Constants.Rarity.keys()[card.definition.rarity]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
+	var guild_dark: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 
 	_type_label.text = type_str
-	_rarity_label.text = rarity_str
-	_rarity_label.add_theme_color_override("font_color", rarity_color)
+	_type_label.add_theme_color_override("font_color", rarity_color)
+
+	if _rarity_panel_style != null:
+		_rarity_panel_style.bg_color = guild_dark
 
 func _update_flavor_text(card: TCGCardInstance) -> void:
 	if card.definition.flavor_text != null and card.definition.flavor_text != "":

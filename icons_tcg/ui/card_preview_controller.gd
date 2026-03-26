@@ -86,6 +86,7 @@ func hide_preview() -> void:
 ## Used to embed this as a static detail view — no hover delay, no absolute positioning.
 ## Call again whenever the card data changes.
 func show_card_static(card: TCGCardInstance) -> void:
+	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, false, null, true)
 	_populate_gear_slots(card)
 	_style_preview_for_guild(card.definition.faction)
@@ -104,7 +105,7 @@ func _build_preview_panel() -> void:
 	_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Default style — overridden per-card by _style_preview_for_guild()
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.92)
+	style.bg_color = Color(0.05, 0.05, 0.1, 0.05)
 	style.border_color = Color(0.3, 0.3, 0.5, 0.8)
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(6)
@@ -171,6 +172,7 @@ func _show_pending() -> void:
 	_pending_card = null
 	_pending_board_state = null
 	_hover_timer = 0.0
+	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, is_hand, board_state, is_player)
 	_populate_gear_slots(card)
 	_style_preview_for_guild(card.definition.faction)
@@ -226,9 +228,9 @@ func _position_preview(hovered_card_global_pos: Vector2) -> void:
 func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
-	# Background: minimal darkening, much more transparent
+	# 5% opacity overlay — barely tints, keeps the card art visible
 	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
-	bg_color.a = 0.35
+	bg_color.a = 0.05
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
 	style.border_color = guild_accent  # accent color for border
