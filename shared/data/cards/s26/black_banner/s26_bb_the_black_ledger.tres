@@ -5,9 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Black Ledger"
-description = ""
-keyword = &""
+ability_name = "Ledger Draw"
+description = "At upkeep: if any steal was performed this match, draw 1 card."
+keyword = &"STEAL_GEAR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"STEAL_GEAR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_the_black_ledger"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Every transaction, recorded. Every debt, collected."
 original_csv_id = ""

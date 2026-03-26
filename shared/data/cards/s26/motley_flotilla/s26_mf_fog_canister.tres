@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Fog Canister"
-description = ""
+ability_name = "Fog Release"
+description = "Apply Fog to entire board for 2 turns (50% miss chance on all creatures)."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_fog_canister"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "All stages need good atmosphere."
 original_csv_id = ""

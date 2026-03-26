@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Twilight Tincture"
-description = ""
-keyword = &""
+ability_name = "Dual Mode"
+description = "Target CA Scholar can Research (generate RP) in Attack stance for 1 turn."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_twilight_tincture"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "A brief window of dual-mode operation."
 original_csv_id = ""

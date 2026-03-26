@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Arms Dealer ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Strip All"
+description = "FIRE damage + strip ALL gear from target, add to hand."
+keyword = &"STEAL_GEAR"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Arms Dealer DEF"
-description = ""
-keyword = &""
+ability_name = "Free Equip"
+description = "Equip any gear from hand to any friendly creature for free."
+keyword = &"STEAL_GEAR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 0
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Arms Dealer Class"
-description = ""
-keyword = &""
+ability_name = "Dual Equip"
+description = "All friendly Banner creatures can equip 2 gear simultaneously. Stolen gear is bonus (doesn't count toward limit)."
+keyword = &"STEAL_GEAR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,9 +54,9 @@ faction = 12
 living_type = 0
 hp = 5
 attack = 3
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
+defense = 2
+speed = 2
+keywords = Array[StringName]([&"STEAL_GEAR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_arms_dealer"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She doesn't sell weapons. She redistributes them."
 original_csv_id = ""

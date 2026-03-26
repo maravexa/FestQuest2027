@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Menagerie Keeper ATK"
-description = ""
-keyword = &""
+ability_name = "Nature's Touch"
+description = "HEAL adjacent friendly creatures 1 HP."
+keyword = &"STAGEHAND"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 6
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Menagerie Keeper DEF"
-description = ""
+ability_name = "Keeper's Mend"
+description = "Heal all friendly Flotilla creatures on BOTH boards 1 HP."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Menagerie Keeper Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 6
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,10 +52,10 @@ card_class = 1
 subclass = "Menagerie Keeper"
 faction = 9
 living_type = 0
-hp = 3
+hp = 4
 attack = 2
-defense = 1
-speed = 1
+defense = 2
+speed = 2
 keywords = Array[StringName]([&"STAGEHAND"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_menagerie_keeper"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She feeds the things that bite. They love her for it."
 original_csv_id = ""

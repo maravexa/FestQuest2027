@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Barnacle Brawler ATK"
-description = ""
+ability_name = "Brawler's Punch"
+description = "PHYSICAL damage to target."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,20 +18,20 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Barnacle Brawler DEF"
-description = ""
-keyword = &""
+ability_name = "Salvage Scavenge"
+description = "SALVAGE: take Gear from either graveyard. RETROFIT passive: gain +1 max HP per any card death on board."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Barnacle Brawler Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
@@ -53,7 +53,7 @@ subclass = "Barnacle Brawler"
 faction = 10
 living_type = 0
 hp = 2
-attack = 2
+attack = 1
 defense = 1
 speed = 1
 keywords = Array[StringName]([&"SALVAGE", &"RETROFIT"])
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_barnacle_brawler"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "He started small. Everything that died made him bigger."
 original_csv_id = ""

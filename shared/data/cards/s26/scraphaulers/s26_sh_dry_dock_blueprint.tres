@@ -5,11 +5,11 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Dry Dock Blueprint"
-description = ""
-keyword = &""
+ability_name = "Dry Dock"
+description = "Target friendly ScrapHauler immediately performs a Retrofit: gains +2 max HP and +1 DEF."
+keyword = &"RETROFIT"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RETROFIT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_dry_dock_blueprint"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Read the blueprint. Build the solution."
 original_csv_id = ""

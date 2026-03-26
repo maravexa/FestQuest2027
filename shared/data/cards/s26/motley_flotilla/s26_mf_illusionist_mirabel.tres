@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Illusionist Mirabel ATK"
-description = ""
+ability_name = "Hex Confusion"
+description = "HEX damage + 50% chance target attacks an ally next turn."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 50
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Illusionist Mirabel DEF"
-description = ""
+ability_name = "Fog Decoy"
+description = "Create Fog Decoy (0 ATK, 3 HP, draws attacks, dies after 1 hit) in an empty friendly slot."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 3
 speed_modifier = 0
-attack_type = 0
-element = 8
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Illusionist Mirabel Class"
-description = ""
+ability_name = "Extended Fog"
+description = "Fog duration from all sources +1 turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,8 +54,8 @@ faction = 9
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
-speed = 1
+defense = 2
+speed = 2
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_illusionist_mirabel"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The best trick is making them doubt what's real."
 original_csv_id = ""

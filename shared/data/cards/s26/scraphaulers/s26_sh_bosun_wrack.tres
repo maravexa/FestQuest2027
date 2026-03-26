@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Bosun Wrack ATK"
-description = ""
+ability_name = "Wrack Shove"
+description = "PHYSICAL damage + push target to different row position."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,22 +18,22 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Bosun Wrack DEF"
-description = ""
-keyword = &""
+ability_name = "Icon Salvage"
+description = "SALVAGE: MINION or GEAR from either graveyard."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bosun Wrack Class"
-description = ""
-keyword = &""
+ability_name = "Retrofit Booster"
+description = "All Retrofit creatures gain +2 HP per death instead of +1."
+keyword = &"RETROFIT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -52,11 +52,11 @@ card_class = 0
 subclass = "Bosun Wrack"
 faction = 10
 living_type = 0
-hp = 4
+hp = 3
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"SALVAGE", &"RETROFIT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_bosun_wrack"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Build them up. Build them stronger. Build them again."
 original_csv_id = ""

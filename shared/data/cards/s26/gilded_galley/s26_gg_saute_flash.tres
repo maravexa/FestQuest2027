@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Saute Flash ATK"
-description = ""
+ability_name = "Flash Sauté"
+description = "FIRE damage + apply 1 fire pip. Gain +1 combat turn per enemy creature currently on fire."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Saute Flash DEF"
-description = ""
+ability_name = "Quick Step"
+description = "+1 SPD to self this turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 0
+speed_modifier = 1
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Saute Flash Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,9 +52,9 @@ card_class = 1
 subclass = "Saute Flash"
 faction = 11
 living_type = 0
-hp = 2
+hp = 3
 attack = 2
-defense = 1
+defense = 2
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_saute_flash"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The kitchen speeds up under pressure. She is the pressure."
 original_csv_id = ""

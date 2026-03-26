@@ -5,12 +5,12 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Counterfeit Coins"
-description = ""
+ability_name = "Counterfeit Boost"
+description = "+1 ATK and +1 SPD, but 20% chance each turn to lose 1 Shield (unreliable currency)."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 5
 elemental_chance = 0
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_counterfeit_coins"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Looks real enough in bad lighting."
 original_csv_id = ""

@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tattoo of the Still Water"
-description = ""
+ability_name = "Still Water Ink"
+description = "+2 DEF, cannot be forced to change stance for 2 turns."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 5
+attack_type = 1
+element = 2
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_tattoo_still_water"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Calm water runs deepest."
 original_csv_id = ""

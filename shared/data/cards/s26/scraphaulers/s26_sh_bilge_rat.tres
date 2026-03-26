@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Bilge Rat ATK"
-description = ""
+ability_name = "Rat Bite"
+description = "POISON damage + apply 1 poison pip. On death: deal 2 poison pips to killer."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 3
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Bilge Rat DEF"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Undying Salvage"
+description = "SALVAGE: when Salvaged from own graveyard, return with +2 ATK."
+keyword = &"SALVAGE"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 3
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bilge Rat Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 3
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,7 +52,7 @@ card_class = 1
 subclass = "Bilge Rat"
 faction = 10
 living_type = 0
-hp = 3
+hp = 2
 attack = 2
 defense = 1
 speed = 1
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_bilge_rat"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Kill him. He comes back angry. Angrier."
 original_csv_id = ""

@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Unknown Currency"
-description = ""
+ability_name = "Unknown Payment"
+description = "Pay 2 HP from any friendly creature: deal 3 damage to any target (type and element vary)."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_the_unknown_currency"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The value is subjective. The pain is not."
 original_csv_id = ""

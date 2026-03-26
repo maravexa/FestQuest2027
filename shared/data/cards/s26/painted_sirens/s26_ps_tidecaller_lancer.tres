@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tidecaller Lancer ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Tide Lance"
+description = "STORM damage + target's next attack is redirected to a random target."
+keyword = &"NOTE_B"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 1
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Tidecaller Lancer DEF"
-description = ""
+ability_name = "Reef Guard"
+description = "Adjacent Siren with lowest HP gains +2 Shield."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 1
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Tidecaller Lancer Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -55,7 +55,7 @@ living_type = 0
 hp = 2
 attack = 2
 defense = 1
-speed = 1
+speed = 2
 keywords = Array[StringName]([&"NOTE_B", &"CHARM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_tidecaller_lancer"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The tide doesn't ask permission."
 original_csv_id = ""

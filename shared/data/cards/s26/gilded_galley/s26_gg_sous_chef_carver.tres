@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Sous Chef Carver ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Carver's Blade"
+description = "PHYSICAL damage. DEVOUR: if target's current HP < self's current HP, destroy target instantly and gain MAX_HEALTH equal to target's remaining HP."
+keyword = &"DEVOUR"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,20 +18,20 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Sous Chef Carver DEF"
-description = ""
+ability_name = "Chef's Guard"
+description = "+2 DEF to self."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Sous Chef Carver Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
@@ -52,9 +52,9 @@ card_class = 1
 subclass = "Sous Chef Carver"
 faction = 11
 living_type = 0
-hp = 2
+hp = 3
 attack = 2
-defense = 1
+defense = 2
 speed = 1
 keywords = Array[StringName]([&"DEVOUR"])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_sous_chef_carver"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "He doesn't waste a cut. He doesn't waste anything."
 original_csv_id = ""

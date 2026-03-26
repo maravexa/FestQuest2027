@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Patchwork Armor"
-description = ""
-keyword = &""
+ability_name = "Patchwork Defense"
+description = "+2 DEF. When a death occurs on board: gain +1 Shield."
+keyword = &"RETROFIT"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_patchwork_armor"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Every plate was someone else's problem once."
 original_csv_id = ""

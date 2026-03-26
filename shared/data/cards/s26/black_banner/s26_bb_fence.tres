@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Fence ATK"
-description = ""
+ability_name = "Fence Hex"
+description = "HEX damage + look at opponent's hand."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Fence DEF"
-description = ""
-keyword = &""
+ability_name = "Stolen Goods Draw"
+description = "When a friendly creature steals anything: draw 1 card."
+keyword = &"STEAL_GEAR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 8
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Fence Class"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Value Inflator"
+description = "Stolen gear on friendly creatures grants +1 bonus to all stat bonuses."
+keyword = &"STEAL_GEAR"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,9 +54,9 @@ faction = 12
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"STEAL_GEAR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_fence"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Everything stolen is worth more to the right buyer."
 original_csv_id = ""

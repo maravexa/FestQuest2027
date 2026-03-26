@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tattoo of the Siren's Mark"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Siren's Mark"
+description = "Marked creature takes +50% damage from Sirens for 3 turns."
+keyword = &"CHARM"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"CHARM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_tattoo_sirens_mark"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Once marked, the song finds you."
 original_csv_id = ""

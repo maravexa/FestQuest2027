@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Current Runner ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Storm Rush"
+description = "STORM damage. When Elemental Scrapper activates: gain +1 SPD for 2 turns."
+keyword = &"ELEMENTAL_SCRAPPER"
+damage_modifier = 2
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
+speed_modifier = 1
+attack_type = 2
 element = 1
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Current Runner DEF"
-description = ""
-keyword = &""
+ability_name = "Runner Salvage"
+description = "SALVAGE: take from either graveyard. ELEMENTAL_SCRAPPER passive active."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Current Runner Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -53,7 +53,7 @@ subclass = "Current Runner"
 faction = 10
 living_type = 0
 hp = 2
-attack = 2
+attack = 1
 defense = 1
 speed = 1
 keywords = Array[StringName]([&"SALVAGE", &"ELEMENTAL_SCRAPPER"])
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_current_runner"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Fast enough to outrun what she scavenged."
 original_csv_id = ""

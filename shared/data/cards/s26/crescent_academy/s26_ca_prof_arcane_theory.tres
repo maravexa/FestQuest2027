@@ -5,36 +5,36 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Arcane Theory ATK"
-description = ""
+ability_name = "Arcane Bolt"
+description = "MAGIC damage to target."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 4
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Arcane Theory DEF"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Arcane Rally"
+description = "All CA creature abilities deal +1 damage this turn."
+keyword = &"RESEARCH"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Arcane Theory Class"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Theory Doctrine"
+description = "AURA: all CA creature spell and ability damage +1 per 3 RP accumulated."
+keyword = &"RESEARCH"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -54,9 +54,9 @@ faction = 7
 living_type = 1
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_prof_arcane_theory"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Pure theory has the purest applications."
 original_csv_id = ""

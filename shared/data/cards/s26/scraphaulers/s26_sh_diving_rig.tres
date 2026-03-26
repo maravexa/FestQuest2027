@@ -5,9 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Diving Rig"
-description = ""
-keyword = &""
+ability_name = "Salvage Rig"
+description = "Equip to target creature: that creature gains SALVAGE for 3 turns."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"SALVAGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_diving_rig"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Everything below is worth something."
 original_csv_id = ""

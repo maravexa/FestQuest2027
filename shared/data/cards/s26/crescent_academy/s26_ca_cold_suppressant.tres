@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Cold Suppressant"
-description = ""
+ability_name = "Status Cleanse"
+description = "Remove all negative status effects from target CA creature instantly."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 5
+attack_type = 1
+element = 2
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_cold_suppressant"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "For a few hours, the cold stops. That's enough."
 original_csv_id = ""

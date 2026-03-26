@@ -5,38 +5,38 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Voltaics ATK"
-description = ""
+ability_name = "Lightning Surge"
+description = "STORM damage + apply 1 storm pip."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 1
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Voltaics DEF"
-description = ""
-keyword = &""
+ability_name = "Current Rally"
+description = "All CA creatures gain +1 SPD this turn."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
+speed_modifier = 1
+attack_type = 1
 element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Voltaics Class"
-description = ""
-keyword = &""
+ability_name = "Speed Doctrine"
+description = "AURA: all CA creatures gain +1 SPD per 3 RP accumulated."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 1
 elemental_chance = 0
@@ -54,9 +54,9 @@ faction = 7
 living_type = 1
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_prof_voltaics"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Lightning teaches patience. It arrives exactly when it means to."
 original_csv_id = ""

@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Empress Rachel ATK"
-description = ""
+ability_name = "Dread Aura"
+description = "DREAD_AURA: all enemies lose 1 DMG, +1 per 5 Blood Tax stacks."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 7
+attack_type = 2
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Empress Rachel DEF"
-description = ""
+ability_name = "War Cry"
+description = "WAR_CRY: all allies gain +1 DMG, +1 per 5 Blood Tax stacks."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 7
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Empress Rachel Class"
-description = ""
+ability_name = "Blood Tax"
+description = "BLOOD_TAX: all kills on board increment counter. Every 5 stacks: all aura bonuses +1."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 7
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -53,10 +53,10 @@ subclass = "Empress Rachel"
 faction = 6
 living_type = 1
 hp = 6
-attack = 3
+attack = 4
 defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"BLOODLUST_FURY", &"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &"s26_cc_empress_rachel"
 creature_tag = &"s26_cc_empress_rachel"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She doesn't need to fight. Everything that dies makes her stronger."
 original_csv_id = ""

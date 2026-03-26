@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Eighth Sea Compass"
-description = ""
+ability_name = "Eighth Sea Scry"
+description = "SCRY_SELF: look at top 3 cards in own deck, reorder them."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_eighth_sea_compass"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The eighth sea doesn't exist. The compass disagrees."
 original_csv_id = ""

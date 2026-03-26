@@ -5,16 +5,16 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Sunscreen Salve"
-description = ""
-keyword = &""
+ability_name = "Elemental Ward"
+description = "Target creature immune to FIRE and STORM damage for 1 turn."
+keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
-elemental_resistances = Array[int]([])
+elemental_resistances = Array[int]([0, 1])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_sunscreen_salve"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Ninety-six percent UV absorption. Mara considers this adequate."
 original_csv_id = ""

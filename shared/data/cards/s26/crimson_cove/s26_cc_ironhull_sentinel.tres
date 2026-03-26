@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Ironhull Sentinel ATK"
-description = ""
+ability_name = "Iron Fist"
+description = "PHYSICAL damage to target."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,20 +18,20 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Ironhull Sentinel DEF"
-description = ""
-keyword = &""
+ability_name = "Hull Brace"
+description = "Gain +2 DEF this turn."
+keyword = &"BLOODLUST_ARMOR"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Ironhull Sentinel Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
@@ -53,9 +53,9 @@ subclass = "Ironhull Sentinel"
 faction = 6
 living_type = 1
 hp = 2
-attack = 2
+attack = 3
 defense = 1
-speed = 1
+speed = 2
 keywords = Array[StringName]([&"BLOODLUST_ARMOR", &"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_ironhull_sentinel"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She doesn't dodge. She doesn't need to."
 original_csv_id = ""

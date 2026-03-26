@@ -5,15 +5,15 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tattoo of the Burning Tide"
-description = ""
+ability_name = "Burning Tide Ink"
+description = "+2 ATK, attacks apply 1 fire pip for 2 turns."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
-elemental_chance = 0
+element = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_tattoo_burning_tide"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The ink burns. That's how you know it's working."
 original_csv_id = ""

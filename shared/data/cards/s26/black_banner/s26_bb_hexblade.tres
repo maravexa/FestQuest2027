@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Hexblade ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Hex Strike"
+description = "HEX damage. STEAL_STATS on-hit: copy target's highest stat bonus for 2 turns."
+keyword = &"STEAL_STATS"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Hexblade DEF"
-description = ""
+ability_name = "Stat Drain"
+description = "-1 ATK to target for 1 turn."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Hexblade Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,7 +52,7 @@ card_class = 1
 subclass = "Hexblade"
 faction = 12
 living_type = 0
-hp = 2
+hp = 3
 attack = 2
 defense = 1
 speed = 1
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_hexblade"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She takes what makes you strong."
 original_csv_id = ""

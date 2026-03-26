@@ -5,41 +5,41 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Fire Marshal Scorch ATK"
-description = ""
+ability_name = "Scorch Wave"
+description = "FIRE damage to target + all adjacent enemies."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Fire Marshal Scorch DEF"
-description = ""
+ability_name = "Fire Rally"
+description = "All friendly Galley creatures gain +1 ATK per enemy currently on fire."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Fire Marshal Scorch Class"
-description = ""
+ability_name = "Fire Spread"
+description = "When fire pip ticks on enemy: 25% chance to apply 1 additional pip (fire spreads)."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 0
-elemental_chance = 0
+elemental_chance = 25
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -54,7 +54,7 @@ faction = 11
 living_type = 0
 hp = 5
 attack = 3
-defense = 1
+defense = 3
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_fire_marshal_scorch"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The fire marshal doesn't stop fires. He starts better ones."
 original_csv_id = ""

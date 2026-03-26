@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Smoke Bomb"
-description = ""
-keyword = &""
+ability_name = "Smoke Exit"
+description = "Target Performer on enemy board gains +2 Shield and Vanishes (returns to home board)."
+keyword = &"VANISH"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"VANISH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_smoke_bomb"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The classic exit. Always effective."
 original_csv_id = ""

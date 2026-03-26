@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Silver-Edge Blade"
-description = ""
+ability_name = "Silver Cut"
+description = "+1 ATK. Attacks bypass 50% of target's DEF."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_silver_edge_blade"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Forged from melted chains. Cuts through anything."
 original_csv_id = ""

@@ -5,9 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Efficiency Engine"
-description = ""
-keyword = &""
+ability_name = "Efficiency Boost"
+description = "While equipped: RETROFIT grants +2 HP per death instead of +1."
+keyword = &"RETROFIT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RETROFIT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_efficiency_engine"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Maximize throughput. Minimize waste."
 original_csv_id = ""
