@@ -146,7 +146,8 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 			return mod_texture
 
 	for season_folder: String in ["s25", "s26", "s27"]:
-		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(card_id) + ".png"
+		var filename: String = str(card_id).trim_prefix(season_folder + "_")
+		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + filename + ".png"
 		if ResourceLoader.exists(path):
 			var texture: Texture2D = load(path) as Texture2D
 			if texture:
@@ -161,7 +162,6 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 			return texture
 
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
-	_texture_cache[card_id] = null
 	return null
 
 ## Preloads all card textures into cache at startup to prevent pop-in during gameplay.
