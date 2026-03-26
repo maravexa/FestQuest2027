@@ -67,9 +67,8 @@ func _update_font_sizes() -> void:
 		_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
 		_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	if _type_label != null:
-		_type_label.add_theme_font_size_override("font_size", 12)
+		_type_label.add_theme_font_size_override("font_size", 14)
 		_type_label.add_theme_constant_override("outline_size", 3)
-		_type_label.add_theme_color_override("font_color", Color.WHITE)
 		_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	if _spawn_cost_label != null:
 		_spawn_cost_label.add_theme_font_size_override("font_size", 12)
@@ -208,7 +207,7 @@ func _build_ui() -> void:
 
 	_type_label = Label.new()
 	_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	type_row_content.add_child(_type_label)
 
 	_spawn_cost_label = Label.new()
@@ -260,8 +259,10 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_guild_color = guild_accent
 	_guild_accent = guild_accent
 
-	# Stats bar: dark bg + guild accent border
-	_stats_panel_style.bg_color = guild_dark
+	# Stats bar: mid-translucent blend — brighter than full guild_dark but not full fill
+	var stats_bg: Color = guild_dark.lerp(guild_fill, 0.35)
+	stats_bg.a = 0.55
+	_stats_panel_style.bg_color = stats_bg
 	_stats_panel_style.border_color = guild_accent
 	_stats_panel_style.set_border_width_all(1)
 
@@ -307,10 +308,11 @@ func setup(card: TCGCardInstance, index: int) -> void:
 func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
+	var guild_dark_col: Color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 
-	# Rarity footer: rarity bg + guild accent border (fresh per call — not cacheable across guilds)
+	# Rarity footer: guild dark bg + guild accent border, type text in rarity color centered
 	var rarity_style := StyleBoxFlat.new()
-	rarity_style.bg_color = rarity_color
+	rarity_style.bg_color = guild_dark_col
 	rarity_style.border_color = _guild_accent
 	rarity_style.set_border_width_all(1)
 	rarity_style.corner_radius_bottom_left = 2
@@ -322,6 +324,8 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	_type_row_panel.add_theme_stylebox_override("panel", rarity_style)
 
 	_type_label.text = type_str
+	_type_label.add_theme_color_override("font_color", rarity_color)
+	_type_label.add_theme_font_size_override("font_size", 14)
 
 	var cost := card.get_spawn_cost()
 	if card.definition.card_class in [Constants.CardClass.ICON, Constants.CardClass.MINION]:
