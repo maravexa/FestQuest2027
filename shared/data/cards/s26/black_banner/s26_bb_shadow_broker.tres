@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Shadow Broker ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Ability Theft"
+description = "HEX damage. STEAL_ABILITY: copy target's ATK ability for 2 turns (replaces own)."
+keyword = &"STEAL_ABILITY"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Shadow Broker DEF"
-description = ""
-keyword = &""
+ability_name = "Defense Copy"
+description = "Copy target's DEF ability for 2 turns."
+keyword = &"STEAL_ABILITY"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Shadow Broker Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -53,8 +53,8 @@ subclass = "Shadow Broker"
 faction = 12
 living_type = 0
 hp = 3
-attack = 2
-defense = 1
+attack = 3
+defense = 2
 speed = 1
 keywords = Array[StringName]([&"STEAL_ABILITY"])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_shadow_broker"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Identity is flexible when you're paid enough."
 original_csv_id = ""

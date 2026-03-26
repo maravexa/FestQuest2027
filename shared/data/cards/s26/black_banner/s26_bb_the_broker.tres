@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Broker ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Black Seal Contract"
+description = "STEAL_CARD: look at opponent's hand, take 1 card permanently."
+keyword = &"STEAL_ABILITY"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "The Broker DEF"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Bounty Contract"
+description = "BLACK_SEAL_CONTRACT: place Bounty on enemy creature. Killer gains +3 all stats permanently."
+keyword = &"STEAL_STATS"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 8
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "The Broker Class"
-description = ""
-keyword = &""
+ability_name = "Market Manipulation"
+description = "MARKET_MANIPULATION: all Steal effects +1 range. After 3 Steals: THE_CONTRACT (each future Steal also deals 2 damage)."
+keyword = &"STEAL_GEAR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -55,8 +55,8 @@ living_type = 0
 hp = 6
 attack = 3
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
+speed = 2
+keywords = Array[StringName]([&"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &"s26_bb_the_broker"
 creature_tag = &"s26_bb_the_broker"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The price is the price. And the price just went up."
 original_csv_id = ""

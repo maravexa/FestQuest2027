@@ -5,36 +5,36 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Muse Hannah ATK"
-description = ""
+ability_name = "Siren's Muse"
+description = "SCRY_SELF + all friendly Sirens gain +1 SPD this turn."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
+speed_modifier = 1
+attack_type = 2
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "The Muse Hannah DEF"
-description = ""
-keyword = &""
+ability_name = "Siren's Lament"
+description = "SIRENS_LAMENT: apply CHARM to ALL enemy creatures for 1 turn."
+keyword = &"CHARM"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "The Muse Hannah Class"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Siren's Presence"
+description = "SIRENS_PRESENCE: -1 Shield to all enemies (passive). All Chords treated as amplified."
+keyword = &"CHARM"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -55,8 +55,8 @@ living_type = 0
 hp = 6
 attack = 3
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
+speed = 3
+keywords = Array[StringName]([&"CHARM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &"s26_ps_the_muse_hannah"
 creature_tag = &"s26_ps_the_muse_hannah"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She painted the sunrise from memory. It wept."
 original_csv_id = ""

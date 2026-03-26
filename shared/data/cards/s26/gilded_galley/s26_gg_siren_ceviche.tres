@@ -6,14 +6,14 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Siren Ceviche"
-description = ""
+description = "Apply 1 poison pip AND 1 frost pip to target."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
+attack_type = 2
+element = 3
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_siren_ceviche"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Raw, bright, deadly. Pairs well with regret."
 original_csv_id = ""

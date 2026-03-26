@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tattoo of the Deep"
-description = ""
+ability_name = "Deep Mark"
+description = "Friendly: +3 all stats. Enemy: -2 ATK, Note effects suppressed for 2 turns."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_tattoo_deep"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The deep marks everyone differently."
 original_csv_id = ""

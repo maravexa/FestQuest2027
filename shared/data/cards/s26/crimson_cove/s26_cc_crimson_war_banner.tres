@@ -5,12 +5,12 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Crimson War Banner"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "War Banner"
+description = "+1 ATK all Cove creatures. +1 SPD to Haste creatures. At Blood Tax 10: +1 all stats permanently."
+keyword = &"HASTE"
+damage_modifier = 1
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 5
 elemental_chance = 0
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_crimson_war_banner"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The banner has flown over a hundred victories. Soon a hundred and one."
 original_csv_id = ""

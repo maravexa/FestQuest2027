@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "The Bastille Keeper ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Silence Strike"
+description = "MAGIC damage + silence target abilities for 1 turn."
+keyword = &"VANISH"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 4
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "The Bastille Keeper DEF"
-description = ""
-keyword = &""
+ability_name = "Infiltrator's Shield"
+description = "All friendly Flotilla creatures on enemy board gain +2 Shield."
+keyword = &"VANISH"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 4
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "The Bastille Keeper Class"
-description = ""
-keyword = &""
+ability_name = "Bastille Lock"
+description = "VANISH. When on enemy back row: adjacent enemy Icons' passives are suppressed."
+keyword = &"VANISH"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 4
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,9 +54,9 @@ faction = 9
 living_type = 0
 hp = 5
 attack = 3
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
+defense = 3
+speed = 2
+keywords = Array[StringName]([&"VANISH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_bastille_keeper"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Seven locks. Four keys. Two questions. No answers."
 original_csv_id = ""

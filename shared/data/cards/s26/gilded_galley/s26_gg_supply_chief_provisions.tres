@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Supply Chief Provisions ATK"
-description = ""
+ability_name = "Mass Heal"
+description = "HEAL all friendly creatures 2 HP."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 6
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Supply Chief Provisions DEF"
-description = ""
+ability_name = "Supply Draw"
+description = "Draw 2 cards. If either is a Recipe, can play immediately for free."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 6
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Supply Chief Provisions Class"
-description = ""
+ability_name = "Hardtack Supply"
+description = "At upkeep: generate 1 free Hardtack Ration in hand."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 6
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,7 +54,7 @@ faction = 11
 living_type = 0
 hp = 5
 attack = 3
-defense = 1
+defense = 3
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_supply_chief_provisions"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The supply line never breaks. She won't allow it."
 original_csv_id = ""

@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Crimson Flintlock"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Flintlock Shot"
+description = "+1 ATK. Can attack back-row directly, bypassing front row."
+keyword = &"DIRECT"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_crimson_flintlock"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Officers first."
 original_csv_id = ""

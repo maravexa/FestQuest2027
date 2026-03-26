@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tinker-Chief Rivet ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Element Grant"
+description = "Target friendly creature immediately adopts element + gains +1 ATK."
+keyword = &"ELEMENTAL_SCRAPPER"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Tinker-Chief Rivet DEF"
-description = ""
-keyword = &""
+ability_name = "Enhanced Salvage"
+description = "SALVAGE: MINION or GEAR. Salvaged creature returns with +1 all stats."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 0
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Tinker-Chief Rivet Class"
-description = ""
-keyword = &""
+ability_name = "Instant Return"
+description = "Salvaged creatures that are replayed skip Awakening (return Active)."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,9 +54,9 @@ faction = 10
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"SALVAGE", &"ELEMENTAL_SCRAPPER"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_tinker_chief_rivet"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Rebuilt is always better than original."
 original_csv_id = ""

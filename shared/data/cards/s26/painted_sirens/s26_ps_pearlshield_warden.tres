@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Pearlshield Warden ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Frost Shard"
+description = "FROST damage + apply 1 frost pip."
+keyword = &"NOTE_D"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 2
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Pearlshield Warden DEF"
-description = ""
+ability_name = "Pearl Shield"
+description = "Friendly Siren with lowest HP gains +2 Shield."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 2
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Pearlshield Warden Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 2
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -55,7 +55,7 @@ living_type = 0
 hp = 2
 attack = 2
 defense = 1
-speed = 1
+speed = 2
 keywords = Array[StringName]([&"NOTE_D"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_pearlshield_warden"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The reef remembers every ship that tried to pass."
 original_csv_id = ""

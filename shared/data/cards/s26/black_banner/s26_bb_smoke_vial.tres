@@ -5,15 +5,15 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Smoke Vial"
-description = ""
+ability_name = "Smoke Cloud"
+description = "All enemy creatures have 50% chance to miss their attacks this turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
-elemental_chance = 0
+elemental_chance = 50
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_smoke_vial"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Can't steal what you can't see. Also can't fight it."
 original_csv_id = ""

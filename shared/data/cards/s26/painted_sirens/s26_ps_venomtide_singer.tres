@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Venomtide Singer ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Venom Song"
+description = "POISON damage + apply 1 poison pip + target's next ability costs +1."
+keyword = &"NOTE_H"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 3
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Venomtide Singer DEF"
-description = ""
+ability_name = "Tide Poison"
+description = "Apply 1 poison pip to a random enemy."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 3
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Venomtide Singer Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 3
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,10 +52,10 @@ card_class = 1
 subclass = "Venomtide Singer"
 faction = 8
 living_type = 0
-hp = 3
-attack = 2
+hp = 2
+attack = 3
 defense = 1
-speed = 1
+speed = 3
 keywords = Array[StringName]([&"NOTE_H"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_venomtide_singer"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She sings in a key that makes your blood curdle."
 original_csv_id = ""

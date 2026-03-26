@@ -5,11 +5,11 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Boarding Hook"
-description = ""
+ability_name = "Hook and Hold"
+description = "+1 ATK. On kill: gain +2 Shield."
 keyword = &""
-damage_modifier = 0
-shield_modifier = 0
+damage_modifier = 1
+shield_modifier = 2
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_boarding_hook"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "What you take, you keep."
 original_csv_id = ""

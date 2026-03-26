@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Iron Cutlass"
-description = ""
+ability_name = "Iron Edge"
+description = "+2 ATK. Attacks deal PHYSICAL damage regardless of base element."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_cc_iron_cutlass"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Standard issue. Cuts through anything standard."
 original_csv_id = ""

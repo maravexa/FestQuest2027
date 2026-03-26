@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Shorewalker's Elixir"
-description = ""
-keyword = &""
+ability_name = "Elemental Immunity"
+description = "Target creature ignores elemental weakness for 3 turns."
+keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_shorewalkers_elixir"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Eight hours of shore. Three hundred years of waiting."
 original_csv_id = ""

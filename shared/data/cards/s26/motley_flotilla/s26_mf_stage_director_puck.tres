@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Stage Director Puck ATK"
-description = ""
+ability_name = "Stage Direction"
+description = "PHYSICAL damage to target."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,22 +18,22 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Stage Director Puck DEF"
-description = ""
-keyword = &""
+ability_name = "Performer's Shield"
+description = "Friendly Performer on enemy board gains +2 DEF until your next turn."
+keyword = &"VANISH"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Stage Director Puck Class"
-description = ""
-keyword = &""
+ability_name = "Entrance Dividend"
+description = "When a Performer Vanishes to enemy board, draw 1 card."
+keyword = &"VANISH"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -54,9 +54,9 @@ faction = 9
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
+defense = 2
+speed = 2
+keywords = Array[StringName]([&"VANISH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_stage_director_puck"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Every entrance. Every exit. Puck decides."
 original_csv_id = ""

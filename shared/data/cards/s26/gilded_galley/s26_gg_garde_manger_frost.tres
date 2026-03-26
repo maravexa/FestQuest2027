@@ -5,35 +5,35 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Garde Manger Frost ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Frost Prep"
+description = "FROST damage + apply 1 frost pip."
+keyword = &"DEVOUR"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 2
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Garde Manger Frost DEF"
-description = ""
-keyword = &""
+ability_name = "Devour Shield"
+description = "When a friendly creature Devours: all friendlies gain +1 Shield."
+keyword = &"DEVOUR"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
-attack_type = 0
-element = 2
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Garde Manger Frost Class"
-description = ""
-keyword = &""
+ability_name = "Cold Threshold"
+description = "All Devourers gain +2 to Devour HP threshold (can eat creatures up to 2 HP higher than own current HP)."
+keyword = &"DEVOUR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -54,9 +54,9 @@ faction = 11
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"DEVOUR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_garde_manger_frost"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Cold preparation is the foundation of everything."
 original_csv_id = ""

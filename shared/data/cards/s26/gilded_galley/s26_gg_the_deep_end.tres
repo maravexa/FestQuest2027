@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "The Deep End"
-description = ""
-keyword = &""
+description = "All friendly Galley creatures gain DEVOUR for 1 turn."
+keyword = &"DEVOUR"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"DEVOUR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_the_deep_end"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Chef Admiral's standing challenge. No one has finished it."
 original_csv_id = ""

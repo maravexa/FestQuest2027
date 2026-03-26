@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Dean of Velocity ATK"
-description = ""
+ability_name = "Lightning Dash"
+description = "STORM damage + apply 1 storm pip."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 1
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Dean of Velocity DEF"
-description = ""
-keyword = &""
+ability_name = "Velocity Command"
+description = "All friendly CA creatures gain +1 SPD this turn."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
+speed_modifier = 1
+attack_type = 1
 element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Dean of Velocity Class"
-description = ""
-keyword = &""
+ability_name = "Overclock"
+description = "OVERCLOCK: counts as an overclocker for RP multiplication."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -54,9 +54,9 @@ faction = 7
 living_type = 1
 hp = 5
 attack = 3
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_dean_velocity"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Speed is the first science and the last defense."
 original_csv_id = ""

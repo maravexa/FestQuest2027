@@ -5,41 +5,41 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Animal Tamer Bryn ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Menagerie Token"
+description = "POISON damage + summon 1/1 Menagerie token on home front row."
+keyword = &"VANISH"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 3
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Animal Tamer Bryn DEF"
-description = ""
+ability_name = "Pack Healing"
+description = "Heal all friendly creatures on both boards 2 HP."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
-element = 3
+attack_type = 1
+element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Animal Tamer Bryn Class"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Resonance Burst"
+description = "VANISH. Encore: Resonance Burst (STORM damage to adjacent + 50% stun chance)."
+keyword = &"VANISH"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 3
-elemental_chance = 0
+element = 1
+elemental_chance = 50
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -54,9 +54,9 @@ faction = 9
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
+defense = 2
+speed = 2
+keywords = Array[StringName]([&"VANISH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_animal_tamer_bryn"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The animals remember her. Even the ones from the eighth sea."
 original_csv_id = ""

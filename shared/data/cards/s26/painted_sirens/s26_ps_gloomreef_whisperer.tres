@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Gloomreef Whisperer ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Sanguine Drain"
+description = "SANGUINE damage + drain 1 HP from target, heal self."
+keyword = &"NOTE_I"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 7
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Gloomreef Whisperer DEF"
-description = ""
+ability_name = "Gloom Drain"
+description = "Drain 1 HP from target, heal self."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 7
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Gloomreef Whisperer Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 7
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -55,7 +55,7 @@ living_type = 0
 hp = 2
 attack = 2
 defense = 1
-speed = 1
+speed = 2
 keywords = Array[StringName]([&"NOTE_I"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_gloomreef_whisperer"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She takes what she needs. She always needs more."
 original_csv_id = ""

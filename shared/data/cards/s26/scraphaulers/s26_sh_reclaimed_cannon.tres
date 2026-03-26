@@ -5,15 +5,15 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Reclaimed Cannon"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Reclaimed Fire"
+description = "+3 ATK. Attacks have 50% chance to deal FIRE damage instead of PHYSICAL."
+keyword = &"ELEMENTAL_SCRAPPER"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 5
-elemental_chance = 0
+elemental_chance = 50
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_reclaimed_cannon"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "It wasn't built for this. It doesn't care."
 original_csv_id = ""

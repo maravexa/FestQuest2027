@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Jury-Rigged Shield"
-description = ""
+ability_name = "Jury Rig"
+description = "Target creature gains +3 Shield. When Shield breaks while active, grant +1 ATK."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 3
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_jury_rigged_shield"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "It holds until it doesn't. Then it fights back."
 original_csv_id = ""

@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Hardtack Ration"
-description = ""
+ability_name = "Hardtack Boost"
+description = "Target creature gains +2 Shield."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_hardtack_ration"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Not the best. Not the worst. Gets you through."
 original_csv_id = ""

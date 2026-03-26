@@ -5,15 +5,15 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Resonance Grenade"
-description = ""
+ability_name = "Resonance Burst"
+description = "Deal 2 STORM damage to all enemies in target row."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
+attack_type = 2
+element = 1
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_resonance_grenade"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The frequency does the work."
 original_csv_id = ""

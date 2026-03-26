@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Abyssal Hexvoice ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Hex Cry"
+description = "HEX damage + target loses 1 SPD for 2 turns."
+keyword = &"NOTE_G"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Abyssal Hexvoice DEF"
-description = ""
+ability_name = "Voice Curse"
+description = "Target enemy loses 1 ATK for 2 turns."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Abyssal Hexvoice Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 8
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -55,7 +55,7 @@ living_type = 0
 hp = 2
 attack = 2
 defense = 1
-speed = 1
+speed = 2
 keywords = Array[StringName]([&"NOTE_G"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ps_abyssal_hexvoice"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The last note you hear before you stop hearing."
 original_csv_id = ""

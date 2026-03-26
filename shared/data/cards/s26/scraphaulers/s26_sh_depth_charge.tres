@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Depth Charge ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Depth Blast"
+description = "FIRE damage. On death: deal 2 damage (current Scrapper element) to all adjacent enemies."
+keyword = &"ELEMENTAL_SCRAPPER"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Depth Charge DEF"
-description = ""
-keyword = &""
+ability_name = "Volatile Salvage"
+description = "SALVAGE: take from either graveyard. ELEMENTAL_SCRAPPER passive active."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Depth Charge Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,7 +52,7 @@ card_class = 1
 subclass = "Depth Charge"
 faction = 10
 living_type = 0
-hp = 3
+hp = 2
 attack = 2
 defense = 1
 speed = 1
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_depth_charge"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Everything about her is borrowed. Including the explosion."
 original_csv_id = ""

@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Rum Runner ATK"
-description = ""
+ability_name = "Poison Pour"
+description = "POISON damage + apply 1 poison pip. Grant +1 POISON resistance to nearest friendly."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 3
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Rum Runner DEF"
-description = ""
+ability_name = "Runner's Step"
+description = "+1 SPD to self this turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 3
+speed_modifier = 1
+attack_type = 1
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Rum Runner Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 3
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,9 +52,9 @@ card_class = 1
 subclass = "Rum Runner"
 faction = 11
 living_type = 0
-hp = 3
-attack = 2
-defense = 1
+hp = 4
+attack = 3
+defense = 2
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_rum_runner"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Fast pour. Fast feet. Faster than whatever you're feeling."
 original_csv_id = ""

@@ -5,35 +5,35 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Chancellor Mara ATK"
-description = ""
+ability_name = "Academic Insight"
+description = "SCRY_SELF: look at top 3 cards in own deck, reorder them."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Chancellor Mara DEF"
-description = ""
+ability_name = "Counter-Intelligence"
+description = "SCRY_ENEMY: look at top 3 cards of opponent's deck."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Chancellor Mara Class"
-description = ""
-keyword = &""
+ability_name = "Grand Overclock"
+description = "OVERCLOCK + reduce all Professor RP thresholds by 1 (minimum 2)."
+keyword = &"RESEARCH"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -56,7 +56,7 @@ hp = 6
 attack = 3
 defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &"s26_ca_chancellor_mara"
 creature_tag = &"s26_ca_chancellor_mara"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "I underlined a conclusion once. I should not have underlined it."
 original_csv_id = ""

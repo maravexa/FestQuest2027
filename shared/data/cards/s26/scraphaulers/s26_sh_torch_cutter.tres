@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Torch Cutter ATK"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Torch Cut"
+description = "FIRE damage + apply 1 fire pip. ELEMENTAL_SCRAPPER: adopt opponent graveyard's element."
+keyword = &"ELEMENTAL_SCRAPPER"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Torch Cutter DEF"
-description = ""
-keyword = &""
+ability_name = "Element Shift"
+description = "SALVAGE: take from either graveyard. Switch to adopted element for defense."
+keyword = &"SALVAGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Torch Cutter Class"
+ability_name = ""
 description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -53,7 +53,7 @@ subclass = "Torch Cutter"
 faction = 10
 living_type = 0
 hp = 2
-attack = 2
+attack = 1
 defense = 1
 speed = 1
 keywords = Array[StringName]([&"SALVAGE", &"ELEMENTAL_SCRAPPER"])
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_sh_torch_cutter"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "She burns with borrowed fire."
 original_csv_id = ""

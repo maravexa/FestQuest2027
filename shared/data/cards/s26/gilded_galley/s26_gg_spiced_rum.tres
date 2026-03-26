@@ -5,12 +5,12 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Spiced Rum"
-description = ""
+ability_name = "Rum Kick"
+description = "+1 ATK and +1 SPD. 20% chance each turn: apply 1 poison pip to self."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 5
 elemental_chance = 0
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_spiced_rum"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The kick is the point."
 original_csv_id = ""

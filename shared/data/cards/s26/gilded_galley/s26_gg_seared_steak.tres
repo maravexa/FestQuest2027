@@ -5,15 +5,15 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Seared Steak"
-description = ""
+ability_name = "Seared Power"
+description = "+2 ATK and apply 1 fire pip to target on hit for 2 turns."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
-elemental_chance = 0
+element = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_seared_steak"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Medium rare. Maximum damage."
 original_csv_id = ""

@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Rigged Trapdoor"
-description = ""
+ability_name = "Trapdoor"
+description = "Force target enemy creature to swap rows."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_mf_rigged_trapdoor"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Mind the stage. Mind the gap."
 original_csv_id = ""

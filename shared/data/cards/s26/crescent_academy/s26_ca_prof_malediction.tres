@@ -5,36 +5,36 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Malediction ATK"
-description = ""
+ability_name = "Hex Volley"
+description = "HEX damage + target loses 1 ATK for 2 turns."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 8
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Malediction DEF"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Curse Ward"
+description = "Target enemy creature loses 1 DEF for 2 turns."
+keyword = &"RESEARCH"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Professor of Malediction Class"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Malediction Doctrine"
+description = "AURA: all enemy creatures lose 1 random stat per 5 RP accumulated."
+keyword = &"RESEARCH"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -54,9 +54,9 @@ faction = 7
 living_type = 1
 hp = 5
 attack = 3
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_prof_malediction"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Curses are just science the victim doesn't understand."
 original_csv_id = ""

@@ -5,36 +5,36 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Sous Commander Blaze ATK"
-description = ""
+ability_name = "Blaze Strike"
+description = "FIRE damage + apply 2 fire pips."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
+attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Sous Commander Blaze DEF"
-description = ""
+ability_name = "Blaze Ward"
+description = "All friendly Galley creatures on fire from enemy effects: healed instead of damaged."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 0
+attack_type = 1
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Sous Commander Blaze Class"
-description = ""
+ability_name = "Fire Intensifier"
+description = "All Galley fire pip applications deal +1 (Spicers apply extra pip)."
 keyword = &""
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -54,7 +54,7 @@ faction = 11
 living_type = 0
 hp = 4
 attack = 2
-defense = 1
+defense = 2
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_sous_commander_blaze"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "The kitchen burns hotter under his command."
 original_csv_id = ""

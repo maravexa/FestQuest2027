@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Ashmark's Draught"
-description = ""
-keyword = &""
-damage_modifier = 0
+ability_name = "Ashmark's Method"
+description = "Target CA creature loses 3 HP, a Professor gains +3 RP instantly."
+keyword = &"RESEARCH"
+damage_modifier = -3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 5
+attack_type = 2
+element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -30,7 +30,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"s26_ca_ashmarks_draught"
 art_battle = null
 art_thumbnail = null
-flavor_text = ""
+flavor_text = "Dr. Ashmark's methodology: aggressive but effective."
 original_csv_id = ""
