@@ -44,12 +44,12 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"s26_ca_chancellor_mara"
-card_name = "Chancellor Mara"
+id = &"s26_ca_headmistress_mara"
+card_name = "Headmistress Mara"
 season = 1
 rarity = 3
 card_class = 0
-subclass = "Chancellor Mara"
+subclass = "Headmistress Mara"
 faction = 7
 living_type = 1
 hp = 6
@@ -60,8 +60,8 @@ keywords = Array[StringName]([&"RESEARCH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &"s26_ca_chancellor_mara"
-creature_tag = &"s26_ca_chancellor_mara"
+unlock_source = &"s26_ca_headmistress_mara"
+creature_tag = &"s26_ca_headmistress_mara"
 art_battle = null
 art_thumbnail = null
 flavor_text = "I underlined a conclusion once. I should not have underlined it."
