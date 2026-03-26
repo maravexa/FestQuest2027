@@ -77,8 +77,8 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
 	_current_guild_accent = guild_accent
-	# 5% opacity overlay so guild fill barely tints the background
-	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
+	# 5% opacity overlay — guild fill at low alpha so guild colors show through
+	var bg_color: Color = guild_fill
 	bg_color.a = 0.05
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
