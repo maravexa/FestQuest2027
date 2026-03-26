@@ -15,6 +15,11 @@ const CACHE_PATH: String    = "res://shared/data/lore/.import_cache.json"
 
 const LoreShardScript: Script   = preload("res://shared/data/shards/LoreShard.gd")
 const LoreSetScript: Script     = preload("res://shared/data/shards/LoreSet.gd")
+const WikiArticleScript: Script = preload("res://shared/data/shards/WikiArticle.gd")
+
+const WIKI_RAW_DIR: String      = "res://shared/data/wiki/"
+const WIKI_COMPILED_DIR: String = "res://shared/data/wiki/compiled/"
+const WIKI_CACHE_PATH: String   = "res://shared/data/wiki/.import_cache.json"
 
 # ---------------------------------------------------------------------------
 # Entry point
@@ -87,7 +92,11 @@ func run() -> Dictionary:
 		sets_rebuilt += 1
 
 	_save_cache(cache)
-	return {"updated": updated, "sets_rebuilt": sets_rebuilt, "skipped": skipped}
+
+	# ── Pass 3: wiki articles ─────────────────────────────────────────────────
+	var wiki_updated: int = _import_wiki_articles()
+
+	return {"updated": updated, "sets_rebuilt": sets_rebuilt, "wiki_updated": wiki_updated, "skipped": skipped}
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +305,129 @@ func _list_files(dir_path: String, suffix: String, exclude_suffix: bool) -> Arra
 		file_name = dir.get_next()
 	dir.list_dir_end()
 	return result
+
+
+# ---------------------------------------------------------------------------
+# Wiki article import pass
+# ---------------------------------------------------------------------------
+
+## Scans WIKI_RAW_DIR for *.md files (flat, no subdirs), converts each to a
+## WikiArticle .tres in WIKI_COMPILED_DIR, and maintains a separate md5 cache.
+## Returns the number of articles updated this run.
+func _import_wiki_articles() -> int:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(WIKI_COMPILED_DIR))
+
+	var wiki_cache: Dictionary = _load_wiki_cache()
+	var updated: int = 0
+
+	var wiki_files: Array[String] = _list_files(WIKI_RAW_DIR, ".md", false)
+	for file_name: String in wiki_files:
+		var md5: String = _md5_of_file(WIKI_RAW_DIR + file_name)
+		var cached_entry: Dictionary = wiki_cache.get(file_name, {})
+		if cached_entry.get("md5", "") == md5:
+			continue
+
+		var result: Dictionary = _process_wiki_file(file_name)
+		if result.is_empty():
+			continue
+
+		var article_id: String = result["article_id"]
+		var output_path: String = WIKI_COMPILED_DIR + article_id + ".tres"
+		var err: int = ResourceSaver.save(result["resource"], output_path)
+		if err != OK:
+			push_warning("LoreImporter: failed to save wiki article '%s' (err %d)" % [output_path, err])
+			continue
+
+		wiki_cache[file_name] = {"md5": md5, "output": "compiled/%s.tres" % article_id}
+		updated += 1
+
+	_save_wiki_cache(wiki_cache)
+	print("[LoreImporter] Wiki: %d article(s) updated" % updated)
+	return updated
+
+
+## Parses a wiki .md source file and returns { article_id, resource } or empty on failure.
+func _process_wiki_file(file_name: String) -> Dictionary:
+	var full_path: String = WIKI_RAW_DIR + file_name
+	var raw_text: String = _read_file(full_path)
+	if raw_text.is_empty():
+		return {}
+
+	var parsed: Dictionary = _parse_frontmatter(raw_text)
+	if parsed.is_empty():
+		push_warning("LoreImporter: no frontmatter in wiki file '%s'" % file_name)
+		return {}
+
+	var fm: Dictionary = parsed["frontmatter"]
+	var body: String    = parsed["body"]
+
+	var article_id: String = fm.get("article_id", "")
+	if article_id.is_empty():
+		push_warning("LoreImporter: missing article_id in wiki file '%s'" % file_name)
+		return {}
+
+	var article: WikiArticle = WikiArticleScript.new()
+	article.article_id    = article_id
+	article.display_name  = fm.get("display_name", article_id)
+	article.article_type  = _parse_wiki_type(fm.get("article_type", "OVERVIEW"))
+	article.category      = fm.get("category", "")
+	article.subcategory   = fm.get("subcategory", "")
+	article.sort_priority = int(fm.get("sort_priority", 0))
+	article.body_text     = body.strip_edges()   # [[links]] preserved raw
+
+	# Parse tags array from frontmatter: tags: [tag1, tag2, tag3]
+	var tags_raw: String = fm.get("tags", "")
+	article.tags = _parse_tags(tags_raw)
+
+	return {"article_id": article_id, "resource": article}
+
+
+func _parse_wiki_type(raw: String) -> Constants.WikiArticleType:
+	match raw.strip_edges().to_upper():
+		"OVERVIEW":   return Constants.WikiArticleType.OVERVIEW
+		"FACTION":    return Constants.WikiArticleType.FACTION
+		"CHARACTER":  return Constants.WikiArticleType.CHARACTER
+		"LOCATION":   return Constants.WikiArticleType.LOCATION
+		"ITEM":       return Constants.WikiArticleType.ITEM
+		"STUB":       return Constants.WikiArticleType.STUB
+	push_warning("LoreImporter: unknown wiki article_type '%s'; defaulting to OVERVIEW" % raw)
+	return Constants.WikiArticleType.OVERVIEW
+
+
+## Parses a frontmatter tags value of the form "[tag1, tag2, tag3]".
+func _parse_tags(raw: String) -> Array[String]:
+	var result: Array[String] = []
+	var trimmed: String = raw.strip_edges()
+	if trimmed.begins_with("[") and trimmed.ends_with("]"):
+		trimmed = trimmed.substr(1, trimmed.length() - 2)
+	for part: String in trimmed.split(","):
+		var tag: String = part.strip_edges()
+		if not tag.is_empty():
+			result.append(tag)
+	return result
+
+
+func _load_wiki_cache() -> Dictionary:
+	if not FileAccess.file_exists(WIKI_CACHE_PATH):
+		return {}
+	var file: FileAccess = FileAccess.open(WIKI_CACHE_PATH, FileAccess.READ)
+	if file == null:
+		return {}
+	var content: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(content)
+	if parsed is Dictionary:
+		return parsed
+	return {}
+
+
+func _save_wiki_cache(cache: Dictionary) -> void:
+	var file: FileAccess = FileAccess.open(WIKI_CACHE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("LoreImporter: cannot write wiki cache to '%s'" % WIKI_CACHE_PATH)
+		return
+	file.store_string(JSON.stringify(cache, "\t"))
+	file.close()
 
 
 func _ensure_dirs() -> void:

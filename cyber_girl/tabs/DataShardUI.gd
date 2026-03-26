@@ -1,16 +1,20 @@
-## DataShardUI — the Datashards tab inside the CyberGIRL inventory panel.
+## DataShardUI — the Datashards detail screen inside the CyberGIRL overlay.
 ## Mounts via _open_detail("datashard_detail") in CyberGirlMenu.
-## Provides:
-##   • ENCRYPTED tab — shard inventory with decrypt queue strip
-##   • LORE ARCHIVE tab — Sets view and All Unlocked view
-##   • LoreViewerPanel — slides in from right over both views
+##
+## Three-panel horizontal carousel (matches CyberGirlMenu triptych pattern):
+##   Index 0 — LORE ARCHIVE  (left)
+##   Index 1 — ENCRYPTED     (center, default)
+##   Index 2 — WIKI          (right)
+##
+## LoreViewerPanel floats above the carousel (z_index 10) and is triggered
+## from both LORE ARCHIVE and ENCRYPTED panels.
 class_name DataShardUI
 extends Control
 
 ## Callback set by CyberGirlMenu so the Back button returns to the panel list.
 var back_callback: Callable = Callable()
 
-const SetRowScene: PackedScene         = preload("res://cyber_girl/components/SetRow.tscn")
+const SetRowScene: PackedScene          = preload("res://cyber_girl/components/SetRow.tscn")
 const LoreViewerPanelScene: PackedScene = preload("res://cyber_girl/components/LoreViewerPanel.tscn")
 
 ## LoreType filter options for the type filter bars.
@@ -28,38 +32,64 @@ const TYPE_FILTER_VALUES: Array         = [-1,
 const STATUS_FILTER_LABELS: Array[String] = ["ALL", "COMPLETE", "IN PROGRESS", "NOT STARTED"]
 const STATUS_FILTER_VALUES: Array[String] = ["all", "complete", "in_progress", "not_started"]
 
-# ── Encrypted tab ────────────────────────────────────────────────────────────
-@onready var _tab_container: TabContainer      = $TabContainer
-@onready var _queue_strip: HBoxContainer       = $TabContainer/ENCRYPTED/DecryptQueueStrip
-@onready var _queue_shard_name: Label          = $TabContainer/ENCRYPTED/DecryptQueueStrip/ShardNameLabel
-@onready var _queue_progress: ProgressBar      = $TabContainer/ENCRYPTED/DecryptQueueStrip/ProgressBar
-@onready var _queue_count_label: Label         = $TabContainer/ENCRYPTED/DecryptQueueStrip/QueueCountLabel
-@onready var _shard_inventory_grid: GridContainer = $TabContainer/ENCRYPTED/ScrollContainer/ShardInventoryGrid
+# ── Carousel constants (mirrors CyberGirlMenu pattern) ────────────────────────
+const SLIDE_DURATION    := 0.15
+const BUMP_OVERSHOOT    := 20.0
+const BUMP_OUT_DURATION := 0.08
+const BUMP_BACK_DURATION := 0.12
+const PANEL_COUNT       := 3
+const PANEL_LORE_ARCHIVE := 0
+const PANEL_ENCRYPTED    := 1
+const PANEL_WIKI         := 2
 
-# ── Lore Archive tab ─────────────────────────────────────────────────────────
-@onready var _sets_view_btn: Button            = $TabContainer/LORE_ARCHIVE/ViewToggle/SetsViewBtn
-@onready var _all_unlocked_btn: Button         = $TabContainer/LORE_ARCHIVE/ViewToggle/AllUnlockedBtn
-@onready var _sets_view: VBoxContainer         = $TabContainer/LORE_ARCHIVE/SetsView
-@onready var _all_unlocked_view: VBoxContainer = $TabContainer/LORE_ARCHIVE/AllUnlockedView
-@onready var _set_list: VBoxContainer          = $TabContainer/LORE_ARCHIVE/SetsView/ScrollContainer/SetList
-@onready var _lore_grid: GridContainer         = $TabContainer/LORE_ARCHIVE/AllUnlockedView/ScrollContainer/LoreGrid
-@onready var _back_btn: Button                 = $BackButton
+# ── Carousel nodes ────────────────────────────────────────────────────────────
+@onready var _carousel_clip: Control        = $CarouselClip
+@onready var _panel_strip: HBoxContainer    = $CarouselClip/PanelStrip
+@onready var _lore_archive_panel: VBoxContainer = $CarouselClip/PanelStrip/LoreArchivePanel
+@onready var _encrypted_panel: VBoxContainer    = $CarouselClip/PanelStrip/EncryptedPanel
+@onready var _wiki_panel: WikiPanel             = $CarouselClip/PanelStrip/WikiPanel
+@onready var _left_hint: Button             = $BottomBar/LeftHint
+@onready var _right_hint: Button            = $BottomBar/RightHint
+@onready var _back_btn: Button              = $BottomBar/BackButton
 
-# ── Viewer panel (instantiated at runtime) ───────────────────────────────────
+# ── Encrypted panel ───────────────────────────────────────────────────────────
+@onready var _queue_strip: HBoxContainer       = $CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip
+@onready var _queue_shard_name: Label          = $CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip/ShardNameLabel
+@onready var _queue_progress: ProgressBar      = $CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip/ProgressBar
+@onready var _queue_count_label: Label         = $CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip/QueueCountLabel
+@onready var _shard_inventory_grid: GridContainer = $CarouselClip/PanelStrip/EncryptedPanel/ScrollContainer/ShardInventoryGrid
+
+# ── Lore Archive panel ────────────────────────────────────────────────────────
+@onready var _sets_view_btn: Button            = $CarouselClip/PanelStrip/LoreArchivePanel/ViewToggle/SetsViewBtn
+@onready var _all_unlocked_btn: Button         = $CarouselClip/PanelStrip/LoreArchivePanel/ViewToggle/AllUnlockedBtn
+@onready var _sets_view: VBoxContainer         = $CarouselClip/PanelStrip/LoreArchivePanel/SetsView
+@onready var _all_unlocked_view: VBoxContainer = $CarouselClip/PanelStrip/LoreArchivePanel/AllUnlockedView
+@onready var _set_list: VBoxContainer          = $CarouselClip/PanelStrip/LoreArchivePanel/SetsView/ScrollContainer/SetList
+@onready var _lore_grid: GridContainer         = $CarouselClip/PanelStrip/LoreArchivePanel/AllUnlockedView/ScrollContainer/LoreGrid
+
+# ── Viewer panel (instantiated at runtime, floats above carousel) ─────────────
 var _viewer_panel: LoreViewerPanel = null
 
 # ── Filter state ──────────────────────────────────────────────────────────────
 var _sets_status_filter: String = "all"
-var _sets_type_filter: int = -1      # -1 = all
-var _all_type_filter: int  = -1
-var _all_sort_mode: String = "newest"
+var _sets_type_filter: int      = -1      # -1 = all
+var _all_type_filter: int       = -1
+var _all_sort_mode: String      = "newest"
+
+# ── Carousel state ────────────────────────────────────────────────────────────
+var _current_panel: int   = PANEL_ENCRYPTED
+var _is_sliding: bool     = false
+var _panel_width: float   = 0.0
 
 
 func _ready() -> void:
 	_back_btn.pressed.connect(_on_back_pressed)
 	_sets_view_btn.pressed.connect(func() -> void: _switch_archive_view(true))
 	_all_unlocked_btn.pressed.connect(func() -> void: _switch_archive_view(false))
+	_left_hint.pressed.connect(func() -> void: _slide_to_panel(_current_panel - 1))
+	_right_hint.pressed.connect(func() -> void: _slide_to_panel(_current_panel + 1))
 
+	# LoreViewerPanel floats above all carousel panels.
 	_viewer_panel = LoreViewerPanelScene.instantiate() as LoreViewerPanel
 	add_child(_viewer_panel)
 	_viewer_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -72,11 +102,14 @@ func _ready() -> void:
 	SaveManager.datashard.decrypt_completed.connect(_on_decrypt_completed)
 	SaveManager.datashard.set_completed.connect(_on_set_completed)
 
+	# Carousel layout: init after first layout pass.
+	_carousel_clip.resized.connect(_on_carousel_resized)
+	call_deferred("_init_carousel_layout")
+
 	_refresh_all()
 
 
 func _exit_tree() -> void:
-	# Disconnect signals to avoid stale references.
 	if SaveManager.datashard.decrypt_progress.is_connected(_on_decrypt_progress):
 		SaveManager.datashard.decrypt_progress.disconnect(_on_decrypt_progress)
 	if SaveManager.datashard.queue_changed.is_connected(_on_queue_changed):
@@ -88,6 +121,91 @@ func _exit_tree() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Carousel layout
+# ---------------------------------------------------------------------------
+
+func _init_carousel_layout() -> void:
+	_on_carousel_resized()
+
+
+func _on_carousel_resized() -> void:
+	_panel_width = _carousel_clip.size.x
+	if _panel_width <= 0.0:
+		return
+	_set_panel_widths()
+	_panel_strip.position.x = -_current_panel * _panel_width
+
+
+func _set_panel_widths() -> void:
+	for panel: Control in [_lore_archive_panel, _encrypted_panel, _wiki_panel]:
+		panel.custom_minimum_size.x = _panel_width
+
+
+# ---------------------------------------------------------------------------
+# Carousel slide
+# ---------------------------------------------------------------------------
+
+func _slide_to_panel(target: int) -> void:
+	if target < 0 or target >= PANEL_COUNT:
+		_play_bump(target < 0)
+		return
+	if target == _current_panel or _is_sliding:
+		return
+	_is_sliding = true
+	_current_panel = target
+
+	# Suspend _process on panels not in view; enable on the incoming panel.
+	_update_panel_process_modes()
+
+	var tween := create_tween()
+	tween.tween_property(
+		_panel_strip, "position:x",
+		-_current_panel * _panel_width,
+		SLIDE_DURATION
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(func() -> void: _is_sliding = false)
+
+	_update_navigation_hints()
+
+
+func _play_bump(is_left: bool) -> void:
+	if _is_sliding:
+		return
+	_is_sliding = true
+	var base_x := -_current_panel * _panel_width
+	var bump_dir := BUMP_OVERSHOOT if is_left else -BUMP_OVERSHOOT
+	var tween := create_tween()
+	tween.tween_property(
+		_panel_strip, "position:x",
+		base_x + bump_dir,
+		BUMP_OUT_DURATION
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(
+		_panel_strip, "position:x",
+		base_x,
+		BUMP_BACK_DURATION
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(func() -> void: _is_sliding = false)
+
+
+func _update_navigation_hints() -> void:
+	_left_hint.visible  = _current_panel > 0
+	_right_hint.visible = _current_panel < PANEL_COUNT - 1
+
+
+func _update_panel_process_modes() -> void:
+	_lore_archive_panel.process_mode = (
+		PROCESS_MODE_INHERIT if _current_panel == PANEL_LORE_ARCHIVE else PROCESS_MODE_DISABLED
+	)
+	_encrypted_panel.process_mode = (
+		PROCESS_MODE_INHERIT if _current_panel == PANEL_ENCRYPTED else PROCESS_MODE_DISABLED
+	)
+	_wiki_panel.process_mode = (
+		PROCESS_MODE_INHERIT if _current_panel == PANEL_WIKI else PROCESS_MODE_DISABLED
+	)
+
+
+# ---------------------------------------------------------------------------
 # Full refresh
 # ---------------------------------------------------------------------------
 
@@ -95,6 +213,7 @@ func _refresh_all() -> void:
 	_refresh_encrypted_tab()
 	_refresh_lore_archive()
 	_refresh_queue_strip()
+	_update_navigation_hints()
 
 
 func _refresh_encrypted_tab() -> void:
@@ -172,7 +291,7 @@ func _refresh_all_unlocked_view() -> void:
 					return false
 				return sa.set_id < sb.set_id
 			)
-		# "newest" — keep insertion order (most recently added last, display as-is)
+		# "newest" — keep insertion order
 
 	for shard_id: String in filtered:
 		var shard: LoreShard = _load_lore_shard(shard_id)

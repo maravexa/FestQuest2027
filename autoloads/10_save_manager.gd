@@ -14,8 +14,13 @@ var _cached_thumbnail: Image = null
 ## Not a separate autoload. Access via SaveManager.datashard.
 var datashard: DataShardManager = DataShardManager.new()
 
+## WikiDatabase — companion object that loads and queries WikiArticle resources.
+## Not a separate autoload. Access via SaveManager.wiki_db.
+var wiki_db: WikiDatabase = WikiDatabase.new()
+
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	wiki_db.load_all()
 
 
 func _process(delta: float) -> void:
@@ -32,6 +37,38 @@ func get_cybergirl_decrypt_level() -> int:
 
 func set_cybergirl_decrypt_level(level: int) -> void:
 	datashard.set_cybergirl_decrypt_level(level)
+
+
+# ---------------------------------------------------------------------------
+# Wiki article accessors
+# ---------------------------------------------------------------------------
+
+## Article IDs that are unlocked at game start, regardless of shard progress.
+const DEFAULT_UNLOCKED_ARTICLES: Array[String] = ["game_overview"]
+
+
+## Returns true if the given article_id is accessible to the player.
+## When WIKI_FULL_UNLOCK_DEBUG is true, always returns true.
+func is_wiki_article_unlocked(article_id: String) -> bool:
+	if Constants.WIKI_FULL_UNLOCK_DEBUG:
+		return true
+	if article_id in DEFAULT_UNLOCKED_ARTICLES:
+		return true
+	return article_id in datashard.unlocked_wiki_articles
+
+
+## Returns the list of article_ids that have been explicitly unlocked via shard decryption.
+## Does not include DEFAULT_UNLOCKED_ARTICLES; callers should check is_wiki_article_unlocked().
+func get_unlocked_wiki_articles() -> Array[String]:
+	return datashard.unlocked_wiki_articles.duplicate()
+
+
+## Directly unlocks a wiki article by id (e.g. for dev/debug purposes).
+## Has no effect if the article is already unlocked.
+func unlock_wiki_article(article_id: String) -> void:
+	if article_id not in datashard.unlocked_wiki_articles:
+		datashard.unlocked_wiki_articles.append(article_id)
+		datashard.wiki_article_unlocked.emit(article_id)
 
 # ---------------------------------------------------------------------------
 # Path helpers

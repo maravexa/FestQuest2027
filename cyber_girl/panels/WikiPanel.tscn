@@ -1,0 +1,51 @@
+[gd_scene load_steps=2 format=3 uid="uid://wikipanel"]
+
+[ext_resource type="Script" path="res://cyber_girl/panels/WikiPanel.gd" id="1_wp"]
+
+[node name="WikiPanel" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_wp")
+
+[node name="VBox" type="VBoxContainer" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="NavBar" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+
+[node name="BackButton" type="Button" parent="VBox/NavBar"]
+layout_mode = 2
+text = "< BACK"
+theme_override_font_sizes/font_size = 13
+disabled = true
+
+[node name="BreadcrumbLabel" type="Label" parent="VBox/NavBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = ""
+clip_text = true
+
+[node name="SearchBar" type="LineEdit" parent="VBox/NavBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "SEARCH..."
+theme_override_font_sizes/font_size = 13
+
+[node name="HomeView" type="VBoxContainer" parent="VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ScrollContainer" type="ScrollContainer" parent="VBox/HomeView"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="CategoryList" type="VBoxContainer" parent="VBox/HomeView/ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ArticleView" type="Control" parent="VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+visible = false
