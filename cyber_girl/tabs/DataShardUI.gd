@@ -329,11 +329,11 @@ func _make_shard_card(shard_id: String) -> Control:
 	var is_queued: bool = shard_id in mgr.decrypt_queue
 
 	var name_label: Label = Label.new()
-	name_label.theme_override_font_sizes["font_size"] = 13
+	name_label.add_theme_font_size_override("font_size", 13)
 	vbox.add_child(name_label)
 
 	var badge_label: Label = Label.new()
-	badge_label.theme_override_font_sizes["font_size"] = 11
+	badge_label.add_theme_font_size_override("font_size", 11)
 	vbox.add_child(badge_label)
 
 	if is_active or is_queued:
@@ -348,7 +348,7 @@ func _make_shard_card(shard_id: String) -> Control:
 		badge_label.add_theme_color_override("font_color", Color("#44ff88"))
 		var queue_btn: Button = Button.new()
 		queue_btn.text = "+ QUEUE"
-		queue_btn.theme_override_font_sizes["font_size"] = 12
+		queue_btn.add_theme_font_size_override("font_size", 12)
 		queue_btn.pressed.connect(func() -> void:
 			mgr.queue_shard(shard_id)
 		)
@@ -374,7 +374,7 @@ func _make_lore_card(shard: LoreShard) -> Control:
 	var btn: Button = Button.new()
 	btn.text = shard.display_name
 	btn.custom_minimum_size = Vector2(160, 60)
-	btn.theme_override_font_sizes["font_size"] = 12
+	btn.add_theme_font_size_override("font_size", 12)
 	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	btn.pressed.connect(func() -> void: _on_shard_selected(shard.shard_id))
 	return btn
