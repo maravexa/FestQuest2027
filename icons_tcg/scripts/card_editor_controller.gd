@@ -487,6 +487,15 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown.add_theme_font_size_override("font_size", 13)
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
+		# Auto-set season based on guild using GUILD_SEASON_MAP
+		var guild_id: int = _guild_dropdown.get_item_id(idx)
+		if Constants.GUILD_SEASON_MAP.has(guild_id):
+			var mapped_season: int = Constants.GUILD_SEASON_MAP[guild_id]
+			_preview_definition.season = mapped_season
+			for si: int in range(_season_dropdown.get_item_count()):
+				if _season_dropdown.get_item_id(si) == mapped_season:
+					_season_dropdown.selected = si
+					break
 		_refresh_all_previews()
 	)
 	section.add_child(_make_labeled_row("Guild:", _guild_dropdown))

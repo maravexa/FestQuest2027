@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "S26 Black Banner Starter"
+card_ids = Array[StringName]([&"s26_bb_contract_enforcer", &"s26_bb_fence", &"s26_bb_double_agent", &"s26_bb_talent_scout", &"s26_bb_coin_biter", &"s26_bb_coin_biter", &"s26_bb_coin_biter", &"s26_bb_coin_biter", &"s26_bb_coin_biter", &"s26_bb_cutpurse", &"s26_bb_cutpurse", &"s26_bb_cutpurse", &"s26_bb_cutpurse", &"s26_bb_cutpurse", &"s26_bb_hexblade", &"s26_bb_hexblade", &"s26_bb_hexblade", &"s26_bb_powder_monkey", &"s26_bb_powder_monkey", &"s26_bb_powder_monkey", &"s26_bb_sellsword", &"s26_bb_sellsword", &"s26_bb_sellsword", &"s26_bb_contraband_runner", &"s26_bb_contraband_runner", &"s26_bb_contraband_runner", &"s26_bb_deep_diver", &"s26_bb_deep_diver", &"s26_bb_deserter", &"s26_bb_deserter", &"s26_bb_lockpick_set", &"s26_bb_lockpick_set", &"s26_bb_lockpick_set", &"s26_bb_smoke_vial", &"s26_bb_smoke_vial", &"s26_bb_smoke_vial", &"s26_bb_counterfeit_coins", &"s26_bb_counterfeit_coins", &"s26_bb_mercenary_contract", &"s26_bb_mercenary_contract"])

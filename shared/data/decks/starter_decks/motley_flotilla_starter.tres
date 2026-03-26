@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "S26 Motley Flotilla Starter"
+card_ids = Array[StringName]([&"s26_mf_illusionist_mirabel", &"s26_mf_stage_director_puck", &"s26_mf_animal_tamer_bryn", &"s26_mf_chorus_master_finch", &"s26_mf_blade_juggler", &"s26_mf_blade_juggler", &"s26_mf_blade_juggler", &"s26_mf_blade_juggler", &"s26_mf_blade_juggler", &"s26_mf_flame_dancer", &"s26_mf_flame_dancer", &"s26_mf_flame_dancer", &"s26_mf_flame_dancer", &"s26_mf_cannon_loader", &"s26_mf_cannon_loader", &"s26_mf_cannon_loader", &"s26_mf_fog_machinist", &"s26_mf_fog_machinist", &"s26_mf_fog_machinist", &"s26_mf_prop_master", &"s26_mf_prop_master", &"s26_mf_prop_master", &"s26_mf_tumbling_acrobat", &"s26_mf_tumbling_acrobat", &"s26_mf_tumbling_acrobat", &"s26_mf_contortionist", &"s26_mf_contortionist", &"s26_mf_contortionist", &"s26_mf_shadow_mime", &"s26_mf_shadow_mime", &"s26_mf_smoke_bomb", &"s26_mf_smoke_bomb", &"s26_mf_smoke_bomb", &"s26_mf_trick_mirror", &"s26_mf_trick_mirror", &"s26_mf_trick_mirror", &"s26_mf_fog_canister", &"s26_mf_fog_canister", &"s26_mf_rigged_trapdoor", &"s26_mf_rigged_trapdoor"])

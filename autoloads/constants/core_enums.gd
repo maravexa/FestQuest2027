@@ -208,6 +208,25 @@ const GUILD_DISPLAY_NAMES: Dictionary = {
 }
 
 # ---------------------------------------------------------------------------
+# Guild → Season mapping (used by card editor for auto-season detection)
+# ---------------------------------------------------------------------------
+const GUILD_SEASON_MAP: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION:  Season.S25,
+	GuildFaction.MAGES_GUILD:      Season.S25,
+	GuildFaction.TRASHFIGHTERS:    Season.S25,
+	GuildFaction.BARDS_COLLEGE:    Season.S25,
+	GuildFaction.GOURMET_GUILD:    Season.S25,
+	GuildFaction.SHADOW_LEGION:    Season.S25,
+	GuildFaction.CRIMSON_COVE:     Season.S26,
+	GuildFaction.CRESCENT_ACADEMY: Season.S26,
+	GuildFaction.PAINTED_SIRENS:   Season.S26,
+	GuildFaction.MOTLEY_FLOTILLA:  Season.S26,
+	GuildFaction.SCRAPHAULERS:     Season.S26,
+	GuildFaction.GILDED_GALLEY:    Season.S26,
+	GuildFaction.BLACK_BANNER:     Season.S26,
+}
+
+# ---------------------------------------------------------------------------
 # Element color map
 # ---------------------------------------------------------------------------
 const ELEMENT_COLORS: Dictionary = {

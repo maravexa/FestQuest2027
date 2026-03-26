@@ -15,6 +15,7 @@ var _filter_source: String = "all"  # "all", "core", "modded"
 var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
 var _filter_rarity: int = -1        # -1 = all, or Constants.Rarity value
 var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
+var _filter_season: int = -1        # -1 = all, or Constants.Season value
 var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(120, 170)
@@ -38,6 +39,7 @@ var _loading_label: Label = null
 
 # Filter row references for highlight tracking
 var _source_row: HBoxContainer = null
+var _season_row: HBoxContainer = null
 var _type_row: HBoxContainer = null
 var _rarity_row: HBoxContainer = null
 var _guild_row: HBoxContainer = null
@@ -213,6 +215,15 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
 	_filter_bar.add_child(_source_row)
 
+	# SEASON row
+	_season_row = HBoxContainer.new()
+	_season_row.add_theme_constant_override("separation", 4)
+	_season_row.add_child(_make_filter_label("Season:"))
+	_add_filter_button(_season_row, "All", func(): _set_season_filter(-1))
+	_add_filter_button(_season_row, "S25", func(): _set_season_filter(Constants.Season.S25))
+	_add_filter_button(_season_row, "S26", func(): _set_season_filter(Constants.Season.S26))
+	_filter_bar.add_child(_season_row)
+
 	# TYPE row
 	_type_row = HBoxContainer.new()
 	_type_row.add_theme_constant_override("separation", 4)
@@ -256,6 +267,7 @@ func _setup_filter_bar() -> void:
 
 	# Apply initial highlights
 	_highlight_active_filter(_source_row, 0)
+	_highlight_active_filter(_season_row, 0)
 	_highlight_active_filter(_type_row, 0)
 	_highlight_active_filter(_rarity_row, 0)
 	_highlight_active_filter(_guild_row, 0)
@@ -451,6 +463,12 @@ func _set_source_filter(source: String) -> void:
 	_highlight_active_filter(_source_row, active_index)
 	_refresh_card_grid()
 
+func _set_season_filter(season: int) -> void:
+	_filter_season = season
+	var active_index: int = 0 if season < 0 else season + 1
+	_highlight_active_filter(_season_row, active_index)
+	_refresh_card_grid()
+
 func _set_type_filter(type: int) -> void:
 	_filter_type = type
 	var active_index: int = 0 if type < 0 else type + 1
@@ -504,6 +522,9 @@ func _passes_filter(card_def: CardDefinition) -> bool:
 	if _filter_source == "core" and card_def.season == Constants.Season.MOD:
 		return false
 	if _filter_source == "modded" and card_def.season != Constants.Season.MOD:
+		return false
+	# Season filter
+	if _filter_season >= 0 and card_def.season != _filter_season:
 		return false
 	# Type/Rarity/Guild filters
 	if _filter_type >= 0 and card_def.card_class != _filter_type:

@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "S26 Crescent Academy Starter"
+card_ids = Array[StringName]([&"s26_ca_prof_cryogenics", &"s26_ca_prof_pyromancy", &"s26_ca_prof_voltaics", &"s26_ca_prof_arcane_theory", &"s26_ca_prof_restorative_med", &"s26_ca_prof_toxicology", &"s26_ca_prof_materials_science", &"s26_ca_dean_barriers", &"s26_ca_fire_scholar", &"s26_ca_fire_scholar", &"s26_ca_fire_scholar", &"s26_ca_fire_scholar", &"s26_ca_fire_scholar", &"s26_ca_frost_scholar", &"s26_ca_frost_scholar", &"s26_ca_frost_scholar", &"s26_ca_frost_scholar", &"s26_ca_heal_scholar", &"s26_ca_heal_scholar", &"s26_ca_heal_scholar", &"s26_ca_poison_scholar", &"s26_ca_poison_scholar", &"s26_ca_poison_scholar", &"s26_ca_storm_scholar", &"s26_ca_storm_scholar", &"s26_ca_storm_scholar", &"s26_ca_hex_scholar", &"s26_ca_hex_scholar", &"s26_ca_hex_scholar", &"s26_ca_magic_scholar", &"s26_ca_magic_scholar", &"s26_ca_cold_suppressant", &"s26_ca_cold_suppressant", &"s26_ca_cold_suppressant", &"s26_ca_thornwort_concentrate", &"s26_ca_thornwort_concentrate", &"s26_ca_thornwort_concentrate", &"s26_ca_ashmarks_draught", &"s26_ca_ashmarks_draught", &"s26_ca_sunscreen_salve"])
