@@ -70,12 +70,13 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 ## Apply guild-themed background and border to this panel.
 ## Call after update_card() when the card's faction changes.
 func apply_guild_style(guild: Constants.GuildFaction) -> void:
-	var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-	var bg_color: Color = guild_color.lerp(Color.BLACK, 0.8)
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
+	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.8)
 	bg_color.a = 0.88
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
-	style.border_color = guild_color
+	style.border_color = guild_accent
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(6)
 	style.content_margin_top = 8
@@ -518,11 +519,12 @@ func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, 
 	cell.visible = true
 
 	var muted_color: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
-	var vibrant_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
 
 	var style := StyleBoxFlat.new()
 	style.bg_color = muted_color
-	style.border_color = vibrant_color
+	style.border_color = guild_accent
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2

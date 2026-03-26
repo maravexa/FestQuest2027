@@ -166,13 +166,14 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.BARDS_COLLEGE:    Color(0.733, 0.400, 1.000),
 	GuildFaction.GOURMET_GUILD:    Color(1.000, 0.733, 0.267),
 	GuildFaction.SHADOW_LEGION:    Color(0.733, 0.733, 0.733),
-	GuildFaction.CRIMSON_COVE:     Color(0.863, 0.078, 0.235),
-	GuildFaction.CRESCENT_ACADEMY: Color(0.678, 0.847, 0.902),
-	GuildFaction.PAINTED_SIRENS:   Color(1.000, 0.533, 0.580),
-	GuildFaction.MOTLEY_FLOTILLA:  Color(0.467, 0.067, 0.800),
-	GuildFaction.SCRAPHAULERS:     Color(0.200, 0.867, 0.800),
-	GuildFaction.GILDED_GALLEY:    Color(1.000, 0.843, 0.000),
-	GuildFaction.BLACK_BANNER:     Color(0.600, 0.600, 0.600),
+	# S26 accent colors — used as card border color for contrast against fill backgrounds
+	GuildFaction.CRIMSON_COVE:     Color(0.420, 0.455, 0.478),  # Gunmetal Gray
+	GuildFaction.CRESCENT_ACADEMY: Color(0.710, 0.651, 0.259),  # Brass
+	GuildFaction.SCRAPHAULERS:     Color(0.400, 1.000, 0.000),  # Lime Green
+	GuildFaction.GILDED_GALLEY:    Color(0.529, 0.808, 0.922),  # Light Blue
+	GuildFaction.MOTLEY_FLOTILLA:  Color(1.000, 0.843, 0.000),  # Gold
+	GuildFaction.PAINTED_SIRENS:   Color(0.961, 0.941, 0.910),  # Pearl White
+	GuildFaction.BLACK_BANNER:     Color(0.910, 0.863, 0.784),  # Bone White
 }
 
 const GUILD_FILL_COLORS: Dictionary = {
@@ -184,7 +185,7 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.SHADOW_LEGION:    Color(0.333, 0.333, 0.333),
 	GuildFaction.CRIMSON_COVE:     Color(0.545, 0.000, 0.000),
 	GuildFaction.CRESCENT_ACADEMY: Color(0.098, 0.098, 0.439),
-	GuildFaction.PAINTED_SIRENS:   Color(0.867, 0.267, 0.380),
+	GuildFaction.PAINTED_SIRENS:   Color(1.000, 0.294, 0.490),  # Bright pink (was coral)
 	GuildFaction.MOTLEY_FLOTILLA:  Color(0.267, 0.020, 0.533),
 	GuildFaction.SCRAPHAULERS:     Color(0.067, 0.600, 0.580),
 	GuildFaction.GILDED_GALLEY:    Color(0.800, 0.667, 0.000),
