@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2pdjveorei08"
-path="res://.godot/imported/ps_gloomreef_whispere.png-f49a5882b108b25ab6a29eeab3092169.ctex"
+uid="uid://cq3ya2gxl0kw4"
+path="res://.godot/imported/ca_cold_suppressant.png-c6b69872baea2a2d3d57cab4f1e69e49.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s26/ps_gloomreef_whispere.png"
-dest_files=["res://.godot/imported/ps_gloomreef_whispere.png-f49a5882b108b25ab6a29eeab3092169.ctex"]
+source_file="res://assets/card_art/s26/ca_cold_suppressant.png"
+dest_files=["res://.godot/imported/ca_cold_suppressant.png-c6b69872baea2a2d3d57cab4f1e69e49.ctex"]
 
 [params]
 

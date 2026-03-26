@@ -21,13 +21,10 @@ config/icon="res://icon.svg"
 
 [autoload]
 
-; ── Platform kernel (load before spine — no deps on spine autoloads) ─────────
 SignalBus="*res://autoloads/signal_bus.gd"
 PluginLoader="*res://core/plugin_loader.gd"
 SaveOrchestrator="*res://core/save_orchestrator.gd"
 ModRegistry="*res://core/mod_registry.gd"
-
-; ── Numbered spine (load order matters) ─────────────────────────────────────
 Constants="*res://autoloads/constants/constants.gd"
 CardDatabase="*res://autoloads/02_card_database.gd"
 CardCollectionMgr="*res://autoloads/03_card_collection_manager.gd"
@@ -39,15 +36,12 @@ CyberDeckThemeMgr="*res://autoloads/08_cyber_deck_theme_mgr.gd"
 GameLayerMgr="*res://autoloads/09_game_layer_mgr.gd"
 SaveManager="*res://autoloads/10_save_manager.gd"
 ModLoader="*res://autoloads/11_mod_loader.gd"
-; ── Layer-adjacent singletons (demoted from numbered spine) ─────────────────
 DatashardInventory="*res://autoloads/05_datashard_inventory.gd"
 ResourceInventory="*res://autoloads/06_resource_inventory.gd"
 CraftingManager="*res://autoloads/07_crafting_manager.gd"
 ShopManager="*res://autoloads/08_shop_manager.gd"
-; ── FF27-layer singletons ────────────────────────────────────────────────────
 InventoryManager="*res://ff27/scripts/inventory_manager.gd"
 FF27SaveManager="*res://ff27/scripts/ff27_save_manager.gd"
-; ── Icons TCG-layer singletons ───────────────────────────────────────────────
 IconsSaveManager="*res://icons_tcg/scripts/icons_save_manager.gd"
 
 [display]
@@ -60,6 +54,10 @@ window/stretch/aspect="keep_height"
 [dotnet]
 
 project/assembly_name="FestQuest 2027"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg")
 
 [input]
 
@@ -98,10 +96,6 @@ cybergirl_tab_right={
 "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":69,"physical_keycode":0,"key_label":0,"unicode":101,"location":0,"echo":false,"script":null)
 ]
 }
-
-[editor_plugins]
-
-enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg")
 
 [rendering]
 
