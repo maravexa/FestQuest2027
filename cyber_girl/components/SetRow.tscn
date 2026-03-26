@@ -1,0 +1,31 @@
+[gd_scene load_steps=2 format=3 uid="uid://setrow"]
+
+[ext_resource type="Script" path="res://cyber_girl/components/SetRow.gd" id="1_sr"]
+
+[node name="SetRow" type="VBoxContainer"]
+script = ExtResource("1_sr")
+
+[node name="HeaderRow" type="HBoxContainer" parent="."]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="NameLabel" type="Label" parent="HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Set Name"
+theme_override_font_sizes/font_size = 14
+
+[node name="StatusLabel" type="Label" parent="HeaderRow"]
+layout_mode = 2
+text = "LOCKED"
+theme_override_font_sizes/font_size = 12
+
+[node name="ExpandButton" type="Button" parent="HeaderRow"]
+layout_mode = 2
+text = "▼"
+theme_override_font_sizes/font_size = 12
+
+[node name="SlotGrid" type="GridContainer" parent="."]
+layout_mode = 2
+columns = 8
+visible = false

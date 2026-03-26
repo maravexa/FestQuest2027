@@ -1,0 +1,104 @@
+[gd_scene load_steps=2 format=3 uid="uid://datashardui"]
+
+[ext_resource type="Script" path="res://cyber_girl/tabs/DataShardUI.gd" id="1_dsui"]
+
+[node name="DataShardUI" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_dsui")
+
+[node name="TabContainer" type="TabContainer" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -40.0
+
+[node name="ENCRYPTED" type="VBoxContainer" parent="TabContainer"]
+layout_mode = 2
+
+[node name="DecryptQueueStrip" type="HBoxContainer" parent="TabContainer/ENCRYPTED"]
+layout_mode = 2
+visible = false
+
+[node name="StripLabel" type="Label" parent="TabContainer/ENCRYPTED/DecryptQueueStrip"]
+layout_mode = 2
+text = "DECRYPTING:"
+theme_override_font_sizes/font_size = 12
+
+[node name="ShardNameLabel" type="Label" parent="TabContainer/ENCRYPTED/DecryptQueueStrip"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = ""
+theme_override_font_sizes/font_size = 12
+
+[node name="ProgressBar" type="ProgressBar" parent="TabContainer/ENCRYPTED/DecryptQueueStrip"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.0
+max_value = 100.0
+value = 0.0
+
+[node name="QueueCountLabel" type="Label" parent="TabContainer/ENCRYPTED/DecryptQueueStrip"]
+layout_mode = 2
+text = "0 in queue"
+theme_override_font_sizes/font_size = 12
+
+[node name="ScrollContainer" type="ScrollContainer" parent="TabContainer/ENCRYPTED"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ShardInventoryGrid" type="GridContainer" parent="TabContainer/ENCRYPTED/ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 4
+
+[node name="LORE_ARCHIVE" type="VBoxContainer" parent="TabContainer"]
+layout_mode = 2
+
+[node name="ViewToggle" type="HBoxContainer" parent="TabContainer/LORE_ARCHIVE"]
+layout_mode = 2
+
+[node name="SetsViewBtn" type="Button" parent="TabContainer/LORE_ARCHIVE/ViewToggle"]
+layout_mode = 2
+text = "SETS"
+theme_override_font_sizes/font_size = 13
+
+[node name="AllUnlockedBtn" type="Button" parent="TabContainer/LORE_ARCHIVE/ViewToggle"]
+layout_mode = 2
+text = "ALL UNLOCKED"
+theme_override_font_sizes/font_size = 13
+
+[node name="SetsView" type="VBoxContainer" parent="TabContainer/LORE_ARCHIVE"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ScrollContainer" type="ScrollContainer" parent="TabContainer/LORE_ARCHIVE/SetsView"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="SetList" type="VBoxContainer" parent="TabContainer/LORE_ARCHIVE/SetsView/ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AllUnlockedView" type="VBoxContainer" parent="TabContainer/LORE_ARCHIVE"]
+layout_mode = 2
+size_flags_vertical = 3
+visible = false
+
+[node name="ScrollContainer" type="ScrollContainer" parent="TabContainer/LORE_ARCHIVE/AllUnlockedView"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="LoreGrid" type="GridContainer" parent="TabContainer/LORE_ARCHIVE/AllUnlockedView/ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 4
+
+[node name="BackButton" type="Button" parent="."]
+anchor_top = 1.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_top = -40.0
+offset_right = 120.0
+offset_bottom = 0.0
+text = "< BACK"
+theme_override_font_sizes/font_size = 13
