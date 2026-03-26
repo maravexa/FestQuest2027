@@ -44,7 +44,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"go_barista"
+id = &"gg_barista"
 card_name = "Barista"
 season = 0
 rarity = 1
@@ -61,7 +61,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
-creature_tag = &"go_barista"
+creature_tag = &"gg_barista"
 art_battle = null
 art_thumbnail = null
 flavor_text = "Hot or iced? Either way, it hits hard."
