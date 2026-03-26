@@ -20,9 +20,9 @@ enum Stance {
 }
 
 enum CreatureState {
-	SLEEPING   = 0,
-	AWAKENING  = 1,
-	ACTIVE     = 2,
+	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet.
+	SLEEPING = 1,  # Summoning sickness; face-up, can be targeted but cannot target.
+	AWAKE    = 2,  # Fully active; can target and be targeted.
 }
 
 enum BoardRow {
@@ -80,11 +80,11 @@ const SPAWN_COST_MINION_ODD: int   = 2
 const SPAWN_COST_MINION_COMMON: int = 1
 
 # ---------------------------------------------------------------------------
-# Summoning sickness duration (turns until ACTIVE)
+# Summoning sickness duration (turns until AWAKE)
 # ---------------------------------------------------------------------------
 const SUMMON_SICKNESS: Dictionary = {
-	CardClass.ICON:   2,  # Sleeping → Awakening → Active (2 draw phases)
-	CardClass.MINION: 1,  # Awakening → Active (1 draw phase)
+	CardClass.ICON:   2,  # Portal → Sleeping → Awake (2 draw phases)
+	CardClass.MINION: 1,  # Sleeping → Awake (1 draw phase)
 }
 
 # ---------------------------------------------------------------------------

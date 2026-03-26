@@ -23,7 +23,7 @@ var base_shield: int = 0     ## Resets to this each draw phase
 # Creature state
 # ---------------------------------------------------------------------------
 
-var creature_state: Constants.CreatureState = Constants.CreatureState.SLEEPING
+var creature_state: Constants.CreatureState = Constants.CreatureState.PORTAL
 var stance: Constants.Stance = Constants.Stance.DEFENSE
 var turns_until_active: int = 0
 
@@ -128,9 +128,9 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 	var sickness: int = Constants.SUMMON_SICKNESS.get(card_def.card_class, 1)
 	inst.turns_until_active = sickness
 	if sickness >= 2:
-		inst.creature_state = Constants.CreatureState.SLEEPING
+		inst.creature_state = Constants.CreatureState.PORTAL
 	else:
-		inst.creature_state = Constants.CreatureState.AWAKENING
+		inst.creature_state = Constants.CreatureState.SLEEPING
 
 	# All creatures spawn in defense stance — player must right-click to go offensive
 	inst.stance = Constants.Stance.DEFENSE
@@ -141,15 +141,15 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 # State progression
 # ---------------------------------------------------------------------------
 
-## Advances creature state toward ACTIVE. Returns the new state.
+## Advances creature state toward AWAKE. Returns the new state.
 func advance_state() -> Constants.CreatureState:
-	if creature_state == Constants.CreatureState.ACTIVE:
+	if creature_state == Constants.CreatureState.AWAKE:
 		return creature_state
 	turns_until_active -= 1
 	if turns_until_active <= 0:
-		creature_state = Constants.CreatureState.ACTIVE
-	elif creature_state == Constants.CreatureState.SLEEPING:
-		creature_state = Constants.CreatureState.AWAKENING
+		creature_state = Constants.CreatureState.AWAKE
+	elif creature_state == Constants.CreatureState.PORTAL:
+		creature_state = Constants.CreatureState.SLEEPING
 	return creature_state
 
 ## Clears per-turn flags for gear and consumable usage.
@@ -415,7 +415,7 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 
 ## Returns true if the creature can attack this combat sub-turn.
 func can_attack() -> bool:
-	return (creature_state == Constants.CreatureState.ACTIVE
+	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0
 		and not is_stunned
 		and not is_frozen
@@ -423,7 +423,7 @@ func can_attack() -> bool:
 
 ## Returns true if this creature can be targeted by attacks.
 func can_be_targeted() -> bool:
-	if creature_state == Constants.CreatureState.SLEEPING:
+	if creature_state == Constants.CreatureState.PORTAL:
 		return false
 	# STEALTH_100: untargetable on first turn after spawning
 	if has_keyword(&"STEALTH_100") and turns_on_board <= 1:

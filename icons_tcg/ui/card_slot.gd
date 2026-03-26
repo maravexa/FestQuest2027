@@ -373,8 +373,8 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		clear_display()
 		return
 
-	# Priority 1: Sleeping — show card-back only, no pips
-	if _card.creature_state == Constants.CreatureState.SLEEPING:
+	# Priority 1: Portal — show card-back only, no pips
+	if _card.creature_state == Constants.CreatureState.PORTAL:
 		_card_frame.visible = true
 		_portrait_layout.visible = false
 		_sleeping_card_back.visible = true

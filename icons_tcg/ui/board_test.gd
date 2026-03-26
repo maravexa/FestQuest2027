@@ -70,14 +70,14 @@ func _populate_test_data() -> void:
 	# Active minion in front row slot 0
 	if embersprite_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(embersprite_def, true)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 0, true)
 
 	# Stunned minion in front row slot 2
 	if bonewraith_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(bonewraith_def, true)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.is_stunned = true
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 2, true)
@@ -85,7 +85,7 @@ func _populate_test_data() -> void:
 	# Frozen creature in front row slot 4
 	if mudcrawler_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(mudcrawler_def, true)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.is_frozen = true
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 4, true)
@@ -93,7 +93,7 @@ func _populate_test_data() -> void:
 	# Active creature with element stacks in front row slot 6
 	if scraphopper_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(scraphopper_def, true)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.element_stacks[Constants.ElementType.FIRE] = 3
 		c.element_stacks[Constants.ElementType.FROST] = 1
@@ -102,14 +102,14 @@ func _populate_test_data() -> void:
 	# Sleeping Icon in back row slot 0
 	if flamebrow_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(flamebrow_def, true)
-		c.creature_state = Constants.CreatureState.SLEEPING
+		c.creature_state = Constants.CreatureState.PORTAL
 		c.turns_until_active = 2
 		_board_state.place_creature(c, Constants.BoardRow.BACK, 0, true)
 
 	# Awakening Icon in back row slot 2
 	if thornweaver_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(thornweaver_def, true)
-		c.creature_state = Constants.CreatureState.AWAKENING
+		c.creature_state = Constants.CreatureState.SLEEPING
 		c.turns_until_active = 1
 		_board_state.place_creature(c, Constants.BoardRow.BACK, 2, true)
 
@@ -118,7 +118,7 @@ func _populate_test_data() -> void:
 	# Active minion in front row slot 1
 	if ironguard_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(ironguard_def, false)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.stance = Constants.Stance.DEFENSE
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 1, false)
@@ -126,7 +126,7 @@ func _populate_test_data() -> void:
 	# Active minion in front row slot 3 (damaged)
 	if cindergolem_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(cindergolem_def, false)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.current_hp = maxi(c.max_hp / 3, 1)  # Low HP for yellow/red threshold
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 3, false)
@@ -134,7 +134,7 @@ func _populate_test_data() -> void:
 	# Active creature with element stacks in front row slot 5
 	if gloomwing_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(gloomwing_def, false)
-		c.creature_state = Constants.CreatureState.ACTIVE
+		c.creature_state = Constants.CreatureState.AWAKE
 		c.turns_until_active = 0
 		c.element_stacks[Constants.ElementType.POISON] = 2
 		_board_state.place_creature(c, Constants.BoardRow.FRONT, 5, false)
@@ -142,7 +142,7 @@ func _populate_test_data() -> void:
 	# Sleeping Icon in opponent back row slot 1
 	if chrome_sentinel_def:
 		var c: TCGCardInstance = TCGCardInstance.create_from_definition(chrome_sentinel_def, false)
-		c.creature_state = Constants.CreatureState.SLEEPING
+		c.creature_state = Constants.CreatureState.PORTAL
 		c.turns_until_active = 2
 		_board_state.place_creature(c, Constants.BoardRow.BACK, 1, false)
 

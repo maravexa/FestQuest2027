@@ -13,8 +13,8 @@ func _ready() -> void:
 
 	var card_def: CardDefinition = all_cards[0]
 	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
-	# Advance to ACTIVE so can_attack() works
-	instance.creature_state = Constants.CreatureState.ACTIVE
+	# Advance to AWAKE so can_attack() works
+	instance.creature_state = Constants.CreatureState.AWAKE
 	instance.combat_turns_remaining = 3
 
 	print("TEST: Created: ", instance.definition.card_name)

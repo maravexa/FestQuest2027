@@ -116,7 +116,7 @@ func _close_debug_menus() -> void:
 
 func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bool, is_player: bool) -> void:
 	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, is_player)
-	instance.creature_state = Constants.CreatureState.ACTIVE
+	instance.creature_state = Constants.CreatureState.AWAKE
 	instance.turns_until_active = 0
 
 	var row: Constants.BoardRow = Constants.BoardRow.FRONT if is_front else Constants.BoardRow.BACK
@@ -856,11 +856,11 @@ class _DebugCreatureEditor extends PanelContainer:
 
 		_target_creature.stance = _stance_dropdown.selected as Constants.Stance
 		_target_creature.creature_state = _state_dropdown.selected as Constants.CreatureState
-		if _state_dropdown.selected == Constants.CreatureState.ACTIVE:
+		if _state_dropdown.selected == Constants.CreatureState.AWAKE:
 			_target_creature.turns_until_active = 0
-		elif _state_dropdown.selected == Constants.CreatureState.AWAKENING:
-			_target_creature.turns_until_active = 1
 		elif _state_dropdown.selected == Constants.CreatureState.SLEEPING:
+			_target_creature.turns_until_active = 1
+		elif _state_dropdown.selected == Constants.CreatureState.PORTAL:
 			_target_creature.turns_until_active = 2
 
 		_target_creature.is_stunned = _stunned_check.button_pressed

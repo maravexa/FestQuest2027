@@ -278,7 +278,7 @@ func _execute_draw_phase() -> void:
 ## Processes per-turn healing keywords (REGENERATE, FORAGER, FORAGE, SCAVENGER, MAX_HEAL).
 func _process_healing_keywords(is_player: bool) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		if card.creature_state == Constants.CreatureState.SLEEPING:
+		if card.creature_state == Constants.CreatureState.PORTAL:
 			continue
 
 		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
