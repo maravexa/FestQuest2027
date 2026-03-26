@@ -18,11 +18,11 @@ static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float
 		var card_score: float = float(card.get_effective_attack()) * 2.0 + float(card.current_hp)
 		# Creature state modifiers
 		match card.creature_state:
+			Constants.CreatureState.PORTAL:
+				card_score *= 0.3  # Portal — face-down, untargetable, not yet contributing
 			Constants.CreatureState.SLEEPING:
-				card_score *= 0.3  # Sleeping creatures are barely contributing
-			Constants.CreatureState.AWAKENING:
-				card_score *= 0.6  # Awakening — vulnerable, can be targeted but can't attack
-			Constants.CreatureState.ACTIVE:
+				card_score *= 0.6  # Sleeping — face-up, can be targeted but can't attack
+			Constants.CreatureState.AWAKE:
 				card_score *= 1.0
 
 		# Element stack awareness — heavily stacked creatures are near death

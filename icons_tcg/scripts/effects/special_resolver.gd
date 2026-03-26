@@ -608,7 +608,7 @@ static func _recall_creature(
 	# Reimpose summon sickness so it must be replayed properly
 	var sickness: int = Constants.SUMMON_SICKNESS.get(target.definition.card_class, 1)
 	target.turns_until_active = sickness
-	target.creature_state = Constants.CreatureState.SLEEPING if sickness >= 2 else Constants.CreatureState.AWAKENING
+	target.creature_state = Constants.CreatureState.PORTAL if sickness >= 2 else Constants.CreatureState.SLEEPING
 	board_state.remove_from_board(target)
 	var hand: Array[TCGCardInstance] = board_state.get_hand(target.owner_is_player)
 	hand.append(target)
@@ -646,14 +646,14 @@ static func _resurrect_from_graveyard(
 
 	graveyard.erase(best)
 
-	# Reset to a fresh Awakening state
+	# Reset to a fresh Sleeping state
 	best.current_hp = best.max_hp
 	best.element_stacks.clear()
 	best.clear_all_buffs()
 	best.is_stunned = false
 	best.is_frozen = false
 	best.lost_turn_count = 0
-	best.creature_state = Constants.CreatureState.AWAKENING
+	best.creature_state = Constants.CreatureState.SLEEPING
 	best.turns_until_active = 1
 	best.owner_is_player = dest_is_player
 	best.controller_is_player = dest_is_player

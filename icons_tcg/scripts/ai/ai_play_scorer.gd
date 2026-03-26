@@ -121,12 +121,12 @@ static func _score_gear(
 	for creature: TCGCardInstance in creatures:
 		if creature.gear_equipped_this_turn:
 			continue
-		if creature.creature_state == Constants.CreatureState.SLEEPING:
-			continue  # Don't gear sleeping creatures
+		if creature.creature_state == Constants.CreatureState.PORTAL:
+			continue  # Don't gear portal creatures
 
 		var score: float = 3.0  # Base gear value
-		# Active creatures benefit more from gear
-		if creature.creature_state == Constants.CreatureState.ACTIVE:
+		# Awake creatures benefit more from gear
+		if creature.creature_state == Constants.CreatureState.AWAKE:
 			score += 2.0
 
 		match mode:

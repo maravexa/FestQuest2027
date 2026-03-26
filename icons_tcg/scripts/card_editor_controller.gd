@@ -397,9 +397,9 @@ func _setup_mini_preview_strip() -> void:
 
 func _rebuild_preview_instance() -> void:
 	_preview_instance = TCGCardInstance.create_from_definition(_preview_definition, true)
-	# Fix face-down bug: force ACTIVE state so editor previews always show face-up.
-	# Without this, ICONs get SLEEPING (sickness=2) and show the "ZZZ" card-back overlay.
-	_preview_instance.creature_state = Constants.CreatureState.ACTIVE
+	# Fix face-down bug: force AWAKE state so editor previews always show face-up.
+	# Without this, ICONs get PORTAL (sickness=2) and show the card-back overlay.
+	_preview_instance.creature_state = Constants.CreatureState.AWAKE
 	_preview_instance.turns_until_active = 0
 
 func _refresh_all_previews() -> void:
