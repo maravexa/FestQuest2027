@@ -348,7 +348,9 @@ func _build_detail_vbox() -> VBoxContainer:
 ## Recalculate all font sizes proportional to card height.
 ## Connected to the resized signal. Only sets font_size overrides — never custom_minimum_size.
 func _scale_fonts() -> void:
-	var card_height: float = size.y
+	# Clamp to a sane maximum so proportional sizes never exceed Godot's
+	# 4096-px glyph-bitmap limit (text_server_adv rasterize_bitmap).
+	var card_height: float = minf(size.y, 2048.0)
 	if card_height <= 0.0:
 		return
 	# Guard against layout feedback loops: resized → _scale_fonts → font change →
