@@ -1,0 +1,3 @@
+echo "##active_line9##"
+export PATH=/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/home/mara/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin:./filesystem_agent_code
+echo "##active_line10##"
