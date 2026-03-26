@@ -45,8 +45,6 @@ var _aura_text: Label = null
 var _last_scaled_height: float = -1.0
 var _art_container_style: StyleBoxFlat = null
 var _current_guild_accent: Color = Color.GRAY
-var _stats_border_style: StyleBoxFlat = null
-var _title_border_style: StyleBoxFlat = null
 var _rarity_panel_style: StyleBoxFlat = null
 
 # ---------------------------------------------------------------------------
@@ -95,10 +93,6 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	if _art_container_style != null:
 		_art_container_style.border_color = guild_accent
 		_art_container_style.set_border_width_all(2)
-	if _stats_border_style != null:
-		_stats_border_style.border_color = guild_accent
-	if _title_border_style != null:
-		_title_border_style.border_color = guild_accent
 	if _rarity_panel_style != null:
 		_rarity_panel_style.border_color = guild_accent
 		_rarity_panel_style.bg_color = guild_dark
@@ -135,28 +129,13 @@ func _build_detail_vbox() -> VBoxContainer:
 	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_half)
 
-	# Stats area with guild accent border — shrinks to minimum so art_container absorbs remaining space.
-	var stats_wrapper: PanelContainer = PanelContainer.new()
-	stats_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats_wrapper.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	stats_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stats_border_style = StyleBoxFlat.new()
-	_stats_border_style.bg_color = Color(0.05, 0.05, 0.1, 0.25)
-	_stats_border_style.set_border_width_all(1)
-	_stats_border_style.border_color = Color.GRAY
-	_stats_border_style.set_corner_radius_all(3)
-	_stats_border_style.content_margin_top = 2
-	_stats_border_style.content_margin_bottom = 2
-	_stats_border_style.content_margin_left = 4
-	_stats_border_style.content_margin_right = 4
-	stats_wrapper.add_theme_stylebox_override("panel", _stats_border_style)
-	top_half.add_child(stats_wrapper)
-
+	# Stats area — shrinks to minimum height so art_container absorbs all remaining space.
 	var stats_area: VBoxContainer = VBoxContainer.new()
 	stats_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stats_area.add_theme_constant_override("separation", 2)
 	stats_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stats_wrapper.add_child(stats_area)
+	top_half.add_child(stats_area)
 
 	# Stats row: 4 bold color-coded numbers (HP/DMG/SHD/SPD)
 	var stats_row: HBoxContainer = HBoxContainer.new()
@@ -235,28 +214,13 @@ func _build_detail_vbox() -> VBoxContainer:
 	bottom_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(bottom_half)
 
-	# Title row — 10% of bottom half, wrapped in a guild-bordered panel
-	var title_wrapper: PanelContainer = PanelContainer.new()
-	title_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	title_wrapper.size_flags_stretch_ratio = 0.1
-	title_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_title_border_style = StyleBoxFlat.new()
-	_title_border_style.bg_color = Color(0.05, 0.05, 0.1, 0.2)
-	_title_border_style.set_border_width_all(1)
-	_title_border_style.border_color = Color.GRAY
-	_title_border_style.set_corner_radius_all(3)
-	_title_border_style.content_margin_top = 2
-	_title_border_style.content_margin_bottom = 2
-	_title_border_style.content_margin_left = 6
-	_title_border_style.content_margin_right = 6
-	title_wrapper.add_theme_stylebox_override("panel", _title_border_style)
-	bottom_half.add_child(title_wrapper)
-
+	# Title row — 10% of bottom half
 	var title_row: HBoxContainer = HBoxContainer.new()
 	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	title_row.size_flags_stretch_ratio = 0.1
 	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_wrapper.add_child(title_row)
+	bottom_half.add_child(title_row)
 
 	_card_name_label = Label.new()
 	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
