@@ -161,7 +161,6 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 			return texture
 
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
-	_texture_cache[card_id] = null
 	return null
 
 ## Preloads all card textures into cache at startup to prevent pop-in during gameplay.
