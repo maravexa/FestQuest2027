@@ -169,8 +169,15 @@ func prepare_for_combat() -> void:
 	_combat_turns_set = false
 
 ## Switches stance to the given value.
+## Adjusts current_shield by the delta in effective shield so the buffer stays
+## in sync with the new maximum (e.g. switching to DEFENSE adds the defense
+## ability's shield_modifier to the current buffer; switching away removes it).
 func switch_stance(new_stance: Constants.Stance) -> void:
+	var old_effective: int = get_effective_shield()
 	stance = new_stance
+	var new_effective: int = get_effective_shield()
+	var delta: int = new_effective - old_effective
+	current_shield = clampi(current_shield + delta, 0, new_effective)
 	# NOTE: switch_stance emits NO signals. It is a plain property assignment only.
 
 # ---------------------------------------------------------------------------
