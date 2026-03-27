@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3 uid="uid://wikiarticleview"]
+[gd_scene format=3 uid="uid://16p8x2nykluc"]
 
 [ext_resource type="Script" path="res://cyber_girl/components/WikiArticleView.gd" id="1_wav"]
 
