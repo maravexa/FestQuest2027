@@ -540,27 +540,35 @@ func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
 	var result: bool
 	match _sort_field:
 		"name":
-			result = a.card_name.to_lower() < b.card_name.to_lower()
+			var an := a.card_name.to_lower()
+			var bn := b.card_name.to_lower()
+			result = an < bn if an != bn else a.id < b.id
 		"guild":
-			if a.faction == b.faction:
-				result = a.card_name.to_lower() < b.card_name.to_lower()
-			else:
+			if a.faction != b.faction:
 				result = a.faction < b.faction
-		"rarity":
-			if a.rarity == b.rarity:
-				result = a.card_name.to_lower() < b.card_name.to_lower()
 			else:
+				var an := a.card_name.to_lower()
+				var bn := b.card_name.to_lower()
+				result = an < bn if an != bn else a.id < b.id
+		"rarity":
+			if a.rarity != b.rarity:
 				result = a.rarity < b.rarity
+			else:
+				var an := a.card_name.to_lower()
+				var bn := b.card_name.to_lower()
+				result = an < bn if an != bn else a.id < b.id
 		"hp":
-			result = a.hp > b.hp
+			result = a.hp > b.hp if a.hp != b.hp else a.card_name.to_lower() < b.card_name.to_lower()
 		"dmg":
-			result = a.attack > b.attack
+			result = a.attack > b.attack if a.attack != b.attack else a.card_name.to_lower() < b.card_name.to_lower()
 		"shd":
-			result = a.defense > b.defense
+			result = a.defense > b.defense if a.defense != b.defense else a.card_name.to_lower() < b.card_name.to_lower()
 		"spd":
-			result = a.speed > b.speed
+			result = a.speed > b.speed if a.speed != b.speed else a.card_name.to_lower() < b.card_name.to_lower()
 		_:
-			result = a.card_name.to_lower() < b.card_name.to_lower()
+			var an := a.card_name.to_lower()
+			var bn := b.card_name.to_lower()
+			result = an < bn if an != bn else a.id < b.id
 	return result if _sort_ascending else !result
 
 func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
