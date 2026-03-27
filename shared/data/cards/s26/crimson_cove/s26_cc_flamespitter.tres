@@ -18,7 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"s26_cc_crimson_war_banner"
+id = &"s26_cc_flamespitter"
 card_name = "Flamespitter"
 season = 1
 rarity = 3
@@ -35,7 +35,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"s26_cc_crimson_war_banner"
+creature_tag = &"s26_cc_flamespitter"
 art_battle = null
 art_thumbnail = null
 flavor_text = "The banner has flown over a hundred victories. Soon a hundred and one."
