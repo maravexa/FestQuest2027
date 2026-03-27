@@ -38,6 +38,9 @@ var _type_row_panel: PanelContainer = null
 var _type_label: Label = null
 var _spawn_cost_label: Label = null
 var _stance_row: HBoxContainer = null
+var _name_panel: PanelContainer = null
+var _name_panel_style: StyleBoxFlat = null
+var _name_label: Label = null
 var _atk_cell: PanelContainer = null
 var _atk_mod_container: HBoxContainer = null
 var _def_cell: PanelContainer = null
@@ -75,6 +78,8 @@ func _update_font_sizes() -> void:
 		_spawn_cost_label.add_theme_constant_override("outline_size", 3)
 		_spawn_cost_label.add_theme_color_override("font_color", Color.WHITE)
 		_spawn_cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	if _name_label != null:
+		_name_label.add_theme_font_size_override("font_size", 11)
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -156,6 +161,33 @@ func _build_ui() -> void:
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	_art_panel.add_child(_art_rect)
+
+	# Name cell (below art, above stance row) — guild-colored background, bold white text
+	_name_panel = PanelContainer.new()
+	_name_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_name_panel.size_flags_stretch_ratio = 1.0
+	_name_panel_style = StyleBoxFlat.new()
+	_name_panel_style.bg_color = Color(0.08, 0.08, 0.12)
+	_name_panel_style.set_border_width_all(1)
+	_name_panel_style.border_color = Color("#444466")
+	_name_panel_style.content_margin_left = 3
+	_name_panel_style.content_margin_right = 3
+	_name_panel_style.content_margin_top = 1
+	_name_panel_style.content_margin_bottom = 1
+	_name_panel.add_theme_stylebox_override("panel", _name_panel_style)
+	vbox.add_child(_name_panel)
+
+	_name_label = Label.new()
+	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_name_label.add_theme_constant_override("outline_size", 4)
+	_name_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_name_panel.add_child(_name_label)
 
 	# Stance row (bottom — two element-colored cells with modifier numbers)
 	_stance_row = HBoxContainer.new()
@@ -301,6 +333,13 @@ func setup(card: TCGCardInstance, index: int) -> void:
 		_art_rect.visible = false
 		_guild_fallback.visible = true
 		_fallback_name_label.text = card.definition.card_name
+
+	# Name cell: same guild-colored bg as stats bar and type row
+	var name_bg: Color = guild_dark.lerp(guild_fill, 0.35)
+	name_bg.a = 0.55
+	_name_panel_style.bg_color = name_bg
+	_name_panel_style.border_color = guild_accent
+	_name_label.text = card.definition.card_name
 
 	_update_type_row(card)
 	_update_bottom_row(card)
