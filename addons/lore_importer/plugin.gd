@@ -7,7 +7,7 @@ extends EditorPlugin
 func _enter_tree() -> void:
 	var importer: RefCounted = load("res://tools/lore_importer.gd").new()
 	var result: Dictionary = importer.run()
-	if result.updated > 0 or result.sets_rebuilt > 0:
+	if result.updated > 0 or result.sets_rebuilt > 0 or result.wiki_updated > 0:
 		print("[LoreImporter] %d shards updated, %d sets rebuilt, %d skipped"
 				% [result.updated, result.sets_rebuilt, result.skipped])
 		EditorInterface.get_resource_filesystem().scan()

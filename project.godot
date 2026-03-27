@@ -57,7 +57,7 @@ project/assembly_name="FestQuest 2027"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg")
+enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg", "res://addons/lore_importer/plugin.cfg")
 
 [input]
 
