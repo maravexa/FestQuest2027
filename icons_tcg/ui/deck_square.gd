@@ -7,6 +7,7 @@ signal deck_clicked(is_player: bool)
 var _is_player: bool = true
 var _deck_label: Label = null
 var _count_label: Label = null
+var _style: StyleBoxFlat = null
 
 func _ready() -> void:
 	_build_ui()
@@ -17,12 +18,12 @@ func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0)
-	style.set_border_width_all(0)
-	style.set_corner_radius_all(3)
-	style.set_content_margin_all(3)
-	add_theme_stylebox_override("panel", style)
+	_style = StyleBoxFlat.new()
+	_style.bg_color = Color(0, 0, 0, 0)
+	_style.set_border_width_all(0)
+	_style.set_corner_radius_all(3)
+	_style.set_content_margin_all(3)
+	add_theme_stylebox_override("panel", _style)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -60,6 +61,10 @@ func _build_ui() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.size_flags_stretch_ratio = 1.0  # 20% (1/5)
 	vbox.add_child(spacer)
+
+func set_guild_border(color: Color, width: int) -> void:
+	_style.border_color = color
+	_style.set_border_width_all(width)
 
 func setup(p_is_player: bool) -> void:
 	_is_player = p_is_player

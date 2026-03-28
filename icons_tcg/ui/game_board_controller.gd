@@ -472,8 +472,10 @@ func _force_slot_transparency() -> void:
 	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:
 		_restore_default_slot_style(slot)
 
-	_style_support_square(_player_deck, _player_guild)
-	_style_support_square(_opp_deck, _opp_guild)
+	var player_deck_alt: Color = Constants.GUILD_ALT_COLORS.get(_player_guild, Color(0.5, 0.5, 0.5))
+	_player_deck.set_guild_border(Color(player_deck_alt.r, player_deck_alt.g, player_deck_alt.b, 0.6), 2)
+	var opp_deck_alt: Color = Constants.GUILD_ALT_COLORS.get(_opp_guild, Color(0.5, 0.5, 0.5))
+	_opp_deck.set_guild_border(Color(opp_deck_alt.r, opp_deck_alt.g, opp_deck_alt.b, 0.6), 2)
 
 	_style_support_square(_player_graveyard, _player_guild)
 	_style_support_square(_opp_graveyard, _opp_guild)
@@ -503,20 +505,8 @@ func _style_support_square(square: Control, guild: Constants.GuildFaction) -> vo
 	square.add_theme_stylebox_override("panel", style)
 
 func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
-	var dark_color: Color = Constants.GUILD_COLORS.get(guild, Color.GRAY)
 	var alt_color: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.GRAY)
-	var style := StyleBoxFlat.new()
-	style.bg_color = dark_color
-	style.border_color = alt_color
-	style.border_width_left = 3
-	style.border_width_right = 3
-	style.border_width_top = 3
-	style.border_width_bottom = 3
-	style.corner_radius_top_left = 3
-	style.corner_radius_top_right = 3
-	style.corner_radius_bottom_left = 3
-	style.corner_radius_bottom_right = 3
-	identity.add_theme_stylebox_override("panel", style)
+	identity.set_outer_border(alt_color, 3)
 
 func _refresh_slot_array(slots: Array[CardSlot], data_row: Array) -> void:
 	for i: int in range(slots.size()):
