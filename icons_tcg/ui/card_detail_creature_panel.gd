@@ -4,9 +4,9 @@
 ## Use this component directly in contexts that only need creature info (e.g. the card editor).
 ## Use CardPreviewController for the full two-column layout (creature + gear side by side).
 ##
-## Layout (50/50 vertical split):
-##   TOP 50%  — base stats filling above, card art anchored to bottom
-##   BOTTOM 50% — title (10%), ATK/DEF abilities (40%), class ability (40%), type/rarity (10%)
+## Layout (60/40 vertical split):
+##   TOP 60%  — base stats filling above, card art anchored to bottom
+##   BOTTOM 40% — title (10%), ATK/DEF abilities (40%), class ability (40%), type/rarity (10%)
 ##
 ## All text auto-scales proportionally to card height via _scale_fonts().
 ##
@@ -122,11 +122,11 @@ func _build_detail_vbox() -> VBoxContainer:
 	main_vbox.add_theme_constant_override("separation", 0)
 	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# ---- TOP HALF (50%) — stats fill above, art anchored at bottom ----
+	# ---- TOP HALF (60%) — stats fill above, art anchored at bottom ----
 	var top_half: VBoxContainer = VBoxContainer.new()
 	top_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	top_half.size_flags_stretch_ratio = 1.0
+	top_half.size_flags_stretch_ratio = 1.5
 	top_half.add_theme_constant_override("separation", 4)
 	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_half)
@@ -207,7 +207,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)
 
-	# ---- BOTTOM HALF (50%) — title 10%, atk/def 40%, class 40%, type/rarity 10% ----
+	# ---- BOTTOM HALF (40%) — title 10%, atk/def 40%, class 40%, type/rarity 10% ----
 	var bottom_half: VBoxContainer = VBoxContainer.new()
 	bottom_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
