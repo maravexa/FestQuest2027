@@ -1014,12 +1014,20 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if attacker.has_keyword(&"LOOT") or attacker.has_keyword(&"LOOT!"):
 			_resolve_loot(attacker, target)
 
+		# Capture killed target's board position BEFORE death removes it from the board.
+		# EffectMomentum.resolve_chain looks up the killed slot to find the next target in
+		# the same row; if the card is already gone the lookup returns empty and the chain
+		# skips every remaining creature and goes straight to player HP.
+		var pre_death_pos: Dictionary = {}
+		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
+			pre_death_pos = board_state.find_card_position(target)
+
 		_handle_creature_death(target)
 
 		# MOMENTUM chain
 		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
 			var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(
-				attacker, target, damage_result["overkill"], board_state
+				attacker, target, damage_result["overkill"], board_state, pre_death_pos
 			)
 			for cr: Dictionary in chain_results:
 				if cr.get("killed", false) and cr["target"] != null:
@@ -1334,8 +1342,10 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 	}
 	attack_resolved.emit(attacker, target, heal_result)
 
-	# SPLASH heal — heal adjacent allies for floor(heal_amount/2)
-	if attacker.has_keyword(&"SPLASH") and heal_amount > 0:
+	# SPLASH heal — heal adjacent allies for floor(heal_amount/2).
+	# AOE_HEAL is the per-ability keyword used by cards like Heal Mage Misha; SPLASH is the
+	# generic board keyword. Both trigger the same splash heal behaviour.
+	if (attacker.has_keyword(&"SPLASH") or attacker.has_keyword(&"AOE_HEAL")) and heal_amount > 0:
 		_resolve_splash_heal(attacker, target, heal_amount)
 
 ## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
