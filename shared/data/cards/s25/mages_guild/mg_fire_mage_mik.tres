@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
 description = "+4 fire DMG, always applies 2 fire stacks"
-keyword = &""
+keyword = &"SPLASH"
 damage_modifier = 4
 shield_modifier = 0
 speed_modifier = 0
