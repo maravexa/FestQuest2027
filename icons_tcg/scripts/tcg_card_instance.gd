@@ -617,6 +617,8 @@ func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	if def.defense_ability != null:
 		base_shield -= def.defense_ability.shield_modifier
 		current_shield = mini(current_shield, base_shield)
+	if def.hp > 0:
+		current_hp = maxi(current_hp - def.hp, 0)
 	current_attack = maxi(current_attack, 0)
 	current_speed = maxi(current_speed, 0)
 	base_shield = maxi(base_shield, 0)
@@ -626,7 +628,11 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	# Attack and speed bonuses from attack_ability
 	if def.attack_ability != null:
-		current_attack += def.attack_ability.damage_modifier
+		# POISON-element consumables apply stacks to the target rather than buffing attack
+		if def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0:
+			apply_element_stack(Constants.ElementType.POISON, def.attack_ability.damage_modifier)
+		else:
+			current_attack += def.attack_ability.damage_modifier
 		current_speed += def.attack_ability.speed_modifier
 	# Speed (and shield) bonuses from defense_ability
 	if def.defense_ability != null:
@@ -645,3 +651,6 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	if def.defense_ability != null:
 		base_shield += def.defense_ability.shield_modifier
 		current_shield += def.defense_ability.shield_modifier
+	# HP on consumable gear (e.g. Health Potion) heals the creature on equip
+	if def.hp > 0:
+		current_hp = mini(current_hp + def.hp, max_hp)
