@@ -18,7 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cb_steward_tactical_vest"
+id = &"cb_tactical_vest"
 card_name = "Steward Tactical Vest"
 season = 2
 rarity = 1
@@ -35,7 +35,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"cb_steward_tactical_vest"
+creature_tag = &"cb_tactical_vest"
 art_battle = null
 art_thumbnail = null
 flavor_text = "Standard issue. The night-shift version comes in black."

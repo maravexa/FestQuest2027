@@ -18,7 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cb_extra_patrols"
+id = &"cb_special_extra_patrols"
 card_name = "Extra Patrols"
 season = 2
 rarity = 2
@@ -35,7 +35,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"cb_extra_patrols"
+creature_tag = &"cb_special_extra_patrols"
 special_target_type = 3
 art_battle = null
 art_thumbnail = null
