@@ -34,11 +34,11 @@ static func apply_element_on_hit(
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
-	# FIRE: burn damage = stack count (normal damage, shields absorb)
+	# FIRE: burn damage = 1 per tick regardless of stack count (stacks = remaining turns)
 	# HIGH_HEAT: fire tick damage is halved (floored)
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
-		var burn_damage: int = fire_stacks
+		var burn_damage: int = 1
 		if creature.has_keyword(&"HIGH_HEAT"):
 			burn_damage = int(burn_damage * 0.5)
 		if burn_damage > 0:
@@ -59,11 +59,11 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 				"high_heat_reduced": true,
 			}
 
-	# SANGUINE: drain max_hp by stack count, clamp current_hp
+	# SANGUINE: drain max_hp by 1 per tick regardless of stack count (stacks = remaining turns)
 	var sang_stacks: int = creature.element_stacks.get(Constants.ElementType.SANGUINE, 0)
 	if sang_stacks > 0:
 		var old_max: int = creature.max_hp
-		creature.max_hp = maxi(1, creature.max_hp - sang_stacks)
+		creature.max_hp = maxi(1, creature.max_hp - 1)
 		creature.current_hp = mini(creature.current_hp, creature.max_hp)
 		results["sanguine"] = {
 			"stacks": sang_stacks,
@@ -108,7 +108,7 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 		creature.element_stacks.erase(Constants.ElementType.POISON)
 		return {"stacks": 0, "hp_lost": 0, "killed": false}
 
-	var result: Dictionary = creature.take_true_damage(poison_stacks)
+	var result: Dictionary = creature.take_true_damage(1)
 	return {
 		"stacks": poison_stacks,
 		"hp_lost": result["hp_lost"],

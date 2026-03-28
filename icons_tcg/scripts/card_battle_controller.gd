@@ -535,6 +535,8 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	# Flash arrow from attacker to target
 	if _attack_arrows_overlay != null:
 		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+		if attacker_pos == Vector2.ZERO:
+			attacker_pos = _game_board.get_identity_global_center(attacker.owner_is_player)
 		var target_pos: Vector2
 		if target != null:
 			target_pos = _game_board.get_card_global_center(target)
@@ -636,25 +638,27 @@ func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType
 	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, elem_label, new_count], "elements")
 	_refresh_all()
 
-func _on_burn_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
-	_combat_log.add_event("%s burns for %d damage" % [creature.definition.card_name, stacks], "elements")
-	if _floating_combat_text != null:
+func _on_burn_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
+	var damage_dealt: int = result.get("hp_lost", 0)
+	_combat_log.add_event("%s burns for %d damage" % [creature.definition.card_name, damage_dealt], "elements")
+	if _floating_combat_text != null and damage_dealt > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(stacks), Color("#FF4400"), 0.9)
+		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#FF4400"), 0.9)
 	_refresh_all()
 
-func _on_poison_tick(creature: TCGCardInstance, stacks: int, _result: Dictionary) -> void:
-	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, stacks], "elements")
-	if _floating_combat_text != null:
+func _on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
+	var damage_dealt: int = result.get("hp_lost", 0)
+	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, damage_dealt], "elements")
+	if _floating_combat_text != null and damage_dealt > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(stacks), Color("#000000"), 0.9)
+		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#000000"), 0.9)
 	_refresh_all()
 
-func _on_sanguine_drain(creature: TCGCardInstance, stacks: int) -> void:
-	_combat_log.add_event("%s drained %d max HP" % [creature.definition.card_name, stacks], "elements")
-	if _floating_combat_text != null:
+func _on_sanguine_drain(creature: TCGCardInstance, drained: int) -> void:
+	_combat_log.add_event("%s drained %d max HP" % [creature.definition.card_name, drained], "elements")
+	if _floating_combat_text != null and drained > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(stacks), Color("#CC0022"), 0.9)
+		_floating_combat_text.spawn_text(pos, str(drained), Color("#CC0022"), 0.9)
 
 func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
 	pass  # Bulk refresh handles this
