@@ -592,17 +592,24 @@ func _log_keyword_events(result: Dictionary) -> void:
 	for event: Dictionary in events:
 		_combat_log.add_event(event.get("text", ""), "keywords")
 
-func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
+func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
 	await get_tree().create_timer(0.3).timeout
-	var chain_from: Vector2 = _game_board.get_card_global_center(killed_target)
+	# Resolve origin from the killed slot position — the card is already gone from the board
+	# by the time this handler runs, so get_card_global_center would return zero.
+	var chain_from: Vector2 = Vector2.ZERO
+	if not killed_pos.is_empty():
+		var is_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
+		chain_from = _game_board.get_slot_global_position(killed_pos["slot"], is_front, killed_pos["is_player"])
 	if chain_from == Vector2.ZERO:
 		chain_from = _game_board.get_card_global_center(attacker)
+	# Momentum inherits the element of the attack that triggered it.
+	var attacker_element: Constants.ElementType = attacker.get_active_element()
 	for cr: Dictionary in chain_results:
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
 			_combat_log.add_event("Momentum: %s chains to %s!" % [
 				attacker.definition.card_name, t.definition.card_name], "combat")
-		# Flash arrow for each chain hop; momentum damage is always physical
+		# Flash arrow for each chain hop using the attacker's element
 		if _attack_arrows_overlay != null:
 			var hop_target_pos: Vector2
 			if t != null:
@@ -610,22 +617,26 @@ func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstanc
 			else:
 				hop_target_pos = _game_board.get_identity_global_center(false)
 			var hop_damage: int = cr.get("damage", 0)
-			_attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, Constants.ElementType.PHYSICAL)
+			_attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, attacker_element)
 			# Each hop originates from the previous target
 			if t != null:
 				chain_from = hop_target_pos
 
-			# Floating momentum numbers (orange)
+			# Floating momentum numbers colored by the attacker's element
 			if _floating_combat_text != null and hop_damage > 0:
 				_floating_combat_text.spawn_text(
 					hop_target_pos,
 					str(hop_damage),
-					Color("#FF8800"),
+					_get_floating_text_color(attacker_element),
 					1.0
 				)
 	_refresh_all()
 
 func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary) -> void:
+	# Capture positions NOW before await — primary_target and splash_target may be removed
+	# from the board while we wait, causing get_card_global_center to return Vector2.ZERO.
+	var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
+	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 	await get_tree().create_timer(0.3).timeout
 	if result.get("dodged", false):
 		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target.definition.card_name, attacker.definition.card_name], "keywords")
@@ -640,25 +651,22 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 
 	# Flash arrow from primary target to splash target (width = damage value)
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
-		var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 		var element: Constants.ElementType = attacker.get_active_element()
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, element)
 
 	# Floating damage numbers on splash target
 	if _floating_combat_text != null and splash_target != null:
-		var ft_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 		var element: Constants.ElementType = attacker.get_active_element()
 		if shield_abs > 0:
 			_floating_combat_text.spawn_text(
-				ft_pos + Vector2(0, -10),
+				to_pos + Vector2(0, -10),
 				"(%d)" % shield_abs,
 				Color("#4488FF"),
 				0.75
 			)
 		if hp_lost > 0:
 			_floating_combat_text.spawn_text(
-				ft_pos,
+				to_pos,
 				str(hp_lost),
 				_get_floating_text_color(element),
 				1.0
@@ -666,6 +674,9 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	_refresh_all()
 
 func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int) -> void:
+	# Capture positions NOW before await — targets may be removed from the board while we wait.
+	var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
+	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 	await get_tree().create_timer(0.3).timeout
 	if healed <= 0:
 		_refresh_all()
@@ -675,14 +686,12 @@ func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCard
 
 	# Flash arrow from primary target to splash target (width = heal value)
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
-		var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, healed, Constants.ElementType.HEAL)
 
 	# Floating heal number on splash target
 	if _floating_combat_text != null and splash_target != null:
 		_floating_combat_text.spawn_text(
-			_game_board.get_card_global_center(splash_target),
+			to_pos,
 			"+%d" % healed,
 			Color("#44FF44"),
 			1.0
