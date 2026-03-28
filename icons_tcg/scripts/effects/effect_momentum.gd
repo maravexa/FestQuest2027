@@ -20,19 +20,24 @@ extends RefCounted
 ## Each result: {target: TCGCardInstance or null, damage: int, hp_lost: int,
 ##               shield_absorbed: int, killed: bool, type: String}
 ## type is "creature" or "player_hp"
+## pre_death_pos must be captured from board_state BEFORE _handle_creature_death removes the card.
 static func resolve_chain(
 	attacker: TCGCardInstance,
 	killed_target: TCGCardInstance,
 	overkill: int,
-	board_state: TCGBoardState
+	board_state: TCGBoardState,
+	pre_death_pos: Dictionary = {}
 ) -> Array[Dictionary]:
 	var chain_results: Array[Dictionary] = []
 	var remaining_damage: int = overkill
 	var target_is_player: bool = not attacker.controller_is_player
 
-	var killed_pos: Dictionary = board_state.find_card_position(killed_target)
+	# Use the pre-captured position if provided; fall back to a live lookup otherwise.
+	# The live lookup fails once the card has been moved to the graveyard, which causes
+	# an empty dict and bypasses all creatures straight to player HP — the core bug.
+	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
 	if killed_pos.is_empty():
-		# Already removed — chain straight to player HP
+		# Position truly unknown — chain straight to player HP
 		return _chain_to_player(board_state, target_is_player, remaining_damage)
 
 	var front: Array = board_state.get_front_row(target_is_player)

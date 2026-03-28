@@ -593,6 +593,7 @@ func _log_keyword_events(result: Dictionary) -> void:
 		_combat_log.add_event(event.get("text", ""), "keywords")
 
 func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
+	await get_tree().create_timer(0.3).timeout
 	var chain_from: Vector2 = _game_board.get_card_global_center(killed_target)
 	if chain_from == Vector2.ZERO:
 		chain_from = _game_board.get_card_global_center(attacker)
@@ -625,6 +626,7 @@ func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstanc
 	_refresh_all()
 
 func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary) -> void:
+	await get_tree().create_timer(0.3).timeout
 	if result.get("dodged", false):
 		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target.definition.card_name, attacker.definition.card_name], "keywords")
 		_log_keyword_events(result)
@@ -664,6 +666,7 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	_refresh_all()
 
 func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int) -> void:
+	await get_tree().create_timer(0.3).timeout
 	if healed <= 0:
 		_refresh_all()
 		return
@@ -1445,7 +1448,26 @@ func _check_arrow_preview_transition() -> void:
 			_game_board.highlight_valid_targets([creature], "attackable")
 		return
 
-	# No creature targets remain — show arrow preview for direct HP damage
+	# No enemy creature targets remain.
+	# Check if any HEAL-element attacker has an injured ally it can heal.
+	# If so, keep everyone in COMBAT_IDLE so the player can direct Misha (etc.) at allies.
+	for attacker: TCGCardInstance in remaining_attackers:
+		if attacker.get_active_element() != Constants.ElementType.HEAL:
+			continue
+		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+			if ally == attacker or not ally.is_alive():
+				continue
+			if ally.definition.living_type == Constants.LivingType.MECH:
+				continue
+			if ally.current_hp < ally.max_hp:
+				# Injured ally found — keep all in COMBAT_IDLE so HEAL attacker can act
+				interaction_state = InteractionState.COMBAT_IDLE
+				_game_board.clear_all_highlights()
+				for creature: TCGCardInstance in remaining_attackers:
+					_game_board.highlight_valid_targets([creature], "attackable")
+				return
+
+	# No targets of any kind remain — show arrow preview for direct HP damage
 	_enter_arrow_preview(remaining_attackers)
 
 ## Resolves selected attacks sequentially with 0.3s delay between each hit.
@@ -1575,9 +1597,19 @@ func _on_end_phase_pressed() -> void:
 					interaction_state = InteractionState.WAITING
 					match_manager.request_skip_combat()
 				else:
-					# Enemy board is empty — show arrow preview for direct HP damage
+					# Enemy board is empty — resolve direct attacks immediately (single click).
+					# HEAL-element attackers are excluded: they either already used their heal
+					# turns or the player is forfeiting them by pressing End Phase.
 					_cancel_current_selection()
-					_enter_arrow_preview(remaining)
+					var direct_attackers: Array[TCGCardInstance] = []
+					for creature: TCGCardInstance in remaining:
+						if creature.get_active_element() != Constants.ElementType.HEAL:
+							direct_attackers.append(creature)
+					_attack_toggles.clear()
+					for creature: TCGCardInstance in direct_attackers:
+						if creature.is_alive():
+							_attack_toggles[creature] = true
+					_resolve_sequential_attacks()
 		InteractionState.COMBAT_ARROW_PREVIEW:
 			# Lock in attack selection and resolve sequentially
 			_resolve_sequential_attacks()
