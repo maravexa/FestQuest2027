@@ -188,13 +188,13 @@ const GUILD_COLORS: Dictionary = {
 	GuildFaction.GILDED_GALLEY:    Color(0.192, 0.165, 0.039),
 	GuildFaction.BLACK_BANNER:     Color(0.055, 0.055, 0.055),
 	# S27 guilds
-	GuildFaction.CAMPBELLCORP:     Color(0.180, 0.050, 0.020),
-	GuildFaction.MARATECH:         Color(0.040, 0.070, 0.160),
-	GuildFaction.REGENSYS:         Color(0.050, 0.120, 0.040),
-	GuildFaction.NOURISHCO:        Color(0.100, 0.160, 0.050),
-	GuildFaction.LYREWIRE:         Color(0.140, 0.050, 0.180),
-	GuildFaction.PRISMACARTA:      Color(0.060, 0.100, 0.160),
-	GuildFaction.MERCNET:          Color(0.100, 0.100, 0.100),
+	GuildFaction.CAMPBELLCORP:     Color(0.080, 0.000, 0.000),  # Very dark red (darker than Crimson Cove)
+	GuildFaction.MARATECH:         Color(0.020, 0.060, 0.070),  # Very dark cyan
+	GuildFaction.REGENSYS:         Color(0.030, 0.065, 0.020),  # Very dark forest green
+	GuildFaction.NOURISHCO:        Color(0.140, 0.110, 0.000),  # Very dark sunflower
+	GuildFaction.LYREWIRE:         Color(0.110, 0.000, 0.090),  # Very dark magenta
+	GuildFaction.PRISMACARTA:      Color(0.060, 0.000, 0.090),  # Very dark purple
+	GuildFaction.MERCNET:          Color(0.055, 0.055, 0.065),  # Very dark gunmetal
 }
 
 const GUILD_ALT_COLORS: Dictionary = {
@@ -205,7 +205,7 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.GOURMET_GUILD:    Color(1.000, 0.733, 0.267),
 	GuildFaction.SHADOW_LEGION:    Color(0.733, 0.733, 0.733),
 	# S26 accent colors — used as card border color for contrast against fill backgrounds
-	GuildFaction.CRIMSON_COVE:     Color(0.420, 0.455, 0.478),  # Gunmetal Gray
+	GuildFaction.CRIMSON_COVE:     Color(0.000, 0.000, 0.000),  # Black
 	GuildFaction.CRESCENT_ACADEMY: Color(0.710, 0.651, 0.259),  # Brass
 	GuildFaction.SCRAPHAULERS:     Color(0.400, 1.000, 0.000),  # Lime Green
 	GuildFaction.GILDED_GALLEY:    Color(1.000, 0.459, 0.094),  # Pumpkin Orange
@@ -213,13 +213,13 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.PAINTED_SIRENS:   Color(0.961, 0.941, 0.910),  # Pearl White
 	GuildFaction.BLACK_BANNER:     Color(0.910, 0.863, 0.784),  # Bone White
 	# S27 accent colors
-	GuildFaction.CAMPBELLCORP:     Color(1.000, 0.500, 0.200),  # Warm Orange
-	GuildFaction.MARATECH:         Color(0.400, 0.700, 1.000),  # Electric Blue
-	GuildFaction.REGENSYS:         Color(0.400, 0.900, 0.200),  # Toxic Green
-	GuildFaction.NOURISHCO:        Color(0.600, 0.900, 0.300),  # Fresh Lime
-	GuildFaction.LYREWIRE:         Color(0.900, 0.500, 1.000),  # Neon Violet
-	GuildFaction.PRISMACARTA:      Color(0.700, 0.850, 1.000),  # Ice Blue
-	GuildFaction.MERCNET:          Color(0.800, 0.800, 0.800),  # Silver
+	GuildFaction.CAMPBELLCORP:     Color(0.420, 0.420, 0.420),  # Dark Grey
+	GuildFaction.MARATECH:         Color(0.000, 1.000, 1.000),  # Neon Cyan
+	GuildFaction.REGENSYS:         Color(0.439, 0.259, 0.078),  # Coffee Brown
+	GuildFaction.NOURISHCO:        Color(0.529, 0.808, 0.980),  # Sky Blue
+	GuildFaction.LYREWIRE:         Color(0.100, 0.500, 1.000),  # Neon Blue
+	GuildFaction.PRISMACARTA:      Color(0.900, 0.100, 0.100),  # Red
+	GuildFaction.MERCNET:          Color(0.050, 0.050, 0.050),  # Black
 }
 
 const GUILD_FILL_COLORS: Dictionary = {
@@ -237,13 +237,13 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.GILDED_GALLEY:    Color(0.800, 0.667, 0.000),
 	GuildFaction.BLACK_BANNER:     Color(0.200, 0.200, 0.200),
 	# S27 fill colors
-	GuildFaction.CAMPBELLCORP:     Color(0.800, 0.250, 0.100),
-	GuildFaction.MARATECH:         Color(0.150, 0.350, 0.800),
-	GuildFaction.REGENSYS:         Color(0.200, 0.550, 0.100),
-	GuildFaction.NOURISHCO:        Color(0.400, 0.700, 0.150),
-	GuildFaction.LYREWIRE:         Color(0.600, 0.200, 0.800),
-	GuildFaction.PRISMACARTA:      Color(0.300, 0.500, 0.750),
-	GuildFaction.MERCNET:          Color(0.450, 0.450, 0.450),
+	GuildFaction.CAMPBELLCORP:     Color(0.380, 0.000, 0.000),  # Darker red than Crimson Cove
+	GuildFaction.MARATECH:         Color(0.000, 0.500, 0.520),  # Darker cyan
+	GuildFaction.REGENSYS:         Color(0.100, 0.270, 0.060),  # Dark forest green
+	GuildFaction.NOURISHCO:        Color(1.000, 0.780, 0.000),  # Sunflower yellow
+	GuildFaction.LYREWIRE:         Color(0.900, 0.000, 0.650),  # Neon magenta
+	GuildFaction.PRISMACARTA:      Color(0.502, 0.000, 0.502),  # Royal purple
+	GuildFaction.MERCNET:          Color(0.267, 0.306, 0.325),  # Gunmetal gray
 }
 
 const GUILD_DISPLAY_NAMES: Dictionary = {
