@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Espionage"
+description = "Remove 1 Gear card from target enemy unit"
+keyword = &"STEAL_GEAR"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mt_espionage"
+card_name = "Espionage"
+season = 2
+rarity = 2
+card_class = 3
+subclass = "Special"
+faction = 14
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+special_target_type = 0
+unlock_source = &""
+creature_tag = &""
+art_battle = null
+art_thumbnail = null
+flavor_text = "The patent dispute was settled out of court. The terms are sealed."
+original_csv_id = ""

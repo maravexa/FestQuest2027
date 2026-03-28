@@ -43,6 +43,14 @@ enum GuildFaction {
 	SCRAPHAULERS     = 10,
 	GILDED_GALLEY    = 11,
 	BLACK_BANNER     = 12,
+	# S27 guilds
+	CAMPBELLCORP     = 13,
+	MARATECH         = 14,
+	REGENSYS         = 15,
+	NOURISHCO        = 16,
+	LYREWIRE         = 17,
+	PRISMACARTA      = 18,
+	MERCNET          = 19,
 }
 
 enum ElementType {
@@ -179,6 +187,14 @@ const GUILD_COLORS: Dictionary = {
 	GuildFaction.SCRAPHAULERS:     Color(0.047, 0.141, 0.133),
 	GuildFaction.GILDED_GALLEY:    Color(0.192, 0.165, 0.039),
 	GuildFaction.BLACK_BANNER:     Color(0.055, 0.055, 0.055),
+	# S27 guilds
+	GuildFaction.CAMPBELLCORP:     Color(0.180, 0.050, 0.020),
+	GuildFaction.MARATECH:         Color(0.040, 0.070, 0.160),
+	GuildFaction.REGENSYS:         Color(0.050, 0.120, 0.040),
+	GuildFaction.NOURISHCO:        Color(0.100, 0.160, 0.050),
+	GuildFaction.LYREWIRE:         Color(0.140, 0.050, 0.180),
+	GuildFaction.PRISMACARTA:      Color(0.060, 0.100, 0.160),
+	GuildFaction.MERCNET:          Color(0.100, 0.100, 0.100),
 }
 
 const GUILD_ALT_COLORS: Dictionary = {
@@ -196,6 +212,14 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.MOTLEY_FLOTILLA:  Color(1.000, 0.843, 0.000),  # Gold
 	GuildFaction.PAINTED_SIRENS:   Color(0.961, 0.941, 0.910),  # Pearl White
 	GuildFaction.BLACK_BANNER:     Color(0.910, 0.863, 0.784),  # Bone White
+	# S27 accent colors
+	GuildFaction.CAMPBELLCORP:     Color(1.000, 0.500, 0.200),  # Warm Orange
+	GuildFaction.MARATECH:         Color(0.400, 0.700, 1.000),  # Electric Blue
+	GuildFaction.REGENSYS:         Color(0.400, 0.900, 0.200),  # Toxic Green
+	GuildFaction.NOURISHCO:        Color(0.600, 0.900, 0.300),  # Fresh Lime
+	GuildFaction.LYREWIRE:         Color(0.900, 0.500, 1.000),  # Neon Violet
+	GuildFaction.PRISMACARTA:      Color(0.700, 0.850, 1.000),  # Ice Blue
+	GuildFaction.MERCNET:          Color(0.800, 0.800, 0.800),  # Silver
 }
 
 const GUILD_FILL_COLORS: Dictionary = {
@@ -212,6 +236,14 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.SCRAPHAULERS:     Color(0.067, 0.600, 0.580),
 	GuildFaction.GILDED_GALLEY:    Color(0.800, 0.667, 0.000),
 	GuildFaction.BLACK_BANNER:     Color(0.200, 0.200, 0.200),
+	# S27 fill colors
+	GuildFaction.CAMPBELLCORP:     Color(0.800, 0.250, 0.100),
+	GuildFaction.MARATECH:         Color(0.150, 0.350, 0.800),
+	GuildFaction.REGENSYS:         Color(0.200, 0.550, 0.100),
+	GuildFaction.NOURISHCO:        Color(0.400, 0.700, 0.150),
+	GuildFaction.LYREWIRE:         Color(0.600, 0.200, 0.800),
+	GuildFaction.PRISMACARTA:      Color(0.300, 0.500, 0.750),
+	GuildFaction.MERCNET:          Color(0.450, 0.450, 0.450),
 }
 
 const GUILD_DISPLAY_NAMES: Dictionary = {
@@ -228,6 +260,14 @@ const GUILD_DISPLAY_NAMES: Dictionary = {
 	GuildFaction.SCRAPHAULERS:     "ScrapHaulers",
 	GuildFaction.GILDED_GALLEY:    "Gilded Galley",
 	GuildFaction.BLACK_BANNER:     "Black Banner",
+	# S27 guilds
+	GuildFaction.CAMPBELLCORP:     "CampbellCorp",
+	GuildFaction.MARATECH:         "MaraTech",
+	GuildFaction.REGENSYS:         "RegenSys",
+	GuildFaction.NOURISHCO:        "NourishCo",
+	GuildFaction.LYREWIRE:         "LyreWire Media",
+	GuildFaction.PRISMACARTA:      "PrismaCarta",
+	GuildFaction.MERCNET:          "MercNet",
 }
 
 # ---------------------------------------------------------------------------
@@ -247,6 +287,14 @@ const GUILD_SEASON_MAP: Dictionary = {
 	GuildFaction.SCRAPHAULERS:     Season.S26,
 	GuildFaction.GILDED_GALLEY:    Season.S26,
 	GuildFaction.BLACK_BANNER:     Season.S26,
+	# S27 guilds
+	GuildFaction.CAMPBELLCORP:     Season.S27,
+	GuildFaction.MARATECH:         Season.S27,
+	GuildFaction.REGENSYS:         Season.S27,
+	GuildFaction.NOURISHCO:        Season.S27,
+	GuildFaction.LYREWIRE:         Season.S27,
+	GuildFaction.PRISMACARTA:      Season.S27,
+	GuildFaction.MERCNET:          Season.S27,
 }
 
 # ---------------------------------------------------------------------------

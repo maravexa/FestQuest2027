@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Unstable Prototype"
+description = "50% chance to deal double damage, 50% chance to deal 1 damage to self"
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 1
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mt_arcane_weapons_tester"
+card_name = "Arcane Weapons Tester"
+season = 2
+rarity = 1
+card_class = 1
+subclass = "Tester"
+faction = 14
+living_type = 0
+hp = 3
+attack = 3
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"mt_arcane_weapons_tester"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Everything hums faintly."
+original_csv_id = ""

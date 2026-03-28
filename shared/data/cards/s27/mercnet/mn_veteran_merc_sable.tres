@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Contract Killer"
+description = "Deal 3 damage to target unit with lowest HP"
+keyword = &""
+damage_modifier = 3
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 7
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mn_veteran_merc_sable"
+card_name = "Veteran Merc Sable"
+season = 2
+rarity = 2
+card_class = 0
+subclass = "Mercenary"
+faction = 19
+living_type = 0
+hp = 5
+attack = 4
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"mn_veteran_merc_sable"
+art_battle = null
+art_thumbnail = null
+flavor_text = "For hire by any faction. Loyal to none."
+original_csv_id = ""
