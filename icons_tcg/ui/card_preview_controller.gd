@@ -34,6 +34,7 @@ var _preview_panel: PanelContainer = null
 var _creature_panel: CardDetailCreaturePanel = null
 
 # Gear slots (right side)
+var _gear_side: VBoxContainer = null
 var _amulet_slot: GearSlotDisplay = null
 var _armor_slot: GearSlotDisplay = null
 var _weapon_slot: GearSlotDisplay = null
@@ -132,10 +133,10 @@ func _build_preview_panel() -> void:
 	_creature_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	split.add_child(_creature_panel)
 
-	# Right column: gear slots (40%)
-	var gear_side: VBoxContainer = _build_gear_panel()
-	gear_side.size_flags_stretch_ratio = 0.4
-	split.add_child(gear_side)
+	# Right column: gear slots (40%) — hidden until gear is actually equipped
+	_gear_side = _build_gear_panel()
+	_gear_side.size_flags_stretch_ratio = 0.4
+	split.add_child(_gear_side)
 
 func _build_gear_panel() -> VBoxContainer:
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -256,3 +257,12 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 		_potion_slot.set_status_text("Used this turn")
 	else:
 		_potion_slot.set_status_text("Ready")
+
+	var any_equipped: bool = (
+		card.equipped_amulet != null
+		or card.equipped_armor != null
+		or card.equipped_weapon != null
+		or card.equipped_shield_gear != null
+		or card.equipped_consumable != null
+	)
+	_gear_side.visible = any_equipped
