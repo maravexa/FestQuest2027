@@ -267,6 +267,8 @@ func _connect_signals() -> void:
 	match_manager.attack_resolved.connect(_on_attack_resolved)
 	match_manager.parry_resolved.connect(_on_parry_resolved)
 	match_manager.momentum_chain.connect(_on_momentum_chain)
+	match_manager.splash_resolved.connect(_on_splash_resolved)
+	match_manager.splash_heal_resolved.connect(_on_splash_heal_resolved)
 	match_manager.creature_killed.connect(_on_creature_killed)
 	match_manager.creature_stunned.connect(_on_creature_stunned)
 	match_manager.creature_frozen.connect(_on_creature_frozen)
@@ -590,8 +592,10 @@ func _log_keyword_events(result: Dictionary) -> void:
 	for event: Dictionary in events:
 		_combat_log.add_event(event.get("text", ""), "keywords")
 
-func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
-	var chain_from: Vector2 = _game_board.get_card_global_center(attacker)
+func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, chain_results: Array[Dictionary]) -> void:
+	var chain_from: Vector2 = _game_board.get_card_global_center(killed_target)
+	if chain_from == Vector2.ZERO:
+		chain_from = _game_board.get_card_global_center(attacker)
 	for cr: Dictionary in chain_results:
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
@@ -618,6 +622,68 @@ func _on_momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictiona
 					Color("#FF8800"),
 					1.0
 				)
+	_refresh_all()
+
+func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary) -> void:
+	if result.get("dodged", false):
+		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target.definition.card_name, attacker.definition.card_name], "keywords")
+		_log_keyword_events(result)
+		_refresh_all()
+		return
+
+	var hp_lost: int = result.get("hp_lost", 0)
+	var shield_abs: int = result.get("shield_absorbed", 0)
+	var total_dmg: int = hp_lost + shield_abs
+	_combat_log.add_event("SPLASH: %s takes %d splash damage from %s!" % [splash_target.definition.card_name, total_dmg, attacker.definition.card_name], "combat")
+
+	# Flash arrow from primary target to splash target (width = damage value)
+	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
+		var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
+		var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
+		var element: Constants.ElementType = attacker.get_active_element()
+		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, element)
+
+	# Floating damage numbers on splash target
+	if _floating_combat_text != null and splash_target != null:
+		var ft_pos: Vector2 = _game_board.get_card_global_center(splash_target)
+		var element: Constants.ElementType = attacker.get_active_element()
+		if shield_abs > 0:
+			_floating_combat_text.spawn_text(
+				ft_pos + Vector2(0, -10),
+				"(%d)" % shield_abs,
+				Color("#4488FF"),
+				0.75
+			)
+		if hp_lost > 0:
+			_floating_combat_text.spawn_text(
+				ft_pos,
+				str(hp_lost),
+				_get_floating_text_color(element),
+				1.0
+			)
+	_refresh_all()
+
+func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int) -> void:
+	if healed <= 0:
+		_refresh_all()
+		return
+
+	_combat_log.add_event("SPLASH HEAL: %s heals %s for %d HP (splash)" % [attacker.definition.card_name, splash_target.definition.card_name, healed], "keywords")
+
+	# Flash arrow from primary target to splash target (width = heal value)
+	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
+		var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
+		var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
+		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, healed, Constants.ElementType.HEAL)
+
+	# Floating heal number on splash target
+	if _floating_combat_text != null and splash_target != null:
+		_floating_combat_text.spawn_text(
+			_game_board.get_card_global_center(splash_target),
+			"+%d" % healed,
+			Color("#44FF44"),
+			1.0
+		)
 	_refresh_all()
 
 func _on_creature_killed(card: TCGCardInstance) -> void:

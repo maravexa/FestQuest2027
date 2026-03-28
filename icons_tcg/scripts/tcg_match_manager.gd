@@ -25,9 +25,10 @@ signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 signal player_all_attacks_resolved
 
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
-signal splash_resolved(attacker: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
+signal splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
+signal splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int)
 signal parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType)
-signal momentum_chain(attacker: TCGCardInstance, chain_results: Array[Dictionary])
+signal momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, chain_results: Array[Dictionary])
 signal element_stack_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int)
 
 signal shield_reset(card: TCGCardInstance, shield_value: int)
@@ -1023,7 +1024,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			for cr: Dictionary in chain_results:
 				if cr.get("killed", false) and cr["target"] != null:
 					_handle_creature_death(cr["target"])
-			momentum_chain.emit(attacker, chain_results)
+			momentum_chain.emit(attacker, target, chain_results)
 
 		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
@@ -1062,7 +1063,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 				"killed": false, "overkill": 0, "total_damage": 0,
 				"keyword_events": [{"keyword": "DODGE", "text": "DODGE: %s evaded the splash!" % adj.definition.card_name}],
 			}
-			splash_resolved.emit(attacker, adj, dodge_result)
+			splash_resolved.emit(attacker, primary_target, adj, dodge_result)
 			continue
 
 		var splash_result: Dictionary = adj.take_damage(splash_damage)
@@ -1080,11 +1081,41 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			element_stack_applied.emit(adj, attack_element, stack_count)
 
-		splash_resolved.emit(attacker, adj, splash_result)
+		splash_resolved.emit(attacker, primary_target, adj, splash_result)
 
 		# Kill check for adjacent target
 		if splash_result["killed"]:
 			_handle_creature_death(adj)
+
+## Resolves SPLASH healing to creatures adjacent to the primary heal target.
+## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
+func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInstance, heal_amount: int) -> void:
+	var splash_heal: int = heal_amount / 2
+	if splash_heal <= 0:
+		return
+	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
+	for adj: TCGCardInstance in adjacents:
+		# Mech is immune to healing
+		if adj.definition.living_type == Constants.LivingType.MECH:
+			continue
+		# Undead takes damage from healing — splash heal damages them
+		if adj.is_undead():
+			var dmg_result: Dictionary = adj.take_damage(splash_heal)
+			var splash_result: Dictionary = {
+				"hp_lost": dmg_result.get("hp_lost", 0),
+				"shield_absorbed": dmg_result.get("shield_absorbed", 0),
+				"killed": dmg_result.get("killed", false),
+				"keyword_events": [],
+			}
+			splash_resolved.emit(attacker, primary_target, adj, splash_result)
+			if dmg_result["killed"]:
+				_handle_creature_death(adj)
+			continue
+		# Living — heal (capped at max HP)
+		var actual_splash_heal: int = mini(splash_heal, adj.max_hp - adj.current_hp)
+		if actual_splash_heal > 0:
+			adj.current_hp += actual_splash_heal
+		splash_heal_resolved.emit(attacker, primary_target, adj, actual_splash_heal)
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:
@@ -1302,6 +1333,10 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 		"keyword_events": keyword_events,
 	}
 	attack_resolved.emit(attacker, target, heal_result)
+
+	# SPLASH heal — heal adjacent allies for floor(heal_amount/2)
+	if attacker.has_keyword(&"SPLASH") and heal_amount > 0:
+		_resolve_splash_heal(attacker, target, heal_amount)
 
 ## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
