@@ -186,10 +186,10 @@ func _update_preview_size() -> void:
 	if viewport.y < 100:
 		viewport = Vector2(1280.0, 720.0)
 
-	var max_width: float = viewport.x * 0.40
-	var max_height: float = viewport.y * 0.55
+	var max_width: float = viewport.x * 0.60
+	var max_height: float = viewport.y * 0.825
 
-	var target_height: float = min(max_height, 500.0)
+	var target_height: float = min(max_height, 750.0)
 	var target_width: float = min(max_width, target_height * 1.4)
 
 	var min_padding: float = 20.0
@@ -199,29 +199,32 @@ func _update_preview_size() -> void:
 	_preview_panel.custom_minimum_size = Vector2(target_width, target_height)
 	_preview_panel.size = Vector2(target_width, target_height)
 
-func _position_preview(hovered_card_global_pos: Vector2) -> void:
+func _position_preview(_hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
 	if viewport_size.x < 10 or viewport_size.y < 10:
 		return
-	var vh: float = viewport_size.y
-	var panel_height: float = vh * 0.45
-	var panel_width: float = panel_height * 1.4
-	var panel_size: Vector2 = Vector2(panel_width, panel_height)
-	var margin: float = 16.0
 
-	# Horizontal: default right. If hovering right half of screen → pop to left.
-	var x: float
-	if hovered_card_global_pos.x > viewport_size.x * 0.5:
-		x = margin
-	else:
-		x = viewport_size.x - panel_size.x - margin
+	var panel_size: Vector2 = _preview_panel.size
+	if panel_size.x < 10:
+		panel_size = _preview_panel.custom_minimum_size
 
-	# Vertical: default top. If hovering top half of screen → pop to bottom.
-	var y: float
-	if hovered_card_global_pos.y < viewport_size.y * 0.5:
-		y = viewport_size.y - panel_size.y - margin
-	else:
-		y = margin
+	var cursor: Vector2 = get_global_mouse_position()
+	var cursor_offset: float = 20.0
+	var margin: float = 8.0
+
+	# Horizontal: prefer right of cursor; flip left if it would overflow.
+	var x: float = cursor.x + cursor_offset
+	if x + panel_size.x > viewport_size.x - margin:
+		x = cursor.x - panel_size.x - cursor_offset
+
+	# Vertical: prefer below cursor; flip above if it would overflow.
+	var y: float = cursor.y + cursor_offset
+	if y + panel_size.y > viewport_size.y - margin:
+		y = cursor.y - panel_size.y - cursor_offset
+
+	# Clamp to viewport bounds.
+	x = clampf(x, margin, viewport_size.x - panel_size.x - margin)
+	y = clampf(y, margin, viewport_size.y - panel_size.y - margin)
 
 	_preview_panel.position = Vector2(x, y)
 
