@@ -166,14 +166,14 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	_current_hp = max_hp
 	_is_player = p_is_player
 
-	# Outer border: accent color at 60% opacity; background: fill color at 30% opacity
+	# Outer border: accent color at 60% opacity; background: primary guild color at 30% opacity
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
-	_base_style.bg_color = Color(guild_fill.r, guild_fill.g, guild_fill.b, 0.3)
+	_base_style.bg_color = Color(guild_accent.r, guild_accent.g, guild_accent.b, 0.3)
 	_base_style.border_color = Color(guild_accent.r, guild_accent.g, guild_accent.b, 0.6)
 
-	# Guild fill panel: solid fill color (internal panel shows the faction color)
-	var fill_color: Color = guild_fill
+	# Guild fill panel: primary guild color (internal panel shows the faction color)
+	var fill_color: Color = guild_accent
 	var guild_style: StyleBoxFlat = _guild_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
 	guild_style.bg_color = fill_color
 	_guild_panel.add_theme_stylebox_override("panel", guild_style)
