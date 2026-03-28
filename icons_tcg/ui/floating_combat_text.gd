@@ -16,7 +16,7 @@ var _texts: Array[Dictionary] = []
 #   font_size: int,            # base font size
 # }
 
-const FLOAT_DURATION: float = 1.0
+const FLOAT_DURATION: float = 1.5
 const FLOAT_DISTANCE: float = 60.0  # pixels to drift upward
 const INITIAL_SCALE: float = 1.3
 const HORIZONTAL_SCATTER: float = 20.0  # random horizontal offset to prevent stacking

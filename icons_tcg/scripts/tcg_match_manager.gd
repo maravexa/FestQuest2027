@@ -28,7 +28,7 @@ signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resul
 signal splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
 signal splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int)
 signal parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType)
-signal momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, chain_results: Array[Dictionary])
+signal momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary])
 signal element_stack_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int)
 
 signal shield_reset(card: TCGCardInstance, shield_value: int)
@@ -1032,7 +1032,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			for cr: Dictionary in chain_results:
 				if cr.get("killed", false) and cr["target"] != null:
 					_handle_creature_death(cr["target"])
-			momentum_chain.emit(attacker, target, chain_results)
+			momentum_chain.emit(attacker, target, pre_death_pos, chain_results)
 
 		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):

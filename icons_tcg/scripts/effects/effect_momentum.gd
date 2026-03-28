@@ -4,14 +4,13 @@
 ## Chain order:
 ## 1. Front row — slots to the RIGHT of killed target's slot (left→right, skip empty)
 ## 2. Back row — nearest Icon by slot proximity (ties go leftmost)
-## 3. Player HP — remaining overkill hits defending player directly
 ##
 ## Chain rules:
 ## - Each hop: normal damage pipeline (shields absorb first)
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
 ## - Does NOT apply: element stacks, LIFESTEAL, TRANSMUTATION_WARD, physical stun
 ## - If target dodges: chain ends entirely
-## - No hop limit — strong hit can sweep entire board into player HP
+## - If no creature remains to chain to: momentum is lost (never passes to player HP)
 class_name EffectMomentum
 extends RefCounted
 
@@ -37,8 +36,8 @@ static func resolve_chain(
 	# an empty dict and bypasses all creatures straight to player HP — the core bug.
 	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
 	if killed_pos.is_empty():
-		# Position truly unknown — chain straight to player HP
-		return _chain_to_player(board_state, target_is_player, remaining_damage)
+		# Position truly unknown — momentum is lost
+		return chain_results
 
 	var front: Array = board_state.get_front_row(target_is_player)
 	var back: Array = board_state.get_back_row(target_is_player)
@@ -110,27 +109,9 @@ static func resolve_chain(
 			})
 			remaining_damage = result["overkill"]
 
-	# 3. Player HP — remaining overkill
-	if remaining_damage > 0:
-		chain_results.append_array(_chain_to_player(board_state, target_is_player, remaining_damage))
+	# Momentum is exhausted — remaining overkill is lost (never passes to player HP).
 
 	return chain_results
-
-## Chains remaining damage directly to player HP.
-static func _chain_to_player(
-	board_state: TCGBoardState,
-	target_is_player: bool,
-	damage: int
-) -> Array[Dictionary]:
-	var dealt: int = board_state.damage_player(target_is_player, damage)
-	return [{
-		"target": null,
-		"damage": dealt,
-		"hp_lost": dealt,
-		"shield_absorbed": 0,
-		"killed": false,
-		"type": "player_hp",
-	}]
 
 ## Checks DODGE_50 keyword (50% dodge chance). Returns true if dodged.
 static func _check_dodge(target: TCGCardInstance) -> bool:
