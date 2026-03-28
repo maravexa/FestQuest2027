@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Tactical Vest"
-description = "Equipped unit gains +2 HP"
-keyword = &""
-damage_modifier = 0
+ability_name = "Extra Patrols"
+description = "All allied units gain +2 ATK for one turn"
+keyword = &"VALOR"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,15 +18,15 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cc_steward_tactical_vest"
-card_name = "Steward Tactical Vest"
+id = &"cb_extra_patrols"
+card_name = "Extra Patrols"
 season = 2
-rarity = 1
-card_class = 2
-subclass = "Armor"
+rarity = 2
+card_class = 3
+subclass = "Special"
 faction = 13
 living_type = 0
-hp = 2
+hp = 0
 attack = 0
 defense = 0
 speed = 0
@@ -35,8 +35,9 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"cc_steward_tactical_vest"
+creature_tag = &"cb_extra_patrols"
+special_target_type = 3
 art_battle = null
 art_thumbnail = null
-flavor_text = "Standard issue. The night-shift version comes in black."
+flavor_text = "Rachel doesn't increase patrols. She increases presence."
 original_csv_id = ""

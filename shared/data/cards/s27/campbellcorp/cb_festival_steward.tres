@@ -5,7 +5,7 @@
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cc_festival_steward"
+id = &"cb_festival_steward"
 card_name = "Festival Steward"
 season = 2
 rarity = 0
@@ -22,7 +22,7 @@ attack_ability = null
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"cc_festival_steward"
+creature_tag = &"cb_festival_steward"
 art_battle = null
 art_thumbnail = null
 flavor_text = "Wholesome. Bureaucratic. Definitely not armed."
