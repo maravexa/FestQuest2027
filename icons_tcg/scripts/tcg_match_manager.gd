@@ -1338,7 +1338,7 @@ func _execute_end_phase() -> void:
 		if tick_results.has("fire"):
 			burn_tick.emit(card, tick_results["fire"]["stacks"], tick_results["fire"])
 		if tick_results.has("sanguine"):
-			sanguine_drain.emit(card, tick_results["sanguine"]["stacks"])
+			sanguine_drain.emit(card, tick_results["sanguine"]["max_hp_drained"])
 		if tick_results.has("frost") and tick_results["frost"].get("frozen", false):
 			creature_frozen.emit(card)
 		if tick_results.has("storm") and tick_results["storm"].get("stunned", false):
