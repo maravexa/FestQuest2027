@@ -71,7 +71,7 @@ func spawn_text(global_pos: Vector2, text: String, color: Color, size_multiplier
 		"lifetime": FLOAT_DURATION,
 		"max_lifetime": FLOAT_DURATION,
 		"scale": INITIAL_SCALE,
-		"font_size": int(16 * size_multiplier),
+		"font_size": int(48 * size_multiplier),
 	})
 
 	set_process(true)

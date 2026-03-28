@@ -718,6 +718,29 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				if not attacker._combat_turns_set:
 					attacker._combat_turns_set = true
 					attacker.combat_turns_remaining = attacker.get_effective_speed()
+
+				# HEAL element: when no enemies exist, try to heal an injured ally instead of
+				# attacking the player directly.
+				if attacker.get_active_element() == Constants.ElementType.HEAL:
+					var best_heal_target: TCGCardInstance = null
+					var most_damage_taken: int = 0
+					for ally: TCGCardInstance in board_state.get_all_creatures(false):
+						if ally == attacker or not ally.is_alive() or ally.is_undead():
+							continue
+						var damage_taken: int = ally.max_hp - ally.current_hp
+						if damage_taken > most_damage_taken:
+							most_damage_taken = damage_taken
+							best_heal_target = ally
+					if best_heal_target != null:
+						_resolve_attack(attacker, best_heal_target)
+						attacker.combat_turns_remaining -= 1
+						_cleanup_dead_creatures()
+						if _check_hp_death():
+							return
+						if is_inside_tree():
+							await get_tree().create_timer(0.3).timeout
+						continue
+
 				_resolve_direct_player_damage(attacker, true)
 				attacker.combat_turns_remaining -= 1
 				if _check_hp_death():

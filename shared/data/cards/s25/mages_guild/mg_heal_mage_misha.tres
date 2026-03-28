@@ -6,9 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Heal"
-description = "Target heals 2 HP"
-keyword = &""
-damage_modifier = 0
+description = "Target heals 2 HP. Deals half heal as AOE_HEAL to adjacent creatures."
+keyword = &"AOE_HEAL"
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 2
@@ -18,11 +18,11 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Cleanse"
-description = "Remove 1 negative token(s) from 1 target"
-keyword = &""
+ability_name = "Barrier"
+description = "+2 Shield. RESIST MAGIC damage."
+keyword = &"RESIST"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
 attack_type = 1
 element = 4
@@ -53,8 +53,8 @@ subclass = "Mage"
 faction = 1
 living_type = 0
 hp = 4
-attack = 1
-defense = 3
+attack = 2
+defense = 2
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")

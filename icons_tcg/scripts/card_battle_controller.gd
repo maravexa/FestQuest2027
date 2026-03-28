@@ -495,12 +495,16 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		_refresh_all()
 		return
 
-	# HEAL result: attacker healed a target — show heal message and green text
+	# HEAL result: attacker healed a target — show heal message, green tracer, and green text
 	var healed: int = result.get("healed", 0)
 	if healed > 0:
 		var heal_name: String = target.definition.card_name if target != null else "unknown"
 		_combat_log.add_event("HEAL: %s heals %s for %d HP" % [attacker.definition.card_name, heal_name, healed], "keywords")
 		_log_keyword_events(result)
+		if _attack_arrows_overlay != null and target != null:
+			var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+			var target_pos: Vector2 = _game_board.get_card_global_center(target)
+			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, healed, Constants.ElementType.HEAL)
 		if _floating_combat_text != null and target != null:
 			_floating_combat_text.spawn_text(
 				_game_board.get_card_global_center(target),
