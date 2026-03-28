@@ -42,7 +42,9 @@ var _source_row: HBoxContainer = null
 var _season_row: HBoxContainer = null
 var _type_row: HBoxContainer = null
 var _rarity_row: HBoxContainer = null
-var _guild_row: HBoxContainer = null
+var _guild_row_s25: HBoxContainer = null  # "All" + S25 guilds
+var _guild_row_s26: HBoxContainer = null  # S26 guilds
+var _guild_row_s27: HBoxContainer = null  # S27 guilds
 var _sort_row: HBoxContainer = null
 
 # Card preview
@@ -246,16 +248,53 @@ func _setup_filter_bar() -> void:
 	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
 	_filter_bar.add_child(_rarity_row)
 
-	# GUILD row
-	_guild_row = HBoxContainer.new()
-	_guild_row.add_theme_constant_override("separation", 4)
-	_guild_row.add_child(_make_filter_label("Guild:"))
-	_add_filter_button(_guild_row, "All", func(): _set_guild_filter(-1))
-	for guild: int in Constants.GuildFaction.values():
+	# GUILD rows — one per season to prevent horizontal overflow
+	var guild_section: VBoxContainer = VBoxContainer.new()
+	guild_section.add_theme_constant_override("separation", 2)
+
+	_guild_row_s25 = HBoxContainer.new()
+	_guild_row_s25.add_theme_constant_override("separation", 4)
+	_guild_row_s25.add_child(_make_filter_label("Guild:"))
+	_add_filter_button(_guild_row_s25, "All", func(): _set_guild_filter(-1))
+	for guild: int in [
+		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD,
+		Constants.GuildFaction.TRASHFIGHTERS, Constants.GuildFaction.BARDS_COLLEGE,
+		Constants.GuildFaction.GOURMET_GUILD, Constants.GuildFaction.SHADOW_LEGION,
+	]:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row, guild_name, guild, guild_color)
-	_filter_bar.add_child(_guild_row)
+		_add_guild_button(_guild_row_s25, guild_name, guild, guild_color)
+
+	_guild_row_s26 = HBoxContainer.new()
+	_guild_row_s26.add_theme_constant_override("separation", 4)
+	_guild_row_s26.add_child(_make_filter_label("S26:"))
+	for guild: int in [
+		Constants.GuildFaction.CRIMSON_COVE, Constants.GuildFaction.CRESCENT_ACADEMY,
+		Constants.GuildFaction.PAINTED_SIRENS, Constants.GuildFaction.MOTLEY_FLOTILLA,
+		Constants.GuildFaction.SCRAPHAULERS, Constants.GuildFaction.GILDED_GALLEY,
+		Constants.GuildFaction.BLACK_BANNER,
+	]:
+		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+		_add_guild_button(_guild_row_s26, guild_name, guild, guild_color)
+
+	_guild_row_s27 = HBoxContainer.new()
+	_guild_row_s27.add_theme_constant_override("separation", 4)
+	_guild_row_s27.add_child(_make_filter_label("S27:"))
+	for guild: int in [
+		Constants.GuildFaction.CAMPBELLCORP, Constants.GuildFaction.MARATECH,
+		Constants.GuildFaction.REGENSYS, Constants.GuildFaction.NOURISHCO,
+		Constants.GuildFaction.LYREWIRE, Constants.GuildFaction.PRISMACARTA,
+		Constants.GuildFaction.MERCNET,
+	]:
+		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+		_add_guild_button(_guild_row_s27, guild_name, guild, guild_color)
+
+	guild_section.add_child(_guild_row_s25)
+	guild_section.add_child(_guild_row_s26)
+	guild_section.add_child(_guild_row_s27)
+	_filter_bar.add_child(guild_section)
 
 	# SORT row
 	_sort_row = HBoxContainer.new()
@@ -270,7 +309,9 @@ func _setup_filter_bar() -> void:
 	_highlight_active_filter(_season_row, 0)
 	_highlight_active_filter(_type_row, 0)
 	_highlight_active_filter(_rarity_row, 0)
-	_highlight_active_filter(_guild_row, 0)
+	_highlight_active_filter(_guild_row_s25, 0)
+	_highlight_active_filter(_guild_row_s26, -1)
+	_highlight_active_filter(_guild_row_s27, -1)
 	_highlight_active_sort()
 
 # ---------------------------------------------------------------------------
@@ -484,9 +525,24 @@ func _set_rarity_filter(rarity: int) -> void:
 
 func _set_guild_filter(guild: int) -> void:
 	_filter_guild = guild
-	var active_index: int = 0 if guild < 0 else guild + 1
-	_highlight_active_filter(_guild_row, active_index)
+	_highlight_guild_rows()
 	_refresh_card_grid()
+
+func _highlight_guild_rows() -> void:
+	var s25_index: int = -1
+	var s26_index: int = -1
+	var s27_index: int = -1
+	if _filter_guild < 0:
+		s25_index = 0  # "All" button
+	elif _filter_guild <= 5:
+		s25_index = _filter_guild + 1  # offset by 1 for "All" button
+	elif _filter_guild <= 12:
+		s26_index = _filter_guild - 6  # CRIMSON_COVE(6) → index 0
+	else:
+		s27_index = _filter_guild - 13  # CAMPBELLCORP(13) → index 0
+	_highlight_active_filter(_guild_row_s25, s25_index)
+	_highlight_active_filter(_guild_row_s26, s26_index)
+	_highlight_active_filter(_guild_row_s27, s27_index)
 
 # ---------------------------------------------------------------------------
 # Card grid — pool-based: toggle visibility + reorder, no instantiation
