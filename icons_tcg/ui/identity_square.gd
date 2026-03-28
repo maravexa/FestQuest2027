@@ -156,6 +156,10 @@ func _build_ui() -> void:
 # Public API
 # ---------------------------------------------------------------------------
 
+func set_outer_border(color: Color, width: int) -> void:
+	_base_style.border_color = color
+	_base_style.set_border_width_all(width)
+
 func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true) -> void:
 	_guild = guild
 	_max_hp = max_hp
