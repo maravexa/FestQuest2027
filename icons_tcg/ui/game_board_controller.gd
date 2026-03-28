@@ -357,9 +357,13 @@ func highlight_identity(is_player: bool, highlight_type: String) -> void:
 	identity.add_theme_stylebox_override("panel", style)
 
 func _restore_default_slot_style(slot: Control) -> void:
+	var guild: Constants.GuildFaction = _player_guild
+	if slot is CardSlot:
+		guild = _player_guild if slot.is_player else _opp_guild
+	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color(0.2, 0.2, 0.2))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
-	style.border_color = Color(0.2, 0.2, 0.2, 0.3)
+	style.border_color = Color(alt.r, alt.g, alt.b, 0.3)
 	style.border_width_left = 1
 	style.border_width_right = 1
 	style.border_width_top = 1
