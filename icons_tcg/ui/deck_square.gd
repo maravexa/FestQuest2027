@@ -51,7 +51,7 @@ func _build_ui() -> void:
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_count_label.size_flags_stretch_ratio = 3.0  # 60% (3/5)
-	_count_label.add_theme_font_size_override("font_size", 18)
+	_count_label.add_theme_font_size_override("font_size", 36)
 	_count_label.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(_count_label)
 
@@ -72,11 +72,11 @@ func setup(p_is_player: bool) -> void:
 func update_count(remaining: int) -> void:
 	if remaining <= 0:
 		_count_label.text = "EMPTY"
-		_count_label.add_theme_font_size_override("font_size", 11)
+		_count_label.add_theme_font_size_override("font_size", 22)
 		_count_label.add_theme_color_override("font_color", Color("#CC2222"))
 	else:
 		_count_label.text = str(remaining)
-		_count_label.add_theme_font_size_override("font_size", 18)
+		_count_label.add_theme_font_size_override("font_size", 36)
 		_count_label.add_theme_color_override("font_color", Color.WHITE)
 
 func _on_gui_input(event: InputEvent) -> void:
