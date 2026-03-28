@@ -912,8 +912,16 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 		if i < visual_slots.size() and slots[i] == null:
 			visual_slots[i].set_highlight("spawn_valid")
 
-func _highlight_equip_targets(_gear_card: TCGCardInstance) -> void:
+func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
+	# Offensive POISON-element potions can target any creature (friendly or enemy)
+	var is_poison_potion: bool = (gear_card.definition.subclass.to_lower() == "potion"
+		and gear_card.definition.attack_ability != null
+		and gear_card.definition.attack_ability.element == Constants.ElementType.POISON)
+
 	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+	if is_poison_potion:
+		creatures.append_array(match_manager.board_state.get_all_creatures(false))
+
 	var valid: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in creatures:
 		if c.gear_equipped_this_turn:

@@ -6,13 +6,13 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionPoison"
-description = "+3 ATK, costs 2 HP"
+description = "Applies 2 poison stacks to target"
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 3
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 

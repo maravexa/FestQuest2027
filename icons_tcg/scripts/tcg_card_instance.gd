@@ -628,7 +628,11 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	# Attack and speed bonuses from attack_ability
 	if def.attack_ability != null:
-		current_attack += def.attack_ability.damage_modifier
+		# POISON-element consumables apply stacks to the target rather than buffing attack
+		if def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0:
+			apply_element_stack(Constants.ElementType.POISON, def.attack_ability.damage_modifier)
+		else:
+			current_attack += def.attack_ability.damage_modifier
 		current_speed += def.attack_ability.speed_modifier
 	# Speed (and shield) bonuses from defense_ability
 	if def.defense_ability != null:

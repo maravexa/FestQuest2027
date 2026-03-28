@@ -391,6 +391,16 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
+
+	# Offensive consumables (POISON-element potions) apply their effect on equip and are
+	# immediately consumed — clear the slot so the card doesn't persist on the target.
+	var def: CardDefinition = gear_card.definition
+	if (def.subclass.to_lower() == "potion"
+			and def.attack_ability != null
+			and def.attack_ability.element == Constants.ElementType.POISON):
+		target_creature.equipped_consumable = null
+		board_state.move_to_graveyard(gear_card)
+
 	return true
 
 ## Player request: use a consumable from hand on a creature.
