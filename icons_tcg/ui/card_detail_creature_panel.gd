@@ -501,9 +501,10 @@ func _make_ability_label() -> RichTextLabel:
 	return rtl
 
 ## Show or hide the ATK/DEF ability cell.
-## Hidden when ability is null or has no ability_name — never shows a blank block.
+## Hidden when ability is null or has neither a name nor a description.
+## Special cards (ability_name == "") show their description directly under the label prefix.
 func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, label_prefix: String) -> void:
-	if ability == null or ability.ability_name == "":
+	if ability == null or (ability.ability_name == "" and ability.description == ""):
 		cell.visible = false
 		return
 	cell.visible = true
@@ -521,7 +522,11 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 	cell.add_theme_stylebox_override("panel", style)
 
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
-	var lines: String = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
+	var lines: String
+	if ability.ability_name != "":
+		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
+	else:
+		lines = "[b]%s[/b]\n" % label_prefix
 	if ability.damage_modifier != 0:
 		lines += "[color=#CC2222]%d DMG[/color] " % ability.damage_modifier
 	if ability.shield_modifier != 0:
