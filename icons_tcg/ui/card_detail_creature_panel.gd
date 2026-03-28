@@ -201,7 +201,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_art_rect = TextureRect.new()
 	_art_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_art_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
