@@ -3,16 +3,21 @@
 ## Add as a child of CardBattleController (covers the full viewport rect, z_index 100).
 ## All children use MOUSE_FILTER_IGNORE so the preview never blocks board interaction.
 ##
-## Layout (left 60% / right 40%):
-##   Left: CardDetailCreaturePanel (stats, art, name, abilities, flavor, type/rarity)
-##   Right: 5 gear slots (Amulet, Armor, Weapon, Shield, Potion)
+## Layout:
+##   Left: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
+##   Right: Guild-styled gear panel with 5 slots — hidden when no gear is equipped
 ##
+## The outer container is transparent; all visual styling lives on the gear panel.
 ## For contexts that only need the creature view (e.g. card editor), use
 ## CardDetailCreaturePanel directly instead of this wrapper.
 class_name CardPreviewController
 extends Control
 
 const HOVER_DELAY: float = 0.3
+## Standard MTG portrait card aspect ratio: 2.5" wide × 3.5" tall.
+const MTG_ASPECT: float = 5.0 / 7.0
+## Minimum width reserved for the gear column when it is visible.
+const GEAR_PANEL_WIDTH: float = 200.0
 
 # ---------------------------------------------------------------------------
 # Pending hover state
@@ -33,7 +38,8 @@ var _pending_is_player: bool = true
 var _preview_panel: PanelContainer = null
 var _creature_panel: CardDetailCreaturePanel = null
 
-# Gear slots (right side)
+# Gear side: styled PanelContainer wrapping the slot VBoxContainer.
+var _gear_panel_container: PanelContainer = null
 var _gear_side: VBoxContainer = null
 var _amulet_slot: GearSlotDisplay = null
 var _armor_slot: GearSlotDisplay = null
@@ -104,39 +110,35 @@ func show_card_static(card: TCGCardInstance) -> void:
 func _build_preview_panel() -> void:
 	_preview_panel = PanelContainer.new()
 	_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Default style — overridden per-card by _style_preview_for_guild()
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.05)
-	style.border_color = Color(0.3, 0.3, 0.5, 0.8)
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(6)
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	_preview_panel.add_theme_stylebox_override("panel", style)
+	# Outer container is invisible — all visual chrome lives on _gear_panel_container.
+	_preview_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(_preview_panel)
 
 	var split: HBoxContainer = HBoxContainer.new()
-	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 8)
 	split.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_preview_panel.add_child(split)
 
-	# Left column: creature detail (60%). Use a transparent panel style so the outer
-	# _preview_panel provides all visual styling — no double-panel look.
+	# Left column: creature detail at fixed MTG aspect ratio (5:7 portrait).
+	# Width is set in _update_preview_size; does not expand to fill spare space.
 	_creature_panel = CardDetailCreaturePanel.new()
-	_creature_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_creature_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_creature_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_creature_panel.size_flags_stretch_ratio = 0.6
 	_creature_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	split.add_child(_creature_panel)
 
-	# Right column: gear slots (40%) — hidden until gear is actually equipped
+	# Right column: gear slots inside a guild-styled panel — hidden until gear is equipped.
+	_gear_panel_container = PanelContainer.new()
+	_gear_panel_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_gear_panel_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gear_panel_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_gear_panel_container.visible = false
+	split.add_child(_gear_panel_container)
+
 	_gear_side = _build_gear_panel()
-	_gear_side.size_flags_stretch_ratio = 0.4
-	split.add_child(_gear_side)
+	_gear_panel_container.add_child(_gear_side)
 
 func _build_gear_panel() -> VBoxContainer:
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -187,18 +189,25 @@ func _update_preview_size() -> void:
 	if viewport.y < 100:
 		viewport = Vector2(1280.0, 720.0)
 
-	var max_width: float = viewport.x * 0.60
-	var max_height: float = viewport.y * 0.825
-
-	var target_height: float = min(max_height, 750.0)
-	var target_width: float = min(max_width, target_height * 1.4)
-
 	var min_padding: float = 20.0
-	target_width = min(target_width, viewport.x - min_padding * 2)
+	var target_height: float = min(viewport.y * 0.825, 750.0)
 	target_height = min(target_height, viewport.y - min_padding * 2)
 
-	_preview_panel.custom_minimum_size = Vector2(target_width, target_height)
-	_preview_panel.size = Vector2(target_width, target_height)
+	# Card detail column: fixed MTG portrait ratio (5:7), never expands beyond this width.
+	var creature_width: float = target_height * MTG_ASPECT
+
+	# Total panel width includes gear column only when it is visible.
+	var total_width: float = creature_width
+	if _gear_panel_container != null and _gear_panel_container.visible:
+		total_width += 8.0 + GEAR_PANEL_WIDTH  # 8 = HBox separation constant
+	total_width = min(total_width, viewport.x - min_padding * 2)
+
+	_creature_panel.custom_minimum_size = Vector2(creature_width, 0)
+	if _gear_panel_container != null and _gear_panel_container.visible:
+		_gear_panel_container.custom_minimum_size = Vector2(GEAR_PANEL_WIDTH, 0)
+
+	_preview_panel.custom_minimum_size = Vector2(total_width, target_height)
+	_preview_panel.size = Vector2(total_width, target_height)
 
 func _position_preview(_hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
@@ -243,7 +252,7 @@ func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
 	style.content_margin_bottom = 8
 	style.content_margin_left = 10
 	style.content_margin_right = 10
-	_preview_panel.add_theme_stylebox_override("panel", style)
+	_gear_panel_container.add_theme_stylebox_override("panel", style)
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
@@ -265,4 +274,4 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 		or card.equipped_shield_gear != null
 		or card.equipped_consumable != null
 	)
-	_gear_side.visible = any_equipped
+	_gear_panel_container.visible = any_equipped
