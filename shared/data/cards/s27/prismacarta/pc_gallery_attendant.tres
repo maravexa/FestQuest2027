@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"pc_gallery_attendant"
+card_name = "Gallery Attendant"
+season = 2
+rarity = 0
+card_class = 1
+subclass = ""
+faction = 18
+living_type = 0
+hp = 3
+attack = 2
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = null
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"pc_gallery_attendant"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Attendees leave feeling cultured. That's the point."
+original_csv_id = ""

@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"nc_delivery_drone"
+card_name = "NourishCo Delivery Drone"
+season = 2
+rarity = 0
+card_class = 1
+subclass = ""
+faction = 16
+living_type = 2
+hp = 2
+attack = 2
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = null
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"nc_delivery_drone"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Even CampbellCorp's stewards eat NourishCo."
+original_csv_id = ""

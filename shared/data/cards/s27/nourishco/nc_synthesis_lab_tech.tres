@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Synthetic Protein"
+description = "On play, target ally gains +1 ATK permanently"
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 6
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"nc_synthesis_lab_tech"
+card_name = "Synthesis Lab Tech"
+season = 2
+rarity = 1
+card_class = 1
+subclass = "Technician"
+faction = 16
+living_type = 0
+hp = 3
+attack = 2
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"nc_synthesis_lab_tech"
+art_battle = null
+art_thumbnail = null
+flavor_text = "It always tastes slightly too perfect."
+original_csv_id = ""

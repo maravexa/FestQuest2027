@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Art Appreciates"
+description = "At start of your turn, draw 1 card"
+keyword = &"LOOT"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Appraisal"
+description = "Target one ally Gear: it now also grants +2 ATK permanently"
+keyword = &""
+damage_modifier = 2
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Body Double"
+description = "Can't be attacked until she is the last creature in play"
+keyword = &"BODY_DOUBLE"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"pc_curator_hannah"
+card_name = "Curator Hannah"
+season = 2
+rarity = 3
+card_class = 0
+subclass = "Curator"
+faction = 18
+living_type = 0
+hp = 7
+attack = 3
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &"pc_curator_hannah"
+creature_tag = &"pc_curator_hannah"
+art_battle = null
+art_thumbnail = null
+flavor_text = "She's a criminal, not a monster."
+original_csv_id = ""

@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Avant-Garde"
+description = "All enemy units are stunned for 1 turn"
+keyword = &"STUN"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+stun_chance = 1.0
+attack_type = 0
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"pc_avant_garde"
+card_name = "Avant-Garde"
+season = 2
+rarity = 2
+card_class = 3
+subclass = "Special"
+faction = 18
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+special_target_type = 2
+unlock_source = &""
+creature_tag = &"pc_avant_garde"
+art_battle = null
+art_thumbnail = null
+flavor_text = "The art was so striking, no one could look away."
+original_csv_id = ""

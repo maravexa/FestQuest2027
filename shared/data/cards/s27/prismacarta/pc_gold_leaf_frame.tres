@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Gold-Leaf Frame"
+description = "Equipped unit gains +1 ATK and +1 HP"
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"pc_gold_leaf_frame"
+card_name = "Gold-Leaf Frame"
+season = 2
+rarity = 1
+card_class = 2
+subclass = "Amulet"
+faction = 18
+living_type = 0
+hp = 1
+attack = 1
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = null
+class_ability = null
+unlock_source = &""
+creature_tag = &"pc_gold_leaf_frame"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Every piece is lit like it costs more than your house. Most of them do."
+original_csv_id = ""
