@@ -241,7 +241,7 @@ func _force_all_containers_transparent() -> void:
 func _make_transparent_recursive(node: Node) -> void:
 	for child: Node in node.get_children():
 		# Skip card slot instances — they manage their own styling
-		if child.has_method("update_display"):
+		if child is DeckSquare or child is IdentitySquare or child.has_method("update_display"):
 			continue
 		if child is PanelContainer:
 			(child as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
