@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Extra Patrols"
-description = "All allied units gain +2 ATK for one turn"
-keyword = &"VALOR"
-damage_modifier = 2
+ability_name = "Tracking Beacon"
+description = "On play, view one random card in enemy hand"
+keyword = &""
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,26 +18,25 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cc_extra_patrols"
-card_name = "Extra Patrols"
+id = &"cb_bell_surveillance_drone"
+card_name = "BELL Surveillance Drone"
 season = 2
-rarity = 2
-card_class = 3
-subclass = "Special"
+rarity = 1
+card_class = 1
+subclass = "Drone"
 faction = 13
-living_type = 0
-hp = 0
-attack = 0
-defense = 0
-speed = 0
+living_type = 2
+hp = 3
+attack = 2
+defense = 1
+speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"cc_extra_patrols"
-special_target_type = 3
+creature_tag = &"cb_bell_surveillance_drone"
 art_battle = null
 art_thumbnail = null
-flavor_text = "Rachel doesn't increase patrols. She increases presence."
+flavor_text = "The map you got for free? It's tracking you."
 original_csv_id = ""

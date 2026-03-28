@@ -44,7 +44,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"cc_executive_rachel"
+id = &"cb_executive_rachel"
 card_name = "Executive Rachel"
 season = 2
 rarity = 3
@@ -60,8 +60,8 @@ keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &"cc_executive_rachel"
-creature_tag = &"cc_executive_rachel"
+unlock_source = &"cb_executive_rachel"
+creature_tag = &"cb_executive_rachel"
 art_battle = null
 art_thumbnail = null
 flavor_text = "Nobody at CampbellCorp says the word 'rival.' They say 'the other vendor.'"
