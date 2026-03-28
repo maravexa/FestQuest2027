@@ -360,14 +360,14 @@ func _restore_default_slot_style(slot: Control) -> void:
 	var guild: Constants.GuildFaction = _player_guild
 	if slot is CardSlot:
 		guild = _player_guild if slot.is_player else _opp_guild
-	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color(0.2, 0.2, 0.2))
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color(0.2, 0.2, 0.2))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
-	style.border_color = Color(alt.r, alt.g, alt.b, 0.3)
-	style.border_width_left = 1
-	style.border_width_right = 1
-	style.border_width_top = 1
-	style.border_width_bottom = 1
+	style.border_color = Color(fill.r, fill.g, fill.b, 0.3)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
 	style.corner_radius_top_left = 2
 	style.corner_radius_top_right = 2
 	style.corner_radius_bottom_left = 2
@@ -469,17 +469,14 @@ func _enforce_slot_squares() -> void:
 				square.custom_minimum_size.y = back_height
 
 func _force_slot_transparency() -> void:
-	var transparent_style := StyleBoxFlat.new()
-	transparent_style.bg_color = Color(0, 0, 0, 0)
-
 	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:
 		_restore_default_slot_style(slot)
 
-	_player_deck.add_theme_stylebox_override("panel", transparent_style)
-	_opp_deck.add_theme_stylebox_override("panel", transparent_style)
+	_style_support_square(_player_deck, _player_guild)
+	_style_support_square(_opp_deck, _opp_guild)
 
-	_player_graveyard.add_theme_stylebox_override("panel", transparent_style)
-	_opp_graveyard.add_theme_stylebox_override("panel", transparent_style)
+	_style_support_square(_player_graveyard, _player_guild)
+	_style_support_square(_opp_graveyard, _opp_guild)
 
 	_style_identity_square(_player_identity, _player_guild)
 	_style_identity_square(_opp_identity, _opp_guild)
@@ -490,16 +487,31 @@ func _force_slot_transparency() -> void:
 func _style_identity_transparent(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
 	_style_identity_square(identity, guild)
 
-func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
-	var dark_color: Color = Constants.GUILD_COLORS.get(guild, Color.GRAY)
-	var vibrant_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+func _style_support_square(square: Control, guild: Constants.GuildFaction) -> void:
+	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color(0.5, 0.5, 0.5))
 	var style := StyleBoxFlat.new()
-	style.bg_color = dark_color
-	style.border_color = vibrant_color
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = Color(alt.r, alt.g, alt.b, 0.6)
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
 	style.border_width_bottom = 2
+	style.corner_radius_top_left = 2
+	style.corner_radius_top_right = 2
+	style.corner_radius_bottom_left = 2
+	style.corner_radius_bottom_right = 2
+	square.add_theme_stylebox_override("panel", style)
+
+func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
+	var dark_color: Color = Constants.GUILD_COLORS.get(guild, Color.GRAY)
+	var alt_color: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.GRAY)
+	var style := StyleBoxFlat.new()
+	style.bg_color = dark_color
+	style.border_color = alt_color
+	style.border_width_left = 3
+	style.border_width_right = 3
+	style.border_width_top = 3
+	style.border_width_bottom = 3
 	style.corner_radius_top_left = 3
 	style.corner_radius_top_right = 3
 	style.corner_radius_bottom_left = 3
