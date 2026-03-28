@@ -40,6 +40,7 @@ var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
 var _type_label: Label = null
 var _rarity_label: Label = null
+var _name_panel: PanelContainer = null
 var _aura_section: VBoxContainer = null
 var _aura_text: Label = null
 var _last_scaled_height: float = -1.0
@@ -75,11 +76,9 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_fill)
-	var guild_dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
 	_current_guild_accent = guild_accent
-	# 5% opacity overlay — guild fill at low alpha so guild colors show through
-	var bg_color: Color = guild_fill
-	bg_color.a = 0.05
+	var bg_color: Color = guild_fill.lerp(Color.BLACK, 0.5)
+	bg_color.a = 0.85
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg_color
 	style.border_color = guild_accent
@@ -98,6 +97,17 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 		var rarity_bg: Color = guild_fill
 		rarity_bg.a = 0.05
 		_rarity_panel_style.bg_color = rarity_bg
+	if _name_panel != null:
+		var name_style: StyleBoxFlat = StyleBoxFlat.new()
+		name_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		name_style.border_color = guild_accent
+		name_style.set_border_width_all(1)
+		name_style.set_corner_radius_all(3)
+		name_style.content_margin_top = 2
+		name_style.content_margin_bottom = 2
+		name_style.content_margin_left = 4
+		name_style.content_margin_right = 4
+		_name_panel.add_theme_stylebox_override("panel", name_style)
 
 # ---------------------------------------------------------------------------
 # Build
@@ -105,7 +115,7 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 
 func _apply_default_style() -> void:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.05)
+	style.bg_color = Color(0.1, 0.08, 0.15, 0.85)
 	style.border_color = Color(0.3, 0.3, 0.5, 0.8)
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(6)
@@ -216,13 +226,23 @@ func _build_detail_vbox() -> VBoxContainer:
 	bottom_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(bottom_half)
 
-	# Title row — 10% of bottom half
-	var title_row: HBoxContainer = HBoxContainer.new()
-	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	title_row.size_flags_stretch_ratio = 0.1
-	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_half.add_child(title_row)
+	# Title row — 10% of bottom half; guild-accented border applied in apply_guild_style().
+	_name_panel = PanelContainer.new()
+	_name_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_name_panel.size_flags_stretch_ratio = 0.1
+	_name_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_default_style: StyleBoxFlat = StyleBoxFlat.new()
+	name_default_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	name_default_style.border_color = Color(0.3, 0.3, 0.5, 0.8)
+	name_default_style.set_border_width_all(1)
+	name_default_style.set_corner_radius_all(3)
+	name_default_style.content_margin_top = 2
+	name_default_style.content_margin_bottom = 2
+	name_default_style.content_margin_left = 4
+	name_default_style.content_margin_right = 4
+	_name_panel.add_theme_stylebox_override("panel", name_default_style)
+	bottom_half.add_child(_name_panel)
 
 	_card_name_label = Label.new()
 	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -232,10 +252,10 @@ func _build_detail_vbox() -> VBoxContainer:
 	_card_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_card_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_card_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_row.add_child(_card_name_label)
+	_name_panel.add_child(_card_name_label)
 
 	# ATK/DEF ability row — 40% of bottom half, split 50/50 horizontally
 	var atk_def_row: HBoxContainer = HBoxContainer.new()

@@ -41,6 +41,8 @@ var _creature_panel: CardDetailCreaturePanel = null
 # Gear side: styled PanelContainer wrapping the slot VBoxContainer.
 var _gear_panel_container: PanelContainer = null
 var _gear_side: VBoxContainer = null
+var _elemental_pips_row: PanelContainer = null
+var _elemental_pips_text: RichTextLabel = null
 var _amulet_slot: GearSlotDisplay = null
 var _armor_slot: GearSlotDisplay = null
 var _weapon_slot: GearSlotDisplay = null
@@ -147,6 +149,43 @@ func _build_gear_panel() -> VBoxContainer:
 	vbox.add_theme_constant_override("separation", 2)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	# Row 1: Elemental Pips — shows active stacking elements on this card.
+	_elemental_pips_row = PanelContainer.new()
+	_elemental_pips_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_elemental_pips_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_elemental_pips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pips_style: StyleBoxFlat = StyleBoxFlat.new()
+	pips_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	pips_style.set_border_width_all(0)
+	pips_style.content_margin_left = 6
+	pips_style.content_margin_right = 6
+	pips_style.content_margin_top = 3
+	pips_style.content_margin_bottom = 3
+	_elemental_pips_row.add_theme_stylebox_override("panel", pips_style)
+	vbox.add_child(_elemental_pips_row)
+
+	var pips_inner: VBoxContainer = VBoxContainer.new()
+	pips_inner.add_theme_constant_override("separation", 1)
+	pips_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_elemental_pips_row.add_child(pips_inner)
+
+	var pips_header: Label = Label.new()
+	pips_header.text = "ELEMENTAL PIPS"
+	pips_header.add_theme_font_size_override("font_size", 11)
+	pips_header.add_theme_color_override("font_color", Color("#888888"))
+	pips_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips_inner.add_child(pips_header)
+
+	_elemental_pips_text = RichTextLabel.new()
+	_elemental_pips_text.bbcode_enabled = true
+	_elemental_pips_text.scroll_active = false
+	_elemental_pips_text.fit_content = true
+	_elemental_pips_text.add_theme_font_size_override("normal_font_size", 10)
+	_elemental_pips_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_elemental_pips_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips_inner.add_child(_elemental_pips_text)
+
+	# Rows 2–6: gear slots.
 	_amulet_slot = GearSlotDisplay.new()
 	_armor_slot = GearSlotDisplay.new()
 	_weapon_slot = GearSlotDisplay.new()
@@ -254,7 +293,22 @@ func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
 	style.content_margin_right = 10
 	_gear_panel_container.add_theme_stylebox_override("panel", style)
 
+func _populate_elemental_pips(card: TCGCardInstance) -> void:
+	var parts: Array[String] = []
+	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
+		var count: int = card.element_stacks.get(element, 0)
+		if count > 0:
+			var elem_color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
+			var hex: String = elem_color.to_html(false)
+			var elem_name: String = Constants.ElementType.keys()[element]
+			parts.append("[color=#%s]%s %d[/color]" % [hex, elem_name, count])
+	if parts.is_empty():
+		_elemental_pips_text.bbcode_text = "[color=#444444]—[/color]"
+	else:
+		_elemental_pips_text.bbcode_text = "  ".join(parts)
+
 func _populate_gear_slots(card: TCGCardInstance) -> void:
+	_populate_elemental_pips(card)
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
 	_armor_slot.update_slot(card.equipped_armor, "Armor", "")
 	_weapon_slot.update_slot(card.equipped_weapon, "Weapon", "")
