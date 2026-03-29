@@ -228,7 +228,7 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.TRASHFIGHTERS:    Color(0.133, 0.667, 0.133),
 	GuildFaction.BARDS_COLLEGE:    Color(0.533, 0.133, 0.800),
 	GuildFaction.GOURMET_GUILD:    Color(0.867, 0.533, 0.000),
-	GuildFaction.SHADOW_LEGION:    Color(0.333, 0.333, 0.333),
+	GuildFaction.SHADOW_LEGION:    Color(0.133, 0.133, 0.133),
 	GuildFaction.CRIMSON_COVE:     Color(0.545, 0.000, 0.000),
 	GuildFaction.CRESCENT_ACADEMY: Color(0.098, 0.098, 0.439),
 	GuildFaction.PAINTED_SIRENS:   Color(1.000, 0.294, 0.490),  # Bright pink (was coral)
