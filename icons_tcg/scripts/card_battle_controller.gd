@@ -1421,6 +1421,7 @@ func _draw_attack_arrows() -> void:
 				"to_global": target_pos,
 				"damage": damage,
 				"element": element,
+				"source": attacker,  # live reference — overlay re-queries on every draw
 			})
 
 	_attack_arrows_overlay.set_persistent_arrows(arrow_data)
