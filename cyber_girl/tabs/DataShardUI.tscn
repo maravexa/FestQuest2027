@@ -27,12 +27,12 @@ layout_mode = 2
 [node name="SetsViewBtn" type="Button" parent="CarouselClip/PanelStrip/LoreArchivePanel/ViewToggle"]
 layout_mode = 2
 text = "SETS"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 26
 
 [node name="AllUnlockedBtn" type="Button" parent="CarouselClip/PanelStrip/LoreArchivePanel/ViewToggle"]
 layout_mode = 2
 text = "ALL UNLOCKED"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 26
 
 [node name="SetsView" type="VBoxContainer" parent="CarouselClip/PanelStrip/LoreArchivePanel"]
 layout_mode = 2
@@ -70,13 +70,13 @@ visible = false
 [node name="StripLabel" type="Label" parent="CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip"]
 layout_mode = 2
 text = "DECRYPTING:"
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 24
 
 [node name="ShardNameLabel" type="Label" parent="CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = ""
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 24
 
 [node name="ProgressBar" type="ProgressBar" parent="CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip"]
 layout_mode = 2
@@ -88,7 +88,7 @@ value = 0.0
 [node name="QueueCountLabel" type="Label" parent="CarouselClip/PanelStrip/EncryptedPanel/DecryptQueueStrip"]
 layout_mode = 2
 text = "0 in queue"
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 24
 
 [node name="ScrollContainer" type="ScrollContainer" parent="CarouselClip/PanelStrip/EncryptedPanel"]
 layout_mode = 2
@@ -111,7 +111,7 @@ offset_bottom = 0.0
 [node name="LeftHint" type="Button" parent="BottomBar"]
 layout_mode = 2
 text = "◀ LORE ARCHIVE"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 26
 flat = true
 
 [node name="BottomSpacer" type="Control" parent="BottomBar"]
@@ -121,7 +121,7 @@ size_flags_horizontal = 3
 [node name="BackButton" type="Button" parent="BottomBar"]
 layout_mode = 2
 text = "< BACK"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 26
 
 [node name="BottomSpacer2" type="Control" parent="BottomBar"]
 layout_mode = 2
@@ -130,5 +130,5 @@ size_flags_horizontal = 3
 [node name="RightHint" type="Button" parent="BottomBar"]
 layout_mode = 2
 text = "WIKI ▶"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 26
 flat = true
