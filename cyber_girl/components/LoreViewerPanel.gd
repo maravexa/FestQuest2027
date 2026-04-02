@@ -7,7 +7,6 @@ extends Control
 ## Emitted when the back button is pressed.
 signal back_pressed()
 
-@onready var _meta_bar: HBoxContainer         = $VBoxContainer/MetaBar
 @onready var _shard_name_label: Label         = $VBoxContainer/MetaBar/ShardNameLabel
 @onready var _set_name_label: Label           = $VBoxContainer/MetaBar/SetNameLabel
 @onready var _type_badge: Label               = $VBoxContainer/MetaBar/TypeBadge

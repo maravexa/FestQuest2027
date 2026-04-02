@@ -10,7 +10,6 @@ signal article_link_activated(article_id: String)
 
 @onready var _title_label: Label          = $VBox/TitleLabel
 @onready var _meta_label: Label           = $VBox/MetaLabel
-@onready var _separator: HSeparator       = $VBox/Separator
 @onready var _body: RichTextLabel         = $VBox/ScrollContainer/ArticleBody
 
 

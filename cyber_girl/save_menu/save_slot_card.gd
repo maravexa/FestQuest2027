@@ -257,8 +257,8 @@ func _format_timestamp(iso_string: String) -> String:
 
 
 func _format_playtime(total_seconds: int) -> String:
-	var hours: int = total_seconds / 3600
-	var minutes: int = (total_seconds % 3600) / 60
+	var hours: int = int(total_seconds / 3600.0)
+	var minutes: int = int((total_seconds % 3600) / 60.0)
 	if hours > 0:
 		return "%dh %02dm played" % [hours, minutes]
 	return "%dm played" % minutes

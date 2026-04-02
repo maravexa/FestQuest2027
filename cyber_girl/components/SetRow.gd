@@ -29,7 +29,6 @@ const SLOT_SIZE := Vector2(36, 36)
 var _lore_set: LoreSet = null
 var _is_expanded: bool = false
 
-@onready var _header_row: HBoxContainer  = $HeaderRow
 @onready var _name_label: Label          = $HeaderRow/NameLabel
 @onready var _status_label: Label        = $HeaderRow/StatusLabel
 @onready var _expand_btn: Button         = $HeaderRow/ExpandButton

@@ -622,7 +622,7 @@ func _on_filter_pressed(category: int, btn: Button) -> void:
 	_refresh_list()
 
 
-func _on_sort_pressed(sort_field: String, btn: Button) -> void:
+func _on_sort_pressed(sort_field: String, _btn: Button) -> void:
 	if _current_sort == sort_field:
 		_sort_ascending = not _sort_ascending
 	else:
