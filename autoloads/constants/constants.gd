@@ -78,6 +78,9 @@ const GUILD_FILL_COLORS         = _Core.GUILD_FILL_COLORS
 const GUILD_DISPLAY_NAMES       = _Core.GUILD_DISPLAY_NAMES
 const GUILD_SEASON_MAP          = _Core.GUILD_SEASON_MAP
 const ELEMENT_COLORS            = _Core.ELEMENT_COLORS
+const WIKI_FULL_UNLOCK_DEBUG    = _Core.WIKI_FULL_UNLOCK_DEBUG
+const LORE_FULL_UNLOCK_DEBUG    = _Core.LORE_FULL_UNLOCK_DEBUG
+const DEBUG_ENCRYPTED_INVENTORY = _Core.DEBUG_ENCRYPTED_INVENTORY
 
 # ---------------------------------------------------------------------------
 # TCG constants (re-exported from tcg_constants.gd)
