@@ -456,6 +456,8 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 			continue
 		var hit_result: Dictionary = hit.get("result", {})
 		if hit_result.get("killed", false):
+			# Capture board position BEFORE death removes the creature — same pattern as momentum.
+			hit_result["pre_death_pos"] = board_state.find_card_position(creature)
 			_handle_creature_death(creature)
 		# Emit attack_resolved for damage hits so UI/logging picks them up
 		if hit.has("damage"):
@@ -544,6 +546,8 @@ func _run_ai_play_phase() -> void:
 						continue
 					var hit_result: Dictionary = hit.get("result", {})
 					if hit_result.get("killed", false):
+						# Capture board position BEFORE death removes the creature — same pattern as momentum.
+						hit_result["pre_death_pos"] = board_state.find_card_position(hit_creature)
 						_handle_creature_death(hit_creature)
 					if hit.has("damage"):
 						attack_resolved.emit(card, hit_creature, hit_result)
