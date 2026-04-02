@@ -37,6 +37,11 @@ func _process(delta: float) -> void:
 			needs_redraw = true
 			if arrow.age >= arrow.total_lifetime:
 				to_remove.append(i)
+		else:
+			# Persistent arrows with a live source need a redraw every frame so that
+			# stance-dependent values (damage, element) are always current.
+			if arrow.has("source"):
+				needs_redraw = true
 
 	# Remove expired flash arrows (reverse order to preserve indices)
 	for i in range(to_remove.size() - 1, -1, -1):
@@ -70,13 +75,14 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
+## Optional: source — an object with get_effective_attack() / get_active_element() for live updates.
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing persistent arrows, keep flash arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
 
 	var inv := get_global_transform().affine_inverse()
 	for data: Dictionary in arrow_data:
-		_arrows.append({
+		var entry: Dictionary = {
 			"from_pos": inv * data.from_global,
 			"to_pos": inv * data.to_global,
 			"damage": data.damage,
@@ -87,7 +93,14 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 			"travel_time": 0.0,
 			"hold_time": 0.0,
 			"is_persistent": true,
-		})
+		}
+		if data.has("source"):
+			entry["source"] = data["source"]
+		_arrows.append(entry)
+
+	# Ensure _process is running so persistent arrows with live sources get redrawn each frame.
+	if not _arrows.is_empty():
+		set_process(true)
 	queue_redraw()
 
 ## Clear persistent arrows only (flash arrows animate on their own).
@@ -108,8 +121,17 @@ func _draw() -> void:
 func _draw_arrow(arrow: Dictionary) -> void:
 	var from: Vector2 = arrow.from_pos
 	var to: Vector2 = arrow.to_pos
-	var damage: int = arrow.damage
-	var element: Constants.ElementType = arrow.element
+	# For persistent arrows with a live source, query current stance-dependent values so
+	# the tracer always reflects the creature's actual attack and element at draw time.
+	var damage: int
+	var element: Constants.ElementType
+	if arrow.is_persistent and arrow.has("source"):
+		var src: Object = arrow["source"]
+		damage = src.get_effective_attack()
+		element = src.get_active_element()
+	else:
+		damage = arrow.damage
+		element = arrow.element
 	var age: float = arrow.age
 	var is_persistent: bool = arrow.is_persistent
 
