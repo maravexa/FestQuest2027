@@ -541,7 +541,15 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 			attacker_pos = _game_board.get_identity_global_center(attacker.owner_is_player)
 		var target_pos: Vector2
 		if target != null:
-			target_pos = _game_board.get_card_global_center(target)
+			# If the target was killed by this hit its slot position was captured before death.
+			# Use it directly (same pattern as momentum chains) so the arrow points at the
+			# square the creature occupied rather than defaulting to Vector2.ZERO.
+			var pdp: Dictionary = result.get("pre_death_pos", {})
+			if not pdp.is_empty():
+				var is_front: bool = pdp["row"] == Constants.BoardRow.FRONT
+				target_pos = _game_board.get_slot_global_position(pdp["slot"], is_front, pdp["is_player"])
+			else:
+				target_pos = _game_board.get_card_global_center(target)
 		else:
 			target_pos = _game_board.get_identity_global_center(false)
 		var flash_damage: int = total_dmg
@@ -552,7 +560,12 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	if _floating_combat_text != null:
 		var ft_target_pos: Vector2
 		if target != null:
-			ft_target_pos = _game_board.get_card_global_center(target)
+			var pdp: Dictionary = result.get("pre_death_pos", {})
+			if not pdp.is_empty():
+				var is_front: bool = pdp["row"] == Constants.BoardRow.FRONT
+				ft_target_pos = _game_board.get_slot_global_position(pdp["slot"], is_front, pdp["is_player"])
+			else:
+				ft_target_pos = _game_board.get_card_global_center(target)
 		else:
 			ft_target_pos = _game_board.get_identity_global_center(false)
 
