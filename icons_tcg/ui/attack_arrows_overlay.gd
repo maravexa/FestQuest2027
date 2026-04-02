@@ -22,9 +22,9 @@ extends Control
 var _arrows: Array[Dictionary] = []
 
 const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
-const HOLD_TIME: float = 0.50      # full arrow holds before fading
+const HOLD_TIME: float = 1.50      # full arrow holds before fading
 const FADE_TIME: float = 0.25      # tail dissolves toward head
-const TOTAL_LIFETIME: float = 1.0  # TRAVEL + HOLD + FADE
+const TOTAL_LIFETIME: float = 2.0  # TRAVEL + HOLD + FADE
 
 func _process(delta: float) -> void:
 	var needs_redraw := false
