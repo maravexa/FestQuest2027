@@ -42,7 +42,7 @@ func _rebuild_item_list() -> void:
 
 		# Rarity badge
 		var badge: ColorRect = ColorRect.new()
-		badge.custom_minimum_size = Vector2(8, 32)
+		badge.custom_minimum_size = Vector2(24, 96)
 		badge.color = Constants.RARITY_COLORS.get(listing.rarity, Color.WHITE)
 		row.add_child(badge)
 
@@ -50,6 +50,7 @@ func _rebuild_item_list() -> void:
 		var name_label: Label = Label.new()
 		var card: CardDefinition = CardDatabase.get_card(listing.item_id)
 		name_label.text = card.card_name if card != null else str(listing.item_id)
+		name_label.add_theme_font_size_override("font_size", 48)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
 
@@ -63,20 +64,23 @@ func _rebuild_item_list() -> void:
 					type_label.text = "[Undead]"
 				Constants.LivingType.MECH:
 					type_label.text = "[Mech]"
-			type_label.custom_minimum_size = Vector2(80, 0)
+			type_label.add_theme_font_size_override("font_size", 48)
+			type_label.custom_minimum_size = Vector2(240, 0)
 			row.add_child(type_label)
 
 		# Price
 		var price_label: Label = Label.new()
 		price_label.text = _format_doubloons(listing.price)
-		price_label.custom_minimum_size = Vector2(120, 0)
+		price_label.add_theme_font_size_override("font_size", 48)
+		price_label.custom_minimum_size = Vector2(360, 0)
 		price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(price_label)
 
 		# Buy button
 		var buy_btn: Button = Button.new()
 		buy_btn.text = "Buy"
-		buy_btn.custom_minimum_size = Vector2(60, 0)
+		buy_btn.add_theme_font_size_override("font_size", 48)
+		buy_btn.custom_minimum_size = Vector2(180, 0)
 		var can_afford: bool = CurrencyMgr.get_doubloons_raw() >= listing.price
 		var in_stock: bool = listing.stock != 0
 		buy_btn.disabled = not can_afford or not in_stock

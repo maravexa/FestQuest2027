@@ -21,30 +21,33 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -150.0
+offset_left = -450.0
 offset_top = 20.0
-offset_right = 150.0
-offset_bottom = 50.0
+offset_right = 450.0
+offset_bottom = 110.0
 text = "The Slithering Crescent"
 horizontal_alignment = 1
+theme_override_font_sizes/font_size = 48
 
 [node name="TimerLabel" type="Label" parent="."]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -250.0
+offset_left = -730.0
 offset_top = 20.0
 offset_right = -20.0
-offset_bottom = 50.0
+offset_bottom = 110.0
 horizontal_alignment = 2
+theme_override_font_sizes/font_size = 48
 
 [node name="DoubloonLabel" type="Label" parent="."]
 layout_mode = 1
 offset_left = 20.0
 offset_top = 20.0
-offset_right = 250.0
-offset_bottom = 50.0
+offset_right = 730.0
+offset_bottom = 110.0
+theme_override_font_sizes/font_size = 48
 
 [node name="ItemScroll" type="ScrollContainer" parent="."]
 layout_mode = 1
@@ -52,9 +55,9 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = 70.0
+offset_top = 130.0
 offset_right = -20.0
-offset_bottom = -60.0
+offset_bottom = -160.0
 
 [node name="ItemList" type="VBoxContainer" parent="ItemScroll"]
 layout_mode = 2
@@ -67,8 +70,9 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -60.0
-offset_top = -50.0
-offset_right = 60.0
+offset_left = -180.0
+offset_top = -120.0
+offset_right = 180.0
 offset_bottom = -15.0
 text = "Back"
+theme_override_font_sizes/font_size = 48
