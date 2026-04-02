@@ -18,5 +18,5 @@ func get_hook_names() -> Array[StringName]:
 
 ## Transform the payload for the named hook. Must always return a Dictionary.
 ## Never return null — return payload unchanged if no transform applies.
-func on_hook(hook_name: StringName, payload: Dictionary) -> Dictionary:
+func on_hook(_hook_name: StringName, payload: Dictionary) -> Dictionary:
 	return payload

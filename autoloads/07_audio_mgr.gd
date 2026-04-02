@@ -3,10 +3,10 @@
 ## can be wired up now without runtime errors.
 extends Node
 
-func play_sfx(sfx_id: StringName) -> void:
+func play_sfx(_sfx_id: StringName) -> void:
 	pass
 
-func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
+func play_music(_track_id: StringName, fade_in: float = 0.5) -> void:
 	pass
 
 func stop_music(fade_out: float = 0.5) -> void:
