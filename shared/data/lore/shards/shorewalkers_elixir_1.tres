@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LoreShard" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/LoreShard.gd" id="1_loreshard"]
+
+[resource]
+script = ExtResource("1_loreshard")
+shard_id = "shorewalkers_elixir_1"
+display_name = "Shorewalker's Elixir — Entry 1"
+set_id = "shorewalkers_elixir"
+content_type = 0
+sort_index = 1
+text_content = "Initial observations. The compound reacts differently under moonlight exposure.\nFurther testing required before the festival."
+image_path = ""

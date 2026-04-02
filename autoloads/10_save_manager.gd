@@ -21,6 +21,10 @@ var wiki_db: WikiDatabase = WikiDatabase.new()
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
 	wiki_db.load_all()
+	if Constants.LORE_FULL_UNLOCK_DEBUG:
+		for shard_id: String in Constants.DEBUG_ENCRYPTED_INVENTORY:
+			if shard_id not in datashard.encrypted_inventory:
+				datashard.encrypted_inventory.append(shard_id)
 
 
 func _process(delta: float) -> void:

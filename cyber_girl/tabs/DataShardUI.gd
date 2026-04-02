@@ -262,10 +262,18 @@ func _refresh_all_unlocked_view() -> void:
 	for child: Node in _lore_grid.get_children():
 		child.queue_free()
 
-	var decrypted: Array[String] = SaveManager.datashard.decrypted_lore
+	var shard_ids: Array[String]
+	if Constants.LORE_FULL_UNLOCK_DEBUG:
+		shard_ids = []
+		for path: String in _scan_lore_shards_dir():
+			var stem: String = path.get_file().get_basename()
+			shard_ids.append(stem)
+	else:
+		shard_ids = SaveManager.datashard.decrypted_lore
+
 	var filtered: Array[String] = []
 
-	for shard_id: String in decrypted:
+	for shard_id: String in shard_ids:
 		var shard: LoreShard = _load_lore_shard(shard_id)
 		if shard == null:
 			continue
@@ -438,6 +446,21 @@ func _load_encrypted_shard(shard_id: String) -> EncryptedShard:
 	if ResourceLoader.exists(path):
 		return load(path) as EncryptedShard
 	return null
+
+
+func _scan_lore_shards_dir() -> PackedStringArray:
+	var paths: PackedStringArray = []
+	var dir: DirAccess = DirAccess.open("res://shared/data/lore/shards/")
+	if dir == null:
+		return paths
+	dir.list_dir_begin()
+	var file_name: String = dir.get_next()
+	while file_name != "":
+		if file_name.ends_with(".tres"):
+			paths.append("res://shared/data/lore/shards/" + file_name)
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	return paths
 
 
 func _scan_sets_dir() -> PackedStringArray:

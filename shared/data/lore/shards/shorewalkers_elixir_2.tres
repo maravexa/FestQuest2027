@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LoreShard" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/LoreShard.gd" id="1_loreshard"]
+
+[resource]
+script = ExtResource("1_loreshard")
+shard_id = "shorewalkers_elixir_2"
+display_name = "Shorewalker's Elixir — Entry 2"
+set_id = "shorewalkers_elixir"
+content_type = 0
+sort_index = 2
+text_content = "Day 4. Added extract from shore kelp. The luminescence is unexpected but promising.\nThe Gourmet Guild's liaison keeps asking questions. I've told them nothing yet."
+image_path = ""

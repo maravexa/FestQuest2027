@@ -136,6 +136,19 @@ const DATASHARD_EXOTIC_MAX_ITEMS: int = 2
 ## Set to false before release build.
 const WIKI_FULL_UNLOCK_DEBUG := true
 
+## Lore debug flag — when true, all compiled LoreShards appear in the Lore Archive
+## regardless of decrypted_lore save state. Set to false before release build.
+const LORE_FULL_UNLOCK_DEBUG := true
+
+## Debug encrypted inventory — shard_ids pre-seeded into encrypted_inventory on startup
+## when LORE_FULL_UNLOCK_DEBUG is true. Remove or empty before release build.
+const DEBUG_ENCRYPTED_INVENTORY: Array[String] = [
+	"enc_shorewalkers_1",
+	"enc_shorewalkers_2",
+	"enc_shorewalkers_3",
+	"enc_shorewalkers_4",
+]
+
 # ---------------------------------------------------------------------------
 # Elements that use stack-based mechanics
 # ---------------------------------------------------------------------------

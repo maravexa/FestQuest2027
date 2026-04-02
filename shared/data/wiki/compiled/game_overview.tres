@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="WikiArticle" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/WikiArticle.gd" id="1_wikiarticle"]
+
+[resource]
+script = ExtResource("1_wikiarticle")
+article_id = "game_overview"
+display_name = "FestQuest 2027"
+article_type = 0
+category = "Overview"
+subcategory = ""
+sort_priority = 0
+body_text = "Welcome to FestQuest 2027. The festival grounds stretch across the Finger Lakes region, a patchwork of guild encampments, vendor rows, and contested neutral ground where the real business of the festival gets done — card tables, back-room dealings, and the occasional brawl.\n\n**The Layers**\n\nFestQuest exists in three nested realities: the physical festival grounds you walk, the CyberGIRL terminal network that connects everything, and the digital combat arena where guild rivalries play out as card duels.\n\n**The Guilds**\n\nSix guilds competed in Season 25. By Season 26, new factions had emerged from the coastal trade routes, each with their own agendas and deck strategies.\n\nCross-references: [[shorewalkers_elixir]]"
+tags = Array[String](["overview", "world", "festival"])
