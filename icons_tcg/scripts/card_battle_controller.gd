@@ -1009,7 +1009,7 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 		if c.gear_equipped_this_turn:
 			continue
 		valid.append(c)
-	_game_board.highlight_valid_targets(valid, "valid_target")
+	_game_board.highlight_valid_targets(valid, "gear_valid")
 
 func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
 	_special_targeting_enemies = SpecialResolver.targets_enemy_side(target_type)

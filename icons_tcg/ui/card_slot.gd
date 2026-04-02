@@ -468,6 +468,10 @@ func set_highlight(highlight_type: String) -> void:
 			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			style.set_border_width_all(2)
+		"gear_valid":
+			style.bg_color = Color(0.9, 0.8, 0.0, 0.25)
+			style.border_color = Color(0.9, 0.8, 0.0, 0.6)
+			style.set_border_width_all(2)
 		"heal_living":
 			style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
 			style.border_color = Color(0.1, 0.8, 0.1, 0.6)

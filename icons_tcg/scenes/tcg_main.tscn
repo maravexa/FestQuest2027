@@ -15,34 +15,40 @@ layout_mode = 2
 
 [node name="ContentColumn" type="VBoxContainer" parent="CenterContainer"]
 layout_mode = 2
-custom_minimum_size = Vector2(400, 0)
-theme_override_constants/separation = 12
+custom_minimum_size = Vector2(800, 0)
+theme_override_constants/separation = 24
 
 [node name="TitleLabel" type="Label" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "ICONS & MINIONS"
 horizontal_alignment = 1
+theme_override_font_sizes/font_size = 32
 
 [node name="Spacer" type="Control" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 80)
 
 [node name="QuickplayButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Quickplay vs AI"
+theme_override_font_sizes/font_size = 32
 
 [node name="SandboxButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Sandbox"
+theme_override_font_sizes/font_size = 32
 
 [node name="DeckBuilderButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Deck Builder"
+theme_override_font_sizes/font_size = 32
 
 [node name="CardEditorButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Card Editor"
+theme_override_font_sizes/font_size = 32
 
 [node name="BackButton" type="Button" parent="CenterContainer/ContentColumn"]
 layout_mode = 2
 text = "Back"
+theme_override_font_sizes/font_size = 32
