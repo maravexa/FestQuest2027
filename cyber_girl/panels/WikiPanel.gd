@@ -129,7 +129,7 @@ func _rebuild_category_list() -> void:
 		by_category[cat].append(article)
 
 	for cat: String in categories:
-		_add_category_row(cat, by_category[cat])
+		_add_category_row(cat, Array(by_category[cat], TYPE_OBJECT, &"WikiArticle", null))
 
 
 func _add_category_row(category: String, articles: Array[WikiArticle]) -> void:
