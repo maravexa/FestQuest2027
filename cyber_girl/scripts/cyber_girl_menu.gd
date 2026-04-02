@@ -545,7 +545,7 @@ func _apply_theme() -> void:
 	hint_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Boot label
-	_boot_label.add_theme_font_size_override("font_size", 14)
+	_boot_label.add_theme_font_size_override("font_size", 42)
 	_boot_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 	# Boot progress bar

@@ -136,7 +136,7 @@ grow_vertical = 2
 
 [node name="BootVBox" type="VBoxContainer" parent="BootOverlay/BootCenter"]
 layout_mode = 2
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(900, 0)
 theme_override_constants/separation = 12
 
 [node name="BootLabel" type="Label" parent="BootOverlay/BootCenter/BootVBox"]
@@ -146,7 +146,7 @@ text = "BOOTING PROGRAM..."
 
 [node name="BootProgressBar" type="ProgressBar" parent="BootOverlay/BootCenter/BootVBox"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 6)
+custom_minimum_size = Vector2(0, 18)
 min_value = 0.0
 max_value = 100.0
 value = 0.0
