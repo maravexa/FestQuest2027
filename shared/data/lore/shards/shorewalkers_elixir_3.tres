@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LoreShard" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/LoreShard.gd" id="1_loreshard"]
+
+[resource]
+script = ExtResource("1_loreshard")
+shard_id = "shorewalkers_elixir_3"
+display_name = "Shorewalker's Elixir — Entry 3"
+set_id = "shorewalkers_elixir"
+content_type = 0
+sort_index = 3
+text_content = "The stabilisation process is failing. Three vials cracked overnight.\nI think the ruins themselves are interfering — there is something under the foundation."
+image_path = ""

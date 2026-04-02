@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="LoreShard" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/LoreShard.gd" id="1_loreshard"]
+
+[resource]
+script = ExtResource("1_loreshard")
+shard_id = "shorewalkers_elixir_4"
+display_name = "Shorewalker's Elixir — Entry 4"
+set_id = "shorewalkers_elixir"
+content_type = 0
+sort_index = 4
+text_content = "Final entry before the festival. The formula works — but only at the shore, at dusk.\nI cannot replicate it here. If anyone finds these notes, look for me at the ruins.\nDo not trust the Gourmet Guild."
+image_path = ""

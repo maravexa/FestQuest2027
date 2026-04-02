@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="LoreSet" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/data/shards/LoreSet.gd" id="1_loreset"]
+
+[resource]
+script = ExtResource("1_loreset")
+set_id = "shorewalkers_elixir"
+display_name = "Shorewalker's Elixir Research"
+description = "Mara's field notes on the elixir discovered near the shore ruins. She was close to something."
+npc_reward_id = "npc_mara_vexa"
+reward_preview = "Mara will reward you with rare crafting specs if you find all her notes."
+shard_ids = Array[String](["shorewalkers_elixir_1", "shorewalkers_elixir_2", "shorewalkers_elixir_3", "shorewalkers_elixir_4"])
+content_type = 0
+grid_cols = 1
+grid_rows = 1
