@@ -1083,7 +1083,6 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 
 func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
-	selected_attacker.switch_stance(Constants.Stance.ATTACK)  # default to attack stance on selection
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 
 	# Refresh board first so stance flip is shown before highlights
