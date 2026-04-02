@@ -115,13 +115,13 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = "INVENTORY"
-	_title_label.add_theme_font_size_override("font_size", 84)
+	_title_label.add_theme_font_size_override("font_size", 63)
 	_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 
 	_gold_label = Label.new()
-	_gold_label.add_theme_font_size_override("font_size", 60)
+	_gold_label.add_theme_font_size_override("font_size", 45)
 	_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	header.add_child(_gold_label)
 
@@ -143,8 +143,8 @@ func _build_ui() -> void:
 	for fc: Dictionary in filter_categories:
 		var btn: Button = Button.new()
 		btn.text = fc.label
-		btn.add_theme_font_size_override("font_size", 42)
-		btn.custom_minimum_size = Vector2(270, 90)
+		btn.add_theme_font_size_override("font_size", 32)
+		btn.custom_minimum_size = Vector2(202, 68)
 		_style_filter_button(btn, fc.category == _current_category)
 		var cat: int = fc.category
 		btn.pressed.connect(_on_filter_pressed.bind(cat, btn))
@@ -160,7 +160,7 @@ func _build_ui() -> void:
 
 	var sort_label: Label = Label.new()
 	sort_label.text = "Sort:"
-	sort_label.add_theme_font_size_override("font_size", 42)
+	sort_label.add_theme_font_size_override("font_size", 32)
 	sort_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	sort_bar.add_child(sort_label)
 
@@ -173,8 +173,8 @@ func _build_ui() -> void:
 	for sf: Dictionary in sort_fields:
 		var btn: Button = Button.new()
 		btn.text = sf.label + " \u25B2"
-		btn.add_theme_font_size_override("font_size", 39)
-		btn.custom_minimum_size = Vector2(240, 84)
+		btn.add_theme_font_size_override("font_size", 29)
+		btn.custom_minimum_size = Vector2(180, 63)
 		_style_sort_button(btn)
 		var field: String = sf.field
 		btn.pressed.connect(_on_sort_pressed.bind(field, btn))
@@ -220,17 +220,17 @@ func _build_ui() -> void:
 	detail_bg.content_margin_right = 12
 
 	_detail_name = Label.new()
-	_detail_name.add_theme_font_size_override("font_size", 66)
+	_detail_name.add_theme_font_size_override("font_size", 50)
 	_detail_name.text = "Select an item"
 	_detail_panel.add_child(_detail_name)
 
 	_detail_category = Label.new()
-	_detail_category.add_theme_font_size_override("font_size", 42)
+	_detail_category.add_theme_font_size_override("font_size", 32)
 	_detail_category.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	_detail_panel.add_child(_detail_category)
 
 	_detail_rarity = Label.new()
-	_detail_rarity.add_theme_font_size_override("font_size", 42)
+	_detail_rarity.add_theme_font_size_override("font_size", 32)
 	_detail_panel.add_child(_detail_rarity)
 
 	var sep: HSeparator = HSeparator.new()
@@ -240,18 +240,18 @@ func _build_ui() -> void:
 	_detail_description.bbcode_enabled = false
 	_detail_description.fit_content = true
 	_detail_description.scroll_active = false
-	_detail_description.custom_minimum_size = Vector2(0, 180)
-	_detail_description.add_theme_font_size_override("normal_font_size", 45)
+	_detail_description.custom_minimum_size = Vector2(0, 135)
+	_detail_description.add_theme_font_size_override("normal_font_size", 34)
 	_detail_description.add_theme_color_override("default_color", Color(0.8, 0.8, 0.85))
 	_detail_panel.add_child(_detail_description)
 
 	_detail_value = Label.new()
-	_detail_value.add_theme_font_size_override("font_size", 42)
+	_detail_value.add_theme_font_size_override("font_size", 32)
 	_detail_value.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	_detail_panel.add_child(_detail_value)
 
 	_detail_quantity = Label.new()
-	_detail_quantity.add_theme_font_size_override("font_size", 42)
+	_detail_quantity.add_theme_font_size_override("font_size", 32)
 	_detail_quantity.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_detail_panel.add_child(_detail_quantity)
 
@@ -261,14 +261,14 @@ func _build_ui() -> void:
 	_solo_content.add_child(footer)
 
 	_item_count_label = Label.new()
-	_item_count_label.add_theme_font_size_override("font_size", 39)
+	_item_count_label.add_theme_font_size_override("font_size", 29)
 	_item_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
 	_item_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(_item_count_label)
 
 	_back_btn = Button.new()
 	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 48, 300, 108)
+	MenuStyle.style_menu_button(_back_btn, 36, 225, 81)
 	_back_btn.pressed.connect(_on_back_pressed)
 	footer.add_child(_back_btn)
 
@@ -303,7 +303,7 @@ func _build_trading_ui() -> void:
 	# Header
 	_trade_header = Label.new()
 	_trade_header.text = "TRADING"
-	_trade_header.add_theme_font_size_override("font_size", 84)
+	_trade_header.add_theme_font_size_override("font_size", 63)
 	_trade_header.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_trade_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trading_content.add_child(_trade_header)
@@ -321,12 +321,12 @@ func _build_trading_ui() -> void:
 
 	var player_label: Label = Label.new()
 	player_label.text = "YOUR INVENTORY"
-	player_label.add_theme_font_size_override("font_size", 54)
+	player_label.add_theme_font_size_override("font_size", 41)
 	player_label.add_theme_color_override("font_color", Color(0.3, 0.8, 0.3))
 	player_side.add_child(player_label)
 
 	_player_gold_label = Label.new()
-	_player_gold_label.add_theme_font_size_override("font_size", 48)
+	_player_gold_label.add_theme_font_size_override("font_size", 36)
 	_player_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	player_side.add_child(_player_gold_label)
 
@@ -358,12 +358,12 @@ func _build_trading_ui() -> void:
 	player_detail_bg.add_child(player_detail_vbox)
 
 	_player_detail_name = Label.new()
-	_player_detail_name.add_theme_font_size_override("font_size", 45)
+	_player_detail_name.add_theme_font_size_override("font_size", 34)
 	_player_detail_name.add_theme_color_override("font_color", Color(0.9, 0.95, 0.9))
 	player_detail_vbox.add_child(_player_detail_name)
 
 	_player_detail_info = Label.new()
-	_player_detail_info.add_theme_font_size_override("font_size", 39)
+	_player_detail_info.add_theme_font_size_override("font_size", 29)
 	_player_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
 	player_detail_vbox.add_child(_player_detail_info)
 
@@ -377,12 +377,12 @@ func _build_trading_ui() -> void:
 
 	var shop_label: Label = Label.new()
 	shop_label.text = "SHOP"
-	shop_label.add_theme_font_size_override("font_size", 54)
+	shop_label.add_theme_font_size_override("font_size", 41)
 	shop_label.add_theme_color_override("font_color", Color(0.3, 0.5, 0.9))
 	shop_side.add_child(shop_label)
 
 	_shop_gold_label = Label.new()
-	_shop_gold_label.add_theme_font_size_override("font_size", 48)
+	_shop_gold_label.add_theme_font_size_override("font_size", 36)
 	_shop_gold_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	_shop_gold_label.text = "SHOP"
 	shop_side.add_child(_shop_gold_label)
@@ -415,12 +415,12 @@ func _build_trading_ui() -> void:
 	shop_detail_bg.add_child(shop_detail_vbox)
 
 	_shop_detail_name = Label.new()
-	_shop_detail_name.add_theme_font_size_override("font_size", 45)
+	_shop_detail_name.add_theme_font_size_override("font_size", 34)
 	_shop_detail_name.add_theme_color_override("font_color", Color(0.9, 0.92, 1.0))
 	shop_detail_vbox.add_child(_shop_detail_name)
 
 	_shop_detail_info = Label.new()
-	_shop_detail_info.add_theme_font_size_override("font_size", 39)
+	_shop_detail_info.add_theme_font_size_override("font_size", 29)
 	_shop_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
 	shop_detail_vbox.add_child(_shop_detail_info)
 
@@ -435,16 +435,16 @@ func _build_trading_ui() -> void:
 	_sell_btn = Button.new()
 	_sell_btn.text = "Sell \u2192"
 	_sell_btn.disabled = true
-	MenuStyle.style_menu_button(_sell_btn, 48, 360, 120)
+	MenuStyle.style_menu_button(_sell_btn, 36, 270, 90)
 	_sell_btn.pressed.connect(_on_sell_pressed)
 	action_bar.add_child(_sell_btn)
 
 	_trade_msg_label = Label.new()
 	_trade_msg_label.text = ""
-	_trade_msg_label.add_theme_font_size_override("font_size", 48)
+	_trade_msg_label.add_theme_font_size_override("font_size", 36)
 	_trade_msg_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.4))
 	_trade_msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_trade_msg_label.custom_minimum_size = Vector2(660, 0)
+	_trade_msg_label.custom_minimum_size = Vector2(495, 0)
 	_trade_msg_label.visible = false
 	action_bar.add_child(_trade_msg_label)
 
@@ -454,7 +454,7 @@ func _build_trading_ui() -> void:
 	_buy_btn = Button.new()
 	_buy_btn.text = "\u2190 Buy"
 	_buy_btn.disabled = true
-	MenuStyle.style_menu_button(_buy_btn, 48, 360, 120)
+	MenuStyle.style_menu_button(_buy_btn, 36, 270, 90)
 	_buy_btn.pressed.connect(_on_buy_pressed)
 	action_bar.add_child(_buy_btn)
 
@@ -465,7 +465,7 @@ func _build_trading_ui() -> void:
 
 	var trade_back: Button = Button.new()
 	trade_back.text = "Close Trade"
-	MenuStyle.style_menu_button(trade_back, 48, 420, 108)
+	MenuStyle.style_menu_button(trade_back, 36, 315, 81)
 	trade_back.pressed.connect(close_trading)
 	trade_footer.add_child(trade_back)
 
@@ -496,7 +496,7 @@ func _clear_item_rows() -> void:
 
 func _add_item_row(item: Dictionary) -> void:
 	var row: PanelContainer = PanelContainer.new()
-	row.custom_minimum_size = Vector2(0, 108)
+	row.custom_minimum_size = Vector2(0, 81)
 
 	var row_bg: StyleBoxFlat = StyleBoxFlat.new()
 	row_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
@@ -521,7 +521,7 @@ func _add_item_row(item: Dictionary) -> void:
 	# Name
 	var name_label: Label = Label.new()
 	name_label.text = item.name
-	name_label.add_theme_font_size_override("font_size", 45)
+	name_label.add_theme_font_size_override("font_size", 34)
 	name_label.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.rarity))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(name_label)
@@ -529,26 +529,26 @@ func _add_item_row(item: Dictionary) -> void:
 	# Category
 	var cat_label: Label = Label.new()
 	cat_label.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "")
-	cat_label.add_theme_font_size_override("font_size", 36)
+	cat_label.add_theme_font_size_override("font_size", 27)
 	cat_label.add_theme_color_override("font_color", Color(0.45, 0.45, 0.5))
-	cat_label.custom_minimum_size = Vector2(240, 0)
+	cat_label.custom_minimum_size = Vector2(180, 0)
 	hbox.add_child(cat_label)
 
 	# Quantity
 	var qty_label: Label = Label.new()
 	qty_label.text = "x%d" % item.quantity if item.get("stackable", false) and item.quantity > 1 else ""
-	qty_label.add_theme_font_size_override("font_size", 42)
+	qty_label.add_theme_font_size_override("font_size", 32)
 	qty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	qty_label.custom_minimum_size = Vector2(120, 0)
+	qty_label.custom_minimum_size = Vector2(90, 0)
 	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(qty_label)
 
 	# Value
 	var val_label: Label = Label.new()
 	val_label.text = "%dg" % item.value if item.value > 0 else ""
-	val_label.add_theme_font_size_override("font_size", 39)
+	val_label.add_theme_font_size_override("font_size", 29)
 	val_label.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
-	val_label.custom_minimum_size = Vector2(150, 0)
+	val_label.custom_minimum_size = Vector2(113, 0)
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(val_label)
 
