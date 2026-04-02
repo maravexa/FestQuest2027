@@ -249,13 +249,13 @@ func _refresh_sets_view() -> void:
 
 		# Apply status filter.
 		var row: SetRow = SetRowScene.instantiate() as SetRow
+		_set_list.add_child(row)
 		row.populate(lore_set)
 		var status: String = row.get_completion_status()
 		if _sets_status_filter != "all" and status != _sets_status_filter:
 			row.queue_free()
 			continue
 		row.shard_selected.connect(_on_shard_selected)
-		_set_list.add_child(row)
 
 
 func _refresh_all_unlocked_view() -> void:
