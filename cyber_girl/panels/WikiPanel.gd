@@ -114,7 +114,7 @@ func _rebuild_category_list() -> void:
 	if articles.is_empty():
 		var empty_lbl: Label = Label.new()
 		empty_lbl.text = "No entries found."
-		empty_lbl.add_theme_font_size_override("font_size", 13)
+		empty_lbl.add_theme_font_size_override("font_size", 33)
 		_category_list.add_child(empty_lbl)
 		return
 
@@ -137,13 +137,13 @@ func _rebuild_category_list() -> void:
 func _add_category_row(category: String, articles: Array[WikiArticle]) -> void:
 	var cat_label: Label = Label.new()
 	cat_label.text = category.to_upper()
-	cat_label.add_theme_font_size_override("font_size", 11)
+	cat_label.add_theme_font_size_override("font_size", 28)
 	_category_list.add_child(cat_label)
 
 	for article: WikiArticle in articles:
 		var entry_btn: Button = Button.new()
 		entry_btn.text = article.display_name
-		entry_btn.add_theme_font_size_override("font_size", 13)
+		entry_btn.add_theme_font_size_override("font_size", 33)
 		entry_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		entry_btn.flat = true
 		var aid: String = article.article_id

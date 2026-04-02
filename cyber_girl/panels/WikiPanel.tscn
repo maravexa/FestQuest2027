@@ -17,13 +17,13 @@ layout_mode = 2
 [node name="BackButton" type="Button" parent="VBox/NavBar"]
 layout_mode = 2
 text = "< BACK"
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 33
 disabled = true
 
 [node name="BreadcrumbLabel" type="Label" parent="VBox/NavBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 30
 text = ""
 clip_text = true
 
@@ -31,7 +31,7 @@ clip_text = true
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "SEARCH..."
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 33
 
 [node name="HomeView" type="VBoxContainer" parent="VBox"]
 layout_mode = 2
