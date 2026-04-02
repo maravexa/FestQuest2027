@@ -425,6 +425,20 @@ func _on_shard_selected(lore_shard_id: String) -> void:
 	_viewer_panel.show_shard(lore_shard_id)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	# When the lore viewer is open it owns the screen — don't slide the carousel.
+	if _viewer_panel != null and _viewer_panel.visible:
+		return
+	if event.is_action_pressed("cybergirl_tab_left"):
+		_slide_to_panel(_current_panel - 1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cybergirl_tab_right"):
+		_slide_to_panel(_current_panel + 1)
+		get_viewport().set_input_as_handled()
+
+
 func _on_back_pressed() -> void:
 	if back_callback.is_valid():
 		back_callback.call()
