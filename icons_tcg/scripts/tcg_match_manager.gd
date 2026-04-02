@@ -784,7 +784,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 						most_damage_taken = damage_taken
 						best_heal_target = ally
 				# Heal if an ally is below 50% HP
-				if best_heal_target != null and most_damage_taken > best_heal_target.max_hp / 2:
+				if best_heal_target != null and most_damage_taken * 2 > best_heal_target.max_hp:
 					target = best_heal_target
 
 			if not attacker._combat_turns_set:
@@ -1054,7 +1054,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## Deals floor(effective_damage/2) to each alive adjacent creature in the same row.
 ## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
-	var splash_damage: int = effective_damage / 2
+	var splash_damage: int = int(effective_damage / 2.0)
 	if splash_damage <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -1098,7 +1098,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 ## Resolves SPLASH healing to creatures adjacent to the primary heal target.
 ## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
 func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInstance, heal_amount: int) -> void:
-	var splash_heal: int = heal_amount / 2
+	var splash_heal: int = int(heal_amount / 2.0)
 	if splash_heal <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)

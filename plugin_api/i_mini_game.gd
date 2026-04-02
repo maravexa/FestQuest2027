@@ -19,7 +19,7 @@ func get_save_version() -> int:
 
 ## Restore state from a previously extracted save dictionary.
 ## Called before start() when a save exists for this game_id.
-func load_save(data: Dictionary) -> void:
+func load_save(_data: Dictionary) -> void:
 	pass
 
 ## Return the current save-worthy state as a flat dictionary.
@@ -29,7 +29,7 @@ func extract_save() -> Dictionary:
 
 ## Called when this mini-game becomes the active top layer.
 ## context carries season_filter, launch_mode, and extras.
-func start(context: GameContext) -> void:
+func start(_context: GameContext) -> void:
 	pass
 
 ## Called when a child layer is pushed on top (pause without freeing).

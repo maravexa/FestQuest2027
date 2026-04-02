@@ -210,7 +210,7 @@ static func resolve_special(
 		&"sl_special_assassinate":
 			# Deal half target's current HP as damage (minimum 3)
 			if target:
-				var dmg: int = maxi(3, target.current_hp / 2)
+				var dmg: int = maxi(3, int(target.current_hp / 2.0))
 				var dmg_result: Dictionary = target.take_damage(dmg)
 				results["targets_hit"].append({"creature": target, "damage": dmg, "result": dmg_result})
 				results["total_damage"] = dmg

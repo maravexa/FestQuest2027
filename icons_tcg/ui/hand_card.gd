@@ -8,8 +8,6 @@ extends PanelContainer
 
 # Shared StyleBox caches — created once per unique key, reused across all HandCard instances.
 static var _shared_art_styles: Dictionary = {}        # faction int -> StyleBoxFlat
-static var _shared_type_row_styles: Dictionary = {}   # rarity int -> StyleBoxFlat
-static var _shared_stance_cell_styles: Dictionary = {} # color rgba32 int -> StyleBoxFlat
 
 signal hand_card_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)

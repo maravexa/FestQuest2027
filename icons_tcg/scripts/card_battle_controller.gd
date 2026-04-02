@@ -592,7 +592,7 @@ func _log_keyword_events(result: Dictionary) -> void:
 	for event: Dictionary in events:
 		_combat_log.add_event(event.get("text", ""), "keywords")
 
-func _on_momentum_chain(attacker: TCGCardInstance, killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
+func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
 	await get_tree().create_timer(0.3).timeout
 	# Resolve origin from the killed slot position — the card is already gone from the board
 	# by the time this handler runs, so get_card_global_center would return zero.
@@ -1505,7 +1505,6 @@ func _resolve_sequential_attacks() -> void:
 		return
 
 	# Sequential resolution — each hit is a separate damage event
-	var hit_count: int = 0
 	for i: int in range(attackers.size()):
 		var creature: TCGCardInstance = attackers[i]
 		while creature.is_alive() and creature.can_attack():
@@ -1517,7 +1516,6 @@ func _resolve_sequential_attacks() -> void:
 				return  # Match ended — opponent HP reached 0
 
 			_game_board.clear_all_highlights()
-			hit_count += 1
 
 			# 0.3s delay before next hit (skip after last hit)
 			if creature.can_attack() or i < attackers.size() - 1:
