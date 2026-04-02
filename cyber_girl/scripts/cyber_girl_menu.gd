@@ -404,14 +404,14 @@ func _get_plugin_display_name(plugin: IMiniGame, game_id: StringName) -> String:
 
 
 ## Extract description from plugin with empty fallback.
-func _get_plugin_description(plugin: IMiniGame, game_id: StringName) -> String:
+func _get_plugin_description(plugin: IMiniGame, _game_id: StringName) -> String:
 	if plugin.has_method("get_description"):
 		return plugin.call("get_description")
 	return ""
 
 
 ## Extract icon hint from plugin with "?" fallback.
-func _get_plugin_icon_hint(plugin: IMiniGame, game_id: StringName) -> String:
+func _get_plugin_icon_hint(plugin: IMiniGame, _game_id: StringName) -> String:
 	if plugin.has_method("get_icon_hint"):
 		return plugin.call("get_icon_hint")
 	return "?"
