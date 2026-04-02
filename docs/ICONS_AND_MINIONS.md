@@ -32,7 +32,7 @@ Layout: Stats → sub-labels → Full Art → Card Name (same size/weight as ATK
 
 ## Attack Arrows
 
-Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (0.5s, full arrow + damage number), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
+Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (1.5s, full arrow + damage number), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
