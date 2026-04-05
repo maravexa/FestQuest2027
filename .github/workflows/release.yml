@@ -1,0 +1,63 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+env:
+  GODOT_VERSION: "4.6"
+  EXPORT_NAME: "FestQuest2027"
+
+jobs:
+  export:
+    name: Export ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:${{ env.GODOT_VERSION }}
+
+    permissions:
+      contents: write
+
+    strategy:
+      matrix:
+        include:
+          - platform: windows
+            preset: "Windows Desktop"
+            extension: ".exe"
+          - platform: linux
+            preset: "Linux"
+            extension: ".x86_64"
+          - platform: macos
+            preset: "macOS"
+            extension: ".zip"
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup export directories
+        run: mkdir -p build/${{ matrix.platform }}
+
+      - name: Import project assets
+        run: |
+          godot --headless --import 2>&1 || true
+          godot --headless --import 2>&1 || true
+
+      - name: Export ${{ matrix.platform }}
+        run: |
+          godot --headless --export-release \
+            "${{ matrix.preset }}" \
+            build/${{ matrix.platform }}/${EXPORT_NAME}${{ matrix.extension }}
+
+      - name: Package build
+        run: |
+          cd build/${{ matrix.platform }}
+          zip -r ../../${EXPORT_NAME}-${{ matrix.platform }}.zip .
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.EXPORT_NAME }}-${{ matrix.platform }}.zip

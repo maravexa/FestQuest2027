@@ -76,6 +76,12 @@ The project is built from the data spine outward in 13 phases, each independentl
 
 This game is built for an annual vegan Renaissance fair in the Finger Lakes region of New York. Each season of cards (S25, S26, S27) corresponds to a year of the festival, and the tournament brackets will run as a physical card game event at the 2027 festival. The digital game is both a standalone experience and a companion to the live event.
 
+## Installation
+
+Download the latest release from the [Releases page](../../releases).
+
+**macOS users:** Right-click the app → Open → click "Open" on the dialog. You only need to do this once.
+
 ## License
 
 TBD
