@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Forage"
-description = "+1 HP per turn (heals only, does not increase max HP)"
-keyword = &"FORAGE"
+ability_name = "Haste"
+description = "can attack the same turn they are spawned"
+keyword = &"HASTE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

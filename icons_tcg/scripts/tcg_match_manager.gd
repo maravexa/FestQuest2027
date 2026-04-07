@@ -387,8 +387,17 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
 
+	# Capture any existing potion before it is overwritten — potions can be re-equipped
+	# once per turn, so the displaced one must be moved to the graveyard.
+	var displaced_potion: TCGCardInstance = null
+	if gear_card.definition.subclass.to_lower() == "potion":
+		displaced_potion = target_creature.equipped_consumable
+
 	if not target_creature.equip_gear(gear_card):
 		return false
+
+	if displaced_potion != null:
+		board_state.move_to_graveyard(displaced_potion)
 
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)

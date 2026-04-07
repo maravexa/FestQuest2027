@@ -132,6 +132,14 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 	else:
 		inst.creature_state = Constants.CreatureState.SLEEPING
 
+	# HASTE: bypass summoning sickness — creature enters play in AWAKE state
+	var has_haste: bool = (&"HASTE" in card_def.keywords)
+	if not has_haste and card_def.class_ability != null:
+		has_haste = card_def.class_ability.keyword == &"HASTE"
+	if has_haste:
+		inst.creature_state = Constants.CreatureState.AWAKE
+		inst.turns_until_active = 0
+
 	# All creatures spawn in defense stance — player must right-click to go offensive
 	inst.stance = Constants.Stance.DEFENSE
 
@@ -262,7 +270,7 @@ func get_active_attack_type() -> Constants.AttackType:
 	return Constants.AttackType.MELEE
 
 ## Effective speed = base + speed modifier from active stance ability + aura bonuses
-## + BERSERK (+1) + HERDSTRIKE (+current_hp). Minimum 1.
+## + FURY (+1) + HERDSTRIKE (+current_hp). Minimum 1.
 func get_effective_speed() -> int:
 	var total: int = current_speed
 	if stance == Constants.Stance.ATTACK:
@@ -273,8 +281,8 @@ func get_effective_speed() -> int:
 			total += definition.defense_ability.speed_modifier
 	# Aura bonuses (speed auras from future keywords)
 	total += _cached_aura_bonuses.get("speed", 0)
-	# BERSERK: +1 combat turn
-	if has_keyword(&"BERSERK"):
+	# FURY: +1 combat turn
+	if has_keyword(&"FURY"):
 		total += 1
 	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
@@ -541,7 +549,7 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 	elif subtype_str == "amulet" and equipped_amulet == null:
 		equipped_amulet = gear_card
 		success = true
-	elif subtype_str == "potion" and equipped_consumable == null:
+	elif subtype_str == "potion":
 		equipped_consumable = gear_card
 		success = true
 
