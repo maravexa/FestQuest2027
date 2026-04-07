@@ -32,7 +32,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Aura Farm"
-description = "Heal 2 HP per turn"
+description = "+1 max HP per turn"
 keyword = &"AURA_FARM"
 damage_modifier = 0
 shield_modifier = 0

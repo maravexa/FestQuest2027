@@ -103,15 +103,14 @@ const DECK_RULES: Dictionary = {
 const KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"REFLECT_MELEE_2", &"DODGE_50", &"TAUNT", &"HEAL",
-	&"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
 	# Imperial Legion
-	&"COMPANION", &"INSPIRATION", &"FORMATION", &"TIGHT_FORMATIONS", &"BOUNTY_HUNTER",
+	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
 	# Mages Guild
-	&"ENERGY_SIPHON", &"ANTIDOTE", &"MAGIC_CIRCLE", &"STUN", &"RESIST", &"SPLASH",
+	&"ENERGY_SIPHON", &"MAGIC_CIRCLE", &"STUN", &"RESIST", &"SPLASH",
 	# Trashfighters
-	&"TRANSMUTATION_WARD", &"AURA100", &"AURA_FARM", &"FORAGER", &"BLOODLUST",
+	&"TRANSMUTATION_WARD", &"AURA_FARM", &"BLOODLUST",
 	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
 	&"ELEMENTAL_PARRY", &"VITALITY",
 	# Gourmet Guild
@@ -143,27 +142,50 @@ const KEYWORDS: Array[StringName] = [
 ]
 
 # ---------------------------------------------------------------------------
-# Master keyword list — canonical superset used by mod validation
+# Master keyword list — canonical superset used by mod validation.
+# Includes all active KEYWORDS plus deprecated aliases kept for one release cycle.
 # ---------------------------------------------------------------------------
 const ALL_KEYWORDS: Array[StringName] = [
-	&"DIRECT", &"RANGED", &"MOMENTUM", &"BURN_ON_HIT",
-	&"DODGE_50", &"REFLECT_MELEE", &"PARRY", &"ELEMENTAL_PARRY", &"TAUNT",
-	&"FURY", &"ACROBAT", &"GRACEFUL_TRANSITIONS",
-	&"RALLY", &"LOOT", &"BODY_DOUBLE", &"COMPANION",
-	&"INSPIRATION", &"INSPIRE", &"VALOR", &"FORMATION",
-	&"BOUNTY_HUNTER", &"UNDEAD_BANE", &"LIFESTEAL",
-	&"TRANSMUTATION_WARD", &"CHEF_MASTERY", &"VITALITY",
-	&"REGENERATE", &"FORAGE", &"HIGH_HEAT",
-	&"STEALTH_100", &"ROTBORN",
-	&"BONEHUNTER", &"POISON_BLADES", &"LAUNCHER", &"LAUNCHABLE",
-	&"RESIST", &"STUN", &"SPLASH",
-	# S26 keywords
+	# Spec keywords
+	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
+	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
+	# Imperial Legion
+	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
+	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
+	# Mages Guild
+	&"ENERGY_SIPHON", &"MAGIC_CIRCLE", &"STUN", &"RESIST", &"SPLASH",
+	# Trashfighters
+	&"TRANSMUTATION_WARD", &"AURA_FARM", &"BLOODLUST",
+	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
+	&"ELEMENTAL_PARRY", &"VITALITY",
+	# Gourmet Guild
+	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY",
+	# Bards College
+	&"GRACEFUL_TRANSITIONS",
+	# Shadow Legion
+	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONEHUNTER", &"LIFESTEAL",
+	# Special effect keywords
+	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
+	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+	# Code-only keywords (not in KEYWORDS but checked in combat logic)
+	&"RANGED", &"REFLECT_MELEE",
+	# S26 — Crimson Cove
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
 	&"RAID_PLUNDER", &"RAID_BURN", &"RAID_CRIMSON_TIDE", &"RAID_TERROR",
-	&"RESEARCH", &"NOTE_A", &"NOTE_B", &"NOTE_C", &"NOTE_D", &"NOTE_E",
+	# S26 — Crescent Academy
+	&"RESEARCH",
+	# S26 — Painted Sirens
+	&"NOTE_A", &"NOTE_B", &"NOTE_C", &"NOTE_D", &"NOTE_E",
 	&"NOTE_F", &"NOTE_G", &"NOTE_H", &"NOTE_I", &"CHARM",
+	# S26 — Motley Flotilla
 	&"VANISH", &"PERFORMER", &"STAGEHAND",
+	# S26 — ScrapHaulers
 	&"SALVAGE", &"RETROFIT", &"ELEMENTAL_SCRAPPER",
-	&"DEVOUR", &"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY",
+	# S26 — Gilded Galley
+	&"DEVOUR",
+	# S26 — Black Banner
+	&"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY",
+	# Deprecated aliases — kept for mod compatibility, will be removed next release
+	&"HEAL", &"FORAGER", &"INSPIRATION",
 ]

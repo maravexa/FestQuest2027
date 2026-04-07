@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Stealth 100"
-description = "50% chance to dodge"
+description = "Cannot be targeted on the first turn after spawning"
 keyword = &"STEALTH_100"
 damage_modifier = 0
 shield_modifier = 0
