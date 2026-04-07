@@ -228,9 +228,9 @@ func _build_guild_button(guild: Constants.GuildFaction, is_player: bool) -> Butt
 	btn.add_theme_font_size_override("font_size", 13)
 	btn.custom_minimum_size = Vector2(132, 44)
 
-	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-	var alt  := Constants.GUILD_ALT_COLORS.get(guild, fill)
-	var dark := Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt: Color  = Constants.GUILD_ALT_COLORS.get(guild, fill)
+	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
 
 	btn.add_theme_stylebox_override("normal",  _guild_stylebox(dark, alt, 2))
 	btn.add_theme_stylebox_override("hover",   _guild_stylebox(fill.lerp(Color.BLACK, 0.5), alt, 2))
@@ -369,16 +369,16 @@ func _refresh_button_states(
 
 
 func _apply_guild_selected(btn: Button, guild: Constants.GuildFaction) -> void:
-	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	btn.add_theme_stylebox_override("normal", _guild_stylebox(fill.lerp(Color.BLACK, 0.3), Color.WHITE, 3))
 	btn.add_theme_color_override("font_color", Color.WHITE)
 	btn.modulate = Color.WHITE
 
 
 func _apply_guild_deselected(btn: Button, guild: Constants.GuildFaction) -> void:
-	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-	var alt  := Constants.GUILD_ALT_COLORS.get(guild, fill)
-	var dark := Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt: Color  = Constants.GUILD_ALT_COLORS.get(guild, fill)
+	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
 	btn.add_theme_stylebox_override("normal", _guild_stylebox(dark, alt, 2))
 	btn.add_theme_color_override("font_color", alt)
 	btn.modulate = Color(0.65, 0.65, 0.65, 0.75)
