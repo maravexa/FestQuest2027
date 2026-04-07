@@ -1,68 +1,38 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dn56bxir66cl"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Twin Strike"
 description = "Attack 2 times per turn"
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
 speed_modifier = 1
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Parry"
-description = "Counter Attack all melee attackers"
-keyword = &"PARRY"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Formation"
 description = "+1 DEF per friendly minion with the same name (max +5)"
 keyword = &"FORMATION"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Parry"
+description = "Counter Attack all melee attackers"
+keyword = &"PARRY"
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_royal_guard"
 card_name = "Royal Guard"
-season = 0
 rarity = 1
-card_class = 1
 subclass = "Legion"
-faction = 0
-living_type = 0
 hp = 3
-attack = 3
+attack = 2
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"il_royal_guard"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Trained from birth to serve the Empress"
 original_csv_id = "12"
