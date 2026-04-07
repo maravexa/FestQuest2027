@@ -13,6 +13,7 @@ var debug_menu_open: bool = false
 
 var _debug_spawn_menu: Control = null
 var _debug_creature_editor: Control = null
+var _debug_hand_add_menu: Control = null
 var _bg_catcher: ColorRect = null
 
 # ---------------------------------------------------------------------------
@@ -24,6 +25,7 @@ func _ready() -> void:
 	_setup_bg_catcher()
 	_setup_debug_spawn_menu()
 	_setup_debug_creature_editor()
+	_setup_debug_hand_add_menu()
 
 func _setup_debug_spawn_menu() -> void:
 	_debug_spawn_menu = _DebugSpawnMenu.new()
@@ -39,6 +41,13 @@ func _setup_debug_creature_editor() -> void:
 	_debug_creature_editor.creature_destroyed.connect(_on_creature_destroyed)
 	_debug_creature_editor.closed.connect(_close_debug_menus)
 	add_child(_debug_creature_editor)
+
+func _setup_debug_hand_add_menu() -> void:
+	_debug_hand_add_menu = _DebugHandAddMenu.new()
+	_debug_hand_add_menu.visible = false
+	_debug_hand_add_menu.card_to_hand_requested.connect(_on_debug_hand_add_requested)
+	_debug_hand_add_menu.closed.connect(_close_debug_menus)
+	add_child(_debug_hand_add_menu)
 
 func _setup_bg_catcher() -> void:
 	_bg_catcher = ColorRect.new()
@@ -58,6 +67,12 @@ func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool
 		_open_debug_menu_for_slot(slot_index, is_front_row, is_player)
 		return
 	super._on_board_slot_clicked(slot_index, is_front_row, is_player)
+
+func _on_deck_or_graveyard_clicked(is_player: bool) -> void:
+	if Input.is_key_pressed(KEY_CTRL) and is_player:
+		_show_debug_hand_add_menu()
+		return
+	super._on_deck_or_graveyard_clicked(is_player)
 
 func _on_identity_clicked(p_is_player: bool) -> void:
 	if Input.is_key_pressed(KEY_CTRL):
@@ -93,6 +108,11 @@ func _show_debug_creature_editor(creature: TCGCardInstance) -> void:
 	_bg_catcher.visible = true
 	_debug_creature_editor.open_for_creature(creature)
 
+func _show_debug_hand_add_menu() -> void:
+	debug_menu_open = true
+	_bg_catcher.visible = true
+	_debug_hand_add_menu.open()
+
 func _on_bg_catcher_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var popup: Control = null
@@ -100,6 +120,8 @@ func _on_bg_catcher_input(event: InputEvent) -> void:
 			popup = _debug_spawn_menu
 		elif _debug_creature_editor.visible:
 			popup = _debug_creature_editor
+		elif _debug_hand_add_menu.visible:
+			popup = _debug_hand_add_menu
 		if popup == null or not popup.get_global_rect().has_point(event.global_position):
 			_close_debug_menus()
 			accept_event()
@@ -109,6 +131,7 @@ func _close_debug_menus() -> void:
 	_bg_catcher.visible = false
 	_debug_spawn_menu.visible = false
 	_debug_creature_editor.visible = false
+	_debug_hand_add_menu.visible = false
 
 # ---------------------------------------------------------------------------
 # Debug spawn handling
@@ -128,6 +151,17 @@ func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bo
 	_game_board.refresh_full_board()
 	_combat_log.add_event("DEBUG: Spawned %s at %s row slot %d" % [
 		card_def.card_name, "front" if is_front else "back", slot], "warning")
+	_close_debug_menus()
+
+# ---------------------------------------------------------------------------
+# Debug hand add handling
+# ---------------------------------------------------------------------------
+
+func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
+	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+	match_manager.board_state.get_hand(true).append(instance)
+	_game_board.refresh_full_board()
+	_combat_log.add_event("DEBUG: Added %s to hand" % card_def.card_name, "warning")
 	_close_debug_menus()
 
 # ---------------------------------------------------------------------------
@@ -915,3 +949,71 @@ class _DebugCreatureEditor extends PanelContainer:
 		if _target_creature == null:
 			return
 		creature_destroyed.emit(_target_creature)
+
+# ---------------------------------------------------------------------------
+# Inner class: Debug Hand Add Menu
+# ---------------------------------------------------------------------------
+
+class _DebugHandAddMenu extends PanelContainer:
+	signal card_to_hand_requested(card_def: CardDefinition)
+	signal closed
+
+	var _card_browser: CardBrowserController = null
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_apply_debug_style()
+		_build_layout()
+
+	func _apply_debug_style() -> void:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
+		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(6)
+		style.content_margin_top = 10
+		style.content_margin_bottom = 10
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		add_theme_stylebox_override("panel", style)
+
+	func _build_layout() -> void:
+		set_anchors_preset(Control.PRESET_CENTER)
+
+		var vbox := VBoxContainer.new()
+		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vbox.add_theme_constant_override("separation", 6)
+		add_child(vbox)
+
+		var title := Label.new()
+		title.text = "Add Card to Hand"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 14)
+		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
+		vbox.add_child(title)
+
+		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+		_card_browser = browser_scene.instantiate()
+		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_card_browser.card_selected.connect(_on_browser_card_selected)
+		vbox.add_child(_card_browser)
+		_card_browser.set_compact_mode(true)
+
+		var close_btn := Button.new()
+		close_btn.text = "Close"
+		close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		close_btn.pressed.connect(func() -> void: closed.emit())
+		vbox.add_child(close_btn)
+
+	func open() -> void:
+		var vp_size: Vector2 = get_viewport_rect().size
+		custom_minimum_size = Vector2(vp_size.x * 0.6, vp_size.y * 0.7)
+		size = custom_minimum_size
+		position = (vp_size - size) * 0.5
+		visible = true
+
+	func _on_browser_card_selected(card_def: CardDefinition) -> void:
+		card_to_hand_requested.emit(card_def)
+		visible = false

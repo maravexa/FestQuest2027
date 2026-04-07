@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Meadowmist"
-description = "50% chance to dodge"
-keyword = &"DODGE_50"
+ability_name = "Haste"
+description = "can attack the same turn they are spawned"
+keyword = &"HASTE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -52,7 +52,7 @@ card_class = 1
 subclass = "Deer"
 faction = 2
 living_type = 0
-hp = 4
+hp = 3
 attack = 0
 defense = 0
 speed = 1
