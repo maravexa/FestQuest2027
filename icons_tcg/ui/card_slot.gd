@@ -78,6 +78,7 @@ var _current_stance: Constants.Stance = Constants.Stance.ATTACK
 # ---------------------------------------------------------------------------
 
 var _overlay_container: Control = null
+var _overlay_bg: ColorRect = null
 var _overlay_label: Label = null
 var _sleeping_card_back: PanelContainer = null
 var _attack_indicator: Panel = null
@@ -326,6 +327,11 @@ func _build_overlays() -> void:
 	_overlay_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card_frame.add_child(_overlay_container)
+
+	_overlay_bg = ColorRect.new()
+	_overlay_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_container.add_child(_overlay_bg)
 
 	_overlay_label = Label.new()
 	_overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -718,14 +724,14 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 
 	if card_instance.is_stunned:
 		_overlay_container.visible = true
-		_overlay_label.text = "STUNNED"
+		_overlay_bg.color = STUN_OVERLAY
+		_overlay_label.text = "STUNNED (%d)" % card_instance.lost_turn_count
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
-		_overlay_container.modulate = Color(0.2, 0.2, 0.2, 0.5)
 	elif card_instance.is_frozen:
 		_overlay_container.visible = true
+		_overlay_bg.color = Color(0.1, 0.2, 0.3, 0.5)
 		_overlay_label.text = "FROZEN"
 		_overlay_label.add_theme_color_override("font_color", FROZEN_COLOR)
-		_overlay_container.modulate = Color(0.1, 0.2, 0.3, 0.5)
 
 func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 	if _tween != null and _tween.is_running():
