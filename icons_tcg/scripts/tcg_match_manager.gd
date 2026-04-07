@@ -276,7 +276,7 @@ func _execute_draw_phase() -> void:
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
 
-## Processes per-turn healing keywords (REGENERATE, FORAGER, FORAGE, SCAVENGER, MAX_HEAL).
+## Processes per-turn healing keywords (REGENERATE, FORAGE, SCAVENGER, MAX_HEAL).
 func _process_healing_keywords(is_player: bool) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.PORTAL:
@@ -297,15 +297,9 @@ func _process_healing_keywords(is_player: bool) -> void:
 			if regen_heal > 0:
 				card.current_hp += regen_heal
 
-		# FORAGE: +2 HP per turn. Skips undead.
-		if card.has_active_stance_keyword(&"FORAGE") and card.can_heal():
-			var forage_heal: int = mini(2, card.max_hp - card.current_hp)
-			if forage_heal > 0:
-				card.current_hp += forage_heal
-
 		# Healing keywords — use HealResolver for type interaction (damages undead)
 		var heal_amount: int = 0
-		if card.has_active_stance_keyword(&"FORAGER"):
+		if card.has_active_stance_keyword(&"FORAGE"):
 			heal_amount = 2
 		elif card.has_active_stance_keyword(&"SCAVENGER"):
 			heal_amount = 1
