@@ -142,6 +142,9 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 
 	# All creatures spawn in defense stance — player must right-click to go offensive
 	inst.stance = Constants.Stance.DEFENSE
+	# Sync current_shield immediately so defense_ability.shield_modifier takes effect on spawn,
+	# not deferred until the next upkeep's reset_shields() call.
+	inst.current_shield = inst.get_effective_shield()
 
 	return inst
 
