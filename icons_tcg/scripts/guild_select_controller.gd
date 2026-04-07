@@ -1,237 +1,408 @@
-## GuildSelectController — pre-match guild selection screen for Quickplay.
-## Shows 6 guild buttons, deck dropdown, opponent dropdown, and Start/Back buttons.
+## DeckSelectController — pre-match deck selection screen for Quickplay and Sandbox.
+## Shows colored faction boxes organized by season row for both player and AI halves.
+## Season visibility is driven by season_filter — set it BEFORE add_child() for correct results.
 class_name GuildSelectController
 extends Control
 
 signal start_match_requested(config: Dictionary)
 signal back_requested
 
+## Seasons to display. Set this property BEFORE add_child() so _build_ui() sees the correct value.
+## Can also be set via setup(), but that is a no-op after _ready() has already run.
 var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
 
-var _selected_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+## Sentinel value meaning "pick a random guild at match start".
+const RANDOM_GUILD: int = -1
 
-var _guild_buttons: Array[Button] = []
-var _guild_entries: Array = []  # Array of [Button, GuildFaction, String]
-var _deck_label: Label = null
-var _opponent_option: OptionButton = null
+## Currently selected guild (or RANDOM_GUILD) for each side.
+var _player_selection: int = RANDOM_GUILD
+var _ai_selection: int = RANDOM_GUILD
+
+## All clickable buttons indexed by guild int value or RANDOM_GUILD.
+var _player_buttons: Dictionary = {}
+var _ai_buttons: Dictionary = {}
+
+## Wrapper PanelContainers around the random buttons (used to draw selection border).
+var _player_random_wrapper: PanelContainer = null
+var _ai_random_wrapper: PanelContainer = null
+
 var _start_btn: Button = null
 var _back_btn: Button = null
 var _warning_label: Label = null
 
 func _ready() -> void:
 	_build_ui()
-	_select_guild(Constants.GuildFaction.IMPERIAL_LEGION)
+	var first := _first_available_guild()
+	_set_player_selection(first)
+	_set_ai_selection(RANDOM_GUILD)
 
+## Called by TCGMainController. season_filter must be set before add_child() for the UI
+## to reflect the filter correctly; this method is kept for API compatibility but is
+## a no-op once the node is in the tree.
 func setup(p_season_filter: Array) -> void:
 	season_filter = p_season_filter
+
+# ---------------------------------------------------------------------------
+# UI Construction
+# ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	# Black background panel
-	var bg: PanelContainer = PanelContainer.new()
+	var bg := PanelContainer.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(bg)
 	add_child(bg)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	var root_vbox := VBoxContainer.new()
+	root_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_vbox.add_theme_constant_override("separation", 0)
+	add_child(root_vbox)
 
-	var main_vbox: VBoxContainer = VBoxContainer.new()
-	main_vbox.custom_minimum_size = Vector2(650, 0)
-	main_vbox.add_theme_constant_override("separation", 16)
-	center.add_child(main_vbox)
+	# ── Title bar ──────────────────────────────────────────────────────────
+	var title_bar := _make_bar_panel(Color(0.04, 0.04, 0.04))
+	title_bar.custom_minimum_size.y = 46
+	root_vbox.add_child(title_bar)
 
-	# Title
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Choose Your Guild", 30)
-	main_vbox.add_child(title)
+	var title_lbl := Label.new()
+	MenuStyle.style_heading(title_lbl, "SELECT DECKS", 22)
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_bar.add_child(title_lbl)
 
-	# Spacer
-	var spacer1: Control = Control.new()
-	spacer1.custom_minimum_size.y = 20
-	main_vbox.add_child(spacer1)
+	# ── Two-panel split: player (top) / AI (bottom) ────────────────────────
+	var split_vbox := VBoxContainer.new()
+	split_vbox.add_theme_constant_override("separation", 2)
+	split_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vbox.add_child(split_vbox)
 
-	# Guild buttons — 3x2 grid
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 12)
-	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	main_vbox.add_child(grid)
+	var player_panel := _build_selector_panel("YOUR DECK", true)
+	player_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split_vbox.add_child(player_panel)
 
-	var guilds: Array = Constants.GuildFaction.values()
-	for guild_val in guilds:
-		var guild: Constants.GuildFaction = guild_val as Constants.GuildFaction
-		var btn: Button = Button.new()
-		var display_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-		btn.text = display_name
-		btn.add_theme_font_size_override("font_size", 18)
-		btn.custom_minimum_size = Vector2(200, 55)
+	var ai_panel := _build_selector_panel("OPPONENT DECK", false)
+	ai_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split_vbox.add_child(ai_panel)
 
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
-		var dark_guild: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	# ── Bottom bar: warning + Start / Back ─────────────────────────────────
+	var bottom_panel := _make_bar_panel(Color(0.04, 0.04, 0.04))
+	bottom_panel.custom_minimum_size.y = 76
+	root_vbox.add_child(bottom_panel)
 
-		var style := StyleBoxFlat.new()
-		style.bg_color = dark_guild
-		style.border_color = guild_alt
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(6)
-		style.content_margin_top = 8
-		style.content_margin_bottom = 8
-		style.content_margin_left = 16
-		style.content_margin_right = 16
-		btn.add_theme_stylebox_override("normal", style)
+	var bottom_vbox := VBoxContainer.new()
+	bottom_vbox.add_theme_constant_override("separation", 6)
+	bottom_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_panel.add_child(bottom_vbox)
 
-		var hover_style := style.duplicate()
-		hover_style.bg_color = guild_color.lerp(Color.BLACK, 0.5)
-		btn.add_theme_stylebox_override("hover", hover_style)
-
-		var pressed_style := style.duplicate()
-		pressed_style.bg_color = guild_color.lerp(Color.BLACK, 0.3)
-		btn.add_theme_stylebox_override("pressed", pressed_style)
-
-		btn.add_theme_color_override("font_color", guild_alt)
-		btn.add_theme_color_override("font_hover_color", Color.WHITE)
-
-		var captured_guild: Constants.GuildFaction = guild
-		btn.pressed.connect(func() -> void: _select_guild(captured_guild))
-		grid.add_child(btn)
-		_guild_buttons.append(btn)
-		_guild_entries.append([btn, guild, display_name])
-
-	# Spacer
-	var spacer2: Control = Control.new()
-	spacer2.custom_minimum_size.y = 10
-	main_vbox.add_child(spacer2)
-
-	# Deck row
-	var deck_row: HBoxContainer = HBoxContainer.new()
-	deck_row.add_theme_constant_override("separation", 12)
-	deck_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	main_vbox.add_child(deck_row)
-
-	var deck_title: Label = Label.new()
-	deck_title.text = "Deck:"
-	deck_title.add_theme_font_size_override("font_size", 16)
-	deck_title.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
-	deck_title.custom_minimum_size.x = 120
-	deck_row.add_child(deck_title)
-
-	_deck_label = Label.new()
-	_deck_label.text = "Starter"
-	_deck_label.add_theme_font_size_override("font_size", 16)
-	_deck_label.add_theme_color_override("font_color", Color.WHITE)
-	deck_row.add_child(_deck_label)
-
-	# Opponent selection
-	var opp_row: HBoxContainer = HBoxContainer.new()
-	opp_row.add_theme_constant_override("separation", 12)
-	opp_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	main_vbox.add_child(opp_row)
-
-	var opp_title: Label = Label.new()
-	opp_title.text = "Opponent:"
-	opp_title.add_theme_font_size_override("font_size", 16)
-	opp_title.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
-	opp_title.custom_minimum_size.x = 120
-	opp_row.add_child(opp_title)
-
-	_opponent_option = OptionButton.new()
-	_opponent_option.custom_minimum_size = Vector2(250, 0)
-	_opponent_option.add_theme_font_size_override("font_size", 16)
-	_opponent_option.add_item("Random")
-	for guild_val in guilds:
-		var guild: Constants.GuildFaction = guild_val as Constants.GuildFaction
-		_opponent_option.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"))
-	opp_row.add_child(_opponent_option)
-
-	# Warning label
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warning_label.add_theme_font_size_override("font_size", 11)
 	_warning_label.add_theme_color_override("font_color", Color("#CCCC22"))
 	_warning_label.visible = false
-	main_vbox.add_child(_warning_label)
+	bottom_vbox.add_child(_warning_label)
 
-	# Spacer
-	var spacer3: Control = Control.new()
-	spacer3.custom_minimum_size.y = 10
-	main_vbox.add_child(spacer3)
-
-	# Buttons row
-	var btn_row: HBoxContainer = HBoxContainer.new()
+	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 20)
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	main_vbox.add_child(btn_row)
+	bottom_vbox.add_child(btn_row)
 
 	_start_btn = Button.new()
 	_start_btn.text = "Start Match"
-	MenuStyle.style_menu_button(_start_btn, 20, 180, 48)
+	MenuStyle.style_menu_button(_start_btn, 20, 180, 44)
 	_start_btn.pressed.connect(_on_start_pressed)
 	btn_row.add_child(_start_btn)
 
 	_back_btn = Button.new()
 	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 20, 180, 48)
+	MenuStyle.style_menu_button(_back_btn, 20, 180, 44)
 	_back_btn.pressed.connect(func() -> void: back_requested.emit())
 	btn_row.add_child(_back_btn)
 
-func _select_guild(guild: Constants.GuildFaction) -> void:
-	_selected_guild = guild
 
-	for entry in _guild_entries:
-		var btn: Button = entry[0]
-		var g: Constants.GuildFaction = entry[1]
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(g, Color.GRAY)
-		var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(g, guild_color)
-		var dark_guild: Color = Constants.GUILD_COLORS.get(g, Color(0.1, 0.1, 0.1))
+## Builds one half of the screen (player deck or AI deck selector).
+func _build_selector_panel(heading: String, is_player: bool) -> Control:
+	var bg_color := Color(0.055, 0.055, 0.075) if is_player else Color(0.075, 0.055, 0.055)
+	var outer := PanelContainer.new()
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var outer_style := StyleBoxFlat.new()
+	outer_style.bg_color = bg_color
+	outer.add_theme_stylebox_override("panel", outer_style)
 
-		if g == guild:
-			# Selected — vibrant background, white border
-			var selected_style := StyleBoxFlat.new()
-			selected_style.bg_color = guild_color.lerp(Color.BLACK, 0.3)
-			selected_style.border_color = Color.WHITE
-			selected_style.set_border_width_all(3)
-			selected_style.set_corner_radius_all(6)
-			selected_style.content_margin_top = 8
-			selected_style.content_margin_bottom = 8
-			selected_style.content_margin_left = 16
-			selected_style.content_margin_right = 16
-			btn.add_theme_stylebox_override("normal", selected_style)
-			btn.add_theme_color_override("font_color", Color.WHITE)
-			btn.modulate = Color.WHITE
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(vbox)
+
+	# Section heading
+	var heading_lbl := Label.new()
+	heading_lbl.text = heading
+	heading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading_lbl.add_theme_font_size_override("font_size", 13)
+	var heading_color := Color(0.55, 0.75, 1.0) if is_player else Color(1.0, 0.65, 0.55)
+	heading_lbl.add_theme_color_override("font_color", heading_color)
+	heading_lbl.custom_minimum_size.y = 26
+	vbox.add_child(heading_lbl)
+
+	# Season rows (only seasons present in season_filter)
+	var season_defs: Array = [
+		[Constants.Season.S25, "Season 25"],
+		[Constants.Season.S26, "Season 26"],
+		[Constants.Season.S27, "Season 27"],
+	]
+
+	for sd in season_defs:
+		var season: int = sd[0]
+		var season_label_text: String = sd[1]
+		if season not in season_filter:
+			continue
+
+		var guilds_in_season: Array = []
+		for guild in Constants.GuildFaction.values():
+			if Constants.GUILD_SEASON_MAP.get(guild, -1) == season:
+				guilds_in_season.append(guild)
+		if guilds_in_season.is_empty():
+			continue
+
+		# Season divider
+		var season_lbl := Label.new()
+		season_lbl.text = "— %s —" % season_label_text
+		season_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		season_lbl.add_theme_font_size_override("font_size", 10)
+		season_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
+		vbox.add_child(season_lbl)
+
+		# Guild buttons in a wrapping flow row
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 8)
+		flow.add_theme_constant_override("v_separation", 6)
+		flow.alignment = FlowContainer.ALIGNMENT_CENTER
+		vbox.add_child(flow)
+
+		for guild_val in guilds_in_season:
+			var guild := guild_val as Constants.GuildFaction
+			var btn := _build_guild_button(guild, is_player)
+			flow.add_child(btn)
+			if is_player:
+				_player_buttons[guild_val] = btn
+			else:
+				_ai_buttons[guild_val] = btn
+
+	# Random option at the end
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 4
+	vbox.add_child(spacer)
+
+	var random_row := HBoxContainer.new()
+	random_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(random_row)
+
+	var random_wrapper := PanelContainer.new()
+	_apply_wrapper_border(random_wrapper, false)
+	random_row.add_child(random_wrapper)
+
+	var random_btn := _build_random_button(is_player)
+	random_wrapper.add_child(random_btn)
+
+	if is_player:
+		_player_buttons[RANDOM_GUILD] = random_btn
+		_player_random_wrapper = random_wrapper
+	else:
+		_ai_buttons[RANDOM_GUILD] = random_btn
+		_ai_random_wrapper = random_wrapper
+
+	var bottom_pad := Control.new()
+	bottom_pad.custom_minimum_size.y = 8
+	vbox.add_child(bottom_pad)
+
+	return outer
+
+
+## Returns a styled guild faction button.
+func _build_guild_button(guild: Constants.GuildFaction, is_player: bool) -> Button:
+	var btn := Button.new()
+	btn.text = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.custom_minimum_size = Vector2(132, 44)
+
+	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt  := Constants.GUILD_ALT_COLORS.get(guild, fill)
+	var dark := Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+
+	btn.add_theme_stylebox_override("normal",  _guild_stylebox(dark, alt, 2))
+	btn.add_theme_stylebox_override("hover",   _guild_stylebox(fill.lerp(Color.BLACK, 0.5), alt, 2))
+	btn.add_theme_stylebox_override("pressed", _guild_stylebox(fill.lerp(Color.BLACK, 0.3), alt, 2))
+	btn.add_theme_color_override("font_color", alt)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+
+	var cap_guild := guild
+	var cap_player := is_player
+	btn.pressed.connect(func() -> void:
+		if cap_player:
+			_set_player_selection(cap_guild)
 		else:
-			# Unselected — dark background, guild alt-colored border and text
-			var style := StyleBoxFlat.new()
-			style.bg_color = dark_guild
-			style.border_color = guild_alt
-			style.set_border_width_all(2)
-			style.set_corner_radius_all(6)
-			style.content_margin_top = 8
-			style.content_margin_bottom = 8
-			style.content_margin_left = 16
-			style.content_margin_right = 16
-			btn.add_theme_stylebox_override("normal", style)
-			btn.add_theme_color_override("font_color", guild_alt)
-			btn.modulate = Color(0.7, 0.7, 0.7, 0.8)
+			_set_ai_selection(cap_guild)
+	)
+	return btn
+
+
+## Returns the rainbow-gradient Random button.
+func _build_random_button(is_player: bool) -> Button:
+	var btn := Button.new()
+	btn.text = "Random"
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.custom_minimum_size = Vector2(148, 44)
+
+	var style := _rainbow_stylebox()
+	btn.add_theme_stylebox_override("normal",  style)
+	btn.add_theme_stylebox_override("hover",   style)
+	btn.add_theme_stylebox_override("pressed", style)
+	btn.add_theme_color_override("font_color",         Color.BLACK)
+	btn.add_theme_color_override("font_hover_color",   Color.BLACK)
+	btn.add_theme_color_override("font_pressed_color", Color.BLACK)
+
+	var cap_player := is_player
+	btn.pressed.connect(func() -> void:
+		if cap_player:
+			_set_player_selection(RANDOM_GUILD)
+		else:
+			_set_ai_selection(RANDOM_GUILD)
+	)
+	return btn
+
+# ---------------------------------------------------------------------------
+# Style helpers
+# ---------------------------------------------------------------------------
+
+func _guild_stylebox(bg: Color, border: Color, border_px: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(border_px)
+	s.set_corner_radius_all(5)
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	s.content_margin_left = 10
+	s.content_margin_right = 10
+	return s
+
+
+func _rainbow_stylebox() -> StyleBoxTexture:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.15, 0.30, 0.45, 0.60, 0.75, 1.0])
+	gradient.colors = PackedColorArray([
+		Color(1.0, 0.0, 0.0),      # Red
+		Color(1.0, 0.5, 0.0),      # Orange
+		Color(1.0, 1.0, 0.0),      # Yellow
+		Color(0.0, 0.85, 0.0),     # Green
+		Color(0.0, 0.8, 1.0),      # Cyan
+		Color(0.1, 0.1, 1.0),      # Blue
+		Color(0.6, 0.0, 1.0),      # Purple
+	])
+
+	var tex := GradientTexture1D.new()
+	tex.gradient = gradient
+	tex.width = 256
+
+	var s := StyleBoxTexture.new()
+	s.texture = tex
+	return s
+
+
+## Sets the wrapper PanelContainer to show or hide a white selection border.
+func _apply_wrapper_border(wrapper: PanelContainer, selected: bool) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color.TRANSPARENT
+	s.set_border_width_all(3)
+	s.set_corner_radius_all(7)
+	s.border_color = Color.WHITE if selected else Color.TRANSPARENT
+	wrapper.add_theme_stylebox_override("panel", s)
+
+
+func _make_bar_panel(bg_color: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg_color
+	panel.add_theme_stylebox_override("panel", style)
+	return panel
+
+# ---------------------------------------------------------------------------
+# Selection state
+# ---------------------------------------------------------------------------
+
+func _first_available_guild() -> int:
+	for guild in Constants.GuildFaction.values():
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) in season_filter:
+			return guild
+	return RANDOM_GUILD
+
+
+func _set_player_selection(value: int) -> void:
+	_player_selection = value
+	_refresh_button_states(_player_buttons, _player_random_wrapper, value)
+
+
+func _set_ai_selection(value: int) -> void:
+	_ai_selection = value
+	_refresh_button_states(_ai_buttons, _ai_random_wrapper, value)
+
+
+func _refresh_button_states(
+		buttons: Dictionary,
+		random_wrapper: PanelContainer,
+		selected: int) -> void:
+	for key in buttons:
+		var btn: Button = buttons[key]
+		var is_selected: bool = (key == selected)
+
+		if key == RANDOM_GUILD:
+			btn.modulate = Color.WHITE if is_selected else Color(0.65, 0.65, 0.65, 0.75)
+			if random_wrapper:
+				_apply_wrapper_border(random_wrapper, is_selected)
+		elif is_selected:
+			_apply_guild_selected(btn, key as Constants.GuildFaction)
+		else:
+			_apply_guild_deselected(btn, key as Constants.GuildFaction)
+
+
+func _apply_guild_selected(btn: Button, guild: Constants.GuildFaction) -> void:
+	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	btn.add_theme_stylebox_override("normal", _guild_stylebox(fill.lerp(Color.BLACK, 0.3), Color.WHITE, 3))
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.modulate = Color.WHITE
+
+
+func _apply_guild_deselected(btn: Button, guild: Constants.GuildFaction) -> void:
+	var fill := Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt  := Constants.GUILD_ALT_COLORS.get(guild, fill)
+	var dark := Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	btn.add_theme_stylebox_override("normal", _guild_stylebox(dark, alt, 2))
+	btn.add_theme_color_override("font_color", alt)
+	btn.modulate = Color(0.65, 0.65, 0.65, 0.75)
+
+# ---------------------------------------------------------------------------
+# Start match
+# ---------------------------------------------------------------------------
 
 func _on_start_pressed() -> void:
 	_warning_label.visible = false
 
-	# Determine opponent guild
-	var opp_idx: int = _opponent_option.selected
-	var opponent_guild: Constants.GuildFaction
-	if opp_idx <= 0:
-		opponent_guild = _get_random_opponent_guild()
+	var player_guild: Constants.GuildFaction
+	if _player_selection == RANDOM_GUILD:
+		player_guild = _pick_random_guild(null)
 	else:
-		var guilds: Array = Constants.GuildFaction.values()
-		opponent_guild = guilds[opp_idx - 1]
+		player_guild = _player_selection as Constants.GuildFaction
 
-	var player_deck: DeckDefinition = _get_starter_deck(_selected_guild)
+	var opponent_guild: Constants.GuildFaction
+	if _ai_selection == RANDOM_GUILD:
+		opponent_guild = _pick_random_guild(player_guild)
+	else:
+		opponent_guild = _ai_selection as Constants.GuildFaction
+
+	var player_deck: DeckDefinition = _get_starter_deck(player_guild)
 	var opponent_deck: DeckDefinition = _get_starter_deck(opponent_guild)
 
 	if player_deck == null or opponent_deck == null:
@@ -240,7 +411,6 @@ func _on_start_pressed() -> void:
 		_warning_label.visible = true
 		return
 
-	# Pick random AI personality at tier 2
 	var ai_personality: AIPersonality = AIPersonality.new()
 	var modes: Array = Constants.AIPersonalityMode.values()
 	ai_personality.mode = modes[randi() % modes.size()]
@@ -251,11 +421,28 @@ func _on_start_pressed() -> void:
 		"player_deck": player_deck,
 		"opponent_deck": opponent_deck,
 		"ai_personality": ai_personality,
-		"player_guild": _selected_guild,
+		"player_guild": player_guild,
 		"opponent_guild": opponent_guild,
 		"season_filter": season_filter,
 	}
 	start_match_requested.emit(config)
+
+
+## Picks a random guild from those present in season_filter that have a starter deck.
+## Excludes the guild passed as `exclude` (pass null to skip exclusion).
+func _pick_random_guild(exclude: Variant) -> Constants.GuildFaction:
+	var available: Array = []
+	for guild in Constants.GuildFaction.values():
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) not in season_filter:
+			continue
+		if guild == exclude:
+			continue
+		if _get_starter_deck(guild) != null:
+			available.append(guild)
+	if available.is_empty():
+		return Constants.GuildFaction.IMPERIAL_LEGION
+	return available[randi() % available.size()]
+
 
 func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
 	var guild_name: String = Constants.GuildFaction.keys()[guild].to_lower()
@@ -263,19 +450,9 @@ func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
 	if ResourceLoader.exists(path):
 		return load(path) as DeckDefinition
 
-	# Fallback: scan directory for a file containing the guild name
 	for filename: String in DirAccess.get_files_at("res://shared/data/decks/starter_decks/"):
 		if filename.ends_with("_starter.tres") and guild_name in filename:
 			return load("res://shared/data/decks/starter_decks/" + filename) as DeckDefinition
 
 	push_warning("No starter deck found for guild: %s" % guild_name)
 	return null
-
-func _get_random_opponent_guild() -> Constants.GuildFaction:
-	var available: Array = []
-	for guild in Constants.GuildFaction.values():
-		if guild != _selected_guild and _get_starter_deck(guild) != null:
-			available.append(guild)
-	if available.is_empty():
-		return Constants.GuildFaction.IMPERIAL_LEGION
-	return available[randi() % available.size()]

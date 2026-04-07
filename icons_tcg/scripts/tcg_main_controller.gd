@@ -155,9 +155,16 @@ func _show_guild_select() -> void:
 		_menu_container.visible = true
 		return
 
+	# Quickplay shows only Season 25; Sandbox shows all available seasons.
+	var select_filter: Array = (
+		[Constants.Season.S25] if not _sandbox_mode
+		else _build_season_filter()
+	)
+
 	_guild_select_instance = gs_scene.instantiate()
+	# Set season_filter BEFORE add_child() so _build_ui() in _ready() uses the correct value.
+	_guild_select_instance.season_filter = select_filter
 	add_child(_guild_select_instance)
-	_guild_select_instance.setup(_build_season_filter())
 	_guild_select_instance.start_match_requested.connect(_on_guild_select_start)
 	_guild_select_instance.back_requested.connect(_on_guild_select_back)
 
