@@ -1,0 +1,10 @@
+{
+	"game_overview.md": {
+		"md5": "88b85b3e7e8082441879009efcfa2d94",
+		"output": "compiled/game_overview.tres"
+	},
+	"shorewalkers_elixir.md": {
+		"md5": "9f485a0f5e3a352b5fea18164eecebf4",
+		"output": "compiled/shorewalkers_elixir.tres"
+	}
+}

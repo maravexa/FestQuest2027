@@ -1,0 +1,11 @@
+{
+	"manifests": {
+		"shorewalkers_elixir.collection.md": {
+			"md5": "157cabe29d664aeda3089e0d86365eb5",
+			"output": "sets/shorewalkers_elixir.tres"
+		}
+	},
+	"shards": {
+
+	}
+}

@@ -1,45 +1,30 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://2dm2and1ymk8"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = ""
 description = "4 storm damage to one target, 2 storm damage to up to 2 adjacent enemies. Applies 1 storm stack each."
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+attack_type = 2
+element = 1
+elemental_chance = 33
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_special_chain_lightning"
 card_name = "Chain Lightning"
-season = 0
 rarity = 2
 card_class = 3
 subclass = "Special"
 faction = 1
-living_type = 0
 hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"mg_special_chain_lightning"
 special_target_type = 4
 splash_radius = 1
 splash_decay = 2
-art_battle = null
-art_thumbnail = null
 flavor_text = "Lightning never strikes once when Mara is casting."
-original_csv_id = ""
