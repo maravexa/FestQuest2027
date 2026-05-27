@@ -45,7 +45,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_general_daniel"
-card_name = "General Daniel"
+card_name = "Royal General Daniel"
 season = 0
 rarity = 3
 card_class = 0

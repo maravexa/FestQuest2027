@@ -45,7 +45,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_stormy_dark_cloud"
-card_name = "Stormy Dark Cloud"
+card_name = "Stormy Darkcloud"
 season = 0
 rarity = 3
 card_class = 0

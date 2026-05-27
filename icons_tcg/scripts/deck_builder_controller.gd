@@ -1,6 +1,14 @@
-## DeckBuilderController — card browser + stub deck panel.
+## DeckBuilderController — card browser + card detail + deck list.
 ## Launched from the Icons TCG main menu. Back button returns to the menu.
-## Uses CardBrowserController as the left 80% panel.
+##
+## Layout:
+##   Left ~80%: CardBrowserController (filterable card grid).
+##   Right ~20%: split vertically —
+##     Top half: detailed preview of the currently selected card.
+##     Bottom half: current custom deck list with Add / Remove buttons.
+##
+## Defaults to the S25 season filter on open; the user can broaden via the
+## browser filter bar.
 class_name DeckBuilderController
 extends PanelContainer
 
@@ -13,9 +21,18 @@ var _count_label: Label = null
 var _back_button: Button = null
 var _main_content: HBoxContainer = null
 var _card_browser: CardBrowserController = null
-var _deck_panel: PanelContainer = null
+var _right_panel: PanelContainer = null
+var _preview_host: Control = null
+var _preview_empty_label: Label = null
+var _card_preview: CardPreviewController = null
+var _deck_list: ItemList = null
 var _deck_title: Label = null
-var _placeholder_label: Label = null
+var _add_button: Button = null
+var _remove_button: Button = null
+
+# State
+var _selected_card_def: CardDefinition = null
+var _deck_card_ids: Array[StringName] = []
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -85,7 +102,7 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	parent.add_child(_main_content)
 
 	_setup_card_browser()
-	_setup_deck_panel()
+	_setup_right_panel()
 
 func _setup_card_browser() -> void:
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
@@ -98,54 +115,153 @@ func _setup_card_browser() -> void:
 	_main_content.add_child(_card_browser)
 	# Hide the browser's built-in count label since we show it in the top bar
 	_card_browser.get_count_label().visible = false
+	# Default to S25 only — user can broaden via the browser filter bar.
+	_card_browser.set_season_filter(Constants.Season.S25)
 
 func _on_browser_grid_refreshed(count: int) -> void:
 	_count_label.text = "%d cards" % count
 
-func _setup_deck_panel() -> void:
-	_deck_panel = PanelContainer.new()
-	_deck_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deck_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_deck_panel.size_flags_stretch_ratio = 1.0
+func _setup_right_panel() -> void:
+	_right_panel = PanelContainer.new()
+	_right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right_panel.size_flags_stretch_ratio = 1.0
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.1, 0.15, 0.9)
 	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
 	style.border_width_left = 2
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	_deck_panel.add_theme_stylebox_override("panel", style)
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	_right_panel.add_theme_stylebox_override("panel", style)
 
-	var deck_content: VBoxContainer = VBoxContainer.new()
-	deck_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	deck_content.add_theme_constant_override("separation", 8)
-	_deck_panel.add_child(deck_content)
+	var split: VSplitContainer = VSplitContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right_panel.add_child(split)
+
+	_setup_preview_section(split)
+	_setup_deck_section(split)
+
+	_main_content.add_child(_right_panel)
+
+func _setup_preview_section(parent: VSplitContainer) -> void:
+	_preview_host = Control.new()
+	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview_host.clip_contents = true
+
+	_preview_empty_label = Label.new()
+	_preview_empty_label.text = "Select a card to preview"
+	_preview_empty_label.add_theme_font_size_override("font_size", 13)
+	_preview_empty_label.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
+	_preview_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preview_empty_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_preview_empty_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_host.add_child(_preview_empty_label)
+
+	_card_preview = CardPreviewController.new()
+	_card_preview.visible = false
+	_preview_host.add_child(_card_preview)
+
+	parent.add_child(_preview_host)
+
+func _setup_deck_section(parent: VSplitContainer) -> void:
+	var deck_vbox: VBoxContainer = VBoxContainer.new()
+	deck_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deck_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	deck_vbox.add_theme_constant_override("separation", 6)
 
 	_deck_title = Label.new()
-	_deck_title.text = "Deck Builder"
-	_deck_title.add_theme_font_size_override("font_size", 16)
+	_deck_title.text = "Custom Deck (0)"
+	_deck_title.add_theme_font_size_override("font_size", 14)
 	_deck_title.add_theme_color_override("font_color", Color.WHITE)
 	_deck_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	deck_content.add_child(_deck_title)
+	deck_vbox.add_child(_deck_title)
 
-	_placeholder_label = Label.new()
-	_placeholder_label.text = "Coming soon\n\nDrag cards from the\nbrowser to build\nyour deck"
-	_placeholder_label.add_theme_font_size_override("font_size", 12)
-	_placeholder_label.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
-	_placeholder_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placeholder_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	deck_content.add_child(_placeholder_label)
+	_deck_list = ItemList.new()
+	_deck_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_deck_list.add_theme_font_size_override("font_size", 12)
+	_deck_list.allow_reselect = true
+	_deck_list.item_selected.connect(_on_deck_item_selected)
+	deck_vbox.add_child(_deck_list)
 
-	_main_content.add_child(_deck_panel)
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button_row.add_theme_constant_override("separation", 6)
+
+	_add_button = Button.new()
+	_add_button.text = "Add"
+	_add_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_button.disabled = true
+	_add_button.pressed.connect(_on_add_pressed)
+	button_row.add_child(_add_button)
+
+	_remove_button = Button.new()
+	_remove_button.text = "Remove"
+	_remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_remove_button.disabled = true
+	_remove_button.pressed.connect(_on_remove_pressed)
+	button_row.add_child(_remove_button)
+
+	deck_vbox.add_child(button_row)
+
+	parent.add_child(deck_vbox)
 
 # ---------------------------------------------------------------------------
-# Card selection stub — will add to deck in the future
+# Card selection / preview
 # ---------------------------------------------------------------------------
 
-func _on_browser_card_selected(_card_def: CardDefinition) -> void:
-	pass
+func _on_browser_card_selected(card_def: CardDefinition) -> void:
+	_selected_card_def = card_def
+	if card_def == null:
+		_card_preview.visible = false
+		_preview_empty_label.visible = true
+	else:
+		var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+		_card_preview.visible = true
+		_preview_empty_label.visible = false
+		_card_preview.show_card_static(instance)
+	_update_button_state()
+
+# ---------------------------------------------------------------------------
+# Deck list
+# ---------------------------------------------------------------------------
+
+func _on_deck_item_selected(_index: int) -> void:
+	_update_button_state()
+
+func _on_add_pressed() -> void:
+	if _selected_card_def == null:
+		return
+	_deck_card_ids.append(_selected_card_def.id)
+	_refresh_deck_list()
+
+func _on_remove_pressed() -> void:
+	var selected: PackedInt32Array = _deck_list.get_selected_items()
+	if selected.is_empty():
+		return
+	var index: int = selected[0]
+	if index < 0 or index >= _deck_card_ids.size():
+		return
+	_deck_card_ids.remove_at(index)
+	_refresh_deck_list()
+
+func _refresh_deck_list() -> void:
+	_deck_list.clear()
+	for cid: StringName in _deck_card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		var label: String = card.card_name if card != null else str(cid)
+		_deck_list.add_item(label)
+	_deck_title.text = "Custom Deck (%d)" % _deck_card_ids.size()
+	_update_button_state()
+
+func _update_button_state() -> void:
+	_add_button.disabled = _selected_card_def == null
+	_remove_button.disabled = _deck_list.get_selected_items().is_empty()
 
 # ---------------------------------------------------------------------------
 # Navigation
