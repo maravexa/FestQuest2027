@@ -10,7 +10,7 @@ var _texture_cache: Dictionary = {}  # StringName → Texture2D
 
 func _ready() -> void:
 	_load_all_cards()
-	preload_all_textures()
+	_preload_textures_async()
 	if _DEBUG:
 		push_warning("=== CardDatabase Diagnostic ===")
 		push_warning("Total cards loaded: %d" % _cards.size())
@@ -164,8 +164,24 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
 	return null
 
-## Preloads all card textures into cache at startup to prevent pop-in during gameplay.
+## Preloads all card textures into cache. Blocking variant — used by tests/tools.
+## At runtime the autoload calls _preload_textures_async() instead so startup
+## does not stall on ~300 texture loads.
 func preload_all_textures() -> void:
 	for card: CardDefinition in get_all_cards():
 		get_card_texture(card.id)
+	push_warning("CardDatabase: Preloaded %d card textures" % _texture_cache.size())
+
+## Warms the texture cache a few cards per frame so the first frame can paint
+## immediately. Any caller that hits get_card_texture() before the warmer
+## reaches that card simply primes the cache early — no duplicated work.
+func _preload_textures_async() -> void:
+	await get_tree().process_frame
+	const BATCH_SIZE: int = 8
+	var i: int = 0
+	for card: CardDefinition in get_all_cards():
+		get_card_texture(card.id)
+		i += 1
+		if i % BATCH_SIZE == 0:
+			await get_tree().process_frame
 	push_warning("CardDatabase: Preloaded %d card textures" % _texture_cache.size())
