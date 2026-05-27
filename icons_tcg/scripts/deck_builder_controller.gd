@@ -153,7 +153,8 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_preview_host = Control.new()
 	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_preview_host.clip_contents = true
+	# Take ~60% of the right panel height; deck section takes the other ~40%.
+	_preview_host.size_flags_stretch_ratio = 6.0
 
 	_preview_empty_label = Label.new()
 	_preview_empty_label.text = "Select a card to preview"
@@ -164,12 +165,19 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_preview_empty_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_preview_host.add_child(_preview_empty_label)
 
+	# AspectRatioContainer enforces the standard 5:7 portrait card ratio (MTG /
+	# standard playing-card proportions) so the panel never gets stretched into a
+	# shape that clips the ATK / DEF / Class ability text. Mirrors the pattern
+	# from card_editor_controller.gd:_setup_previews().
+	var aspect: AspectRatioContainer = AspectRatioContainer.new()
+	aspect.ratio = 5.0 / 7.0
+	aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	aspect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_host.add_child(aspect)
+
 	_card_preview = CardDetailCreaturePanel.new()
-	_card_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card_preview.visible = false
-	_preview_host.add_child(_card_preview)
+	aspect.add_child(_card_preview)
 
 	parent.add_child(_preview_host)
 
@@ -177,6 +185,9 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
 	deck_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Pairs with _preview_host's 6.0 ratio to give the card preview ~60% of the
+	# right panel height and the deck list ~40%.
+	deck_vbox.size_flags_stretch_ratio = 4.0
 	deck_vbox.add_theme_constant_override("separation", 6)
 
 	_deck_title = Label.new()
