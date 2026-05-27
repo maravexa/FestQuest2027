@@ -45,7 +45,7 @@ elemental_resistances = Array[int]([])
 [resource]
 script = ExtResource("1_carddef")
 id = &"tf_chef"
-card_name = "Chef"
+card_name = "Chef Ironhide"
 season = 0
 rarity = 3
 card_class = 0

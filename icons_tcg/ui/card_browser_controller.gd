@@ -87,6 +87,11 @@ func set_compact_mode(enabled: bool) -> void:
 func get_count_label() -> Label:
 	return _count_label
 
+## Sets the active season filter (-1 for all, or a Constants.Season value) and
+## refreshes the highlight/grid. Safe to call before or after the pool is ready.
+func set_season_filter(season: int) -> void:
+	_set_season_filter(season)
+
 # ---------------------------------------------------------------------------
 # Pool initialization — deferred across frames to keep UI responsive
 # ---------------------------------------------------------------------------
