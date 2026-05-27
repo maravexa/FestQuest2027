@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Ice Spike"
-description = "+3 frost DMG, 50% chance to stun"
+description = "50% chance to stun"
 keyword = &""
 damage_modifier = 3
 shield_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Frost"
-description = "+1 DEF, + 100% chance to freeze"
+description = "Parry melee attacks, 100% chance to freeze"
 keyword = &"ELEMENTAL_PARRY"
 damage_modifier = 0
 shield_modifier = 3
