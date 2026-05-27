@@ -24,7 +24,7 @@ var _card_browser: CardBrowserController = null
 var _right_panel: PanelContainer = null
 var _preview_host: Control = null
 var _preview_empty_label: Label = null
-var _card_preview: CardPreviewController = null
+var _card_preview: CardDetailCreaturePanel = null
 var _deck_list: ItemList = null
 var _deck_title: Label = null
 var _add_button: Button = null
@@ -110,6 +110,8 @@ func _setup_card_browser() -> void:
 	_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_card_browser.size_flags_stretch_ratio = 4.0
+	# Right pane shows a static detail view on click — hover popup would race it.
+	_card_browser.set_owns_hover_preview(false)
 	_card_browser.card_selected.connect(_on_browser_card_selected)
 	_card_browser.grid_refreshed.connect(_on_browser_grid_refreshed)
 	_main_content.add_child(_card_browser)
@@ -162,7 +164,10 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_preview_empty_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_preview_host.add_child(_preview_empty_label)
 
-	_card_preview = CardPreviewController.new()
+	_card_preview = CardDetailCreaturePanel.new()
+	_card_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card_preview.visible = false
 	_preview_host.add_child(_card_preview)
 
@@ -222,9 +227,10 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		_preview_empty_label.visible = true
 	else:
 		var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+		_card_preview.apply_guild_style(card_def.faction)
+		_card_preview.update_card(instance, false, null, true)
 		_card_preview.visible = true
 		_preview_empty_label.visible = false
-		_card_preview.show_card_static(instance)
 	_update_button_state()
 
 # ---------------------------------------------------------------------------

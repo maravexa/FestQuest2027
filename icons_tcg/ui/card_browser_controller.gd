@@ -27,6 +27,7 @@ var _pool_ready: bool = false           # true once all cards are loaded and rea
 var _total_to_load: int = 0
 var _loaded_count: int = 0
 var _load_generation: int = 0           # incremented on reset to cancel in-flight _load_batch coroutines
+var _own_preview_enabled: bool = true   # when false, parent provides its own static preview
 
 const BATCH_SIZE: int = 15
 
@@ -54,11 +55,23 @@ func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 4)
+	tree_exiting.connect(_on_tree_exiting)
 	_build_ui()
 	_initialize_pool()
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader:
 		mod_loader.mods_loaded.connect(_on_mods_reloaded)
+
+## Invalidates any in-flight _load_batch coroutine so it won't resume on a
+## freed _card_grid when the parent (e.g. deck builder) is closed mid-load.
+func _on_tree_exiting() -> void:
+	_load_generation += 1
+	_pool_ready = false
+
+## Call before adding this browser to the scene to suppress its own floating
+## hover preview — used when the parent embeds a static detail view instead.
+func set_owns_hover_preview(enabled: bool) -> void:
+	_own_preview_enabled = enabled
 
 func _on_mods_reloaded() -> void:
 	_pool_initialized = false
@@ -138,10 +151,12 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 
 	if end_index < all_cards.size():
 		await get_tree().process_frame
-		if generation != _load_generation:
-			return  # Pool was reset mid-load; discard this stale batch
+		if generation != _load_generation or not is_inside_tree():
+			return  # Pool was reset or node was torn down mid-load; discard this batch
 		_load_batch(all_cards, end_index, generation)
 	else:
+		if not is_inside_tree():
+			return
 		# Apply current _card_size to all cards (set_compact_mode may have changed it mid-load)
 		for entry: Dictionary in _card_pool:
 			entry.instance.custom_minimum_size = _card_size
@@ -197,8 +212,9 @@ func _build_ui() -> void:
 	_card_grid.add_theme_constant_override("v_separation", 8)
 	_card_grid_scroll.add_child(_card_grid)
 
-	_card_preview = CardPreviewController.new()
-	add_child(_card_preview)
+	if _own_preview_enabled:
+		_card_preview = CardPreviewController.new()
+		add_child(_card_preview)
 
 func _setup_filter_bar() -> void:
 	_filter_bar = VBoxContainer.new()
@@ -633,9 +649,13 @@ func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
 	return result if _sort_ascending else !result
 
 func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
+	if _card_preview == null:
+		return
 	_card_preview.queue_preview(card_instance, hand_card.global_position, true)
 
 func _on_card_hover_exited() -> void:
+	if _card_preview == null:
+		return
 	_card_preview.hide_preview()
 
 func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
