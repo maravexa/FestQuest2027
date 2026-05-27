@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Throw"
-description = ""
+ability_name = "Bone Club"
+description = "+3 Physical damage"
 keyword = &""
-damage_modifier = 0
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -19,8 +19,8 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Bone Rattle"
-description = "Summon a skeleton"
-keyword = &""
+description = "50% chance to stun"
+keyword = &"STUN"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -28,6 +28,7 @@ attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
+stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

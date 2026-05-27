@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Single Shot"
+description = "+1 DMG ranged"
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 4
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Sun Guard"
+description = "+1 DEF"
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 1
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Undead Bane"
+description = "+1 DMG to all Icons. 50% more damage to UNDEAD creatures."
+keyword = &"UNDEAD_BANE"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"il_vampire_hunter"
+card_name = "Vampire Hunter"
+season = 0
+rarity = 0
+card_class = 1
+subclass = "Merc"
+faction = 0
+living_type = 0
+hp = 2
+attack = 1
+defense = 1
+speed = 1
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"il_vampire_hunter"
+art_battle = null
+art_thumbnail = null
+flavor_text = "An apprentice to the Slayers. Every legend starts somewhere."
+original_csv_id = ""
