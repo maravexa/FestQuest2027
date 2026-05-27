@@ -32,7 +32,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "+2 spell power with Arch Mage Mara"
+description = "+2 DMG with Arch Mage Mara"
 keyword = &"COMPANION"
 damage_modifier = 0
 shield_modifier = 0

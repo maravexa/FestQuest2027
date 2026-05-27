@@ -24,7 +24,7 @@ element = 4
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_conjurer_crispy"
-card_name = "Conjurer Crispy"
+card_name = "Conjurer Michael"
 season = 0
 rarity = 2
 card_class = 0

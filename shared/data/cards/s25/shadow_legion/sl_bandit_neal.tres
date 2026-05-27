@@ -1,7 +1,33 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_attack"]
+script = ExtResource("2_ability")
+ability_name = "Plunder"
+description = "+1 DMG, 50% chance to dodge"
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_defense"]
+script = ExtResource("2_ability")
+ability_name = "Vanish"
+description = "+1 DEF, 50% chance to dodge"
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -31,8 +57,8 @@ attack = 0
 defense = 0
 speed = 1
 keywords = Array[StringName]([])
-attack_ability = null
-defense_ability = null
+attack_ability = SubResource("CardAbility_attack")
+defense_ability = SubResource("CardAbility_defense")
 class_ability = SubResource("CardAbility_1")
 unlock_source = &""
 creature_tag = &"sl_bandit_neal"

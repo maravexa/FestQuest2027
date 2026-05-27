@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Whirlwind"
-description = "Continue attacking after a kill"
-keyword = &"MOMENTUM"
+ability_name = "Bounty Hunter"
+description = "+1 DMG to Icons"
+keyword = &"BOUNTY_HUNTER"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

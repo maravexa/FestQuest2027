@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Flames"
-description = "+2 fire DMG, 50% chance to burn"
+description = "50% chance to burn"
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Ward"
-description = "+2 DEF"
+description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 2
