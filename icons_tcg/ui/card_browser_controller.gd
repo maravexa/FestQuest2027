@@ -148,6 +148,9 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 
 	_loaded_count = end_index
 	_update_loading_progress()
+	# Reveal what we've loaded so far so the user can start browsing immediately
+	# instead of waiting for all 388 cards to instantiate.
+	_refresh_card_grid()
 
 	if end_index < all_cards.size():
 		await get_tree().process_frame
@@ -168,13 +171,17 @@ func _show_loading_indicator() -> void:
 	if _loading_label == null:
 		_loading_label = Label.new()
 		_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_loading_label.add_theme_font_size_override("font_size", 16)
-		_loading_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
-		_loading_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_loading_label.add_theme_font_size_override("font_size", 12)
+		_loading_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.65))
+		_loading_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_loading_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		# Insert just above the grid scroll so the grid stays visible underneath.
 		add_child(_loading_label)
+		var grid_index: int = _card_grid_scroll.get_index() if _card_grid_scroll else -1
+		if grid_index >= 0:
+			move_child(_loading_label, grid_index)
 	_loading_label.visible = true
-	_card_grid_scroll.visible = false
+	# Grid stays visible — cards reveal progressively as batches arrive.
 
 func _update_loading_progress() -> void:
 	if _loading_label:
@@ -183,7 +190,6 @@ func _update_loading_progress() -> void:
 func _hide_loading_indicator() -> void:
 	if _loading_label:
 		_loading_label.visible = false
-	_card_grid_scroll.visible = true
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -301,7 +307,11 @@ func _setup_filter_bar() -> void:
 	_guild_row_s25 = HBoxContainer.new()
 	_guild_row_s25.add_theme_constant_override("separation", 4)
 	_guild_row_s25.add_child(_make_filter_label("S25:"))
-	_add_filter_button(_guild_row_s25, "All", func(): _set_guild_filter(-1))
+	# "All" button on the S25 row also aligns season to S25 — matches per-guild behavior.
+	_add_filter_button(_guild_row_s25, "All", func():
+		_set_season_filter(Constants.Season.S25)
+		_set_guild_filter(-1)
+	)
 	for guild: int in [
 		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD,
 		Constants.GuildFaction.TRASHFIGHTERS, Constants.GuildFaction.BARDS_COLLEGE,
@@ -309,7 +319,7 @@ func _setup_filter_bar() -> void:
 	]:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s25, guild_name, guild, guild_color)
+		_add_guild_button(_guild_row_s25, guild_name, guild, guild_color, Constants.Season.S25)
 	right_col.add_child(_guild_row_s25)
 
 	_guild_row_s26 = HBoxContainer.new()
@@ -323,7 +333,7 @@ func _setup_filter_bar() -> void:
 	]:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s26, guild_name, guild, guild_color)
+		_add_guild_button(_guild_row_s26, guild_name, guild, guild_color, Constants.Season.S26)
 	right_col.add_child(_guild_row_s26)
 
 	_guild_row_s27 = HBoxContainer.new()
@@ -337,7 +347,7 @@ func _setup_filter_bar() -> void:
 	]:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s27, guild_name, guild, guild_color)
+		_add_guild_button(_guild_row_s27, guild_name, guild, guild_color, Constants.Season.S27)
 	right_col.add_child(_guild_row_s27)
 
 	# Apply initial highlights
@@ -413,13 +423,20 @@ func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_co
 	button.add_theme_color_override("font_color", rarity_color)
 	row.add_child(button)
 
-func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color: Color) -> void:
+## season: the season this guild belongs to, applied to the season filter when
+## the button is pressed so an S26/S27 guild click isn't silently rejected by a
+## still-active S25 season filter. Pass -1 to leave the season filter alone.
+func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
 	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
 	button.custom_minimum_size = Vector2(0, 30)
-	button.pressed.connect(func(): _set_guild_filter(guild))
+	button.pressed.connect(func():
+		if season >= 0:
+			_set_season_filter(season)
+		_set_guild_filter(guild)
+	)
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = guild_color.lerp(Color.BLACK, 0.7)
@@ -587,9 +604,9 @@ func _highlight_guild_rows() -> void:
 func _refresh_card_grid() -> void:
 	if _card_grid == null:
 		return
-	if not _pool_ready:
-		# Still loading — filter state is saved; will refresh automatically on load complete.
-		return
+	# Tolerates a partial pool: while loading we re-filter what's loaded so far
+	# after every batch; the final batch flips _pool_ready and triggers one last
+	# refresh from _load_batch's tail.
 
 	var visible_cards: Array[Dictionary] = []
 
