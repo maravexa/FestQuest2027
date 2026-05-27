@@ -33,7 +33,7 @@ const BATCH_SIZE: int = 15
 
 # UI references
 var _count_label: Label = null
-var _filter_bar: VBoxContainer = null
+var _filter_bar: HBoxContainer = null
 var _card_grid_scroll: ScrollContainer = null
 var _card_grid: FlowContainer = null
 var _loading_label: Label = null
@@ -217,9 +217,9 @@ func _build_ui() -> void:
 		add_child(_card_preview)
 
 func _setup_filter_bar() -> void:
-	_filter_bar = VBoxContainer.new()
+	_filter_bar = HBoxContainer.new()
 	_filter_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_filter_bar.add_theme_constant_override("separation", 4)
+	_filter_bar.add_theme_constant_override("separation", 24)
 
 	var padded: MarginContainer = MarginContainer.new()
 	padded.add_theme_constant_override("margin_left", 12)
@@ -229,6 +229,13 @@ func _setup_filter_bar() -> void:
 	padded.add_child(_filter_bar)
 	add_child(padded)
 
+	# Left column: Source, Season, Type, Rarity, Sort
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_FILL
+	left_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	left_col.add_theme_constant_override("separation", 4)
+	_filter_bar.add_child(left_col)
+
 	# SOURCE row
 	_source_row = HBoxContainer.new()
 	_source_row.add_theme_constant_override("separation", 4)
@@ -236,7 +243,7 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_source_row, "All", func(): _set_source_filter("all"))
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
 	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
-	_filter_bar.add_child(_source_row)
+	left_col.add_child(_source_row)
 
 	# SEASON row
 	_season_row = HBoxContainer.new()
@@ -245,7 +252,7 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_season_row, "All", func(): _set_season_filter(-1))
 	_add_filter_button(_season_row, "S25", func(): _set_season_filter(Constants.Season.S25))
 	_add_filter_button(_season_row, "S26", func(): _set_season_filter(Constants.Season.S26))
-	_filter_bar.add_child(_season_row)
+	left_col.add_child(_season_row)
 
 	# TYPE row
 	_type_row = HBoxContainer.new()
@@ -256,7 +263,7 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_type_row, "Minion", func(): _set_type_filter(Constants.CardClass.MINION))
 	_add_filter_button(_type_row, "Gear", func(): _set_type_filter(Constants.CardClass.GEAR))
 	_add_filter_button(_type_row, "Special", func(): _set_type_filter(Constants.CardClass.SPECIAL))
-	_filter_bar.add_child(_type_row)
+	left_col.add_child(_type_row)
 
 	# RARITY row
 	_rarity_row = HBoxContainer.new()
@@ -267,15 +274,33 @@ func _setup_filter_bar() -> void:
 	_add_rarity_button(_rarity_row, "Odd", Constants.Rarity.ODD, Color("#999999"))
 	_add_rarity_button(_rarity_row, "Rare", Constants.Rarity.RARE, Color("#CCAC00"))
 	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
-	_filter_bar.add_child(_rarity_row)
+	left_col.add_child(_rarity_row)
 
-	# GUILD rows — one per season to prevent horizontal overflow
-	var guild_section: VBoxContainer = VBoxContainer.new()
-	guild_section.add_theme_constant_override("separation", 2)
+	# SORT row
+	_sort_row = HBoxContainer.new()
+	_sort_row.add_theme_constant_override("separation", 4)
+	_sort_row.add_child(_make_filter_label("Sort:"))
+	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
+		_add_sort_button(sort_opt[0], sort_opt[1])
+	left_col.add_child(_sort_row)
+
+	# Right column: Guild header + per-season rows
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	right_col.add_theme_constant_override("separation", 4)
+	_filter_bar.add_child(right_col)
+
+	var guild_header: Label = Label.new()
+	guild_header.text = "Guild"
+	guild_header.add_theme_font_size_override("font_size", 15)
+	guild_header.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	guild_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	right_col.add_child(guild_header)
 
 	_guild_row_s25 = HBoxContainer.new()
 	_guild_row_s25.add_theme_constant_override("separation", 4)
-	_guild_row_s25.add_child(_make_filter_label("Guild:"))
+	_guild_row_s25.add_child(_make_filter_label("S25:"))
 	_add_filter_button(_guild_row_s25, "All", func(): _set_guild_filter(-1))
 	for guild: int in [
 		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD,
@@ -285,6 +310,7 @@ func _setup_filter_bar() -> void:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 		_add_guild_button(_guild_row_s25, guild_name, guild, guild_color)
+	right_col.add_child(_guild_row_s25)
 
 	_guild_row_s26 = HBoxContainer.new()
 	_guild_row_s26.add_theme_constant_override("separation", 4)
@@ -298,6 +324,7 @@ func _setup_filter_bar() -> void:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 		_add_guild_button(_guild_row_s26, guild_name, guild, guild_color)
+	right_col.add_child(_guild_row_s26)
 
 	_guild_row_s27 = HBoxContainer.new()
 	_guild_row_s27.add_theme_constant_override("separation", 4)
@@ -311,19 +338,7 @@ func _setup_filter_bar() -> void:
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 		_add_guild_button(_guild_row_s27, guild_name, guild, guild_color)
-
-	guild_section.add_child(_guild_row_s25)
-	guild_section.add_child(_guild_row_s26)
-	guild_section.add_child(_guild_row_s27)
-	_filter_bar.add_child(guild_section)
-
-	# SORT row
-	_sort_row = HBoxContainer.new()
-	_sort_row.add_theme_constant_override("separation", 4)
-	_sort_row.add_child(_make_filter_label("Sort:"))
-	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
-		_add_sort_button(sort_opt[0], sort_opt[1])
-	_filter_bar.add_child(_sort_row)
+	right_col.add_child(_guild_row_s27)
 
 	# Apply initial highlights
 	_highlight_active_filter(_source_row, 0)

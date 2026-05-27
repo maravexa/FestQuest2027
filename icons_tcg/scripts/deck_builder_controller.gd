@@ -109,7 +109,7 @@ func _setup_card_browser() -> void:
 	_card_browser = browser_scene.instantiate()
 	_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_browser.size_flags_stretch_ratio = 4.0
+	_card_browser.size_flags_stretch_ratio = 7.0
 	# Right pane shows a static detail view on click — hover popup would race it.
 	_card_browser.set_owns_hover_preview(false)
 	_card_browser.card_selected.connect(_on_browser_card_selected)
@@ -127,7 +127,7 @@ func _setup_right_panel() -> void:
 	_right_panel = PanelContainer.new()
 	_right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_right_panel.size_flags_stretch_ratio = 1.0
+	_right_panel.size_flags_stretch_ratio = 3.0
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.1, 0.15, 0.9)
