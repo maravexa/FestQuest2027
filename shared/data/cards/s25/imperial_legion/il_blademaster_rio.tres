@@ -5,12 +5,12 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Attack"
-description = "TODO: placeholder attack ability"
+ability_name = "Flurry of Blades"
+description = "Attack 2 times per turn"
 keyword = &""
-damage_modifier = 1
+damage_modifier = 0
 shield_modifier = 0
-speed_modifier = 0
+speed_modifier = 1
 attack_type = 0
 element = 5
 elemental_chance = 0
@@ -18,11 +18,11 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Defense"
-description = "TODO: placeholder defense ability"
-keyword = &""
+ability_name = "Riposte"
+description = "Counter Attack all melee attackers"
+keyword = &"PARRY"
 damage_modifier = 0
-shield_modifier = 1
+shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Class"
-description = "TODO: placeholder class ability"
-keyword = &""
+ability_name = "Whirlwind"
+description = "Continue attacking after a kill"
+keyword = &"MOMENTUM"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -56,7 +56,7 @@ hp = 4
 attack = 3
 defense = 1
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"MOMENTUM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"il_blademaster_rio"
 art_battle = null
 art_thumbnail = null
-flavor_text = "TODO: placeholder flavor text"
+flavor_text = "His blade dances. His enemies do not."
 original_csv_id = ""

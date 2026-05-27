@@ -5,22 +5,22 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Attack"
-description = "TODO: placeholder attack ability"
+ability_name = "Fairy Bolt"
+description = "+1 DMG (spell)"
 keyword = &""
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 0
-element = 5
+attack_type = 2
+element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Defense"
-description = "TODO: placeholder defense ability"
-keyword = &""
+ability_name = "Pixie Dust"
+description = "+1 DEF, 50% chance to dodge"
+keyword = &"DODGE_50"
 damage_modifier = 0
 shield_modifier = 1
 speed_modifier = 0
@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Class"
-description = "TODO: placeholder class ability"
-keyword = &""
+ability_name = "Royal Blessing"
+description = "+1 SHD for all friendly creatures"
+keyword = &"INSPIRATION"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"il_royal_fairy_crissy"
 art_battle = null
 art_thumbnail = null
-flavor_text = "TODO: placeholder flavor text"
+flavor_text = "Tiny wings carry the empire's smallest blessings."
 original_csv_id = ""

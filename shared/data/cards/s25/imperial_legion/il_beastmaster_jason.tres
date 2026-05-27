@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Attack"
-description = "TODO: placeholder attack ability"
+ability_name = "Beast Whip"
+description = "+2 DMG"
 keyword = &""
-damage_modifier = 1
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,11 +18,11 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Defense"
-description = "TODO: placeholder defense ability"
+ability_name = "Trained Stance"
+description = "+2 DEF"
 keyword = &""
 damage_modifier = 0
-shield_modifier = 1
+shield_modifier = 2
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -31,9 +31,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Placeholder Class"
-description = "TODO: placeholder class ability"
-keyword = &""
+ability_name = "Pack Leader"
+description = "+2 DMG with Appa Goldfang"
+keyword = &"COMPANION"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -57,6 +57,7 @@ attack = 2
 defense = 2
 speed = 1
 keywords = Array[StringName]([])
+companion_partner_ids = Array[StringName]([&"il_appa_goldfang"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +65,5 @@ unlock_source = &""
 creature_tag = &"il_beastmaster_jason"
 art_battle = null
 art_thumbnail = null
-flavor_text = "TODO: placeholder flavor text"
+flavor_text = "Where his hound goes, the empire's reach follows."
 original_csv_id = ""
