@@ -223,12 +223,10 @@ func _on_battle_finished(_result: String, action: String) -> void:
 
 	match action:
 		"play_again":
-			# Rebuild decks with same guilds for a fresh match
+			# Reuse the originally selected decks so the rematch plays the same curated
+			# starter decks. setup_match() builds fresh shuffled card instances from the
+			# DeckDefinition each time, so the matchup is identical but freshly dealt.
 			var config: Dictionary = _last_match_config.duplicate()
-			var player_guild: Constants.GuildFaction = config["player_guild"]
-			var opponent_guild: Constants.GuildFaction = config["opponent_guild"]
-			config["player_deck"] = _build_guild_deck(player_guild)
-			config["opponent_deck"] = _build_guild_deck(opponent_guild)
 			# Fresh AI personality
 			var ai_personality: AIPersonality = AIPersonality.new()
 			var modes: Array = Constants.AIPersonalityMode.values()
@@ -242,37 +240,3 @@ func _on_battle_finished(_result: String, action: String) -> void:
 			_show_guild_select()
 		_:
 			_menu_container.visible = true
-
-# ---------------------------------------------------------------------------
-# Deck building helpers
-# ---------------------------------------------------------------------------
-
-func _build_guild_deck(guild: Constants.GuildFaction) -> DeckDefinition:
-	var deck: DeckDefinition = DeckDefinition.new()
-	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-	deck.deck_name = "%s Starter" % guild_name
-	var target_size: int = Constants.DECK_RULES[Constants.DeckMode.STANDARD]["size"]
-
-	var all_cards: Array[CardDefinition] = CardDatabase.query(season_filter, [])
-	var guild_cards: Array[CardDefinition] = []
-	var other_cards: Array[CardDefinition] = []
-	for card: CardDefinition in all_cards:
-		if card.card_class != Constants.CardClass.ICON and card.card_class != Constants.CardClass.MINION:
-			continue
-		if card.faction == guild:
-			guild_cards.append(card)
-		else:
-			other_cards.append(card)
-
-	guild_cards.shuffle()
-	other_cards.shuffle()
-
-	for card: CardDefinition in guild_cards:
-		if deck.card_ids.size() >= target_size:
-			break
-		deck.card_ids.append(card.id)
-	for card: CardDefinition in other_cards:
-		if deck.card_ids.size() >= target_size:
-			break
-		deck.card_ids.append(card.id)
-	return deck
