@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d005j4xs71sev"
-path="res://.godot/imported/sl_mushroom_goddess_taylor.png-4fbc33dead9a200eff1be236699b21e7.ctex"
+uid="uid://c75ownlxmq1al"
+path="res://.godot/imported/sl_assassin_queen_jena.png-b8fc3cdc4023a043942333934022b0d5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_mushroom_goddess_taylor.png"
-dest_files=["res://.godot/imported/sl_mushroom_goddess_taylor.png-4fbc33dead9a200eff1be236699b21e7.ctex"]
+source_file="res://assets/card_art/s25/sl_assassin_elite_jenna.png"
+dest_files=["res://.godot/imported/sl_assassin_queen_jena.png-b8fc3cdc4023a043942333934022b0d5.ctex"]
 
 [params]
 
