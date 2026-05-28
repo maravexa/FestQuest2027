@@ -154,8 +154,8 @@
 	"default_life_state": "LIVING"
   },
   {
-	"id": "mg_cadence_murkwater",
-	"name": "Cadence Murkwater",
+	"id": "mg_alchemist_cadence",
+	"name": "Alchemist Cadence",
 	"original_csv_id": "35",
 	"guild": "MAGES_GUILD",
 	"color": "BLUE",

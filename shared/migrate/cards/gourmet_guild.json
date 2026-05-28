@@ -171,7 +171,7 @@
 	"base_shield": 2,
 	"base_speed": 1,
 	"attack_ability": {
-	  "name": "Spice Rack",
+	  "name": "Spoon Smack",
 	  "description": "+3 DMG",
 	  "damage_modifier": 3,
 	  "speed_modifier": 0,
@@ -672,8 +672,8 @@
 	"flavor_text": ""
   },
   {
-	"id": "gg_garden_ho",
-	"name": "Garden Ho",
+	"id": "gg_garden_hoe",
+	"name": "Garden Hoe",
 	"original_csv_id": "113",
 	"guild": "GOURMET_GUILD",
 	"color": "ORANGE",

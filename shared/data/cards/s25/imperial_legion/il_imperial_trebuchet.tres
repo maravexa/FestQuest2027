@@ -24,8 +24,8 @@ description = "Stunned for 1 turn after attack. Can store a Launchable creature"
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"il_trebuchet"
-card_name = "Trebuchet"
+id = &"il_imperial_trebuchet"
+card_name = "Imperial Trebuchet"
 rarity = 3
 card_class = 0
 subclass = "Siege Weapon"
@@ -34,6 +34,6 @@ attack = 0
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-creature_tag = &"il_trebuchet"
+creature_tag = &"il_imperial_trebuchet"
 flavor_text = "Lucy's favorite toy"
 original_csv_id = "11"
