@@ -21,6 +21,8 @@ var _card: TCGCardInstance = null
 var _highlight_type: String = "none"
 var _can_attack: bool = false
 var _tween: Tween = null
+## Signature of the last rendered card state; lets update_display() skip rebuilds when nothing changed.
+var _last_display_sig: Dictionary = {}
 
 
 
@@ -379,6 +381,13 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		clear_display()
 		return
 
+	# Skip the (expensive) rebuild when this slot already shows this exact card state.
+	# refresh_full_board() re-displays all 18 slots on every action; most are unchanged.
+	var sig: Dictionary = _compute_display_sig(_card)
+	if sig == _last_display_sig:
+		return
+	_last_display_sig = sig
+
 	# Priority 1: Portal — show card-back only, no pips
 	if _card.creature_state == Constants.CreatureState.PORTAL:
 		_card_frame.visible = true
@@ -440,8 +449,28 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	call_deferred("_deferred_update_card_frame")
 
 
+## Builds a comparable snapshot of every mutable field that affects this slot's rendering.
+## Definition-derived fields (name, faction, abilities, art) are constant per instance, so the
+## card reference itself stands in for them.
+func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
+	return {
+		"card": card,
+		"state": card.creature_state,
+		"stance": card.stance,
+		"hp": card.current_hp,
+		"atk": card.get_effective_attack(),
+		"shield": card.current_shield,
+		"spd": card.get_effective_speed(),
+		"stunned": card.is_stunned,
+		"lost_turns": card.lost_turn_count,
+		"frozen": card.is_frozen,
+		"weapon": card.equipped_weapon,
+		"stacks": card.element_stacks.duplicate(),
+	}
+
 func clear_display() -> void:
 	_card = null
+	_last_display_sig = {}
 	_current_stance = Constants.Stance.DEFENSE
 	_card_frame.visible = false
 	_portrait_layout.visible = false

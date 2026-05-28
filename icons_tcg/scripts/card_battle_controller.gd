@@ -34,6 +34,7 @@ var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is 
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
 var _is_processing_input: bool = false
 var _special_targeting_enemies: bool = false  ## True when a targeted special needs an enemy target
+var _special_targeting_both: bool = false  ## True when a targeted special may hit either side
 
 # ---------------------------------------------------------------------------
 # Match config (stored for Play Again)
@@ -314,6 +315,8 @@ func _refresh_after_action() -> void:
 	_bottom_bar.update_hand_count(hand.size())
 
 func _cancel_current_selection() -> void:
+	_special_targeting_both = false
+	_special_targeting_enemies = false
 	match interaction_state:
 		InteractionState.PLAY_IDLE, \
 		InteractionState.PLAY_CARD_SELECTED, \
@@ -949,10 +952,11 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		return
 
 	if _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
-		# Targeted special: validate correct side was clicked
-		var want_player_side: bool = not _special_targeting_enemies
-		if is_player != want_player_side:
-			return  # Wrong side clicked — don't cancel, let player try again
+		# Targeted special: validate correct side was clicked (either side is valid for both-sides specials)
+		if not _special_targeting_both:
+			var want_player_side: bool = not _special_targeting_enemies
+			if is_player != want_player_side:
+				return  # Wrong side clicked — don't cancel, let player try again
 		var special_row: Array = match_manager.board_state.get_front_row(is_player) if is_front_row else match_manager.board_state.get_back_row(is_player)
 		if slot_index < 0 or slot_index >= special_row.size():
 			return
@@ -1025,6 +1029,13 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	_game_board.highlight_valid_targets(valid, "gear_valid")
 
 func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
+	_special_targeting_both = SpecialResolver.targets_both_sides(target_type)
+	if _special_targeting_both:
+		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
+		_game_board.highlight_valid_targets(allies, "heal_living")
+		_game_board.highlight_valid_targets(enemies, "valid_target")
+		return
 	_special_targeting_enemies = SpecialResolver.targets_enemy_side(target_type)
 	if _special_targeting_enemies:
 		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
@@ -1098,8 +1109,8 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 
-	# Refresh board first so stance flip is shown before highlights
-	_game_board.refresh_full_board()
+	# Selecting an attacker changes no board data — only UI selection state.
+	# Just reset and reapply highlights (no full 18-slot rebuild on the click→target path).
 	_game_board.clear_all_highlights()
 
 	_highlight_attacker_and_targets(attacker)
