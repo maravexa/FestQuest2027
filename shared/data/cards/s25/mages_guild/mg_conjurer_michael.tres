@@ -15,7 +15,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
 ability_name = "Conjure Minion"
-description = "Ressurect a fallen minion from either graveyard (becomes undead)"
+description = "Resurrect a fallen minion from either graveyard (becomes undead)"
 keyword = &"GRAVE_ROB"
 shield_modifier = 2
 attack_type = 2
@@ -43,5 +43,5 @@ unlock_source = &""
 creature_tag = &"mg_conjurer_michael"
 art_battle = null
 art_thumbnail = null
-flavor_text = "The mage who can trap you soul"
+flavor_text = "The mage who can trap your soul"
 original_csv_id = "40"

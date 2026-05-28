@@ -44,7 +44,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"sl_pickpocket_morell"
+id = &"sl_bandit_morel"
 card_name = "Bandit Morel"
 season = 0
 rarity = 2
@@ -61,7 +61,7 @@ attack_ability = SubResource("CardAbility_attack")
 defense_ability = SubResource("CardAbility_defense")
 class_ability = SubResource("CardAbility_1")
 unlock_source = &""
-creature_tag = &"sl_pickpocket_morell"
+creature_tag = &"sl_bandit_morel"
 art_battle = null
 art_thumbnail = null
 flavor_text = "One of the deftest pickpockets out there"

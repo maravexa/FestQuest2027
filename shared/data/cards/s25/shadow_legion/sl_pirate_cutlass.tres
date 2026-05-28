@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "CutlasPirate"
+ability_name = "CutlassPirate"
 description = "+2 DMG"
 keyword = &""
 damage_modifier = 2
@@ -18,8 +18,8 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"sl_pirate_cutlas"
-card_name = "Pirate Cutlas"
+id = &"sl_pirate_cutlass"
+card_name = "Pirate Cutlass"
 season = 0
 rarity = 0
 card_class = 2
@@ -35,7 +35,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"sl_pirate_cutlas"
+creature_tag = &"sl_pirate_cutlass"
 art_battle = null
 art_thumbnail = null
 flavor_text = ""

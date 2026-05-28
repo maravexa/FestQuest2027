@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Chub Missle"
+ability_name = "Chub Missile"
 description = "[Launchable] +4 DMG, 50% chance to stun"
 keyword = &""
 damage_modifier = 4

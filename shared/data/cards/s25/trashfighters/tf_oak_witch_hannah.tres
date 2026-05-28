@@ -64,5 +64,5 @@ unlock_source = &"tf_oak_witch_hannah"
 creature_tag = &"tf_oak_witch_hannah"
 art_battle = null
 art_thumbnail = null
-flavor_text = "The tree guardian of the forrest"
+flavor_text = "The tree guardian of the forest"
 original_csv_id = "60"

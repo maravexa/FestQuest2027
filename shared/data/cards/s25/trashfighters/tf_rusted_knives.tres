@@ -38,5 +38,5 @@ unlock_source = &""
 creature_tag = &"tf_rusted_knives"
 art_battle = null
 art_thumbnail = null
-flavor_text = "Calling these scrap shards knives is genorous"
+flavor_text = "Calling these scrap shards knives is generous"
 original_csv_id = "83"

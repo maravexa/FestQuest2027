@@ -18,8 +18,8 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"sl_special_shadowcloak"
-card_name = "Shadowcloak"
+id = &"sl_special_shadow_veil"
+card_name = "Shadow Veil"
 season = 0
 rarity = 2
 card_class = 3
@@ -35,7 +35,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"sl_special_shadowcloak"
+creature_tag = &"sl_special_shadow_veil"
 special_target_type = 3
 art_battle = null
 art_thumbnail = null
