@@ -452,6 +452,14 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 		special_card, target as TCGCardInstance, board_state, true
 	)
 
+	# Splash/chain visuals (e.g. Chain Lightning) — emit BEFORE any death so the primary
+	# target is still on the board when the UI captures arrow positions (mirrors Mara).
+	for splash: Dictionary in results.get("splash_pattern", []):
+		var splash_target: TCGCardInstance = splash.get("splash_target")
+		if splash_target == null:
+			continue
+		splash_resolved.emit(special_card, splash.get("primary_target"), splash_target, splash.get("result", {}))
+
 	# Handle deaths from special damage
 	for hit: Dictionary in results.get("targets_hit", []):
 		var creature: TCGCardInstance = hit.get("creature")
@@ -471,6 +479,12 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 			element = special_card.definition.attack_ability.element
 		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
 			element_stack_applied.emit(creature, element, creature.element_stacks.get(element, 0))
+
+	# Handle splash-target deaths after their arrows have captured positions.
+	for splash: Dictionary in results.get("splash_pattern", []):
+		var splash_target: TCGCardInstance = splash.get("splash_target")
+		if splash_target != null and splash.get("result", {}).get("killed", false):
+			_handle_creature_death(splash_target)
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
@@ -543,6 +557,12 @@ func _run_ai_play_phase() -> void:
 				var special_results: Dictionary = SpecialResolver.resolve_special(
 					card, special_target, board_state, false
 				)
+				# Splash/chain visuals — emit before deaths so positions stay valid (mirrors Mara).
+				for splash: Dictionary in special_results.get("splash_pattern", []):
+					var ai_splash_target: TCGCardInstance = splash.get("splash_target")
+					if ai_splash_target == null:
+						continue
+					splash_resolved.emit(card, splash.get("primary_target"), ai_splash_target, splash.get("result", {}))
 				for hit: Dictionary in special_results.get("targets_hit", []):
 					var hit_creature: TCGCardInstance = hit.get("creature")
 					if hit_creature == null:
@@ -554,6 +574,11 @@ func _run_ai_play_phase() -> void:
 						_handle_creature_death(hit_creature)
 					if hit.has("damage"):
 						attack_resolved.emit(card, hit_creature, hit_result)
+				# Handle splash-target deaths after their arrows have captured positions.
+				for splash: Dictionary in special_results.get("splash_pattern", []):
+					var ai_splash_target2: TCGCardInstance = splash.get("splash_target")
+					if ai_splash_target2 != null and splash.get("result", {}).get("killed", false):
+						_handle_creature_death(ai_splash_target2)
 				ai_hand.remove_at(idx)
 				active_specials_played += 1
 				match_stats["opponent_specials_used"] += 1

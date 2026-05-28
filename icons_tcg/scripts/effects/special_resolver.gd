@@ -75,12 +75,24 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 0, 25, "freeze", results)
 
 		&"mg_special_chain_lightning":
-			# 4 storm to primary, 2 storm to up to 2 adjacent in same row
+			# 4 storm to primary, then the bolt chains 2 storm to up to 2 adjacent
+			# creatures in the same row. The adjacents go into splash_pattern (not
+			# targets_hit) so the UI draws the chain FROM the primary target — one line
+			# caster→primary, then smaller lines primary→adjacent (same as Mara's SPLASH).
 			if target:
 				_single_damage(target, Constants.ElementType.STORM, 4, 0, results)
 				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
 				for adj: TCGCardInstance in adjacent:
-					_single_damage(adj, Constants.ElementType.STORM, 2, 0, results)
+					if not adj.is_alive():
+						continue
+					var splash_result: Dictionary = adj.take_damage(2)
+					results["splash_pattern"].append({
+						"primary_target": target,
+						"splash_target": adj,
+						"damage": 2,
+						"result": splash_result,
+					})
+					results["total_damage"] += 2
 
 		&"mg_special_firestorm":
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 25, "burn", results)

@@ -251,7 +251,7 @@ func _build_guild_deck(guild: Constants.GuildFaction) -> DeckDefinition:
 	var deck: DeckDefinition = DeckDefinition.new()
 	var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 	deck.deck_name = "%s Starter" % guild_name
-	var target_size: int = Constants.DECK_RULES[Constants.DeckMode.TEST]["size"]
+	var target_size: int = Constants.DECK_RULES[Constants.DeckMode.STANDARD]["size"]
 
 	var all_cards: Array[CardDefinition] = CardDatabase.query(season_filter, [])
 	var guild_cards: Array[CardDefinition] = []
