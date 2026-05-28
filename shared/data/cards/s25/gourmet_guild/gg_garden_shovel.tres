@@ -19,8 +19,8 @@ stun_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"gg_garden_hoe"
-card_name = "Garden Hoe"
+id = &"gg_garden_shovel"
+card_name = "Garden Shovel"
 season = 0
 rarity = 0
 card_class = 2
@@ -36,7 +36,7 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
 unlock_source = &""
-creature_tag = &"gg_garden_hoe"
+creature_tag = &"gg_garden_shovel"
 art_battle = null
 art_thumbnail = null
 flavor_text = ""

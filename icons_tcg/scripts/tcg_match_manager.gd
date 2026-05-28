@@ -1148,7 +1148,7 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 ## Checks attack_ability, defense_ability, class_ability on the creature first,
 ## then repeats for each gear slot. Returns null if the keyword is not found anywhere.
 ## Use this for parameterized keywords (RESIST, STUN) where resist_percent / stun_chance
-## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_hoe).
+## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_shovel).
 static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
 	for ability: Variant in [card.definition.attack_ability, card.definition.defense_ability, card.definition.class_ability]:
 		var ab: CardAbility = ability as CardAbility
