@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Ring Toss"
-description = ""
-keyword = &""
+description = "50% chance to stun target"
+keyword = &"STUN"
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -15,6 +15,7 @@ attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
+stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

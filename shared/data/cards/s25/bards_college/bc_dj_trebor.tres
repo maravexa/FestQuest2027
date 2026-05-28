@@ -12,7 +12,7 @@ damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -25,7 +25,7 @@ damage_modifier = 0
 shield_modifier = 3
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
