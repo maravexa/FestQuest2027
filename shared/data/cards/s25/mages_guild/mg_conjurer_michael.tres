@@ -23,7 +23,7 @@ element = 4
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"mg_conjurer_crispy"
+id = &"mg_conjurer_michael"
 card_name = "Conjurer Michael"
 season = 0
 rarity = 2
@@ -40,7 +40,7 @@ attack_ability = SubResource("CardAbility_attack")
 defense_ability = SubResource("CardAbility_defense")
 class_ability = null
 unlock_source = &""
-creature_tag = &"mg_conjurer_crispy"
+creature_tag = &"mg_conjurer_michael"
 art_battle = null
 art_thumbnail = null
 flavor_text = "The mage who can trap you soul"

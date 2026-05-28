@@ -116,10 +116,10 @@ static func resolve_special(
 
 		# ── Bards College ──────────────────────────────────────────────────
 		&"bc_special_fire_dance":
-			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 2, results)
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 1, results)
 
 		&"bc_special_pyrotechnics":
-			_aoe_damage(enemies, Constants.ElementType.FIRE, 5, 2, results)
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 2, results)
 
 		&"bc_special_encore":
 			# All friendly +1 combat turn for 1 turn (speed feeds into combat_turns_remaining)
@@ -147,38 +147,19 @@ static func resolve_special(
 			results["special_effect"] = "stun"
 
 		&"bc_special_lullaby":
-			# Sleep 1 enemy for 3 turns + auto-heal most-injured friendly 4 HP
+			# Sleep 1 enemy for 3 turns
 			if target:
 				target.lost_turn_count += 3
 				target.is_stunned = true
 				results["targets_hit"].append({"creature": target})
-			# Best-effort ally heal (dual-target card; UI only selects the enemy)
-			var best_ally: TCGCardInstance = null
-			var most_missing: int = 0
-			for creature: TCGCardInstance in friendly:
-				if creature.can_heal():
-					var missing: int = creature.max_hp - creature.current_hp
-					if missing > most_missing:
-						most_missing = missing
-						best_ally = creature
-			if best_ally and most_missing > 0:
-				var actual_heal: int = mini(4, best_ally.max_hp - best_ally.current_hp)
-				best_ally.current_hp += actual_heal
-				results["total_healed"] = actual_heal
 			results["special_effect"] = "lullaby"
 
 		&"bc_special_tangled_silks":
-			# Stun center + adjacent same-row enemies for 1 turn
+			# Stun 1 enemy for 1 turn
 			if target:
 				target.lost_turn_count += 1
 				target.is_stunned = true
 				results["targets_hit"].append({"creature": target})
-				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
-				for adj: TCGCardInstance in adjacent:
-					if adj.is_alive():
-						adj.lost_turn_count += 1
-						adj.is_stunned = true
-						results["targets_hit"].append({"creature": adj})
 			results["special_effect"] = "stun"
 
 		&"bc_special_ring_toss":

@@ -350,8 +350,8 @@
 	"default_life_state": "LIVING"
   },
   {
-	"id": "mg_conjurer_crispy",
-	"name": "Conjurer Crispy",
+	"id": "mg_conjurer_michael",
+	"name": "Conjurer Michael",
 	"original_csv_id": "40",
 	"guild": "MAGES_GUILD",
 	"color": "BLUE",
