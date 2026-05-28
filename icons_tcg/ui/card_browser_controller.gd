@@ -40,10 +40,9 @@ var _loading_label: Label = null
 
 # Filter row references for highlight tracking
 var _source_row: HBoxContainer = null
-var _season_row: HBoxContainer = null
 var _type_row: HBoxContainer = null
 var _rarity_row: HBoxContainer = null
-var _guild_row_s25: HBoxContainer = null  # "All" + S25 guilds
+var _guild_row_s25: HBoxContainer = null  # "S25" toggle + S25 guilds
 var _guild_row_s26: HBoxContainer = null  # S26 guilds
 var _guild_row_s27: HBoxContainer = null  # S27 guilds
 var _sort_row: HBoxContainer = null
@@ -235,7 +234,7 @@ func _setup_filter_bar() -> void:
 	padded.add_child(_filter_bar)
 	add_child(padded)
 
-	# Left column: Source, Season, Type, Rarity, Sort
+	# Left column: Source, Type, Rarity, Sort
 	var left_col: VBoxContainer = VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_FILL
 	left_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -250,15 +249,6 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
 	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
 	left_col.add_child(_source_row)
-
-	# SEASON row
-	_season_row = HBoxContainer.new()
-	_season_row.add_theme_constant_override("separation", 4)
-	_season_row.add_child(_make_filter_label("Season:"))
-	_add_filter_button(_season_row, "All", func(): _set_season_filter(-1))
-	_add_filter_button(_season_row, "S25", func(): _set_season_filter(Constants.Season.S25))
-	_add_filter_button(_season_row, "S26", func(): _set_season_filter(Constants.Season.S26))
-	left_col.add_child(_season_row)
 
 	# TYPE row
 	_type_row = HBoxContainer.new()
@@ -297,21 +287,20 @@ func _setup_filter_bar() -> void:
 	right_col.add_theme_constant_override("separation", 4)
 	_filter_bar.add_child(right_col)
 
-	var guild_header: Label = Label.new()
-	guild_header.text = "Guild"
-	guild_header.add_theme_font_size_override("font_size", 15)
-	guild_header.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-	guild_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# "Guild" header doubles as the master "all seasons, all factions" toggle.
+	var guild_header: Button = _make_label_button("Guild", 15, Color(0.85, 0.85, 0.85), func():
+		_set_season_filter(-1)
+		_set_guild_filter(-1)
+	)
 	right_col.add_child(guild_header)
 
 	_guild_row_s25 = HBoxContainer.new()
 	_guild_row_s25.add_theme_constant_override("separation", 4)
-	_guild_row_s25.add_child(_make_filter_label("S25:"))
-	# "All" button on the S25 row also aligns season to S25 — matches per-guild behavior.
-	_add_filter_button(_guild_row_s25, "All", func():
+	# "S25" label doubles as a toggle for all S25 factions.
+	_guild_row_s25.add_child(_make_label_button("S25:", 13, Color(0.7, 0.7, 0.7), func():
 		_set_season_filter(Constants.Season.S25)
 		_set_guild_filter(-1)
-	)
+	))
 	for guild: int in [
 		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD,
 		Constants.GuildFaction.TRASHFIGHTERS, Constants.GuildFaction.BARDS_COLLEGE,
@@ -324,7 +313,11 @@ func _setup_filter_bar() -> void:
 
 	_guild_row_s26 = HBoxContainer.new()
 	_guild_row_s26.add_theme_constant_override("separation", 4)
-	_guild_row_s26.add_child(_make_filter_label("S26:"))
+	# "S26" label doubles as a toggle for all S26 factions.
+	_guild_row_s26.add_child(_make_label_button("S26:", 13, Color(0.7, 0.7, 0.7), func():
+		_set_season_filter(Constants.Season.S26)
+		_set_guild_filter(-1)
+	))
 	for guild: int in [
 		Constants.GuildFaction.CRIMSON_COVE, Constants.GuildFaction.CRESCENT_ACADEMY,
 		Constants.GuildFaction.PAINTED_SIRENS, Constants.GuildFaction.MOTLEY_FLOTILLA,
@@ -338,7 +331,11 @@ func _setup_filter_bar() -> void:
 
 	_guild_row_s27 = HBoxContainer.new()
 	_guild_row_s27.add_theme_constant_override("separation", 4)
-	_guild_row_s27.add_child(_make_filter_label("S27:"))
+	# "S27" label doubles as a toggle for all S27 factions.
+	_guild_row_s27.add_child(_make_label_button("S27:", 13, Color(0.7, 0.7, 0.7), func():
+		_set_season_filter(Constants.Season.S27)
+		_set_guild_filter(-1)
+	))
 	for guild: int in [
 		Constants.GuildFaction.CAMPBELLCORP, Constants.GuildFaction.MARATECH,
 		Constants.GuildFaction.REGENSYS, Constants.GuildFaction.NOURISHCO,
@@ -352,12 +349,11 @@ func _setup_filter_bar() -> void:
 
 	# Apply initial highlights
 	_highlight_active_filter(_source_row, 0)
-	_highlight_active_filter(_season_row, 0)
 	_highlight_active_filter(_type_row, 0)
 	_highlight_active_filter(_rarity_row, 0)
-	_highlight_active_filter(_guild_row_s25, 0)
-	_highlight_active_filter(_guild_row_s26, -1)
-	_highlight_active_filter(_guild_row_s27, -1)
+	_highlight_guild_row(_guild_row_s25, -1)
+	_highlight_guild_row(_guild_row_s26, -1)
+	_highlight_guild_row(_guild_row_s27, -1)
 	_highlight_active_sort()
 
 # ---------------------------------------------------------------------------
@@ -372,6 +368,21 @@ func _make_filter_label(text: String) -> Label:
 	label.custom_minimum_size.x = 60
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return label
+
+## A label-styled button used for the season toggles and the "Guild" master
+## toggle. Lives at child index 0 of its row, so _highlight_active_filter (which
+## scans from index 1) never restyles it.
+func _make_label_button(text: String, font_size: int, font_color: Color, callback: Callable) -> Button:
+	var button: Button = Button.new()
+	button.text = text
+	button.flat = true
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", font_color)
+	button.add_theme_color_override("font_hover_color", Color(0.95, 0.95, 0.98))
+	button.custom_minimum_size.x = 60
+	button.pressed.connect(callback)
+	return button
 
 func _add_filter_button(row: HBoxContainer, text: String, callback: Callable) -> void:
 	var button: Button = Button.new()
@@ -432,14 +443,19 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
 	button.custom_minimum_size = Vector2(0, 30)
+	# Stashed so _highlight_guild_row can rebuild the style without re-deriving the
+	# faction colors, keeping the primary fill / alt border intact across highlights.
+	button.set_meta("fill_color", guild_color)
+	button.set_meta("alt_color", guild_alt)
 	button.pressed.connect(func():
 		if season >= 0:
 			_set_season_filter(season)
 		_set_guild_filter(guild)
 	)
 
+	# Background = faction primary (fill) color; border + text = faction alt color.
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = guild_color.lerp(Color.BLACK, 0.7)
+	style.bg_color = guild_color
 	style.border_color = guild_alt
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
@@ -450,7 +466,7 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	button.add_theme_stylebox_override("normal", style)
 
 	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = guild_color.lerp(Color.BLACK, 0.5)
+	hover.bg_color = guild_color.lerp(Color.WHITE, 0.15)
 	button.add_theme_stylebox_override("hover", hover)
 
 	button.add_theme_color_override("font_color", guild_alt)
@@ -512,6 +528,23 @@ func _highlight_active_filter(row: HBoxContainer, active_index: int) -> void:
 			dim_style.set_border_width_all(1)
 			button.add_theme_stylebox_override("normal", dim_style)
 
+## Guild buttons keep their faction primary fill as the background regardless of
+## selection state — unlike _highlight_active_filter, which derives the fill from
+## the border. The active guild is marked with a thicker alt-colored border.
+func _highlight_guild_row(row: HBoxContainer, active_index: int) -> void:
+	for i: int in range(1, row.get_child_count()):
+		var button: Button = row.get_child(i) as Button
+		if button == null:
+			continue
+		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		if base_style == null:
+			continue
+		var style: StyleBoxFlat = base_style.duplicate()
+		style.bg_color = button.get_meta("fill_color", style.bg_color)
+		style.border_color = button.get_meta("alt_color", style.border_color)
+		style.set_border_width_all(3 if i - 1 == active_index else 1)
+		button.add_theme_stylebox_override("normal", style)
+
 func _highlight_active_sort() -> void:
 	var sort_fields: Array[String] = ["name", "guild", "rarity", "hp", "dmg", "shd", "spd"]
 	var sort_labels: Array[String] = ["Name", "Guild", "Rarity", "HP", "DMG", "SHD", "SPD"]
@@ -560,8 +593,6 @@ func _set_source_filter(source: String) -> void:
 
 func _set_season_filter(season: int) -> void:
 	_filter_season = season
-	var active_index: int = 0 if season < 0 else season + 1
-	_highlight_active_filter(_season_row, active_index)
 	_refresh_card_grid()
 
 func _set_type_filter(type: int) -> void:
@@ -585,17 +616,19 @@ func _highlight_guild_rows() -> void:
 	var s25_index: int = -1
 	var s26_index: int = -1
 	var s27_index: int = -1
+	# When no specific guild is selected, the season toggles / "Guild" master
+	# toggle own the "all" state — no per-guild button is highlighted.
 	if _filter_guild < 0:
-		s25_index = 0  # "All" button
+		pass
 	elif _filter_guild <= 5:
-		s25_index = _filter_guild + 1  # offset by 1 for "All" button
+		s25_index = _filter_guild  # IMPERIAL_LEGION(0) → first guild button
 	elif _filter_guild <= 12:
 		s26_index = _filter_guild - 6  # CRIMSON_COVE(6) → index 0
 	else:
 		s27_index = _filter_guild - 13  # CAMPBELLCORP(13) → index 0
-	_highlight_active_filter(_guild_row_s25, s25_index)
-	_highlight_active_filter(_guild_row_s26, s26_index)
-	_highlight_active_filter(_guild_row_s27, s27_index)
+	_highlight_guild_row(_guild_row_s25, s25_index)
+	_highlight_guild_row(_guild_row_s26, s26_index)
+	_highlight_guild_row(_guild_row_s27, s27_index)
 
 # ---------------------------------------------------------------------------
 # Card grid — pool-based: toggle visibility + reorder, no instantiation

@@ -153,8 +153,8 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_preview_host = Control.new()
 	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Take ~60% of the right panel height; deck section takes the other ~40%.
-	_preview_host.size_flags_stretch_ratio = 6.0
+	# Take ~70% of the right panel height; deck section takes the other ~30%.
+	_preview_host.size_flags_stretch_ratio = 7.0
 
 	_preview_empty_label = Label.new()
 	_preview_empty_label.text = "Select a card to preview"
@@ -185,9 +185,9 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
 	deck_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Pairs with _preview_host's 6.0 ratio to give the card preview ~60% of the
-	# right panel height and the deck list ~40%.
-	deck_vbox.size_flags_stretch_ratio = 4.0
+	# Pairs with _preview_host's 7.0 ratio to give the card preview ~70% of the
+	# right panel height and the deck list ~30%.
+	deck_vbox.size_flags_stretch_ratio = 3.0
 	deck_vbox.add_theme_constant_override("separation", 6)
 
 	_deck_title = Label.new()
