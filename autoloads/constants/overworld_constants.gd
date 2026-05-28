@@ -42,4 +42,5 @@ enum SpecialTarget {
 	SPLASH_ALLY   = 5,  ## Heals/buffs a target + adjacent allies based on radius
 	SELF_PLAYER   = 6,  ## Affects the player (HP heal, shield, etc.)
 	ENEMY_PLAYER  = 7,  ## Direct damage to opponent HP
+	SINGLE_ANY    = 8,  ## Player picks one creature on either side
 }

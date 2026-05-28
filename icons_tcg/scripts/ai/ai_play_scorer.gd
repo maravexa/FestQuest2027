@@ -181,13 +181,27 @@ static func _score_special(
 	var best_target: TCGCardInstance = null
 
 	if SpecialResolver.is_targeted(target_type):
-		var is_enemy: bool = SpecialResolver.targets_enemy_side(target_type)
-		# AI is not player, so enemy side = player side (true)
-		var candidates: Array[TCGCardInstance] = board_state.get_all_creatures(is_enemy)
+		var candidates: Array[TCGCardInstance]
+		if SpecialResolver.targets_both_sides(target_type):
+			# Either side is valid — the AI's enemies are the player's creatures (side true)
+			candidates = board_state.get_all_creatures(true)
+			candidates.append_array(board_state.get_all_creatures(false))
+		else:
+			# AI is not player, so enemy side = player side (true)
+			var is_enemy: bool = SpecialResolver.targets_enemy_side(target_type)
+			candidates = board_state.get_all_creatures(is_enemy)
 		if candidates.is_empty():
 			score -= 10.0  # No valid targets, don't play
 		else:
 			best_target = candidates[0]  # Default to first target
+			# Both-sides specials (e.g. Recall): bounce the player's highest-threat creature
+			if SpecialResolver.targets_both_sides(target_type):
+				var best_threat: float = -1.0
+				for candidate: TCGCardInstance in board_state.get_all_creatures(true):
+					var threat: float = float(candidate.get_effective_attack()) * 2.0 + float(candidate.current_hp)
+					if threat > best_threat:
+						best_threat = threat
+						best_target = candidate
 			# For splash, pick the target that maximizes total splash damage
 			if target_type in [Constants.SpecialTarget.SPLASH_ENEMY, Constants.SpecialTarget.SPLASH_ALLY]:
 				var best_splash_value: int = 0

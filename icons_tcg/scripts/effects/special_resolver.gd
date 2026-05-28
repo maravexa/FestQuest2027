@@ -357,6 +357,7 @@ static func is_targeted(target_type: Constants.SpecialTarget) -> bool:
 	return target_type in [
 		Constants.SpecialTarget.SINGLE_ENEMY,
 		Constants.SpecialTarget.SINGLE_ALLY,
+		Constants.SpecialTarget.SINGLE_ANY,
 		Constants.SpecialTarget.SPLASH_ENEMY,
 		Constants.SpecialTarget.SPLASH_ALLY,
 	]
@@ -368,6 +369,11 @@ static func targets_enemy_side(target_type: Constants.SpecialTarget) -> bool:
 		Constants.SpecialTarget.SINGLE_ENEMY,
 		Constants.SpecialTarget.SPLASH_ENEMY,
 	]
+
+
+## Returns true if the targeted special may target a creature on either side.
+static func targets_both_sides(target_type: Constants.SpecialTarget) -> bool:
+	return target_type == Constants.SpecialTarget.SINGLE_ANY
 
 
 ## Returns the resolved target type for a card.

@@ -161,6 +161,9 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 			_texture_cache[card_id] = texture
 			return texture
 
+	# Cache the miss so art-less cards (graceful guild-color fallback) don't re-scan disk
+	# and re-warn on every board refresh. The top-of-function guard returns this null next time.
+	_texture_cache[card_id] = null
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
 	return null
 
