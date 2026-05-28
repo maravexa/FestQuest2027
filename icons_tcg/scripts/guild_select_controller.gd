@@ -14,9 +14,23 @@ var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constant
 ## Sentinel value meaning "pick a random guild at match start".
 const RANDOM_GUILD: int = -1
 
-## Currently selected guild (or RANDOM_GUILD) for each side.
+## Sentinel value meaning "use the custom deck chosen from the dropdown".
+const CUSTOM_DECK: int = -2
+
+## Currently selected guild (or RANDOM_GUILD / CUSTOM_DECK) for each side.
 var _player_selection: int = RANDOM_GUILD
 var _ai_selection: int = RANDOM_GUILD
+
+## Custom deck chosen from the dropdown for each side (null when no custom deck is active).
+var _player_custom_deck: DeckDefinition = null
+var _ai_custom_deck: DeckDefinition = null
+
+## Custom-deck dropdowns and the deck names backing them (parallel to dropdown items,
+## index 0 being the "None" placeholder, so item N maps to names[N - 1]).
+var _player_custom_dropdown: OptionButton = null
+var _ai_custom_dropdown: OptionButton = null
+var _player_custom_deck_names: Array[StringName] = []
+var _ai_custom_deck_names: Array[StringName] = []
 
 ## All clickable buttons indexed by guild int value or RANDOM_GUILD.
 var _player_buttons: Dictionary = {}
@@ -214,11 +228,55 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 		_ai_buttons[RANDOM_GUILD] = random_btn
 		_ai_random_wrapper = random_wrapper
 
+	# ── Custom section: load a player-built deck for this side ──────────────
+	_build_custom_section(vbox, is_player)
+
 	var bottom_pad := Control.new()
 	bottom_pad.custom_minimum_size.y = 8
 	vbox.add_child(bottom_pad)
 
 	return outer
+
+
+## Adds the "Custom" season-style section with a saved-deck dropdown for one side.
+func _build_custom_section(vbox: VBoxContainer, is_player: bool) -> void:
+	var custom_lbl := Label.new()
+	custom_lbl.text = "— Custom —"
+	custom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	custom_lbl.add_theme_font_size_override("font_size", 10)
+	custom_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
+	vbox.add_child(custom_lbl)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(row)
+
+	var dropdown := OptionButton.new()
+	dropdown.custom_minimum_size = Vector2(220, 36)
+	dropdown.add_theme_font_size_override("font_size", 12)
+
+	var saved_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
+	var names: Array[StringName] = []
+	if saved_decks.is_empty():
+		dropdown.add_item("(no saved decks)")
+		dropdown.disabled = true
+	else:
+		dropdown.add_item("None")
+		for deck: DeckDefinition in saved_decks:
+			dropdown.add_item(deck.deck_name)
+			names.append(StringName(deck.deck_name))
+
+	var cap_player := is_player
+	dropdown.item_selected.connect(func(index: int) -> void:
+		_on_custom_deck_selected(index, cap_player))
+	row.add_child(dropdown)
+
+	if is_player:
+		_player_custom_dropdown = dropdown
+		_player_custom_deck_names = names
+	else:
+		_ai_custom_dropdown = dropdown
+		_ai_custom_deck_names = names
 
 
 ## Returns a styled guild faction button.
@@ -342,12 +400,45 @@ func _first_available_guild() -> int:
 
 func _set_player_selection(value: int) -> void:
 	_player_selection = value
+	# Selecting a guild/random clears any active custom deck and resets its dropdown.
+	if value != CUSTOM_DECK:
+		_player_custom_deck = null
+		if _player_custom_dropdown and not _player_custom_dropdown.disabled \
+				and _player_custom_dropdown.selected != 0:
+			_player_custom_dropdown.select(0)
 	_refresh_button_states(_player_buttons, _player_random_wrapper, value)
 
 
 func _set_ai_selection(value: int) -> void:
 	_ai_selection = value
+	if value != CUSTOM_DECK:
+		_ai_custom_deck = null
+		if _ai_custom_dropdown and not _ai_custom_dropdown.disabled \
+				and _ai_custom_dropdown.selected != 0:
+			_ai_custom_dropdown.select(0)
 	_refresh_button_states(_ai_buttons, _ai_random_wrapper, value)
+
+
+## Handles a pick from a side's custom-deck dropdown. Index 0 ("None") reverts to the
+## side's default guild selection; any other index activates that saved deck.
+func _on_custom_deck_selected(index: int, is_player: bool) -> void:
+	var names: Array[StringName] = _player_custom_deck_names if is_player else _ai_custom_deck_names
+	if index <= 0 or index > names.size():
+		if is_player:
+			_set_player_selection(_first_available_guild())
+		else:
+			_set_ai_selection(RANDOM_GUILD)
+		return
+
+	var deck: DeckDefinition = DeckMgr.get_deck(names[index - 1])
+	if deck == null:
+		return
+	if is_player:
+		_player_custom_deck = deck
+		_set_player_selection(CUSTOM_DECK)
+	else:
+		_ai_custom_deck = deck
+		_set_ai_selection(CUSTOM_DECK)
 
 
 func _refresh_button_states(
@@ -391,19 +482,28 @@ func _on_start_pressed() -> void:
 	_warning_label.visible = false
 
 	var player_guild: Constants.GuildFaction
-	if _player_selection == RANDOM_GUILD:
-		player_guild = _pick_random_guild(null)
+	var player_deck: DeckDefinition
+	if _player_selection == CUSTOM_DECK and _player_custom_deck != null:
+		player_deck = _player_custom_deck
+		player_guild = _deck_representative_guild(_player_custom_deck)
 	else:
-		player_guild = _player_selection as Constants.GuildFaction
+		if _player_selection == RANDOM_GUILD:
+			player_guild = _pick_random_guild(null)
+		else:
+			player_guild = _player_selection as Constants.GuildFaction
+		player_deck = _get_starter_deck(player_guild)
 
 	var opponent_guild: Constants.GuildFaction
-	if _ai_selection == RANDOM_GUILD:
-		opponent_guild = _pick_random_guild(player_guild)
+	var opponent_deck: DeckDefinition
+	if _ai_selection == CUSTOM_DECK and _ai_custom_deck != null:
+		opponent_deck = _ai_custom_deck
+		opponent_guild = _deck_representative_guild(_ai_custom_deck)
 	else:
-		opponent_guild = _ai_selection as Constants.GuildFaction
-
-	var player_deck: DeckDefinition = _get_starter_deck(player_guild)
-	var opponent_deck: DeckDefinition = _get_starter_deck(opponent_guild)
+		if _ai_selection == RANDOM_GUILD:
+			opponent_guild = _pick_random_guild(player_guild)
+		else:
+			opponent_guild = _ai_selection as Constants.GuildFaction
+		opponent_deck = _get_starter_deck(opponent_guild)
 
 	if player_deck == null or opponent_deck == null:
 		push_error("Missing starter deck — cannot start match")
@@ -442,6 +542,24 @@ func _pick_random_guild(exclude: Variant) -> Constants.GuildFaction:
 	if available.is_empty():
 		return Constants.GuildFaction.IMPERIAL_LEGION
 	return available[randi() % available.size()]
+
+
+## Picks the guild that best represents a custom deck (its most common faction).
+## Used to drive board theme and identity styling when a custom deck is selected.
+func _deck_representative_guild(deck: DeckDefinition) -> Constants.GuildFaction:
+	var counts: Dictionary = {}
+	for cid: StringName in deck.card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card == null:
+			continue
+		counts[card.faction] = counts.get(card.faction, 0) + 1
+	var best: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+	var best_count: int = -1
+	for guild: int in counts:
+		if counts[guild] > best_count:
+			best_count = counts[guild]
+			best = guild as Constants.GuildFaction
+	return best
 
 
 func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
