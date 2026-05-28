@@ -738,7 +738,6 @@ class _DebugCreatureEditor extends PanelContainer:
 			dropdown.clear()
 			dropdown.add_item("MELEE", Constants.AttackType.MELEE)
 			dropdown.add_item("RANGED", Constants.AttackType.RANGED)
-			dropdown.add_item("SPELL", Constants.AttackType.SPELL)
 
 	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 		var lbl := Label.new()

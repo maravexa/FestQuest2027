@@ -36,6 +36,7 @@ const Rarity       = _Core.Rarity
 const GuildFaction = _Core.GuildFaction
 const ElementType  = _Core.ElementType
 const AttackType   = _Core.AttackType
+const ATTACK_TYPE_EMOJI = _Core.ATTACK_TYPE_EMOJI
 const LoreType          = _Core.LoreType
 const WikiArticleType   = _Core.WikiArticleType
 

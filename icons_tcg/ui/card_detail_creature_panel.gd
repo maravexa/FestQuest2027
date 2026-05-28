@@ -542,11 +542,13 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 	cell.add_theme_stylebox_override("panel", style)
 
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
+	var emoji: String = Constants.ATTACK_TYPE_EMOJI.get(ability.attack_type, "")
+	var prefix: String = "%s %s" % [emoji, label_prefix] if emoji != "" else label_prefix
 	var lines: String
 	if ability.ability_name != "":
-		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
+		lines = "[b]%s[/b]: %s\n" % [prefix, ability.ability_name]
 	else:
-		lines = "[b]%s[/b]\n" % label_prefix
+		lines = "[b]%s[/b]\n" % prefix
 	if ability.damage_modifier != 0:
 		lines += "[color=#CC2222]%d DMG[/color] " % ability.damage_modifier
 	if ability.shield_modifier != 0:

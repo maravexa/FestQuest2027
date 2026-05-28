@@ -8,7 +8,7 @@ script = ExtResource("2_ability")
 ability_name = "Row Storm"
 description = "STORM damage to all enemies in target row."
 damage_modifier = 2
-attack_type = 2
+attack_type = 1
 element = 1
 elemental_chance = 100
 

@@ -453,18 +453,38 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 		child.queue_free()
 
 	if ability != null:
+		_add_attack_type_emoji(mod_container, ability)
+
+	var has_modifier: bool = false
+	if ability != null:
 		if ability.damage_modifier != 0:
 			_add_modifier_square(mod_container, ability.damage_modifier, Color("#CC2222"))
+			has_modifier = true
 		if ability.shield_modifier != 0:
 			_add_modifier_square(mod_container, ability.shield_modifier, Color("#4488FF"))
+			has_modifier = true
 		if ability.speed_modifier != 0:
 			_add_modifier_square(mod_container, ability.speed_modifier, Color("#AA44FF"))
+			has_modifier = true
 
-	if mod_container.get_child_count() == 0:
+	if not has_modifier:
 		if is_attack_cell:
 			_add_modifier_square(mod_container, 0, Color("#CC2222"))
 		else:
 			_add_modifier_square(mod_container, 0, Color("#4488FF"))
+
+func _add_attack_type_emoji(container: HBoxContainer, ability: CardAbility) -> void:
+	var emoji: String = Constants.ATTACK_TYPE_EMOJI.get(ability.attack_type, "")
+	if emoji == "":
+		return
+	var lbl := Label.new()
+	lbl.text = emoji
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_constant_override("outline_size", 3)
+	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	container.add_child(lbl)
 
 func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Color) -> void:
 	var square := PanelContainer.new()
