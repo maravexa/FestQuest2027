@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b2p6521gp7s5e"
-path="res://.godot/imported/sl_special_shadow_veil.png-fa9556e8f31a802529997ed97427d42a.ctex"
+uid="uid://3qy454cml1hm"
+path="res://.godot/imported/gg_special_food_coma.png-90ee527b4ee304da698a04b7f5c7647b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_special_shadow_veil.png"
-dest_files=["res://.godot/imported/sl_special_shadow_veil.png-fa9556e8f31a802529997ed97427d42a.ctex"]
+source_file="res://assets/card_art/s25/gg_special_food_coma.png"
+dest_files=["res://.godot/imported/gg_special_food_coma.png-90ee527b4ee304da698a04b7f5c7647b.ctex"]
 
 [params]
 
