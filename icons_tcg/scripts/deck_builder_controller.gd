@@ -26,13 +26,21 @@ var _preview_host: Control = null
 var _preview_empty_label: Label = null
 var _card_preview: CardDetailCreaturePanel = null
 var _deck_list: ItemList = null
-var _deck_title: Label = null
+var _deck_name_edit: LineEdit = null
+var _deck_count_label: Label = null
 var _add_button: Button = null
 var _remove_button: Button = null
+var _save_button: Button = null
+var _saved_decks_dropdown: OptionButton = null
+var _load_button: Button = null
+var _status_label: Label = null
 
 # State
 var _selected_card_def: CardDefinition = null
 var _deck_card_ids: Array[StringName] = []
+## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
+## is the "Load saved deck…" placeholder, so item N maps to _saved_deck_names[N - 1]).
+var _saved_deck_names: Array[StringName] = []
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -190,12 +198,27 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 	deck_vbox.size_flags_stretch_ratio = 3.0
 	deck_vbox.add_theme_constant_override("separation", 6)
 
-	_deck_title = Label.new()
-	_deck_title.text = "Custom Deck (0)"
-	_deck_title.add_theme_font_size_override("font_size", 14)
-	_deck_title.add_theme_color_override("font_color", Color.WHITE)
-	_deck_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	deck_vbox.add_child(_deck_title)
+	# Editable deck name + live card count. The name field doubles as the old
+	# "Custom Deck (N)" label — click it to rename the deck before saving.
+	var name_row: HBoxContainer = HBoxContainer.new()
+	name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_theme_constant_override("separation", 6)
+
+	_deck_name_edit = LineEdit.new()
+	_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_name_edit.placeholder_text = "Custom Deck"
+	_deck_name_edit.select_all_on_focus = true
+	_deck_name_edit.add_theme_font_size_override("font_size", 14)
+	name_row.add_child(_deck_name_edit)
+
+	_deck_count_label = Label.new()
+	_deck_count_label.text = "(0)"
+	_deck_count_label.add_theme_font_size_override("font_size", 14)
+	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_row.add_child(_deck_count_label)
+
+	deck_vbox.add_child(name_row)
 
 	_deck_list = ItemList.new()
 	_deck_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -225,7 +248,40 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 
 	deck_vbox.add_child(button_row)
 
+	_save_button = Button.new()
+	_save_button.text = "Save Deck"
+	_save_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_button.pressed.connect(_on_save_pressed)
+	deck_vbox.add_child(_save_button)
+
+	# Load row: a dropdown of previously saved decks + an explicit Load button so a
+	# stray dropdown click can't wipe unsaved progress.
+	var load_row: HBoxContainer = HBoxContainer.new()
+	load_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	load_row.add_theme_constant_override("separation", 6)
+
+	_saved_decks_dropdown = OptionButton.new()
+	_saved_decks_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_saved_decks_dropdown.add_theme_font_size_override("font_size", 12)
+	load_row.add_child(_saved_decks_dropdown)
+
+	_load_button = Button.new()
+	_load_button.text = "Load"
+	_load_button.pressed.connect(_on_load_pressed)
+	load_row.add_child(_load_button)
+
+	deck_vbox.add_child(load_row)
+
+	_status_label = Label.new()
+	_status_label.add_theme_font_size_override("font_size", 11)
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.custom_minimum_size.y = 26
+	deck_vbox.add_child(_status_label)
+
 	parent.add_child(deck_vbox)
+
+	_refresh_saved_decks_dropdown()
 
 # ---------------------------------------------------------------------------
 # Card selection / preview
@@ -254,6 +310,15 @@ func _on_deck_item_selected(_index: int) -> void:
 func _on_add_pressed() -> void:
 	if _selected_card_def == null:
 		return
+	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5.
+	var max_copies: int = Constants.MAX_COPIES.get(_selected_card_def.rarity, 1)
+	var current: int = _count_in_deck(_selected_card_def.id)
+	if current >= max_copies:
+		var rarity_name: String = Constants.Rarity.keys()[_selected_card_def.rarity].capitalize()
+		var copy_word: String = "copy" if max_copies == 1 else "copies"
+		_show_status("%s cards are limited to %d %s — '%s' is at the limit." % [
+			rarity_name, max_copies, copy_word, _selected_card_def.card_name], false)
+		return
 	_deck_card_ids.append(_selected_card_def.id)
 	_refresh_deck_list()
 
@@ -267,18 +332,74 @@ func _on_remove_pressed() -> void:
 	_deck_card_ids.remove_at(index)
 	_refresh_deck_list()
 
+## Returns how many copies of card_id are already in the working deck.
+func _count_in_deck(card_id: StringName) -> int:
+	var n: int = 0
+	for cid: StringName in _deck_card_ids:
+		if cid == card_id:
+			n += 1
+	return n
+
 func _refresh_deck_list() -> void:
 	_deck_list.clear()
 	for cid: StringName in _deck_card_ids:
 		var card: CardDefinition = CardDatabase.get_card(cid)
 		var label: String = card.card_name if card != null else str(cid)
 		_deck_list.add_item(label)
-	_deck_title.text = "Custom Deck (%d)" % _deck_card_ids.size()
+	_deck_count_label.text = "(%d)" % _deck_card_ids.size()
 	_update_button_state()
 
 func _update_button_state() -> void:
 	_add_button.disabled = _selected_card_def == null
 	_remove_button.disabled = _deck_list.get_selected_items().is_empty()
+
+# ---------------------------------------------------------------------------
+# Save / load
+# ---------------------------------------------------------------------------
+
+func _on_save_pressed() -> void:
+	var deck_name: String = _deck_name_edit.text.strip_edges()
+	if deck_name.is_empty():
+		_show_status("Enter a deck name before saving.", false)
+		return
+	if _deck_card_ids.is_empty():
+		_show_status("Add at least one card before saving.", false)
+		return
+	var deck: DeckDefinition = DeckDefinition.new()
+	deck.deck_name = deck_name
+	deck.card_ids = _deck_card_ids.duplicate()
+	DeckMgr.save_deck(deck)
+	_refresh_saved_decks_dropdown()
+	_show_status("Saved deck '%s' (%d cards)." % [deck_name, deck.card_ids.size()], true)
+
+func _on_load_pressed() -> void:
+	var index: int = _saved_decks_dropdown.selected
+	if index <= 0 or index > _saved_deck_names.size():
+		_show_status("Pick a saved deck from the list first.", false)
+		return
+	var deck_name: StringName = _saved_deck_names[index - 1]
+	var deck: DeckDefinition = DeckMgr.get_deck(deck_name)
+	if deck == null:
+		_show_status("Could not load '%s'." % deck_name, false)
+		return
+	_deck_card_ids = deck.card_ids.duplicate()
+	_deck_name_edit.text = deck.deck_name
+	_refresh_deck_list()
+	_show_status("Loaded deck '%s'." % deck.deck_name, true)
+
+func _refresh_saved_decks_dropdown() -> void:
+	_saved_decks_dropdown.clear()
+	_saved_deck_names.clear()
+	_saved_decks_dropdown.add_item("Load saved deck…")
+	for deck: DeckDefinition in DeckMgr.get_all_decks():
+		_saved_decks_dropdown.add_item(deck.deck_name)
+		_saved_deck_names.append(StringName(deck.deck_name))
+
+## Shows a transient status message. ok=true renders green, ok=false renders amber.
+func _show_status(message: String, ok: bool) -> void:
+	_status_label.text = message
+	_status_label.add_theme_color_override(
+		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
 
 # ---------------------------------------------------------------------------
 # Navigation
