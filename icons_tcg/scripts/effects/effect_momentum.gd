@@ -2,14 +2,17 @@
 ## Separated from combat resolver to keep it clean.
 ##
 ## Chain order:
-## 1. Front row — slots to the RIGHT of killed target's slot (left→right, skip empty)
-## 2. Back row — nearest Icon by slot proximity (ties go leftmost)
+## 1. Front row — slots to the RIGHT of killed target's slot (left→right)
+## 2. Back row (Icon rank) — only when NO minions remain in play
 ##
 ## Chain rules:
 ## - Each hop: normal damage pipeline (shields absorb first)
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
 ## - Does NOT apply: element stacks, LIFESTEAL, TRANSMUTATION_WARD, physical stun
 ## - If target dodges: chain ends entirely
+## - Momentum only travels to ADJACENT squares: a blank square stops the chain.
+## - Momentum NEVER passes from minion rank (front) to icon rank (back) while any
+##   minion is still in play.
 ## - If no creature remains to chain to: momentum is lost (never passes to player HP)
 class_name EffectMomentum
 extends RefCounted
@@ -42,14 +45,15 @@ static func resolve_chain(
 	var front: Array = board_state.get_front_row(target_is_player)
 	var back: Array = board_state.get_back_row(target_is_player)
 
-	# 1. Front row — slots to the RIGHT of killed slot
+	# 1. Front row — slots to the RIGHT of killed slot.
+	# Momentum only travels to the ADJACENT square: a blank slot stops the chain.
 	if killed_pos["row"] == Constants.BoardRow.FRONT:
 		for i: int in range(killed_pos["slot"] + 1, front.size()):
 			if remaining_damage <= 0:
 				break
 			var chain_target: TCGCardInstance = front[i]
 			if chain_target == null or not chain_target.is_alive():
-				continue
+				break  # adjacent square is blank — momentum stops
 
 			# Check dodge
 			if _check_dodge(chain_target):
@@ -77,14 +81,30 @@ static func resolve_chain(
 			})
 			remaining_damage = result["overkill"]
 
-	# 2. Back row — nearest Icon by slot proximity (ties go leftmost)
+	# 2. Back row (Icon rank).
+	# Momentum may only reach the icon rank when NO minions remain in play. When the
+	# killed target was a minion, chaining into the icons is blocked while any minion
+	# is still alive on that side of the board.
 	if remaining_damage > 0:
-		for i: int in range(back.size()):
+		var from_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
+		if from_front and _row_has_alive(front):
+			# Minions still in play — momentum cannot pass to the icon rank.
+			return chain_results
+
+		# Entering the icon rank from the front row begins at the nearest icon (leading
+		# blanks are skipped). Icon→icon chaining starts at the adjacent slot to the
+		# right and stops at the first blank square.
+		var start_slot: int = 0 if from_front else killed_pos["slot"] + 1
+		var entered_rank: bool = false
+		for i: int in range(start_slot, back.size()):
 			if remaining_damage <= 0:
 				break
 			var chain_target: TCGCardInstance = back[i]
 			if chain_target == null or not chain_target.is_alive():
-				continue
+				if from_front and not entered_rank:
+					continue  # still searching for the nearest icon to enter the rank
+				break  # adjacent square is blank — momentum stops
+			entered_rank = true
 
 			if _check_dodge(chain_target):
 				chain_results.append(_dodge_result(chain_target))
@@ -112,6 +132,14 @@ static func resolve_chain(
 	# Momentum is exhausted — remaining overkill is lost (never passes to player HP).
 
 	return chain_results
+
+## Returns true if any slot in the given row holds a living creature.
+static func _row_has_alive(row: Array) -> bool:
+	for slot: Variant in row:
+		var creature: TCGCardInstance = slot as TCGCardInstance
+		if creature != null and creature.is_alive():
+			return true
+	return false
 
 ## Checks DODGE_50 keyword (50% dodge chance). Returns true if dodged.
 static func _check_dodge(target: TCGCardInstance) -> bool:
