@@ -181,7 +181,7 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"sl_special_shadow_veil":
+		&"sl_special_eclipse":
 			# All friendly 50% dodge for 2 turns
 			for creature: TCGCardInstance in friendly:
 				creature.apply_dodge_buff(0.50, 2)
