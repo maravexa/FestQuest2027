@@ -24,4 +24,4 @@ defense = 0
 speed = 0
 attack_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_special_thunderstorm"
-flavor_text = "Stormy Dark Cloud approves of this weather."
+flavor_text = "Stormy Darkcloud approves of this weather."

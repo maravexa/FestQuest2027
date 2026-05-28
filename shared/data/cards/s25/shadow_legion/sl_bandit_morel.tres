@@ -3,24 +3,24 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
-ability_name = "Fairy Bolt"
-description = "+1 DMG (spell)"
+ability_name = "Pilfer"
+description = "+1 DMG, 50% chance to dodge"
 keyword = &""
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 2
-element = 4
+attack_type = 0
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
-ability_name = "Pixie Dust"
+ability_name = "Slip Away"
 description = "+1 DEF, 50% chance to dodge"
-keyword = &"DODGE_50"
+keyword = &""
 damage_modifier = 0
 shield_modifier = 1
 speed_modifier = 0
@@ -29,11 +29,11 @@ element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Royal Blessing"
-description = "+1 SHD for all friendly creatures"
-keyword = &"INSPIRATION"
+ability_name = "Stealth 100"
+description = "Cannot be targeted on the first turn after spawning"
+keyword = &"STEALTH_100"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -44,25 +44,25 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"il_royal_fairy_crissy"
-card_name = "Royal Fairy Crissi"
+id = &"sl_bandit_morel"
+card_name = "Bandit Morel"
 season = 0
 rarity = 2
 card_class = 0
-subclass = "Royal Fairy"
-faction = 0
+subclass = "Thief"
+faction = 5
 living_type = 0
-hp = 3
-attack = 2
-defense = 1
+hp = 1
+attack = 0
+defense = 0
 speed = 1
 keywords = Array[StringName]([])
-attack_ability = SubResource("CardAbility_1")
-defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+attack_ability = SubResource("CardAbility_attack")
+defense_ability = SubResource("CardAbility_defense")
+class_ability = SubResource("CardAbility_1")
 unlock_source = &""
-creature_tag = &"il_royal_fairy_crissy"
+creature_tag = &"sl_bandit_morel"
 art_battle = null
 art_thumbnail = null
-flavor_text = "Tiny wings carry the empire's smallest blessings."
-original_csv_id = ""
+flavor_text = "One of the deftest pickpockets out there"
+original_csv_id = "158"

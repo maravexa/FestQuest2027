@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dr0ojx7nmsb4o"
-path="res://.godot/imported/il_royal_fairy_crissy.png-1186d18447f3ec13dfe54a7ebe483f67.ctex"
+uid="uid://chrt7uacdrx46"
+path="res://.godot/imported/sl_bandit_morel.png-bed0f11c7f278e5941672a61ffb26d28.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/il_royal_fairy_crissy.png"
-dest_files=["res://.godot/imported/il_royal_fairy_crissy.png-1186d18447f3ec13dfe54a7ebe483f67.ctex"]
+source_file="res://assets/card_art/s25/sl_bandit_morel.png"
+dest_files=["res://.godot/imported/sl_bandit_morel.png-bed0f11c7f278e5941672a61ffb26d28.ctex"]
 
 [params]
 

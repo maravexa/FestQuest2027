@@ -64,5 +64,5 @@ unlock_source = &"sl_mushroom_goddess_taylor"
 creature_tag = &"sl_mushroom_goddess_taylor"
 art_battle = null
 art_thumbnail = null
-flavor_text = "No one know where she came from, just that she leaves strange miracles in her wake"
+flavor_text = "No one knows where she came from, just that she leaves strange miracles in her wake"
 original_csv_id = "153"

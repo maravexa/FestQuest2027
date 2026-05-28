@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://chrt7uacdrx46"
-path="res://.godot/imported/sl_pickpocket_morel.png-bed0f11c7f278e5941672a61ffb26d28.ctex"
+uid="uid://dfaatwqytbfw2"
+path="res://.godot/imported/sl_pirate_cutlass.png-efbd98200d68529d4472bdc7f5accd3a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_pickpocket_morel.png"
-dest_files=["res://.godot/imported/sl_pickpocket_morel.png-bed0f11c7f278e5941672a61ffb26d28.ctex"]
+source_file="res://assets/card_art/s25/sl_pirate_cutlass.png"
+dest_files=["res://.godot/imported/sl_pirate_cutlass.png-efbd98200d68529d4472bdc7f5accd3a.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfaatwqytbfw2"
-path="res://.godot/imported/sl_pirate_cutlas.png-efbd98200d68529d4472bdc7f5accd3a.ctex"
+uid="uid://dr0ojx7nmsb4o"
+path="res://.godot/imported/il_royal_fairy_crissi.png-1186d18447f3ec13dfe54a7ebe483f67.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_pirate_cutlas.png"
-dest_files=["res://.godot/imported/sl_pirate_cutlas.png-efbd98200d68529d4472bdc7f5accd3a.ctex"]
+source_file="res://assets/card_art/s25/il_royal_fairy_crissi.png"
+dest_files=["res://.godot/imported/il_royal_fairy_crissi.png-1186d18447f3ec13dfe54a7ebe483f67.ctex"]
 
 [params]
 
