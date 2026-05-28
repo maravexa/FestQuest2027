@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b1vikrhl5gse2"
-path="res://.godot/imported/gg_garden_hoe.png-1584221081d32ca7d66391eb6d1d4902.ctex"
+uid="uid://d3gparljde0oc"
+path="res://.godot/imported/bc_light_whip.png-0ec2ba469775410164858e5ed5b53045.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/gg_garden_hoe.png"
-dest_files=["res://.godot/imported/gg_garden_hoe.png-1584221081d32ca7d66391eb6d1d4902.ctex"]
+source_file="res://assets/card_art/s25/bc_light_whip.png"
+dest_files=["res://.godot/imported/bc_light_whip.png-0ec2ba469775410164858e5ed5b53045.ctex"]
 
 [params]
 
