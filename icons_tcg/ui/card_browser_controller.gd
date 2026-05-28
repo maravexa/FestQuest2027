@@ -351,9 +351,9 @@ func _setup_filter_bar() -> void:
 	_highlight_active_filter(_source_row, 0)
 	_highlight_active_filter(_type_row, 0)
 	_highlight_active_filter(_rarity_row, 0)
-	_highlight_active_filter(_guild_row_s25, -1)
-	_highlight_active_filter(_guild_row_s26, -1)
-	_highlight_active_filter(_guild_row_s27, -1)
+	_highlight_guild_row(_guild_row_s25, -1)
+	_highlight_guild_row(_guild_row_s26, -1)
+	_highlight_guild_row(_guild_row_s27, -1)
 	_highlight_active_sort()
 
 # ---------------------------------------------------------------------------
@@ -443,14 +443,19 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
 	button.custom_minimum_size = Vector2(0, 30)
+	# Stashed so _highlight_guild_row can rebuild the style without re-deriving the
+	# faction colors, keeping the primary fill / alt border intact across highlights.
+	button.set_meta("fill_color", guild_color)
+	button.set_meta("alt_color", guild_alt)
 	button.pressed.connect(func():
 		if season >= 0:
 			_set_season_filter(season)
 		_set_guild_filter(guild)
 	)
 
+	# Background = faction primary (fill) color; border + text = faction alt color.
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = guild_color.lerp(Color.BLACK, 0.7)
+	style.bg_color = guild_color
 	style.border_color = guild_alt
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
@@ -461,7 +466,7 @@ func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color
 	button.add_theme_stylebox_override("normal", style)
 
 	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = guild_color.lerp(Color.BLACK, 0.5)
+	hover.bg_color = guild_color.lerp(Color.WHITE, 0.15)
 	button.add_theme_stylebox_override("hover", hover)
 
 	button.add_theme_color_override("font_color", guild_alt)
@@ -522,6 +527,23 @@ func _highlight_active_filter(row: HBoxContainer, active_index: int) -> void:
 			dim_style.bg_color = dim_style.border_color.lerp(Color.BLACK, 0.7)
 			dim_style.set_border_width_all(1)
 			button.add_theme_stylebox_override("normal", dim_style)
+
+## Guild buttons keep their faction primary fill as the background regardless of
+## selection state — unlike _highlight_active_filter, which derives the fill from
+## the border. The active guild is marked with a thicker alt-colored border.
+func _highlight_guild_row(row: HBoxContainer, active_index: int) -> void:
+	for i: int in range(1, row.get_child_count()):
+		var button: Button = row.get_child(i) as Button
+		if button == null:
+			continue
+		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		if base_style == null:
+			continue
+		var style: StyleBoxFlat = base_style.duplicate()
+		style.bg_color = button.get_meta("fill_color", style.bg_color)
+		style.border_color = button.get_meta("alt_color", style.border_color)
+		style.set_border_width_all(3 if i - 1 == active_index else 1)
+		button.add_theme_stylebox_override("normal", style)
 
 func _highlight_active_sort() -> void:
 	var sort_fields: Array[String] = ["name", "guild", "rarity", "hp", "dmg", "shd", "spd"]
@@ -604,9 +626,9 @@ func _highlight_guild_rows() -> void:
 		s26_index = _filter_guild - 6  # CRIMSON_COVE(6) → index 0
 	else:
 		s27_index = _filter_guild - 13  # CAMPBELLCORP(13) → index 0
-	_highlight_active_filter(_guild_row_s25, s25_index)
-	_highlight_active_filter(_guild_row_s26, s26_index)
-	_highlight_active_filter(_guild_row_s27, s27_index)
+	_highlight_guild_row(_guild_row_s25, s25_index)
+	_highlight_guild_row(_guild_row_s26, s26_index)
+	_highlight_guild_row(_guild_row_s27, s27_index)
 
 # ---------------------------------------------------------------------------
 # Card grid — pool-based: toggle visibility + reorder, no instantiation
