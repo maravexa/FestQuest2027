@@ -5,35 +5,35 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Decompose"
-description = "+2 poison DMG, 100% chance to poison"
-keyword = &""
-damage_modifier = 2
+ability_name = "Backstab"
+description = "+3 DMG, DIRECT"
+keyword = &"DIRECT"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 2
-element = 3
-elemental_chance = 100
+attack_type = 0
+element = 5
+elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Wish"
-description = "+2 DEF, heal 1 friendly creature"
+ability_name = "Dark Shadows"
+description = ""
 keyword = &""
 damage_modifier = 0
-shield_modifier = 2
+shield_modifier = 3
 speed_modifier = 0
 attack_type = 0
-element = 6
+element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Rotborn"
-description = "Immune to Poison"
-keyword = &"ROTBORN"
+ability_name = "Poison Blades"
+description = "Attacks add 1 poison token"
+keyword = &"POISON_BLADES"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -44,25 +44,25 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"sl_mushroom_goddess_taylor"
-card_name = "Mushroom Goddess Taylor"
+id = &"sl_assassin_elite_jenna"
+card_name = "Assassin Elite Jenna"
 season = 0
 rarity = 3
 card_class = 0
-subclass = "Mushroom"
+subclass = "Assassin"
 faction = 5
 living_type = 0
-hp = 5
+hp = 4
 attack = 1
-defense = 2
+defense = 1
 speed = 1
 keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &"sl_mushroom_goddess_taylor"
-creature_tag = &"sl_mushroom_goddess_taylor"
+unlock_source = &"sl_assassin_elite_jenna"
+creature_tag = &"sl_assassin_elite_jenna"
 art_battle = null
 art_thumbnail = null
-flavor_text = "No one knows where she came from, just that she leaves strange miracles in her wake"
-original_csv_id = "153"
+flavor_text = "A femme fatale worth dying for (or by)"
+original_csv_id = "151"

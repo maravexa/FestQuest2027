@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c80ogsr4mbmjs"
-path="res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"
+uid="uid://dl3r7bl2crywc"
+path="res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_pirate.png"
-dest_files=["res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"]
+source_file="res://assets/card_art/s25/sl_assassin_elite_zia.png"
+dest_files=["res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"]
 
 [params]
 

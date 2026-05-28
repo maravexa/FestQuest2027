@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cek0ebqmra0km"
-path="res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"
+uid="uid://c80ogsr4mbmjs"
+path="res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_skeleton.png"
-dest_files=["res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"]
+source_file="res://assets/card_art/s25/sl_pirate_grunt.png"
+dest_files=["res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"]
 
 [params]
 

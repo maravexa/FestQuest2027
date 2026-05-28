@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dl3r7bl2crywc"
-path="res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"
+uid="uid://cek0ebqmra0km"
+path="res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_elite_assassin_zia.png"
-dest_files=["res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"]
+source_file="res://assets/card_art/s25/sl_skeleton_warrior.png"
+dest_files=["res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"]
 
 [params]
 
