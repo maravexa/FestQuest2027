@@ -14,6 +14,12 @@ extends PanelContainer
 
 signal back_requested
 
+## Deck composition limits enforced by the builder. A legal deck is exactly
+## DECK_SIZE cards with at most MAX_ICONS Icons and MAX_MINIONS Minions.
+const DECK_SIZE: int = 40
+const MAX_ICONS: int = 6
+const MAX_MINIONS: int = 20
+
 # UI references
 var _top_bar: HBoxContainer = null
 var _title_label: Label = null
@@ -30,6 +36,7 @@ var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
 var _add_button: Button = null
 var _remove_button: Button = null
+var _clear_button: Button = null
 var _save_button: Button = null
 var _saved_decks_dropdown: OptionButton = null
 var _load_button: Button = null
@@ -246,6 +253,13 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 	_remove_button.pressed.connect(_on_remove_pressed)
 	button_row.add_child(_remove_button)
 
+	_clear_button = Button.new()
+	_clear_button.text = "Clear All"
+	_clear_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clear_button.disabled = true
+	_clear_button.pressed.connect(_on_clear_pressed)
+	button_row.add_child(_clear_button)
+
 	deck_vbox.add_child(button_row)
 
 	_save_button = Button.new()
@@ -310,6 +324,10 @@ func _on_deck_item_selected(_index: int) -> void:
 func _on_add_pressed() -> void:
 	if _selected_card_def == null:
 		return
+	# Total deck size cap.
+	if _deck_card_ids.size() >= DECK_SIZE:
+		_show_status("Deck is full — %d cards is the limit." % DECK_SIZE, false)
+		return
 	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5.
 	var max_copies: int = Constants.MAX_COPIES.get(_selected_card_def.rarity, 1)
 	var current: int = _count_in_deck(_selected_card_def.id)
@@ -318,6 +336,15 @@ func _on_add_pressed() -> void:
 		var copy_word: String = "copy" if max_copies == 1 else "copies"
 		_show_status("%s cards are limited to %d %s — '%s' is at the limit." % [
 			rarity_name, max_copies, copy_word, _selected_card_def.card_name], false)
+		return
+	# Class composition caps: at most MAX_ICONS Icons, MAX_MINIONS Minions.
+	if _selected_card_def.card_class == Constants.CardClass.ICON \
+			and _count_class_in_deck(Constants.CardClass.ICON) >= MAX_ICONS:
+		_show_status("A deck can hold at most %d Icons." % MAX_ICONS, false)
+		return
+	if _selected_card_def.card_class == Constants.CardClass.MINION \
+			and _count_class_in_deck(Constants.CardClass.MINION) >= MAX_MINIONS:
+		_show_status("A deck can hold at most %d Minions." % MAX_MINIONS, false)
 		return
 	_deck_card_ids.append(_selected_card_def.id)
 	_refresh_deck_list()
@@ -332,11 +359,27 @@ func _on_remove_pressed() -> void:
 	_deck_card_ids.remove_at(index)
 	_refresh_deck_list()
 
+func _on_clear_pressed() -> void:
+	if _deck_card_ids.is_empty():
+		return
+	_deck_card_ids.clear()
+	_refresh_deck_list()
+	_show_status("Cleared the deck.", true)
+
 ## Returns how many copies of card_id are already in the working deck.
 func _count_in_deck(card_id: StringName) -> int:
 	var n: int = 0
 	for cid: StringName in _deck_card_ids:
 		if cid == card_id:
+			n += 1
+	return n
+
+## Returns how many cards of the given class are in the working deck.
+func _count_class_in_deck(card_class: Constants.CardClass) -> int:
+	var n: int = 0
+	for cid: StringName in _deck_card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card != null and card.card_class == card_class:
 			n += 1
 	return n
 
@@ -346,12 +389,26 @@ func _refresh_deck_list() -> void:
 		var card: CardDefinition = CardDatabase.get_card(cid)
 		var label: String = card.card_name if card != null else str(cid)
 		_deck_list.add_item(label)
-	_deck_count_label.text = "(%d)" % _deck_card_ids.size()
+	# Auto-select the last item so repeated Remove clicks chew through the deck
+	# without the user re-selecting after each removal.
+	if _deck_list.item_count > 0:
+		var last: int = _deck_list.item_count - 1
+		_deck_list.select(last)
+		_deck_list.ensure_current_is_visible()
+	var count: int = _deck_card_ids.size()
+	_deck_count_label.text = "(%d/%d  %dI %dM)" % [
+		count, DECK_SIZE,
+		_count_class_in_deck(Constants.CardClass.ICON),
+		_count_class_in_deck(Constants.CardClass.MINION)]
+	var at_size: bool = count == DECK_SIZE
+	_deck_count_label.add_theme_color_override(
+		"font_color", Color("#66CC66") if at_size else Color(0.7, 0.7, 0.8))
 	_update_button_state()
 
 func _update_button_state() -> void:
 	_add_button.disabled = _selected_card_def == null
 	_remove_button.disabled = _deck_list.get_selected_items().is_empty()
+	_clear_button.disabled = _deck_card_ids.is_empty()
 
 # ---------------------------------------------------------------------------
 # Save / load
@@ -362,8 +419,15 @@ func _on_save_pressed() -> void:
 	if deck_name.is_empty():
 		_show_status("Enter a deck name before saving.", false)
 		return
-	if _deck_card_ids.is_empty():
-		_show_status("Add at least one card before saving.", false)
+	if _deck_card_ids.size() != DECK_SIZE:
+		_show_status("A deck must have exactly %d cards to save (currently %d)." % [
+			DECK_SIZE, _deck_card_ids.size()], false)
+		return
+	if _count_class_in_deck(Constants.CardClass.ICON) > MAX_ICONS:
+		_show_status("A deck can hold at most %d Icons." % MAX_ICONS, false)
+		return
+	if _count_class_in_deck(Constants.CardClass.MINION) > MAX_MINIONS:
+		_show_status("A deck can hold at most %d Minions." % MAX_MINIONS, false)
 		return
 	var deck: DeckDefinition = DeckDefinition.new()
 	deck.deck_name = deck_name
