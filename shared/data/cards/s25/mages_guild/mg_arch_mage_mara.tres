@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Stormbolt"
-description = "+5 DMG to one target, always applies 2 storm stacks"
+description = "+5 DMG to one target, always applies 1 storm stack"
 keyword = &""
 damage_modifier = 5
 shield_modifier = 0
@@ -20,7 +20,7 @@ elemental_resistances = Array[int]([])
 script = ExtResource("2_ability")
 ability_name = "Greater Ward"
 description = "+6 DEF, 50% magic resist"
-keyword = &""
+keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 6
 speed_modifier = 0
@@ -28,6 +28,7 @@ attack_type = 1
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([4])
+resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

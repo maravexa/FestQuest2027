@@ -13,7 +13,7 @@ shield_modifier = 0
 speed_modifier = 0
 attack_type = 1
 element = 2
-elemental_chance = 0
+elemental_chance = 50
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]

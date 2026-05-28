@@ -28,11 +28,12 @@ attack_type = 1
 element = 4
 elemental_chance = 0
 elemental_resistances = Array[int]([])
+resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 Damage per friendly ICON (excluding self)"
+description = "+2 Damage per friendly ICON (including self)"
 keyword = &"MAGIC_CIRCLE"
 damage_modifier = 0
 shield_modifier = 0

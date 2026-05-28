@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
-description = "+4 fire DMG, always applies 2 fire stacks"
+description = "+4 fire DMG, always applies 1 fire stack"
 keyword = &"SPLASH"
 damage_modifier = 4
 shield_modifier = 0
@@ -32,7 +32,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 Damage per friendly ICON (excluding self)"
+description = "+2 Damage per friendly ICON (including self)"
 keyword = &"MAGIC_CIRCLE"
 damage_modifier = 0
 shield_modifier = 0

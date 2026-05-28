@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionMagic"
-description = "+3 spell DMG for next turn"
+description = "+2 spell DMG for next turn"
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0

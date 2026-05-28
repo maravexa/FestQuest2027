@@ -66,7 +66,7 @@ const BACK_ROW_SIZE: int  = 4
 # ---------------------------------------------------------------------------
 # Player HP and hand limits
 # ---------------------------------------------------------------------------
-const PLAYER_MAX_HP: int        = 40
+const PLAYER_MAX_HP: int        = 100
 const SPAWN_POINTS_PER_TURN: int = 3
 const CARDS_DRAWN_PER_TURN: int  = 3
 const MAX_HAND_SIZE: int         = 7
