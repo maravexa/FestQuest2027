@@ -191,8 +191,8 @@
 	"default_life_state": "LIVING"
   },
   {
-	"id": "il_trebuchet",
-	"name": "Trebuchet",
+	"id": "il_imperial_trebuchet",
+	"name": "Imperial Trebuchet",
 	"original_csv_id": "11",
 	"guild": "IMPERIAL_LEGION",
 	"color": "RED",

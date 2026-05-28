@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Spice Rack"
+ability_name = "Spoon Smack"
 description = "+3 DMG"
 keyword = &""
 damage_modifier = 3

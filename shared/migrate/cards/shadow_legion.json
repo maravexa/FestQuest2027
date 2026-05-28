@@ -347,8 +347,8 @@
 	"default_life_state": "LIVING"
   },
   {
-	"id": "sl_mr_spookybones",
-	"name": "Mr Spookybones",
+	"id": "sl_giant_skeleton",
+	"name": "Giant Skeleton",
 	"original_csv_id": "161",
 	"guild": "SHADOW_LEGION",
 	"color": "BLACK",
