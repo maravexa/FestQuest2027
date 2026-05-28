@@ -69,7 +69,15 @@ enum ElementType {
 enum AttackType {
 	MELEE  = 0,
 	RANGED = 1,
-	SPELL  = 2,
+}
+
+# ---------------------------------------------------------------------------
+# Attack type → emoji glyph (shown on attack/defense cells so players can tell
+# melee from ranged abilities at a glance)
+# ---------------------------------------------------------------------------
+const ATTACK_TYPE_EMOJI: Dictionary = {
+	AttackType.MELEE:  "👊",
+	AttackType.RANGED: "🏹",
 }
 
 enum LoreType {

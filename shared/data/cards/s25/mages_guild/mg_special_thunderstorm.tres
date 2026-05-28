@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "3 storm damage to all enemies. 25% chance to stun (apply 1 storm stack) per target"
-attack_type = 2
+attack_type = 1
 element = 1
 elemental_chance = 33
 
