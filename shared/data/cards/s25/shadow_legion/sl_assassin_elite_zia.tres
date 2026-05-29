@@ -23,8 +23,8 @@ script = ExtResource("2_ability")
 ability_name = "Vanish"
 description = "50% chance to dodge"
 keyword = &"DODGE"
-dodge_chance = 0.5
 shield_modifier = 2
+dodge_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

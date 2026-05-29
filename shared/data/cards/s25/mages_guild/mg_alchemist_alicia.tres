@@ -22,10 +22,10 @@ script = ExtResource("2_ability")
 ability_name = "Landstrider"
 description = "50% chance to dodge incoming attacks"
 keyword = &"DODGE"
-dodge_chance = 0.5
 shield_modifier = 2
 attack_type = 1
 element = 4
+dodge_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
