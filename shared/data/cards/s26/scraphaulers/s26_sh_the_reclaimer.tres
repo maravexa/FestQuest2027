@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Reclaim Strike"
-description = "SKEWER damage + strip 1 GEAR from target, add to your hand."
+description = "SHRED damage + strip 1 GEAR from target, add to your hand."
 keyword = &"SALVAGE"
 damage_modifier = 3
 shield_modifier = 0

@@ -755,7 +755,7 @@ func _on_creature_frozen(card: TCGCardInstance) -> void:
 	_refresh_all()
 
 func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
-	var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Magic", "Physical", "Heal", "Sanguine", "Hex", "Skewer"]
+	var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Magic", "Physical", "Heal", "Sanguine", "Hex", "Shred"]
 	var elem_label: String = elem_names[element] if element < elem_names.size() else "Unknown"
 	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, elem_label, new_count], "elements")
 	_refresh_all()
@@ -840,7 +840,7 @@ func _get_floating_text_color(element: Constants.ElementType) -> Color:
 			return Color("#44FF44")
 		Constants.ElementType.HEX:
 			return Color("#AA44FF")
-		Constants.ElementType.SKEWER:
+		Constants.ElementType.SHRED:
 			return Color("#BB6600")
 		_:
 			return Color.WHITE

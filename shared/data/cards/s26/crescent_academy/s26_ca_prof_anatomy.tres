@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Precise Strike"
-description = "SKEWER damage, bypassing DEF."
+description = "SHRED damage, bypassing DEF."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0

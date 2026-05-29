@@ -63,7 +63,7 @@ enum ElementType {
 	HEAL      = 6,
 	SANGUINE  = 7,
 	HEX       = 8,
-	SKEWER    = 9,
+	SHRED     = 9,
 }
 
 enum AttackType {
@@ -162,7 +162,7 @@ const DEBUG_ENCRYPTED_INVENTORY: Array[String] = [
 # ---------------------------------------------------------------------------
 const STACKING_ELEMENTS: Array[ElementType] = [
 	ElementType.FIRE, ElementType.STORM, ElementType.FROST,
-	ElementType.POISON, ElementType.HEX, ElementType.SKEWER,
+	ElementType.POISON, ElementType.HEX, ElementType.SHRED,
 ]
 
 # ---------------------------------------------------------------------------
@@ -186,7 +186,7 @@ const ELEMENT_EFFECTS: Dictionary = {
 	ElementType.HEAL:     "Restores creature HP",
 	ElementType.SANGUINE: "Drains max HP",
 	ElementType.HEX:      "Reduces effective attack per stack",
-	ElementType.SKEWER:   "Reduces effective shield per stack",
+	ElementType.SHRED:    "Reduces effective shield per stack",
 }
 
 # ---------------------------------------------------------------------------
@@ -339,5 +339,5 @@ const ELEMENT_COLORS: Dictionary = {
 	ElementType.HEAL:     Color(0.3, 0.9, 0.3),
 	ElementType.SANGUINE: Color(0.5, 0.0, 0.1),
 	ElementType.HEX:      Color(0.2, 0.1, 0.9),
-	ElementType.SKEWER:   Color("#555555"),
+	ElementType.SHRED:    Color("#555555"),
 }

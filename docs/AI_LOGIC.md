@@ -52,7 +52,7 @@ All AI decisions use scoring functions that combine personality weights + deck p
 ### Imperial: Siege (momentum), Formation (stat wall), Hunters (anti-undead)
 ### Mages: Flame (fire stacks), Storm (stun), Frost (freeze)
 ### Trashfighters: Poison (true damage), Heal (growth), Speed (multi-attack)
-### Bards: Fire Dance (acrobat), Hex (debuff damage), Skewer (debuff shields)
+### Bards: Fire Dance (acrobat), Hex (debuff damage), Shred (debuff shields)
 ### Gourmet: Fire Chef (resist + heal), Frost Chef (parry + heal), Sustain (pure heal)
 ### Shadow: Assassin (direct + stealth), Pirate (loot), Undead (lifesteal + sanguine)
 
