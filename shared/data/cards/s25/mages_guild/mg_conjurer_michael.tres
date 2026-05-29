@@ -19,6 +19,13 @@ keyword = &"GRAVE_ROB"
 shield_modifier = 2
 element = 4
 
+[sub_resource type="Resource" id="CardAbility_class"]
+script = ExtResource("2_ability")
+ability_name = "Soul Trap"
+description = "+1 DMG per kill"
+keyword = &"BLOODLUST"
+element = 4
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_conjurer_michael"
@@ -32,6 +39,7 @@ attack = 3
 defense = 2
 attack_ability = SubResource("CardAbility_attack")
 defense_ability = SubResource("CardAbility_defense")
+class_ability = SubResource("CardAbility_class")
 creature_tag = &"mg_conjurer_michael"
 flavor_text = "The mage who can trap your soul"
 original_csv_id = "40"

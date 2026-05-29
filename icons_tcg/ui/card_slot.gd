@@ -652,7 +652,7 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 	_style_cell(_portrait_atk_cell, _portrait_atk_mod_container, atk_color, atk_ability, true)
 	_style_cell(_portrait_def_cell, _portrait_def_mod_container, def_color, def_ability, false)
 
-func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, _is_attack_cell: bool) -> void:
+func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
 	# Element bg + guild accent border
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
@@ -683,7 +683,7 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	mod_container.add_child(inner)
 
 	if ability != null:
-		_add_attack_type_icon(inner, ability)
+		_add_attack_type_icon(inner, ability, is_attack_cell)
 		if ability.damage_modifier != 0:
 			_add_modifier_pill(inner, ability.damage_modifier, STAT_COLORS.dmg)
 		if ability.shield_modifier != 0:
@@ -693,10 +693,26 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 		if ability.health_modifier != 0:
 			_add_modifier_pill(inner, ability.health_modifier, STAT_COLORS.hp)
 
-func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility) -> void:
+func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_attack_cell: bool) -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
 	if tex == null:
 		return
+	# Bordered background matching the stat-modifier pills: always red in the
+	# attack cell, always blue in the defense cell, with a black border.
+	var bg := PanelContainer.new()
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = STAT_COLORS.dmg if is_attack_cell else STAT_COLORS.shd
+	bg_style.set_corner_radius_all(3)
+	bg_style.set_border_width_all(1)
+	bg_style.border_color = Color.BLACK
+	bg_style.content_margin_top = 1
+	bg_style.content_margin_bottom = 1
+	bg_style.content_margin_left = 2
+	bg_style.content_margin_right = 2
+	bg.add_theme_stylebox_override("panel", bg_style)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.add_child(bg)
+
 	var icon := TextureRect.new()
 	icon.texture = tex
 	icon.custom_minimum_size = Vector2(24, 24)
@@ -704,7 +720,7 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility) -> vo
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	container.add_child(icon)
+	bg.add_child(icon)
 
 func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color) -> void:
 	var pill := PanelContainer.new()
