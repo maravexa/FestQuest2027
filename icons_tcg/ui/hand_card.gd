@@ -61,7 +61,7 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_font_size_override("font_size", 26)
 		lbl.add_theme_constant_override("outline_size", 5)
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
-# modifier squares use per-square Label font overrides set in _add_modifier_square
+# modifier pills use per-pill Label font overrides set in _add_modifier_pill
 	if _gear_type_label != null:
 		_gear_type_label.add_theme_font_size_override("font_size", 24)
 		_gear_type_label.add_theme_constant_override("outline_size", 4)
@@ -433,7 +433,7 @@ func _update_stance_cells(card: TCGCardInstance) -> void:
 	_style_cell(_atk_cell, _atk_mod_container, atk_color, atk_ability, true)
 	_style_cell(_def_cell, _def_mod_container, def_color, def_ability, false)
 
-func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, is_attack_cell: bool) -> void:
+func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_color: Color, ability: CardAbility, _is_attack_cell: bool) -> void:
 	# Element bg + guild accent border (fresh per call — border varies per guild)
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color
@@ -452,45 +452,27 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	for child: Node in mod_container.get_children():
 		child.queue_free()
 
-	# Single continuous pill (red for attack, blue for defense) holding the
-	# attack-type icon and every stat modifier so they share one background.
-	var pill_color: Color = Color("#CC2222") if is_attack_cell else Color("#4488FF")
-	var pill := PanelContainer.new()
-	var pill_style := StyleBoxFlat.new()
-	pill_style.bg_color = pill_color
-	pill_style.set_corner_radius_all(3)
-	pill_style.content_margin_top = 1
-	pill_style.content_margin_bottom = 1
-	pill_style.content_margin_left = 4
-	pill_style.content_margin_right = 4
-	pill.add_theme_stylebox_override("panel", pill_style)
-	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mod_container.add_child(pill)
-
+	# Attack-type icon followed by one bordered pill per modified stat. Each pill
+	# is tinted to match its stat type (HP green, DMG red, SHD blue, SPD purple);
+	# unmodified stats are omitted entirely.
 	var inner := HBoxContainer.new()
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
-	inner.add_theme_constant_override("separation", 4)
+	inner.add_theme_constant_override("separation", 3)
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_child(inner)
+	mod_container.add_child(inner)
 
 	if ability != null:
 		_add_attack_type_icon(inner, ability)
-
-	var has_modifier: bool = false
-	if ability != null:
 		if ability.damage_modifier != 0:
-			_add_modifier_square(inner, ability.damage_modifier)
-			has_modifier = true
+			_add_modifier_pill(inner, ability.damage_modifier, STAT_COLORS.dmg)
 		if ability.shield_modifier != 0:
-			_add_modifier_square(inner, ability.shield_modifier)
-			has_modifier = true
+			_add_modifier_pill(inner, ability.shield_modifier, STAT_COLORS.shd)
 		if ability.speed_modifier != 0:
-			_add_modifier_square(inner, ability.speed_modifier)
-			has_modifier = true
-
-	if not has_modifier:
-		_add_modifier_square(inner, 0)
+			_add_modifier_pill(inner, ability.speed_modifier, STAT_COLORS.spd)
+		if ability.health_modifier != 0:
+			_add_modifier_pill(inner, ability.health_modifier, STAT_COLORS.hp)
 
 func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility) -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
@@ -505,7 +487,21 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility) -> vo
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(icon)
 
-func _add_modifier_square(container: HBoxContainer, value: int) -> void:
+func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color) -> void:
+	var pill := PanelContainer.new()
+	var pill_style := StyleBoxFlat.new()
+	pill_style.bg_color = pill_color
+	pill_style.set_corner_radius_all(3)
+	pill_style.set_border_width_all(1)
+	pill_style.border_color = Color.BLACK
+	pill_style.content_margin_top = 1
+	pill_style.content_margin_bottom = 1
+	pill_style.content_margin_left = 4
+	pill_style.content_margin_right = 4
+	pill.add_theme_stylebox_override("panel", pill_style)
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.add_child(pill)
+
 	var num_label := Label.new()
 	num_label.text = ("+%d" % value) if value > 0 else str(value)
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -515,7 +511,7 @@ func _add_modifier_square(container: HBoxContainer, value: int) -> void:
 	num_label.add_theme_constant_override("outline_size", 3)
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	num_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	container.add_child(num_label)
+	pill.add_child(num_label)
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed
