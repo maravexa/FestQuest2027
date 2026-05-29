@@ -6,21 +6,21 @@
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
 ability_name = "Poisoned Dagger"
-keyword = &"DODGE_50"
 damage_modifier = 1
 element = 3
 elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Stealth 100"
-description = "Cannot be targeted on the first turn after spawning"
-keyword = &"STEALTH_100"
+ability_name = "Vanish"
+description = "50% chance to dodge"
+keyword = &"DODGE_50"
 
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
-ability_name = "Vanish"
-description = "50% chance to dodge"
+ability_name = "Pickpocket"
+description = "50% chance to steal a piece of gear from the attacker"
+keyword = &"PICKPOCKET"
 shield_modifier = 1
 
 [resource]

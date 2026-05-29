@@ -12,14 +12,15 @@ damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Stealth 100"
-description = "Cannot be targeted on the first turn after spawning"
-keyword = &"STEALTH_100"
+ability_name = "Vanish"
+description = "50% chance to dodge"
+keyword = &"DODGE_50"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pickpocket"
-description = "50% chance to steal gear from target"
+description = "50% chance to steal a piece of gear from the attacker"
+keyword = &"PICKPOCKET"
 shield_modifier = 2
 
 [resource]
