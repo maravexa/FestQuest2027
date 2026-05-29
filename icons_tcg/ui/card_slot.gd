@@ -117,13 +117,13 @@ func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
-		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_font_size_override("font_size", 26)
 		lbl.add_theme_constant_override("outline_size", 5)
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
 	# modifier squares use per-square Label font overrides set in _add_modifier_square
 	if _portrait_gear_type_label != null:
-		_portrait_gear_type_label.add_theme_font_size_override("font_size", 13)
-		_portrait_gear_type_label.add_theme_constant_override("outline_size", 3)
+		_portrait_gear_type_label.add_theme_font_size_override("font_size", 24)
+		_portrait_gear_type_label.add_theme_constant_override("outline_size", 4)
 		_portrait_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
@@ -571,15 +571,15 @@ func _update_stats_bar(
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
 		label.text = "●"
-		label.add_theme_font_size_override("font_size", 7)
+		label.add_theme_font_size_override("font_size", 13)
 		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", 2)
+		label.add_theme_constant_override("outline_size", 3)
 		label.add_theme_color_override("font_outline_color", Color.WHITE)
 	else:
 		label.text = str(value)
-		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_font_size_override("font_size", 26)
 		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_constant_override("outline_size", 5)
 		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -670,75 +670,70 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	for child: Node in mod_container.get_children():
 		child.queue_free()
 
+	# Single continuous pill (red for attack, blue for defense) holding the
+	# attack-type icon and every stat modifier so they share one background.
+	var pill_color: Color = Color("#CC2222") if is_attack_cell else Color("#4488FF")
+	var pill := PanelContainer.new()
+	var pill_style := StyleBoxFlat.new()
+	pill_style.bg_color = pill_color
+	pill_style.set_corner_radius_all(3)
+	pill_style.content_margin_top = 1
+	pill_style.content_margin_bottom = 1
+	pill_style.content_margin_left = 4
+	pill_style.content_margin_right = 4
+	pill.add_theme_stylebox_override("panel", pill_style)
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mod_container.add_child(pill)
+
+	var inner := HBoxContainer.new()
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_theme_constant_override("separation", 4)
+	inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(inner)
+
 	if ability != null:
-		_add_attack_type_icon(mod_container, ability, is_attack_cell)
+		_add_attack_type_icon(inner, ability)
 
 	var has_modifier: bool = false
 	if ability != null:
 		if ability.damage_modifier != 0:
-			_add_modifier_square(mod_container, ability.damage_modifier, Color("#CC2222"))
+			_add_modifier_square(inner, ability.damage_modifier)
 			has_modifier = true
 		if ability.shield_modifier != 0:
-			_add_modifier_square(mod_container, ability.shield_modifier, Color("#4488FF"))
+			_add_modifier_square(inner, ability.shield_modifier)
 			has_modifier = true
 		if ability.speed_modifier != 0:
-			_add_modifier_square(mod_container, ability.speed_modifier, Color("#AA44FF"))
+			_add_modifier_square(inner, ability.speed_modifier)
 			has_modifier = true
 
 	if not has_modifier:
-		if is_attack_cell:
-			_add_modifier_square(mod_container, 0, Color("#CC2222"))
-		else:
-			_add_modifier_square(mod_container, 0, Color("#4488FF"))
+		_add_modifier_square(inner, 0)
 
-func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_attack_cell: bool) -> void:
+func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility) -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
 	if tex == null:
 		return
-	var bg_color: Color = Color("#CC2222") if is_attack_cell else Color("#4488FF")
-	var square := PanelContainer.new()
-	var square_style := StyleBoxFlat.new()
-	square_style.bg_color = bg_color
-	square_style.set_corner_radius_all(2)
-	square_style.content_margin_top = 1
-	square_style.content_margin_bottom = 1
-	square_style.content_margin_left = 2
-	square_style.content_margin_right = 2
-	square.add_theme_stylebox_override("panel", square_style)
-
 	var icon := TextureRect.new()
 	icon.texture = tex
-	icon.custom_minimum_size = Vector2(12, 12)
+	icon.custom_minimum_size = Vector2(24, 24)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	square.add_child(icon)
-	container.add_child(square)
+	container.add_child(icon)
 
-func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Color) -> void:
-	var square := PanelContainer.new()
-	var square_style := StyleBoxFlat.new()
-	square_style.bg_color = stat_color
-	square_style.corner_radius_top_left = 2
-	square_style.corner_radius_top_right = 2
-	square_style.corner_radius_bottom_left = 2
-	square_style.corner_radius_bottom_right = 2
-	square_style.content_margin_top = 1
-	square_style.content_margin_bottom = 1
-	square_style.content_margin_left = 3
-	square_style.content_margin_right = 3
-	square.add_theme_stylebox_override("panel", square_style)
-
+func _add_modifier_square(container: HBoxContainer, value: int) -> void:
 	var num_label := Label.new()
 	num_label.text = ("+%d" % value) if value > 0 else str(value)
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	num_label.add_theme_font_size_override("font_size", 12)
+	num_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	num_label.add_theme_font_size_override("font_size", 24)
 	num_label.add_theme_color_override("font_color", Color.WHITE)
 	num_label.add_theme_constant_override("outline_size", 3)
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)
-
-	square.add_child(num_label)
-	container.add_child(square)
+	num_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	container.add_child(num_label)
 
 func _update_art_panel(
 	art_panel: PanelContainer,

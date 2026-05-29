@@ -408,6 +408,18 @@ func _scale_fonts() -> void:
 		if rtl:
 			rtl.add_theme_font_size_override("normal_font_size", ability_size)
 
+	# Attack-type icon overlays — sized to span ~two lines of ability text,
+	# anchored to the top-right corner of each ability cell.
+	var icon_box: float = maxf(float(ability_size) * 2.4, 20.0)
+	for icon: TextureRect in [_atk_attack_icon, _def_attack_icon]:
+		if icon:
+			var bg: Control = icon.get_parent() as Control
+			if bg:
+				bg.offset_top = 2.0
+				bg.offset_right = -2.0
+				bg.offset_left = -2.0 - icon_box
+				bg.offset_bottom = 2.0 + icon_box
+
 	# Aura and flavor (smaller contextual text)
 	if _aura_text:
 		_aura_text.add_theme_font_size_override("font_size", int(card_height * 0.018))
@@ -520,17 +532,30 @@ func _make_attack_icon_overlay(cell: PanelContainer) -> TextureRect:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cell.add_child(overlay)
 
+	# Light grey background panel for contrast, docked to the top-right corner.
+	# Its square size is set in _scale_fonts() to span ~two lines of ability text.
+	var bg: PanelContainer = PanelContainer.new()
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.82, 0.82, 0.82, 0.9)
+	bg_style.set_corner_radius_all(3)
+	bg_style.set_content_margin_all(2)
+	bg.add_theme_stylebox_override("panel", bg_style)
+	bg.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	bg.offset_top = 2.0
+	bg.offset_right = -2.0
+	bg.offset_left = -34.0
+	bg.offset_bottom = 34.0
+	bg.visible = false
+	overlay.add_child(bg)
+
 	var icon: TextureRect = TextureRect.new()
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	icon.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	icon.offset_left = -18
-	icon.offset_top = 2
-	icon.offset_right = -2
-	icon.offset_bottom = 18
-	icon.visible = false
-	overlay.add_child(icon)
+	bg.add_child(icon)
 	return icon
 
 ## Formats a stat modifier with an explicit sign so boosts read as "+N".
@@ -556,7 +581,9 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	if ability == null or (ability.ability_name == "" and ability.description == ""):
 		cell.visible = false
 		if attack_icon != null:
-			attack_icon.visible = false
+			var hidden_bg: Control = attack_icon.get_parent() as Control
+			if hidden_bg != null:
+				hidden_bg.visible = false
 		return
 	cell.visible = true
 
@@ -576,7 +603,9 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	if attack_icon != null:
 		var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
 		attack_icon.texture = tex
-		attack_icon.visible = tex != null
+		var icon_bg: Control = attack_icon.get_parent() as Control
+		if icon_bg != null:
+			icon_bg.visible = tex != null
 	var lines: String
 	if ability.ability_name != "":
 		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
