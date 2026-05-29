@@ -29,6 +29,8 @@ extends Resource
 @export var attack_ability: CardAbility
 @export var defense_ability: CardAbility
 @export var class_ability: CardAbility  ## Tied to subclass. Each subclass has one class ability.
+@export var gear_ability: CardAbility    ## Drives GEAR cards. Holds element/keyword/effect; stat boosts come from the Stats section.
+@export var special_ability: CardAbility ## Drives SPECIAL cards. Holds the spell's element, targeting modifiers, and effect text.
 
 @export_group("Collection")
 @export var unlock_source: StringName  ## Empty for non-exotics. Character ID for exotics.
@@ -56,6 +58,20 @@ func is_exotic() -> bool:
 
 func matches_season_filter(seasons: Array) -> bool:
 	return season in seasons
+
+## The ability that drives a GEAR card. Falls back to attack_ability so
+## mod-authored or unmigrated cards keep working.
+func get_gear_ability() -> CardAbility:
+	if gear_ability != null:
+		return gear_ability
+	return attack_ability
+
+## The ability that drives a SPECIAL card. Falls back to attack_ability so
+## mod-authored or unmigrated cards keep working.
+func get_special_ability() -> CardAbility:
+	if special_ability != null:
+		return special_ability
+	return attack_ability
 
 func get_attack_element() -> Constants.ElementType:
 	if attack_ability:

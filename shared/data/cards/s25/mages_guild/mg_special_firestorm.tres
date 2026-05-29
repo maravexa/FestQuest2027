@@ -22,6 +22,6 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-attack_ability = SubResource("CardAbility_1")
+special_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_special_firestorm"
 flavor_text = "The Arch Mage's signature. Everything burns."

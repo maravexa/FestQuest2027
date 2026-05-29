@@ -233,6 +233,10 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 		card.defense_ability = _convert_ability(json_data["defense_ability"])
 	if json_data.has("class_ability") and json_data["class_ability"] is Dictionary:
 		card.class_ability = _convert_ability(json_data["class_ability"])
+	if json_data.has("gear_ability") and json_data["gear_ability"] is Dictionary:
+		card.gear_ability = _convert_ability(json_data["gear_ability"])
+	if json_data.has("special_ability") and json_data["special_ability"] is Dictionary:
+		card.special_ability = _convert_ability(json_data["special_ability"])
 
 	card.creature_tag = StringName("mod_%s_%s" % [mod_id, raw_id])
 
@@ -247,6 +251,7 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	ability.damage_modifier = json_ability.get("damage_modifier", 0)
 	ability.shield_modifier = json_ability.get("shield_modifier", 0)
 	ability.speed_modifier = json_ability.get("speed_modifier", 0)
+	ability.health_modifier = json_ability.get("health_modifier", 0)
 	ability.attack_type = ATTACK_TYPE_MAP.get(json_ability.get("attack_type", "MELEE"), Constants.AttackType.MELEE)
 	ability.element = ELEMENT_MAP.get(json_ability.get("element", "PHYSICAL"), Constants.ElementType.PHYSICAL)
 	ability.elemental_chance = json_ability.get("elemental_chance", 0)

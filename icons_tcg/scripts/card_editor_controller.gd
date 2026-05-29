@@ -1265,6 +1265,7 @@ func _ability_to_json(ability: CardAbility) -> Dictionary:
 		"damage_modifier": ability.damage_modifier,
 		"shield_modifier": ability.shield_modifier,
 		"speed_modifier": ability.speed_modifier,
+		"health_modifier": ability.health_modifier,
 		"attack_type": Constants.AttackType.keys()[ability.attack_type],
 		"element": Constants.ElementType.keys()[ability.element],
 		"elemental_chance": ability.elemental_chance,

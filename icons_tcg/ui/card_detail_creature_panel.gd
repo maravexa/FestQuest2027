@@ -441,7 +441,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_current_guild_accent = Constants.GUILD_ALT_COLORS.get(card.definition.faction, _current_guild_accent)
 
 	# Stats — live effective values (large colored numbers)
-	_hp_stat.text = "%d / %d" % [card.current_hp, card.max_hp]
+	_hp_stat.text = "%d / %d" % [card.current_hp, card.get_effective_max_hp()]
 	_dmg_stat.text = str(card.get_effective_attack())
 	_shd_stat.text = "%d / %d" % [card.current_shield, card.get_effective_shield()]
 	_spd_stat.text = str(card.get_effective_speed())
@@ -461,11 +461,24 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 		_art_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 		_art_fallback.visible = true
 
-	# Abilities — ATK/DEF side by side with element colors, CLASS full width below
-	# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
-	_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK")
-	_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF")
-	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction)
+	# Abilities — layout depends on card class.
+	#   GEAR / SPECIAL cards carry a single ability and render one full-width cell
+	#   (labelled GEAR / SPECIAL) instead of the creature ATK/DEF/CLASS triplet.
+	#   Creatures (ICON / MINION) show ATK/DEF side by side with CLASS full width below.
+	match card.definition.card_class:
+		Constants.CardClass.GEAR:
+			_style_gear_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition)
+			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
+			_class_ability_cell.visible = false
+		Constants.CardClass.SPECIAL:
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL")
+			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
+			_class_ability_cell.visible = false
+		_:
+			# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK")
+			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF")
+			_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction)
 
 	_update_flavor_text(card)
 	_update_type_rarity(card)
@@ -623,6 +636,62 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	if ability.description != "" and ability.description != ability.ability_name:
 		lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines
+
+## Hides an ability cell and its attack-type icon overlay.
+func _hide_ability_cell(cell: PanelContainer, attack_icon: TextureRect) -> void:
+	cell.visible = false
+	if attack_icon != null:
+		var bg: Control = attack_icon.get_parent() as Control
+		if bg != null:
+			bg.visible = false
+
+## Render a GEAR card's cell. The stat boost comes from the card's Stats section
+## (the source of truth); the gear ability only contributes element, keyword, and
+## descriptive text.
+func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, card_def: CardDefinition) -> void:
+	cell.visible = true
+	var ability: CardAbility = card_def.get_gear_ability()
+	var element: Constants.ElementType = ability.element if ability != null else Constants.ElementType.PHYSICAL
+
+	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#947A66"))
+	var style := StyleBoxFlat.new()
+	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
+	style.border_color = _current_guild_accent
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	cell.add_theme_stylebox_override("panel", style)
+
+	if attack_icon != null:
+		var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type) if ability != null else null
+		attack_icon.texture = tex
+		var icon_bg: Control = attack_icon.get_parent() as Control
+		if icon_bg != null:
+			icon_bg.visible = tex != null
+
+	var lines: String = "[b]GEAR[/b]\n"
+	var stat_parts: Array[String] = []
+	if card_def.attack != 0:
+		stat_parts.append("[color=#CC2222]%s ATK[/color]" % _format_modifier(card_def.attack))
+	if card_def.defense != 0:
+		stat_parts.append("[color=#4488FF]%s DEF[/color]" % _format_modifier(card_def.defense))
+	if card_def.speed != 0:
+		stat_parts.append("[color=#AA44FF]%s SPD[/color]" % _format_modifier(card_def.speed))
+	var hp_boost: int = card_def.hp + (ability.health_modifier if ability != null else 0)
+	if hp_boost != 0:
+		stat_parts.append("[color=#22CC22]%s HP[/color]" % _format_modifier(hp_boost))
+	if not stat_parts.is_empty():
+		lines += " ".join(stat_parts) + "\n"
+	if element != Constants.ElementType.PHYSICAL:
+		lines += "%s\n" % Constants.ElementType.keys()[element]
+	if ability != null and ability.elemental_chance > 0:
+		lines += "%d%% elemental\n" % ability.elemental_chance
+	if ability != null and ability.description != "":
+		lines += ability.description
+	text_label.bbcode_text = lines.strip_edges()
 
 ## Show or hide the CLASS ability cell.
 ## Hidden when ability is null — class ability is optional per the card schema.

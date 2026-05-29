@@ -468,10 +468,11 @@ static func get_splash_preview(
 	var radius: int = card_def.splash_radius if card_def.splash_radius > 0 else 1
 	var decay: int = card_def.splash_decay
 
-	# For damage preview use attack_ability.damage_modifier; for stun cards use 1 as indicator
+	# For damage preview use the special ability's damage_modifier; for stun cards use 1 as indicator
 	var base_value: int = 1
-	if card_def.attack_ability and card_def.attack_ability.damage_modifier > 0:
-		base_value = card_def.attack_ability.damage_modifier
+	var special_ability: CardAbility = card_def.get_special_ability()
+	if special_ability and special_ability.damage_modifier > 0:
+		base_value = special_ability.damage_modifier
 
 	var center_pos: Dictionary = board_state.find_card_position(center_target)
 	if center_pos.is_empty():

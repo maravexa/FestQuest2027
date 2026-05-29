@@ -1041,9 +1041,10 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 
 func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	# Offensive POISON-element potions can target any creature (friendly or enemy)
+	var poison_gear_ability: CardAbility = gear_card.definition.get_gear_ability()
 	var is_poison_potion: bool = (gear_card.definition.subclass.to_lower() == "potion"
-		and gear_card.definition.attack_ability != null
-		and gear_card.definition.attack_ability.element == Constants.ElementType.POISON)
+		and poison_gear_ability != null
+		and poison_gear_ability.element == Constants.ElementType.POISON)
 
 	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
 	if is_poison_potion:
