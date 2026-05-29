@@ -14,7 +14,8 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Vanish"
 description = "50% chance to dodge"
-keyword = &"DODGE_50"
+keyword = &"DODGE"
+dodge_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")

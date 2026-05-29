@@ -20,7 +20,8 @@ keyword = &"GRACEFUL_TRANSITIONS"
 script = ExtResource("2_ability")
 ability_name = "Smokescreen"
 description = "50% chance to dodge"
-keyword = &"DODGE_50"
+keyword = &"DODGE"
+dodge_chance = 0.5
 shield_modifier = 1
 
 [resource]

@@ -141,7 +141,7 @@ static func _row_has_alive(row: Array) -> bool:
 			return true
 	return false
 
-## Checks the target's combined dodge chance (DODGE_50 / DODGE_25 + buff). Returns true if dodged.
+## Checks the target's combined dodge chance (DODGE ability + buff). Returns true if dodged.
 static func _check_dodge(target: TCGCardInstance) -> bool:
 	var chance: float = target.get_dodge_chance()
 	return chance > 0.0 and randf() < chance

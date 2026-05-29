@@ -938,7 +938,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 
-	# Step 2: DODGE check — combined keyword (DODGE_50 / DODGE_25) + buff chance, capped at 100%
+	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at 100%
 	var dodge_chance: float = target.get_dodge_chance()
 
 	if dodge_chance > 0.0 and randf() < dodge_chance:
@@ -1274,19 +1274,7 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 ## Use this for parameterized keywords (RESIST, STUN) where resist_percent / stun_chance
 ## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_shovel).
 static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
-	for ability: Variant in [card.definition.attack_ability, card.definition.defense_ability, card.definition.class_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == keyword:
-			return ab
-	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
-		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
-			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
-			var ab: CardAbility = ability as CardAbility
-			if ab != null and ab.keyword == keyword:
-				return ab
-	return null
+	return card.find_ability_with_keyword(keyword)
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
 ## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in

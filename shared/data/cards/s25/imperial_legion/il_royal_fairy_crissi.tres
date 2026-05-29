@@ -20,7 +20,8 @@ keyword = &"INSPIRATION"
 script = ExtResource("2_ability")
 ability_name = "Pixie Dust"
 description = "50% chance to dodge"
-keyword = &"DODGE_50"
+keyword = &"DODGE"
+dodge_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

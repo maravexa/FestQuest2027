@@ -20,7 +20,8 @@ keyword = &"POISON_BLADES"
 script = ExtResource("2_ability")
 ability_name = "Vanish"
 description = "50% chance to dodge"
-keyword = &"DODGE_50"
+keyword = &"DODGE"
+dodge_chance = 0.5
 shield_modifier = 2
 
 [resource]
