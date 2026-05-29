@@ -55,8 +55,11 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 			if ally.is_alive() and ally != creature:
 				bonuses["damage"] += 1
 
-	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION)
-	if creature.has_keyword(&"COMMAND"):
+	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION).
+	# COMMAND lives on the attack_ability, so its damage bonus only applies while the
+	# commander is in ATTACK stance — mirroring how attack_ability.damage_modifier is gated.
+	# Other damage auras (VALOR, RALLY, COMPANION, etc.) are intentionally stance-agnostic.
+	if creature.has_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
 		for ally: TCGCardInstance in allies:
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
 				bonuses["damage"] += 1
@@ -109,7 +112,7 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 		if ally_count > 0:
 			descriptions.append("ENERGY_SIPHON: +%d DMG from %d friendly creatures" % [ally_count, ally_count])
 
-	if creature.has_keyword(&"COMMAND"):
+	if creature.has_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
 		var minion_count: int = 0
 		for ally: TCGCardInstance in allies:
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
