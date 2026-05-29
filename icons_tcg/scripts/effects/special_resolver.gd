@@ -361,12 +361,11 @@ static func resolve_special(
 	return results
 
 
-## Resolves an on-spawn "enters play" creature ability, dispatched by card id.
-## Conjurer Michael's "Conjure Minion" reuses the exact Grave Robbing logic path:
-## it raises the most valuable creature from the OPPONENT's graveyard onto the caster's
-## side as Undead. Returns the same result dict shape as resolve_special().
-static func resolve_spawn_effect(
-	card: TCGCardInstance,
+## Resolves a "graveyard attack" — a GRAVE_ROB creature (e.g. Conjurer Michael's Conjure Minion)
+## spends a combat action to reuse the exact Grave Robbing logic path: raise the most valuable
+## creature from the OPPONENT's graveyard onto the caster's side as Undead. is_player is the side
+## performing the conjure. Returns the same result dict shape as resolve_special().
+static func resolve_graveyard_attack(
 	board_state: TCGBoardState,
 	is_player: bool
 ) -> Dictionary:
@@ -378,24 +377,20 @@ static func resolve_spawn_effect(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
-	match card.definition.id:
-		&"mg_conjurer_michael":
-			# Same logic path as &"sl_special_grave_robbing": steal from opponent graveyard,
-			# raise as undead on the caster's side. Guard against an empty graveyard so we
-			# don't emit a spurious warning on every spawn.
-			if _graveyard_has_creature(board_state.get_graveyard(not is_player)):
-				_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
-			else:
-				results["special_effect"] = "no_target"
-		_:
-			pass
+	# Same logic path as &"sl_special_grave_robbing": steal from the opponent's graveyard and
+	# raise as undead on the caster's side. Guarded so we never warn on an empty graveyard.
+	if can_conjure_from_graveyard(board_state, is_player):
+		_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+	else:
+		results["special_effect"] = "no_target"
 
 	return results
 
 
-## Returns true if the graveyard holds at least one non-Special, non-Gear creature.
-static func _graveyard_has_creature(graveyard: Array[TCGCardInstance]) -> bool:
-	for card: TCGCardInstance in graveyard:
+## Returns true if the side `is_player` can conjure — i.e. the OPPONENT's graveyard holds at
+## least one non-Special, non-Gear creature to raise. Used by combat UI/AI to gate the action.
+static func can_conjure_from_graveyard(board_state: TCGBoardState, is_player: bool) -> bool:
+	for card: TCGCardInstance in board_state.get_graveyard(not is_player):
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
 			return true

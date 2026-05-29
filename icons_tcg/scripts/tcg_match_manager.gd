@@ -34,6 +34,7 @@ signal element_stack_applied(target: TCGCardInstance, element: Constants.Element
 signal shield_reset(card: TCGCardInstance, shield_value: int)
 signal gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance)
 signal special_played(card: TCGCardInstance, result: Dictionary)
+signal conjure_resolved(attacker: TCGCardInstance, result: Dictionary)
 
 signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType)
 
@@ -370,25 +371,8 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	active_spawn_points -= cost
 	match_stats["player_creatures_spawned"] += 1
 	creature_spawned.emit(card, target_row, slot)
-	_resolve_creature_spawn_effect(card, true)
 	ai_controller.record_opponent_play(card)
 	return true
-
-## Resolves an "enters play" creature ability after a successful spawn (e.g. Conjurer Michael's
-## Conjure Minion, which uses the Grave Robbing logic path). Only fires for creatures carrying the
-## GRAVE_ROB keyword; the SpecialResolver dispatches the actual effect by card id. Any creatures
-## the effect places on the board are surfaced via creature_spawned so the UI refreshes/logs them.
-func _resolve_creature_spawn_effect(card: TCGCardInstance, is_player: bool) -> void:
-	if not card.has_keyword(&"GRAVE_ROB"):
-		return
-	var results: Dictionary = SpecialResolver.resolve_spawn_effect(card, board_state, is_player)
-	for hit: Dictionary in results.get("targets_hit", []):
-		var creature: TCGCardInstance = hit.get("creature")
-		if creature == null:
-			continue
-		var pos: Dictionary = board_state.find_card_position(creature)
-		if not pos.is_empty():
-			creature_spawned.emit(creature, pos["row"], pos["slot"])
 
 ## Player request: equip gear from hand onto a creature.
 func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
@@ -554,15 +538,11 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				var ai_spawned: bool = false
 				if board_state.place_creature(card, target_row, slot, false):
 					ai_hand.remove_at(idx)
 					active_spawn_points -= cost
 					match_stats["opponent_creatures_spawned"] += 1
-					ai_spawned = true
 				creature_spawned.emit(card, target_row, slot)
-				if ai_spawned:
-					_resolve_creature_spawn_effect(card, false)
 			"equip":
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
@@ -703,6 +683,52 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	# Resume combat — player freely picks next attacker
 	_resume_free_order_combat(attacker)
 
+## Player request: a GRAVE_ROB creature "attacks the graveyard" instead of an enemy, spending
+## one combat action to raise a creature from the opponent's graveyard (the Grave Robbing logic
+## path). Returns true if the conjure was performed (and a combat turn consumed).
+func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
+	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
+		return false
+	if not _waiting_for_player_combat:
+		return false
+	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
+		return false
+	if not attacker.has_keyword(&"GRAVE_ROB"):
+		return false
+	# Nothing to raise — don't consume the turn; let the player pick another action.
+	if not SpecialResolver.can_conjure_from_graveyard(board_state, true):
+		return false
+
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+
+	attacker.switch_stance(chosen_stance)
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
+
+	_resolve_conjure_minion(attacker, true)
+	attacker.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+	if _check_hp_death():
+		return true
+
+	_resume_free_order_combat(attacker)
+	return true
+
+## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
+## via creature_spawned so the board refreshes and logs it.
+func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool) -> void:
+	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player)
+	conjure_resolved.emit(attacker, results)
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null:
+			continue
+		var pos: Dictionary = board_state.find_card_position(creature)
+		if not pos.is_empty():
+			creature_spawned.emit(creature, pos["row"], pos["slot"])
+
 ## Resolves a single direct-damage hit from one creature to the opponent player.
 ## Returns {"damage": int, "dead": bool}. The caller is responsible for looping
 ## over selected attackers and inserting delays between hits.
@@ -784,6 +810,21 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 	for attacker: TCGCardInstance in attackers:
 		while attacker.can_attack():
+			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a creature
+			# from the player's graveyard. Self-limits as the graveyard empties.
+			if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(board_state, false):
+				if not attacker._combat_turns_set:
+					attacker._combat_turns_set = true
+					attacker.combat_turns_remaining = attacker.get_effective_speed()
+				if ai_action_delay > 0.0 and is_inside_tree():
+					await get_tree().create_timer(ai_action_delay).timeout
+				_resolve_conjure_minion(attacker, false)
+				attacker.combat_turns_remaining -= 1
+				_cleanup_dead_creatures()
+				if _check_hp_death():
+					return
+				continue
+
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
 			if targets.is_empty():
 				if not attacker._combat_turns_set:
