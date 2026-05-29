@@ -1515,7 +1515,7 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 		_resolve_splash_heal(attacker, target, heal_amount)
 
 ## Resolves a Cleanse "attack": removes up to `count` negative element-token stacks from the
-## target (Fire, Poison, Frost, Storm, Hex, Skewer — every entry in element_stacks is a debuff),
+## target (Fire, Poison, Frost, Storm, Hex, Shred — every entry in element_stacks is a debuff),
 ## working across elements until `count` tokens have been stripped. Deals no damage or healing.
 func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count: int, keyword_events: Array[Dictionary]) -> void:
 	var removed: int = 0

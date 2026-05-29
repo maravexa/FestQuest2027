@@ -464,7 +464,7 @@ class _DebugCreatureEditor extends PanelContainer:
 		elem_grid.add_theme_constant_override("v_separation", 4)
 		vbox.add_child(elem_grid)
 
-		var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Hex", "Skewer"]
+		var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Hex", "Shred"]
 		for i: int in range(Constants.STACKING_ELEMENTS.size()):
 			var element: Constants.ElementType = Constants.STACKING_ELEMENTS[i]
 			var e_lbl := Label.new()

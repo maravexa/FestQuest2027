@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ddvkmdb8yun1g"
-path="res://.godot/imported/ca_skewer_scholar.png-1fcd4c5df953a926e4546717f2c9dd58.ctex"
+uid="uid://dyh3e0a3dd4ht"
+path="res://.godot/imported/mg_stormy_darkcloud.png-b811d49dddbaf81af39e53924c53fcee.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s26/ca_skewer_scholar.png"
-dest_files=["res://.godot/imported/ca_skewer_scholar.png-1fcd4c5df953a926e4546717f2c9dd58.ctex"]
+source_file="res://assets/card_art/s25/mg_stormy_darkcloud.png"
+dest_files=["res://.godot/imported/mg_stormy_darkcloud.png-b811d49dddbaf81af39e53924c53fcee.ctex"]
 
 [params]
 

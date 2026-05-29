@@ -12,11 +12,11 @@ const ELEMENT_ADVANTAGES: Dictionary = {
 	Constants.ElementType.FROST:    {Constants.ElementType.POISON: 1.5, Constants.ElementType.FIRE: 0.5},
 	Constants.ElementType.POISON:   {Constants.ElementType.HEAL: 1.5, Constants.ElementType.SANGUINE: 0.5},
 	Constants.ElementType.MAGIC:    {Constants.ElementType.HEX: 1.5, Constants.ElementType.PHYSICAL: 0.5},
-	Constants.ElementType.PHYSICAL: {Constants.ElementType.MAGIC: 0.5, Constants.ElementType.SKEWER: 1.5},
+	Constants.ElementType.PHYSICAL: {Constants.ElementType.MAGIC: 0.5, Constants.ElementType.SHRED: 1.5},
 	Constants.ElementType.HEAL:     {Constants.ElementType.SANGUINE: 1.5, Constants.ElementType.POISON: 0.5},
 	Constants.ElementType.SANGUINE: {Constants.ElementType.HEX: 1.5, Constants.ElementType.HEAL: 0.5},
 	Constants.ElementType.HEX:      {Constants.ElementType.MAGIC: 1.5, Constants.ElementType.SANGUINE: 0.5},
-	Constants.ElementType.SKEWER:   {Constants.ElementType.STORM: 1.5, Constants.ElementType.PHYSICAL: 0.5},
+	Constants.ElementType.SHRED:    {Constants.ElementType.STORM: 1.5, Constants.ElementType.PHYSICAL: 0.5},
 }
 
 ## Returns the element effectiveness multiplier for attacker vs defender.

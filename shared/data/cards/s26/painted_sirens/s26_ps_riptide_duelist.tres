@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Riptide Slash"
-description = "SKEWER damage. Deals double damage if target is already Charmed."
+description = "SHRED damage. Deals double damage if target is already Charmed."
 keyword = &"NOTE_C"
 damage_modifier = 2
 shield_modifier = 0

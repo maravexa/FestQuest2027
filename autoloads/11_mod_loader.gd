@@ -53,7 +53,7 @@ const ELEMENT_MAP := {
 	"HEAL": Constants.ElementType.HEAL,
 	"SANGUINE": Constants.ElementType.SANGUINE,
 	"HEX": Constants.ElementType.HEX,
-	"SKEWER": Constants.ElementType.SKEWER,
+	"SHRED": Constants.ElementType.SHRED,
 	"SPELL": Constants.ElementType.MAGIC,
 }
 

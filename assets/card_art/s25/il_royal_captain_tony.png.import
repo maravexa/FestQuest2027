@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dyh3e0a3dd4ht"
-path="res://.godot/imported/mg_stormy_dark_cloud.png-b811d49dddbaf81af39e53924c53fcee.ctex"
+uid="uid://cuik47kagu5rn"
+path="res://.godot/imported/il_royal_captain_tony.png-f4bd56d640e5d54265931261697b877b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/mg_stormy_dark_cloud.png"
-dest_files=["res://.godot/imported/mg_stormy_dark_cloud.png-b811d49dddbaf81af39e53924c53fcee.ctex"]
+source_file="res://assets/card_art/s25/il_royal_captain_tony.png"
+dest_files=["res://.godot/imported/il_royal_captain_tony.png-f4bd56d640e5d54265931261697b877b.ctex"]
 
 [params]
 

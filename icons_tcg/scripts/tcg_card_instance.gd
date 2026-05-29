@@ -169,7 +169,7 @@ func reset_turn_flags() -> void:
 	consumable_used_this_turn = false
 
 ## Resets current_shield to the effective shield value at the start of each turn.
-## Accounts for base defense + gear bonuses + current stance modifier - skewer stacks.
+## Accounts for base defense + gear bonuses + current stance modifier - shred stacks.
 func reset_shields() -> void:
 	current_shield = get_effective_shield()
 
@@ -218,8 +218,8 @@ func get_effective_attack() -> int:
 	return maxi(total, 0)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
-## defense_ability modifier (DEFENSE stance only) - skewer_stacks + bonus_shield. Floor at 0.
-## ARMOR_BREAK doubles the SKEWER stack reduction on this creature.
+## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
+## ARMOR_BREAK doubles the SHRED stack reduction on this creature.
 ## This is the value shields reset to at the start of each turn.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
@@ -228,12 +228,12 @@ func get_effective_shield() -> int:
 	if stance == Constants.Stance.DEFENSE:
 		if definition != null and definition.defense_ability != null:
 			total += definition.defense_ability.shield_modifier
-	# Skewer stacks reduce shield
-	var skewer_stacks: int = element_stacks.get(Constants.ElementType.SKEWER, 0)
-	total -= skewer_stacks
-	# ARMOR_BREAK: additional shield reduction per SKEWER stack (doubles SKEWER effect)
+	# Shred stacks reduce shield
+	var shred_stacks: int = element_stacks.get(Constants.ElementType.SHRED, 0)
+	total -= shred_stacks
+	# ARMOR_BREAK: additional shield reduction per SHRED stack (doubles SHRED effect)
 	if has_keyword(&"ARMOR_BREAK"):
-		total -= skewer_stacks
+		total -= shred_stacks
 	# Aura bonuses from friendly sources (INSPIRATION, FORMATION, etc.)
 	total += _cached_aura_bonuses.get("shield", 0)
 	# Permanent kill-trigger bonus (BONEHUNTER)
@@ -355,7 +355,7 @@ func take_true_damage(amount: int) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 ## Applies element stacks. Only valid for STACKING_ELEMENTS.
-## SKEWER also immediately drains the current shield buffer by the stack count,
+## SHRED also immediately drains the current shield buffer by the stack count,
 ## mirroring how HEX reduces get_effective_attack() inline on every attack.
 ## ANTIDOTE blocks Fire / Poison / Frost stacks entirely (the creature "resists" them),
 ## so no DoT or freeze ever accrues from those elements regardless of the source.
@@ -365,7 +365,7 @@ func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element in Constants.ANTIDOTE_ELEMENTS and has_keyword(&"ANTIDOTE"):
 		return
 	element_stacks[element] = element_stacks.get(element, 0) + count
-	if element == Constants.ElementType.SKEWER:
+	if element == Constants.ElementType.SHRED:
 		current_shield = maxi(0, current_shield - count)
 
 ## Decays all element stacks by 1, removing at 0.

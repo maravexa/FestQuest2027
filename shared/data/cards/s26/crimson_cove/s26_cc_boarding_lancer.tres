@@ -5,8 +5,8 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Skewer Thrust"
-description = "SKEWER damage to target, piercing through armor. Gain +1 Shield on hit."
+ability_name = "Shred Thrust"
+description = "SHRED damage to target, piercing through armor. Gain +1 Shield on hit."
 keyword = &"RAID_PLUNDER"
 damage_modifier = 2
 shield_modifier = 0

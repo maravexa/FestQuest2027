@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Blade Barrage"
-description = "SKEWER damage to target + one adjacent creature."
+description = "SHRED damage to target + one adjacent creature."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0

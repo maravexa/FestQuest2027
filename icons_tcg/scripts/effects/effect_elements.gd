@@ -97,7 +97,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"stunned": stunned,
 		}
 
-	# HEX and SKEWER are passive — handled in get_effective_attack/get_effective_shield
+	# HEX and SHRED are passive — handled in get_effective_attack/get_effective_shield
 	return results
 
 ## Resolves poison tick separately because poison is true damage (bypasses shields).
