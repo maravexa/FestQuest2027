@@ -72,12 +72,12 @@ enum AttackType {
 }
 
 # ---------------------------------------------------------------------------
-# Attack type → emoji glyph (shown on attack/defense cells so players can tell
-# melee from ranged abilities at a glance)
+# Attack type → icon texture path (shown on attack/defense cells so players can
+# tell melee from ranged abilities at a glance)
 # ---------------------------------------------------------------------------
-const ATTACK_TYPE_EMOJI: Dictionary = {
-	AttackType.MELEE:  "👊",
-	AttackType.RANGED: "🏹",
+const ATTACK_TYPE_ICON: Dictionary = {
+	AttackType.MELEE:  "res://assets/icons/icon_sword_melee.png",
+	AttackType.RANGED: "res://assets/icons/icon_bow_ranged.png",
 }
 
 enum LoreType {

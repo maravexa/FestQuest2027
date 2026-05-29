@@ -33,8 +33,10 @@ var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
 var _atk_ability_cell: PanelContainer = null
 var _atk_ability_text: RichTextLabel = null
+var _atk_attack_icon: TextureRect = null
 var _def_ability_cell: PanelContainer = null
 var _def_ability_text: RichTextLabel = null
+var _def_attack_icon: TextureRect = null
 var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
@@ -274,6 +276,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	_atk_ability_text = _make_ability_label()
 	_atk_ability_cell.add_child(_atk_ability_text)
+	_atk_attack_icon = _make_attack_icon_overlay(_atk_ability_cell)
 
 	_def_ability_cell = PanelContainer.new()
 	_def_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -283,6 +286,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	_def_ability_text = _make_ability_label()
 	_def_ability_cell.add_child(_def_ability_text)
+	_def_attack_icon = _make_attack_icon_overlay(_def_ability_cell)
 
 	# Class ability section — 40% of bottom half, full width.
 	# Also houses aura info and flavor text (contextual, hidden by default).
@@ -447,8 +451,8 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Abilities — ATK/DEF side by side with element colors, CLASS full width below
 	# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
-	_style_ability_cell(_atk_ability_cell, _atk_ability_text, card.definition.attack_ability, "ATK")
-	_style_ability_cell(_def_ability_cell, _def_ability_text, card.definition.defense_ability, "DEF")
+	_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK")
+	_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF")
 	_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction)
 
 	_update_flavor_text(card)
@@ -508,6 +512,31 @@ func _make_sub_label(text: String) -> Label:
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lbl
 
+## Builds a floating attack-type icon overlay docked to the top-right corner of
+## an ability cell. The overlay Control fills the PanelContainer (which forces
+## children to fill) while the TextureRect inside it is anchored to the corner.
+func _make_attack_icon_overlay(cell: PanelContainer) -> TextureRect:
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(overlay)
+
+	var icon: TextureRect = TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	icon.offset_left = -18
+	icon.offset_top = 2
+	icon.offset_right = -2
+	icon.offset_bottom = 18
+	icon.visible = false
+	overlay.add_child(icon)
+	return icon
+
+## Formats a stat modifier with an explicit sign so boosts read as "+N".
+func _format_modifier(value: int) -> String:
+	return ("+%d" % value) if value > 0 else str(value)
+
 func _make_ability_label() -> RichTextLabel:
 	var rtl: RichTextLabel = RichTextLabel.new()
 	rtl.bbcode_enabled = true
@@ -523,9 +552,11 @@ func _make_ability_label() -> RichTextLabel:
 ## Show or hide the ATK/DEF ability cell.
 ## Hidden when ability is null or has neither a name nor a description.
 ## Special cards (ability_name == "") show their description directly under the label prefix.
-func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, label_prefix: String) -> void:
+func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, ability: CardAbility, label_prefix: String) -> void:
 	if ability == null or (ability.ability_name == "" and ability.description == ""):
 		cell.visible = false
+		if attack_icon != null:
+			attack_icon.visible = false
 		return
 	cell.visible = true
 
@@ -542,19 +573,21 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, abilit
 	cell.add_theme_stylebox_override("panel", style)
 
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
-	var emoji: String = Constants.ATTACK_TYPE_EMOJI.get(ability.attack_type, "")
-	var prefix: String = "%s %s" % [emoji, label_prefix] if emoji != "" else label_prefix
+	if attack_icon != null:
+		var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
+		attack_icon.texture = tex
+		attack_icon.visible = tex != null
 	var lines: String
 	if ability.ability_name != "":
-		lines = "[b]%s[/b]: %s\n" % [prefix, ability.ability_name]
+		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
 	else:
-		lines = "[b]%s[/b]\n" % prefix
+		lines = "[b]%s[/b]\n" % label_prefix
 	if ability.damage_modifier != 0:
-		lines += "[color=#CC2222]%d DMG[/color] " % ability.damage_modifier
+		lines += "[color=#CC2222]%s DMG[/color] " % _format_modifier(ability.damage_modifier)
 	if ability.shield_modifier != 0:
-		lines += "[color=#4488FF]%d SHD[/color] " % ability.shield_modifier
+		lines += "[color=#4488FF]%s SHD[/color] " % _format_modifier(ability.shield_modifier)
 	if ability.speed_modifier != 0:
-		lines += "[color=#AA44FF]%d SPD[/color] " % ability.speed_modifier
+		lines += "[color=#AA44FF]%s SPD[/color] " % _format_modifier(ability.speed_modifier)
 	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
 		lines += "\n%d%% elemental" % ability.elemental_chance
