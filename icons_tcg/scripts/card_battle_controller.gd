@@ -500,6 +500,19 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		_refresh_all()
 		return
 
+	# CLEANSE result: attacker stripped negative tokens from a target (no damage/heal)
+	var cleansed: int = result.get("cleansed", -1)
+	if cleansed >= 0:
+		var cleanse_name: String = target.definition.card_name if target != null else "unknown"
+		_combat_log.add_event("CLEANSE: %s removes %d negative token(s) from %s" % [attacker.definition.card_name, cleansed, cleanse_name], "keywords")
+		_log_keyword_events(result)
+		if _attack_arrows_overlay != null and target != null:
+			var c_attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+			var c_target_pos: Vector2 = _game_board.get_card_global_center(target)
+			_attack_arrows_overlay.add_flash_arrow(c_attacker_pos, c_target_pos, maxi(cleansed, 1), Constants.ElementType.HEAL)
+		_refresh_all()
+		return
+
 	# HEAL result: attacker healed a target — show heal message, green tracer, and green text
 	var healed: int = result.get("healed", 0)
 	if healed > 0:

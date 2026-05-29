@@ -6,13 +6,13 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletMisha"
-description = "+3 HP per turn"
-keyword = &""
-damage_modifier = 0
+description = "Regenerate 3 HP per turn"
+keyword = &"REGENERATE"
+damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 

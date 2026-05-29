@@ -72,7 +72,7 @@ static func resolve_special(
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 0, 25, "freeze", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 25, "freeze", results)
 
 		&"mg_special_chain_lightning":
 			# 4 storm to primary, then the bolt chains 2 storm to up to 2 adjacent
@@ -80,12 +80,13 @@ static func resolve_special(
 			# targets_hit) so the UI draws the chain FROM the primary target — one line
 			# caster→primary, then smaller lines primary→adjacent (same as Mara's SPLASH).
 			if target:
-				_single_damage(target, Constants.ElementType.STORM, 4, 0, results)
+				_single_damage(target, Constants.ElementType.STORM, 4, 1, results)
 				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
 				for adj: TCGCardInstance in adjacent:
 					if not adj.is_alive():
 						continue
 					var splash_result: Dictionary = adj.take_damage(2)
+					adj.apply_element_stack(Constants.ElementType.STORM, 1)
 					results["splash_pattern"].append({
 						"primary_target": target,
 						"splash_target": adj,
@@ -98,7 +99,7 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 25, "burn", results)
 
 		&"mg_special_thunderstorm":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 0, 25, "stun", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 25, "stun", results)
 
 		&"mg_special_arcane_barrier":
 			# All friendly 25% dodge for 2 turns
@@ -358,6 +359,47 @@ static func resolve_special(
 			push_warning("SpecialResolver: unhandled special card id '%s'" % str(card_def.id))
 
 	return results
+
+
+## Resolves an on-spawn "enters play" creature ability, dispatched by card id.
+## Conjurer Michael's "Conjure Minion" reuses the exact Grave Robbing logic path:
+## it raises the most valuable creature from the OPPONENT's graveyard onto the caster's
+## side as Undead. Returns the same result dict shape as resolve_special().
+static func resolve_spawn_effect(
+	card: TCGCardInstance,
+	board_state: TCGBoardState,
+	is_player: bool
+) -> Dictionary:
+	var results: Dictionary = {
+		"targets_hit": [] as Array[Dictionary],
+		"total_damage": 0,
+		"total_healed": 0,
+		"special_effect": "",
+		"splash_pattern": [] as Array[Dictionary],
+	}
+
+	match card.definition.id:
+		&"mg_conjurer_michael":
+			# Same logic path as &"sl_special_grave_robbing": steal from opponent graveyard,
+			# raise as undead on the caster's side. Guard against an empty graveyard so we
+			# don't emit a spurious warning on every spawn.
+			if _graveyard_has_creature(board_state.get_graveyard(not is_player)):
+				_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+			else:
+				results["special_effect"] = "no_target"
+		_:
+			pass
+
+	return results
+
+
+## Returns true if the graveyard holds at least one non-Special, non-Gear creature.
+static func _graveyard_has_creature(graveyard: Array[TCGCardInstance]) -> bool:
+	for card: TCGCardInstance in graveyard:
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
+			return true
+	return false
 
 
 # ---------------------------------------------------------------------------

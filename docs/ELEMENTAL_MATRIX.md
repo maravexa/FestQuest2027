@@ -28,12 +28,15 @@ Base chance: ability.elemental_chance (0-100%). If roll succeeds, apply +1 stack
 
 grants_stack field: applies +1 stack deterministically in ADDITION to the chance roll. Replaces legacy BURN_ON_HIT.
 
+stack_count field (CardAbility, default 1): how many stacks a successful on-hit proc applies. Arch Mage Mara, Fire Mage Mik, and Ice Mage Ram set this to 2 ("always applies 2 stacks").
+
 ## Resistances & Immunities
 
 - UNDEAD + Physical: 50% damage
 - UNDEAD + Heal: 150% true damage
 - HIGH_HEAT + Fire: 50% damage (fire stacks still apply)
 - ROTBORN + Poison: immune (0 damage, no stacks, no procs)
+- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_PARRY, SPLASH, specials — is blocked). Storm/Hex/Skewer/Sanguine are unaffected.
 
 ## Interaction with Keywords
 

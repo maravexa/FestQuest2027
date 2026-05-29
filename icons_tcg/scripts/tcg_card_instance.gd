@@ -342,8 +342,12 @@ func take_true_damage(amount: int) -> Dictionary:
 ## Applies element stacks. Only valid for STACKING_ELEMENTS.
 ## SKEWER also immediately drains the current shield buffer by the stack count,
 ## mirroring how HEX reduces get_effective_attack() inline on every attack.
+## ANTIDOTE blocks Fire / Poison / Frost stacks entirely (the creature "resists" them),
+## so no DoT or freeze ever accrues from those elements regardless of the source.
 func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element not in Constants.STACKING_ELEMENTS:
+		return
+	if element in Constants.ANTIDOTE_ELEMENTS and has_keyword(&"ANTIDOTE"):
 		return
 	element_stacks[element] = element_stacks.get(element, 0) + count
 	if element == Constants.ElementType.SKEWER:
@@ -617,7 +621,14 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	if def.attack_ability != null:
-		current_attack -= def.attack_ability.damage_modifier
+		# Mirror _apply_gear_stat_bonuses: POISON consumables and REGENERATE gear never added
+		# damage_modifier to current_attack, so don't subtract it back out here.
+		var added_attack: bool = not (
+			(def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0)
+			or def.attack_ability.keyword == &"REGENERATE"
+		)
+		if added_attack:
+			current_attack -= def.attack_ability.damage_modifier
 		current_speed -= def.attack_ability.speed_modifier
 	if def.defense_ability != null:
 		current_speed -= def.defense_ability.speed_modifier
@@ -645,6 +656,10 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		# POISON-element consumables apply stacks to the target rather than buffing attack
 		if def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0:
 			apply_element_stack(Constants.ElementType.POISON, def.attack_ability.damage_modifier)
+		elif def.attack_ability.keyword == &"REGENERATE":
+			# REGENERATE gear (e.g. Misha's Amulet) stores the per-turn heal amount in
+			# damage_modifier — it is NOT an attack buff, so don't add it to current_attack.
+			pass
 		else:
 			current_attack += def.attack_ability.damage_modifier
 		current_speed += def.attack_ability.speed_modifier

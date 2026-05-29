@@ -291,9 +291,16 @@ func _process_healing_keywords(is_player: bool) -> void:
 				card.current_hp = card.max_hp
 			continue
 
-		# REGENERATE: +1 HP per turn. Skips undead (can_heal() returns false for undead).
-		if card.has_active_stance_keyword(&"REGENERATE") and card.can_heal():
-			var regen_heal: int = mini(1, card.max_hp - card.current_hp)
+		# REGENERATE: heal N HP per turn, where N is the carrying ability's damage_modifier
+		# (e.g. Misha's Amulet regenerates 3). Defaults to 1 when unspecified. Reads from the
+		# creature's own abilities (stance-aware) or equipped gear. Skips undead (can_heal()).
+		var regen_ability: CardAbility = _find_active_regenerate_ability(card)
+		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
+		if has_regen and card.can_heal():
+			var regen_amount: int = 1
+			if regen_ability != null:
+				regen_amount = maxi(1, regen_ability.damage_modifier)
+			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
 			if regen_heal > 0:
 				card.current_hp += regen_heal
 
@@ -363,8 +370,25 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	active_spawn_points -= cost
 	match_stats["player_creatures_spawned"] += 1
 	creature_spawned.emit(card, target_row, slot)
+	_resolve_creature_spawn_effect(card, true)
 	ai_controller.record_opponent_play(card)
 	return true
+
+## Resolves an "enters play" creature ability after a successful spawn (e.g. Conjurer Michael's
+## Conjure Minion, which uses the Grave Robbing logic path). Only fires for creatures carrying the
+## GRAVE_ROB keyword; the SpecialResolver dispatches the actual effect by card id. Any creatures
+## the effect places on the board are surfaced via creature_spawned so the UI refreshes/logs them.
+func _resolve_creature_spawn_effect(card: TCGCardInstance, is_player: bool) -> void:
+	if not card.has_keyword(&"GRAVE_ROB"):
+		return
+	var results: Dictionary = SpecialResolver.resolve_spawn_effect(card, board_state, is_player)
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null:
+			continue
+		var pos: Dictionary = board_state.find_card_position(creature)
+		if not pos.is_empty():
+			creature_spawned.emit(creature, pos["row"], pos["slot"])
 
 ## Player request: equip gear from hand onto a creature.
 func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
@@ -530,11 +554,15 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
+				var ai_spawned: bool = false
 				if board_state.place_creature(card, target_row, slot, false):
 					ai_hand.remove_at(idx)
 					active_spawn_points -= cost
 					match_stats["opponent_creatures_spawned"] += 1
+					ai_spawned = true
 				creature_spawned.emit(card, target_row, slot)
+				if ai_spawned:
+					_resolve_creature_spawn_effect(card, false)
 			"equip":
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
@@ -906,6 +934,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		effective_damage = int(effective_damage * 0.5)
 
+	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
+	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
+	# token stacks. Intercept before the HEAL branches so no heal/damage is applied.
+	var active_ability: CardAbility = attacker.get_active_ability()
+	if active_ability != null and active_ability.keyword == &"CLEANSE":
+		_resolve_cleanse(attacker, target, maxi(1, active_ability.damage_modifier), keyword_events)
+		attacker.combat_turns_remaining -= 1
+		return
+
 	# Step 8b: HEAL vs non-undead — heals the target instead of dealing damage.
 	# MECH is unaffected (HealEffMatrix[heal][MECH] = 0). Returns early.
 	if attack_element == Constants.ElementType.HEAL and not target.is_undead():
@@ -940,6 +977,17 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		]})
 		effective_damage = reduced
 
+	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
+	# Stack immunity for these elements is enforced separately in apply_element_stack().
+	if target.has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS and effective_damage > 0:
+		var antidote_reduced: int = int(effective_damage * 0.5)
+		keyword_events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
+			target.definition.card_name,
+			Constants.ElementType.keys()[attack_element],
+			effective_damage, antidote_reduced,
+		]})
+		effective_damage = antidote_reduced
+
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
 	damage_result["keyword_events"] = keyword_events
@@ -958,7 +1006,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if not skip_element:
 			var proc_chance: int = _active_ability.elemental_chance
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
-				attacker, target, attack_element, proc_chance
+				attacker, target, attack_element, proc_chance, maxi(1, _active_ability.stack_count)
 			)
 			if elem_result["applied"]:
 				element_stack_applied.emit(target, elem_result["element"], elem_result["new_count"])
@@ -1189,6 +1237,30 @@ static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) ->
 				return ab
 	return null
 
+## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
+## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in
+## ATTACK stance; defense_ability only in DEFENSE stance), mirroring has_active_stance_keyword().
+## Equipped gear (e.g. Misha's Amulet) is always active regardless of stance.
+static func _find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility:
+	var def: CardDefinition = card.definition
+	if def.class_ability != null and def.class_ability.keyword == &"REGENERATE":
+		return def.class_ability
+	if card.stance == Constants.Stance.ATTACK:
+		if def.attack_ability != null and def.attack_ability.keyword == &"REGENERATE":
+			return def.attack_ability
+	else:
+		if def.defense_ability != null and def.defense_ability.keyword == &"REGENERATE":
+			return def.defense_ability
+	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		for ability: Variant in [gear_card.definition.attack_ability, gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+			var ab: CardAbility = ability as CardAbility
+			if ab != null and ab.keyword == &"REGENERATE":
+				return ab
+	return null
+
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 	return attacker.get_active_attack_type() == Constants.AttackType.MELEE
@@ -1379,6 +1451,37 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 	# generic board keyword. Both trigger the same splash heal behaviour.
 	if (attacker.has_keyword(&"SPLASH") or attacker.has_keyword(&"AOE_HEAL")) and heal_amount > 0:
 		_resolve_splash_heal(attacker, target, heal_amount)
+
+## Resolves a Cleanse "attack": removes up to `count` negative element-token stacks from the
+## target (Fire, Poison, Frost, Storm, Hex, Skewer — every entry in element_stacks is a debuff),
+## working across elements until `count` tokens have been stripped. Deals no damage or healing.
+func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count: int, keyword_events: Array[Dictionary]) -> void:
+	var removed: int = 0
+	var remaining: int = count
+	# Iterate a stable copy of the keys — we mutate element_stacks as we go.
+	for element: Constants.ElementType in target.element_stacks.keys():
+		if remaining <= 0:
+			break
+		var have: int = target.element_stacks.get(element, 0)
+		if have <= 0:
+			continue
+		var dec: int = mini(have, remaining)
+		var new_val: int = have - dec
+		if new_val <= 0:
+			target.element_stacks.erase(element)
+		else:
+			target.element_stacks[element] = new_val
+		removed += dec
+		remaining -= dec
+
+	# NOTE: the battle controller logs the CLEANSE line explicitly from the "cleansed" field,
+	# so we don't push a duplicate into keyword_events here.
+	var cleanse_result: Dictionary = {
+		"shield_absorbed": 0, "hp_lost": 0, "killed": false,
+		"overkill": 0, "total_damage": 0, "cleansed": removed,
+		"keyword_events": keyword_events,
+	}
+	attack_resolved.emit(attacker, target, cleanse_result)
 
 ## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
