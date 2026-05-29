@@ -6,19 +6,18 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Treepounce"
-description = "+1 DMG"
 damage_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Herdstrike"
-description = "+1 turn for each point of current HP"
+description = "+1 SPD for each point of current HP"
 keyword = &"HERDSTRIKE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Multiply"
-description = "+1 DEF, +1HP per turn (increases max HP if fully healed)"
+description = "+1 HP per turn"
 keyword = &"MAX_HEAL"
 shield_modifier = 1
 

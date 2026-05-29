@@ -6,14 +6,13 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Frenzy"
-description = "+2 DMG, +1 turn"
 damage_modifier = 1
 speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Scavenger"
-description = "+1 HP per turn (heals only, does not increase max HP)"
+description = "Heal 1 HP per turn"
 keyword = &"SCAVENGER"
 
 [sub_resource type="Resource" id="CardAbility_2"]

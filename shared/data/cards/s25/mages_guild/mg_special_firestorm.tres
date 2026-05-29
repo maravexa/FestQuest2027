@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 fire damage to all enemies. 25% chance to burn (apply 1 fire stack) per target"
+description = "3 DMG to all enemies"
 attack_type = 1
 element = 0
 elemental_chance = 33

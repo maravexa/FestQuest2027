@@ -118,7 +118,7 @@ func auto_save() -> void:
 ## Falls back to true when the layer manager is unavailable (tests / standalone).
 func _is_ff27_active() -> bool:
 	var glm: Node = get_node_or_null("/root/GameLayerMgr")
-	if glm == null or not glm.has_method("get_stack_depth"):
+	if glm == null or not glm.has_method("get_stack_depth"): 
 		return true
 	return glm.get_stack_depth() == 0
 

@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 frost damage to all enemies. 25% chance to freeze (skip its next turn) per target"
+description = "3 DMG to all enemies."
 attack_type = 1
 element = 2
 elemental_chance = 33

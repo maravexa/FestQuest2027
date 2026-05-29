@@ -1,68 +1,43 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dcwfqy4ysstyb"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Herb Strike"
+ability_name = "Poison Arrows"
 description = "+3 DMG"
-keyword = &""
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Wild Remedy"
-description = "+3 DEF, +1 HP"
-keyword = &""
-damage_modifier = 0
-shield_modifier = 3
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+attack_type = 1
+element = 3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Forage"
-description = "+2 HP per turn"
+description = "Heal 2 HP per turn"
 keyword = &"FORAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Wild Remedy"
+shield_modifier = 3
+element = 6
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"gg_forager_jarren"
 card_name = "Forager Jarren"
-season = 0
 rarity = 3
 card_class = 0
 subclass = "Chef"
 faction = 4
-living_type = 0
 hp = 5
 attack = 2
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"gg_forager_jarren"
 creature_tag = &"gg_forager_jarren"
-art_battle = null
-art_thumbnail = null
 flavor_text = "The man who preserves the wild"
 original_csv_id = "93"

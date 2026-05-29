@@ -6,7 +6,6 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Bite"
-description = "+2 DMG, 100% chance to poison"
 damage_modifier = 2
 element = 3
 elemental_chance = 100
@@ -20,7 +19,6 @@ keyword = &"ROTBORN"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Play Dead"
-description = "+2 DEF"
 shield_modifier = 1
 
 [resource]

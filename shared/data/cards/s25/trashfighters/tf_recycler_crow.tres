@@ -1,68 +1,42 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cqk4rf0yb4yyb"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Zweihander"
-description = "+3 DMG, 50% chance to stun"
-keyword = &""
+description = "50% chance to stun"
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Spike Shield"
-description = "Melee attackers take 1 poison damage (+1 poison stack)"
-keyword = &"ELEMENTAL_PARRY"
-damage_modifier = 0
-shield_modifier = 2
-speed_modifier = 0
-attack_type = 0
-element = 3
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Fury"
-description = "+1 combat turn"
+description = "+1 SPD"
 keyword = &"FURY"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Spike Shield"
+description = "Melee attackers poisoned x1"
+keyword = &"ELEMENTAL_PARRY"
+shield_modifier = 2
+element = 3
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"tf_recycler_crow"
 card_name = "Recycler Crow"
-season = 0
 rarity = 2
 card_class = 0
 subclass = "Fury"
 faction = 2
-living_type = 0
 hp = 4
-attack = 1
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"tf_recycler_crow"
-art_battle = null
-art_thumbnail = null
 flavor_text = "As soon as I get my sword back it's all over"
 original_csv_id = "66"

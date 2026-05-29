@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Fury"
-description = "+1 DMG, +1 turn"
-damage_modifier = 1
+damage_modifier = 2
+speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -18,7 +18,6 @@ keyword = &"HASTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Burrow"
-description = "+2 DEF"
 shield_modifier = 2
 
 [resource]
@@ -27,6 +26,7 @@ id = &"tf_scraphopper"
 card_name = "Scraphopper"
 subclass = "Forager"
 faction = 2
+attack = 0
 defense = 0
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

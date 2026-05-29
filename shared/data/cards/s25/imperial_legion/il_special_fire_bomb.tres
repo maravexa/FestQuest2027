@@ -1,43 +1,28 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://benqg6fcl0uyy"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = "3 fire damage to 1 target and applies 3 fire stacks"
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+description = "3 DMG to 1 target. Burns x3"
+attack_type = 1
+element = 0
+elemental_chance = 100
+stack_count = 3
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_special_fire_bomb"
 card_name = "Fire Bomb"
-season = 0
 rarity = 1
 card_class = 3
 subclass = "Special"
-faction = 0
-living_type = 0
 hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 special_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"il_special_fire_bomb"
 special_target_type = 0
-art_battle = null
-art_thumbnail = null
 flavor_text = "Alchemist fire. Handle with extreme caution."
-original_csv_id = ""

@@ -1,68 +1,38 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cyfy5vexpao0h"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Club Bash"
-description = ""
-keyword = &""
 damage_modifier = 4
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Slingshot Sniper"
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
-description = "+1 Def token per kill"
+description = "+1 SHD per kill"
 keyword = &"BONE_HUNTER"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Slingshot Sniper"
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"sl_bonehunter_squatch"
 card_name = "Bonehunter Squatch"
-season = 0
 rarity = 2
 card_class = 0
 subclass = "Bonehunter"
 faction = 5
-living_type = 0
 hp = 7
 attack = 3
 defense = 4
-speed = 1
 keywords = Array[StringName]([&"MOMENTUM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"sl_bonehunter_squatch"
-art_battle = null
-art_thumbnail = null
 flavor_text = "A mythical creature of death"
 original_csv_id = "156"

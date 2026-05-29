@@ -11,7 +11,7 @@ damage_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Formation"
-description = "+1 DEF per friendly minion with the same name (max +5)"
+description = "+1 DEF per friendly adjacent minion"
 keyword = &"FORMATION"
 
 [sub_resource type="Resource" id="CardAbility_2"]

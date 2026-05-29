@@ -18,7 +18,7 @@ keyword = &"HASTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Multiply"
-description = "+1 DEF, +1HP per turn (increases max HP if fully healed)"
+description = "+1HP per turn"
 keyword = &"MAX_HEAL"
 shield_modifier = 1
 
