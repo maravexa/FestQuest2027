@@ -12,6 +12,7 @@ extends Resource
 @export var damage_modifier: int = 0
 @export var shield_modifier: int = 0
 @export var speed_modifier: int = 0
+@export var health_modifier: int = 0  ## Raises the creature's max HP while the active stance ability (or equipped gear) carries it
 
 @export_group("Type")
 @export var attack_type: Constants.AttackType = Constants.AttackType.MELEE

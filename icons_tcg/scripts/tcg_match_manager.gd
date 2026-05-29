@@ -407,9 +407,10 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	# Offensive consumables (POISON-element potions) apply their effect on equip and are
 	# immediately consumed — clear the slot so the card doesn't persist on the target.
 	var def: CardDefinition = gear_card.definition
+	var gear_ability: CardAbility = def.get_gear_ability()
 	if (def.subclass.to_lower() == "potion"
-			and def.attack_ability != null
-			and def.attack_ability.element == Constants.ElementType.POISON):
+			and gear_ability != null
+			and gear_ability.element == Constants.ElementType.POISON):
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
 
@@ -483,8 +484,9 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 			attack_resolved.emit(special_card, creature, hit_result)
 		# Emit element stacks if applied
 		var element: Constants.ElementType = Constants.ElementType.MAGIC
-		if special_card.definition.attack_ability:
-			element = special_card.definition.attack_ability.element
+		var special_ability: CardAbility = special_card.definition.get_special_ability()
+		if special_ability:
+			element = special_ability.element
 		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
 			element_stack_applied.emit(creature, element, creature.element_stacks.get(element, 0))
 
@@ -1272,7 +1274,7 @@ static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) ->
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
 			continue
-		for ability: Variant in [gear_card.definition.attack_ability, gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and ab.keyword == keyword:
 				return ab
@@ -1296,7 +1298,7 @@ static func _find_active_regenerate_ability(card: TCGCardInstance) -> CardAbilit
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
 			continue
-		for ability: Variant in [gear_card.definition.attack_ability, gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and ab.keyword == &"REGENERATE":
 				return ab

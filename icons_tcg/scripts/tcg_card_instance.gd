@@ -261,9 +261,10 @@ func get_active_ability() -> CardAbility:
 func get_active_element() -> Constants.ElementType:
 	if stance == Constants.Stance.ATTACK and equipped_weapon != null:
 		var weapon_def: CardDefinition = equipped_weapon.definition
-		if weapon_def != null and weapon_def.attack_ability != null:
-			if weapon_def.attack_ability.element != Constants.ElementType.PHYSICAL:
-				return weapon_def.attack_ability.element
+		if weapon_def != null:
+			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
+			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
+				return weapon_ability.element
 	var ability: CardAbility = get_active_ability()
 	if ability != null:
 		return ability.element
@@ -294,6 +295,19 @@ func get_effective_speed() -> int:
 	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
 		total += current_hp
+	return maxi(total, 1)
+
+## Effective max HP = stored max_hp + health_modifier from the active stance ability.
+## Gear-granted HP (base stat + gear ability health_modifier) is already baked into max_hp
+## at equip time, so only the stance ability's modifier is added dynamically here.
+func get_effective_max_hp() -> int:
+	var total: int = max_hp
+	if stance == Constants.Stance.ATTACK:
+		if definition != null and definition.attack_ability != null:
+			total += definition.attack_ability.health_modifier
+	elif stance == Constants.Stance.DEFENSE:
+		if definition != null and definition.defense_ability != null:
+			total += definition.defense_ability.health_modifier
 	return maxi(total, 1)
 
 # ---------------------------------------------------------------------------
@@ -621,66 +635,44 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 ## Mirror of _apply_gear_stat_bonuses — called by strip_gear() when gear is stolen mid-combat.
 func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
-	if def.attack_ability != null:
-		# Mirror _apply_gear_stat_bonuses: POISON consumables and REGENERATE gear never added
-		# damage_modifier to current_attack, so don't subtract it back out here.
-		var added_attack: bool = not (
-			(def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0)
-			or def.attack_ability.keyword == &"REGENERATE"
-		)
-		if added_attack:
-			current_attack -= def.attack_ability.damage_modifier
-		current_speed -= def.attack_ability.speed_modifier
-	if def.defense_ability != null:
-		current_speed -= def.defense_ability.speed_modifier
-	if def.class_ability != null:
-		current_speed -= def.class_ability.speed_modifier
-	if def.speed > 0:
-		current_speed -= def.speed
-	if def.defense > 0:
+	current_attack -= def.attack
+	current_speed -= def.speed
+	if def.defense != 0:
 		base_shield -= def.defense
 		current_shield = mini(current_shield, base_shield)
-	if def.defense_ability != null:
-		base_shield -= def.defense_ability.shield_modifier
-		current_shield = mini(current_shield, base_shield)
-	if def.hp > 0:
-		current_hp = maxi(current_hp - def.hp, 0)
+	if def.hp != 0:
+		max_hp -= def.hp
+		current_hp = mini(current_hp, max_hp)
+	var ga: CardAbility = def.get_gear_ability()
+	if ga != null and ga.health_modifier != 0:
+		max_hp -= ga.health_modifier
+		current_hp = mini(current_hp, max_hp)
+	# POISON stacks applied on equip are an effect on the holder, not a reversible stat bonus.
 	current_attack = maxi(current_attack, 0)
 	current_speed = maxi(current_speed, 0)
 	base_shield = maxi(base_shield, 0)
 	current_shield = maxi(current_shield, 0)
+	max_hp = maxi(max_hp, 1)
 
+## Applies a gear card's stat bonuses to this creature. The gear's Stats section
+## (HP / Attack / Defense / Speed) is the source of truth for the boost; the gear
+## ability only carries non-stat effects (element override, keywords, POISON stacks).
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
-	# Attack and speed bonuses from attack_ability
-	if def.attack_ability != null:
-		# POISON-element consumables apply stacks to the target rather than buffing attack
-		if def.attack_ability.element == Constants.ElementType.POISON and def.attack_ability.damage_modifier > 0:
-			apply_element_stack(Constants.ElementType.POISON, def.attack_ability.damage_modifier)
-		elif def.attack_ability.keyword == &"REGENERATE":
-			# REGENERATE gear (e.g. Misha's Amulet) stores the per-turn heal amount in
-			# damage_modifier — it is NOT an attack buff, so don't add it to current_attack.
-			pass
-		else:
-			current_attack += def.attack_ability.damage_modifier
-		current_speed += def.attack_ability.speed_modifier
-	# Speed (and shield) bonuses from defense_ability
-	if def.defense_ability != null:
-		current_speed += def.defense_ability.speed_modifier
-	# Speed bonuses from class_ability
-	if def.class_ability != null:
-		current_speed += def.class_ability.speed_modifier
-	# Base speed stat on the gear card
-	if def.speed > 0:
-		current_speed += def.speed
-	# Base defense stat on the gear card contributes directly to shield
-	if def.defense > 0:
+	current_attack += def.attack
+	current_speed += def.speed
+	if def.defense != 0:
 		base_shield += def.defense
 		current_shield += def.defense
-	# Additional shield from the defense ability modifier
-	if def.defense_ability != null:
-		base_shield += def.defense_ability.shield_modifier
-		current_shield += def.defense_ability.shield_modifier
-	# HP on consumable gear (e.g. Health Potion) heals the creature on equip
-	if def.hp > 0:
-		current_hp = mini(current_hp + def.hp, max_hp)
+	if def.hp != 0:
+		max_hp += def.hp
+		current_hp += def.hp
+	var ga: CardAbility = def.get_gear_ability()
+	if ga != null:
+		# POISON-element consumables apply stacks to the holder rather than buffing stats.
+		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
+			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+		# A gear ability carrying health_modifier raises max HP on top of the base stat.
+		if ga.health_modifier != 0:
+			max_hp += ga.health_modifier
+			current_hp += ga.health_modifier
