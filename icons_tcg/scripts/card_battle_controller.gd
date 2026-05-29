@@ -1000,6 +1000,27 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			_cancel_current_selection()
 		return
 
+	# Health Poison (POISON-element potion) is the only gear that may be equipped onto an
+	# ENEMY creature. All other gear can only target the player's own creatures.
+	if _selected_card.definition.card_class == Constants.CardClass.GEAR and not is_player:
+		var enemy_gear_ability: CardAbility = _selected_card.definition.get_gear_ability()
+		var is_poison_potion: bool = (_selected_card.definition.subclass.to_lower() == "potion"
+			and enemy_gear_ability != null
+			and enemy_gear_ability.element == Constants.ElementType.POISON)
+		if is_poison_potion:
+			var enemy_row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
+			if slot_index >= 0 and slot_index < enemy_row.size():
+				var enemy_target: TCGCardInstance = enemy_row[slot_index] as TCGCardInstance
+				if enemy_target != null:
+					var ok: bool = match_manager.request_equip_gear(selected_hand_index, enemy_target)
+					if ok:
+						_cancel_current_selection()
+						_refresh_after_action()
+					else:
+						_combat_log.add_event("Cannot equip there", "warning")
+						_cancel_current_selection()
+					return
+
 	if not is_player:
 		_cancel_current_selection()
 		return

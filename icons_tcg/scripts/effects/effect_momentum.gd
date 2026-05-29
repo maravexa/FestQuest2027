@@ -141,11 +141,10 @@ static func _row_has_alive(row: Array) -> bool:
 			return true
 	return false
 
-## Checks DODGE_50 keyword (50% dodge chance). Returns true if dodged.
+## Checks the target's combined dodge chance (DODGE ability + buff). Returns true if dodged.
 static func _check_dodge(target: TCGCardInstance) -> bool:
-	if target.has_keyword(&"DODGE_50"):
-		return randi() % 100 < 50
-	return false
+	var chance: float = target.get_dodge_chance()
+	return chance > 0.0 and randf() < chance
 
 ## Checks REFLECT_MELEE_2 keyword. Returns result dict or empty if no reflect.
 static func _check_reflect(attacker: TCGCardInstance, target: TCGCardInstance, damage: int) -> Dictionary:

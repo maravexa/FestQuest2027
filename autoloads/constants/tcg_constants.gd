@@ -103,7 +103,7 @@ const DECK_RULES: Dictionary = {
 const KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM",
 	# Imperial Legion
 	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
@@ -149,7 +149,7 @@ const KEYWORDS: Array[StringName] = [
 const ALL_KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM",
 	# Imperial Legion
 	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
@@ -171,6 +171,8 @@ const ALL_KEYWORDS: Array[StringName] = [
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
 	# Code-only keywords (not in KEYWORDS but checked in combat logic)
 	&"RANGED", &"REFLECT_MELEE",
+	# Deprecated aliases — migrated to parameterized DODGE (dodge_chance), kept for mod validation
+	&"DODGE_50", &"DODGE_25",
 	# S26 — Crimson Cove
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",

@@ -22,3 +22,4 @@ extends Resource
 @export var elemental_resistances: Array[Constants.ElementType] = []
 @export var resist_percent: float = 0.0  ## Resistance percentage for RESIST keyword (0.0 to 1.0, e.g., 0.5 = 50%)
 @export var stun_chance: float = 0.0  ## Stun probability for STUN keyword (0.0 to 1.0, e.g., 0.5 = 50%)
+@export var dodge_chance: float = 0.0  ## Dodge probability for DODGE keyword (0.0 to 1.0, e.g., 0.5 = 50%)

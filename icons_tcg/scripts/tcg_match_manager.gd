@@ -404,13 +404,19 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
 
-	# Offensive consumables (POISON-element potions) apply their effect on equip and are
-	# immediately consumed — clear the slot so the card doesn't persist on the target.
+	# Offensive consumables (POISON-element potions, e.g. Health Poison) apply their poison
+	# stacks to the target on equip and are immediately consumed — clear the slot so the card
+	# doesn't persist on the target. ROTBORN targets are immune to poison.
 	var def: CardDefinition = gear_card.definition
 	var gear_ability: CardAbility = def.get_gear_ability()
 	if (def.subclass.to_lower() == "potion"
 			and gear_ability != null
 			and gear_ability.element == Constants.ElementType.POISON):
+		if not target_creature.has_keyword(&"ROTBORN"):
+			var stacks: int = maxi(1, gear_ability.damage_modifier)
+			target_creature.apply_element_stack(Constants.ElementType.POISON, stacks)
+			var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
+			element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
 
@@ -932,12 +938,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 
-	# Step 2: DODGE check — additive stacking, capped at 100%
-	var dodge_chance: float = 0.0
-	if target.has_keyword(&"DODGE_50"):
-		dodge_chance = 0.5
-	if target.dodge_buff_active:
-		dodge_chance = minf(1.0, dodge_chance + target.dodge_buff_chance)
+	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at 100%
+	var dodge_chance: float = target.get_dodge_chance()
 
 	if dodge_chance > 0.0 and randf() < dodge_chance:
 		var dodge_result: Dictionary = {
@@ -1193,11 +1195,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
 		# DODGE check for each adjacent target
-		var dodge_chance: float = 0.0
-		if adj.has_keyword(&"DODGE_50"):
-			dodge_chance = 0.5
-		if adj.dodge_buff_active:
-			dodge_chance = minf(1.0, dodge_chance + adj.dodge_buff_chance)
+		var dodge_chance: float = adj.get_dodge_chance()
 		if dodge_chance > 0.0 and randf() < dodge_chance:
 			var dodge_result: Dictionary = {
 				"dodged": true, "shield_absorbed": 0, "hp_lost": 0,
@@ -1276,19 +1274,7 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 ## Use this for parameterized keywords (RESIST, STUN) where resist_percent / stun_chance
 ## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_shovel).
 static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
-	for ability: Variant in [card.definition.attack_ability, card.definition.defense_ability, card.definition.class_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == keyword:
-			return ab
-	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
-		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
-			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
-			var ab: CardAbility = ability as CardAbility
-			if ab != null and ab.keyword == keyword:
-				return ab
-	return null
+	return card.find_ability_with_keyword(keyword)
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
 ## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in
@@ -1563,7 +1549,13 @@ func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count:
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
 func _post_combat_graceful_transitions(is_current: bool) -> void:
 	for creature: TCGCardInstance in board_state.get_all_creatures(is_current):
-		if creature.has_keyword(&"ACROBAT") or creature.has_keyword(&"GRACEFUL_TRANSITIONS"):
+		# GRACEFUL_TRANSITIONS may come from the creature's own ability (Skydancer Rachel) or
+		# from equipped gear (Shadow Cloak); _find_keyword_ability also scans gear slots, which
+		# creature.has_keyword() does not.
+		var graceful: bool = (creature.has_keyword(&"ACROBAT")
+			or creature.has_keyword(&"GRACEFUL_TRANSITIONS")
+			or _find_keyword_ability(creature, &"GRACEFUL_TRANSITIONS") != null)
+		if graceful:
 			if creature.stance != Constants.Stance.DEFENSE:
 				creature.switch_stance(Constants.Stance.DEFENSE)
 				creature_state_changed.emit(creature, creature.creature_state)

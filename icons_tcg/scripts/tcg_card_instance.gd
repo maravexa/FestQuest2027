@@ -412,7 +412,35 @@ func tick_buffs() -> void:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
 
-## Applies a temporary dodge chance buff. Dodge stacks additively with DODGE_50
+## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
+## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
+func get_dodge_chance() -> float:
+	var chance: float = 0.0
+	var dodge_ability: CardAbility = find_ability_with_keyword(&"DODGE")
+	if dodge_ability != null:
+		chance += dodge_ability.dodge_chance
+	if dodge_buff_active:
+		chance += dodge_buff_chance
+	return minf(1.0, chance)
+
+## Returns the CardAbility carrying the given keyword, checking this creature's
+## attack/defense/class abilities first, then each equipped gear slot. Null if absent.
+func find_ability_with_keyword(keyword: StringName) -> CardAbility:
+	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword == keyword:
+			return ab
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+			var ab: CardAbility = ability as CardAbility
+			if ab != null and ab.keyword == keyword:
+				return ab
+	return null
+
+## Applies a temporary dodge chance buff. Dodge stacks additively with the DODGE ability
 ## and other dodge buffs. Duration takes the longest of current vs new.
 func apply_dodge_buff(chance: float, turns: int) -> void:
 	dodge_buff_active = true

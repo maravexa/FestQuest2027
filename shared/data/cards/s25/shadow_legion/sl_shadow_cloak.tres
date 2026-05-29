@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "CloakShadow"
 description = "Auto-switch to DEF stance at the end of each turn"
-keyword = &""
+keyword = &"GRACEFUL_TRANSITIONS"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
