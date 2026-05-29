@@ -404,13 +404,19 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
 
-	# Offensive consumables (POISON-element potions) apply their effect on equip and are
-	# immediately consumed — clear the slot so the card doesn't persist on the target.
+	# Offensive consumables (POISON-element potions, e.g. Health Poison) apply their poison
+	# stacks to the target on equip and are immediately consumed — clear the slot so the card
+	# doesn't persist on the target. ROTBORN targets are immune to poison.
 	var def: CardDefinition = gear_card.definition
 	var gear_ability: CardAbility = def.get_gear_ability()
 	if (def.subclass.to_lower() == "potion"
 			and gear_ability != null
 			and gear_ability.element == Constants.ElementType.POISON):
+		if not target_creature.has_keyword(&"ROTBORN"):
+			var stacks: int = maxi(1, gear_ability.damage_modifier)
+			target_creature.apply_element_stack(Constants.ElementType.POISON, stacks)
+			var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
+			element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
 
@@ -977,9 +983,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		attack_resolved.emit(attacker, target, immune_result)
 		return
 
-	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
+	# Step 8: Undead physical resistance — 50% damage from PHYSICAL.
+	# Skipped when the target carries its own PHYSICAL RESIST ability (e.g. Boney on the
+	# skeletons): otherwise the two physical reductions stack sequentially and Boney ends up
+	# halving an already-halved value instead of the full DMG total. RESIST handles the
+	# physical reduction in step 8d using the full effective_damage.
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		effective_damage = int(effective_damage * 0.5)
+		var phys_resist: CardAbility = _find_keyword_ability(target, &"RESIST")
+		if phys_resist == null or phys_resist.element != Constants.ElementType.PHYSICAL:
+			effective_damage = int(effective_damage * 0.5)
 
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
 	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
@@ -1563,7 +1575,13 @@ func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count:
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
 func _post_combat_graceful_transitions(is_current: bool) -> void:
 	for creature: TCGCardInstance in board_state.get_all_creatures(is_current):
-		if creature.has_keyword(&"ACROBAT") or creature.has_keyword(&"GRACEFUL_TRANSITIONS"):
+		# GRACEFUL_TRANSITIONS may come from the creature's own ability (Skydancer Rachel) or
+		# from equipped gear (Shadow Cloak); _find_keyword_ability also scans gear slots, which
+		# creature.has_keyword() does not.
+		var graceful: bool = (creature.has_keyword(&"ACROBAT")
+			or creature.has_keyword(&"GRACEFUL_TRANSITIONS")
+			or _find_keyword_ability(creature, &"GRACEFUL_TRANSITIONS") != null)
+		if graceful:
 			if creature.stance != Constants.Stance.DEFENSE:
 				creature.switch_stance(Constants.Stance.DEFENSE)
 				creature_state_changed.emit(creature, creature.creature_state)
