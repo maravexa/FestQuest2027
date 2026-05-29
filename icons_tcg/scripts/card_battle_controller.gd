@@ -113,7 +113,7 @@ func _build_layout() -> void:
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	_game_board.board_background_clicked.connect(_cancel_current_selection)
 	_game_board.deck_clicked.connect(_on_deck_or_graveyard_clicked)
-	_game_board.graveyard_clicked.connect(_on_deck_or_graveyard_clicked)
+	_game_board.graveyard_clicked.connect(_on_graveyard_clicked)
 	vbox.add_child(_game_board)
 
 	# Bottom bar — always visible, fixed min 36px
@@ -260,6 +260,7 @@ func _connect_signals() -> void:
 	match_manager.creature_spawned.connect(_on_creature_spawned)
 	match_manager.gear_equipped.connect(_on_gear_equipped)
 	match_manager.special_played.connect(_on_special_played)
+	match_manager.conjure_resolved.connect(_on_conjure_resolved)
 
 	# Combat phase
 	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
@@ -459,6 +460,16 @@ func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
 	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
 	_refresh_all()
 
+func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
+	var hits: Array = result.get("targets_hit", [])
+	if hits.is_empty():
+		_combat_log.add_event("%s finds no creature to conjure from the graveyard" % attacker.definition.card_name, "combat")
+	else:
+		var raised: TCGCardInstance = hits[0].get("creature")
+		var raised_name: String = raised.definition.card_name if raised != null else "a creature"
+		_combat_log.add_event("CONJURE: %s raises %s from the graveyard (undead)!" % [attacker.definition.card_name, raised_name], "keywords")
+	_refresh_all()
+
 func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[TCGCardInstance]) -> void:
 	_combat_creature = creature
 	interaction_state = InteractionState.COMBAT_IDLE
@@ -497,6 +508,19 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	# Handle immunity (ROTBORN)
 	if result.get("immune", false):
 		_log_keyword_events(result)
+		_refresh_all()
+		return
+
+	# CLEANSE result: attacker stripped negative tokens from a target (no damage/heal)
+	var cleansed: int = result.get("cleansed", -1)
+	if cleansed >= 0:
+		var cleanse_name: String = target.definition.card_name if target != null else "unknown"
+		_combat_log.add_event("CLEANSE: %s removes %d negative token(s) from %s" % [attacker.definition.card_name, cleansed, cleanse_name], "keywords")
+		_log_keyword_events(result)
+		if _attack_arrows_overlay != null and target != null:
+			var c_attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+			var c_target_pos: Vector2 = _game_board.get_card_global_center(target)
+			_attack_arrows_overlay.add_flash_arrow(c_attacker_pos, c_target_pos, maxi(cleansed, 1), Constants.ElementType.HEAL)
 		_refresh_all()
 		return
 
@@ -1170,13 +1194,12 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 		_game_board.clear_all_highlights()
 		_select_attacker(attacker)
 	else:
-		# Attacker is done
+		# Attacker is done — re-evaluate. _check_arrow_preview_transition keeps COMBAT_IDLE while
+		# enemy/heal/conjure actions remain, switches to arrow preview for face-only damage, or
+		# skips when nothing is left. (Needed so a healer/conjurer acting with no enemies on the
+		# field still hands off correctly to direct-attack mode afterward.)
 		_deselect_attacker()
-
-		var remaining := _get_remaining_attackers()
-		if remaining.is_empty():
-			_check_arrow_preview_transition()
-		# else: stay in COMBAT_IDLE, other attackers highlighted yellow
+		_check_arrow_preview_transition()
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if _is_processing_input:
@@ -1283,6 +1306,14 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 				_game_board.highlight_valid_targets([ally], "valid_target")  # Red — heal damages undead
 			else:
 				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
+
+	# Conjure Minion: a GRAVE_ROB attacker may "attack" the opponent's graveyard to raise a
+	# creature. Highlight it (undead-purple) when there's something to raise.
+	if (attacker.has_keyword(&"GRAVE_ROB")
+			and match_manager.board_state != null
+			and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true)):
+		_game_board.highlight_graveyard(false, "conjure")
+		_combat_log.add_event("%s can attack the opponent's graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
@@ -1481,27 +1512,50 @@ func _check_arrow_preview_transition() -> void:
 			_game_board.highlight_valid_targets([creature], "attackable")
 		return
 
-	# No enemy creature targets remain.
-	# Check if any HEAL-element attacker has an injured ally it can heal.
-	# If so, keep everyone in COMBAT_IDLE so the player can direct Misha (etc.) at allies.
+	# No enemy creature targets remain. Some creatures still have meaningful combat actions
+	# that don't need an enemy: a HEAL caster can mend an injured ally, and a GRAVE_ROB
+	# creature can "attack the graveyard" to conjure. If any remaining attacker has such an
+	# action, keep everyone in COMBAT_IDLE so the player can select and direct them.
 	for attacker: TCGCardInstance in remaining_attackers:
-		if attacker.get_active_element() != Constants.ElementType.HEAL:
-			continue
+		if _attacker_has_ally_or_graveyard_action(attacker):
+			interaction_state = InteractionState.COMBAT_IDLE
+			_game_board.clear_all_highlights()
+			for creature: TCGCardInstance in remaining_attackers:
+				_game_board.highlight_valid_targets([creature], "attackable")
+			return
+
+	# No targets of any kind remain — show arrow preview for direct HP damage
+	_enter_arrow_preview(remaining_attackers)
+
+## True if the attacker has a useful combat action that does NOT require an enemy creature:
+## raising a creature via Conjure Minion (GRAVE_ROB), or healing an injured ally (any slot with a
+## HEAL-element ability — checked stance-independently, since the player can toggle stance to use
+## the heal ability after selecting the creature).
+func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
+	if match_manager == null or match_manager.board_state == null:
+		return false
+	# Conjure Minion — raise from the opponent's graveyard.
+	if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true):
+		return true
+	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
+	if _creature_has_heal_ability(attacker):
 		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
 			if ally == attacker or not ally.is_alive():
 				continue
 			if ally.definition.living_type == Constants.LivingType.MECH:
 				continue
 			if ally.current_hp < ally.max_hp:
-				# Injured ally found — keep all in COMBAT_IDLE so HEAL attacker can act
-				interaction_state = InteractionState.COMBAT_IDLE
-				_game_board.clear_all_highlights()
-				for creature: TCGCardInstance in remaining_attackers:
-					_game_board.highlight_valid_targets([creature], "attackable")
-				return
+				return true
+	return false
 
-	# No targets of any kind remain — show arrow preview for direct HP damage
-	_enter_arrow_preview(remaining_attackers)
+## True if any of the creature's ability slots uses the HEAL element (stance-independent).
+func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
+	var def: CardDefinition = creature.definition
+	for ability: Variant in [def.attack_ability, def.defense_ability, def.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.element == Constants.ElementType.HEAL:
+			return true
+	return false
 
 ## Resolves selected attacks sequentially with 0.3s delay between each hit.
 func _resolve_sequential_attacks() -> void:
@@ -1564,6 +1618,37 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 
 func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
 	_cancel_current_selection()
+
+## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" the opponent's
+## graveyard performs Conjure Minion (raise a creature). Otherwise behaves like a deck click.
+func _on_graveyard_clicked(is_player: bool) -> void:
+	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
+			and selected_attacker != null
+			and not is_player
+			and selected_attacker.has_keyword(&"GRAVE_ROB")
+			and selected_attacker.can_attack()
+			and match_manager != null and match_manager.board_state != null
+			and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true)):
+		_execute_player_conjure()
+		return
+	# Not a conjure — defer to the shared deck/graveyard handler (subclasses like the sandbox
+	# controller override it for Ctrl+Click debug tooling).
+	_on_deck_or_graveyard_clicked(is_player)
+
+## Executes a Conjure Minion "graveyard attack" with the selected attacker, then resumes combat
+## exactly like a normal attack (re-select if it can still act, otherwise advance).
+func _execute_player_conjure() -> void:
+	var attacker := selected_attacker
+	var attack_stance := attacker.stance
+	if not match_manager.request_conjure_minion(attacker, attack_stance):
+		return  # nothing was raised — keep the current selection
+	_game_board.refresh_full_board()
+	if attacker.is_alive() and attacker.can_attack():
+		_game_board.clear_all_highlights()
+		_select_attacker(attacker)
+	else:
+		_deselect_attacker()
+		_check_arrow_preview_transition()
 
 # ---------------------------------------------------------------------------
 # Card preview hover handlers

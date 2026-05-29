@@ -17,6 +17,7 @@ extends Resource
 @export var attack_type: Constants.AttackType = Constants.AttackType.MELEE
 @export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 @export var elemental_chance: int = 0  ## Percentage chance to proc elemental effect (0-100)
+@export var stack_count: int = 1  ## Number of element stacks applied when the proc lands (default 1)
 @export var elemental_resistances: Array[Constants.ElementType] = []
 @export var resist_percent: float = 0.0  ## Resistance percentage for RESIST keyword (0.0 to 1.0, e.g., 0.5 = 50%)
 @export var stun_chance: float = 0.0  ## Stun probability for STUN keyword (0.0 to 1.0, e.g., 0.5 = 50%)

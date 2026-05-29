@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Stormbolt"
-description = "+5 DMG to one target, always applies 1 storm stack"
+description = "+5 DMG to one target, always applies 2 storm stacks"
 keyword = &""
 damage_modifier = 5
 shield_modifier = 0
@@ -14,6 +14,7 @@ speed_modifier = 0
 attack_type = 1
 element = 1
 elemental_chance = 100
+stack_count = 2
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]

@@ -166,6 +166,14 @@ const STACKING_ELEMENTS: Array[ElementType] = [
 ]
 
 # ---------------------------------------------------------------------------
+# Elements the ANTIDOTE keyword resists: 50% damage reduction on a direct hit
+# and full immunity to the corresponding stacks (no DoT / freeze accrues).
+# ---------------------------------------------------------------------------
+const ANTIDOTE_ELEMENTS: Array[ElementType] = [
+	ElementType.FIRE, ElementType.POISON, ElementType.FROST,
+]
+
+# ---------------------------------------------------------------------------
 # Element effect descriptions (reference data for UI tooltips)
 # ---------------------------------------------------------------------------
 const ELEMENT_EFFECTS: Dictionary = {

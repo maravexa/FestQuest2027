@@ -19,13 +19,13 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Cleanse"
-description = "Remove 1 negative token(s) from 1 target"
-keyword = &""
-damage_modifier = 0
+description = "Remove 1 negative token(s) from 1 friendly or enemy target"
+keyword = &"CLEANSE"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 4
+element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 

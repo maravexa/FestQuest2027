@@ -306,6 +306,28 @@ func highlight_valid_targets(targets: Array[TCGCardInstance], highlight_type: St
 func clear_all_highlights() -> void:
 	for slot: CardSlot in _player_front_slots + _player_back_slots + _opp_front_slots + _opp_back_slots:
 		_restore_default_slot_style(slot)
+	# Restore graveyard squares too (they can be highlighted as a Conjure Minion target).
+	if _player_graveyard != null:
+		_style_support_square(_player_graveyard, _player_guild)
+	if _opp_graveyard != null:
+		_style_support_square(_opp_graveyard, _opp_guild)
+
+## Highlights a graveyard square as a Conjure Minion ("attack the graveyard") target.
+## Pass any non-"conjure" type to restore the default support-square style.
+func highlight_graveyard(is_player: bool, highlight_type: String) -> void:
+	var gy: GraveyardSquare = _player_graveyard if is_player else _opp_graveyard
+	if gy == null:
+		return
+	if highlight_type != "conjure":
+		_style_support_square(gy, _player_guild if is_player else _opp_guild)
+		return
+	var style := StyleBoxFlat.new()
+	# Undead-purple highlight to read as "raise the dead" rather than a damage target.
+	style.bg_color = Color(0.5, 0.1, 0.8, 0.25)
+	style.border_color = Color(0.6, 0.2, 0.9, 0.8)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(2)
+	gy.add_theme_stylebox_override("panel", style)
 
 func highlight_slot(slot: Control, highlight_type: String) -> void:
 	var style := StyleBoxFlat.new()

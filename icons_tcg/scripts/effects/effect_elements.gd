@@ -3,13 +3,16 @@
 class_name EffectElements
 extends RefCounted
 
-## Applies an element stack on hit. Only for STACKING_ELEMENTS.
+## Applies element stacks on hit. Only for STACKING_ELEMENTS.
+## stacks: how many stacks to apply when the proc lands (default 1; e.g. Arch Mage Mara
+## applies 2). ANTIDOTE on the target is enforced inside TCGCardInstance.apply_element_stack.
 ## Returns {applied: bool, element: Constants.ElementType, new_count: int}
 static func apply_element_on_hit(
 	_attacker: TCGCardInstance,
 	target: TCGCardInstance,
 	element: Constants.ElementType,
-	proc_chance: int
+	proc_chance: int,
+	stacks: int = 1
 ) -> Dictionary:
 	if element not in Constants.STACKING_ELEMENTS:
 		return {"applied": false, "element": element, "new_count": 0}
@@ -18,15 +21,17 @@ static func apply_element_on_hit(
 	if element == Constants.ElementType.POISON and target.has_keyword(&"ROTBORN"):
 		return {"applied": false, "element": element, "new_count": 0}
 
-	if proc_chance <= 0:
+	if stacks <= 0 or proc_chance <= 0:
 		return {"applied": false, "element": element, "new_count": 0}
 
 	if randi() % 100 >= proc_chance:
 		return {"applied": false, "element": element, "new_count": 0}
 
-	target.apply_element_stack(element, 1)
+	var before: int = target.element_stacks.get(element, 0)
+	target.apply_element_stack(element, stacks)
 	var new_count: int = target.element_stacks.get(element, 0)
-	return {"applied": true, "element": element, "new_count": new_count}
+	# ANTIDOTE (or other guards) may have blocked the stack — report accurately.
+	return {"applied": new_count > before, "element": element, "new_count": new_count}
 
 ## Resolves all element tick effects on a creature during END phase.
 ## Returns {fire: Dictionary, sanguine: Dictionary, frost: Dictionary, storm: Dictionary}
