@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Twin Strike"
-description = "+1 DMG, Attack twice"
+description = "Attack twice per turn"
 damage_modifier = 1
 speed_modifier = 1
 
@@ -19,7 +19,8 @@ keyword = &"COMPANION"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Camouflage"
-description = "+3 DEF, 50% chance to dodge"
+description = "50% chance to dodge"
+keyword = &"DODGE_50"
 shield_modifier = 3
 
 [resource]

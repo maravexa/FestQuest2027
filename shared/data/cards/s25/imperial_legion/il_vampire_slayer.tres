@@ -20,7 +20,6 @@ keyword = &"UNDEAD_BANE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Sun Ward"
-description = "+2 DEF"
 shield_modifier = 2
 attack_type = 1
 

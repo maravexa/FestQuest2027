@@ -6,7 +6,6 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Sharpshooter"
-description = "+1 DMG ranged"
 damage_modifier = 1
 attack_type = 1
 
@@ -19,7 +18,6 @@ keyword = &"BOUNTY_HUNTER"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Take Cover"
-description = "+1 DEF"
 shield_modifier = 1
 attack_type = 1
 

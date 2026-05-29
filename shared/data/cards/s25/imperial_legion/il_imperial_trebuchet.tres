@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://1eoosd8emgx1"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://b3egn1hxu1fw"]
 
 [ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Projectile"
-description = "+8 fire DMG, switch to DEF stance after attack"
+description = "Switch to DEF stance after attack"
 damage_modifier = 8
 attack_type = 1
 element = 0
@@ -14,13 +14,13 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Launcher"
-description = "Two-phase attack: select a friendly minion as ammo (destroyed) or a Launchable creature (unharmed), then fire at any target (DIRECT). Stunned for 2 turns after firing."
+description = "DIRECT Can sacrifice a minion or fire a launchable creature to add their HP as additional DMG"
 keyword = &"LAUNCHER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Reload"
-description = "Stunned for 1 turn after attack. Can store a Launchable creature"
+description = "Stunned for 1 turn after attack"
 
 [resource]
 script = ExtResource("1_carddef")

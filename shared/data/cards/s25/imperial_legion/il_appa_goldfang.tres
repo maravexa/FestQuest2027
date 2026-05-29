@@ -1,69 +1,40 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://c4l53o322xlo4"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Gold Bite"
-description = "+2 DMG, heal 1 HP on damage dealt"
+description = "Lifesteal 1 HP"
 keyword = &"LIFESTEAL"
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Thick Hide"
-description = "+2 DEF"
-keyword = &""
-damage_modifier = 0
-shield_modifier = 2
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Loyal Hound"
 description = "+2 DMG with Beastmaster Jason"
 keyword = &"COMPANION"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Thick Hide"
+shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_appa_goldfang"
 card_name = "Appa Goldfang"
-season = 0
 rarity = 2
 card_class = 0
 subclass = "Goldfang"
-faction = 0
-living_type = 0
 hp = 5
 attack = 2
 defense = 2
-speed = 1
 keywords = Array[StringName]([&"LIFESTEAL"])
 companion_partner_ids = Array[StringName]([&"il_beastmaster_jason"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"il_appa_goldfang"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Loyal to Jason. Ruthless to all else."
-original_csv_id = ""

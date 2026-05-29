@@ -6,7 +6,6 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Strong Blows"
-description = "+2 DMG"
 damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
