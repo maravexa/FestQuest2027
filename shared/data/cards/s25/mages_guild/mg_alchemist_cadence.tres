@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Briarnap"
-description = "+1 DEF, deal 1 poison DMG to attacker, apply 1 poison stack"
+description = "+2 DEF, deal 1 poison DMG to attacker, apply 1 poison stack"
 keyword = &"ELEMENTAL_PARRY"
 damage_modifier = 0
 shield_modifier = 2

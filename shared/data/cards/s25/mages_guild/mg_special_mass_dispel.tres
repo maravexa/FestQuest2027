@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Strip all stacking keyword bonuses from enemy creatures for 1 turn. Affected keywords: FORMATION, INSPIRATION, COMPANION, and any other keywords that compute bonuses based on board state. Innate keywords (FURY, ACROBAT, DIRECT, LOOT, LIFESTEAL, etc.) are NOT affected. Gear remains equipped and provides its normal bonuses."
+description = "Remove all temporary stat buffs and dodge effects from every enemy creature. Does not affect aura/keyword bonuses (recalculated from board state) or equipped gear."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

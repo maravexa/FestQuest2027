@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "4 storm damage to one target, 2 storm damage to up to 2 adjacent enemies. Applies 1 storm stack each."
+description = "4 storm damage to one target, 2 storm damage to up to 2 adjacent enemies."
 attack_type = 1
 element = 1
 elemental_chance = 33
