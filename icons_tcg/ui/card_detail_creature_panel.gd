@@ -426,11 +426,11 @@ func _scale_fonts() -> void:
 	if _flavor_text_label:
 		_flavor_text_label.add_theme_font_size_override("font_size", int(card_height * 0.016))
 
-	# Type and rarity badges
-	var badge_size: int = int(card_height * 0.020)
-	for lbl: Label in [_type_label, _rarity_label]:
-		if lbl:
-			lbl.add_theme_font_size_override("font_size", badge_size)
+	# Card type label fills the footer cell vertically (~double the old badge size)
+	if _type_label:
+		_type_label.add_theme_font_size_override("font_size", int(card_height * 0.040))
+	if _rarity_label:
+		_rarity_label.add_theme_font_size_override("font_size", int(card_height * 0.020))
 
 # ---------------------------------------------------------------------------
 # Populate
@@ -632,7 +632,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 		lines += "[color=#AA44FF]%s SPD[/color] " % _format_modifier(ability.speed_modifier)
 	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
-		lines += "\n%d%% elemental" % ability.elemental_chance
+		lines += " [%d%%]" % ability.elemental_chance
 	if ability.description != "" and ability.description != ability.ability_name:
 		lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines
@@ -686,9 +686,10 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	if not stat_parts.is_empty():
 		lines += " ".join(stat_parts) + "\n"
 	if element != Constants.ElementType.PHYSICAL:
-		lines += "%s\n" % Constants.ElementType.keys()[element]
-	if ability != null and ability.elemental_chance > 0:
-		lines += "%d%% elemental\n" % ability.elemental_chance
+		var elem_line: String = Constants.ElementType.keys()[element]
+		if ability != null and ability.elemental_chance > 0:
+			elem_line += " [%d%%]" % ability.elemental_chance
+		lines += "%s\n" % elem_line
 	if ability != null and ability.description != "":
 		lines += ability.description
 	text_label.bbcode_text = lines.strip_edges()
