@@ -1,42 +1,22 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cjfagu01ymhh4"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletEmpress"
-description = "(+1/+1/+1)"
-keyword = &""
 damage_modifier = 1
 shield_modifier = 1
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_amulet_of_the_empress"
 card_name = "Amulet Of the Empress"
-season = 0
 rarity = 2
 card_class = 2
 subclass = "Amulet"
-faction = 0
-living_type = 0
-hp = 1
-attack = 1
-defense = 1
 speed = 0
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"il_amulet_of_the_empress"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
 original_csv_id = "22"
