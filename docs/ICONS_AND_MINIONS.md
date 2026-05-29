@@ -54,6 +54,7 @@ Persistent arrows for end-of-combat preview (no animation, no fade).
 12. TRANSMUTATION_WARD: +1 max/current HP if target survived HP damage (once/combat)
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
 14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
+14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
 15. Kill check → LOOT → graveyard → MOMENTUM chain
 16. Decrement combat_turns_remaining
 

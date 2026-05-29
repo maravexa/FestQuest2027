@@ -1129,6 +1129,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 				element_stack_applied.emit(attacker, parry_element, parry_count)
 				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, parry_count]})
 
+	# Step 14b: PICKPOCKET — defense-stance reaction. When a creature in DEFENSE stance
+	# is attacked, it has a 50% chance to steal one random equipped gear from the attacker
+	# into its controller's hand. Reaction to being hit, so it fires even if the defender died.
+	if target.stance == Constants.Stance.DEFENSE and target.has_keyword(&"PICKPOCKET"):
+		_resolve_pickpocket(target, attacker, keyword_events)
+
 	attack_resolved.emit(attacker, target, damage_result)
 
 	# Step 15: Kill check
@@ -1444,6 +1450,29 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 				return value_str.to_int()
 
 	return 0
+
+## Resolves PICKPOCKET — a DEFENSE-stance reaction triggered when this creature is attacked.
+## 50% chance to steal one random equipped gear from the attacker into the defender's hand.
+## strip_gear() reverses the gear's stat bonuses on the attacker before the card moves to hand.
+func _resolve_pickpocket(defender: TCGCardInstance, attacker: TCGCardInstance, keyword_events: Array[Dictionary]) -> void:
+	if randf() >= 0.5:
+		return
+	var gear_slots: Array[TCGCardInstance] = []
+	if attacker.equipped_weapon != null:
+		gear_slots.append(attacker.equipped_weapon)
+	if attacker.equipped_shield_gear != null:
+		gear_slots.append(attacker.equipped_shield_gear)
+	if attacker.equipped_armor != null:
+		gear_slots.append(attacker.equipped_armor)
+	if attacker.equipped_amulet != null:
+		gear_slots.append(attacker.equipped_amulet)
+	if gear_slots.is_empty():
+		return
+	var stolen: TCGCardInstance = gear_slots[randi() % gear_slots.size()]
+	if attacker.strip_gear(stolen):
+		var defender_hand: Array[TCGCardInstance] = board_state.get_hand(defender.controller_is_player)
+		defender_hand.append(stolen)
+		keyword_events.append({"keyword": "PICKPOCKET", "text": "PICKPOCKET: %s steals %s from %s!" % [defender.definition.card_name, stolen.definition.card_name, attacker.definition.card_name]})
 
 ## Resolves LOOT keyword on kill — 50% chance to steal each equipped gear to hand.
 func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:

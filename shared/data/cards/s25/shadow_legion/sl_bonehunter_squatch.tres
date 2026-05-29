@@ -17,6 +17,8 @@ keyword = &"BONE_HUNTER"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Slingshot Sniper"
+description = "Ranged defensive strike"
+attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
