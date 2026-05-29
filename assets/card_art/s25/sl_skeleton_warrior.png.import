@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cek0ebqmra0km"
-path="res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"
+path="res://.godot/imported/sl_skeleton_warrior.png-dd5c08c7685ba7f6aabb62af90e2d634.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/sl_skeleton_warrior.png"
-dest_files=["res://.godot/imported/sl_skeleton.png-8085fb34fecb46601f9e01fcce16b575.ctex"]
+dest_files=["res://.godot/imported/sl_skeleton_warrior.png-dd5c08c7685ba7f6aabb62af90e2d634.ctex"]
 
 [params]
 

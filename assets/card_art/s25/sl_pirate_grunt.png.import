@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c80ogsr4mbmjs"
-path="res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"
+path="res://.godot/imported/sl_pirate_grunt.png-8e23dcb761e97cf4b689584a39d05c70.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/sl_pirate_grunt.png"
-dest_files=["res://.godot/imported/sl_pirate.png-665be9762465dd1a2aa3e636e7851b3c.ctex"]
+dest_files=["res://.godot/imported/sl_pirate_grunt.png-8e23dcb761e97cf4b689584a39d05c70.ctex"]
 
 [params]
 

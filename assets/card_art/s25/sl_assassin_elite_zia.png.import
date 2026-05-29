@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dl3r7bl2crywc"
-path="res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"
+path="res://.godot/imported/sl_assassin_elite_zia.png-2753651145307f858b4affb854bc6578.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/sl_assassin_elite_zia.png"
-dest_files=["res://.godot/imported/sl_elite_assassin_zia.png-f727209187ae2decd7f1b99fe5c90847.ctex"]
+dest_files=["res://.godot/imported/sl_assassin_elite_zia.png-2753651145307f858b4affb854bc6578.ctex"]
 
 [params]
 

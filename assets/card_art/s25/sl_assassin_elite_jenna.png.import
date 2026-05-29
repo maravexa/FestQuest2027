@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c75ownlxmq1al"
-path="res://.godot/imported/sl_assassin_queen_jena.png-b8fc3cdc4023a043942333934022b0d5.ctex"
+path="res://.godot/imported/sl_assassin_elite_jenna.png-84917e50839a0bb02ea1ff27e455371c.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/sl_assassin_elite_jenna.png"
-dest_files=["res://.godot/imported/sl_assassin_queen_jena.png-b8fc3cdc4023a043942333934022b0d5.ctex"]
+dest_files=["res://.godot/imported/sl_assassin_elite_jenna.png-84917e50839a0bb02ea1ff27e455371c.ctex"]
 
 [params]
 
