@@ -686,9 +686,10 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_resume_free_order_combat(attacker)
 
 ## Player request: a GRAVE_ROB creature "attacks the graveyard" instead of an enemy, spending
-## one combat action to raise a creature from the opponent's graveyard (the Grave Robbing logic
-## path). Returns true if the conjure was performed (and a combat turn consumed).
-func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
+## one combat action to raise a random minion from the chosen graveyard. source_is_player selects
+## which graveyard (true = player's, false = opponent's). Returns true if the conjure was
+## performed (and a combat turn consumed).
+func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
 		return false
 	if not _waiting_for_player_combat:
@@ -697,8 +698,8 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 		return false
 	if not attacker.has_keyword(&"GRAVE_ROB"):
 		return false
-	# Nothing to raise — don't consume the turn; let the player pick another action.
-	if not SpecialResolver.can_conjure_from_graveyard(board_state, true):
+	# Nothing to raise from the chosen graveyard — don't consume the turn; let the player retry.
+	if not SpecialResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
 		return false
 
 	_waiting_for_player_combat = false
@@ -709,7 +710,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 		attacker._combat_turns_set = true
 		attacker.combat_turns_remaining = attacker.get_effective_speed()
 
-	_resolve_conjure_minion(attacker, true)
+	_resolve_conjure_minion(attacker, true, source_is_player)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 	if _check_hp_death():
@@ -720,8 +721,8 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 
 ## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
 ## via creature_spawned so the board refreshes and logs it.
-func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player)
+func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool) -> void:
+	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
 		var creature: TCGCardInstance = hit.get("creature")
@@ -812,15 +813,18 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 	for attacker: TCGCardInstance in attackers:
 		while attacker.can_attack():
-			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a creature
-			# from the player's graveyard. Self-limits as the graveyard empties.
+			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a random minion
+			# from either graveyard. Prefer the player's graveyard, fall back to its own.
+			# Self-limits as the graveyards empty.
 			if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(board_state, false):
 				if not attacker._combat_turns_set:
 					attacker._combat_turns_set = true
 					attacker.combat_turns_remaining = attacker.get_effective_speed()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
-				_resolve_conjure_minion(attacker, false)
+				# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
+				var ai_source_is_player: bool = SpecialResolver.graveyard_has_conjurable_minion(board_state, true)
+				_resolve_conjure_minion(attacker, false, ai_source_is_player)
 				attacker.combat_turns_remaining -= 1
 				_cleanup_dead_creatures()
 				if _check_hp_death():

@@ -21,7 +21,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
 ability_name = "Conjure Minion"
-description = "Ressurect a fallen creature"
+description = "Resurrect a random minion from either graveyard (yours or the opponent's)"
 keyword = &"GRAVE_ROB"
 shield_modifier = 2
 element = 4
