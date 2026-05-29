@@ -938,12 +938,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 
-	# Step 2: DODGE check — additive stacking, capped at 100%
-	var dodge_chance: float = 0.0
-	if target.has_keyword(&"DODGE_50"):
-		dodge_chance = 0.5
-	if target.dodge_buff_active:
-		dodge_chance = minf(1.0, dodge_chance + target.dodge_buff_chance)
+	# Step 2: DODGE check — combined keyword (DODGE_50 / DODGE_25) + buff chance, capped at 100%
+	var dodge_chance: float = target.get_dodge_chance()
 
 	if dodge_chance > 0.0 and randf() < dodge_chance:
 		var dodge_result: Dictionary = {
@@ -983,15 +979,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		attack_resolved.emit(attacker, target, immune_result)
 		return
 
-	# Step 8: Undead physical resistance — 50% damage from PHYSICAL.
-	# Skipped when the target carries its own PHYSICAL RESIST ability (e.g. Boney on the
-	# skeletons): otherwise the two physical reductions stack sequentially and Boney ends up
-	# halving an already-halved value instead of the full DMG total. RESIST handles the
-	# physical reduction in step 8d using the full effective_damage.
+	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		var phys_resist: CardAbility = _find_keyword_ability(target, &"RESIST")
-		if phys_resist == null or phys_resist.element != Constants.ElementType.PHYSICAL:
-			effective_damage = int(effective_damage * 0.5)
+		effective_damage = int(effective_damage * 0.5)
 
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
 	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
@@ -1205,11 +1195,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
 		# DODGE check for each adjacent target
-		var dodge_chance: float = 0.0
-		if adj.has_keyword(&"DODGE_50"):
-			dodge_chance = 0.5
-		if adj.dodge_buff_active:
-			dodge_chance = minf(1.0, dodge_chance + adj.dodge_buff_chance)
+		var dodge_chance: float = adj.get_dodge_chance()
 		if dodge_chance > 0.0 and randf() < dodge_chance:
 			var dodge_result: Dictionary = {
 				"dodged": true, "shield_absorbed": 0, "hp_lost": 0,

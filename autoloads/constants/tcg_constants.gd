@@ -103,7 +103,7 @@ const DECK_RULES: Dictionary = {
 const KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE_50", &"DODGE_25", &"TAUNT", &"MOMENTUM",
 	# Imperial Legion
 	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
@@ -149,7 +149,7 @@ const KEYWORDS: Array[StringName] = [
 const ALL_KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE_50", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE_50", &"DODGE_25", &"TAUNT", &"MOMENTUM",
 	# Imperial Legion
 	&"COMPANION", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",

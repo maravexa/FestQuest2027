@@ -412,6 +412,18 @@ func tick_buffs() -> void:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
 
+## Total chance (0.0–1.0) to dodge an incoming attack, combining dodge keywords
+## (DODGE_50, DODGE_25 from Boney) with any active temporary dodge buff. Capped at 100%.
+func get_dodge_chance() -> float:
+	var chance: float = 0.0
+	if has_keyword(&"DODGE_50"):
+		chance += 0.5
+	if has_keyword(&"DODGE_25"):
+		chance += 0.25
+	if dodge_buff_active:
+		chance += dodge_buff_chance
+	return minf(1.0, chance)
+
 ## Applies a temporary dodge chance buff. Dodge stacks additively with DODGE_50
 ## and other dodge buffs. Duration takes the longest of current vs new.
 func apply_dodge_buff(chance: float, turns: int) -> void:
