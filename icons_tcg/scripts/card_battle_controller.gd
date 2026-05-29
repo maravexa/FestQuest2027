@@ -1312,13 +1312,18 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			else:
 				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
 
-	# Conjure Minion: a GRAVE_ROB attacker may "attack" the opponent's graveyard to raise a
-	# creature. Highlight it (undead-purple) when there's something to raise.
-	if (attacker.has_keyword(&"GRAVE_ROB")
-			and match_manager.board_state != null
-			and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true)):
-		_game_board.highlight_graveyard(false, "conjure")
-		_combat_log.add_event("%s can attack the opponent's graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
+	# Conjure Minion: a GRAVE_ROB attacker may "attack" EITHER graveyard to raise a random minion.
+	# Highlight each graveyard (undead-purple) that holds a conjurable minion.
+	if attacker.has_keyword(&"GRAVE_ROB") and match_manager.board_state != null:
+		var bs: TCGBoardState = match_manager.board_state
+		var can_own: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, true)
+		var can_opp: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, false)
+		if can_own:
+			_game_board.highlight_graveyard(true, "conjure")
+		if can_opp:
+			_game_board.highlight_graveyard(false, "conjure")
+		if can_own or can_opp:
+			_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
@@ -1624,28 +1629,29 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
 	_cancel_current_selection()
 
-## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" the opponent's
-## graveyard performs Conjure Minion (raise a creature). Otherwise behaves like a deck click.
+## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
+## (the player's own or the opponent's) performs Conjure Minion — raising a random minion from
+## whichever graveyard was clicked. Otherwise behaves like a deck click.
 func _on_graveyard_clicked(is_player: bool) -> void:
 	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
 			and selected_attacker != null
-			and not is_player
 			and selected_attacker.has_keyword(&"GRAVE_ROB")
 			and selected_attacker.can_attack()
 			and match_manager != null and match_manager.board_state != null
-			and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true)):
-		_execute_player_conjure()
+			and SpecialResolver.graveyard_has_conjurable_minion(match_manager.board_state, is_player)):
+		_execute_player_conjure(is_player)
 		return
 	# Not a conjure — defer to the shared deck/graveyard handler (subclasses like the sandbox
 	# controller override it for Ctrl+Click debug tooling).
 	_on_deck_or_graveyard_clicked(is_player)
 
-## Executes a Conjure Minion "graveyard attack" with the selected attacker, then resumes combat
-## exactly like a normal attack (re-select if it can still act, otherwise advance).
-func _execute_player_conjure() -> void:
+## Executes a Conjure Minion "graveyard attack" with the selected attacker, raising a random
+## minion from the clicked graveyard (source_is_player), then resumes combat exactly like a
+## normal attack (re-select if it can still act, otherwise advance).
+func _execute_player_conjure(source_is_player: bool) -> void:
 	var attacker := selected_attacker
 	var attack_stance := attacker.stance
-	if not match_manager.request_conjure_minion(attacker, attack_stance):
+	if not match_manager.request_conjure_minion(attacker, attack_stance, source_is_player):
 		return  # nothing was raised — keep the current selection
 	_game_board.refresh_full_board()
 	if attacker.is_alive() and attacker.can_attack():

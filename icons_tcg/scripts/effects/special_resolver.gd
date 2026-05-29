@@ -188,26 +188,25 @@ static func resolve_special(
 			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 3, results)
 
 		&"sl_special_fog_of_war":
-			# All friendly 35% dodge for 1 turn
+			# All friendly +2 SHD for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.35, 1)
+				creature.apply_buff("defense", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
-			# All friendly 50% dodge for 2 turns
+			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.50, 2)
+				creature.apply_buff("attack", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_assassinate":
-			# Deal half target's current HP as damage (minimum 3)
-			if target:
-				var dmg: int = maxi(3, int(target.current_hp / 2.0))
-				var dmg_result: Dictionary = target.take_damage(dmg)
-				results["targets_hit"].append({"creature": target, "damage": dmg, "result": dmg_result})
-				results["total_damage"] = dmg
+			# Deal 5 true damage to target creature (ignores shields, hits HP directly)
+			if target and target.is_alive():
+				var dmg_result: Dictionary = target.take_true_damage(5)
+				results["targets_hit"].append({"creature": target, "damage": 5, "result": dmg_result})
+				results["total_damage"] = 5
 			results["special_effect"] = "assassinate"
 
 		&"sl_special_steal":
@@ -216,11 +215,9 @@ static func resolve_special(
 				_steal_gear(target, is_player, board_state, results)
 
 		&"sl_special_blood_ritual":
-			# Sacrifice ally (target) → deal its current HP as true damage to the strongest enemy.
-			# If the sacrifice was undead, apply 3 sanguine stacks to the damage target.
+			# Sacrifice friendly creature (target) → deal its current HP as true damage to one enemy.
 			if target and target.is_alive():
 				var sacrifice_hp: int = target.current_hp
-				var sacrifice_is_undead: bool = target.is_undead()
 				target.current_hp = 0
 				results["targets_hit"].append({
 					"creature": target,
@@ -240,8 +237,6 @@ static func resolve_special(
 							strongest = enemy
 				if strongest:
 					var td: Dictionary = strongest.take_true_damage(sacrifice_hp)
-					if sacrifice_is_undead:
-						strongest.apply_element_stack(Constants.ElementType.SANGUINE, 3)
 					results["targets_hit"].append({
 						"creature": strongest, "damage": sacrifice_hp, "result": td,
 					})
@@ -362,12 +357,14 @@ static func resolve_special(
 
 
 ## Resolves a "graveyard attack" — a GRAVE_ROB creature (e.g. Conjurer Michael's Conjure Minion)
-## spends a combat action to reuse the exact Grave Robbing logic path: raise the most valuable
-## creature from the OPPONENT's graveyard onto the caster's side as Undead. is_player is the side
-## performing the conjure. Returns the same result dict shape as resolve_special().
+## spends a combat action to raise a RANDOM minion from a chosen graveyard onto the caster's side
+## as Undead. is_player is the side performing the conjure; source_is_player selects which
+## graveyard to draw from (true = player's, false = opponent's). Either may be picked.
+## Returns the same result dict shape as resolve_special().
 static func resolve_graveyard_attack(
 	board_state: TCGBoardState,
-	is_player: bool
+	is_player: bool,
+	source_is_player: bool
 ) -> Dictionary:
 	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
@@ -377,22 +374,27 @@ static func resolve_graveyard_attack(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
-	# Same logic path as &"sl_special_grave_robbing": steal from the opponent's graveyard and
-	# raise as undead on the caster's side. Guarded so we never warn on an empty graveyard.
-	if can_conjure_from_graveyard(board_state, is_player):
-		_resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+	# Raise a random minion from the selected graveyard onto the caster's side as undead.
+	# Guarded so we never warn on an empty/minionless graveyard.
+	if graveyard_has_conjurable_minion(board_state, source_is_player):
+		_resurrect_from_graveyard(source_is_player, is_player, true, board_state, results, true, true)
 	else:
 		results["special_effect"] = "no_target"
 
 	return results
 
 
-## Returns true if the side `is_player` can conjure — i.e. the OPPONENT's graveyard holds at
-## least one non-Special, non-Gear creature to raise. Used by combat UI/AI to gate the action.
-static func can_conjure_from_graveyard(board_state: TCGBoardState, is_player: bool) -> bool:
-	for card: TCGCardInstance in board_state.get_graveyard(not is_player):
-		var cc: Constants.CardClass = card.definition.card_class
-		if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
+## Returns true if the side `is_player` can conjure — i.e. EITHER graveyard (player or opponent)
+## holds at least one Minion to raise. Used by combat UI/AI to gate the action.
+static func can_conjure_from_graveyard(board_state: TCGBoardState, _is_player: bool) -> bool:
+	return (graveyard_has_conjurable_minion(board_state, true)
+			or graveyard_has_conjurable_minion(board_state, false))
+
+
+## Returns true if the graveyard on the given side holds at least one Minion to conjure.
+static func graveyard_has_conjurable_minion(board_state: TCGBoardState, source_is_player: bool) -> bool:
+	for card: TCGCardInstance in board_state.get_graveyard(source_is_player):
+		if card.definition.card_class == Constants.CardClass.MINION:
 			return true
 	return false
 
@@ -653,33 +655,46 @@ static func _recall_creature(
 	results["special_effect"] = "recall"
 
 
-## Resurrect the most valuable creature (by base ATK+HP+DEF) from a graveyard onto the board.
+## Resurrect a creature from a graveyard onto the board.
 ## source_is_player: whose graveyard to draw from.
 ## dest_is_player: whose board side to place on.
 ## make_undead: if true, overrides living_type to UNDEAD at runtime.
+## random_pick: if true, choose a random eligible creature instead of the most valuable.
+## minions_only: if true, only Minion-class creatures are eligible (e.g. Conjure Minion).
 static func _resurrect_from_graveyard(
 	source_is_player: bool,
 	dest_is_player: bool,
 	make_undead: bool,
 	board_state: TCGBoardState,
-	results: Dictionary
+	results: Dictionary,
+	random_pick: bool = false,
+	minions_only: bool = false
 ) -> void:
 	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
-	var best: TCGCardInstance = null
-	var best_value: int = -1
+	var candidates: Array[TCGCardInstance] = []
 	for card: TCGCardInstance in graveyard:
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc == Constants.CardClass.SPECIAL or cc == Constants.CardClass.GEAR:
 			continue
-		var val: int = card.definition.attack + card.definition.hp + card.definition.defense
-		if val > best_value:
-			best_value = val
-			best = card
+		if minions_only and cc != Constants.CardClass.MINION:
+			continue
+		candidates.append(card)
 
-	if best == null:
+	if candidates.is_empty():
 		results["special_effect"] = "no_target"
 		push_warning("SpecialResolver: resurrect — graveyard has no valid creatures")
 		return
+
+	var best: TCGCardInstance = candidates[0]
+	if random_pick:
+		best = candidates[randi() % candidates.size()]
+	else:
+		var best_value: int = -1
+		for card: TCGCardInstance in candidates:
+			var val: int = card.definition.attack + card.definition.hp + card.definition.defense
+			if val > best_value:
+				best_value = val
+				best = card
 
 	graveyard.erase(best)
 

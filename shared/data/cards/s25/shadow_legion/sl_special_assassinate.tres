@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Deal damage equal to half the target's current HP (minimum 3). Can target any creature."
+description = "Deal 5 true damage to target creature, ignoring shields and damaging its health directly."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
