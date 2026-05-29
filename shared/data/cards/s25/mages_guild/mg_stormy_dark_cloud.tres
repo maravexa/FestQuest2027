@@ -1,69 +1,46 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cwq3qrk1uwajq"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Thunder Yowl"
-description = "+5 DMG, 50% chance to stun target"
-keyword = &""
+description = "50% chance to stun"
 damage_modifier = 5
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 1
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Spark Fur"
-description = "+4 DEF, deal 1 storm DMG to attacker, apply 1 storm stack"
-keyword = &"ELEMENTAL_PARRY"
-damage_modifier = 0
-shield_modifier = 4
-speed_modifier = 0
-attack_type = 0
-element = 1
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+2 DMG with Arch Mage Mara"
 keyword = &"COMPANION"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Spark Fur"
+description = "Parry melee attackers"
+keyword = &"ELEMENTAL_PARRY"
+shield_modifier = 4
+element = 1
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_stormy_dark_cloud"
 card_name = "Stormy Darkcloud"
-season = 0
 rarity = 3
 card_class = 0
 subclass = "War Cat"
 faction = 1
-living_type = 0
 hp = 3
 attack = 3
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_stormy_dark_cloud"
 creature_tag = &"mg_stormy_dark_cloud"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Arch Mage Mara's personal Stormkitten"
 original_csv_id = "32"

@@ -1,69 +1,44 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://d28evnsq83lgj"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
-description = "+4 fire DMG, always applies 2 fire stacks"
+description = "Burns x2, Deals splash DMG"
 keyword = &"SPLASH"
 damage_modifier = 4
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 0
 elemental_chance = 100
 stack_count = 2
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Flame Ward"
-description = "+4 DEF, deal 1 fire DMG to attacker, apply 1 fire stack"
-keyword = &"ELEMENTAL_PARRY"
-damage_modifier = 0
-shield_modifier = 4
-speed_modifier = 0
-attack_type = 0
-element = 0
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
 description = "+2 Damage per friendly ICON (including self)"
 keyword = &"MAGIC_CIRCLE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Flame Ward"
+description = "Deal 1 fire DMG to melee attackers"
+keyword = &"ELEMENTAL_PARRY"
+shield_modifier = 4
+element = 0
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_fire_mage_mik"
 card_name = "Fire Mage Mik"
-season = 0
 rarity = 2
 card_class = 0
 subclass = "Mage"
 faction = 1
-living_type = 0
 hp = 5
-attack = 1
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"mg_fire_mage_mik"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
 original_csv_id = "39"

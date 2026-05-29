@@ -1,70 +1,48 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dj3o0boj6w7pi"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Ice Spike"
-description = "50% chance to stun"
 keyword = &"STUN"
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 2
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+elemental_chance = 50
 stun_chance = 0.5
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Frost"
-description = "Parry melee attacks, 100% chance to freeze"
-keyword = &"ELEMENTAL_PARRY"
-damage_modifier = 0
-shield_modifier = 3
-speed_modifier = 0
-attack_type = 1
-element = 2
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
-description = "Resistant to Frost"
+description = "Resist Frost"
 keyword = &"RESIST"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
 element = 2
-elemental_chance = 0
 elemental_resistances = Array[int]([2])
 resist_percent = 0.5
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Frost"
+description = "Parry melee attacks"
+keyword = &"ELEMENTAL_PARRY"
+shield_modifier = 3
+attack_type = 1
+element = 2
+elemental_chance = 100
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_frost_elemental"
 card_name = "Frost Elemental"
-season = 0
 rarity = 1
-card_class = 1
 subclass = "Elemental"
 faction = 1
-living_type = 0
 hp = 3
 attack = 3
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"mg_frost_elemental"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
 original_csv_id = "42"

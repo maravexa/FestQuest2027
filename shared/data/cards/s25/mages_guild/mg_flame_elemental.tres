@@ -6,7 +6,6 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
-description = "50% chance to stun"
 keyword = &"STUN"
 damage_modifier = 3
 attack_type = 1
@@ -16,7 +15,7 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
-description = "Resistant to Fire"
+description = "Resist Fire"
 keyword = &"RESIST"
 element = 0
 elemental_resistances = Array[int]([0])
@@ -25,11 +24,12 @@ resist_percent = 0.5
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Flames"
-description = "Parry melee attacks, 100% chance to burn"
+description = "Parry melee attacks"
 keyword = &"ELEMENTAL_PARRY"
 shield_modifier = 3
 attack_type = 1
 element = 0
+elemental_chance = 100
 
 [resource]
 script = ExtResource("1_carddef")

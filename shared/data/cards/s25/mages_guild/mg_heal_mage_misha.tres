@@ -1,69 +1,46 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://8ibirhh8k608"]
 
-[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Heal"
-description = "Target heals 2 HP. Deals half heal as AOE_HEAL to adjacent creatures."
+description = "Deals splash DMG"
 keyword = &"AOE_HEAL"
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Barrier"
-description = "+2 Shield. RESIST MAGIC damage."
-keyword = &"RESIST"
-damage_modifier = 0
-shield_modifier = 2
-speed_modifier = 0
-attack_type = 1
-element = 4
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
 description = "+2 Damage per friendly ICON (including self)"
 keyword = &"MAGIC_CIRCLE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Barrier"
+description = "Resist magic damage 50%"
+keyword = &"RESIST"
+shield_modifier = 2
+attack_type = 1
+element = 4
+resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_heal_mage_misha"
 card_name = "Heal Mage Misha"
-season = 0
 rarity = 2
 card_class = 0
 subclass = "Mage"
 faction = 1
-living_type = 0
 hp = 4
 attack = 2
 defense = 2
-speed = 1
-keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"mg_heal_mage_misha"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
 original_csv_id = "36"

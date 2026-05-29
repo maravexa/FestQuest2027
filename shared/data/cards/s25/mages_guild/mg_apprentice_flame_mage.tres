@@ -6,7 +6,6 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Flames"
-description = "50% chance to burn"
 damage_modifier = 2
 attack_type = 1
 element = 0
