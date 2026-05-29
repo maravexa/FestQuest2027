@@ -1194,13 +1194,12 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 		_game_board.clear_all_highlights()
 		_select_attacker(attacker)
 	else:
-		# Attacker is done
+		# Attacker is done — re-evaluate. _check_arrow_preview_transition keeps COMBAT_IDLE while
+		# enemy/heal/conjure actions remain, switches to arrow preview for face-only damage, or
+		# skips when nothing is left. (Needed so a healer/conjurer acting with no enemies on the
+		# field still hands off correctly to direct-attack mode afterward.)
 		_deselect_attacker()
-
-		var remaining := _get_remaining_attackers()
-		if remaining.is_empty():
-			_check_arrow_preview_transition()
-		# else: stay in COMBAT_IDLE, other attackers highlighted yellow
+		_check_arrow_preview_transition()
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if _is_processing_input:
@@ -1513,27 +1512,50 @@ func _check_arrow_preview_transition() -> void:
 			_game_board.highlight_valid_targets([creature], "attackable")
 		return
 
-	# No enemy creature targets remain.
-	# Check if any HEAL-element attacker has an injured ally it can heal.
-	# If so, keep everyone in COMBAT_IDLE so the player can direct Misha (etc.) at allies.
+	# No enemy creature targets remain. Some creatures still have meaningful combat actions
+	# that don't need an enemy: a HEAL caster can mend an injured ally, and a GRAVE_ROB
+	# creature can "attack the graveyard" to conjure. If any remaining attacker has such an
+	# action, keep everyone in COMBAT_IDLE so the player can select and direct them.
 	for attacker: TCGCardInstance in remaining_attackers:
-		if attacker.get_active_element() != Constants.ElementType.HEAL:
-			continue
+		if _attacker_has_ally_or_graveyard_action(attacker):
+			interaction_state = InteractionState.COMBAT_IDLE
+			_game_board.clear_all_highlights()
+			for creature: TCGCardInstance in remaining_attackers:
+				_game_board.highlight_valid_targets([creature], "attackable")
+			return
+
+	# No targets of any kind remain — show arrow preview for direct HP damage
+	_enter_arrow_preview(remaining_attackers)
+
+## True if the attacker has a useful combat action that does NOT require an enemy creature:
+## raising a creature via Conjure Minion (GRAVE_ROB), or healing an injured ally (any slot with a
+## HEAL-element ability — checked stance-independently, since the player can toggle stance to use
+## the heal ability after selecting the creature).
+func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
+	if match_manager == null or match_manager.board_state == null:
+		return false
+	# Conjure Minion — raise from the opponent's graveyard.
+	if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true):
+		return true
+	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
+	if _creature_has_heal_ability(attacker):
 		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
 			if ally == attacker or not ally.is_alive():
 				continue
 			if ally.definition.living_type == Constants.LivingType.MECH:
 				continue
 			if ally.current_hp < ally.max_hp:
-				# Injured ally found — keep all in COMBAT_IDLE so HEAL attacker can act
-				interaction_state = InteractionState.COMBAT_IDLE
-				_game_board.clear_all_highlights()
-				for creature: TCGCardInstance in remaining_attackers:
-					_game_board.highlight_valid_targets([creature], "attackable")
-				return
+				return true
+	return false
 
-	# No targets of any kind remain — show arrow preview for direct HP damage
-	_enter_arrow_preview(remaining_attackers)
+## True if any of the creature's ability slots uses the HEAL element (stance-independent).
+func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
+	var def: CardDefinition = creature.definition
+	for ability: Variant in [def.attack_ability, def.defense_ability, def.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.element == Constants.ElementType.HEAL:
+			return true
+	return false
 
 ## Resolves selected attacks sequentially with 0.3s delay between each hit.
 func _resolve_sequential_attacks() -> void:
@@ -1626,9 +1648,7 @@ func _execute_player_conjure() -> void:
 		_select_attacker(attacker)
 	else:
 		_deselect_attacker()
-		var remaining := _get_remaining_attackers()
-		if remaining.is_empty():
-			_check_arrow_preview_transition()
+		_check_arrow_preview_transition()
 
 # ---------------------------------------------------------------------------
 # Card preview hover handlers
