@@ -149,6 +149,10 @@ func _build_layout() -> void:
 	var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
 	_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + hand_height)
 	_hand_panel.offset_bottom = -BOTTOM_BAR_HEIGHT
+	# Hand sits above the board (element pips draw at z 1), attack arrows (5) and
+	# floating combat text (6) so nothing paints over the player's cards.
+	# Stays below the hover card preview (z 100), which must float over the hand.
+	_hand_panel.z_index = 10
 	_hand_panel.visible = false
 	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
 	add_child(_hand_panel)

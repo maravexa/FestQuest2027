@@ -204,10 +204,11 @@ func get_effective_attack() -> int:
 			total += definition.attack_ability.damage_modifier
 	# Hex stacks reduce attack
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
-	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, COMMAND, MAGIC_CIRCLE,
-	# ENERGY_SIPHON). These are passive damage buffs, independent of the stance ability, so they
-	# apply in BOTH stances — the base attack stat is also shown in defense stance; only the
-	# attack_ability damage modifier (above) is gated to ATTACK stance.
+	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, MAGIC_CIRCLE, ENERGY_SIPHON).
+	# These are passive damage buffs, independent of the stance ability, so they apply in BOTH
+	# stances — the base attack stat is also shown in defense stance; only the attack_ability
+	# damage modifier (above) is gated to ATTACK stance. COMMAND is the exception: it lives on
+	# the attack_ability, so AuraCalculator zeroes its contribution when not in ATTACK stance.
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
