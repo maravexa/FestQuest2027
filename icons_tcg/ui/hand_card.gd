@@ -453,7 +453,7 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 		child.queue_free()
 
 	if ability != null:
-		_add_attack_type_emoji(mod_container, ability)
+		_add_attack_type_icon(mod_container, ability, is_attack_cell)
 
 	var has_modifier: bool = false
 	if ability != null:
@@ -473,18 +473,29 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 		else:
 			_add_modifier_square(mod_container, 0, Color("#4488FF"))
 
-func _add_attack_type_emoji(container: HBoxContainer, ability: CardAbility) -> void:
-	var emoji: String = Constants.ATTACK_TYPE_EMOJI.get(ability.attack_type, "")
-	if emoji == "":
+func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_attack_cell: bool) -> void:
+	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
+	if tex == null:
 		return
-	var lbl := Label.new()
-	lbl.text = emoji
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_constant_override("outline_size", 3)
-	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	container.add_child(lbl)
+	var bg_color: Color = Color("#CC2222") if is_attack_cell else Color("#4488FF")
+	var square := PanelContainer.new()
+	var square_style := StyleBoxFlat.new()
+	square_style.bg_color = bg_color
+	square_style.set_corner_radius_all(2)
+	square_style.content_margin_top = 1
+	square_style.content_margin_bottom = 1
+	square_style.content_margin_left = 2
+	square_style.content_margin_right = 2
+	square.add_theme_stylebox_override("panel", square_style)
+
+	var icon := TextureRect.new()
+	icon.texture = tex
+	icon.custom_minimum_size = Vector2(12, 12)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	square.add_child(icon)
+	container.add_child(square)
 
 func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Color) -> void:
 	var square := PanelContainer.new()
@@ -501,7 +512,7 @@ func _add_modifier_square(container: HBoxContainer, value: int, stat_color: Colo
 	square.add_theme_stylebox_override("panel", square_style)
 
 	var num_label := Label.new()
-	num_label.text = str(value)
+	num_label.text = ("+%d" % value) if value > 0 else str(value)
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num_label.add_theme_font_size_override("font_size", 12)
 	num_label.add_theme_color_override("font_color", Color.WHITE)

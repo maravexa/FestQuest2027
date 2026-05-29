@@ -36,7 +36,7 @@ const Rarity       = _Core.Rarity
 const GuildFaction = _Core.GuildFaction
 const ElementType  = _Core.ElementType
 const AttackType   = _Core.AttackType
-const ATTACK_TYPE_EMOJI = _Core.ATTACK_TYPE_EMOJI
+const ATTACK_TYPE_ICON = _Core.ATTACK_TYPE_ICON
 const LoreType          = _Core.LoreType
 const WikiArticleType   = _Core.WikiArticleType
 
@@ -122,3 +122,21 @@ func resolve_heal_multiplier(effect_type: String, target_living_type: int) -> fl
 		_:
 			push_warning("Constants.resolve_heal_multiplier: unknown LivingType %d" % target_living_type)
 			return 0.0
+
+# ---------------------------------------------------------------------------
+# Attack type icon texture (cached). Returns the melee/ranged glyph texture, or
+# null if the attack type has no mapped icon.
+# ---------------------------------------------------------------------------
+var _attack_type_icon_cache: Dictionary = {}
+
+func get_attack_type_icon(attack_type: int) -> Texture2D:
+	if _attack_type_icon_cache.has(attack_type):
+		return _attack_type_icon_cache[attack_type]
+	var path: String = ATTACK_TYPE_ICON.get(attack_type, "")
+	var tex: Texture2D = null
+	if path != "":
+		tex = load(path) as Texture2D
+		if tex == null:
+			push_warning("Constants.get_attack_type_icon: failed to load '%s'" % path)
+	_attack_type_icon_cache[attack_type] = tex
+	return tex
