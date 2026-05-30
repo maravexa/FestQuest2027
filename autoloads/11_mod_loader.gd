@@ -5,6 +5,11 @@ extends Node
 const MODS_DIR := "user://mods/"
 const DISABLED_DIR := "user://mods/_disabled/"
 
+## Mod id of the Card Editor's custom-card collection. Custom cards are per-profile:
+## they live under the active profile directory (ProfileMgr.get_custom_cards_dir())
+## rather than user://mods/, so each account has its own custom cards.
+const CUSTOM_MOD_ID := "_custom_cards"
+
 var _loaded_mods: Array[Dictionary] = []
 var _mod_textures: Dictionary = {}  # StringName → ImageTexture
 
@@ -92,14 +97,33 @@ func load_all_mods() -> void:
 	dir.list_dir_begin()
 	var folder_name := dir.get_next()
 	while folder_name != "":
-		if dir.current_is_dir() and folder_name != "_disabled" and not folder_name.begins_with("."):
+		# _custom_cards is per-profile now and loaded from the profile dir below, never
+		# from the shared user://mods/ tree.
+		if dir.current_is_dir() and folder_name != "_disabled" \
+				and folder_name != CUSTOM_MOD_ID and not folder_name.begins_with("."):
 			var mod_path := MODS_DIR + folder_name + "/"
 			_load_mod(mod_path, folder_name)
 		folder_name = dir.get_next()
 	dir.list_dir_end()
 
+	# Load the active profile's Card Editor custom cards (if any).
+	reload_profile_custom_cards()
+
 	push_warning("ModLoader: Loaded %d mods" % _loaded_mods.size())
 	mods_loaded.emit()
+
+
+## Reloads the active profile's custom-card mod from ProfileMgr.get_custom_cards_dir().
+## Unregisters any previously-loaded custom cards first. No-op (just clears) when no
+## profile is active. Called at startup and by ProfileMgr on profile create/delete.
+func reload_profile_custom_cards() -> void:
+	unregister_mod(CUSTOM_MOD_ID)
+	var profile_mgr: Node = get_node_or_null("/root/ProfileMgr")
+	if profile_mgr == null or not profile_mgr.has_profile():
+		return
+	var custom_path: String = profile_mgr.get_custom_cards_dir()
+	if FileAccess.file_exists(custom_path + "mod.json"):
+		_load_mod(custom_path, CUSTOM_MOD_ID)
 
 # ---------------------------------------------------------------------------
 # Load a single mod

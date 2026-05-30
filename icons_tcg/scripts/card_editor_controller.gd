@@ -37,9 +37,19 @@ var _selected_art_id: StringName = &""
 var _selected_art_texture: Texture2D = null
 var _art_tab: String = "core"
 
-const CUSTOM_ART_DIR := "user://mods/_custom_cards/art/"
-const CUSTOM_MOD_PATH := "user://mods/_custom_cards/"
+## Custom cards are per-profile: they live under the active profile directory
+## (ProfileMgr.get_custom_cards_dir()) so each account keeps its own custom cards.
+## These were formerly fixed user://mods/_custom_cards/ paths; they are now resolved
+## per-call from ProfileMgr via _custom_mod_path() / _custom_art_dir().
 const CUSTOM_MOD_ID := "_custom_cards"
+
+## Active profile's custom-card mod directory (e.g. user://profiles/<id>/_custom_cards/).
+func _custom_mod_path() -> String:
+	return ProfileMgr.get_custom_cards_dir()
+
+## Active profile's custom-card art directory.
+func _custom_art_dir() -> String:
+	return ProfileMgr.get_custom_cards_dir() + "art/"
 
 var _editing_card_id: String = ""
 
@@ -1017,7 +1027,7 @@ func _populate_custom_art() -> void:
 		_art_grid.remove_child(child)
 		child.queue_free()
 
-	if not DirAccess.dir_exists_absolute(CUSTOM_ART_DIR):
+	if not DirAccess.dir_exists_absolute(_custom_art_dir()):
 		var placeholder := Label.new()
 		placeholder.text = "No custom art yet.\nClick 'Import Image' to add some."
 		placeholder.add_theme_font_size_override("font_size", 12)
@@ -1026,7 +1036,7 @@ func _populate_custom_art() -> void:
 		_art_grid.add_child(placeholder)
 		return
 
-	var dir := DirAccess.open(CUSTOM_ART_DIR)
+	var dir := DirAccess.open(_custom_art_dir())
 	if dir == null:
 		return
 
@@ -1035,7 +1045,7 @@ func _populate_custom_art() -> void:
 	var filename := dir.get_next()
 	while filename != "":
 		if not dir.current_is_dir() and (filename.ends_with(".png") or filename.ends_with(".jpg")):
-			var full_path := CUSTOM_ART_DIR + filename
+			var full_path := _custom_art_dir() + filename
 			var image := Image.new()
 			var err := image.load(full_path)
 			if err == OK:
@@ -1084,7 +1094,7 @@ func _on_import_pressed() -> void:
 	dialog.popup_centered(Vector2(700, 500))
 
 func _on_image_file_selected(path: String) -> void:
-	DirAccess.make_dir_recursive_absolute(CUSTOM_ART_DIR)
+	DirAccess.make_dir_recursive_absolute(_custom_art_dir())
 
 	var image := Image.new()
 	var err := image.load(path)
@@ -1096,7 +1106,7 @@ func _on_image_file_selected(path: String) -> void:
 		image.resize(756, 512, Image.INTERPOLATE_LANCZOS)
 
 	var filename := path.get_file().get_basename() + ".png"
-	var dest := CUSTOM_ART_DIR + filename
+	var dest := _custom_art_dir() + filename
 	image.save_png(dest)
 
 	push_warning("Card Editor: Imported '%s' → %s" % [path.get_file(), dest])
@@ -1173,8 +1183,8 @@ func _on_save_pressed() -> void:
 		push_warning("Card Editor: Card name is empty")
 		return
 
-	DirAccess.make_dir_recursive_absolute(CUSTOM_MOD_PATH)
-	DirAccess.make_dir_recursive_absolute(CUSTOM_MOD_PATH + "art/")
+	DirAccess.make_dir_recursive_absolute(_custom_mod_path())
+	DirAccess.make_dir_recursive_absolute(_custom_mod_path() + "art/")
 
 	# Generate card ID from name
 	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
@@ -1188,14 +1198,14 @@ func _on_save_pressed() -> void:
 	if _selected_art_texture:
 		var image: Image = _selected_art_texture.get_image()
 		if image:
-			image.save_png(CUSTOM_MOD_PATH + "art/" + card_id + ".png")
+			image.save_png(_custom_mod_path() + "art/" + card_id + ".png")
 
 	# Build card JSON and upsert into cards.json
 	var card_json := _definition_to_json(card_id)
 	var all_cards: Array = _load_existing_custom_cards()
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
 	all_cards.append(card_json)
-	_save_json_file(CUSTOM_MOD_PATH + "cards.json", all_cards)
+	_save_json_file(_custom_mod_path() + "cards.json", all_cards)
 
 	# Update mod.json manifest
 	var manifest := {
@@ -1207,13 +1217,13 @@ func _on_save_pressed() -> void:
 		"card_count": all_cards.size(),
 		"season": "MOD",
 	}
-	_save_json_file(CUSTOM_MOD_PATH + "mod.json", manifest)
+	_save_json_file(_custom_mod_path() + "mod.json", manifest)
 
 	# Reload the custom mod so it's live in CardDatabase
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader:
 		mod_loader.unregister_mod(CUSTOM_MOD_ID)
-		mod_loader._load_mod(CUSTOM_MOD_PATH, CUSTOM_MOD_ID)
+		mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_editing_card_id = card_id
 	_refresh_my_cards_bar()
@@ -1277,7 +1287,7 @@ func _ability_to_json(ability: CardAbility) -> Dictionary:
 # ===========================================================================
 
 func _load_existing_custom_cards() -> Array:
-	var path := CUSTOM_MOD_PATH + "cards.json"
+	var path := _custom_mod_path() + "cards.json"
 	if not FileAccess.file_exists(path):
 		return []
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -1393,7 +1403,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_flavor_input.text = card_data.get("flavor_text", "")
 
 	# Load saved art
-	var art_path := CUSTOM_MOD_PATH + "art/" + _editing_card_id + ".png"
+	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
 		var image := Image.new()
 		if image.load(art_path) == OK:
@@ -1545,10 +1555,10 @@ func _on_delete_pressed() -> void:
 
 	var all_cards := _load_existing_custom_cards()
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != _editing_card_id)
-	_save_json_file(CUSTOM_MOD_PATH + "cards.json", all_cards)
+	_save_json_file(_custom_mod_path() + "cards.json", all_cards)
 
 	# Delete art file
-	var art_path := CUSTOM_MOD_PATH + "art/" + _editing_card_id + ".png"
+	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
 		DirAccess.remove_absolute(art_path)
 
@@ -1562,14 +1572,14 @@ func _on_delete_pressed() -> void:
 		"card_count": all_cards.size(),
 		"season": "MOD",
 	}
-	_save_json_file(CUSTOM_MOD_PATH + "mod.json", manifest)
+	_save_json_file(_custom_mod_path() + "mod.json", manifest)
 
 	# Reload mod
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader:
 		mod_loader.unregister_mod(CUSTOM_MOD_ID)
 		if all_cards.size() > 0:
-			mod_loader._load_mod(CUSTOM_MOD_PATH, CUSTOM_MOD_ID)
+			mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_on_new_pressed()
 	_refresh_my_cards_bar()

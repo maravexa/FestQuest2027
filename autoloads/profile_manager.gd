@@ -1,0 +1,202 @@
+## ProfileMgr — owns the active player profile (username + profile picture) and the
+## per-profile storage directory under which the player's progress is saved:
+## currency, custom decks, the unlocked-card collection, and custom cards.
+##
+## Exactly ONE profile is active at a time. The game is in its "first run" state
+## whenever no profile is active (has_profile() == false); the Icons & Minions
+## splash screen detects this and prompts for a username + starter deck, then calls
+## create_profile(). "Delete account" wipes the active profile's directory and
+## returns the game to the first-run state so fresh starts can be tested.
+##
+## Storage layout:
+##   user://profiles/_active.json          → { "active": <username>, "picture": <card_id> }
+##   user://profiles/<id>/currency.json     → CurrencyMgr
+##   user://profiles/<id>/decks.json        → DeckMgr
+##   user://profiles/<id>/collection.json   → CardCollectionMgr (owned cards)
+##   user://profiles/<id>/_custom_cards/    → Card Editor mod (cards.json, mod.json, art/)
+##
+## Registered as an autoload BEFORE CardCollectionMgr/CurrencyMgr/DeckMgr so those
+## managers can query the active profile path in their own _ready().
+extends Node
+
+signal profile_created(username: String)
+signal profile_deleted
+signal profile_picture_changed(card_id: StringName)
+
+const PROFILES_ROOT: String = "user://profiles/"
+const ACTIVE_FILE: String = "user://profiles/_active.json"
+
+## Doubloons granted to a brand-new profile. Kept at 0 so currency functions can be
+## tested from a true clean slate (the dev doubloon editor on the splash screen tops
+## this up); match wins and selling cards are the in-game income sources.
+const STARTER_DOUBLOONS: int = 0
+
+var _username: String = ""
+var _profile_picture: StringName = &""
+
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(PROFILES_ROOT)
+	_load_active()
+
+# ---------------------------------------------------------------------------
+# Queries
+# ---------------------------------------------------------------------------
+
+## True when a profile is active. False means the game is in its first-run state.
+func has_profile() -> bool:
+	return _username != "" and DirAccess.dir_exists_absolute(get_profile_dir())
+
+func get_username() -> String:
+	return _username
+
+## The card_id used as the profile picture, or &"" when none has been chosen.
+func get_profile_picture() -> StringName:
+	return _profile_picture
+
+## Absolute directory for the active profile's saved data. Only meaningful while a
+## profile is active; callers should gate on has_profile().
+func get_profile_dir() -> String:
+	return PROFILES_ROOT + _sanitize(_username) + "/"
+
+func get_profile_path(filename: String) -> String:
+	return get_profile_dir() + filename
+
+## Directory holding the active profile's Card Editor custom-card mod.
+func get_custom_cards_dir() -> String:
+	return get_profile_dir() + "_custom_cards/"
+
+# ---------------------------------------------------------------------------
+# Profile lifecycle
+# ---------------------------------------------------------------------------
+
+## Creates and activates a new profile, seeding the chosen faction starter deck into
+## the collection and resetting currency/decks to a clean slate. Called by the
+## splash screen's first-run prompt.
+func create_profile(username: String, starter_deck_path: String) -> void:
+	_username = username.strip_edges()
+	if _username == "":
+		_username = "Player"
+	_profile_picture = &""
+	DirAccess.make_dir_recursive_absolute(get_profile_dir())
+	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
+	_save_active()
+
+	# Point the standalone managers at the new (empty) profile, then seed it.
+	CurrencyMgr.reset_for_new_profile(STARTER_DOUBLOONS)
+	DeckMgr.reload_for_profile()
+	CardCollectionMgr.reset_for_new_profile(starter_deck_path)
+
+	# Also save the chosen starter as a ready-to-play deck in the Deck Builder.
+	var starter: DeckDefinition = load(starter_deck_path) as DeckDefinition
+	if starter != null:
+		var deck: DeckDefinition = DeckDefinition.new()
+		deck.deck_name = starter.deck_name
+		deck.card_ids = starter.card_ids.duplicate()
+		DeckMgr.save_deck(deck)
+
+	# The new profile has no custom cards yet; clear any previously-loaded ones.
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
+		mod_loader.reload_profile_custom_cards()
+
+	profile_created.emit(_username)
+
+## Permanently deletes the active profile and returns the game to its first-run state.
+func delete_active_profile() -> void:
+	if not has_profile():
+		return
+	_remove_dir_recursive(get_profile_dir())
+	_username = ""
+	_profile_picture = &""
+	_save_active()
+
+	# Drop all in-memory progress so the next first run starts clean.
+	CurrencyMgr.reset_for_new_profile(0)
+	DeckMgr.reload_for_profile()
+	CardCollectionMgr.reset_for_new_profile("")
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
+		mod_loader.reload_profile_custom_cards()
+
+	profile_deleted.emit()
+
+## Sets the profile picture to a card_id (any card image is allowed). Persists it.
+func set_profile_picture(card_id: StringName) -> void:
+	if not has_profile():
+		return
+	_profile_picture = card_id
+	_save_active()
+	profile_picture_changed.emit(card_id)
+
+# ---------------------------------------------------------------------------
+# _active.json persistence
+# ---------------------------------------------------------------------------
+
+func _load_active() -> void:
+	if not FileAccess.file_exists(ACTIVE_FILE):
+		return
+	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.READ)
+	if file == null:
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		var data: Dictionary = parsed as Dictionary
+		_username = str(data.get("active", ""))
+		_profile_picture = StringName(str(data.get("picture", "")))
+		# Guard against a stale marker pointing at a deleted directory.
+		if _username != "" and not DirAccess.dir_exists_absolute(get_profile_dir()):
+			_username = ""
+			_profile_picture = &""
+
+func _save_active() -> void:
+	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
+	if file == null:
+		push_warning("ProfileMgr: cannot write '%s'" % ACTIVE_FILE)
+		return
+	file.store_string(JSON.stringify({
+		"active": _username,
+		"picture": str(_profile_picture),
+	}, "\t"))
+	file.close()
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+## Maps a username to a filesystem-safe directory id.
+static func _sanitize(username: String) -> String:
+	var safe: String = ""
+	for c: String in username.to_lower():
+		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
+			safe += c
+		elif c == " " or c == "_" or c == "-":
+			safe += "_"
+	if safe == "":
+		safe = "player"
+	return safe
+
+## Recursively deletes a directory and everything inside it.
+func _remove_dir_recursive(path: String) -> void:
+	var dir: DirAccess = DirAccess.open(path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry: String = dir.get_next()
+	while entry != "":
+		if entry == "." or entry == "..":
+			entry = dir.get_next()
+			continue
+		var child: String = path.path_join(entry)
+		if dir.current_is_dir():
+			_remove_dir_recursive(child + "/")
+		else:
+			DirAccess.remove_absolute(child)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	DirAccess.remove_absolute(path)
