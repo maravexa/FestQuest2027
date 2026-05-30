@@ -356,14 +356,17 @@ static func resolve_special(
 
 
 ## Resolves a "graveyard attack" — a GRAVE_ROB creature (e.g. Conjurer Michael's Conjure Minion)
-## spends a combat action to raise a RANDOM minion from a chosen graveyard onto the caster's side
-## as Undead. is_player is the side performing the conjure; source_is_player selects which
-## graveyard to draw from (true = player's, false = opponent's). Either may be picked.
+## spends a combat action to raise a minion from a chosen graveyard onto the caster's side as
+## Undead. is_player is the side performing the conjure; source_is_player selects which graveyard
+## to draw from (true = player's, false = opponent's). Either may be picked.
+## chosen: the specific graveyard minion to raise (player picks via the conjure menu). When null
+## (e.g. AI), a random eligible minion is raised instead.
 ## Returns the same result dict shape as resolve_special().
 static func resolve_graveyard_attack(
 	board_state: TCGBoardState,
 	is_player: bool,
-	source_is_player: bool
+	source_is_player: bool,
+	chosen: TCGCardInstance = null
 ) -> Dictionary:
 	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
@@ -373,10 +376,10 @@ static func resolve_graveyard_attack(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
-	# Raise a random minion from the selected graveyard onto the caster's side as undead.
-	# Guarded so we never warn on an empty/minionless graveyard.
+	# Raise the chosen minion (or a random one if none was picked) from the selected graveyard
+	# onto the caster's side as undead. Guarded so we never warn on an empty/minionless graveyard.
 	if graveyard_has_conjurable_minion(board_state, source_is_player):
-		_resurrect_from_graveyard(source_is_player, is_player, true, board_state, results, true, true)
+		_resurrect_from_graveyard(source_is_player, is_player, true, board_state, results, true, true, chosen)
 	else:
 		results["special_effect"] = "no_target"
 
@@ -396,6 +399,13 @@ static func graveyard_has_conjurable_minion(board_state: TCGBoardState, source_i
 		if card.definition.card_class == Constants.CardClass.MINION:
 			return true
 	return false
+
+
+## Returns true if the conjuring side has room to place a raised minion. Conjure Minion only
+## raises Minion-class creatures, which belong in the FRONT (minion) row — so a full minion row
+## means the conjure can't land and the action must gracefully abort rather than be wasted.
+static func can_place_conjured_minion(board_state: TCGBoardState, dest_is_player: bool) -> bool:
+	return board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0
 
 
 # ---------------------------------------------------------------------------
@@ -660,6 +670,8 @@ static func _recall_creature(
 ## make_undead: if true, overrides living_type to UNDEAD at runtime.
 ## random_pick: if true, choose a random eligible creature instead of the most valuable.
 ## minions_only: if true, only Minion-class creatures are eligible (e.g. Conjure Minion).
+## chosen: an explicit creature to raise (player's pick). When supplied and eligible it overrides
+## random_pick/value selection; otherwise the usual automatic selection applies.
 static func _resurrect_from_graveyard(
 	source_is_player: bool,
 	dest_is_player: bool,
@@ -667,7 +679,8 @@ static func _resurrect_from_graveyard(
 	board_state: TCGBoardState,
 	results: Dictionary,
 	random_pick: bool = false,
-	minions_only: bool = false
+	minions_only: bool = false,
+	chosen: TCGCardInstance = null
 ) -> void:
 	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
 	var candidates: Array[TCGCardInstance] = []
@@ -684,10 +697,13 @@ static func _resurrect_from_graveyard(
 		push_warning("SpecialResolver: resurrect — graveyard has no valid creatures")
 		return
 
-	var best: TCGCardInstance = candidates[0]
-	if random_pick:
+	var best: TCGCardInstance
+	if chosen != null and candidates.has(chosen):
+		best = chosen  # Player picked a specific minion from the conjure menu
+	elif random_pick:
 		best = candidates[randi() % candidates.size()]
 	else:
+		best = candidates[0]
 		var best_value: int = -1
 		for card: TCGCardInstance in candidates:
 			var val: int = card.definition.attack + card.definition.hp + card.definition.defense
@@ -716,16 +732,13 @@ static func _resurrect_from_graveyard(
 		best._living_type_overridden = false
 		best.current_living_type = best.definition.living_type
 
-	# Icons → back row, Minions → front row
+	# Class-segregated placement: Icons → back (icon) row, Minions → front (minion) row.
+	# No cross-row fallback — a minion must never land in the icon row (or vice versa). If the
+	# creature's own row is full it stays in the graveyard and the caller reports "no_space".
 	var row: Constants.BoardRow = Constants.BoardRow.FRONT
 	if best.definition.card_class == Constants.CardClass.ICON:
 		row = Constants.BoardRow.BACK
 	var slot: int = board_state.get_first_empty_slot(dest_is_player, row)
-	if slot < 0:
-		var alt_row: Constants.BoardRow = Constants.BoardRow.BACK if row == Constants.BoardRow.FRONT else Constants.BoardRow.FRONT
-		slot = board_state.get_first_empty_slot(dest_is_player, alt_row)
-		if slot >= 0:
-			row = alt_row
 	if slot >= 0:
 		board_state.place_creature(best, row, slot, dest_is_player)
 		results["targets_hit"].append({"creature": best})
