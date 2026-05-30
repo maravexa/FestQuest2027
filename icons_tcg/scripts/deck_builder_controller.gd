@@ -57,6 +57,7 @@ var _clear_button: Button = null
 var _save_button: Button = null
 var _saved_decks_dropdown: OptionButton = null
 var _load_button: Button = null
+var _set_active_button: Button = null
 var _status_label: Label = null
 
 # State

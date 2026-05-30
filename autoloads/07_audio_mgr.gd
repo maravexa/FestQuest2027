@@ -6,14 +6,14 @@ extends Node
 func play_sfx(_sfx_id: StringName) -> void:
 	pass
 
-func play_music(_track_id: StringName, fade_in: float = 0.5) -> void:
+func play_music(_track_id: StringName, _fade_in: float = 0.5) -> void:
 	pass
 
-func stop_music(fade_out: float = 0.5) -> void:
+func stop_music(_fade_out: float = 0.5) -> void:
 	pass
 
-func set_sfx_volume(linear: float) -> void:
+func set_sfx_volume(_linear: float) -> void:
 	pass
 
-func set_music_volume(linear: float) -> void:
+func set_music_volume(_linear: float) -> void:
 	pass
