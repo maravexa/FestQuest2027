@@ -40,8 +40,8 @@ static func resolve_special(
 				_single_damage(target, Constants.ElementType.FIRE, 3, 3, results)
 
 		&"il_special_siege_volley":
-			if target:
-				_single_damage(target, Constants.ElementType.FIRE, 5, 2, results)
+			# Fire version of Arrow Volley — 3 fire damage to all enemies, 33% chance to burn
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results)
 
 		&"il_special_fortify":
 			_aoe_heal(friendly, 3, false, false, results)
@@ -55,12 +55,11 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_rally_the_banner":
-			# All friendly ICONS +2 ATK +2 DEF for 1 turn
+			# All friendly +2 DMG +2 SHD for 1 turn
 			for creature: TCGCardInstance in friendly:
-				if creature.definition.card_class == Constants.CardClass.ICON:
-					creature.apply_buff("attack", 2, 1)
-					creature.apply_buff("defense", 2, 1)
-					results["targets_hit"].append({"creature": creature})
+				creature.apply_buff("attack", 2, 1)
+				creature.apply_buff("defense", 2, 1)
+				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"il_special_shield_wall":
@@ -102,9 +101,9 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 25, "stun", results)
 
 		&"mg_special_arcane_barrier":
-			# All friendly 25% dodge for 2 turns
+			# All friendly +2 SHD for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.25, 2)
+				creature.apply_buff("defense", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -185,19 +184,19 @@ static func resolve_special(
 
 		# ── Shadow Legion ──────────────────────────────────────────────────
 		&"sl_special_poison_cloud":
-			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 3, results)
+			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 2, results)
 
 		&"sl_special_fog_of_war":
-			# All friendly +2 SHD for 1 turn
+			# All friendly 70% dodge for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 1)
+				creature.apply_dodge_buff(0.70, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
-			# All friendly +2 DMG for 1 turn
+			# All friendly +2 DMG for 2 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1)
+				creature.apply_buff("attack", 2, 2)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
