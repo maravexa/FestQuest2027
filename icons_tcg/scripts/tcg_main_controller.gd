@@ -35,6 +35,9 @@ var _sandbox_mode: bool = false
 @onready var _back_btn: Button = $CenterContainer/ContentColumn/BackButton
 @onready var _menu_container: CenterContainer = $CenterContainer
 
+## Top-right doubloon total readout (built in code).
+var _doubloon_label: Label = null
+
 ## Active child scenes.
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
@@ -43,11 +46,51 @@ var _card_editor_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
+	_setup_doubloon_display()
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	_deck_builder_btn.pressed.connect(_on_deck_builder_pressed)
 	_card_editor_btn.pressed.connect(_on_card_editor_pressed)
 	_back_btn.pressed.connect(_on_back_pressed)
+
+## Builds a white doubloon-total readout anchored to the top-right corner.
+## The root is a PanelContainer (a Container that fits all children to full-rect),
+## so the label is wrapped in a plain Control overlay whose anchors are respected.
+func _setup_doubloon_display() -> void:
+	var overlay: Control = Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+
+	_doubloon_label = Label.new()
+	_doubloon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_doubloon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Anchor to the top-right corner with a small inset.
+	_doubloon_label.anchor_left = 1.0
+	_doubloon_label.anchor_right = 1.0
+	_doubloon_label.anchor_top = 0.0
+	_doubloon_label.anchor_bottom = 0.0
+	_doubloon_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_doubloon_label.offset_left = -320.0
+	_doubloon_label.offset_right = -16.0
+	_doubloon_label.offset_top = 16.0
+	# White text so it reads against the black title-screen background.
+	_doubloon_label.add_theme_font_size_override("font_size", 22)
+	_doubloon_label.add_theme_color_override("font_color", Color.WHITE)
+	_doubloon_label.add_theme_constant_override("outline_size", 3)
+	_doubloon_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	overlay.add_child(_doubloon_label)
+
+	_refresh_doubloon_display()
+	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
+
+func _on_doubloons_changed(_new_amount: int) -> void:
+	_refresh_doubloon_display()
+
+func _refresh_doubloon_display() -> void:
+	if _doubloon_label == null:
+		return
+	_doubloon_label.text = "Doubloons: %d" % CurrencyMgr.get_doubloons_raw()
 
 func _setup_tcg_menu_styling() -> void:
 	# Black background
@@ -217,6 +260,12 @@ func _start_battle(config: Dictionary) -> void:
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
 func _on_battle_finished(_result: String, action: String) -> void:
+	# Award doubloons for a won Quickplay-vs-AI match before the battle instance is
+	# freed (final HP is read from its match manager). Sandbox matches are excluded.
+	# Tournament matches never reach this path — they run on TCGMatchManager directly.
+	if not _sandbox_mode:
+		_award_quickplay_doubloons()
+
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
@@ -240,3 +289,33 @@ func _on_battle_finished(_result: String, action: String) -> void:
 			_show_guild_select()
 		_:
 			_menu_container.visible = true
+
+## Grants doubloons for a won Quickplay match, scaled by the player's remaining HP.
+## No-op unless the just-finished match was a victory.
+func _award_quickplay_doubloons() -> void:
+	var battle: CardBattleController = _battle_instance as CardBattleController
+	if battle == null or battle.match_manager == null:
+		return
+	var match_manager: TCGMatchManager = battle.match_manager
+	if match_manager.match_state != TCGMatchManager.MatchState.VICTORY:
+		return
+	if match_manager.board_state == null:
+		return
+
+	var hp: int = maxi(match_manager.board_state.player_hp, 0)
+	var max_hp: int = Constants.PLAYER_MAX_HP
+	var hp_pct: float = (float(hp) / float(max_hp)) * 100.0 if max_hp > 0 else 0.0
+
+	# Health tiers, checked high-to-low. The 15-25 base reward applies at full
+	# health (plus a 25 bonus); each lower tier narrows toward the 15-20 floor.
+	var reward: int
+	if hp >= max_hp:
+		reward = randi_range(15, 25) + 25
+	elif hp_pct > 80.0:
+		reward = randi_range(25, 30)
+	elif hp_pct > 40.0:
+		reward = randi_range(20, 25)
+	else:
+		reward = randi_range(15, 20)
+
+	CurrencyMgr.add_doubloons(reward)
