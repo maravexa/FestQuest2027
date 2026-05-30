@@ -115,7 +115,7 @@ const KEYWORDS: Array[StringName] = [
 	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
 	&"ELEMENTAL_PARRY", &"VITALITY",
 	# Gourmet Guild
-	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY",
+	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College
 	&"GRACEFUL_TRANSITIONS",
 	# Shadow Legion
@@ -161,7 +161,7 @@ const ALL_KEYWORDS: Array[StringName] = [
 	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
 	&"ELEMENTAL_PARRY", &"VITALITY",
 	# Gourmet Guild
-	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY",
+	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College
 	&"GRACEFUL_TRANSITIONS",
 	# Shadow Legion
