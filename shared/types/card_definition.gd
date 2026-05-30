@@ -36,6 +36,11 @@ extends Resource
 @export var unlock_source: StringName  ## Empty for non-exotics. Character ID for exotics.
 @export var creature_tag: StringName  ## For loot table matching: "scraphopper", "bonewraith", etc.
 
+@export_group("Economy")
+## Shop cost in doubloons (copper). 0 means "use the rarity default" — see
+## get_doubloon_cost(). Set a positive value to give a card a unique price.
+@export var doubloon_cost: int = 0
+
 @export_group("Special Targeting")
 @export var special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES
 @export var splash_radius: int = 0  ## 0 = no splash, 1 = 1 hop each side, 2 = 2 hops
@@ -55,6 +60,21 @@ extends Resource
 
 func is_exotic() -> bool:
 	return rarity == Constants.Rarity.EXOTIC
+
+## Effective shop cost in doubloons (copper). Uses the per-card doubloon_cost when set
+## (> 0); otherwise falls back to a rarity-based default.
+func get_doubloon_cost() -> int:
+	if doubloon_cost > 0:
+		return doubloon_cost
+	match rarity:
+		Constants.Rarity.ODD:
+			return 80
+		Constants.Rarity.RARE:
+			return 230
+		Constants.Rarity.EXOTIC:
+			return 555
+		_:
+			return 35
 
 func matches_season_filter(seasons: Array) -> bool:
 	return season in seasons

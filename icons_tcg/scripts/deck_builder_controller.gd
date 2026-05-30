@@ -24,14 +24,15 @@ const MAX_MINIONS: int = 20
 ## Shop buys/sells cards (all cards). Both share the card browser + preview pane.
 enum Tab { DECK_BUILDER, SHOP }
 
-## Selling a card refunds SHOP_SELL_RATIO of its buy price (see _card_buy_price).
-const SHOP_SELL_RATIO: float = 0.5
+## Buying costs 100% of a card's cost; selling refunds SHOP_SELL_RATIO of it.
+const SHOP_SELL_RATIO: float = 0.3
 
 # UI references
 var _top_bar: HBoxContainer = null
 var _deck_tab_button: Button = null
 var _shop_tab_button: Button = null
 var _count_label: Label = null
+var _doubloon_label: Label = null
 var _back_button: Button = null
 var _main_content: HBoxContainer = null
 var _card_browser: CardBrowserController = null
@@ -39,6 +40,7 @@ var _right_panel: PanelContainer = null
 var _preview_host: Control = null
 var _preview_empty_label: Label = null
 var _card_preview: CardDetailCreaturePanel = null
+var _preview_info_label: Label = null  # Cost + owned count for the selected card
 # Lower-right swappable sections: deck editor (Deck Builder tab) vs Buy/Sell (Shop tab)
 var _deck_section: VBoxContainer = null
 var _shop_section: VBoxContainer = null
@@ -113,6 +115,17 @@ func _setup_top_bar(parent: VBoxContainer) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_bar.add_child(spacer)
 
+	# Live doubloon total, golden-yellow, just left of the Back button.
+	_doubloon_label = Label.new()
+	_doubloon_label.add_theme_font_size_override("font_size", 18)
+	_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	_doubloon_label.add_theme_constant_override("outline_size", 2)
+	_doubloon_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_doubloon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_top_bar.add_child(_doubloon_label)
+	_refresh_doubloon_label()
+	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
+
 	_back_button = Button.new()
 	_back_button.text = "Back"
 	MenuStyle.style_menu_button(_back_button, 16, 100, 36)
@@ -124,6 +137,13 @@ func _setup_top_bar(parent: VBoxContainer) -> void:
 	_top_bar.add_child(right_margin)
 
 	parent.add_child(_top_bar)
+
+func _on_doubloons_changed(_new_amount: int) -> void:
+	_refresh_doubloon_label()
+
+func _refresh_doubloon_label() -> void:
+	if _doubloon_label != null:
+		_doubloon_label.text = "Doubloons: %d" % CurrencyMgr.get_doubloons_raw()
 
 ## Builds a top-row tab button. Active/inactive emphasis is applied in _set_active_tab.
 func _make_tab_button(label: String) -> Button:
@@ -143,6 +163,10 @@ func _set_active_tab(tab: Tab) -> void:
 		_shop_section.visible = not is_deck
 	_deck_tab_button.modulate = Color.WHITE if is_deck else Color(0.5, 0.5, 0.55)
 	_shop_tab_button.modulate = Color.WHITE if not is_deck else Color(0.5, 0.5, 0.55)
+	# Deck Builder shows only owned cards; Shop shows the full catalogue.
+	if _card_browser != null:
+		_card_browser.set_owned_only(is_deck)
+	_refresh_preview_info()
 	if not is_deck:
 		_refresh_shop_info()
 
@@ -216,11 +240,17 @@ func _setup_right_panel() -> void:
 	_set_active_tab(Tab.DECK_BUILDER)
 
 func _setup_preview_section(parent: VSplitContainer) -> void:
+	# Wrapper takes ~70% of the right-panel height (deck/shop section gets the rest)
+	# and stacks the card preview above a cost/owned-count info bar.
+	var preview_vbox: VBoxContainer = VBoxContainer.new()
+	preview_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_vbox.size_flags_stretch_ratio = 7.0
+	preview_vbox.add_theme_constant_override("separation", 4)
+
 	_preview_host = Control.new()
 	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Take ~70% of the right panel height; deck section takes the other ~30%.
-	_preview_host.size_flags_stretch_ratio = 7.0
 
 	_preview_empty_label = Label.new()
 	_preview_empty_label.text = "Select a card to preview"
@@ -245,7 +275,17 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_card_preview.visible = false
 	aspect.add_child(_card_preview)
 
-	parent.add_child(_preview_host)
+	preview_vbox.add_child(_preview_host)
+
+	# Cost + owned-count readout under the card preview.
+	_preview_info_label = Label.new()
+	_preview_info_label.add_theme_font_size_override("font_size", 14)
+	_preview_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preview_info_label.custom_minimum_size.y = 22
+	preview_vbox.add_child(_preview_info_label)
+
+	parent.add_child(preview_vbox)
+	_refresh_preview_info()
 
 func _setup_deck_section(parent: VBoxContainer) -> void:
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
@@ -414,7 +454,20 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		_card_preview.visible = true
 		_preview_empty_label.visible = false
 	_update_button_state()
+	_refresh_preview_info()
 	_refresh_shop_info()
+
+## Updates the cost + owned-count readout beneath the card preview for the selection.
+func _refresh_preview_info() -> void:
+	if _preview_info_label == null:
+		return
+	if _selected_card_def == null:
+		_preview_info_label.text = ""
+		return
+	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
+	_preview_info_label.text = "Cost: %d   •   Owned: %d" % [
+		_selected_card_def.get_doubloon_cost(), owned]
+	_preview_info_label.add_theme_color_override("font_color", Color("#FFD24A"))
 
 # ---------------------------------------------------------------------------
 # Deck list
@@ -438,6 +491,15 @@ func _on_add_pressed() -> void:
 		var copy_word: String = "copy" if max_copies == 1 else "copies"
 		_show_status("%s cards are limited to %d %s — '%s' is at the limit." % [
 			rarity_name, max_copies, copy_word, _selected_card_def.card_name], false)
+		return
+	# Ownership cap: you can only stack as many copies as you actually own.
+	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
+	if current >= owned:
+		if owned == 0:
+			_show_status("You don't own '%s' — buy it from the Shop first." % _selected_card_def.card_name, false)
+		else:
+			var owned_word: String = "copy" if owned == 1 else "copies"
+			_show_status("You only own %d %s of '%s'." % [owned, owned_word, _selected_card_def.card_name], false)
 		return
 	# Class composition caps: at most MAX_ICONS Icons, MAX_MINIONS Minions.
 	if _selected_card_def.card_class == Constants.CardClass.ICON \
@@ -571,20 +633,11 @@ func _show_status(message: String, ok: bool) -> void:
 # Shop
 # ---------------------------------------------------------------------------
 
-## Buy price (copper doubloons) for a card, derived from its rarity. Mirrors the
-## FestQuest 2D shop's permanent-shelf pricing.
+## Buy price (copper doubloons) for a card — its full cost (per-card or rarity default).
 func _card_buy_price(card_def: CardDefinition) -> int:
-	match card_def.rarity:
-		Constants.Rarity.ODD:
-			return 80
-		Constants.Rarity.RARE:
-			return 250
-		Constants.Rarity.EXOTIC:
-			return 600
-		_:
-			return 30
+	return card_def.get_doubloon_cost()
 
-## Sell price (copper doubloons) for a card — a fraction of its buy price.
+## Sell price (copper doubloons) for a card — SHOP_SELL_RATIO of its buy price.
 func _card_sell_price(card_def: CardDefinition) -> int:
 	return int(_card_buy_price(card_def) * SHOP_SELL_RATIO)
 
@@ -617,6 +670,7 @@ func _on_buy_pressed() -> void:
 		return
 	CardCollectionMgr.add_card(_selected_card_def.id, "shop")
 	_refresh_shop_info()
+	_refresh_preview_info()
 	_show_shop_status("Bought '%s' for %d doubloons." % [
 		_selected_card_def.card_name, price], true)
 
@@ -630,6 +684,7 @@ func _on_sell_pressed() -> void:
 	CardCollectionMgr.remove_card(_selected_card_def.id)
 	CurrencyMgr.add_doubloons(price)
 	_refresh_shop_info()
+	_refresh_preview_info()
 	_show_shop_status("Sold '%s' for %d doubloons." % [
 		_selected_card_def.card_name, price], true)
 
