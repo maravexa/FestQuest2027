@@ -5,6 +5,10 @@ extends Node
 
 signal deck_saved(deck: DeckDefinition)
 signal deck_deleted(deck_id: StringName)
+## Emitted whenever the active deck changes (set explicitly, auto-adopted, or
+## reassigned after the active deck is deleted). Carries the new active deck name
+## (&"" when no decks remain).
+signal active_deck_changed(deck_name: StringName)
 
 ## Standalone per-profile persistence file name (resolved against the active profile
 ## directory via ProfileMgr). Decks saved in the Deck Builder are written here
@@ -15,6 +19,11 @@ const DECKS_FILE := "decks.json"
 ## All saved decks keyed by deck_name (StringName).
 var _decks: Array[DeckDefinition] = []
 
+## The deck the player currently plays with (Campaign matches and any future
+## "use my deck" flow). Defaults to the starter deck chosen on first run; changed
+## only from the Deck Builder. &"" means no deck is active (no decks exist).
+var _active_deck_name: StringName = &""
+
 func _ready() -> void:
 	if ProfileMgr.has_profile():
 		_load_from_disk()
@@ -23,6 +32,7 @@ func _ready() -> void:
 ## Called by ProfileMgr on profile create/delete.
 func reload_for_profile() -> void:
 	_decks.clear()
+	_active_deck_name = &""
 	if ProfileMgr.has_profile():
 		_load_from_disk()
 
@@ -35,15 +45,24 @@ func save_deck(deck: DeckDefinition) -> void:
 	if deck == null:
 		push_warning("DeckMgr.save_deck: null deck")
 		return
+	var replaced: bool = false
 	for i: int in range(_decks.size()):
 		if _decks[i].deck_name == deck.deck_name:
 			_decks[i] = deck
-			_save_to_disk()
-			deck_saved.emit(deck)
-			return
-	_decks.append(deck)
+			replaced = true
+			break
+	if not replaced:
+		_decks.append(deck)
+	# The very first saved deck becomes the active deck automatically so there is
+	# always something to play with once a deck exists.
+	var adopted: bool = false
+	if _active_deck_name == &"":
+		_active_deck_name = StringName(deck.deck_name)
+		adopted = true
 	_save_to_disk()
 	deck_saved.emit(deck)
+	if adopted:
+		active_deck_changed.emit(_active_deck_name)
 
 ## Removes a deck by name.
 func delete_deck(deck_name: StringName) -> void:
@@ -51,9 +70,56 @@ func delete_deck(deck_name: StringName) -> void:
 		if _decks[i].deck_name == deck_name:
 			var removed: DeckDefinition = _decks[i]
 			_decks.remove_at(i)
+			var was_active: bool = _active_deck_name == StringName(removed.deck_name)
+			if was_active:
+				_reassign_active_after_removal()
 			_save_to_disk()
 			deck_deleted.emit(removed.deck_name)
+			if was_active:
+				active_deck_changed.emit(_active_deck_name)
 			return
+
+# ---------------------------------------------------------------------------
+# Active deck
+# ---------------------------------------------------------------------------
+
+## Marks a saved deck as the active deck (the deck used in Campaign matches).
+## No-op if the named deck doesn't exist.
+func set_active_deck(deck_name: StringName) -> void:
+	if get_deck(deck_name) == null:
+		push_warning("DeckMgr.set_active_deck: no deck named '%s'" % deck_name)
+		return
+	if _active_deck_name == deck_name:
+		return
+	_active_deck_name = deck_name
+	_save_to_disk()
+	active_deck_changed.emit(_active_deck_name)
+
+## The active deck's name, or &"" when no deck is active.
+func get_active_deck_name() -> StringName:
+	return _active_deck_name
+
+## The active DeckDefinition, or null when no deck is active.
+func get_active_deck() -> DeckDefinition:
+	if _active_deck_name == &"":
+		return null
+	return get_deck(_active_deck_name)
+
+## True when the named deck is the active deck.
+func is_active_deck(deck_name: StringName) -> bool:
+	return _active_deck_name != &"" and _active_deck_name == deck_name
+
+## Picks a new active deck after the current one was removed: the first remaining
+## deck, or &"" when none remain.
+func _reassign_active_after_removal() -> void:
+	_active_deck_name = StringName(_decks[0].deck_name) if not _decks.is_empty() else &""
+
+## Clamps the active deck to an existing one after a bulk load (falls back to the
+## first deck, or &"" when none exist).
+func _ensure_valid_active() -> void:
+	if _active_deck_name != &"" and get_deck(_active_deck_name) != null:
+		return
+	_reassign_active_after_removal()
 
 # ---------------------------------------------------------------------------
 # Deck queries
@@ -85,7 +151,7 @@ func serialize() -> Dictionary:
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
 		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids})
-	return {"player_decks": decks_data}
+	return {"player_decks": decks_data, "active_deck": str(_active_deck_name)}
 
 func deserialize(data: Dictionary) -> void:
 	_decks.clear()
@@ -95,6 +161,8 @@ func deserialize(data: Dictionary) -> void:
 		for cid: String in deck_data.get("card_ids", []):
 			deck.card_ids.append(StringName(cid))
 		_decks.append(deck)
+	_active_deck_name = StringName(str(data.get("active_deck", "")))
+	_ensure_valid_active()
 
 # ---------------------------------------------------------------------------
 # Standalone disk persistence (independent of save slots)

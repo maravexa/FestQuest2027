@@ -90,13 +90,16 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	DeckMgr.reload_for_profile()
 	CardCollectionMgr.reset_for_new_profile(starter_deck_path)
 
-	# Also save the chosen starter as a ready-to-play deck in the Deck Builder.
+	# Also save the chosen starter as a ready-to-play deck in the Deck Builder, and
+	# mark it the active deck so Campaign matches have a deck to play with until the
+	# player picks a different one in the Deck Builder.
 	var starter: DeckDefinition = load(starter_deck_path) as DeckDefinition
 	if starter != null:
 		var deck: DeckDefinition = DeckDefinition.new()
 		deck.deck_name = starter.deck_name
 		deck.card_ids = starter.card_ids.duplicate()
 		DeckMgr.save_deck(deck)
+		DeckMgr.set_active_deck(StringName(deck.deck_name))
 
 	# The new profile has no custom cards yet; clear any previously-loaded ones.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
