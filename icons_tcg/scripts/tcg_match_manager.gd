@@ -979,6 +979,16 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		attack_resolved.emit(attacker, target, immune_result)
 		return
 
+	# Step 7b: FIRE_IMMUNE — target immune to fire (zero damage, no stacks)
+	if target.has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE:
+		var immune_result: Dictionary = {
+			"dodged": false, "shield_absorbed": 0, "hp_lost": 0,
+			"killed": false, "overkill": 0, "total_damage": 0, "immune": true,
+			"keyword_events": [{"keyword": "FIRE_IMMUNE", "text": "FIRE_IMMUNE: %s is immune to fire!" % target.definition.card_name}],
+		}
+		attack_resolved.emit(attacker, target, immune_result)
+		return
+
 	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		effective_damage = int(effective_damage * 0.5)
@@ -1050,8 +1060,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
 	var _active_ability: CardAbility = attacker.get_active_ability()
 	if _active_ability != null:
-		# ROTBORN blocks poison stack application
-		var skip_element: bool = target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON
+		# ROTBORN blocks poison stack application; FIRE_IMMUNE blocks fire stack application
+		var skip_element: bool = (target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON) \
+			or (target.has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE)
 		if not skip_element:
 			var proc_chance: int = _active_ability.elemental_chance
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
@@ -1117,8 +1128,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# A creature with both PARRY and ELEMENTAL_PARRY triggers step 13 first (full reflect damage),
 	# then step 14 adds the elemental damage + stack on top if the attacker survived.
 	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
-		if target.definition.defense_ability:
-			var parry_element: Constants.ElementType = target.definition.defense_ability.element
+		var parry_ability: CardAbility = _find_keyword_ability(target, &"ELEMENTAL_PARRY")
+		if parry_ability:
+			var parry_element: Constants.ElementType = parry_ability.element
 			var elem_name: String = Constants.ElementType.keys()[parry_element]
 
 			# 1 elemental damage to attacker (shields first, then HP)

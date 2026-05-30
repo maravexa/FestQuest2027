@@ -519,6 +519,8 @@ func can_heal() -> bool:
 ## Returns true if the card's definition has the given keyword.
 ## Checks the top-level keywords array AND each ability's keyword field,
 ## since migration stored keywords on abilities rather than the flat array.
+## Also scans equipped gear so amulets/armor can grant keywords (e.g. ROTBORN,
+## FIRE_IMMUNE) to the wearer.
 func has_keyword(keyword: StringName) -> bool:
 	var kw_str: String = str(keyword)
 	for kw: StringName in definition.keywords:
@@ -530,6 +532,21 @@ func has_keyword(keyword: StringName) -> bool:
 		return true
 	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
 		return true
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		var gear_def: CardDefinition = gear_card.definition
+		for kw: StringName in gear_def.keywords:
+			if str(kw) == kw_str:
+				return true
+		var ga: CardAbility = gear_def.get_gear_ability()
+		if ga and str(ga.keyword) == kw_str:
+			return true
+		if gear_def.defense_ability and str(gear_def.defense_ability.keyword) == kw_str:
+			return true
+		if gear_def.class_ability and str(gear_def.class_ability.keyword) == kw_str:
+			return true
 	return false
 
 ## Stance-aware keyword check for per-turn triggered effects (DRAW phase keywords).
