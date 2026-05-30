@@ -21,7 +21,9 @@ func get_display_name() -> String:
 
 
 func get_description() -> String:
-	return "Card game — 172 cards"
+	# Report the live card count so the CyberGIRL entry stays accurate as new
+	# cards ship, rather than carrying a stale hardcoded total.
+	return "Card game — %d cards" % _get_card_count()
 
 
 func get_icon_hint() -> String:
@@ -78,3 +80,12 @@ func _get_layer_mgr() -> Node:
 
 func _get_icons_save_mgr() -> Node:
 	return Engine.get_main_loop().root.get_node_or_null("IconsSaveManager")
+
+
+## Total number of cards currently in the database, used for the menu blurb.
+func _get_card_count() -> int:
+	var db: Node = Engine.get_main_loop().root.get_node_or_null("CardDatabase")
+	if db != null and db.has_method("get_all_cards"):
+		return db.get_all_cards().size()
+	push_warning("IconsAndMinionsEntry: CardDatabase autoload not found")
+	return 0
