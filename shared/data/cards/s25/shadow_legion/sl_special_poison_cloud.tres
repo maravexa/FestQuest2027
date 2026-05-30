@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "2 poison damage to all enemies and applies 3 poison stacks per target"
+description = "2 poison damage to all enemies and applies 2 poison stacks per target"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

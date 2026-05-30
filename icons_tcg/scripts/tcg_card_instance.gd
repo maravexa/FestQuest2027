@@ -717,6 +717,15 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		# POISON-element consumables apply stacks to the holder rather than buffing stats.
 		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
 			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+		# MAX_HEAL consumables (e.g. Hearty Mead) "max heal" the holder on equip: always heal up
+		# to damage_modifier HP; if already at full HP, raise max HP by that amount instead.
+		elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
+			var max_heal_amount: int = ga.damage_modifier
+			if current_hp >= max_hp:
+				max_hp += max_heal_amount
+				current_hp = max_hp
+			else:
+				current_hp = mini(current_hp + max_heal_amount, max_hp)
 		# A gear ability carrying health_modifier raises max HP on top of the base stat.
 		if ga.health_modifier != 0:
 			max_hp += ga.health_modifier
