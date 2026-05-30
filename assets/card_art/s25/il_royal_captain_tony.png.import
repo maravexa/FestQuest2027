@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cuik47kagu5rn"
-path="res://.godot/imported/il_royal_captain_tony.png-f4bd56d640e5d54265931261697b877b.ctex"
+path="res://.godot/imported/il_royal_captain_tony.png-be39f13811eb38158c020325f61da8bf.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/il_royal_captain_tony.png"
-dest_files=["res://.godot/imported/il_royal_captain_tony.png-f4bd56d640e5d54265931261697b877b.ctex"]
+dest_files=["res://.godot/imported/il_royal_captain_tony.png-be39f13811eb38158c020325f61da8bf.ctex"]
 
 [params]
 

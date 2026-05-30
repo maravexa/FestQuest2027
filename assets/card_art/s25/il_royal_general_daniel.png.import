@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkdgncqpshebd"
-path="res://.godot/imported/il_royal_general_daniel.png-ac46abd2fc04124291662ba32d4a5b1c.ctex"
+path="res://.godot/imported/il_royal_general_daniel.png-42ef232b1fe362fe7992cfae36b9bfcc.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/il_royal_general_daniel.png"
-dest_files=["res://.godot/imported/il_royal_general_daniel.png-ac46abd2fc04124291662ba32d4a5b1c.ctex"]
+dest_files=["res://.godot/imported/il_royal_general_daniel.png-42ef232b1fe362fe7992cfae36b9bfcc.ctex"]
 
 [params]
 
