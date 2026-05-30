@@ -795,6 +795,13 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_bg.color = STUN_OVERLAY
 		_overlay_label.text = "STUNNED (%d)" % card_instance.lost_turn_count
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
+	elif card_instance.creature_state == Constants.CreatureState.SLEEPING:
+		# Awakening creatures (summoning sickness) can't act this turn — surface that with
+		# the same stun overlay/visuals so it reads clearly as "can't act".
+		_overlay_container.visible = true
+		_overlay_bg.color = STUN_OVERLAY
+		_overlay_label.text = "STUNNED (1 turn)"
+		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 	elif card_instance.is_frozen:
 		_overlay_container.visible = true
 		_overlay_bg.color = Color(0.1, 0.2, 0.3, 0.5)
