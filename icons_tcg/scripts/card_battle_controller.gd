@@ -49,6 +49,11 @@ var _season_filter: Array = []
 # ---------------------------------------------------------------------------
 
 var match_manager: TCGMatchManager = null
+## Optional payout hook set by the launcher (e.g. Quickplay vs AI). Invoked the
+## moment the match concludes as reward_provider.call(result, match_manager) and
+## expected to return the number of doubloons awarded, which the post-game screen
+## displays. Left unset (and thus skipped) for Sandbox and other modes.
+var reward_provider: Callable = Callable()
 var _game_board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
@@ -415,6 +420,12 @@ func _on_match_ended(result: String) -> void:
 	_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
 
+	# Pay out any match-end reward (Quickplay doubloons) now, while the match
+	# manager still holds final HP, so the post-game screen can display it.
+	var doubloons_won: int = 0
+	if reward_provider.is_valid():
+		doubloons_won = reward_provider.call(result, match_manager)
+
 	# Show post-game results
 	_post_game.show_results(
 		result,
@@ -422,7 +433,8 @@ func _on_match_ended(result: String) -> void:
 		_opponent_guild,
 		match_manager.current_turn,
 		match_manager.board_state,
-		match_manager.match_stats
+		match_manager.match_stats,
+		doubloons_won
 	)
 
 func _on_turn_started(turn_num: int, is_player: bool) -> void:

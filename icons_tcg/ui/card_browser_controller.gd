@@ -19,6 +19,7 @@ var _filter_season: int = -1        # -1 = all, or Constants.Season value
 var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
+var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
 
 # Object pool — cards created once, shown/hidden per filter
 var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
@@ -71,6 +72,15 @@ func _on_tree_exiting() -> void:
 ## hover preview — used when the parent embeds a static detail view instead.
 func set_owns_hover_preview(enabled: bool) -> void:
 	_own_preview_enabled = enabled
+
+## When true, the grid shows only cards the player owns (deck builder); when false, the
+## full catalogue is shown (shop). Refreshes the grid if the pool is ready.
+func set_owned_only(enabled: bool) -> void:
+	if _owned_only == enabled:
+		return
+	_owned_only = enabled
+	if _pool_ready:
+		_refresh_card_grid()
 
 func _on_mods_reloaded() -> void:
 	_pool_initialized = false
@@ -661,6 +671,9 @@ func _refresh_card_grid() -> void:
 	grid_refreshed.emit(visible_cards.size())
 
 func _passes_filter(card_def: CardDefinition) -> bool:
+	# Ownership filter (deck builder shows only owned cards; shop shows all)
+	if _owned_only and CardCollectionMgr.get_owned_count(card_def.id) <= 0:
+		return false
 	# Source filter
 	if _filter_source == "core" and card_def.season == Constants.Season.MOD:
 		return false

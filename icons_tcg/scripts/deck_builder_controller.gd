@@ -20,10 +20,19 @@ const DECK_SIZE: int = 40
 const MAX_ICONS: int = 6
 const MAX_MINIONS: int = 20
 
+## The two top-row tabs. Deck Builder edits the player's custom deck (unlocked cards);
+## Shop buys/sells cards (all cards). Both share the card browser + preview pane.
+enum Tab { DECK_BUILDER, SHOP }
+
+## Buying costs 100% of a card's cost; selling refunds SHOP_SELL_RATIO of it.
+const SHOP_SELL_RATIO: float = 0.3
+
 # UI references
 var _top_bar: HBoxContainer = null
-var _title_label: Label = null
+var _deck_tab_button: Button = null
+var _shop_tab_button: Button = null
 var _count_label: Label = null
+var _doubloon_label: Label = null
 var _back_button: Button = null
 var _main_content: HBoxContainer = null
 var _card_browser: CardBrowserController = null
@@ -31,6 +40,14 @@ var _right_panel: PanelContainer = null
 var _preview_host: Control = null
 var _preview_empty_label: Label = null
 var _card_preview: CardDetailCreaturePanel = null
+var _preview_info_label: Label = null  # Cost + owned count for the selected card
+# Lower-right swappable sections: deck editor (Deck Builder tab) vs Buy/Sell (Shop tab)
+var _deck_section: VBoxContainer = null
+var _shop_section: VBoxContainer = null
+var _shop_info_label: Label = null
+var _buy_button: Button = null
+var _sell_button: Button = null
+var _shop_status_label: Label = null
 var _deck_list: ItemList = null
 var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
@@ -43,6 +60,7 @@ var _load_button: Button = null
 var _status_label: Label = null
 
 # State
+var _active_tab: Tab = Tab.DECK_BUILDER
 var _selected_card_def: CardDefinition = null
 var _deck_card_ids: Array[StringName] = []
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
@@ -78,14 +96,10 @@ func _setup_top_bar(parent: VBoxContainer) -> void:
 	left_margin.custom_minimum_size.x = 12
 	_top_bar.add_child(left_margin)
 
-	_title_label = Label.new()
-	_title_label.text = "Deck Builder"
-	_title_label.add_theme_font_size_override("font_size", 22)
-	_title_label.add_theme_color_override("font_color", Color.WHITE)
-	_title_label.add_theme_constant_override("outline_size", 2)
-	_title_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_top_bar.add_child(_title_label)
+	# Tab buttons: "Deck Builder" (the original view) and "Shop" floats to its right.
+	_deck_tab_button = _make_tab_button("Deck Builder")
+	_deck_tab_button.pressed.connect(_set_active_tab.bind(Tab.DECK_BUILDER))
+	_top_bar.add_child(_deck_tab_button)
 
 	_count_label = Label.new()
 	_count_label.add_theme_font_size_override("font_size", 14)
@@ -93,9 +107,24 @@ func _setup_top_bar(parent: VBoxContainer) -> void:
 	_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_top_bar.add_child(_count_label)
 
+	_shop_tab_button = _make_tab_button("Shop")
+	_shop_tab_button.pressed.connect(_set_active_tab.bind(Tab.SHOP))
+	_top_bar.add_child(_shop_tab_button)
+
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_bar.add_child(spacer)
+
+	# Live doubloon total, golden-yellow, just left of the Back button.
+	_doubloon_label = Label.new()
+	_doubloon_label.add_theme_font_size_override("font_size", 18)
+	_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	_doubloon_label.add_theme_constant_override("outline_size", 2)
+	_doubloon_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_doubloon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_top_bar.add_child(_doubloon_label)
+	_refresh_doubloon_label()
+	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
 
 	_back_button = Button.new()
 	_back_button.text = "Back"
@@ -108,6 +137,38 @@ func _setup_top_bar(parent: VBoxContainer) -> void:
 	_top_bar.add_child(right_margin)
 
 	parent.add_child(_top_bar)
+
+func _on_doubloons_changed(_new_amount: int) -> void:
+	_refresh_doubloon_label()
+
+func _refresh_doubloon_label() -> void:
+	if _doubloon_label != null:
+		_doubloon_label.text = "Doubloons: %d" % CurrencyMgr.get_doubloons_raw()
+
+## Builds a top-row tab button. Active/inactive emphasis is applied in _set_active_tab.
+func _make_tab_button(label: String) -> Button:
+	var button: Button = Button.new()
+	button.text = label
+	MenuStyle.style_menu_button(button, 18, 0, 36)
+	return button
+
+## Switches the active tab: swaps the lower-right section (deck editor vs Buy/Sell) and
+## emphasizes the selected tab button. The card browser + preview pane are shared.
+func _set_active_tab(tab: Tab) -> void:
+	_active_tab = tab
+	var is_deck: bool = tab == Tab.DECK_BUILDER
+	if _deck_section != null:
+		_deck_section.visible = is_deck
+	if _shop_section != null:
+		_shop_section.visible = not is_deck
+	_deck_tab_button.modulate = Color.WHITE if is_deck else Color(0.5, 0.5, 0.55)
+	_shop_tab_button.modulate = Color.WHITE if not is_deck else Color(0.5, 0.5, 0.55)
+	# Deck Builder shows only owned cards; Shop shows the full catalogue.
+	if _card_browser != null:
+		_card_browser.set_owned_only(is_deck)
+	_refresh_preview_info()
+	if not is_deck:
+		_refresh_shop_info()
 
 func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
@@ -160,16 +221,36 @@ func _setup_right_panel() -> void:
 	_right_panel.add_child(split)
 
 	_setup_preview_section(split)
-	_setup_deck_section(split)
+
+	# Lower-right host holds both swappable sections; only the active tab's is visible.
+	# Pairs with _preview_host's 7.0 ratio to give the preview ~70% of the panel height.
+	var lower_host: VBoxContainer = VBoxContainer.new()
+	lower_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lower_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lower_host.size_flags_stretch_ratio = 3.0
+	lower_host.add_theme_constant_override("separation", 6)
+	split.add_child(lower_host)
+
+	_setup_deck_section(lower_host)
+	_setup_shop_section(lower_host)
 
 	_main_content.add_child(_right_panel)
 
+	# Start on the Deck Builder tab.
+	_set_active_tab(Tab.DECK_BUILDER)
+
 func _setup_preview_section(parent: VSplitContainer) -> void:
+	# Wrapper takes ~70% of the right-panel height (deck/shop section gets the rest)
+	# and stacks the card preview above a cost/owned-count info bar.
+	var preview_vbox: VBoxContainer = VBoxContainer.new()
+	preview_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_vbox.size_flags_stretch_ratio = 7.0
+	preview_vbox.add_theme_constant_override("separation", 4)
+
 	_preview_host = Control.new()
 	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Take ~70% of the right panel height; deck section takes the other ~30%.
-	_preview_host.size_flags_stretch_ratio = 7.0
 
 	_preview_empty_label = Label.new()
 	_preview_empty_label.text = "Select a card to preview"
@@ -194,16 +275,24 @@ func _setup_preview_section(parent: VSplitContainer) -> void:
 	_card_preview.visible = false
 	aspect.add_child(_card_preview)
 
-	parent.add_child(_preview_host)
+	preview_vbox.add_child(_preview_host)
 
-func _setup_deck_section(parent: VSplitContainer) -> void:
+	# Cost + owned-count readout under the card preview.
+	_preview_info_label = Label.new()
+	_preview_info_label.add_theme_font_size_override("font_size", 14)
+	_preview_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preview_info_label.custom_minimum_size.y = 22
+	preview_vbox.add_child(_preview_info_label)
+
+	parent.add_child(preview_vbox)
+	_refresh_preview_info()
+
+func _setup_deck_section(parent: VBoxContainer) -> void:
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
 	deck_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Pairs with _preview_host's 7.0 ratio to give the card preview ~70% of the
-	# right panel height and the deck list ~30%.
-	deck_vbox.size_flags_stretch_ratio = 3.0
 	deck_vbox.add_theme_constant_override("separation", 6)
+	_deck_section = deck_vbox
 
 	# Editable deck name + live card count. The name field doubles as the old
 	# "Custom Deck (N)" label — click it to rename the deck before saving.
@@ -297,6 +386,58 @@ func _setup_deck_section(parent: VSplitContainer) -> void:
 
 	_refresh_saved_decks_dropdown()
 
+## Builds the Shop tab's lower-right section: the same preview pane as the Deck Builder,
+## but with Buy / Sell controls in place of the deck editor list.
+func _setup_shop_section(parent: VBoxContainer) -> void:
+	var shop_vbox: VBoxContainer = VBoxContainer.new()
+	shop_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop_vbox.add_theme_constant_override("separation", 6)
+	_shop_section = shop_vbox
+
+	var header: Label = Label.new()
+	header.text = "Shop"
+	header.add_theme_font_size_override("font_size", 16)
+	header.add_theme_color_override("font_color", Color.WHITE)
+	shop_vbox.add_child(header)
+
+	# Price + ownership readout for the selected card.
+	_shop_info_label = Label.new()
+	_shop_info_label.add_theme_font_size_override("font_size", 13)
+	_shop_info_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	_shop_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shop_info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop_vbox.add_child(_shop_info_label)
+
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button_row.add_theme_constant_override("separation", 6)
+
+	_buy_button = Button.new()
+	_buy_button.text = "Buy"
+	_buy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_buy_button.disabled = true
+	_buy_button.pressed.connect(_on_buy_pressed)
+	button_row.add_child(_buy_button)
+
+	_sell_button = Button.new()
+	_sell_button.text = "Sell"
+	_sell_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sell_button.disabled = true
+	_sell_button.pressed.connect(_on_sell_pressed)
+	button_row.add_child(_sell_button)
+
+	shop_vbox.add_child(button_row)
+
+	_shop_status_label = Label.new()
+	_shop_status_label.add_theme_font_size_override("font_size", 11)
+	_shop_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shop_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shop_status_label.custom_minimum_size.y = 26
+	shop_vbox.add_child(_shop_status_label)
+
+	parent.add_child(shop_vbox)
+
 # ---------------------------------------------------------------------------
 # Card selection / preview
 # ---------------------------------------------------------------------------
@@ -313,6 +454,20 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		_card_preview.visible = true
 		_preview_empty_label.visible = false
 	_update_button_state()
+	_refresh_preview_info()
+	_refresh_shop_info()
+
+## Updates the cost + owned-count readout beneath the card preview for the selection.
+func _refresh_preview_info() -> void:
+	if _preview_info_label == null:
+		return
+	if _selected_card_def == null:
+		_preview_info_label.text = ""
+		return
+	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
+	_preview_info_label.text = "Cost: %d   •   Owned: %d" % [
+		_selected_card_def.get_doubloon_cost(), owned]
+	_preview_info_label.add_theme_color_override("font_color", Color("#FFD24A"))
 
 # ---------------------------------------------------------------------------
 # Deck list
@@ -336,6 +491,15 @@ func _on_add_pressed() -> void:
 		var copy_word: String = "copy" if max_copies == 1 else "copies"
 		_show_status("%s cards are limited to %d %s — '%s' is at the limit." % [
 			rarity_name, max_copies, copy_word, _selected_card_def.card_name], false)
+		return
+	# Ownership cap: you can only stack as many copies as you actually own.
+	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
+	if current >= owned:
+		if owned == 0:
+			_show_status("You don't own '%s' — buy it from the Shop first." % _selected_card_def.card_name, false)
+		else:
+			var owned_word: String = "copy" if owned == 1 else "copies"
+			_show_status("You only own %d %s of '%s'." % [owned, owned_word, _selected_card_def.card_name], false)
 		return
 	# Class composition caps: at most MAX_ICONS Icons, MAX_MINIONS Minions.
 	if _selected_card_def.card_class == Constants.CardClass.ICON \
@@ -463,6 +627,71 @@ func _refresh_saved_decks_dropdown() -> void:
 func _show_status(message: String, ok: bool) -> void:
 	_status_label.text = message
 	_status_label.add_theme_color_override(
+		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
+
+# ---------------------------------------------------------------------------
+# Shop
+# ---------------------------------------------------------------------------
+
+## Buy price (copper doubloons) for a card — its full cost (per-card or rarity default).
+func _card_buy_price(card_def: CardDefinition) -> int:
+	return card_def.get_doubloon_cost()
+
+## Sell price (copper doubloons) for a card — SHOP_SELL_RATIO of its buy price.
+func _card_sell_price(card_def: CardDefinition) -> int:
+	return int(_card_buy_price(card_def) * SHOP_SELL_RATIO)
+
+## Updates the Shop tab's price/ownership readout and Buy/Sell button enablement for
+## the currently selected card. Safe to call regardless of the active tab.
+func _refresh_shop_info() -> void:
+	if _shop_info_label == null:
+		return
+	if _selected_card_def == null:
+		_shop_info_label.text = "Select a card to buy or sell."
+		_buy_button.disabled = true
+		_sell_button.disabled = true
+		return
+	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
+	_shop_info_label.text = "%s\nBuy: %d  •  Sell: %d  •  Owned: %d" % [
+		_selected_card_def.card_name,
+		_card_buy_price(_selected_card_def),
+		_card_sell_price(_selected_card_def),
+		owned]
+	_buy_button.disabled = false
+	_sell_button.disabled = owned <= 0
+
+func _on_buy_pressed() -> void:
+	if _selected_card_def == null:
+		return
+	var price: int = _card_buy_price(_selected_card_def)
+	if not CurrencyMgr.spend_doubloons(price):
+		_show_shop_status("Not enough doubloons — '%s' costs %d." % [
+			_selected_card_def.card_name, price], false)
+		return
+	CardCollectionMgr.add_card(_selected_card_def.id, "shop")
+	_refresh_shop_info()
+	_refresh_preview_info()
+	_show_shop_status("Bought '%s' for %d doubloons." % [
+		_selected_card_def.card_name, price], true)
+
+func _on_sell_pressed() -> void:
+	if _selected_card_def == null:
+		return
+	if not CardCollectionMgr.has_card(_selected_card_def.id):
+		_show_shop_status("You don't own '%s'." % _selected_card_def.card_name, false)
+		return
+	var price: int = _card_sell_price(_selected_card_def)
+	CardCollectionMgr.remove_card(_selected_card_def.id)
+	CurrencyMgr.add_doubloons(price)
+	_refresh_shop_info()
+	_refresh_preview_info()
+	_show_shop_status("Sold '%s' for %d doubloons." % [
+		_selected_card_def.card_name, price], true)
+
+## Shows a transient Shop status message. ok=true renders green, ok=false renders amber.
+func _show_shop_status(message: String, ok: bool) -> void:
+	_shop_status_label.text = message
+	_shop_status_label.add_theme_color_override(
 		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
 
 # ---------------------------------------------------------------------------

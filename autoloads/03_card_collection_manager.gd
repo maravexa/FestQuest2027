@@ -9,6 +9,31 @@ signal card_removed(card_id: StringName)
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
 
+## Deck whose cards seed a brand-new collection so the deck builder is usable before
+## the player has bought anything. (Testing starter: the full "Arcane Academy" deck;
+## all other cards stay locked until bought or earned.)
+const STARTER_DECK_PATH: String = "res://shared/data/decks/default_decks/arcane_academy.tres"
+
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
+func _ready() -> void:
+	# Seed a fresh boot with the starter deck. Loading a save calls deserialize(),
+	# which clears and replaces this with the saved collection.
+	if owned_cards.is_empty():
+		grant_starter_collection()
+
+## Grants one copy per card-id occurrence in the starter deck, building the correct
+## owned counts (e.g. 5× apprentice flame mage). No-op if the deck can't be loaded.
+func grant_starter_collection() -> void:
+	var deck: DeckDefinition = load(STARTER_DECK_PATH) as DeckDefinition
+	if deck == null:
+		push_warning("CardCollectionMgr: could not load starter deck '%s'" % STARTER_DECK_PATH)
+		return
+	for cid: StringName in deck.card_ids:
+		add_card(cid, "starter")
+
 # ---------------------------------------------------------------------------
 # Card ownership
 # ---------------------------------------------------------------------------
