@@ -192,6 +192,7 @@ func save_game(slot: int) -> bool:
 		"card_collection": CardCollectionMgr.serialize(),
 		"deck_mgr": DeckMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
+		"stats": StatsMgr.serialize(),
 		"tournament": TournamentMgr.serialize(),
 		"game_layer_mgr": GameLayerMgr.get_save_data(),
 		"shop_manager": ShopManager.serialize(),
@@ -252,6 +253,8 @@ func load_game(slot: int) -> bool:
 		DeckMgr.deserialize({"player_decks": data["card_collection"]["player_decks"]})
 	if data.has("currency"):
 		CurrencyMgr.deserialize(data["currency"])
+	if data.has("stats"):
+		StatsMgr.deserialize(data["stats"])
 	if data.has("tournament"):
 		TournamentMgr.deserialize(data["tournament"])
 	if data.has("game_layer_mgr"):

@@ -36,6 +36,7 @@ var _doubloon_button: Button = null
 var _first_run_overlay: Control = null
 var _picture_picker: Control = null
 var _doubloon_editor: Control = null
+var _player_stats: Control = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -319,12 +320,15 @@ func _open_profile_dropdown() -> void:
 		return
 	var menu: PopupMenu = PopupMenu.new()
 	menu.add_item("Change Profile Picture", 0)
+	menu.add_item("Player Stats", 2)
 	menu.add_separator()
 	menu.add_item("Delete Account", 1)
 	add_child(menu)
 	menu.id_pressed.connect(func(id: int) -> void:
 		if id == 0:
 			_show_picture_picker()
+		elif id == 2:
+			_show_player_stats()
 		elif id == 1:
 			_confirm_delete_account()
 	)
@@ -332,6 +336,77 @@ func _open_profile_dropdown() -> void:
 	var below: Vector2 = _profile_row.get_screen_position() + Vector2(0, _profile_row.size.y + 4)
 	menu.position = Vector2i(below)
 	menu.popup()
+
+# ---------------------------------------------------------------------------
+# Player stats (read-only summary of saved progress)
+# ---------------------------------------------------------------------------
+
+## Shows a popup with the player's saved stats: current/lifetime doubloons, unique
+## cards unlocked, and Campaign wins broken down by rarity tier.
+func _show_player_stats() -> void:
+	if _player_stats != null:
+		return
+	var modal: Dictionary = _make_modal(Vector2(520, 0))
+	_player_stats = modal["overlay"]
+	var content: VBoxContainer = modal["content"]
+
+	var title: Label = Label.new()
+	MenuStyle.style_heading(title, "Player Stats", 24)
+	content.add_child(title)
+
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 40)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(grid)
+
+	_add_stat_row(grid, "Current Doubloons", str(CurrencyMgr.get_doubloons_raw()))
+	_add_stat_row(grid, "Lifetime Doubloons", str(CurrencyMgr.get_lifetime_doubloons()))
+	_add_stat_row(grid, "Unique Cards Unlocked", str(CardCollectionMgr.get_unique_card_count()))
+
+	_add_stat_section(grid, "Campaign Wins")
+	_add_stat_row(grid, "    Common", str(StatsMgr.get_campaign_wins("common")))
+	_add_stat_row(grid, "    Odd", str(StatsMgr.get_campaign_wins("odd")))
+	_add_stat_row(grid, "    Rare", str(StatsMgr.get_campaign_wins("rare")))
+	_add_stat_row(grid, "    Exotic", str(StatsMgr.get_campaign_wins("exotic")))
+
+	var close: Button = Button.new()
+	close.text = "Close"
+	MenuStyle.style_menu_button(close, 16, 160, 40)
+	close.pressed.connect(_close_player_stats)
+	content.add_child(close)
+
+## Appends a label/value pair as one row of the stats table.
+func _add_stat_row(grid: GridContainer, label_text: String, value_text: String) -> void:
+	var name_lbl: Label = Label.new()
+	name_lbl.text = label_text
+	name_lbl.add_theme_font_size_override("font_size", 16)
+	name_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
+	grid.add_child(name_lbl)
+
+	var value_lbl: Label = Label.new()
+	value_lbl.text = value_text
+	value_lbl.add_theme_font_size_override("font_size", 16)
+	value_lbl.add_theme_color_override("font_color", Color.WHITE)
+	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(value_lbl)
+
+## Appends a section header row (a highlighted label in the first column).
+func _add_stat_section(grid: GridContainer, text: String) -> void:
+	var header: Label = Label.new()
+	header.text = text
+	header.add_theme_font_size_override("font_size", 17)
+	header.add_theme_color_override("font_color", Color("#FFD24A"))
+	grid.add_child(header)
+	# Empty cell to keep the two-column grid aligned.
+	grid.add_child(Control.new())
+
+func _close_player_stats() -> void:
+	if _player_stats != null:
+		_player_stats.queue_free()
+		_player_stats = null
 
 # ---------------------------------------------------------------------------
 # Profile picture picker (unlocked cards only)
