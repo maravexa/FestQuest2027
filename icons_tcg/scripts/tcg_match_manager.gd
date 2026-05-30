@@ -1128,8 +1128,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# A creature with both PARRY and ELEMENTAL_PARRY triggers step 13 first (full reflect damage),
 	# then step 14 adds the elemental damage + stack on top if the attacker survived.
 	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
-		if target.definition.defense_ability:
-			var parry_element: Constants.ElementType = target.definition.defense_ability.element
+		var parry_ability: CardAbility = _find_keyword_ability(target, &"ELEMENTAL_PARRY")
+		if parry_ability:
+			var parry_element: Constants.ElementType = parry_ability.element
 			var elem_name: String = Constants.ElementType.keys()[parry_element]
 
 			# 1 elemental damage to attacker (shields first, then HP)
