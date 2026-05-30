@@ -4,9 +4,12 @@
 ## Follows the same serialize()/deserialize() contract as cross-layer autoloads.
 extends Node
 
+@warning_ignore("unused_signal")
 signal save_completed
 signal load_completed
+@warning_ignore("unused_signal")
 signal save_failed
+@warning_ignore("unused_signal")
 signal load_failed
 
 ## TCG match history entry: {opponent_name, result, bracket_id, timestamp}

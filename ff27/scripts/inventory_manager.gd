@@ -5,6 +5,8 @@ extends Node
 signal item_added(item_id: String, quantity: int, new_total: int)
 signal item_removed(item_id: String, quantity: int, new_total: int)
 signal inventory_changed()
+## Emitted cross-class from shopkeeper_interactable.gd; the analyzer can't see that.
+@warning_ignore("unused_signal")
 signal open_trade_requested(shop_id: String, shop_name: String, shop_items: Array)
 
 var _inventory: Dictionary = {}
