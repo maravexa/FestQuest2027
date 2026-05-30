@@ -36,6 +36,10 @@ var _campaign_mode: bool = false
 ## multiplier for Campaign). Applied to the base reward in _award_match_doubloons.
 var _reward_multiplier: float = 1.0
 
+## Rarity tier id of the active Campaign match ("common"/"odd"/"rare"/"exotic"), used
+## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
+var _campaign_tier_id: String = ""
+
 @onready var _title_label: Label = $CenterContainer/ContentColumn/TitleLabel
 @onready var _campaign_btn: Button = $CenterContainer/ContentColumn/CampaignButton
 @onready var _quickplay_btn: Button = $CenterContainer/ContentColumn/QuickplayButton
@@ -149,7 +153,7 @@ func _on_campaign_back() -> void:
 ## Launches a Campaign match for the chosen tier: the player's active deck against a
 ## randomly chosen Season 25 AI deck, with the tier's doubloon-reward multiplier. No
 ## deck-selection screen — both decks are decided here.
-func _on_campaign_tier_selected(_tier_id: String, multiplier: float) -> void:
+func _on_campaign_tier_selected(tier_id: String, multiplier: float) -> void:
 	var player_deck: DeckDefinition = _resolve_player_deck()
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck available for Campaign")
@@ -161,6 +165,7 @@ func _on_campaign_tier_selected(_tier_id: String, multiplier: float) -> void:
 
 	_campaign_mode = true
 	_sandbox_mode = false
+	_campaign_tier_id = tier_id
 	_reward_multiplier = multiplier
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
@@ -452,6 +457,12 @@ func _compute_base_reward(match_manager: TCGMatchManager) -> int:
 ## can display it. Returns 0 unless the just-finished match was a victory. Wired as
 ## the battle's reward_provider and invoked the moment the match concludes.
 func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+	# A Campaign victory advances the rarity-tier unlock track, independent of the
+	# doubloon payout (a win at 0 reward still counts toward the next tier).
+	if _campaign_mode and _campaign_tier_id != "" and match_manager != null \
+			and match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
+		StatsMgr.record_campaign_win(_campaign_tier_id)
+
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:
 		return 0

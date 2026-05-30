@@ -82,6 +82,15 @@ func remove_card(id: StringName) -> void:
 func has_card(id: StringName) -> bool:
 	return owned_cards.has(id) and owned_cards[id]["count"] > 0
 
+## Returns the number of distinct cards the player owns at least one copy of
+## (the unique-cards-unlocked stat shown on the player profile).
+func get_unique_card_count() -> int:
+	var count: int = 0
+	for id: StringName in owned_cards.keys():
+		if owned_cards[id]["count"] > 0:
+			count += 1
+	return count
+
 ## Returns the number of copies of a card the player owns.
 func get_owned_count(id: StringName) -> int:
 	if not owned_cards.has(id):

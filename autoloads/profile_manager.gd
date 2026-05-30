@@ -87,6 +87,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 
 	# Point the standalone managers at the new (empty) profile, then seed it.
 	CurrencyMgr.reset_for_new_profile(STARTER_DOUBLOONS)
+	StatsMgr.reset_for_new_profile()
 	DeckMgr.reload_for_profile()
 	CardCollectionMgr.reset_for_new_profile(starter_deck_path)
 
@@ -119,6 +120,7 @@ func delete_active_profile() -> void:
 
 	# Drop all in-memory progress so the next first run starts clean.
 	CurrencyMgr.reset_for_new_profile(0)
+	StatsMgr.reset_for_new_profile()
 	DeckMgr.reload_for_profile()
 	CardCollectionMgr.reset_for_new_profile("")
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
