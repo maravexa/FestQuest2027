@@ -36,6 +36,26 @@ static func style_menu_button(button: Button, font_size: int = 22, min_width: in
 	button.add_theme_color_override("font_pressed_color", Color(0.7, 0.7, 0.8))
 
 
+## Applies the standard menu-button style, then tints the button's background with the
+## given color (used by the Campaign menu, where each rarity tier has its own cell color).
+## Hover/pressed states are derived from the base color so the button still reacts to input.
+static func style_menu_button_colored(button: Button, color: Color, font_size: int = 22, min_width: int = 350, min_height: int = 50) -> void:
+	style_menu_button(button, font_size, min_width, min_height)
+
+	var normal := (button.get_theme_stylebox("normal") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	normal.bg_color = color
+	button.add_theme_stylebox_override("normal", normal)
+
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = color.lightened(0.15)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("focus", hover)
+
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = color.darkened(0.2)
+	button.add_theme_stylebox_override("pressed", pressed)
+
+
 ## Applies a black background to a PanelContainer root.
 static func apply_black_background(panel: PanelContainer) -> void:
 	var bg_style := StyleBoxFlat.new()
