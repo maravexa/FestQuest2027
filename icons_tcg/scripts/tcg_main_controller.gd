@@ -337,6 +337,10 @@ func _on_guild_select_start(config: Dictionary) -> void:
 
 func _start_battle(config: Dictionary) -> void:
 	_menu_container.visible = false
+	# The profile/doubloon top bar belongs on the title and Campaign screens, not in the
+	# game view — hide it for the duration of the match (restored in _on_battle_finished).
+	if _profile_bar != null:
+		_profile_bar.visible = false
 
 	var battle_path: String = SANDBOX_BATTLE_PATH if _sandbox_mode else CARD_BATTLE_PATH
 	var battle_scene: PackedScene = load(battle_path)
@@ -378,6 +382,11 @@ func _on_battle_finished(_result: String, action: String) -> void:
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
+
+	# Leaving the game view — restore the top bar. If we relaunch into another battle
+	# below (Play Again), _start_battle hides it again.
+	if _profile_bar != null:
+		_profile_bar.visible = true
 
 	# Campaign matches return to the Campaign menu rather than the deck-select flow.
 	if _campaign_mode:
