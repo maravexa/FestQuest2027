@@ -259,13 +259,16 @@ func _start_battle(config: Dictionary) -> void:
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
-func _on_battle_finished(_result: String, action: String) -> void:
-	# Award doubloons for a won Quickplay-vs-AI match before the battle instance is
-	# freed (final HP is read from its match manager). Sandbox matches are excluded.
-	# Tournament matches never reach this path — they run on TCGMatchManager directly.
+	# Quickplay-vs-AI wins pay out doubloons at match-end; the battle invokes this
+	# provider and shows the amount on its post-game screen. Sandbox matches are
+	# excluded. Tournament matches never reach this path.
 	if not _sandbox_mode:
-		_award_quickplay_doubloons()
+		(_battle_instance as CardBattleController).reward_provider = _award_quickplay_doubloons
 
+func _on_battle_finished(_result: String, action: String) -> void:
+	# Doubloons for a won Quickplay-vs-AI match are awarded at match-end via the
+	# battle's reward_provider (see _award_quickplay_doubloons), so the win is paid
+	# out and shown on the post-game screen the moment the match concludes.
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
@@ -290,17 +293,15 @@ func _on_battle_finished(_result: String, action: String) -> void:
 		_:
 			_menu_container.visible = true
 
-## Grants doubloons for a won Quickplay match, scaled by the player's remaining HP.
-## No-op unless the just-finished match was a victory.
-func _award_quickplay_doubloons() -> void:
-	var battle: CardBattleController = _battle_instance as CardBattleController
-	if battle == null or battle.match_manager == null:
-		return
-	var match_manager: TCGMatchManager = battle.match_manager
+## Grants doubloons for a won Quickplay match, scaled by the player's remaining HP,
+## and returns the amount awarded so the post-game screen can display it. Returns 0
+## (awarding nothing) unless the just-finished match was a victory. Wired as the
+## battle's reward_provider and invoked the moment the match concludes.
+func _award_quickplay_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+	if match_manager == null or match_manager.board_state == null:
+		return 0
 	if match_manager.match_state != TCGMatchManager.MatchState.VICTORY:
-		return
-	if match_manager.board_state == null:
-		return
+		return 0
 
 	var hp: int = maxi(match_manager.board_state.player_hp, 0)
 	var max_hp: int = Constants.PLAYER_MAX_HP
@@ -319,3 +320,4 @@ func _award_quickplay_doubloons() -> void:
 		reward = randi_range(15, 20)
 
 	CurrencyMgr.add_doubloons(reward)
+	return reward

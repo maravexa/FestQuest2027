@@ -9,6 +9,7 @@ signal back_requested
 
 var _title_label: Label = null
 var _subtitle_label: Label = null
+var _reward_label: Label = null
 var _stats_container: VBoxContainer = null
 var _player_guild_color: Color = Color.WHITE
 var _opponent_guild_color: Color = Color.WHITE
@@ -65,6 +66,16 @@ func _build_ui() -> void:
 	_subtitle_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	vbox.add_child(_subtitle_label)
 
+	# Doubloon reward earned this match (Quickplay wins only). Hidden by default;
+	# show_results() reveals it when a positive reward was just paid out.
+	_reward_label = Label.new()
+	_reward_label.add_theme_font_size_override("font_size", 16)
+	_reward_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	_reward_label.add_theme_constant_override("outline_size", 2)
+	_reward_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_reward_label.visible = false
+	vbox.add_child(_reward_label)
+
 	# Separator
 	var sep: HSeparator = HSeparator.new()
 	vbox.add_child(sep)
@@ -116,7 +127,8 @@ func show_results(
 	opponent_guild: Constants.GuildFaction,
 	turn_count: int,
 	board_state: TCGBoardState,
-	p_match_stats: Dictionary
+	p_match_stats: Dictionary,
+	doubloons_won: int = 0
 ) -> void:
 	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
 	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
@@ -133,6 +145,13 @@ func show_results(
 	var p_name: String = Constants.GUILD_DISPLAY_NAMES.get(player_guild, "?")
 	var o_name: String = Constants.GUILD_DISPLAY_NAMES.get(opponent_guild, "?")
 	_subtitle_label.text = "%s vs %s — %d turns" % [p_name, o_name, turn_count]
+
+	# Doubloon reward (Quickplay wins pay out the moment the match concludes).
+	if doubloons_won > 0:
+		_reward_label.text = "+%d Doubloons" % doubloons_won
+		_reward_label.visible = true
+	else:
+		_reward_label.visible = false
 
 	# Clear old stats
 	for child: Node in _stats_container.get_children():
