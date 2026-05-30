@@ -21,6 +21,11 @@ var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
 
+# When non-empty, the grid is built from exactly these CardDefinitions instead of the full
+# CardDatabase catalogue. Lets callers (e.g. the Conjure menu) show a small subset without
+# paying the cost of instantiating all 400+ cards. Set via set_card_source().
+var _card_source_override: Array = []
+
 # Object pool — cards created once, shown/hidden per filter
 var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
 var _pool_initialized: bool = false     # true once _initialize_pool() has been called
@@ -38,6 +43,10 @@ var _filter_bar: HBoxContainer = null
 var _card_grid_scroll: ScrollContainer = null
 var _card_grid: FlowContainer = null
 var _loading_label: Label = null
+
+# Filter bar wrapper — kept so callers can hide the whole filter UI (set_filter_bar_visible)
+# when filtering a tiny, fixed subset (e.g. a graveyard) would be pointless.
+var _filter_bar_container: Control = null
 
 # Filter row references for highlight tracking
 var _source_row: HBoxContainer = null
@@ -92,6 +101,30 @@ func _on_mods_reloaded() -> void:
 		child.queue_free()
 	_initialize_pool()
 
+## Restrict the grid to an explicit list of CardDefinitions instead of the full catalogue.
+## Pass an empty array to restore the full-catalogue behaviour. Safe to call before the node
+## enters the tree (the override is applied when the pool first builds) or afterwards (the pool
+## is rebuilt from the new list). Avoids instantiating all 400+ cards for small, fixed subsets.
+func set_card_source(cards: Array) -> void:
+	_card_source_override = cards.duplicate()
+	if not _pool_initialized:
+		return  # _initialize_pool() (from _ready) will pick up the override
+	# Pool already built — tear it down and rebuild from the new source.
+	_load_generation += 1
+	_pool_initialized = false
+	_pool_ready = false
+	_card_pool.clear()
+	if _card_grid != null:
+		for child in _card_grid.get_children():
+			_card_grid.remove_child(child)
+			child.queue_free()
+	_initialize_pool()
+
+## Show or hide the entire filter bar. Hidden for tiny fixed subsets where filtering is moot.
+func set_filter_bar_visible(p_visible: bool) -> void:
+	if _filter_bar_container != null:
+		_filter_bar_container.visible = p_visible
+
 ## Switch between compact mode (popup) and full mode (deck builder).
 func set_compact_mode(enabled: bool) -> void:
 	if enabled:
@@ -125,7 +158,7 @@ func _initialize_pool() -> void:
 	_load_generation += 1
 	var generation: int = _load_generation
 
-	var all_cards: Array = CardDatabase.get_all_cards()
+	var all_cards: Array = _card_source_override if not _card_source_override.is_empty() else CardDatabase.get_all_cards()
 	_total_to_load = all_cards.size()
 	_loaded_count = 0
 
@@ -243,6 +276,7 @@ func _setup_filter_bar() -> void:
 	padded.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	padded.add_child(_filter_bar)
 	add_child(padded)
+	_filter_bar_container = padded
 
 	# Left column: Source, Type, Rarity, Sort
 	var left_col: VBoxContainer = VBoxContainer.new()

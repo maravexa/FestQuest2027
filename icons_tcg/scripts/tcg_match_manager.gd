@@ -692,10 +692,11 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_resume_free_order_combat(attacker)
 
 ## Player request: a GRAVE_ROB creature "attacks the graveyard" instead of an enemy, spending
-## one combat action to raise a random minion from the chosen graveyard. source_is_player selects
-## which graveyard (true = player's, false = opponent's). Returns true if the conjure was
+## one combat action to raise a minion from the chosen graveyard. source_is_player selects which
+## graveyard (true = player's, false = opponent's). chosen is the specific minion the player picked
+## from the conjure menu (null falls back to a random minion). Returns true if the conjure was
 ## performed (and a combat turn consumed).
-func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool) -> bool:
+func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
 		return false
 	if not _waiting_for_player_combat:
@@ -707,6 +708,9 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 	# Nothing to raise from the chosen graveyard — don't consume the turn; let the player retry.
 	if not SpecialResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
 		return false
+	# No room for the raised minion — don't consume the turn so the attack isn't wasted.
+	if not SpecialResolver.can_place_conjured_minion(board_state, true):
+		return false
 
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
@@ -716,7 +720,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 		attacker._combat_turns_set = true
 		attacker.combat_turns_remaining = attacker.get_effective_speed()
 
-	_resolve_conjure_minion(attacker, true, source_is_player)
+	_resolve_conjure_minion(attacker, true, source_is_player, chosen)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 	if _check_hp_death():
@@ -727,8 +731,8 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 
 ## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
 ## via creature_spawned so the board refreshes and logs it.
-func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player)
+func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, chosen: TCGCardInstance = null) -> void:
+	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
 		var creature: TCGCardInstance = hit.get("creature")

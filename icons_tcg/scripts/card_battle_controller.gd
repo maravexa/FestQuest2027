@@ -68,6 +68,11 @@ var _floating_combat_text: FloatingCombatText = null
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
+# Conjure Minion select menu (overlay) — lets the player pick which graveyard minion to raise.
+var _conjure_menu: Control = null
+var _conjure_bg_catcher: ColorRect = null
+var _conjure_source_is_player: bool = true  # which graveyard the pending conjure draws from
+
 const AI_ACTION_DELAY: float = 0.4
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
 const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
@@ -81,6 +86,25 @@ func _ready() -> void:
 	# Force the absolute root rendering background black before any UI draws on top.
 	RenderingServer.set_default_clear_color(Color.BLACK)
 	_build_layout()
+	_setup_conjure_menu()
+
+## Builds the Conjure Minion select overlay (a modal card-pick menu) plus its click-catcher.
+## Both start hidden; the card grid inside the menu is built lazily on first open.
+func _setup_conjure_menu() -> void:
+	_conjure_bg_catcher = ColorRect.new()
+	_conjure_bg_catcher.color = Color(0, 0, 0, 0.4)
+	_conjure_bg_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_conjure_bg_catcher.visible = false
+	_conjure_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Clicking outside the menu is treated as "Back" — the attack is preserved.
+	_conjure_bg_catcher.gui_input.connect(_on_conjure_bg_catcher_input)
+	add_child(_conjure_bg_catcher)
+
+	_conjure_menu = _ConjureSelectMenu.new()
+	_conjure_menu.visible = false
+	_conjure_menu.creature_chosen.connect(_on_conjure_card_chosen)
+	_conjure_menu.back_pressed.connect(_close_conjure_menu)
+	add_child(_conjure_menu)
 
 func _build_layout() -> void:
 	anchor_right = 1.0
@@ -1345,18 +1369,20 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			else:
 				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
 
-	# Conjure Minion: a GRAVE_ROB attacker may "attack" EITHER graveyard to raise a random minion.
-	# Highlight each graveyard (undead-purple) that holds a conjurable minion.
+	# Conjure Minion: a GRAVE_ROB attacker may "attack" EITHER graveyard to raise a minion.
+	# Highlight each graveyard (undead-purple) that holds a conjurable minion — but only while
+	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
 	if attacker.has_keyword(&"GRAVE_ROB") and match_manager.board_state != null:
 		var bs: TCGBoardState = match_manager.board_state
-		var can_own: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, true)
-		var can_opp: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, false)
-		if can_own:
-			_game_board.highlight_graveyard(true, "conjure")
-		if can_opp:
-			_game_board.highlight_graveyard(false, "conjure")
-		if can_own or can_opp:
-			_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
+		if SpecialResolver.can_place_conjured_minion(bs, true):
+			var can_own: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, true)
+			var can_opp: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, false)
+			if can_own:
+				_game_board.highlight_graveyard(true, "conjure")
+			if can_opp:
+				_game_board.highlight_graveyard(false, "conjure")
+			if can_own or can_opp:
+				_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
@@ -1663,8 +1689,8 @@ func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
 	_cancel_current_selection()
 
 ## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
-## (the player's own or the opponent's) performs Conjure Minion — raising a random minion from
-## whichever graveyard was clicked. Otherwise behaves like a deck click.
+## (the player's own or the opponent's) opens the Conjure Minion select menu for whichever
+## graveyard was clicked. Otherwise behaves like a deck click.
 func _on_graveyard_clicked(is_player: bool) -> void:
 	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
 			and selected_attacker != null
@@ -1672,19 +1698,63 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 			and selected_attacker.can_attack()
 			and match_manager != null and match_manager.board_state != null
 			and SpecialResolver.graveyard_has_conjurable_minion(match_manager.board_state, is_player)):
-		_execute_player_conjure(is_player)
+		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
+		# doesn't waste the attack; the player can still switch and attack normally.
+		if not SpecialResolver.can_place_conjured_minion(match_manager.board_state, true):
+			_combat_log.add_event("Minion row is full — %s can't Conjure right now" % selected_attacker.definition.card_name, "warning")
+			return
+		_open_conjure_select_menu(is_player)
 		return
 	# Not a conjure — defer to the shared deck/graveyard handler (subclasses like the sandbox
 	# controller override it for Ctrl+Click debug tooling).
 	_on_deck_or_graveyard_clicked(is_player)
 
-## Executes a Conjure Minion "graveyard attack" with the selected attacker, raising a random
+## Opens the modal Conjure Minion menu, populated with only the minions in the clicked graveyard.
+func _open_conjure_select_menu(source_is_player: bool) -> void:
+	_conjure_source_is_player = source_is_player
+	var minion_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
+		if card.definition.card_class == Constants.CardClass.MINION:
+			minion_defs.append(card.definition)
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
+
+func _close_conjure_menu() -> void:
+	_conjure_bg_catcher.visible = false
+	if _conjure_menu != null:
+		_conjure_menu.visible = false
+
+## Clicking outside the menu panel is "Back" — close without spending Michael's attack.
+func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _conjure_menu == null or not _conjure_menu.get_global_rect().has_point(event.global_position):
+			_close_conjure_menu()
+			accept_event()
+
+## The player picked a graveyard minion to raise. Resolve the conjure with that exact creature.
+func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
+	_close_conjure_menu()
+	var chosen: TCGCardInstance = _find_graveyard_minion_instance(_conjure_source_is_player, card_def)
+	if chosen == null:
+		return  # graveyard changed out from under us — keep selection, no turn spent
+	_execute_player_conjure(_conjure_source_is_player, chosen)
+
+## Maps a chosen CardDefinition back to a concrete minion instance still in the graveyard.
+func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
+		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION:
+			return card
+	return null
+
+## Executes a Conjure Minion "graveyard attack" with the selected attacker, raising the chosen
 ## minion from the clicked graveyard (source_is_player), then resumes combat exactly like a
 ## normal attack (re-select if it can still act, otherwise advance).
-func _execute_player_conjure(source_is_player: bool) -> void:
+func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) -> void:
 	var attacker := selected_attacker
+	if attacker == null:
+		return
 	var attack_stance := attacker.stance
-	if not match_manager.request_conjure_minion(attacker, attack_stance, source_is_player):
+	if not match_manager.request_conjure_minion(attacker, attack_stance, source_is_player, chosen):
 		return  # nothing was raised — keep the current selection
 	_game_board.refresh_full_board()
 	if attacker.is_alive() and attacker.can_attack():
@@ -1834,3 +1904,108 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 		var perpendicular: Vector2 = Vector2(-direction.y, direction.x)
 		var offset: Vector2 = perpendicular * 20.0
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset)
+
+# ---------------------------------------------------------------------------
+# Inner class: Conjure Minion select menu
+# ---------------------------------------------------------------------------
+
+## Modal popup that lists the minions in a chosen graveyard so the player can pick exactly which
+## one a GRAVE_ROB attacker (e.g. Conjurer Michael) resurrects. Reuses CardBrowserController for
+## the card grid, seeded with only the graveyard's minions via set_card_source — so it never
+## instantiates the full 400+ card catalogue. A Back button closes the menu without spending the
+## attack, letting Michael switch and attack normally instead.
+class _ConjureSelectMenu extends PanelContainer:
+	signal creature_chosen(card_def: CardDefinition)
+	signal back_pressed
+
+	var _card_browser: CardBrowserController = null
+	var _vbox: VBoxContainer = null
+	var _back_btn: Button = null
+	var _empty_label: Label = null
+	var _pending_defs: Array[CardDefinition] = []
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_apply_style()
+		_build_layout()
+
+	func _apply_style() -> void:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.12, 0.10, 0.16, 0.95)
+		style.border_color = Color(0.6, 0.2, 0.9, 0.85)  # undead-purple, matches conjure highlight
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(6)
+		style.content_margin_top = 10
+		style.content_margin_bottom = 10
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		add_theme_stylebox_override("panel", style)
+
+	func _build_layout() -> void:
+		set_anchors_preset(Control.PRESET_CENTER)
+
+		_vbox = VBoxContainer.new()
+		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_vbox.add_theme_constant_override("separation", 6)
+		add_child(_vbox)
+
+		var title := Label.new()
+		title.text = "Conjure Minion — choose a creature to raise"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 15)
+		title.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
+		_vbox.add_child(title)
+
+		# Shown when the graveyard somehow has no minions (defensive — the menu is normally only
+		# opened when at least one exists).
+		_empty_label = Label.new()
+		_empty_label.text = "No minions to raise."
+		_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_empty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		_empty_label.visible = false
+		_vbox.add_child(_empty_label)
+
+		# Back button stays last in the VBox; the browser is inserted above it on first open.
+		_back_btn = Button.new()
+		_back_btn.text = "← Back (keep attack)"
+		_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_back_btn.pressed.connect(func() -> void: back_pressed.emit())
+		_vbox.add_child(_back_btn)
+
+	## (Re)builds the browser seeded with the current graveyard's minions, then shows the menu
+	## centered over the viewport. defs holds the CardDefinitions of every minion in the graveyard.
+	func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
+		_pending_defs = defs
+		_empty_label.visible = defs.is_empty()
+		if _card_browser == null:
+			_ensure_browser()  # builds from _pending_defs (set before the browser enters the tree)
+		else:
+			_card_browser.set_card_source(defs)
+		if _card_browser != null:
+			_card_browser.visible = not defs.is_empty()
+
+		var vp_size: Vector2 = get_viewport_rect().size
+		custom_minimum_size = Vector2(vp_size.x * 0.55, vp_size.y * 0.65)
+		size = custom_minimum_size
+		position = (vp_size - size) * 0.5
+		visible = true
+
+	func _ensure_browser() -> void:
+		if _card_browser != null:
+			return
+		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+		_card_browser = browser_scene.instantiate()
+		# Seed the source BEFORE the browser enters the tree so its pool builds from just these
+		# minions instead of the full catalogue.
+		_card_browser.set_card_source(_pending_defs)
+		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_card_browser.card_selected.connect(_on_browser_card_selected)
+		_vbox.add_child(_card_browser)
+		_vbox.move_child(_card_browser, _back_btn.get_index())  # keep Back button last
+		_card_browser.set_compact_mode(true)
+		_card_browser.set_filter_bar_visible(false)  # filtering a handful of minions is pointless
+
+	func _on_browser_card_selected(card_def: CardDefinition) -> void:
+		creature_chosen.emit(card_def)
