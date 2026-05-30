@@ -5,17 +5,34 @@ extends Node
 signal doubloons_changed(new_amount: int)
 signal credits_changed(new_amount: int)
 
-## Standalone persistence file. Currency totals are written here immediately on
-## every change so they survive game restarts independent of save slots — mirroring
-## how DeckMgr persists decks and the Card Editor persists custom cards to user://.
-## SaveManager still serializes currency into save slots via serialize()/deserialize().
-const CURRENCY_PATH := "user://currency.json"
+## Standalone per-profile persistence file name (resolved against the active profile
+## directory via ProfileMgr). Currency totals are written here immediately on every
+## change so they survive restarts independent of save slots — mirroring how DeckMgr
+## persists decks. SaveManager still serializes currency into save slots.
+const CURRENCY_FILE := "currency.json"
 
 var _doubloons: int = 0  # stored in copper units
 var _credits: int = 0
 
 func _ready() -> void:
-	_load_from_disk()
+	if ProfileMgr.has_profile():
+		_load_from_disk()
+
+## Resets currency for a freshly created (or deleted) profile and persists it.
+## Called by ProfileMgr; starting_doubloons seeds the new profile's purse.
+func reset_for_new_profile(starting_doubloons: int) -> void:
+	_doubloons = starting_doubloons
+	_credits = 0
+	_save_to_disk()
+	doubloons_changed.emit(_doubloons)
+	credits_changed.emit(_credits)
+
+## Directly sets the doubloon total (dev/testing tool — used by the splash-screen
+## doubloon editor to exercise currency-gated features on a fresh save).
+func set_doubloons(copper_amount: int) -> void:
+	_doubloons = maxi(copper_amount, 0)
+	_save_to_disk()
+	doubloons_changed.emit(_doubloons)
 
 # ---------------------------------------------------------------------------
 # Doubloons
@@ -88,19 +105,23 @@ func deserialize(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _save_to_disk() -> void:
-	var file: FileAccess = FileAccess.open(CURRENCY_PATH, FileAccess.WRITE)
+	if not ProfileMgr.has_profile():
+		return
+	var path: String = ProfileMgr.get_profile_path(CURRENCY_FILE)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		push_warning("CurrencyMgr: cannot write currency to '%s'" % CURRENCY_PATH)
+		push_warning("CurrencyMgr: cannot write currency to '%s'" % path)
 		return
 	file.store_string(JSON.stringify(serialize(), "\t"))
 	file.close()
 
 func _load_from_disk() -> void:
-	if not FileAccess.file_exists(CURRENCY_PATH):
+	var path: String = ProfileMgr.get_profile_path(CURRENCY_FILE)
+	if not FileAccess.file_exists(path):
 		return
-	var file: FileAccess = FileAccess.open(CURRENCY_PATH, FileAccess.READ)
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_warning("CurrencyMgr: cannot read currency from '%s'" % CURRENCY_PATH)
+		push_warning("CurrencyMgr: cannot read currency from '%s'" % path)
 		return
 	var text: String = file.get_as_text()
 	file.close()

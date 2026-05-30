@@ -9,30 +9,46 @@ signal card_removed(card_id: StringName)
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
 
-## Deck whose cards seed a brand-new collection so the deck builder is usable before
-## the player has bought anything. (Testing starter: the full "Arcane Academy" deck;
-## all other cards stay locked until bought or earned.)
-const STARTER_DECK_PATH: String = "res://shared/data/decks/default_decks/arcane_academy.tres"
+## Standalone per-profile persistence file name (resolved against the active profile
+## directory via ProfileMgr). The unlocked-card collection is written here immediately
+## on every change so it survives restarts independent of save slots — mirroring how
+## CurrencyMgr/DeckMgr persist. SaveManager still serializes it into save slots.
+const COLLECTION_FILE: String = "collection.json"
+
+## While true, bulk grants (e.g. seeding a starter deck) skip per-card disk writes so a
+## 40-card grant is one write, not forty.
+var _suspend_autosave: bool = false
 
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
-	# Seed a fresh boot with the starter deck. Loading a save calls deserialize(),
-	# which clears and replaces this with the saved collection.
-	if owned_cards.is_empty():
-		grant_starter_collection()
+	# Load the active profile's collection. When no profile exists (first run) the
+	# collection stays empty until create_profile() seeds the chosen starter deck.
+	# Loading a save slot calls deserialize(), which replaces this.
+	if ProfileMgr.has_profile():
+		_load_from_disk()
 
-## Grants one copy per card-id occurrence in the starter deck, building the correct
-## owned counts (e.g. 5× apprentice flame mage). No-op if the deck can't be loaded.
-func grant_starter_collection() -> void:
-	var deck: DeckDefinition = load(STARTER_DECK_PATH) as DeckDefinition
+## Clears the collection and seeds it from the given starter deck, then persists it.
+## Called by ProfileMgr when a profile is created (and with an empty path on delete).
+func reset_for_new_profile(starter_deck_path: String) -> void:
+	owned_cards.clear()
+	if starter_deck_path != "":
+		grant_starter_collection(starter_deck_path)
+	_save_to_disk()
+
+## Grants one copy per card-id occurrence in a starter deck, building the correct owned
+## counts (e.g. 5× apprentice flame mage). No-op if the deck can't be loaded.
+func grant_starter_collection(deck_path: String) -> void:
+	var deck: DeckDefinition = load(deck_path) as DeckDefinition
 	if deck == null:
-		push_warning("CardCollectionMgr: could not load starter deck '%s'" % STARTER_DECK_PATH)
+		push_warning("CardCollectionMgr: could not load starter deck '%s'" % deck_path)
 		return
+	_suspend_autosave = true
 	for cid: StringName in deck.card_ids:
 		add_card(cid, "starter")
+	_suspend_autosave = false
 
 # ---------------------------------------------------------------------------
 # Card ownership
@@ -48,6 +64,7 @@ func add_card(id: StringName, source: String) -> void:
 			"source": source,
 			"date_acquired": Time.get_date_string_from_system(),
 		}
+	_save_to_disk()
 	card_added.emit(id, source)
 
 ## Removes one copy of a card. Removes the entry when count reaches 0. Emits card_removed.
@@ -58,6 +75,7 @@ func remove_card(id: StringName) -> void:
 	owned_cards[id]["count"] -= 1
 	if owned_cards[id]["count"] <= 0:
 		owned_cards.erase(id)
+	_save_to_disk()
 	card_removed.emit(id)
 
 ## Returns true if the player owns at least one copy of the card.
@@ -97,3 +115,35 @@ func deserialize(data: Dictionary) -> void:
 	if data.has("owned_cards"):
 		for key: String in data["owned_cards"].keys():
 			owned_cards[StringName(key)] = data["owned_cards"][key]
+	_save_to_disk()
+
+# ---------------------------------------------------------------------------
+# Standalone disk persistence (per-profile, independent of save slots)
+# ---------------------------------------------------------------------------
+
+func _save_to_disk() -> void:
+	if _suspend_autosave or not ProfileMgr.has_profile():
+		return
+	var file: FileAccess = FileAccess.open(ProfileMgr.get_profile_path(COLLECTION_FILE), FileAccess.WRITE)
+	if file == null:
+		push_warning("CardCollectionMgr: cannot write collection to profile dir")
+		return
+	file.store_string(JSON.stringify(serialize(), "\t"))
+	file.close()
+
+func _load_from_disk() -> void:
+	var path: String = ProfileMgr.get_profile_path(COLLECTION_FILE)
+	if not FileAccess.file_exists(path):
+		return
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("CardCollectionMgr: cannot read collection from profile dir")
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		owned_cards.clear()
+		var owned: Dictionary = (parsed as Dictionary).get("owned_cards", {})
+		for key: String in owned.keys():
+			owned_cards[StringName(key)] = owned[key]

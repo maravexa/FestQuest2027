@@ -6,17 +6,25 @@ extends Node
 signal deck_saved(deck: DeckDefinition)
 signal deck_deleted(deck_id: StringName)
 
-## Standalone persistence file. Decks saved in the Deck Builder are written here
-## immediately so they survive game restarts independent of save slots — mirroring
-## how the Card Editor persists custom cards to user://. SaveManager still
+## Standalone per-profile persistence file name (resolved against the active profile
+## directory via ProfileMgr). Decks saved in the Deck Builder are written here
+## immediately so they survive restarts independent of save slots. SaveManager still
 ## serializes decks into save slots via serialize()/deserialize().
-const DECKS_PATH := "user://decks.json"
+const DECKS_FILE := "decks.json"
 
 ## All saved decks keyed by deck_name (StringName).
 var _decks: Array[DeckDefinition] = []
 
 func _ready() -> void:
-	_load_from_disk()
+	if ProfileMgr.has_profile():
+		_load_from_disk()
+
+## Reloads decks for the active profile (or clears them when none is active).
+## Called by ProfileMgr on profile create/delete.
+func reload_for_profile() -> void:
+	_decks.clear()
+	if ProfileMgr.has_profile():
+		_load_from_disk()
 
 # ---------------------------------------------------------------------------
 # Deck mutations
@@ -93,19 +101,23 @@ func deserialize(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _save_to_disk() -> void:
-	var file: FileAccess = FileAccess.open(DECKS_PATH, FileAccess.WRITE)
+	if not ProfileMgr.has_profile():
+		return
+	var path: String = ProfileMgr.get_profile_path(DECKS_FILE)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		push_warning("DeckMgr: cannot write decks to '%s'" % DECKS_PATH)
+		push_warning("DeckMgr: cannot write decks to '%s'" % path)
 		return
 	file.store_string(JSON.stringify(serialize(), "\t"))
 	file.close()
 
 func _load_from_disk() -> void:
-	if not FileAccess.file_exists(DECKS_PATH):
+	var path: String = ProfileMgr.get_profile_path(DECKS_FILE)
+	if not FileAccess.file_exists(path):
 		return
-	var file: FileAccess = FileAccess.open(DECKS_PATH, FileAccess.READ)
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_warning("DeckMgr: cannot read decks from '%s'" % DECKS_PATH)
+		push_warning("DeckMgr: cannot read decks from '%s'" % path)
 		return
 	var text: String = file.get_as_text()
 	file.close()
