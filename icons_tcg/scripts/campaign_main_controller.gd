@@ -9,14 +9,19 @@ class_name CampaignMainController
 extends PanelContainer
 
 signal back_requested
+## Emitted when a playable tier is chosen. multiplier scales the doubloon reward
+## for winning that tier's match. The host (TCGMainController) launches the battle.
+signal tier_selected(tier_id: String, multiplier: float)
 
-## Campaign tiers, top-to-bottom, each with its themed cell background color.
+## Campaign tiers, top-to-bottom, each with its themed cell background color and the
+## doubloon-reward multiplier applied to a win. Tiers with multiplier <= 0 (Tournament)
+## are stubs for now and are not yet wired to a match.
 const TIERS: Array[Dictionary] = [
-	{"label": "Common", "color": Color("#CD7F32")},   # bronze
-	{"label": "Odd", "color": Color("#AAB2BD")},       # silver
-	{"label": "Rare", "color": Color("#E8B923")},      # gold
-	{"label": "Exotic", "color": Color("#8E44AD")},    # purple
-	{"label": "Tournament", "color": Color("#C0392B")},# red
+	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
+	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
+	{"id": "rare", "label": "Rare", "color": Color("#E8B923"), "multiplier": 1.5},       # gold
+	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD"), "multiplier": 2.5},   # purple
+	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 0.0},  # red (stub)
 ]
 
 func _ready() -> void:
@@ -46,7 +51,13 @@ func _build_ui() -> void:
 		var btn: Button = Button.new()
 		btn.text = tier["label"]
 		MenuStyle.style_menu_button_colored(btn, tier["color"], 22, 350, 50)
-		# Stub: tiers will be wired to their own scenes in a later run.
+		var multiplier: float = tier["multiplier"]
+		if multiplier > 0.0:
+			# Playable tier: launch a match vs a random S25 AI deck using the
+			# player's active deck, with this tier's reward multiplier.
+			var tier_id: String = tier["id"]
+			btn.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier))
+		# Tournament (multiplier 0) stays a stub until wired in a later run.
 		column.add_child(btn)
 
 	var back_btn: Button = Button.new()

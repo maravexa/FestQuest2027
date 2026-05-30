@@ -71,6 +71,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
 	_build_ui()
+	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -375,6 +376,14 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 
 	deck_vbox.add_child(load_row)
 
+	# Mark the deck selected in the dropdown as the active deck — the one Campaign
+	# matches play with. The active deck is flagged with "★ Active" in the dropdown.
+	_set_active_button = Button.new()
+	_set_active_button.text = "Set as Active Deck"
+	_set_active_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_set_active_button.pressed.connect(_on_set_active_pressed)
+	deck_vbox.add_child(_set_active_button)
+
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 11)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -620,8 +629,31 @@ func _refresh_saved_decks_dropdown() -> void:
 	_saved_deck_names.clear()
 	_saved_decks_dropdown.add_item("Load saved deck…")
 	for deck: DeckDefinition in DeckMgr.get_all_decks():
-		_saved_decks_dropdown.add_item(deck.deck_name)
+		var label: String = deck.deck_name
+		if DeckMgr.is_active_deck(StringName(deck.deck_name)):
+			label += "   ★ Active"
+		_saved_decks_dropdown.add_item(label)
 		_saved_deck_names.append(StringName(deck.deck_name))
+
+## Marks the deck currently chosen in the saved-decks dropdown as the active deck.
+func _on_set_active_pressed() -> void:
+	var index: int = _saved_decks_dropdown.selected
+	if index <= 0 or index > _saved_deck_names.size():
+		_show_status("Pick a saved deck from the list to make it active.", false)
+		return
+	var deck_name: StringName = _saved_deck_names[index - 1]
+	DeckMgr.set_active_deck(deck_name)
+	_show_status("'%s' is now your active deck." % deck_name, true)
+
+## Keeps the dropdown's active-deck marker in sync when the active deck changes
+## (here or elsewhere), preserving the current selection.
+func _on_active_deck_changed(_deck_name: StringName) -> void:
+	if _saved_decks_dropdown == null:
+		return
+	var sel: int = _saved_decks_dropdown.selected
+	_refresh_saved_decks_dropdown()
+	if sel >= 0 and sel < _saved_decks_dropdown.item_count:
+		_saved_decks_dropdown.select(sel)
 
 ## Shows a transient status message. ok=true renders green, ok=false renders amber.
 func _show_status(message: String, ok: bool) -> void:

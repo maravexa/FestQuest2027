@@ -28,6 +28,14 @@ var _last_match_config: Dictionary = {}
 ## Whether the current/next battle should use sandbox mode.
 var _sandbox_mode: bool = false
 
+## Whether the current/next battle is a Campaign match (player's active deck vs a
+## random S25 AI deck). Drives post-game navigation back to the Campaign menu.
+var _campaign_mode: bool = false
+
+## Doubloon-reward multiplier for the current match (1.0 for Quickplay; the tier's
+## multiplier for Campaign). Applied to the base reward in _award_match_doubloons.
+var _reward_multiplier: float = 1.0
+
 @onready var _title_label: Label = $CenterContainer/ContentColumn/TitleLabel
 @onready var _campaign_btn: Button = $CenterContainer/ContentColumn/CampaignButton
 @onready var _quickplay_btn: Button = $CenterContainer/ContentColumn/QuickplayButton
@@ -96,10 +104,13 @@ func _on_campaign_pressed() -> void:
 
 func _on_quickplay_pressed() -> void:
 	_sandbox_mode = false
+	_campaign_mode = false
+	_reward_multiplier = 1.0
 	_show_guild_select()
 
 func _on_sandbox_pressed() -> void:
 	_sandbox_mode = true
+	_campaign_mode = false
 	_show_guild_select()
 
 func _on_deck_builder_pressed() -> void:
@@ -127,12 +138,111 @@ func _show_campaign() -> void:
 	_campaign_instance = camp_scene.instantiate()
 	add_child(_campaign_instance)
 	_campaign_instance.back_requested.connect(_on_campaign_back)
+	_campaign_instance.tier_selected.connect(_on_campaign_tier_selected)
 
 func _on_campaign_back() -> void:
 	if _campaign_instance:
 		_campaign_instance.queue_free()
 		_campaign_instance = null
 	_menu_container.visible = true
+
+## Launches a Campaign match for the chosen tier: the player's active deck against a
+## randomly chosen Season 25 AI deck, with the tier's doubloon-reward multiplier. No
+## deck-selection screen — both decks are decided here.
+func _on_campaign_tier_selected(_tier_id: String, multiplier: float) -> void:
+	var player_deck: DeckDefinition = _resolve_player_deck()
+	if player_deck == null:
+		push_warning("TCGMainController: no player deck available for Campaign")
+		return
+	var opponent_deck: DeckDefinition = _random_s25_deck()
+	if opponent_deck == null:
+		push_warning("TCGMainController: no Season 25 AI deck found for Campaign")
+		return
+
+	_campaign_mode = true
+	_sandbox_mode = false
+	_reward_multiplier = multiplier
+	if _campaign_instance != null:
+		_campaign_instance.visible = false
+
+	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck)
+	_last_match_config = config
+	_start_battle(config)
+
+## Re-shows the Campaign menu after a Campaign match ends, leaving Campaign mode.
+func _return_to_campaign() -> void:
+	_campaign_mode = false
+	if _campaign_instance != null:
+		_campaign_instance.visible = true
+	else:
+		_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Campaign match setup helpers
+# ---------------------------------------------------------------------------
+
+## The deck Campaign matches play with: the player's active deck, falling back to the
+## first saved deck if none is marked active. Returns null when no decks exist.
+func _resolve_player_deck() -> DeckDefinition:
+	var deck: DeckDefinition = DeckMgr.get_active_deck()
+	if deck != null:
+		return deck
+	var all_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
+	return all_decks[0] if not all_decks.is_empty() else null
+
+## Builds a Quickplay-style match config (player active deck vs AI deck) for Campaign.
+func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefinition) -> Dictionary:
+	var ai_personality: AIPersonality = AIPersonality.new()
+	var modes: Array = Constants.AIPersonalityMode.values()
+	ai_personality.mode = modes[randi() % modes.size()]
+	ai_personality.difficulty_tier = 2
+	ai_personality.personality_id = &"campaign_ai"
+	return {
+		"player_deck": player_deck,
+		"opponent_deck": opponent_deck,
+		"ai_personality": ai_personality,
+		"player_guild": _deck_representative_guild(player_deck),
+		"opponent_guild": _deck_representative_guild(opponent_deck),
+		"season_filter": [Constants.Season.S25],
+	}
+
+## Picks a random Season 25 starter deck for the AI opponent, or null if none exist.
+func _random_s25_deck() -> DeckDefinition:
+	var candidates: Array[DeckDefinition] = []
+	for guild: int in Constants.GuildFaction.values():
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) != Constants.Season.S25:
+			continue
+		var deck: DeckDefinition = _starter_deck_for_guild(guild as Constants.GuildFaction)
+		if deck != null:
+			candidates.append(deck)
+	if candidates.is_empty():
+		return null
+	return candidates[randi() % candidates.size()]
+
+## Loads the starter deck .tres for a guild, or null when missing.
+func _starter_deck_for_guild(guild: Constants.GuildFaction) -> DeckDefinition:
+	var guild_name: String = Constants.GuildFaction.keys()[guild].to_lower()
+	var path: String = "res://shared/data/decks/starter_decks/%s_starter.tres" % guild_name
+	if ResourceLoader.exists(path):
+		return load(path) as DeckDefinition
+	return null
+
+## Picks the guild that best represents a deck (its most common card faction), used to
+## drive board theme and identity styling for player decks that carry no stored guild.
+func _deck_representative_guild(deck: DeckDefinition) -> Constants.GuildFaction:
+	var counts: Dictionary = {}
+	for cid: StringName in deck.card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card == null:
+			continue
+		counts[card.faction] = counts.get(card.faction, 0) + 1
+	var best: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+	var best_count: int = -1
+	for guild: int in counts:
+		if counts[guild] > best_count:
+			best_count = counts[guild]
+			best = guild as Constants.GuildFaction
+	return best
 
 # ---------------------------------------------------------------------------
 # Deck builder flow
@@ -254,19 +364,36 @@ func _start_battle(config: Dictionary) -> void:
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
-	# Quickplay-vs-AI wins pay out doubloons at match-end; the battle invokes this
+	# Quickplay/Campaign wins pay out doubloons at match-end; the battle invokes this
 	# provider and shows the amount on its post-game screen. Sandbox matches are
-	# excluded. Tournament matches never reach this path.
+	# excluded. Tournament matches never reach this path. The active multiplier
+	# (1.0 for Quickplay, the tier multiplier for Campaign) is applied in the provider.
 	if not _sandbox_mode:
-		(_battle_instance as CardBattleController).reward_provider = _award_quickplay_doubloons
+		(_battle_instance as CardBattleController).reward_provider = _award_match_doubloons
 
 func _on_battle_finished(_result: String, action: String) -> void:
-	# Doubloons for a won Quickplay-vs-AI match are awarded at match-end via the
-	# battle's reward_provider (see _award_quickplay_doubloons), so the win is paid
-	# out and shown on the post-game screen the moment the match concludes.
+	# Doubloons for a won match are awarded at match-end via the battle's
+	# reward_provider (see _award_match_doubloons), so the win is paid out and shown
+	# on the post-game screen the moment the match concludes.
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
+
+	# Campaign matches return to the Campaign menu rather than the deck-select flow.
+	if _campaign_mode:
+		if action == "play_again":
+			# Fresh random S25 opponent, same active player deck and tier multiplier.
+			var player_deck: DeckDefinition = _resolve_player_deck()
+			var opponent_deck: DeckDefinition = _random_s25_deck()
+			if player_deck != null and opponent_deck != null:
+				var cfg: Dictionary = _build_campaign_config(player_deck, opponent_deck)
+				_last_match_config = cfg
+				_start_battle(cfg)
+			else:
+				_return_to_campaign()
+		else:
+			_return_to_campaign()
+		return
 
 	match action:
 		"play_again":
@@ -288,11 +415,10 @@ func _on_battle_finished(_result: String, action: String) -> void:
 		_:
 			_menu_container.visible = true
 
-## Grants doubloons for a won Quickplay match, scaled by the player's remaining HP,
-## and returns the amount awarded so the post-game screen can display it. Returns 0
-## (awarding nothing) unless the just-finished match was a victory. Wired as the
-## battle's reward_provider and invoked the moment the match concludes.
-func _award_quickplay_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+## Computes the base doubloon reward for a finished match, scaled by the player's
+## remaining HP. Returns 0 unless the match was a victory. The Campaign tier
+## multiplier is applied on top of this in _award_match_doubloons.
+func _compute_base_reward(match_manager: TCGMatchManager) -> int:
 	if match_manager == null or match_manager.board_state == null:
 		return 0
 	if match_manager.match_state != TCGMatchManager.MatchState.VICTORY:
@@ -304,15 +430,22 @@ func _award_quickplay_doubloons(_result: String, match_manager: TCGMatchManager)
 
 	# Health tiers, checked high-to-low. The 15-25 base reward applies at full
 	# health (plus a 25 bonus); each lower tier narrows toward the 15-20 floor.
-	var reward: int
 	if hp >= max_hp:
-		reward = randi_range(15, 25) + 25
+		return randi_range(15, 25) + 25
 	elif hp_pct > 80.0:
-		reward = randi_range(25, 30)
+		return randi_range(25, 30)
 	elif hp_pct > 40.0:
-		reward = randi_range(20, 25)
-	else:
-		reward = randi_range(15, 20)
+		return randi_range(20, 25)
+	return randi_range(15, 20)
 
+## Grants doubloons for a won match (Quickplay or Campaign), scaling the base reward
+## by the active multiplier, and returns the amount awarded so the post-game screen
+## can display it. Returns 0 unless the just-finished match was a victory. Wired as
+## the battle's reward_provider and invoked the moment the match concludes.
+func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+	var base: int = _compute_base_reward(match_manager)
+	if base <= 0:
+		return 0
+	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
 	CurrencyMgr.add_doubloons(reward)
 	return reward
