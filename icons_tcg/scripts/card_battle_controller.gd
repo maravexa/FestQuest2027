@@ -483,8 +483,8 @@ func _collect_opponent_cards() -> Array:
 	var zones: Array = [
 		bs.opponent_deck,
 		bs.opponent_hand,
-		bs.opponent_board,
-		bs.opponent_discard,
+		bs.opponent_front_row,
+		bs.opponent_back_row,
 		bs.opponent_graveyard,
 	]
 	for zone: Variant in zones:
