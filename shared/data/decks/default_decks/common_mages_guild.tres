@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "COMMON -- Mages Guild"
+card_ids = Array[StringName]([&"mg_alchemist_alicia", &"mg_heal_mage_misha", &"mg_fire_mage_mik", &"mg_ice_mage_ram", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_apprentice_frost_mage", &"mg_apprentice_frost_mage", &"mg_apprentice_frost_mage", &"mg_apprentice_frost_mage", &"mg_apprentice_frost_mage", &"mg_apprentice_flame_mage", &"mg_apprentice_flame_mage", &"mg_apprentice_flame_mage", &"mg_apprentice_flame_mage", &"mg_apprentice_flame_mage", &"mg_apprentice_storm_mage", &"mg_apprentice_storm_mage", &"mg_apprentice_storm_mage", &"mg_apprentice_storm_mage", &"mg_magic_potion", &"mg_magic_potion", &"mg_magic_potion", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_frost_staff", &"mg_frost_staff", &"mg_flame_staff", &"mg_flame_staff", &"mg_heal_staff", &"mg_heal_staff", &"mg_special_arcane_barrier", &"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_blizzard", &"mg_special_firestorm"])
