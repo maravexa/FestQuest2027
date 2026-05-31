@@ -287,7 +287,7 @@ func _on_slot_card_won(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
 	# All card acquisition flows through CardCollectionMgr.add_card().
-	CardCollectionMgr.add_card(card_def.id)
+	CardCollectionMgr.add_card(card_def.id, "tcg_reward")
 	_won_cards.append(card_def)
 	_refresh_rewards_hand()
 
