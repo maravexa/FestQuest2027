@@ -16,6 +16,15 @@ const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
 const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 
+## Directory of pre-authored AI decks the Campaign draws opponents from.
+const CAMPAIGN_AI_DECKS_DIR: String = "res://shared/data/decks/default_decks/"
+
+## Campaign tier id -> deck-name tag. Common/Odd/Rare opponents are drawn from
+## decks whose deck_name begins with the matching tag (e.g. "COMMON -- ..."). The
+## Exotic tier has no tag and draws from the untagged decks (Fury of the Empress,
+## Arcane Academy, ...), preserving the existing Exotic playlist.
+const TIER_DECK_TAG: Dictionary = {"common": "COMMON", "odd": "ODD", "rare": "RARE"}
+
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
 
@@ -158,9 +167,9 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float) -> void:
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck available for Campaign")
 		return
-	var opponent_deck: DeckDefinition = _random_s25_deck()
+	var opponent_deck: DeckDefinition = _campaign_opponent_deck(tier_id)
 	if opponent_deck == null:
-		push_warning("TCGMainController: no Season 25 AI deck found for Campaign")
+		push_warning("TCGMainController: no AI deck found for Campaign tier '%s'" % tier_id)
 		return
 
 	_campaign_mode = true
@@ -224,26 +233,55 @@ func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefi
 		"season_filter": [Constants.Season.S25],
 	}
 
-## Picks a random Season 25 starter deck for the AI opponent, or null if none exist.
-func _random_s25_deck() -> DeckDefinition:
-	var candidates: Array[DeckDefinition] = []
-	for guild: int in Constants.GuildFaction.values():
-		if Constants.GUILD_SEASON_MAP.get(guild, -1) != Constants.Season.S25:
-			continue
-		var deck: DeckDefinition = _starter_deck_for_guild(guild as Constants.GuildFaction)
-		if deck != null:
-			candidates.append(deck)
-	if candidates.is_empty():
+## Picks a random AI deck for the given Campaign tier from the pre-authored deck
+## directory. Common/Odd/Rare select decks whose deck_name carries the matching tag
+## (COMMON/ODD/RARE); Exotic (and any unmapped tier) selects the untagged decks,
+## preserving the existing Exotic playlist. Returns null when no decks exist at all.
+func _campaign_opponent_deck(tier_id: String) -> DeckDefinition:
+	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
+	if all_decks.is_empty():
 		return null
-	return candidates[randi() % candidates.size()]
+	var pool: Array[DeckDefinition] = []
+	if TIER_DECK_TAG.has(tier_id):
+		var tag: String = TIER_DECK_TAG[tier_id]
+		for deck: DeckDefinition in all_decks:
+			if deck.deck_name.begins_with(tag):
+				pool.append(deck)
+	else:
+		# Exotic / fallback: the untagged decks only (the original Exotic playlist).
+		for deck: DeckDefinition in all_decks:
+			if not _is_tier_tagged(deck.deck_name):
+				pool.append(deck)
+	if pool.is_empty():
+		push_warning("TCGMainController: no decks for tier '%s'; using full pool" % tier_id)
+		pool = all_decks
+	return pool[randi() % pool.size()]
 
-## Loads the starter deck .tres for a guild, or null when missing.
-func _starter_deck_for_guild(guild: Constants.GuildFaction) -> DeckDefinition:
-	var guild_name: String = Constants.GuildFaction.keys()[guild].to_lower()
-	var path: String = "res://shared/data/decks/starter_decks/%s_starter.tres" % guild_name
-	if ResourceLoader.exists(path):
-		return load(path) as DeckDefinition
-	return null
+## Loads every DeckDefinition .tres from the Campaign AI decks directory.
+func _load_campaign_ai_decks() -> Array[DeckDefinition]:
+	var decks: Array[DeckDefinition] = []
+	var dir: DirAccess = DirAccess.open(CAMPAIGN_AI_DECKS_DIR)
+	if dir == null:
+		push_warning("TCGMainController: cannot open '%s'" % CAMPAIGN_AI_DECKS_DIR)
+		return decks
+	dir.list_dir_begin()
+	var fname: String = dir.get_next()
+	while fname != "":
+		if fname.ends_with(".tres") and not dir.current_is_dir():
+			var deck: DeckDefinition = load(CAMPAIGN_AI_DECKS_DIR + fname) as DeckDefinition
+			if deck != null:
+				decks.append(deck)
+		fname = dir.get_next()
+	dir.list_dir_end()
+	return decks
+
+## True when a deck name carries a Campaign tier tag (COMMON/ODD/RARE), i.e. it
+## belongs to a rarity tier rather than the untagged Exotic playlist.
+func _is_tier_tagged(deck_name: String) -> bool:
+	for tag: String in TIER_DECK_TAG.values():
+		if deck_name.begins_with(tag):
+			return true
+	return false
 
 ## Picks the guild that best represents a deck (its most common card faction), used to
 ## drive board theme and identity styling for player decks that carry no stored guild.
@@ -415,7 +453,7 @@ func _on_battle_finished(_result: String, action: String) -> void:
 		if action == "play_again":
 			# Fresh random S25 opponent, same active player deck and tier multiplier.
 			var player_deck: DeckDefinition = _resolve_player_deck()
-			var opponent_deck: DeckDefinition = _random_s25_deck()
+			var opponent_deck: DeckDefinition = _campaign_opponent_deck(_campaign_tier_id)
 			if player_deck != null and opponent_deck != null:
 				var cfg: Dictionary = _build_campaign_config(player_deck, opponent_deck)
 				_last_match_config = cfg
