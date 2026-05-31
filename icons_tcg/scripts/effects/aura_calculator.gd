@@ -43,9 +43,11 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
 		bonuses["shield"] += adjacent_count
 
-	# MAGIC_CIRCLE — self-buff: +2 damage per friendly ICON on the board (including self)
+	# MAGIC_CIRCLE — self-buff: +2 damage per OTHER friendly ICON on the board (excludes self)
 	if creature.has_keyword(&"MAGIC_CIRCLE"):
 		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
 				bonuses["damage"] += 2
 
@@ -99,6 +101,8 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 	if creature.has_keyword(&"MAGIC_CIRCLE"):
 		var icon_count: int = 0
 		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
 				icon_count += 1
 		if icon_count > 0:

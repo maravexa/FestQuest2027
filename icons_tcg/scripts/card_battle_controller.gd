@@ -73,6 +73,9 @@ var _floating_combat_text: FloatingCombatText = null
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
+# Quit confirmation dialog — built lazily when the player presses X during an active match.
+var _quit_confirm: ConfirmationDialog = null
+
 # Conjure Minion select menu (overlay) — lets the player pick which graveyard minion to raise.
 var _conjure_menu: Control = null
 var _conjure_bg_catcher: ColorRect = null
@@ -522,14 +525,20 @@ func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: 
 	var row_name: String = "front" if row == Constants.BoardRow.FRONT else "back"
 	_combat_log.add_event("%s spawned %s in %s row slot %d" % [
 		side, card.definition.card_name, row_name, slot + 1], "combat")
+	if not card.owner_is_player:
+		_game_board.flash_opponent_card(card)
 	_refresh_all()
 
 func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void:
 	_combat_log.add_event("%s equipped %s" % [creature.definition.card_name, gear.definition.card_name], "combat")
+	if not gear.owner_is_player:
+		_game_board.flash_opponent_card(gear)
 	_refresh_all()
 
 func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
 	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
+	if not card.owner_is_player:
+		_game_board.flash_opponent_card(card)
 	_refresh_all()
 
 func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
@@ -1877,8 +1886,27 @@ func _on_end_phase_pressed() -> void:
 			_resolve_sequential_attacks()
 
 func _on_exit_requested() -> void:
-	# Return to menu
-	match_finished.emit("exit", "back")
+	# If the match has already concluded (the post-game screen is up), there is no
+	# active game to abandon — exit straight back to the menu.
+	if _post_game != null and _post_game.visible:
+		match_finished.emit("exit", "back")
+		return
+	# Otherwise confirm before quitting an in-progress match.
+	_show_quit_confirmation()
+
+## Builds (once) and pops up a confirmation dialog before abandoning an active match.
+func _show_quit_confirmation() -> void:
+	if _quit_confirm == null:
+		_quit_confirm = ConfirmationDialog.new()
+		_quit_confirm.title = "Quit Match"
+		_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nYour progress in this match will be lost."
+		_quit_confirm.get_ok_button().text = "Quit"
+		_quit_confirm.get_cancel_button().text = "Keep Playing"
+		# Stay interactive even if a parent layer pauses the scene tree.
+		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("exit", "back"))
+		add_child(_quit_confirm)
+	_quit_confirm.popup_centered()
 
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded

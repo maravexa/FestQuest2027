@@ -15,7 +15,7 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 Damage per friendly ICON (including self)"
+description = "+2 Damage per other friendly ICON (excludes self)"
 keyword = &"MAGIC_CIRCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
