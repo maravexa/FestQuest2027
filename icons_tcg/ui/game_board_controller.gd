@@ -43,6 +43,12 @@ var _player_graveyard: GraveyardSquare = null
 var _opp_graveyard: GraveyardSquare = null
 var _center_divider: ColorRect = null
 
+# Last-played-card flash: the empty position to the LEFT of the opponent's deck
+# square hosts a transient hand-card view of the card the AI just played.
+var _opp_card_flash_slot: Control = null
+var _opp_flash_card: HandCard = null
+var _opp_flash_tween: Tween = null
+
 # Stored guild factions for identity square transparency
 var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 var _opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
@@ -202,7 +208,10 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 		_player_deck = dk
 		_player_graveyard = gy
 	else:
-		row.add_child(_make_placeholder())
+		# The leftmost placeholder (immediately left of the opponent's deck) doubles as
+		# the host for the last-played-card flash.
+		_opp_card_flash_slot = _make_placeholder()
+		row.add_child(_opp_card_flash_slot)
 		row.add_child(dk)
 		for i: int in range(Constants.BACK_ROW_SIZE):
 			row.add_child(_wrap_slot_in_arc(slots[i]))
@@ -275,6 +284,38 @@ func refresh_full_board() -> void:
 	# Graveyards
 	_player_graveyard.update_display(board_state.player_graveyard)
 	_opp_graveyard.update_display(board_state.opponent_graveyard)
+
+## Flashes a hand-card view of the card the AI just played in the empty space to the
+## left of the opponent's deck. Holds at full opacity for 1 second, then fades out
+## gracefully over another second. A new play replaces any in-progress flash cleanly.
+func flash_opponent_card(card: TCGCardInstance) -> void:
+	if card == null or _opp_card_flash_slot == null:
+		return
+
+	# Cancel any flash still on screen so the newest play takes over without popping.
+	if _opp_flash_tween != null and _opp_flash_tween.is_valid():
+		_opp_flash_tween.kill()
+	if _opp_flash_card != null and is_instance_valid(_opp_flash_card):
+		_opp_flash_card.queue_free()
+	_opp_flash_card = null
+
+	var flash: HandCard = HandCard.new()
+	_opp_card_flash_slot.add_child(flash)
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.setup(card, -1)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.modulate = Color.WHITE
+	_opp_flash_card = flash
+
+	_opp_flash_tween = create_tween()
+	_opp_flash_tween.tween_interval(1.0)
+	_opp_flash_tween.tween_property(flash, "modulate:a", 0.0, 1.0)
+	_opp_flash_tween.tween_callback(func() -> void:
+		if is_instance_valid(flash):
+			flash.queue_free()
+		if _opp_flash_card == flash:
+			_opp_flash_card = null
+	)
 
 func refresh_slot(row: Constants.BoardRow, slot: int, p_is_player: bool) -> void:
 	var slots: Array[CardSlot]
