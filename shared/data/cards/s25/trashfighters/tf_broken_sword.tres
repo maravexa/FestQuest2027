@@ -13,6 +13,7 @@ damage_modifier = 1
 script = ExtResource("1_carddef")
 id = &"tf_broken_sword"
 card_name = "Broken Sword"
+rarity = 1
 card_class = 2
 subclass = "Weapon"
 faction = 2

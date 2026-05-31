@@ -14,6 +14,16 @@ var _stats_container: VBoxContainer = null
 var _player_guild_color: Color = Color.WHITE
 var _opponent_guild_color: Color = Color.WHITE
 
+# Panel reference so the overlay can grow when the slot machine is shown.
+var _panel: PanelContainer = null
+
+# Campaign-only post-victory slot machine + its rewards readout.
+var _slot_section: VBoxContainer = null
+var _slot_machine: SlotMachineController = null
+var _rewards_doubloon_label: Label = null
+var _rewards_hand: HandAreaController = null
+var _won_cards: Array[CardDefinition] = []
+
 func _ready() -> void:
 	_build_ui()
 
@@ -45,6 +55,7 @@ func _build_ui() -> void:
 	panel_style.set_content_margin_all(20)
 	panel.add_theme_stylebox_override("panel", panel_style)
 	center.add_child(panel)
+	_panel = panel
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -92,6 +103,9 @@ func _build_ui() -> void:
 	_stats_container.add_theme_constant_override("separation", 4)
 	vbox.add_child(_stats_container)
 
+	# Campaign-only slot machine + rewards (hidden unless a Campaign match is won).
+	_build_slot_section(vbox)
+
 	# Spacer
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -121,6 +135,38 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	btn_row.add_child(back_btn)
 
+## Builds the (initially hidden) slot machine + rewards block. Only revealed by
+## show_results() after a Campaign victory.
+func _build_slot_section(vbox: VBoxContainer) -> void:
+	_slot_section = VBoxContainer.new()
+	_slot_section.add_theme_constant_override("separation", 10)
+	_slot_section.visible = false
+	vbox.add_child(_slot_section)
+
+	_slot_section.add_child(HSeparator.new())
+
+	_slot_machine = SlotMachineController.new()
+	_slot_machine.card_won.connect(_on_slot_card_won)
+	_slot_section.add_child(_slot_machine)
+
+	_slot_section.add_child(HSeparator.new())
+
+	var rewards_header: Label = Label.new()
+	rewards_header.text = "Rewards"
+	rewards_header.add_theme_font_size_override("font_size", 16)
+	rewards_header.add_theme_color_override("font_color", Color.WHITE)
+	_slot_section.add_child(rewards_header)
+
+	_rewards_doubloon_label = Label.new()
+	_rewards_doubloon_label.add_theme_font_size_override("font_size", 14)
+	_rewards_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	_slot_section.add_child(_rewards_doubloon_label)
+
+	_rewards_hand = HandAreaController.new()
+	_rewards_hand.custom_minimum_size = Vector2(0, 160)
+	_rewards_hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_slot_section.add_child(_rewards_hand)
+
 func show_results(
 	result: String,
 	player_guild: Constants.GuildFaction,
@@ -128,7 +174,10 @@ func show_results(
 	turn_count: int,
 	board_state: TCGBoardState,
 	p_match_stats: Dictionary,
-	doubloons_won: int = 0
+	doubloons_won: int = 0,
+	is_campaign: bool = false,
+	campaign_tier: int = Constants.Rarity.COMMON,
+	opponent_cards: Array = []
 ) -> void:
 	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
 	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
@@ -174,6 +223,8 @@ func show_results(
 		str(maxi(board_state.player_hp, 0)),
 		str(maxi(board_state.opponent_hp, 0)))
 
+	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won)
+
 	visible = true
 
 func _add_stat_row(label_text: String, player_val: String, opponent_val: String) -> void:
@@ -202,3 +253,49 @@ func _add_stat_row(label_text: String, player_val: String, opponent_val: String)
 	o_label.add_theme_font_size_override("font_size", 12)
 	o_label.add_theme_color_override("font_color", _opponent_guild_color)
 	hbox.add_child(o_label)
+
+# ---------------------------------------------------------------------------
+# Slot machine (Campaign victories only)
+# ---------------------------------------------------------------------------
+
+## Reveals and arms the slot machine after a Campaign win; otherwise keeps it
+## hidden and shrinks the panel back to its compact size.
+func _setup_slot_machine(
+	result: String,
+	is_campaign: bool,
+	campaign_tier: int,
+	opponent_cards: Array,
+	doubloons_won: int
+) -> void:
+	_won_cards.clear()
+	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
+	_slot_section.visible = show_slots
+	if not show_slots:
+		_panel.custom_minimum_size = Vector2(500, 350)
+		return
+
+	# When the slot machine is up, the match doubloons are reported in the
+	# Rewards section rather than on the top reward line.
+	_reward_label.visible = false
+	_rewards_doubloon_label.text = "Doubloons won: +%d" % doubloons_won
+	_refresh_rewards_hand()
+	_panel.custom_minimum_size = Vector2(780, 660)
+	_slot_machine.configure(opponent_cards, campaign_tier)
+
+## A reel match landed — bank the card and refresh the rewards hand view.
+func _on_slot_card_won(card_def: CardDefinition) -> void:
+	if card_def == null:
+		return
+	# All card acquisition flows through CardCollectionMgr.add_card().
+	CardCollectionMgr.add_card(card_def.id)
+	_won_cards.append(card_def)
+	_refresh_rewards_hand()
+
+## Rebuilds the rewards hand-view from the cards won so far this screen.
+func _refresh_rewards_hand() -> void:
+	var hand: Array[TCGCardInstance] = []
+	for card_def: CardDefinition in _won_cards:
+		hand.append(TCGCardInstance.create_from_definition(card_def, true))
+	# PLAY phase with effectively unlimited spawn points so reward cards render
+	# fully lit rather than dimmed-as-unplayable.
+	_rewards_hand.update_hand(hand, Constants.TurnPhase.PLAY, 9999)

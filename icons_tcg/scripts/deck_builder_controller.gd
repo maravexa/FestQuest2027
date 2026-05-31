@@ -349,6 +349,26 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_clear_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_clear_button.disabled = true
 	_clear_button.pressed.connect(_on_clear_pressed)
+	# Clear All wipes the whole deck — color it red so it reads as destructive and
+	# is harder to misclick as a routine Add/Remove action.
+	var clear_normal: StyleBoxFlat = StyleBoxFlat.new()
+	clear_normal.bg_color = Color("#A02323")
+	clear_normal.set_corner_radius_all(4)
+	clear_normal.set_content_margin_all(4)
+	var clear_hover: StyleBoxFlat = clear_normal.duplicate()
+	clear_hover.bg_color = Color("#C62F2F")
+	var clear_pressed: StyleBoxFlat = clear_normal.duplicate()
+	clear_pressed.bg_color = Color("#7A1A1A")
+	var clear_disabled: StyleBoxFlat = clear_normal.duplicate()
+	clear_disabled.bg_color = Color("#5A2A2A")
+	_clear_button.add_theme_stylebox_override("normal", clear_normal)
+	_clear_button.add_theme_stylebox_override("hover", clear_hover)
+	_clear_button.add_theme_stylebox_override("pressed", clear_pressed)
+	_clear_button.add_theme_stylebox_override("disabled", clear_disabled)
+	_clear_button.add_theme_color_override("font_color", Color.WHITE)
+	_clear_button.add_theme_color_override("font_hover_color", Color.WHITE)
+	_clear_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_clear_button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 	button_row.add_child(_clear_button)
 
 	deck_vbox.add_child(button_row)

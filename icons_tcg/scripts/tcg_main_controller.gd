@@ -182,6 +182,19 @@ func _return_to_campaign() -> void:
 	else:
 		_menu_container.visible = true
 
+## Maps a campaign tier id ("common"/"odd"/"rare"/"exotic") to its Rarity enum,
+## used to scale the post-game slot machine. Defaults to COMMON for unknown ids.
+func _tier_id_to_rarity(tier_id: String) -> int:
+	match tier_id:
+		"odd":
+			return Constants.Rarity.ODD
+		"rare":
+			return Constants.Rarity.RARE
+		"exotic":
+			return Constants.Rarity.EXOTIC
+		_:
+			return Constants.Rarity.COMMON
+
 # ---------------------------------------------------------------------------
 # Campaign match setup helpers
 # ---------------------------------------------------------------------------
@@ -378,7 +391,11 @@ func _start_battle(config: Dictionary) -> void:
 	# excluded. Tournament matches never reach this path. The active multiplier
 	# (1.0 for Quickplay, the tier multiplier for Campaign) is applied in the provider.
 	if not _sandbox_mode:
-		(_battle_instance as CardBattleController).reward_provider = _award_match_doubloons
+		var battle: CardBattleController = _battle_instance as CardBattleController
+		battle.reward_provider = _award_match_doubloons
+		# Campaign wins open the post-game slot machine, scaled by the active tier.
+		battle.is_campaign_mode = _campaign_mode
+		battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
 
 func _on_battle_finished(_result: String, action: String) -> void:
 	# Doubloons for a won match are awarded at match-end via the battle's
