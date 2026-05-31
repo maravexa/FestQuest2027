@@ -54,6 +54,11 @@ var match_manager: TCGMatchManager = null
 ## expected to return the number of doubloons awarded, which the post-game screen
 ## displays. Left unset (and thus skipped) for Sandbox and other modes.
 var reward_provider: Callable = Callable()
+## Set by the launcher (TCGMainController) for Campaign matches. When true, a
+## victory opens the post-game slot machine seeded from the defeated AI's deck,
+## scaled by campaign_tier (a Constants.Rarity value).
+var is_campaign_mode: bool = false
+var campaign_tier: int = Constants.Rarity.COMMON
 var _game_board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
@@ -450,7 +455,8 @@ func _on_match_ended(result: String) -> void:
 	if reward_provider.is_valid():
 		doubloons_won = reward_provider.call(result, match_manager)
 
-	# Show post-game results
+	# Show post-game results. On a Campaign win the slot machine draws its reward
+	# pool from the deck we just defeated.
 	_post_game.show_results(
 		result,
 		_player_guild,
@@ -458,8 +464,34 @@ func _on_match_ended(result: String) -> void:
 		match_manager.current_turn,
 		match_manager.board_state,
 		match_manager.match_stats,
-		doubloons_won
+		doubloons_won,
+		is_campaign_mode,
+		campaign_tier,
+		_collect_opponent_cards()
 	)
+
+## Reconstructs the defeated AI's full deck (every card it held in any zone) as a
+## flat list of CardDefinitions for the slot machine to draw rewards from.
+func _collect_opponent_cards() -> Array:
+	var cards: Array = []
+	if match_manager == null or match_manager.board_state == null:
+		return cards
+	var bs: TCGBoardState = match_manager.board_state
+	var zones: Array = [
+		bs.opponent_deck,
+		bs.opponent_hand,
+		bs.opponent_board,
+		bs.opponent_discard,
+		bs.opponent_graveyard,
+	]
+	for zone: Variant in zones:
+		if zone == null:
+			continue
+		for inst: Variant in zone:
+			var card: TCGCardInstance = inst as TCGCardInstance
+			if card != null and card.definition != null:
+				cards.append(card.definition)
+	return cards
 
 func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	var side: String = "Your Turn" if is_player else "Opponent's Turn"
