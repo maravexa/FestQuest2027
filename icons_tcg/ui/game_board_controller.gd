@@ -243,7 +243,7 @@ func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, o
 ## Fills the two identity squares' profile pictures and the player's name label.
 ## The player square shows the account's profile picture and username; the AI square
 ## shows its deck's profile picture (the faction name stays as the AI's bottom label).
-func _apply_identity_profiles(_player_deck: DeckDefinition, opponent_deck: DeckDefinition) -> void:
+func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: DeckDefinition) -> void:
 	# Player: account profile picture + username.
 	if ProfileMgr.has_profile():
 		_player_identity.set_bottom_label(ProfileMgr.get_username())

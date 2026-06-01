@@ -97,19 +97,21 @@ static func style_back_button(button: Button) -> void:
 ## the buttons' content margins). Re-fits whenever any button is resized so the text stays
 ## proportional across resolutions and uniform across the whole menu. Buttons should use
 ## clip_text = true so their own text never inflates their layout width.
-static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int = 12) -> void:
+## `scale` shrinks the fitted size by a final factor (e.g. 0.85 for 15% smaller) after the
+## common fit is found, so the text stays proportional but reads smaller than full-fit.
+static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int = 12, scale: float = 1.0) -> void:
 	for b: Variant in buttons:
 		var btn: Button = b as Button
 		if btn != null:
-			btn.resized.connect(_normalize_buttons_now.bind(buttons, max_size, min_size))
-	_normalize_buttons_now.bind(buttons, max_size, min_size).call_deferred()
+			btn.resized.connect(_normalize_buttons_now.bind(buttons, max_size, min_size, scale))
+	_normalize_buttons_now.bind(buttons, max_size, min_size, scale).call_deferred()
 
 
 ## Picks the common font size that fits every button and applies it to all of them. The
 ## binding constraint is whichever button has the least room for its text; that button's
 ## best fit becomes the shared size so no button clips. Only writes the override when the
 ## size actually changes, so the relayout it triggers settles instead of looping.
-static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int) -> void:
+static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int, scale: float = 1.0) -> void:
 	var common: int = max_size
 	for b: Variant in buttons:
 		var btn: Button = b as Button
@@ -134,19 +136,22 @@ static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int)
 				break
 		common = mini(common, fit)
 
+	# Apply the optional final shrink, clamped so it never drops below the floor.
+	var final_size: int = maxi(min_size, int(round(common * scale)))
 	for b: Variant in buttons:
 		var btn: Button = b as Button
-		if btn != null and btn.get_theme_font_size("font_size") != common:
-			btn.add_theme_font_size_override("font_size", common)
+		if btn != null and btn.get_theme_font_size("font_size") != final_size:
+			btn.add_theme_font_size_override("font_size", final_size)
 
 
 ## Gold used for the doubloon coin face.
 const COIN_GOLD: Color = Color("#FFD24A")
 
-## Builds a doubloon coin: a gold circle with a black border, sized to `diameter`. Used by
-## the ProfileBar's Shop button and the Campaign posters' reward lines. Mouse-transparent
+## Builds a doubloon coin: a gold circle with a coloured border, sized to `diameter`. Used by
+## the ProfileBar's Shop button and the Campaign posters' reward lines. Border defaults to
+## black; callers can pass another colour (e.g. white on the Shop button). Mouse-transparent
 ## and shrink-centered so it drops cleanly into a row beside text.
-static func make_coin(diameter: int) -> Panel:
+static func make_coin(diameter: int, border_color: Color = Color.BLACK) -> Panel:
 	var coin: Panel = Panel.new()
 	coin.custom_minimum_size = Vector2(diameter, diameter)
 	coin.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -154,7 +159,7 @@ static func make_coin(diameter: int) -> Panel:
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = COIN_GOLD
-	style.border_color = Color.BLACK
+	style.border_color = border_color
 	style.set_border_width_all(maxi(2, int(round(diameter / 13.0))))
 	style.set_corner_radius_all(int(round(diameter / 2.0)))
 	coin.add_theme_stylebox_override("panel", style)
@@ -176,6 +181,46 @@ static func style_heading(label: Label, text: String, font_size: int = 36) -> vo
 	label.add_theme_constant_override("outline_size", 3)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## Styles a single heading "word-tile": a filled, bordered box around white outlined text.
+## Used by the TCG main menu to give each word of "ICONS & MINIONS" its own colour scheme.
+## `bg` fills the tile, `border` colours its edge, `border_width` sets the edge thickness
+## (use a larger value for a "thick" border), and `font_size` keeps the heading size.
+static func style_heading_word(label: Label, text: String, bg: Color, border: Color, border_width: int, font_size: int = 108) -> void:
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_constant_override("outline_size", 3)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	label.add_theme_stylebox_override("normal", style)
+
+
+## Greys out a menu button to mark it as a disabled stub. Call after style_menu_button:
+## desaturates the fill and border across every state and dims the text so it reads as
+## inactive. Pair with `disabled = true` so the button also ignores input.
+static func style_disabled_button(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var base: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		var style: StyleBoxFlat = base.duplicate() as StyleBoxFlat
+		style.bg_color = Color(0.14, 0.14, 0.16, 0.9)
+		style.border_color = Color(0.32, 0.32, 0.36, 0.8)
+		button.add_theme_stylebox_override(state, style)
+	var dim: Color = Color(0.55, 0.55, 0.6)
+	button.add_theme_color_override("font_color", dim)
+	button.add_theme_color_override("font_disabled_color", dim)
 
 
 ## Makes a label responsively size its own font to fill the width it is given, re-fitting
