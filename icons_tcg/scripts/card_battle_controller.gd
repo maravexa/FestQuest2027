@@ -1916,7 +1916,9 @@ func _show_quit_confirmation() -> void:
 		_quit_confirm.get_cancel_button().text = "Keep Playing"
 		# Stay interactive even if a parent layer pauses the scene tree.
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("exit", "back"))
+		# "forfeit" (not "exit") so the host can score abandoning an in-progress match as a
+		# loss — distinct from exiting the post-game screen of an already-resolved match.
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("forfeit", "back"))
 		add_child(_quit_confirm)
 	_quit_confirm.popup_centered()
 
