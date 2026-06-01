@@ -82,6 +82,11 @@ var _deck_tab_button: Button = null
 var _shop_tab_button: Button = null
 var _back_button: Button = null
 
+# Right-click detail preview (Deck Builder tab only): a floating hover-style card panel toggled
+# on/off by right-clicking a card. _preview_card_id tracks which card it is currently showing.
+var _detail_preview: CardPreviewController = null
+var _preview_card_id: StringName = &""
+
 # State
 var _active_tab: Tab = Tab.DECK_BUILDER
 var _selected_card_def: CardDefinition = null
@@ -127,6 +132,11 @@ func _build_ui() -> void:
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.shop_navigation_enabled = false
 	add_child(profile_bar)
+
+	# Floating right-click detail preview, overlaid above everything (it covers the full viewport
+	# rect at z_index 100 and ignores mouse input, so it never blocks the grids beneath it).
+	_detail_preview = CardPreviewController.new()
+	add_child(_detail_preview)
 
 	# Start on the Shop tab when launched from the Shop button, otherwise Deck Builder.
 	_set_active_tab(Tab.SHOP if start_on_shop_tab else Tab.DECK_BUILDER)
@@ -244,6 +254,7 @@ func _setup_left_column() -> void:
 	_inventory_browser.set_owns_hover_preview(false)
 	_inventory_browser.card_selected.connect(_on_browser_card_selected)
 	_inventory_browser.card_double_clicked.connect(_on_inventory_card_double_clicked)
+	_inventory_browser.card_right_clicked.connect(_on_card_right_clicked)
 	# The browser's own "N cards" count is hidden — the count lives in the panel header beside the
 	# title (matching Current Deck), fed by the browser's grid_refreshed signal.
 	_inventory_browser.set_count_label_visible(false)
@@ -351,6 +362,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	# No floating hover preview — the deck grid is a plain editing surface.
 	_deck_grid_browser.set_owns_hover_preview(false)
 	_deck_grid_browser.card_double_clicked.connect(_on_deck_card_double_clicked)
+	_deck_grid_browser.card_right_clicked.connect(_on_card_right_clicked)
 	_deck_section.add_child(_deck_grid_browser)
 	_deck_grid_browser.set_filter_bar_visible(false)
 	_deck_grid_browser.set_count_label_visible(false)
@@ -596,6 +608,8 @@ func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, 
 func _set_active_tab(tab: Tab) -> void:
 	_active_tab = tab
 	var is_deck: bool = tab == Tab.DECK_BUILDER
+	# The right-click detail preview is a Deck Builder affordance — dismiss it when leaving.
+	_hide_detail_preview()
 	if _deck_section != null:
 		_deck_section.visible = is_deck
 	if _shop_section != null:
@@ -633,6 +647,27 @@ func _set_active_tab(tab: Tab) -> void:
 func _on_browser_card_selected(card_def: CardDefinition) -> void:
 	_selected_card_def = card_def
 	_refresh_shop_info()
+
+## Right-clicking a card (Deck Builder tab only) toggles a floating detail preview of it: the
+## first right-click pops the preview up at the cursor; right-clicking the same card again — or
+## switching tabs — dismisses it. Right-clicking a different card swaps the preview to that card.
+func _on_card_right_clicked(card_def: CardDefinition) -> void:
+	if _active_tab != Tab.DECK_BUILDER or card_def == null:
+		return
+	if _detail_preview == null:
+		return
+	if _detail_preview.is_preview_visible() and _preview_card_id == card_def.id:
+		_hide_detail_preview()
+		return
+	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+	_detail_preview.show_card_floating(inst, get_global_mouse_position())
+	_preview_card_id = card_def.id
+
+## Dismisses the right-click detail preview and forgets which card it was showing.
+func _hide_detail_preview() -> void:
+	if _detail_preview != null:
+		_detail_preview.hide_preview()
+	_preview_card_id = &""
 
 # ---------------------------------------------------------------------------
 # Deck editing (double-click to add / remove)
