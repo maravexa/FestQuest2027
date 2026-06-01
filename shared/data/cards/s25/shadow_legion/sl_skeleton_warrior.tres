@@ -32,9 +32,9 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Boney"
-description = "25% chance to dodge attacks"
+description = "10% chance to dodge attacks"
 keyword = &"DODGE"
-dodge_chance = 0.25
+dodge_chance = 0.1
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

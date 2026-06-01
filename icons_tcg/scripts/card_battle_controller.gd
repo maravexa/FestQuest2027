@@ -294,6 +294,7 @@ func _connect_signals() -> void:
 	match_manager.phase_changed.connect(_on_phase_changed)
 	match_manager.turn_started.connect(_on_turn_started)
 	match_manager.match_started.connect(_on_match_started)
+	match_manager.coin_flip_resolved.connect(_on_coin_flip_resolved)
 	match_manager.match_ended.connect(_on_match_ended)
 
 	# Play phase
@@ -441,6 +442,12 @@ func _input(event: InputEvent) -> void:
 func _on_match_started() -> void:
 	_combat_log.add_event("Match started!", "normal")
 	_refresh_all()
+
+func _on_coin_flip_resolved(player_goes_first: bool) -> void:
+	if player_goes_first:
+		_combat_log.add_event("Coin flip: you win the toss and go first!", "normal")
+	else:
+		_combat_log.add_event("Coin flip: opponent wins the toss and goes first!", "normal")
 
 func _on_match_ended(result: String) -> void:
 	interaction_state = InteractionState.WAITING
