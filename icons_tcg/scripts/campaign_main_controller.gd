@@ -535,7 +535,7 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Co
 	var rarity: int = _tier_rarity(tier_id)
 	var dim: Color = text_color.darkened(0.15)
 	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
-	box.add_child(_reward_line("%d card slot%s:" % [spins, "" if spins == 1 else "s"], 42, dim))
+	box.add_child(_reward_line("Spins: %d" % spins, 42, dim))
 
 	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
 	for i: int in range(weights.size()):

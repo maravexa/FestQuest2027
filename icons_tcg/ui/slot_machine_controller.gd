@@ -43,7 +43,7 @@ const TIER_SPINS: Dictionary = {
 const TIER_RARITY_WEIGHTS: Dictionary = {
 	0: [90, 10, 0, 0],    # COMMON tier
 	1: [40, 50, 10, 0],   # ODD tier
-	2: [9, 50, 50, 1],    # RARE tier
+	2: [9, 40, 50, 1],    # RARE tier
 	3: [0, 10, 80, 10],   # EXOTIC tier
 	4: [0, 10, 70, 20],   # TOURNAMENT tier
 }
