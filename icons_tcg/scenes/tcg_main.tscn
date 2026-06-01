@@ -29,9 +29,25 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 24
 
-[node name="TitleLabel" type="Label" parent="Frame/Row/ContentColumn"]
+[node name="TitleRow" type="HBoxContainer" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
-text = "ICONS & MINIONS"
+alignment = 1
+
+[node name="IconsWord" type="Label" parent="Frame/Row/ContentColumn/TitleRow"]
+layout_mode = 2
+text = "ICONS"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 108
+
+[node name="AmpWord" type="Label" parent="Frame/Row/ContentColumn/TitleRow"]
+layout_mode = 2
+text = "&"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 108
+
+[node name="MinionsWord" type="Label" parent="Frame/Row/ContentColumn/TitleRow"]
+layout_mode = 2
+text = "MINIONS"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 108
 
@@ -48,6 +64,14 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 clip_text = true
 text = "QUICKPLAY vs AI"
+
+[node name="MultiplayerButton" type="Button" parent="Frame/Row/ContentColumn"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+disabled = true
+text = "MULTIPLAYER"
 
 [node name="ModsButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2

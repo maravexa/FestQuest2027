@@ -384,7 +384,10 @@ func _update_bottom_row(card: TCGCardInstance) -> void:
 		_atk_cell.visible = false
 		_def_cell.visible = false
 		_gear_type_label.visible = true
-		_gear_type_label.text = "SPECIAL"
+		# Show the Special's subclass (e.g. "SCROLL" in S25; later seasons use other
+		# subclasses), falling back to the generic "SPECIAL" when none is authored.
+		var subclass: String = card.definition.subclass
+		_gear_type_label.text = subclass.to_upper() if subclass != "" else "SPECIAL"
 	else:
 		_atk_cell.visible = true
 		_def_cell.visible = true

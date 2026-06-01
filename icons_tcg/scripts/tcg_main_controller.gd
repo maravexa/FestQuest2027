@@ -50,9 +50,12 @@ var _reward_multiplier: float = 1.0
 ## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
 var _campaign_tier_id: String = ""
 
-@onready var _title_label: Label = $Frame/Row/ContentColumn/TitleLabel
+@onready var _icons_word: Label = $Frame/Row/ContentColumn/TitleRow/IconsWord
+@onready var _amp_word: Label = $Frame/Row/ContentColumn/TitleRow/AmpWord
+@onready var _minions_word: Label = $Frame/Row/ContentColumn/TitleRow/MinionsWord
 @onready var _campaign_btn: Button = $Frame/Row/ContentColumn/CampaignButton
 @onready var _quickplay_btn: Button = $Frame/Row/ContentColumn/QuickplayButton
+@onready var _multiplayer_btn: Button = $Frame/Row/ContentColumn/MultiplayerButton
 @onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
 @onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
@@ -84,25 +87,56 @@ func _setup_tcg_menu_styling() -> void:
 	# Black background
 	MenuStyle.apply_black_background(self)
 
-	# Title — large, centered (tripled: 36 → 108)
-	MenuStyle.style_heading(_title_label, "ICONS & MINIONS", 108)
+	# Title — three coloured word-tiles, each a filled, bordered box (font size kept at 108).
+	# ICONS: purple fill / thick gold border. &: light-grey fill / white border.
+	# MINIONS: bronze fill / thick silver border.
+	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#6A2C91"), MenuStyle.COIN_GOLD, 8, 108)
+	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 4, 108)
+	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 8, 108)
 
 	# Menu buttons span the title's width and split the remaining height evenly: fill the
 	# column horizontally (its width is set by the title), expand to share the vertical
 	# space, and drop any fixed min size so the layout — not the text — drives their shape.
-	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn, _exit_btn]
+	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn, _exit_btn]
 	for btn: Button in buttons:
 		MenuStyle.style_menu_button(btn)
 		btn.size_flags_horizontal = Control.SIZE_FILL
 		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2.ZERO
 		btn.clip_text = true
+		# Menu button text reads from the left edge rather than centred.
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 
 	# EXIT reads as the destructive/leave action: red fill, white border + text.
 	MenuStyle.style_exit_button(_exit_btn)
 
-	# Normalize the text to one large, responsive size shared by every button.
-	MenuStyle.normalize_button_fonts(buttons, 120, 16)
+	# MULTIPLAYER is a disabled stub: greyed out with a small gold "Under Development"
+	# subtitle parked at the button's lower-left.
+	MenuStyle.style_disabled_button(_multiplayer_btn)
+	_add_under_development_subtitle(_multiplayer_btn)
+
+	# Normalize the text to one responsive size shared by every button, scaled to 85%
+	# (15% smaller than the previous full-size fit).
+	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+
+## Overlays a small gold "Under Development" caption at the lower-left of a stub button,
+## marking it as a placeholder for a feature that isn't wired up yet.
+func _add_under_development_subtitle(button: Button) -> void:
+	var subtitle: Label = Label.new()
+	subtitle.text = "Under Development"
+	subtitle.add_theme_font_size_override("font_size", 24)
+	subtitle.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
+	subtitle.add_theme_constant_override("outline_size", 3)
+	subtitle.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Stretch across the button but draw the caption at the lower-left, inset to match the
+	# menu-button content margins so it tucks under the "MULTIPLAYER" label.
+	subtitle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	subtitle.offset_left = 20
+	subtitle.offset_bottom = -6
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	button.add_child(subtitle)
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:

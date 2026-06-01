@@ -169,13 +169,16 @@ func _build_bar() -> void:
 	shop_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shop_button.add_child(shop_content)
 
-	_shop_label = _make_shop_text("SHOP")
+	# The SHOP title reads in white at the full label size.
+	_shop_label = _make_shop_text("SHOP", 48, Color.WHITE, Color(0, 0, 0, 0.8))
 	shop_content.add_child(_shop_label)
 
-	# A gold coin: a small gold circle with a black border.
-	shop_content.add_child(MenuStyle.make_coin(40))
+	# A gold coin with a white border, 25% smaller than the title (40 → 30) so the
+	# doubloon counter reads as noticeably smaller than "SHOP".
+	shop_content.add_child(MenuStyle.make_coin(30, Color.WHITE))
 
-	_doubloon_count_label = _make_shop_text("0")
+	# Doubloon count: gold fill with a white outline, 25% smaller than the title (48 → 36).
+	_doubloon_count_label = _make_shop_text("0", 36, HIGHLIGHT_GOLD, Color.WHITE)
 	shop_content.add_child(_doubloon_count_label)
 
 func _refresh_top_bar() -> void:
@@ -189,14 +192,16 @@ func _refresh_doubloon_display() -> void:
 	if _doubloon_count_label != null:
 		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw())
 
-## A gold, outlined label used for the Shop button's "SHOP" text and doubloon count.
-func _make_shop_text(text: String) -> Label:
+## An outlined label used for the Shop button's "SHOP" text and doubloon count. The fill
+## and outline colours and the font size are passed in so the title (white, large) and the
+## doubloon count (gold fill, white outline, smaller) can share one builder.
+func _make_shop_text(text: String, font_size: int, font_color: Color, outline_color: Color) -> Label:
 	var label: Label = Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 48)
-	label.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", font_color)
 	label.add_theme_constant_override("outline_size", 6)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_color_override("font_outline_color", outline_color)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
@@ -232,13 +237,12 @@ func _on_profile_row_hover(hovering: bool) -> void:
 		_profile_pic_frame.add_theme_stylebox_override(
 			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else PIC_FRAME_BORDER))
 
-## Lifts the Shop button's border + label + count to the brighter gold on hover.
+## Lifts the Shop button's panel border + doubloon count to the brighter gold on hover.
+## The SHOP title stays white in every state.
 func _on_shop_hover(hovering: bool) -> void:
 	var color: Color = HIGHLIGHT_GOLD_BRIGHT if hovering else HIGHLIGHT_GOLD
 	if _shop_button != null:
 		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
-	if _shop_label != null:
-		_shop_label.add_theme_color_override("font_color", color)
 	if _doubloon_count_label != null:
 		_doubloon_count_label.add_theme_color_override("font_color", color)
 
