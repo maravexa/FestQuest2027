@@ -9,6 +9,7 @@ class_name CardBrowserController
 extends VBoxContainer
 
 signal card_selected(card_def: CardDefinition)
+signal card_double_clicked(card_def: CardDefinition)
 signal grid_refreshed(card_count: int)
 
 var _filter_source: String = "all"  # "all", "core", "modded"
@@ -21,10 +22,13 @@ var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
 
-# When non-empty, the grid is built from exactly these CardDefinitions instead of the full
-# CardDatabase catalogue. Lets callers (e.g. the Conjure menu) show a small subset without
-# paying the cost of instantiating all 400+ cards. Set via set_card_source().
+# When overridden, the grid is built from exactly these CardDefinitions instead of the full
+# CardDatabase catalogue. Lets callers (e.g. the Conjure menu, the deck builder's deck grid)
+# show a small subset — even an empty one — without instantiating all 400+ cards.
+# Set via set_card_source(); _card_source_overridden distinguishes an intentionally empty
+# subset (show nothing) from "no override set" (show the full catalogue).
 var _card_source_override: Array = []
+var _card_source_overridden: bool = false
 
 # Object pool — cards created once, shown/hidden per filter
 var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
@@ -102,11 +106,13 @@ func _on_mods_reloaded() -> void:
 	_initialize_pool()
 
 ## Restrict the grid to an explicit list of CardDefinitions instead of the full catalogue.
-## Pass an empty array to restore the full-catalogue behaviour. Safe to call before the node
-## enters the tree (the override is applied when the pool first builds) or afterwards (the pool
-## is rebuilt from the new list). Avoids instantiating all 400+ cards for small, fixed subsets.
+## An empty list shows an empty grid (a deck with no cards), NOT the full catalogue — once
+## set, the override stays in effect. Safe to call before the node enters the tree (the
+## override is applied when the pool first builds) or afterwards (the pool is rebuilt from the
+## new list). Avoids instantiating all 400+ cards for small, dynamic subsets.
 func set_card_source(cards: Array) -> void:
 	_card_source_override = cards.duplicate()
+	_card_source_overridden = true
 	if not _pool_initialized:
 		return  # _initialize_pool() (from _ready) will pick up the override
 	# Pool already built — tear it down and rebuild from the new source.
@@ -142,6 +148,12 @@ func set_compact_mode(enabled: bool) -> void:
 func get_count_label() -> Label:
 	return _count_label
 
+## Returns the filter-bar wrapper (a MarginContainer) so parents can reparent it elsewhere —
+## e.g. the deck builder lifts it into a full-width panel above its 50/50 grids. The filter
+## callbacks reference this controller, so the bar keeps working after being reparented.
+func get_filter_bar_container() -> Control:
+	return _filter_bar_container
+
 ## Sets the active season filter (-1 for all, or a Constants.Season value) and
 ## refreshes the highlight/grid. Safe to call before or after the pool is ready.
 func set_season_filter(season: int) -> void:
@@ -162,7 +174,7 @@ func _initialize_pool() -> void:
 	# within each season) so cards reveal in a predictable, themed sequence. An
 	# explicit override (e.g. the Conjure menu's curated subset) keeps its order.
 	var all_cards: Array
-	if not _card_source_override.is_empty():
+	if _card_source_overridden:
 		all_cards = _card_source_override
 	else:
 		all_cards = _sorted_by_guild_load_order(CardDatabase.get_all_cards())
@@ -205,6 +217,7 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 		hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
 		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
 		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
+		hand_card.hand_card_double_clicked.connect(_on_card_double_clicked.bind(card_def))
 
 		_card_grid.add_child(hand_card)
 		# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
@@ -794,3 +807,6 @@ func _on_card_hover_exited() -> void:
 
 func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
 	card_selected.emit(card_def)
+
+func _on_card_double_clicked(_index: int, card_def: CardDefinition) -> void:
+	card_double_clicked.emit(card_def)

@@ -10,6 +10,7 @@ extends PanelContainer
 static var _shared_art_styles: Dictionary = {}        # faction int -> StyleBoxFlat
 
 signal hand_card_clicked(hand_index: int)
+signal hand_card_double_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)
 signal hand_card_hovered(hand_index: int)
 signal hand_card_hover_exited()
@@ -556,7 +557,13 @@ func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			hand_card_clicked.emit(hand_index)
+			# Godot delivers the second press of a double click as a separate event with
+			# double_click set; route it to its own signal so listeners (e.g. the deck
+			# builder's add/remove) can act on double clicks without the single-click path.
+			if mb.double_click:
+				hand_card_double_clicked.emit(hand_index)
+			else:
+				hand_card_clicked.emit(hand_index)
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			hand_card_right_clicked.emit(hand_index)

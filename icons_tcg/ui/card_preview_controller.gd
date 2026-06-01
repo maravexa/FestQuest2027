@@ -112,6 +112,11 @@ func show_card_static(card: TCGCardInstance) -> void:
 func _build_preview_panel() -> void:
 	_preview_panel = PanelContainer.new()
 	_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# top_level detaches the panel from the parent transform so _position_preview's
+	# viewport-space coordinates land correctly even when this controller lives inside an
+	# offset parent (e.g. the deck builder's 50%-width grid). No-op when the parent is at
+	# the viewport origin (the full-screen battle scene).
+	_preview_panel.top_level = true
 	# Outer container is invisible — all visual chrome lives on _gear_panel_container.
 	_preview_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(_preview_panel)
