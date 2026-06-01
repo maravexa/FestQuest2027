@@ -328,6 +328,18 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 	frame.modulate = Color.WHITE
 	_opp_card_flash_slot.add_child(frame)
 
+	# Frame the flashed art with a border in the card's faction primary color.
+	var border: PanelContainer = PanelContainer.new()
+	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	border.clip_contents = true
+	var border_style: StyleBoxFlat = StyleBoxFlat.new()
+	border_style.bg_color = Color(0, 0, 0, 0)
+	border_style.border_color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.WHITE)
+	border_style.set_border_width_all(4)
+	border_style.set_corner_radius_all(4)
+	border.add_theme_stylebox_override("panel", border_style)
+	frame.add_child(border)
+
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
 	if texture != null:
 		var art: TextureRect = TextureRect.new()
@@ -338,14 +350,14 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.clip_contents = true
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(art)
+		border.add_child(art)
 	else:
 		# Art-less cards fall back to a flat guild-colored square, matching the
 		# board's graceful fallback convention.
 		var fallback: ColorRect = ColorRect.new()
 		fallback.color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(fallback)
+		border.add_child(fallback)
 
 	_opp_flash_card = frame
 

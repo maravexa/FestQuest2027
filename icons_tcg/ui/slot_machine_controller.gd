@@ -227,7 +227,7 @@ func _do_spin() -> void:
 			await _wait(REVEAL_GAP)
 
 	if win and win_def != null:
-		await _flash_win()
+		await _flash_win(win_def)
 		card_won.emit(win_def)
 
 func _finalize_reel(index: int, card: CardDefinition) -> void:
@@ -279,6 +279,12 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 	tex.texture = texture
 	tex.visible = texture != null
 	name_label.text = card.card_name if (card != null and show_name) else ""
+	# A settled reel borders its card in the rarity color (bronze/silver/gold/purple);
+	# while blurred-and-cycling it stays neutral, since the image is a passing blur.
+	if card != null and not blurred:
+		_set_reel_border(index, _rarity_border(card))
+	elif blurred:
+		_set_reel_border(index, _NEUTRAL_BORDER)
 	_set_blur(index, blurred)
 
 func _set_blur(index: int, blurred: bool) -> void:
@@ -289,12 +295,19 @@ func _set_reel_border(index: int, color: Color) -> void:
 	var style: StyleBoxFlat = _reels[index]["style"]
 	style.border_color = color
 
-func _flash_win() -> void:
+## The rarity color used to border a settled reel/reward: bronze (Common), silver (Odd),
+## gold (Rare), purple (Exotic).
+func _rarity_border(card: CardDefinition) -> Color:
+	return Constants.RARITY_COLORS.get(card.rarity, _NEUTRAL_BORDER)
+
+## Flashes the matched reels gold, then settles them back to the won card's rarity color.
+func _flash_win(win_def: CardDefinition) -> void:
 	for i: int in range(3):
 		_set_reel_border(i, _WIN_BORDER)
 	await _wait(0.45)
+	var settled: Color = _rarity_border(win_def)
 	for i: int in range(3):
-		_set_reel_border(i, _NEUTRAL_BORDER)
+		_set_reel_border(i, settled)
 
 # ---------------------------------------------------------------------------
 # Reward rolls
