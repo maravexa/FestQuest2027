@@ -72,7 +72,7 @@ func get_doubloon_cost() -> int:
 		Constants.Rarity.RARE:
 			return 230
 		Constants.Rarity.EXOTIC:
-			return 555
+			return 777
 		_:
 			return 35
 

@@ -746,13 +746,19 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		current_hp += def.hp
 	var ga: CardAbility = def.get_gear_ability()
 	if ga != null:
-		# POISON-element consumables apply stacks to the holder rather than buffing stats.
+		# POISON-element consumables (e.g. Health Poison) apply a flat stack count to the
+		# holder rather than buffing stats. ROTBORN holders are immune. This is the single
+		# application point shared by the player and AI equip paths — never apply it twice.
 		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
-			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+			if not has_keyword(&"ROTBORN"):
+				apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
 		# MAX_HEAL consumables (e.g. Hearty Mead) "max heal" the holder on equip: always heal up
 		# to damage_modifier HP; if already at full HP, raise max HP by that amount instead.
+		# A max-heal counts as healing, so CHEF_MASTERY (Healing Mastery) doubles the amount.
 		elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
 			var max_heal_amount: int = ga.damage_modifier
+			if has_keyword(&"CHEF_MASTERY"):
+				max_heal_amount *= 2
 			if current_hp >= max_hp:
 				max_hp += max_heal_amount
 				current_hp = max_hp

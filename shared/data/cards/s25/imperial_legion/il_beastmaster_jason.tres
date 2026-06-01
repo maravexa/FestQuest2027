@@ -13,8 +13,8 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Pack Leader"
-description = "+2 DMG with Appa Goldfang"
-keyword = &"COMPANION"
+description = "+2 DMG per friendly companion creature in play"
+keyword = &"PACK_LEADER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -31,7 +31,6 @@ subclass = "Beastmaster"
 hp = 4
 attack = 2
 defense = 2
-companion_partner_ids = Array[StringName]([&"il_appa_goldfang"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

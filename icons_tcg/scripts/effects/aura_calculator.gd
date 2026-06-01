@@ -38,6 +38,16 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				bonuses["damage"] += 2
 				break  # only one partner needed
 
+	# PACK_LEADER (Beastmaster) — self-buff: +2 damage per OTHER friendly companion creature.
+	# A "companion creature" is any creature whose class ability carries COMPANION, so new
+	# companion cards are counted automatically without hardcoding specific card IDs.
+	if creature.has_keyword(&"PACK_LEADER"):
+		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
+			if ally.is_alive() and _is_companion_creature(ally):
+				bonuses["damage"] += 2
+
 	# FORMATION — self-referential: +1 shield per adjacent ally, max +2
 	if creature.has_keyword(&"FORMATION"):
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
@@ -92,6 +102,16 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if _is_companion_target(creature, ally):
 				descriptions.append("COMPANION: +2 DMG (partner %s is present)" % ally.definition.card_name)
 				break
+
+	if creature.has_keyword(&"PACK_LEADER"):
+		var companion_count: int = 0
+		for ally: TCGCardInstance in allies:
+			if ally == creature:
+				continue
+			if ally.is_alive() and _is_companion_creature(ally):
+				companion_count += 1
+		if companion_count > 0:
+			descriptions.append("PACK LEADER: +%d DMG from %d companion creatures" % [companion_count * 2, companion_count])
 
 	if creature.has_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
@@ -174,3 +194,11 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 ## making COMPANION fully data-driven and moddable.
 static func _is_companion_target(companion_creature: TCGCardInstance, potential_partner: TCGCardInstance) -> bool:
 	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids
+
+## True if a creature is a "companion creature" — i.e. its class ability carries the
+## COMPANION keyword. Used by PACK_LEADER (Beastmaster) to dynamically count companions
+## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, …) without hardcoding IDs,
+## so future companion cards are picked up automatically.
+static func _is_companion_creature(creature: TCGCardInstance) -> bool:
+	var class_ability: CardAbility = creature.definition.class_ability
+	return class_ability != null and class_ability.keyword == &"COMPANION"

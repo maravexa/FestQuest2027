@@ -12,6 +12,8 @@ signal phase_changed(phase: Constants.TurnPhase)
 signal match_started
 signal match_ended(result: String)
 signal turn_started(turn_num: int, is_player: bool)
+## Emitted once at match start after the opening coin flip decides who takes turn 1.
+signal coin_flip_resolved(player_goes_first: bool)
 
 signal creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int)
 signal creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState)
@@ -58,6 +60,9 @@ enum MatchState {
 var match_state: MatchState = MatchState.SETUP
 var current_turn: int = 0
 var is_player_turn: bool = true
+## Result of the opening coin flip. Decides which turn parity belongs to the player,
+## so either side can take the very first turn. Set in setup_match().
+var player_goes_first: bool = true
 var current_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 
 ## Board state tracking all card positions, decks, HP.
@@ -116,7 +121,9 @@ func setup_match(
 	match_state = MatchState.SETUP
 	season_filter = p_season_filter
 	current_turn = 0
-	is_player_turn = true
+	# Coin flip: randomly decide whether the player or the opponent takes the first turn.
+	player_goes_first = (randi() % 2 == 0)
+	is_player_turn = player_goes_first
 	active_spawn_points = 0
 	active_specials_played = 0
 	match_stats = {
@@ -179,6 +186,7 @@ func start_match() -> void:
 	# Begin the match.
 	match_state = MatchState.IN_PROGRESS
 	match_started.emit()
+	coin_flip_resolved.emit(player_goes_first)
 	_begin_turn()
 
 ## Runs the mulligan phase. AI auto-mulligans; player auto-keeps for now.
@@ -220,7 +228,12 @@ func _begin_turn() -> void:
 		_end_match("defeat")
 		return
 
-	is_player_turn = (current_turn % 2 == 1)
+	# The coin flip (player_goes_first) decides which parity is the player's turn so that
+	# whoever won the toss takes turn 1. Odd turns go to the toss winner.
+	if player_goes_first:
+		is_player_turn = (current_turn % 2 == 1)
+	else:
+		is_player_turn = (current_turn % 2 == 0)
 	active_spawn_points = 0
 	active_specials_played = 0
 	turn_started.emit(current_turn, is_player_turn)
@@ -425,19 +438,18 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
 
-	# Offensive consumables (POISON-element potions, e.g. Health Poison) apply their poison
-	# stacks to the target on equip and are immediately consumed — clear the slot so the card
-	# doesn't persist on the target. ROTBORN targets are immune to poison.
+	# Offensive consumables (POISON-element potions, e.g. Health Poison) are consumed on
+	# equip — they don't persist on the target. The poison stacks were already applied a
+	# single time by equip_gear() -> _apply_gear_stat_bonuses() (which also honours ROTBORN
+	# immunity), so here we only surface the resulting count to the UI, clear the slot, and
+	# send the spent potion to the graveyard. Applying stacks again here would double them.
 	var def: CardDefinition = gear_card.definition
 	var gear_ability: CardAbility = def.get_gear_ability()
 	if (def.subclass.to_lower() == "potion"
 			and gear_ability != null
 			and gear_ability.element == Constants.ElementType.POISON):
-		if not target_creature.has_keyword(&"ROTBORN"):
-			var stacks: int = maxi(1, gear_ability.damage_modifier)
-			target_creature.apply_element_stack(Constants.ElementType.POISON, stacks)
-			var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
-			element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
+		var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
+		element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
 
