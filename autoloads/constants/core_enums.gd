@@ -327,6 +327,41 @@ const GUILD_SEASON_MAP: Dictionary = {
 }
 
 # ---------------------------------------------------------------------------
+# Guild load / display order — the canonical order guilds appear in the deck
+# builder. Grouped by season (S25 → S26 → S27) and hand-ordered within each
+# season (NOT the same as enum order for S26/S27). Drives two things so they
+# can never drift apart:
+#   1. The order cards stream into the card-browser grid during lazy loading.
+#   2. The order of the per-season guild filter buttons.
+# Factions absent here (e.g. mods) sort last.
+# ---------------------------------------------------------------------------
+const GUILD_LOAD_ORDER: Array[GuildFaction] = [
+	# S25
+	GuildFaction.IMPERIAL_LEGION,
+	GuildFaction.MAGES_GUILD,
+	GuildFaction.TRASHFIGHTERS,
+	GuildFaction.BARDS_COLLEGE,
+	GuildFaction.GOURMET_GUILD,
+	GuildFaction.SHADOW_LEGION,
+	# S26
+	GuildFaction.CRIMSON_COVE,
+	GuildFaction.CRESCENT_ACADEMY,
+	GuildFaction.SCRAPHAULERS,
+	GuildFaction.MOTLEY_FLOTILLA,
+	GuildFaction.GILDED_GALLEY,
+	GuildFaction.PAINTED_SIRENS,
+	GuildFaction.BLACK_BANNER,
+	# S27
+	GuildFaction.CAMPBELLCORP,
+	GuildFaction.MARATECH,
+	GuildFaction.REGENSYS,
+	GuildFaction.LYREWIRE,
+	GuildFaction.NOURISHCO,
+	GuildFaction.PRISMACARTA,
+	GuildFaction.MERCNET,
+]
+
+# ---------------------------------------------------------------------------
 # Element color map
 # ---------------------------------------------------------------------------
 const ELEMENT_COLORS: Dictionary = {
