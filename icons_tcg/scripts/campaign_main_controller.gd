@@ -318,13 +318,19 @@ func _tier_rarity(tier_id: String) -> int:
 		_:
 			return Constants.Rarity.COMMON
 
-## One centered, mouse-transparent line of reward text. font_size is the cap the line
+## One left-aligned, mouse-transparent line of reward text. font_size is the cap the line
 ## scales up to; it shrinks to fit the poster width on narrow posters / low resolutions.
+## The caps are scaled to 80% here (reward text reads 20% smaller than its callers request)
+## so every reward line shrinks uniformly without touching each call site.
+const REWARD_TEXT_SCALE: float = 0.8
+
 func _reward_line(text: String, font_size: int, color: Color) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	MenuStyle.autoscale_label(lbl, font_size, 10)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var scaled_max: int = maxi(1, int(round(font_size * REWARD_TEXT_SCALE)))
+	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
+	MenuStyle.autoscale_label(lbl, scaled_max, scaled_min)
 	lbl.add_theme_color_override("font_color", color)
 	_ignore_mouse(lbl)
 	return lbl
