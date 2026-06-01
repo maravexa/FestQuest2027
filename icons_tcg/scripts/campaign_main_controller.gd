@@ -128,7 +128,9 @@ var _tiers_box: HBoxContainer = null
 ## The bounty roll: per-tier the AI deck the next match against that tier will use, plus the
 ## card_id whose art represents it on the poster. Rolled in _ready() and re-rolled by
 ## reroll_bounties() after every Campaign match, so each visit to the board shows a fresh
-## line-up of opponents.
+## line-up of opponents. The poster art is drawn at random from the deck's tier playlist (all of
+## that tier's creatures — see DeckDefinition.get_profile_card_ids) and avoids repeating the
+## card it last showed, so the bounties rotate through every creature instead of a fixed face.
 var _tier_decks: Dictionary = {}
 var _tier_card_ids: Dictionary = {}
 
@@ -889,7 +891,7 @@ func _roll_bounties() -> void:
 		var tier_id: String = tier["id"]
 		var deck: DeckDefinition = _pick_opponent_deck(tier_id, all_decks)
 		_tier_decks[tier_id] = deck
-		_tier_card_ids[tier_id] = _pick_representative_card(deck)
+		_tier_card_ids[tier_id] = _pick_representative_card(tier_id, deck)
 
 ## Picks a random AI deck for the given tier from the supplied pool. Common/Odd/Rare select
 ## decks whose deck_name carries the matching tag; Exotic (and any unmapped tier) selects the
@@ -939,15 +941,42 @@ func _is_tier_tagged(deck_name: String) -> bool:
 			return true
 	return false
 
-## Picks the card whose art represents a deck on the poster. Uses the same profile card the
-## in-match player/AI square uses (get_profile_card_id), so the poster previews the deck with an
-## Icon or minion of the appropriate rarity — never a Special or Gear card — and matches the
-## square shown once the bounty is launched. Returns &"" for an empty or null deck; the preview
-## then falls back to a guild-colored square with no caption.
-func _pick_representative_card(deck: DeckDefinition) -> StringName:
+## Picks the card whose art represents a deck on the poster this roll. Rather than always showing
+## the deck's first profile card, it draws at random from the tier's full playlist — every Common
+## or Odd minion, or every Rare or Exotic Icon, the deck runs (see DeckDefinition.get_profile_card_ids)
+## — so the bounties rotate through all of a deck's creatures across visits instead of a fixed face.
+## When the playlist has more than one card it avoids repeating the card this tier last showed, so
+## the poster visibly changes each time. The playlist is driven by the campaign tier_id (not the
+## deck name) so an untagged Exotic deck still rotates its Exotic Icons. Returns &"" for an empty or
+## null deck; the preview then falls back to a guild-colored square with no caption.
+func _pick_representative_card(tier_id: String, deck: DeckDefinition) -> StringName:
 	if deck == null or deck.card_ids.is_empty():
 		return &""
-	return deck.get_profile_card_id(CardDatabase)
+	var profile_filter: Array = _tier_profile_filter(tier_id)
+	var playlist: Array[StringName] = deck.get_profile_card_ids(CardDatabase, profile_filter[0], profile_filter[1])
+	if playlist.is_empty():
+		return &""
+	var pick: StringName = playlist[randi() % playlist.size()]
+	# Avoid an immediate repeat so the poster changes each roll; step to the next entry on a clash.
+	var prev: StringName = _tier_card_ids.get(tier_id, &"")
+	if playlist.size() > 1 and pick == prev:
+		pick = playlist[(playlist.find(pick) + 1) % playlist.size()]
+	return pick
+
+## The [rarity, card class] of the creatures a tier's poster rotates through: Common/Odd cycle
+## that rarity's minions, Rare cycles Rare Icons, and Exotic — plus Tournament, an Exotic clone —
+## cycles Exotic Icons. Drives the deck's profile playlist by the campaign tier rather than the
+## deck name, so even an untagged (themed) Exotic deck still rotates its Exotic Icons.
+func _tier_profile_filter(tier_id: String) -> Array:
+	match tier_id:
+		"common":
+			return [Constants.Rarity.COMMON, Constants.CardClass.MINION]
+		"odd":
+			return [Constants.Rarity.ODD, Constants.CardClass.MINION]
+		"rare":
+			return [Constants.Rarity.RARE, Constants.CardClass.ICON]
+		_:
+			return [Constants.Rarity.EXOTIC, Constants.CardClass.ICON]
 
 ## Makes a control (and, by convention, its overlay descendants) transparent to the
 ## mouse so clicks fall through to the poster button beneath.
