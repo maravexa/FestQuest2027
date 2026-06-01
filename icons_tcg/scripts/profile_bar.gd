@@ -10,21 +10,10 @@
 class_name ProfileBar
 extends Control
 
-## The six faction starter decks offered on first run (one per S25 guild).
-const STARTER_DECKS: Array[Dictionary] = [
-	{"name": "Fury of the Empress", "faction": "Imperial Legion",
-		"path": "res://shared/data/decks/starter_decks/imperial_legion_starter.tres"},
-	{"name": "Arcane Academy", "faction": "Mages Guild",
-		"path": "res://shared/data/decks/starter_decks/mages_guild_starter.tres"},
-	{"name": "Wild Growth", "faction": "Trashfighters",
-		"path": "res://shared/data/decks/starter_decks/trashfighters_starter.tres"},
-	{"name": "Magical Music", "faction": "Bards College",
-		"path": "res://shared/data/decks/starter_decks/bards_college_starter.tres"},
-	{"name": "Scrumptious Sizzle", "faction": "Gourmet Guild",
-		"path": "res://shared/data/decks/starter_decks/gourmet_guild_starter.tres"},
-	{"name": "Dark Shadows", "faction": "Shadow Legion",
-		"path": "res://shared/data/decks/starter_decks/shadow_legion_starter.tres"},
-]
+## First-run faction choices map each S25 guild to its COMMON default deck. The guild
+## list is derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is
+## resolved by convention, so there is no hand-maintained name/path table to drift.
+const COMMON_DECK_DIR: String = "res://shared/data/decks/default_decks/"
 
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
@@ -212,12 +201,35 @@ func _make_modal(panel_min: Vector2) -> Dictionary:
 func _show_first_run() -> void:
 	if _first_run_overlay != null:
 		return
-	var modal: Dictionary = _make_modal(Vector2(580, 0))
-	_first_run_overlay = modal["overlay"]
-	var content: VBoxContainer = modal["content"]
+
+	# Full-screen overlay (not the small centered modal): the first-run prompt owns
+	# the whole screen and its content scales to fill it.
+	var overlay: Control = Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_first_run_overlay = overlay
+
+	# Opaque backdrop so nothing behind the prompt shows through.
+	var bg: ColorRect = ColorRect.new()
+	bg.color = Color(0.05, 0.05, 0.08, 1.0)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(bg)
+
+	# Margin frame insets the content from the screen edges at any resolution.
+	var margin: MarginContainer = MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 56)
+	overlay.add_child(margin)
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 18)
+	margin.add_child(content)
 
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Welcome, Challenger", 30)
+	MenuStyle.style_heading(title, "Welcome, Challenger", 56)
 	content.add_child(title)
 
 	var subtitle: Label = Label.new()
@@ -225,52 +237,53 @@ func _show_first_run() -> void:
 		+ "custom decks, custom cards, and doubloons."
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14)
+	subtitle.add_theme_font_size_override("font_size", 24)
 	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	content.add_child(subtitle)
 
 	var name_label: Label = Label.new()
 	name_label.text = "Username"
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", 28)
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	content.add_child(name_label)
 
 	var name_edit: LineEdit = LineEdit.new()
 	name_edit.placeholder_text = "Enter a username"
 	name_edit.max_length = 24
-	name_edit.add_theme_font_size_override("font_size", 18)
+	name_edit.add_theme_font_size_override("font_size", 28)
 	content.add_child(name_edit)
 
 	var deck_label: Label = Label.new()
-	deck_label.text = "Choose your starter deck"
-	deck_label.add_theme_font_size_override("font_size", 16)
+	deck_label.text = "Choose your faction"
+	deck_label.add_theme_font_size_override("font_size", 28)
 	deck_label.add_theme_color_override("font_color", Color.WHITE)
 	content.add_child(deck_label)
 
+	# The faction grid takes all remaining vertical space; the buttons expand to fill it.
 	var deck_grid: GridContainer = GridContainer.new()
-	deck_grid.columns = 2
-	deck_grid.add_theme_constant_override("h_separation", 8)
-	deck_grid.add_theme_constant_override("v_separation", 8)
+	deck_grid.columns = 3
+	deck_grid.add_theme_constant_override("h_separation", 16)
+	deck_grid.add_theme_constant_override("v_separation", 16)
+	deck_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deck_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(deck_grid)
 
 	var status: Label = Label.new()
-	status.add_theme_font_size_override("font_size", 13)
+	status.add_theme_font_size_override("font_size", 22)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_color_override("font_color", Color("#CCAA33"))
 
 	var confirm: Button = Button.new()
 	confirm.text = "Start Playing"
-	MenuStyle.style_menu_button(confirm, 18, 320, 48)
+	MenuStyle.style_menu_button(confirm, 30, 360, 64)
 	confirm.disabled = true
 
+	# One colored button per S25 guild; picking one seeds that guild's COMMON deck.
+	var starter_guilds: Array[int] = _s25_guilds()
 	var selected: Array[int] = [-1]
 	var deck_buttons: Array[Button] = []
-	for i: int in STARTER_DECKS.size():
-		var info: Dictionary = STARTER_DECKS[i]
-		var btn: Button = Button.new()
-		btn.toggle_mode = true
-		btn.text = "%s\n%s" % [info["name"], info["faction"]]
-		MenuStyle.style_menu_button(btn, 15, 260, 58)
+	for i: int in starter_guilds.size():
+		var btn: Button = _build_faction_button(starter_guilds[i])
 		var idx: int = i
 		btn.pressed.connect(func() -> void:
 			selected[0] = idx
@@ -291,15 +304,67 @@ func _show_first_run() -> void:
 			status.text = "Enter a username first."
 			return
 		if selected[0] < 0:
-			status.text = "Pick a starter deck."
+			status.text = "Pick a faction."
 			return
-		ProfileMgr.create_profile(uname, STARTER_DECKS[selected[0]]["path"])
+		ProfileMgr.create_profile(uname, _common_deck_path(starter_guilds[selected[0]]))
 		_close_first_run()
 	)
 
 	content.add_child(confirm)
 	content.add_child(status)
 	name_edit.grab_focus()
+
+## Returns the six S25 guilds, in enum order, for the first-run faction picker.
+func _s25_guilds() -> Array[int]:
+	var guilds: Array[int] = []
+	for guild: int in Constants.GUILD_SEASON_MAP:
+		if Constants.GUILD_SEASON_MAP[guild] == Constants.Season.S25:
+			guilds.append(guild)
+	return guilds
+
+## Resolves a guild enum to its COMMON default deck path by naming convention
+## (e.g. IMPERIAL_LEGION → common_imperial_legion.tres).
+func _common_deck_path(guild: int) -> String:
+	var key: String = Constants.GuildFaction.keys()[guild].to_lower()
+	return "%scommon_%s.tres" % [COMMON_DECK_DIR, key]
+
+## Builds a toggle button for one guild — faction name only, painted in the guild's
+## own palette. The selected (pressed) state shows the bright faction fill color.
+func _build_faction_button(guild: int) -> Button:
+	var btn: Button = Button.new()
+	btn.toggle_mode = true
+	btn.text = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+	btn.add_theme_font_size_override("font_size", 34)
+	btn.clip_text = false
+	btn.custom_minimum_size = Vector2(220, 96)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, fill)
+	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+
+	btn.add_theme_stylebox_override("normal", _faction_stylebox(dark, alt))
+	btn.add_theme_stylebox_override("hover", _faction_stylebox(fill.lerp(Color.BLACK, 0.4), alt))
+	btn.add_theme_stylebox_override("pressed", _faction_stylebox(fill, Color.WHITE))
+	btn.add_theme_stylebox_override("focus", _faction_stylebox(fill.lerp(Color.BLACK, 0.4), alt))
+	btn.add_theme_color_override("font_color", alt)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	return btn
+
+## A rounded faction-button stylebox: solid background, contrasting border.
+func _faction_stylebox(bg: Color, border: Color) -> StyleBoxFlat:
+	var s: StyleBoxFlat = StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(3)
+	s.set_corner_radius_all(8)
+	s.content_margin_top = 10
+	s.content_margin_bottom = 10
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	return s
 
 func _close_first_run() -> void:
 	if _first_run_overlay != null:
