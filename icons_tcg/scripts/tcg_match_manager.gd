@@ -324,6 +324,27 @@ func _process_healing_keywords(is_player: bool) -> void:
 			card.max_hp += 1
 			card.current_hp += 1
 
+	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
+	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING
+	# only triggers while in DEFENSE stance) heals every friendly creature +1 HP at the
+	# start of the turn. Healing only — it never raises max HP. Routed through HealResolver
+	# so undead are damaged per the shared heal-type matrix.
+	var mending_sources: int = 0
+	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
+		if card.creature_state == Constants.CreatureState.PORTAL:
+			continue
+		if card.has_active_stance_keyword(&"MENDING"):
+			mending_sources += 1
+	if mending_sources > 0:
+		for card: TCGCardInstance in board_state.get_all_creatures(is_player):
+			if card.creature_state == Constants.CreatureState.PORTAL:
+				continue
+			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
+			if mend_effective > 0:
+				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
+			elif mend_effective < 0:
+				card.take_true_damage(-mend_effective)
+
 # ---------------------------------------------------------------------------
 # PLAY phase — player/AI freely takes actions
 # ---------------------------------------------------------------------------

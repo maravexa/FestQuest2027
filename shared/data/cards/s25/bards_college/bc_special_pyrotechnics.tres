@@ -6,13 +6,13 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "4 fire damage to all enemies and applies 2 fire stacks per target. The grand finale."
+description = "4 fire damage to all enemies and applies 3 fire stacks per target. The grand finale."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -21,7 +21,7 @@ script = ExtResource("1_carddef")
 id = &"bc_special_pyrotechnics"
 card_name = "Pyrotechnics"
 season = 0
-rarity = 1
+rarity = 3
 card_class = 3
 subclass = "Special"
 faction = 3
