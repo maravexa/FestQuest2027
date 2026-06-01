@@ -59,6 +59,18 @@ const _VIEWPORT_NODE_PATH: String = "PanelContainer/SubViewportContainer/SubView
 func register_base_layer(scene: Node) -> void:
 	_base_layer = scene
 
+## Reaches SaveManager through the scene tree rather than its global autoload identifier.
+## SaveManager already references GameLayerMgr by its global identifier (for the layer
+## stack + save data), so referencing SaveManager back by global here would form a
+## SaveManager <-> GameLayerMgr static autoload cycle. Godot resolves such cyclic
+## autoload edges in a non-deterministic order, which intermittently leaves *other*
+## autoload globals (notably ProfileMgr / StatsMgr) unregistered when scene scripts
+## compile, surfacing as "Identifier not found" errors across the Icons & Minions UI.
+## The /root/ lookup resolves at runtime and keeps the relationship a one-way DAG edge
+## (see profile_manager.gd::_sibling for the full rationale).
+func _save_mgr() -> Node:
+	return get_node("/root/SaveManager")
+
 # ---------------------------------------------------------------------------
 # CyberGIRL open / close
 # ---------------------------------------------------------------------------
@@ -76,7 +88,7 @@ func open_cyber_girl() -> void:
 			var img: Image = tex.get_image()
 			if img != null:
 				img.resize(384, 216, Image.INTERPOLATE_LANCZOS)
-				SaveManager.set_cached_thumbnail(img)
+				_save_mgr().set_cached_thumbnail(img)
 
 	if _base_layer != null and is_instance_valid(_base_layer):
 		_base_layer.process_mode = Node.PROCESS_MODE_DISABLED
