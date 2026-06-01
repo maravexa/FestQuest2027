@@ -14,22 +14,20 @@ signal stats_changed
 const STATS_FILE: String = "stats.json"
 
 ## Campaign tier-unlock prerequisites: tier_id → {tier: prerequisite_tier_id, wins: count}.
-## "common" has no entry — it is always unlocked. Tournament is not a wins-gated tier.
-##   Odd    ← win 1 Common match
-##   Rare   ← win 5 Odd matches
-##   Exotic ← win 25 Rare matches
+## "common" has no entry — it is always unlocked.
+##   Odd        ← win 1 Common match
+##   Rare       ← win 5 Odd matches
+##   Exotic     ← win 25 Rare matches
+##   Tournament ← win 10 Exotic matches
 const TIER_PREREQS: Dictionary = {
 	"odd": {"tier": "common", "wins": 1},
 	"rare": {"tier": "odd", "wins": 5},
 	"exotic": {"tier": "rare", "wins": 25},
+	"tournament": {"tier": "exotic", "wins": 10},
 }
 
-## Campaign wins keyed by tier_id ("common" / "odd" / "rare" / "exotic").
+## Campaign wins keyed by tier_id ("common" / "odd" / "rare" / "exotic" / "tournament").
 var _campaign_wins: Dictionary = {}
-
-## Whether the Tournament tier has been unlocked (one-time doubloon purchase). Unlike the
-## rarity tiers (gated by win counts), Tournament is a flat unlock the player buys once.
-var _tournament_unlocked: bool = false
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -43,7 +41,6 @@ func _ready() -> void:
 ## Called by ProfileMgr.
 func reset_for_new_profile() -> void:
 	_campaign_wins.clear()
-	_tournament_unlocked = false
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -67,26 +64,14 @@ func get_campaign_wins(tier_id: String) -> int:
 # Tier-unlock gating (consumed by the Campaign menu)
 # ---------------------------------------------------------------------------
 
-## True when a Campaign rarity tier's win prerequisite is met. Tiers with no prereq
-## entry (Common) are always unlocked.
+## True when a Campaign tier's win prerequisite is met. Tiers with no prereq entry
+## (Common) are always unlocked. Tournament unlocks at 10 Exotic wins like any other
+## wins-gated tier.
 func is_tier_unlocked(tier_id: String) -> bool:
 	if not TIER_PREREQS.has(tier_id):
 		return true
 	var req: Dictionary = TIER_PREREQS[tier_id]
 	return get_campaign_wins(req["tier"]) >= int(req["wins"])
-
-## True once the player has purchased the Tournament unlock.
-func is_tournament_unlocked() -> bool:
-	return _tournament_unlocked
-
-## Marks the Tournament tier unlocked and persists it. The caller is responsible for
-## charging the doubloon cost (via CurrencyMgr) before calling this.
-func unlock_tournament() -> void:
-	if _tournament_unlocked:
-		return
-	_tournament_unlocked = true
-	_save_to_disk()
-	stats_changed.emit()
 
 ## Human-readable prerequisite for a locked tier, with current progress
 ## (e.g. "Win 5 Odd matches (2/5)"). Returns "" for always-unlocked tiers.
@@ -106,7 +91,6 @@ func get_unlock_requirement_text(tier_id: String) -> String:
 func serialize() -> Dictionary:
 	return {
 		"campaign_wins": _campaign_wins.duplicate(),
-		"tournament_unlocked": _tournament_unlocked,
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -114,7 +98,6 @@ func deserialize(data: Dictionary) -> void:
 	var wins: Dictionary = data.get("campaign_wins", {})
 	for key: String in wins.keys():
 		_campaign_wins[str(key)] = int(wins[key])
-	_tournament_unlocked = bool(data.get("tournament_unlocked", false))
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -149,4 +132,3 @@ func _load_from_disk() -> void:
 		var wins: Dictionary = (parsed as Dictionary).get("campaign_wins", {})
 		for key: String in wins.keys():
 			_campaign_wins[str(key)] = int(wins[key])
-		_tournament_unlocked = bool((parsed as Dictionary).get("tournament_unlocked", false))

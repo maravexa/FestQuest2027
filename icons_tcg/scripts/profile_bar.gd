@@ -15,6 +15,18 @@ extends Control
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
 const COMMON_DECK_DIR: String = "res://shared/data/decks/default_decks/"
 
+## The deck builder scene the Shop button opens (on its Shop tab).
+const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
+
+## Username text colour: light grey at rest, gold while the profile row is hovered.
+const USERNAME_COLOR: Color = Color(0.8, 0.8, 0.82)
+## Gold used for the Shop button and the profile-row hover highlight.
+const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
+## Brighter gold used for the lit/hover state of the Shop button and profile row.
+const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
+## Profile picture frame border colour at rest (gold on hover).
+const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
+
 ## Grey used for the bar's bottom border, matching the other grey UI borders (menu
 ## buttons / modal panels).
 const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
@@ -26,14 +38,22 @@ const BAR_BOTTOM: float = 134.0
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
 var _profile_pic: TextureRect = null
+var _profile_pic_frame: PanelContainer = null
 var _profile_name_label: Label = null
-var _doubloon_button: Button = null
+## The Shop button (right side) and the parts of its label whose colour reacts to hover.
+## It is a clickable PanelContainer (rather than a Button) so it sizes to its mixed content
+## — the "SHOP" text, a coin circle, and the doubloon count — and manages its own hover.
+var _shop_button: PanelContainer = null
+var _shop_label: Label = null
+var _doubloon_count_label: Label = null
 
 ## Modal overlays (built on demand).
 var _first_run_overlay: Control = null
 var _picture_picker: Control = null
 var _doubloon_editor: Control = null
 var _player_stats: Control = null
+## The deck builder opened by the Shop button (full-screen overlay above the menu).
+var _shop_overlay: Control = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -94,31 +114,29 @@ func _build_bar() -> void:
 	_profile_row.mouse_filter = Control.MOUSE_FILTER_STOP
 	_profile_row.tooltip_text = "Profile options"
 	_profile_row.gui_input.connect(_on_profile_row_input)
+	# Hovering the row highlights the username and the avatar frame border in gold.
+	_profile_row.mouse_entered.connect(_on_profile_row_hover.bind(true))
+	_profile_row.mouse_exited.connect(_on_profile_row_hover.bind(false))
 	bar.add_child(_profile_row)
 
 	# Square avatar.
-	var pic_frame: PanelContainer = PanelContainer.new()
-	var frame_style: StyleBoxFlat = StyleBoxFlat.new()
-	frame_style.bg_color = Color(0.12, 0.12, 0.18, 1.0)
-	frame_style.border_color = Color(0.5, 0.5, 0.6, 0.9)
-	frame_style.set_border_width_all(4)
-	frame_style.set_corner_radius_all(8)
-	pic_frame.add_theme_stylebox_override("panel", frame_style)
-	pic_frame.custom_minimum_size = Vector2(120, 120)
-	pic_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pic_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_profile_row.add_child(pic_frame)
+	_profile_pic_frame = PanelContainer.new()
+	_profile_pic_frame.add_theme_stylebox_override("panel", _pic_frame_style(PIC_FRAME_BORDER))
+	_profile_pic_frame.custom_minimum_size = Vector2(120, 120)
+	_profile_pic_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_profile_pic_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_profile_row.add_child(_profile_pic_frame)
 
 	_profile_pic = TextureRect.new()
 	_profile_pic.custom_minimum_size = Vector2(108, 108)
 	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pic_frame.add_child(_profile_pic)
+	_profile_pic_frame.add_child(_profile_pic)
 
 	_profile_name_label = Label.new()
 	_profile_name_label.add_theme_font_size_override("font_size", 60)
-	_profile_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_profile_name_label.add_theme_color_override("font_color", USERNAME_COLOR)
 	_profile_name_label.add_theme_constant_override("outline_size", 6)
 	_profile_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -131,20 +149,34 @@ func _build_bar() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
 
-	# --- Right: doubloon counter (a dev button — click to edit the total) ---
-	_doubloon_button = Button.new()
-	_doubloon_button.flat = true
-	_doubloon_button.focus_mode = Control.FOCUS_NONE
-	_doubloon_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_doubloon_button.tooltip_text = "Edit doubloons (dev)"
-	_doubloon_button.add_theme_font_size_override("font_size", 66)
-	_doubloon_button.add_theme_color_override("font_color", Color("#FFD24A"))
-	_doubloon_button.add_theme_color_override("font_hover_color", Color("#FFE89A"))
-	_doubloon_button.add_theme_color_override("font_focus_color", Color("#FFD24A"))
-	_doubloon_button.add_theme_constant_override("outline_size", 6)
-	_doubloon_button.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_doubloon_button.pressed.connect(_on_doubloon_button_pressed)
-	bar.add_child(_doubloon_button)
+	# --- Right: the Shop button (grey fill, gold border) — "SHOP" + a gold coin + the
+	# doubloon total. Opens the deck builder on its Shop tab. ---
+	_shop_button = PanelContainer.new()
+	_shop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_shop_button.tooltip_text = "Open the Shop"
+	_shop_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shop_button.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	# A click opens the Shop; hovering lifts the border + labels to the brighter gold.
+	_shop_button.gui_input.connect(_on_shop_button_input)
+	_shop_button.mouse_entered.connect(_on_shop_hover.bind(true))
+	_shop_button.mouse_exited.connect(_on_shop_hover.bind(false))
+	bar.add_child(_shop_button)
+
+	# The button's content (label + coin + count), padded by the panel's content margins.
+	var shop_content: HBoxContainer = HBoxContainer.new()
+	shop_content.alignment = BoxContainer.ALIGNMENT_CENTER
+	shop_content.add_theme_constant_override("separation", 12)
+	shop_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shop_button.add_child(shop_content)
+
+	_shop_label = _make_shop_text("SHOP")
+	shop_content.add_child(_shop_label)
+
+	# A gold coin: a small gold circle with a black border.
+	shop_content.add_child(MenuStyle.make_coin(40))
+
+	_doubloon_count_label = _make_shop_text("0")
+	shop_content.add_child(_doubloon_count_label)
 
 func _refresh_top_bar() -> void:
 	_refresh_doubloon_display()
@@ -154,8 +186,92 @@ func _on_doubloons_changed(_new_amount: int) -> void:
 	_refresh_doubloon_display()
 
 func _refresh_doubloon_display() -> void:
-	if _doubloon_button != null:
-		_doubloon_button.text = "Doubloons: %d" % CurrencyMgr.get_doubloons_raw()
+	if _doubloon_count_label != null:
+		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw())
+
+## A gold, outlined label used for the Shop button's "SHOP" text and doubloon count.
+func _make_shop_text(text: String) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 48)
+	label.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	label.add_theme_constant_override("outline_size", 6)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+## Grey-filled, gold-bordered stylebox for the Shop button (border colour varies by state).
+func _shop_button_style(border: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.22, 0.22, 0.24)
+	style.border_color = border
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 22
+	style.content_margin_right = 22
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+## The avatar frame's stylebox, parameterised by border colour (grey at rest, gold on hover).
+func _pic_frame_style(border: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.12, 0.18, 1.0)
+	style.border_color = border
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(8)
+	return style
+
+## Highlights the username + avatar frame border in gold while the profile row is hovered.
+func _on_profile_row_hover(hovering: bool) -> void:
+	if _profile_name_label != null:
+		_profile_name_label.add_theme_color_override(
+			"font_color", HIGHLIGHT_GOLD if hovering else USERNAME_COLOR)
+	if _profile_pic_frame != null:
+		_profile_pic_frame.add_theme_stylebox_override(
+			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else PIC_FRAME_BORDER))
+
+## Lifts the Shop button's border + label + count to the brighter gold on hover.
+func _on_shop_hover(hovering: bool) -> void:
+	var color: Color = HIGHLIGHT_GOLD_BRIGHT if hovering else HIGHLIGHT_GOLD
+	if _shop_button != null:
+		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
+	if _shop_label != null:
+		_shop_label.add_theme_color_override("font_color", color)
+	if _doubloon_count_label != null:
+		_doubloon_count_label.add_theme_color_override("font_color", color)
+
+# ---------------------------------------------------------------------------
+# Shop (deck builder opened on its Shop tab)
+# ---------------------------------------------------------------------------
+
+## Opens the Shop on a left click of the Shop button.
+func _on_shop_button_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_on_shop_button_pressed()
+
+func _on_shop_button_pressed() -> void:
+	if not ProfileMgr.has_profile():
+		_show_first_run()
+		return
+	if _shop_overlay != null:
+		return
+	var scene: PackedScene = load(DECK_BUILDER_PATH)
+	if scene == null:
+		push_warning("ProfileBar: could not load deck_builder.tscn")
+		return
+	var builder: Control = scene.instantiate()
+	# Set before add_child() so the builder's _ready() opens on the Shop tab.
+	builder.start_on_shop_tab = true
+	add_child(builder)
+	_shop_overlay = builder
+	builder.back_requested.connect(_close_shop)
+
+func _close_shop() -> void:
+	if _shop_overlay != null:
+		_shop_overlay.queue_free()
+		_shop_overlay = null
 
 func _refresh_profile_display() -> void:
 	if _profile_name_label == null:
@@ -412,14 +528,26 @@ func _open_profile_dropdown() -> void:
 	var menu: PopupMenu = PopupMenu.new()
 	menu.add_item("Change Profile Picture", 0)
 	menu.add_item("Player Stats", 2)
+	# The doubloon dev editor lives here now that the top-bar button opens the Shop.
+	menu.add_item("Edit Doubloons (dev)", 3)
 	menu.add_separator()
 	menu.add_item("Delete Account", 1)
+
+	# Dropdown text is twice the default size and scales with the screen so it stays
+	# readable across resolutions.
+	var screen_h: float = get_viewport().get_visible_rect().size.y
+	menu.add_theme_font_size_override("font_size", int(clamp(screen_h * 0.035, 24, 56)))
+	# Delete Account reads in red as the destructive option.
+	menu.set_item_custom_fg_color(menu.get_item_index(1), Color("#E04545"))
+
 	add_child(menu)
 	menu.id_pressed.connect(func(id: int) -> void:
 		if id == 0:
 			_show_picture_picker()
 		elif id == 2:
 			_show_player_stats()
+		elif id == 3:
+			_on_doubloon_button_pressed()
 		elif id == 1:
 			_confirm_delete_account()
 	)
