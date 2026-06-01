@@ -61,6 +61,85 @@ static func style_menu_button_colored(button: Button, color: Color, font_size: i
 	button.add_theme_stylebox_override("pressed", pressed)
 
 
+## Styles a primary "exit" button: red background, white border, white text. Builds on the
+## shared menu-button shape (call style_menu_button first), then recolours every state.
+static func style_exit_button(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		# Brighten the red a touch on hover so the button still reacts to the cursor.
+		style.bg_color = Color("#C0392B") if state == "hover" else (
+			Color("#7E1E16") if state == "pressed" else Color("#A02C20"))
+		style.border_color = Color.WHITE
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+## Styles a secondary "back" button: grey background, red border, red text. Builds on the
+## shared menu-button shape (call style_menu_button first), then recolours every state.
+static func style_back_button(button: Button) -> void:
+	var red: Color = Color("#C0392B")
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		style.bg_color = Color(0.32, 0.32, 0.34) if state == "hover" else (
+			Color(0.18, 0.18, 0.2) if state == "pressed" else Color(0.26, 0.26, 0.28))
+		# Hover keeps the lighter-border treatment, derived from the red border.
+		style.border_color = red.lightened(0.25) if state == "hover" else red
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", red.lightened(0.2))
+	button.add_theme_color_override("font_hover_color", red.lightened(0.4))
+	button.add_theme_color_override("font_pressed_color", red)
+
+
+## Normalizes a set of menu buttons to share one responsive font size: the largest size in
+## [min_size, max_size] whose text fits inside *every* button (both width and height, after
+## the buttons' content margins). Re-fits whenever any button is resized so the text stays
+## proportional across resolutions and uniform across the whole menu. Buttons should use
+## clip_text = true so their own text never inflates their layout width.
+static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int = 12) -> void:
+	for b: Variant in buttons:
+		var btn: Button = b as Button
+		if btn != null:
+			btn.resized.connect(_normalize_buttons_now.bind(buttons, max_size, min_size))
+	_normalize_buttons_now.bind(buttons, max_size, min_size).call_deferred()
+
+
+## Picks the common font size that fits every button and applies it to all of them. The
+## binding constraint is whichever button has the least room for its text; that button's
+## best fit becomes the shared size so no button clips. Only writes the override when the
+## size actually changes, so the relayout it triggers settles instead of looping.
+static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int) -> void:
+	var common: int = max_size
+	for b: Variant in buttons:
+		var btn: Button = b as Button
+		if btn == null or btn.text.is_empty():
+			continue
+		var font: Font = btn.get_theme_font("font")
+		if font == null:
+			continue
+		var avail_w: float = btn.size.x
+		var avail_h: float = btn.size.y
+		var sb: StyleBoxFlat = btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if sb != null:
+			avail_w -= sb.content_margin_left + sb.content_margin_right
+			avail_h -= sb.content_margin_top + sb.content_margin_bottom
+		if avail_w <= 0.0 or avail_h <= 0.0:
+			continue
+		var fit: int = min_size
+		for size: int in range(max_size, min_size - 1, -1):
+			var dims: Vector2 = font.get_string_size(btn.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+			if dims.x <= avail_w and dims.y <= avail_h:
+				fit = size
+				break
+		common = mini(common, fit)
+
+	for b: Variant in buttons:
+		var btn: Button = b as Button
+		if btn != null and btn.get_theme_font_size("font_size") != common:
+			btn.add_theme_font_size_override("font_size", common)
+
+
 ## Applies a black background to a PanelContainer root.
 static func apply_black_background(panel: PanelContainer) -> void:
 	var bg_style := StyleBoxFlat.new()

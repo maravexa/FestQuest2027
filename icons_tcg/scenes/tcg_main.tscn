@@ -10,50 +10,59 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_ctrl")
 
-[node name="CenterContainer" type="CenterContainer" parent="."]
+[node name="Frame" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 150
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 48
+
+[node name="Row" type="HBoxContainer" parent="Frame"]
 layout_mode = 2
 
-[node name="ContentColumn" type="VBoxContainer" parent="CenterContainer"]
+[node name="LeftSpacer" type="Control" parent="Frame/Row"]
 layout_mode = 2
-custom_minimum_size = Vector2(800, 0)
+size_flags_horizontal = 3
+
+[node name="ContentColumn" type="VBoxContainer" parent="Frame/Row"]
+layout_mode = 2
+size_flags_vertical = 3
 theme_override_constants/separation = 24
 
-[node name="TitleLabel" type="Label" parent="CenterContainer/ContentColumn"]
+[node name="TitleLabel" type="Label" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
 text = "ICONS & MINIONS"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 108
 
-[node name="Spacer" type="Control" parent="CenterContainer/ContentColumn"]
+[node name="CampaignButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "CAMPAIGN"
 
-[node name="CampaignButton" type="Button" parent="CenterContainer/ContentColumn"]
+[node name="QuickplayButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
-text = "Campaign"
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "QUICKPLAY vs AI"
 
-[node name="QuickplayButton" type="Button" parent="CenterContainer/ContentColumn"]
+[node name="ModsButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
-text = "Quickplay vs AI"
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "MODS"
 
-[node name="SandboxButton" type="Button" parent="CenterContainer/ContentColumn"]
+[node name="ExitButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2
-text = "Sandbox"
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "EXIT"
 
-[node name="DeckBuilderButton" type="Button" parent="CenterContainer/ContentColumn"]
+[node name="RightSpacer" type="Control" parent="Frame/Row"]
 layout_mode = 2
-text = "Deck Builder"
-theme_override_font_sizes/font_size = 32
-
-[node name="CardEditorButton" type="Button" parent="CenterContainer/ContentColumn"]
-layout_mode = 2
-text = "Card Editor"
-theme_override_font_sizes/font_size = 32
-
-[node name="BackButton" type="Button" parent="CenterContainer/ContentColumn"]
-layout_mode = 2
-text = "Back"
-theme_override_font_sizes/font_size = 32
+size_flags_horizontal = 3

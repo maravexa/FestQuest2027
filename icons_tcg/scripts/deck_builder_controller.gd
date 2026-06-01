@@ -14,6 +14,10 @@ extends PanelContainer
 
 signal back_requested
 
+## When true, the builder opens on the Shop tab instead of the Deck Builder tab. Set by the
+## launcher (e.g. the ProfileBar's Shop button) before add_child() so _ready() honours it.
+var start_on_shop_tab: bool = false
+
 ## Deck composition limits enforced by the builder. A legal deck is exactly
 ## DECK_SIZE cards with at most MAX_ICONS Icons and MAX_MINIONS Minions.
 const DECK_SIZE: int = 40
@@ -238,8 +242,8 @@ func _setup_right_panel() -> void:
 
 	_main_content.add_child(_right_panel)
 
-	# Start on the Deck Builder tab.
-	_set_active_tab(Tab.DECK_BUILDER)
+	# Start on the Shop tab when launched from the Shop button, otherwise Deck Builder.
+	_set_active_tab(Tab.SHOP if start_on_shop_tab else Tab.DECK_BUILDER)
 
 func _setup_preview_section(parent: VSplitContainer) -> void:
 	# Wrapper takes ~70% of the right-panel height (deck/shop section gets the rest)

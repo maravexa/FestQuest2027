@@ -15,6 +15,7 @@ const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
 const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
+const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
 
 ## Directory of pre-authored AI decks the Campaign draws opponents from.
 const CAMPAIGN_AI_DECKS_DIR: String = "res://shared/data/decks/default_decks/"
@@ -49,14 +50,12 @@ var _reward_multiplier: float = 1.0
 ## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
 var _campaign_tier_id: String = ""
 
-@onready var _title_label: Label = $CenterContainer/ContentColumn/TitleLabel
-@onready var _campaign_btn: Button = $CenterContainer/ContentColumn/CampaignButton
-@onready var _quickplay_btn: Button = $CenterContainer/ContentColumn/QuickplayButton
-@onready var _sandbox_btn: Button = $CenterContainer/ContentColumn/SandboxButton
-@onready var _deck_builder_btn: Button = $CenterContainer/ContentColumn/DeckBuilderButton
-@onready var _card_editor_btn: Button = $CenterContainer/ContentColumn/CardEditorButton
-@onready var _back_btn: Button = $CenterContainer/ContentColumn/BackButton
-@onready var _menu_container: CenterContainer = $CenterContainer
+@onready var _title_label: Label = $Frame/Row/ContentColumn/TitleLabel
+@onready var _campaign_btn: Button = $Frame/Row/ContentColumn/CampaignButton
+@onready var _quickplay_btn: Button = $Frame/Row/ContentColumn/QuickplayButton
+@onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
+@onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
+@onready var _menu_container: Control = $Frame
 
 ## The shared profile/doubloon top bar overlay.
 var _profile_bar: ProfileBar = null
@@ -67,6 +66,7 @@ var _battle_instance: Control = null
 var _deck_builder_instance: Control = null
 var _card_editor_instance: Control = null
 var _campaign_instance: Control = null
+var _mods_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
@@ -74,10 +74,8 @@ func _ready() -> void:
 	add_child(_profile_bar)
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
-	_sandbox_btn.pressed.connect(_on_sandbox_pressed)
-	_deck_builder_btn.pressed.connect(_on_deck_builder_pressed)
-	_card_editor_btn.pressed.connect(_on_card_editor_pressed)
-	_back_btn.pressed.connect(_on_back_pressed)
+	_mods_btn.pressed.connect(_on_mods_pressed)
+	_exit_btn.pressed.connect(_on_back_pressed)
 
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
@@ -89,9 +87,22 @@ func _setup_tcg_menu_styling() -> void:
 	# Title — large, centered (tripled: 36 → 108)
 	MenuStyle.style_heading(_title_label, "ICONS & MINIONS", 108)
 
-	# Menu buttons — large, uniform width, centered
-	for btn: Button in [_campaign_btn, _quickplay_btn, _sandbox_btn, _deck_builder_btn, _card_editor_btn, _back_btn]:
-		MenuStyle.style_menu_button(btn, 22, 350, 50)
+	# Menu buttons span the title's width and split the remaining height evenly: fill the
+	# column horizontally (its width is set by the title), expand to share the vertical
+	# space, and drop any fixed min size so the layout — not the text — drives their shape.
+	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn, _exit_btn]
+	for btn: Button in buttons:
+		MenuStyle.style_menu_button(btn)
+		btn.size_flags_horizontal = Control.SIZE_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2.ZERO
+		btn.clip_text = true
+
+	# EXIT reads as the destructive/leave action: red fill, white border + text.
+	MenuStyle.style_exit_button(_exit_btn)
+
+	# Normalize the text to one large, responsive size shared by every button.
+	MenuStyle.normalize_button_fonts(buttons, 120, 16)
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:
@@ -121,19 +132,63 @@ func _on_quickplay_pressed() -> void:
 	_reward_multiplier = 1.0
 	_show_guild_select()
 
+func _on_mods_pressed() -> void:
+	_show_mods()
+
+## Launched from the Mods submenu (sandbox plays a Sandbox-mode match through the shared
+## guild-select → battle flow, which returns to the Mods submenu when it ends).
 func _on_sandbox_pressed() -> void:
 	_sandbox_mode = true
 	_campaign_mode = false
 	_show_guild_select()
 
-func _on_deck_builder_pressed() -> void:
-	_show_deck_builder()
-
-func _on_card_editor_pressed() -> void:
-	_show_card_editor()
-
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()
+
+# ---------------------------------------------------------------------------
+# Submenu navigation helpers — the active "menu" is the Mods submenu when it is open,
+# otherwise the main menu. Sub-flows (guild select, battle, deck builder, card editor)
+# hide whichever is active and restore it when they finish, so a flow launched from Mods
+# returns to Mods rather than dropping back to the main menu.
+# ---------------------------------------------------------------------------
+
+func _hide_current_menu() -> void:
+	if _mods_instance != null:
+		_mods_instance.visible = false
+	else:
+		_menu_container.visible = false
+
+func _restore_after_submenu() -> void:
+	if _mods_instance != null:
+		_mods_instance.visible = true
+	else:
+		_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Mods submenu flow (sandbox / deck builder / card editor)
+# ---------------------------------------------------------------------------
+
+func _show_mods() -> void:
+	_menu_container.visible = false
+
+	var mods_scene: PackedScene = load(MODS_PATH)
+	if mods_scene == null:
+		push_warning("TCGMainController: could not load mods.tscn")
+		_menu_container.visible = true
+		return
+
+	_mods_instance = mods_scene.instantiate()
+	add_child(_mods_instance)
+	_mods_instance.back_requested.connect(_on_mods_back)
+	_mods_instance.sandbox_requested.connect(_on_sandbox_pressed)
+	_mods_instance.deck_builder_requested.connect(_show_deck_builder)
+	_mods_instance.card_editor_requested.connect(_show_card_editor)
+
+func _on_mods_back() -> void:
+	if _mods_instance:
+		_mods_instance.queue_free()
+		_mods_instance = null
+	_menu_container.visible = true
 
 # ---------------------------------------------------------------------------
 # Campaign flow
@@ -308,12 +363,12 @@ func _deck_representative_guild(deck: DeckDefinition) -> Constants.GuildFaction:
 # ---------------------------------------------------------------------------
 
 func _show_deck_builder() -> void:
-	_menu_container.visible = false
+	_hide_current_menu()
 
 	var db_scene: PackedScene = load(DECK_BUILDER_PATH)
 	if db_scene == null:
 		push_warning("TCGMainController: could not load deck_builder.tscn")
-		_menu_container.visible = true
+		_restore_after_submenu()
 		return
 
 	_deck_builder_instance = db_scene.instantiate()
@@ -324,19 +379,19 @@ func _on_deck_builder_back() -> void:
 	if _deck_builder_instance:
 		_deck_builder_instance.queue_free()
 		_deck_builder_instance = null
-	_menu_container.visible = true
+	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------
 # Card editor flow
 # ---------------------------------------------------------------------------
 
 func _show_card_editor() -> void:
-	_menu_container.visible = false
+	_hide_current_menu()
 
 	var ce_scene: PackedScene = load(CARD_EDITOR_PATH)
 	if ce_scene == null:
 		push_warning("TCGMainController: could not load card_editor.tscn")
-		_menu_container.visible = true
+		_restore_after_submenu()
 		return
 
 	_card_editor_instance = ce_scene.instantiate()
@@ -347,19 +402,19 @@ func _on_card_editor_back() -> void:
 	if _card_editor_instance:
 		_card_editor_instance.queue_free()
 		_card_editor_instance = null
-	_menu_container.visible = true
+	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------
 # Guild selection flow
 # ---------------------------------------------------------------------------
 
 func _show_guild_select() -> void:
-	_menu_container.visible = false
+	_hide_current_menu()
 
 	var gs_scene: PackedScene = load(GUILD_SELECT_PATH)
 	if gs_scene == null:
 		push_warning("TCGMainController: could not load guild_select.tscn")
-		_menu_container.visible = true
+		_restore_after_submenu()
 		return
 
 	# Quickplay shows only Season 25; Sandbox shows all available seasons.
@@ -379,7 +434,7 @@ func _on_guild_select_back() -> void:
 	if _guild_select_instance:
 		_guild_select_instance.queue_free()
 		_guild_select_instance = null
-	_menu_container.visible = true
+	_restore_after_submenu()
 
 func _on_guild_select_start(config: Dictionary) -> void:
 	_last_match_config = config
@@ -395,7 +450,7 @@ func _on_guild_select_start(config: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _start_battle(config: Dictionary) -> void:
-	_menu_container.visible = false
+	_hide_current_menu()
 	# The profile/doubloon top bar belongs on the title and Campaign screens, not in the
 	# game view — hide it for the duration of the match (restored in _on_battle_finished).
 	if _profile_bar != null:
@@ -405,7 +460,7 @@ func _start_battle(config: Dictionary) -> void:
 	var battle_scene: PackedScene = load(battle_path)
 	if battle_scene == null:
 		push_warning("TCGMainController: could not load card_battle.tscn")
-		_menu_container.visible = true
+		_restore_after_submenu()
 		return
 
 	_battle_instance = battle_scene.instantiate()
@@ -485,7 +540,7 @@ func _on_battle_finished(_result: String, action: String) -> void:
 		"change_guild":
 			_show_guild_select()
 		_:
-			_menu_container.visible = true
+			_restore_after_submenu()
 
 ## Computes the base doubloon reward for a finished match, scaled by the player's
 ## remaining HP. Returns 0 unless the match was a victory. The Campaign tier
