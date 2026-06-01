@@ -32,6 +32,21 @@ const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 const PICKER_COLUMNS: int = 5
 const PICKER_CELL: int = 160
 
+## Campaign rarity tiers shown in the Stats table and charts, in order, with the bright tier
+## colours used on the bounty posters (bronze / silver / gold / purple).
+const STAT_TIERS: Array[Dictionary] = [
+	{"id": "common", "label": "Common", "color": Color("#CD7F32")},
+	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD")},
+	{"id": "rare", "label": "Rare", "color": Color("#E8B923")},
+	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD")},
+]
+
+## The Tournament tier (red), folded into the donut charts only so a ring sums to the grand
+## total (matches played); it is not broken out as its own table row.
+const TOURNAMENT_DONUT_TIER: Dictionary = {
+	"id": "tournament", "label": "Tournament", "color": Color("#C0392B"),
+}
+
 ## Index of the tab currently shown.
 var _active_tab: int = 0
 
@@ -334,7 +349,8 @@ func _on_picture_changed(_card_id: StringName) -> void:
 	_refresh_pic_preview()
 
 # ---------------------------------------------------------------------------
-# Stats tab — the saved-progress summary, large and filling the screen
+# Stats tab — a left "Stats" panel (60%) with the summary + campaign table, beside a right
+# "Charts" panel (40%) with win/loss donuts and faction heatmaps.
 # ---------------------------------------------------------------------------
 
 func _build_stats_page() -> Control:
@@ -345,65 +361,253 @@ func _build_stats_page() -> Control:
 	margin.add_theme_constant_override("margin_right", 40)
 	page.add_child(margin)
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 16)
-	margin.add_child(column)
+	# Left 60% : right 40% via a 3 : 2 stretch split.
+	var split: HBoxContainer = HBoxContainer.new()
+	split.add_theme_constant_override("separation", 24)
+	margin.add_child(split)
 
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Player Stats", 48)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	column.add_child(title)
+	var left_panel: Control = _build_stats_summary_panel()
+	left_panel.size_flags_stretch_ratio = 3.0
+	split.add_child(left_panel)
 
-	# Two-column grid that stretches to fill the width (the value column expands), so the
-	# table grows with the resolution rather than sitting in a fixed-width panel.
+	var right_panel: Control = _build_charts_panel()
+	right_panel.size_flags_stretch_ratio = 2.0
+	split.add_child(right_panel)
+
+	return page
+
+## Builds the left "Stats" panel: the summary rows, the total matches played, and the campaign
+## wins/losses table by rarity.
+func _build_stats_summary_panel() -> Control:
+	var built: Dictionary = _build_titled_panel("Stats")
+	var panel: PanelContainer = built["panel"]
+	var content: VBoxContainer = built["content"]
+
+	# Summary rows, ending with the total matches played sitting just above the table.
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 60)
-	grid.add_theme_constant_override("v_separation", 14)
+	grid.add_theme_constant_override("v_separation", 12)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_child(grid)
+	content.add_child(grid)
 
 	_add_stat_row(grid, "Current Doubloons", str(CurrencyMgr.get_doubloons_raw()))
 	_add_stat_row(grid, "Lifetime Doubloons", str(CurrencyMgr.get_lifetime_doubloons()))
 	_add_stat_row(grid, "Unique Cards Unlocked", str(CardCollectionMgr.get_unique_card_count()))
+	_add_stat_row(grid, "Total Matches Played", str(StatsMgr.get_total_matches_played()))
 
-	_add_stat_section(grid, "Campaign Wins")
-	_add_stat_row(grid, "    Common", str(StatsMgr.get_campaign_wins("common")))
-	_add_stat_row(grid, "    Odd", str(StatsMgr.get_campaign_wins("odd")))
-	_add_stat_row(grid, "    Rare", str(StatsMgr.get_campaign_wins("rare")))
-	_add_stat_row(grid, "    Exotic", str(StatsMgr.get_campaign_wins("exotic")))
+	content.add_child(_build_campaign_table())
 
-	# Push the table to the top; the remaining space fills as the resolution grows.
+	# Push everything to the top; the remaining space fills as the resolution grows.
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(spacer)
+	content.add_child(spacer)
+	return panel
 
-	return page
+## Builds the campaign wins/losses table: a Rarity | Wins | Losses grid with one row per rarity
+## tier (the rarity name in its tier colour) and a bottom Total row whose win count is gold.
+func _build_campaign_table() -> Control:
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 40)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-## Appends a label/value pair as one row of the stats table (text twice the old 16px size).
+	_add_table_cell(grid, "Rarity", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_LEFT, 26)
+	_add_table_cell(grid, "Wins", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_RIGHT, 26)
+	_add_table_cell(grid, "Losses", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_RIGHT, 26)
+
+	for tier: Dictionary in STAT_TIERS:
+		var tier_id: String = tier["id"]
+		_add_table_cell(grid, tier["label"], tier["color"], HORIZONTAL_ALIGNMENT_LEFT, 30)
+		_add_table_cell(grid, str(StatsMgr.get_campaign_wins(tier_id)), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+		_add_table_cell(grid, str(StatsMgr.get_campaign_losses(tier_id)), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+
+	# Total row — the win count is the gold "total campaign wins" figure.
+	_add_table_cell(grid, "Total", HIGHLIGHT_GOLD, HORIZONTAL_ALIGNMENT_LEFT, 32)
+	_add_table_cell(grid, str(StatsMgr.get_total_campaign_wins()), HIGHLIGHT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 32)
+	_add_table_cell(grid, str(StatsMgr.get_total_campaign_losses()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 32)
+
+	return grid
+
+## Builds the right "Charts" panel: win donut, win-by-faction heatmap, loss donut, and
+## loss-by-faction heatmap, stacked top-to-bottom inside a scroll view.
+func _build_charts_panel() -> Control:
+	var built: Dictionary = _build_titled_panel("Charts")
+	var panel: PanelContainer = built["panel"]
+	var content: VBoxContainer = built["content"]
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 18)
+	scroll.add_child(col)
+
+	col.add_child(_build_chart_section("Campaign Wins", _build_rarity_donut(true)))
+	col.add_child(_build_chart_section("Wins by Faction", _build_faction_heatmap(StatsMgr.get_wins_by_faction())))
+	col.add_child(_build_chart_section("Campaign Losses", _build_rarity_donut(false)))
+	col.add_child(_build_chart_section("Losses by Faction", _build_faction_heatmap(StatsMgr.get_losses_by_faction())))
+
+	return panel
+
+## A donut of campaign wins (or losses) broken down by rarity tier, with the grand total in the
+## hole. Tournament is folded in as a red segment so the ring sums to the total.
+func _build_rarity_donut(is_wins: bool) -> Control:
+	var donut: DonutChart = DonutChart.new()
+	donut.custom_minimum_size = Vector2(0, 180)
+	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var tiers: Array = STAT_TIERS.duplicate()
+	tiers.append(TOURNAMENT_DONUT_TIER)
+	var segments: Array = []
+	for tier: Dictionary in tiers:
+		var count: int = StatsMgr.get_campaign_wins(tier["id"]) if is_wins else StatsMgr.get_campaign_losses(tier["id"])
+		segments.append({"value": float(count), "color": tier["color"]})
+
+	var total: int = StatsMgr.get_total_campaign_wins() if is_wins else StatsMgr.get_total_campaign_losses()
+	donut.set_segments(segments, str(total), Color.WHITE)
+	return donut
+
+## A heatmap of campaign wins/losses by enemy faction: one row per campaign (S25) faction, each
+## tinted with that faction's primary colour at an intensity proportional to its count.
+func _build_faction_heatmap(data: Dictionary) -> Control:
+	var factions: Array[int] = _campaign_factions(data)
+	var max_count: int = 1
+	for f: int in factions:
+		max_count = maxi(max_count, int(data.get(f, 0)))
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	for f: int in factions:
+		col.add_child(_build_heatmap_row(f, int(data.get(f, 0)), max_count))
+	return col
+
+## One heatmap row: a bar tinted with the faction's primary colour (alpha scaled by its share of
+## the busiest faction), carrying the faction name on the left and its count on the right.
+func _build_heatmap_row(faction: int, count: int, max_count: int) -> Control:
+	var faction_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5))
+	var intensity: float = float(count) / float(max_count) if max_count > 0 else 0.0
+	var alpha: float = lerpf(0.12, 1.0, intensity)
+
+	var row: PanelContainer = PanelContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(faction_color.r, faction_color.g, faction_color.b, alpha)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	row.add_theme_stylebox_override("panel", style)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	row.add_child(hbox)
+	hbox.add_child(_heatmap_label(Constants.GUILD_DISPLAY_NAMES.get(faction, "Unknown"),
+		HORIZONTAL_ALIGNMENT_LEFT, true))
+	hbox.add_child(_heatmap_label(str(count), HORIZONTAL_ALIGNMENT_RIGHT, false))
+	return row
+
+## A white, black-outlined label used inside a heatmap row so it reads on any faction colour.
+func _heatmap_label(text: String, align: HorizontalAlignment, expand: bool) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.horizontal_alignment = align
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_constant_override("outline_size", 3)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	if expand:
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+## The factions shown on the heatmaps: every S25 (campaign) guild, plus any other faction that
+## actually appears in the data (so recorded results are never silently dropped).
+func _campaign_factions(data: Dictionary) -> Array[int]:
+	var factions: Array[int] = []
+	for f: Variant in Constants.GUILD_SEASON_MAP.keys():
+		if Constants.GUILD_SEASON_MAP[f] == Constants.Season.S25:
+			factions.append(int(f))
+	for f: Variant in data.keys():
+		if int(f) not in factions:
+			factions.append(int(f))
+	return factions
+
+## A captioned chart section: a centred title above the chart body.
+func _build_chart_section(title: String, body: Control) -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 6)
+	var cap: Label = Label.new()
+	cap.text = title
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_theme_font_size_override("font_size", 22)
+	cap.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
+	box.add_child(cap)
+	box.add_child(body)
+	return box
+
+## Builds a bordered panel with a gold title, returning {"panel": PanelContainer, "content":
+## VBoxContainer} so callers can append into the content column below the title.
+func _build_titled_panel(title_text: String) -> Dictionary:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.08, 0.12)
+	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 20
+	style.content_margin_right = 20
+	style.content_margin_top = 16
+	style.content_margin_bottom = 16
+	panel.add_theme_stylebox_override("panel", style)
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	panel.add_child(content)
+
+	var header: Label = Label.new()
+	header.text = title_text
+	header.add_theme_font_size_override("font_size", 36)
+	header.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	content.add_child(header)
+
+	return {"panel": panel, "content": content}
+
+## Appends a label/value pair as one row of the summary grid.
 func _add_stat_row(grid: GridContainer, label_text: String, value_text: String) -> void:
 	var name_lbl: Label = Label.new()
 	name_lbl.text = label_text
-	name_lbl.add_theme_font_size_override("font_size", 32)
+	name_lbl.add_theme_font_size_override("font_size", 30)
 	name_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	grid.add_child(name_lbl)
 
 	var value_lbl: Label = Label.new()
 	value_lbl.text = value_text
-	value_lbl.add_theme_font_size_override("font_size", 32)
+	value_lbl.add_theme_font_size_override("font_size", 30)
 	value_lbl.add_theme_color_override("font_color", Color.WHITE)
 	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(value_lbl)
 
-## Appends a section header row (a highlighted label spanning the first column).
-func _add_stat_section(grid: GridContainer, text: String) -> void:
-	var header: Label = Label.new()
-	header.text = text
-	header.add_theme_font_size_override("font_size", 34)
-	header.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	grid.add_child(header)
-	grid.add_child(Control.new())
+## Appends one table cell label, coloured and aligned. Right-aligned cells expand to push their
+## number to the column's right edge.
+func _add_table_cell(grid: GridContainer, text: String, color: Color, align: HorizontalAlignment, font_size: int) -> void:
+	var label: Label = Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.horizontal_alignment = align
+	if align == HORIZONTAL_ALIGNMENT_RIGHT:
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(label)
 
 # ---------------------------------------------------------------------------
 # Settings tab — Audio / Video stubs + Delete Profile

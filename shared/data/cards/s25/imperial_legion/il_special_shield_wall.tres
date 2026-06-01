@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures gain +3 defense for 1 turn"
+description = "All friendly creatures gain +2 SHD for 1 turn."
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_special_shield_wall"
 card_name = "Shield Wall"
-rarity = 2
+rarity = 1
 card_class = 3
 subclass = "Scroll"
 hp = 0

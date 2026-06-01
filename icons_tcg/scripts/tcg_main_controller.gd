@@ -337,6 +337,11 @@ func _deck_representative_guild(deck: DeckDefinition) -> Constants.GuildFaction:
 			best = guild as Constants.GuildFaction
 	return best
 
+## The faction of the current Campaign match's opponent, read from the active match config, or
+## -1 when unknown. Used to attribute a recorded win/loss to the enemy guild for the heatmaps.
+func _campaign_opponent_faction() -> int:
+	return int(_last_match_config.get("opponent_guild", -1))
+
 # ---------------------------------------------------------------------------
 # Deck builder flow
 # ---------------------------------------------------------------------------
@@ -472,10 +477,18 @@ func _start_battle(config: Dictionary) -> void:
 		battle.is_campaign_mode = _campaign_mode
 		battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
 
-func _on_battle_finished(_result: String, action: String) -> void:
+func _on_battle_finished(result: String, action: String) -> void:
 	# Doubloons for a won match are awarded at match-end via the battle's
 	# reward_provider (see _award_match_doubloons), so the win is paid out and shown
 	# on the post-game screen the moment the match concludes.
+	#
+	# Forfeiting an in-progress Campaign match (quitting before it resolves) never reaches the
+	# reward provider, so score it as a loss here against the bounty's faction. A natural defeat
+	# is already recorded by the reward provider; exiting the post-game screen ("exit") is not a
+	# new loss, so only "forfeit" counts.
+	if result == "forfeit" and _campaign_mode and _campaign_tier_id != "":
+		StatsMgr.record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
@@ -552,11 +565,14 @@ func _compute_base_reward(match_manager: TCGMatchManager) -> int:
 ## can display it. Returns 0 unless the just-finished match was a victory. Wired as
 ## the battle's reward_provider and invoked the moment the match concludes.
 func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
-	# A Campaign victory advances the rarity-tier unlock track, independent of the
-	# doubloon payout (a win at 0 reward still counts toward the next tier).
-	if _campaign_mode and _campaign_tier_id != "" and match_manager != null \
-			and match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
-		StatsMgr.record_campaign_win(_campaign_tier_id)
+	# A Campaign victory advances the rarity-tier unlock track, independent of the doubloon
+	# payout (a win at 0 reward still counts toward the next tier). A defeat is scored as a loss.
+	# Both are tallied against the opponent's faction for the Stats screen heatmaps.
+	if _campaign_mode and _campaign_tier_id != "" and match_manager != null:
+		if match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
+			StatsMgr.record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
+		elif match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
+			StatsMgr.record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
 
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:

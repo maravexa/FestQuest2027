@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures gain +3 attack for 1 turn."
+description = "All friendly creatures gain +2 DMG for 1 turn."
 element = 4
 
 [resource]

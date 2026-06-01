@@ -144,6 +144,46 @@ static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int,
 			btn.add_theme_font_size_override("font_size", final_size)
 
 
+## Normalizes a set of labels to share one responsive font size: the largest size in
+## [min_size, max_size] whose text fits inside *every* label's current width. Mirrors
+## normalize_button_fonts for plain labels (e.g. the Campaign posters' titles), re-fitting on
+## resize so the size stays proportional across resolutions and identical across the set. The
+## labels should use clip_text = true so their own text never inflates their layout width.
+static func normalize_label_fonts(labels: Array, max_size: int, min_size: int = 10) -> void:
+	for l: Variant in labels:
+		var lbl: Label = l as Label
+		if lbl != null:
+			lbl.resized.connect(_normalize_labels_now.bind(labels, max_size, min_size))
+	_normalize_labels_now.bind(labels, max_size, min_size).call_deferred()
+
+
+## Picks the common font size that fits every label and applies it to all of them. The binding
+## constraint is whichever label has the least width for its text. Only writes the override when
+## the size actually changes, so the relayout it triggers settles instead of looping.
+static func _normalize_labels_now(labels: Array, max_size: int, min_size: int) -> void:
+	var common: int = max_size
+	for l: Variant in labels:
+		var lbl: Label = l as Label
+		if lbl == null or lbl.text.is_empty():
+			continue
+		var font: Font = lbl.get_theme_font("font")
+		if font == null:
+			continue
+		var avail_w: float = lbl.size.x
+		if avail_w <= 0.0:
+			continue
+		var fit: int = min_size
+		for size: int in range(max_size, min_size - 1, -1):
+			if font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= avail_w:
+				fit = size
+				break
+		common = mini(common, fit)
+	for l: Variant in labels:
+		var lbl: Label = l as Label
+		if lbl != null and lbl.get_theme_font_size("font_size") != common:
+			lbl.add_theme_font_size_override("font_size", common)
+
+
 ## Gold used for the doubloon coin face.
 const COIN_GOLD: Color = Color("#FFD24A")
 

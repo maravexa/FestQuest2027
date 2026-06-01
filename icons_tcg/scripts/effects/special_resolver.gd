@@ -44,7 +44,11 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results)
 
 		&"il_special_fortify":
-			_aoe_heal(friendly, 3, false, false, results)
+			# All friendly +3 SHD (defense) for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("defense", 3, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
 
 		&"il_special_conscription":
 			# All friendly MINIONS +2 ATK for 2 turns
@@ -63,15 +67,16 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_shield_wall":
-			# All friendly +3 DEF for 2 turns
+			# All friendly +2 SHD (defense) for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 3, 2)
+				creature.apply_buff("defense", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 25, "freeze", results)
+			# 50% chance to apply its Frost effect (freeze) on each enemy hit.
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 50, "freeze", results)
 
 		&"mg_special_chain_lightning":
 			# 4 storm to primary, then the bolt chains 2 storm to up to 2 adjacent
@@ -96,22 +101,24 @@ static func resolve_special(
 					results["total_damage"] += adj_dr["damage"]
 
 		&"mg_special_firestorm":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 25, "burn", results)
+			# 50% chance to apply its Fire effect (burn) on each enemy hit.
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 50, "burn", results)
 
 		&"mg_special_thunderstorm":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 25, "stun", results)
+			# 50% chance to apply its Storm effect (stun) on each enemy hit.
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 50, "stun", results)
 
 		&"mg_special_arcane_barrier":
-			# All friendly +2 SHD for 1 turn
+			# All friendly gain 50% resistance to all damage types for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 1)
+				creature.apply_damage_resist_buff(0.5, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"mg_special_mana_surge":
-			# All friendly +3 ATK for 1 turn
+			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 3, 1)
+				creature.apply_buff("attack", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -334,18 +341,17 @@ static func resolve_special(
 			_aoe_heal(friendly, 4, false, false, results)
 
 		&"gg_special_feast_of_champions":
-			# Heal all to full, clear all negatives, grant +1 ATK +1 DEF for rest of match (99 turns)
+			# Heal all friendly to full HP and grant +1 to all four base stats
+			# (HP / ATK / DEF / SPD) for 1 turn.
 			for creature: TCGCardInstance in friendly:
 				if not creature.is_alive():
 					continue
 				var healed: int = creature.max_hp - creature.current_hp
 				creature.current_hp = creature.max_hp
-				creature.element_stacks.clear()
-				creature.is_stunned = false
-				creature.is_frozen = false
-				creature.lost_turn_count = 0
-				creature.apply_buff("attack", 1, 99)
-				creature.apply_buff("defense", 1, 99)
+				creature.apply_buff("hp", 1, 1)
+				creature.apply_buff("attack", 1, 1)
+				creature.apply_buff("defense", 1, 1)
+				creature.apply_buff("speed", 1, 1)
 				results["targets_hit"].append({"creature": creature, "healed": healed})
 				results["total_healed"] += healed
 			results["special_effect"] = "feast"

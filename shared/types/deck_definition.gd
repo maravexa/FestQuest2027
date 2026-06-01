@@ -62,8 +62,9 @@ func is_legal(min_cards: int, max_cards: int) -> bool:
 ## The deck's rarity tier is read from its name prefix (e.g. "COMMON -- Bards College"):
 ##   COMMON → first COMMON minion, ODD → first ODD minion,
 ##   RARE → first RARE Icon, EXOTIC → first EXOTIC Icon.
-## Any deck without a recognized tier prefix (themed/custom decks) falls back to the
-## first card in the list — as does a tiered deck that contains no matching card.
+## Any deck without a recognized tier prefix (themed/custom decks) — and any tiered deck with
+## no matching card — falls back to its first Icon, then its first minion, and only then to the
+## first card in the list, so a profile picture is never a Special or Gear card.
 ## Requires access to the CardDatabase autoload.
 func get_profile_card_id(card_db: Node) -> StringName:
 	if card_ids.is_empty():
@@ -83,7 +84,14 @@ func get_profile_card_id(card_db: Node) -> StringName:
 
 	if match_id != &"":
 		return match_id
-	# Fallback: the first card in the list.
+	# Fallback: prefer an Icon, then a minion, so a profile picture is only ever a creature —
+	# never a Special or Gear card. Only when the deck has neither does it use the first card.
+	var icon_id: StringName = _first_card_of_class(card_db, Constants.CardClass.ICON)
+	if icon_id != &"":
+		return icon_id
+	var minion_id: StringName = _first_card_of_class(card_db, Constants.CardClass.MINION)
+	if minion_id != &"":
+		return minion_id
 	return card_ids[0]
 
 ## Returns this deck's rarity tier as an uppercase string parsed from deck_name
@@ -103,6 +111,17 @@ func _first_card_matching(card_db: Node, rarity: Constants.Rarity, card_class: C
 		if card == null:
 			continue
 		if card.rarity == rarity and card.card_class == card_class:
+			return cid
+	return &""
+
+## Returns the id of the first card in the list with the given card class (any rarity),
+## or &"" if none is present.
+func _first_card_of_class(card_db: Node, card_class: Constants.CardClass) -> StringName:
+	for cid: StringName in card_ids:
+		var card: CardDefinition = card_db.get_card(cid)
+		if card == null:
+			continue
+		if card.card_class == card_class:
 			return cid
 	return &""
 
