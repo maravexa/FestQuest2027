@@ -17,15 +17,6 @@ const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
 
-## Directory of pre-authored AI decks the Campaign draws opponents from.
-const CAMPAIGN_AI_DECKS_DIR: String = "res://shared/data/decks/default_decks/"
-
-## Campaign tier id -> deck-name tag. Common/Odd/Rare opponents are drawn from
-## decks whose deck_name begins with the matching tag (e.g. "COMMON -- ..."). The
-## Exotic tier has no tag and draws from the untagged decks (Fury of the Empress,
-## Arcane Academy, ...), preserving the existing Exotic playlist.
-const TIER_DECK_TAG: Dictionary = {"common": "COMMON", "odd": "ODD", "rare": "RARE"}
-
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
 
@@ -88,12 +79,13 @@ func _setup_tcg_menu_styling() -> void:
 	MenuStyle.apply_black_background(self)
 
 	# Title — three coloured words over transparent containers, each glyph painted in its
-	# own colour with a thick text outline (font size kept at 108).
+	# own colour with a thick text outline (font size kept at 108). The outline is doubled
+	# (8 → 16) for a much heavier text border.
 	# ICONS: purple text / thick gold outline. &: light-grey text / white outline.
 	# MINIONS: bronze text / thick silver outline.
-	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 8, 108)
-	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 8, 108)
-	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 8, 108)
+	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 16, 108)
+	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 16, 108)
+	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 16, 108)
 
 	# Menu buttons span the title's width and split the remaining height evenly: fill the
 	# column horizontally (its width is set by the title), expand to share the vertical
@@ -249,17 +241,17 @@ func _on_campaign_back() -> void:
 		_campaign_instance = null
 	_menu_container.visible = true
 
-## Launches a Campaign match for the chosen tier: the player's active deck against a
-## randomly chosen Season 25 AI deck, with the tier's doubloon-reward multiplier. No
-## deck-selection screen — both decks are decided here.
-func _on_campaign_tier_selected(tier_id: String, multiplier: float) -> void:
+## Launches a Campaign match for the chosen tier: the player's active deck against the AI deck
+## the Campaign screen rolled for that bounty, with the tier's doubloon-reward multiplier. No
+## deck-selection screen — the opponent deck is inherited from the bounty, the player deck is
+## their active deck.
+func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition) -> void:
 	var player_deck: DeckDefinition = _resolve_player_deck()
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck available for Campaign")
 		return
-	var opponent_deck: DeckDefinition = _campaign_opponent_deck(tier_id)
 	if opponent_deck == null:
-		push_warning("TCGMainController: no AI deck found for Campaign tier '%s'" % tier_id)
+		push_warning("TCGMainController: Campaign bounty supplied no AI deck for tier '%s'" % tier_id)
 		return
 
 	_campaign_mode = true
@@ -273,11 +265,13 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float) -> void:
 	_last_match_config = config
 	_start_battle(config)
 
-## Re-shows the Campaign menu after a Campaign match ends, leaving Campaign mode.
+## Re-shows the Campaign menu after a Campaign match ends, leaving Campaign mode. Re-rolls the
+## bounties so a fresh set of opponents (and their deck previews) is shown on return.
 func _return_to_campaign() -> void:
 	_campaign_mode = false
 	if _campaign_instance != null:
 		_campaign_instance.visible = true
+		_campaign_instance.reroll_bounties()
 	else:
 		_menu_container.visible = true
 
@@ -325,56 +319,6 @@ func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefi
 		"opponent_guild": _deck_representative_guild(opponent_deck),
 		"season_filter": [Constants.Season.S25],
 	}
-
-## Picks a random AI deck for the given Campaign tier from the pre-authored deck
-## directory. Common/Odd/Rare select decks whose deck_name carries the matching tag
-## (COMMON/ODD/RARE); Exotic (and any unmapped tier) selects the untagged decks,
-## preserving the existing Exotic playlist. Returns null when no decks exist at all.
-func _campaign_opponent_deck(tier_id: String) -> DeckDefinition:
-	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
-	if all_decks.is_empty():
-		return null
-	var pool: Array[DeckDefinition] = []
-	if TIER_DECK_TAG.has(tier_id):
-		var tag: String = TIER_DECK_TAG[tier_id]
-		for deck: DeckDefinition in all_decks:
-			if deck.deck_name.begins_with(tag):
-				pool.append(deck)
-	else:
-		# Exotic / fallback: the untagged decks only (the original Exotic playlist).
-		for deck: DeckDefinition in all_decks:
-			if not _is_tier_tagged(deck.deck_name):
-				pool.append(deck)
-	if pool.is_empty():
-		push_warning("TCGMainController: no decks for tier '%s'; using full pool" % tier_id)
-		pool = all_decks
-	return pool[randi() % pool.size()]
-
-## Loads every DeckDefinition .tres from the Campaign AI decks directory.
-func _load_campaign_ai_decks() -> Array[DeckDefinition]:
-	var decks: Array[DeckDefinition] = []
-	var dir: DirAccess = DirAccess.open(CAMPAIGN_AI_DECKS_DIR)
-	if dir == null:
-		push_warning("TCGMainController: cannot open '%s'" % CAMPAIGN_AI_DECKS_DIR)
-		return decks
-	dir.list_dir_begin()
-	var fname: String = dir.get_next()
-	while fname != "":
-		if fname.ends_with(".tres") and not dir.current_is_dir():
-			var deck: DeckDefinition = load(CAMPAIGN_AI_DECKS_DIR + fname) as DeckDefinition
-			if deck != null:
-				decks.append(deck)
-		fname = dir.get_next()
-	dir.list_dir_end()
-	return decks
-
-## True when a deck name carries a Campaign tier tag (COMMON/ODD/RARE), i.e. it
-## belongs to a rarity tier rather than the untagged Exotic playlist.
-func _is_tier_tagged(deck_name: String) -> bool:
-	for tag: String in TIER_DECK_TAG.values():
-		if deck_name.begins_with(tag):
-			return true
-	return false
 
 ## Picks the guild that best represents a deck (its most common card faction), used to
 ## drive board theme and identity styling for player decks that carry no stored guild.
@@ -544,15 +488,18 @@ func _on_battle_finished(_result: String, action: String) -> void:
 	# Campaign matches return to the Campaign menu rather than the deck-select flow.
 	if _campaign_mode:
 		if action == "play_again":
-			# Fresh random S25 opponent, same active player deck and tier multiplier.
-			var player_deck: DeckDefinition = _resolve_player_deck()
-			var opponent_deck: DeckDefinition = _campaign_opponent_deck(_campaign_tier_id)
-			if player_deck != null and opponent_deck != null:
-				var cfg: Dictionary = _build_campaign_config(player_deck, opponent_deck)
-				_last_match_config = cfg
-				_start_battle(cfg)
-			else:
-				_return_to_campaign()
+			# Replay this bounty's matchup: reuse the originally inherited decks (fresh AI
+			# personality) rather than rolling a new opponent — the next-deck roll lives on the
+			# Campaign screen and only changes on return to the board.
+			var cfg: Dictionary = _last_match_config.duplicate()
+			var ai_personality: AIPersonality = AIPersonality.new()
+			var modes: Array = Constants.AIPersonalityMode.values()
+			ai_personality.mode = modes[randi() % modes.size()]
+			ai_personality.difficulty_tier = 2
+			ai_personality.personality_id = &"campaign_ai"
+			cfg["ai_personality"] = ai_personality
+			_last_match_config = cfg
+			_start_battle(cfg)
 		else:
 			_return_to_campaign()
 		return
