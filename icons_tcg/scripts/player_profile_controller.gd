@@ -41,12 +41,6 @@ const STAT_TIERS: Array[Dictionary] = [
 	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD")},
 ]
 
-## The Tournament tier (red), folded into the donut charts only so a ring sums to the grand
-## total (matches played); it is not broken out as its own table row.
-const TOURNAMENT_DONUT_TIER: Dictionary = {
-	"id": "tournament", "label": "Tournament", "color": Color("#C0392B"),
-}
-
 ## Index of the tab currently shown.
 var _active_tab: int = 0
 
@@ -350,7 +344,7 @@ func _on_picture_changed(_card_id: StringName) -> void:
 
 # ---------------------------------------------------------------------------
 # Stats tab — a left "Stats" panel (60%) with the summary + campaign table, beside a right
-# "Charts" panel (40%) with win/loss donuts and faction heatmaps.
+# charts panel (40%) with a 2×2 grid of rarity/faction win/loss donut charts.
 # ---------------------------------------------------------------------------
 
 func _build_stats_page() -> Control:
@@ -396,16 +390,20 @@ func _build_stats_summary_panel() -> Control:
 	_add_stat_row(grid, "Unique Cards Unlocked", str(CardCollectionMgr.get_unique_card_count()))
 	_add_stat_row(grid, "Total Matches Played", str(StatsMgr.get_total_matches_played()))
 
-	content.add_child(_build_campaign_table())
-
-	# Push everything to the top; the remaining space fills as the resolution grows.
+	# Push the win/loss table to the bottom of the panel.
 	var spacer: Control = Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(spacer)
+
+	# Horizontal border between the summary stats above and the win/loss table below.
+	content.add_child(HSeparator.new())
+
+	content.add_child(_build_campaign_table())
 	return panel
 
-## Builds the campaign wins/losses table: a Rarity | Wins | Losses grid with one row per rarity
-## tier (the rarity name in its tier colour) and a bottom Total row whose win count is gold.
+## Builds the campaign wins/losses table: a (blank) | Win N | Loss N title line over one row per
+## rarity tier (the rarity name and its win/loss counts all in that tier's colour). The title
+## line carries the grand totals — "Win N" in dark green, "Loss N" in dark red.
 func _build_campaign_table() -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 3
@@ -413,121 +411,93 @@ func _build_campaign_table() -> Control:
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	_add_table_cell(grid, "Rarity", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_LEFT, 26)
-	_add_table_cell(grid, "Wins", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_RIGHT, 26)
-	_add_table_cell(grid, "Losses", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_RIGHT, 26)
+	# Title line: blank rarity column, then the grand totals coloured like their charts factions —
+	# wins in Trashfighters green, losses in Imperial Legion red.
+	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
+	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
+	_add_table_cell(grid, "", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_LEFT, 26)
+	_add_table_cell(grid, "Win %d" % StatsMgr.get_total_campaign_wins(), win_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
+	_add_table_cell(grid, "Loss %d" % StatsMgr.get_total_campaign_losses(), loss_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
 
 	for tier: Dictionary in STAT_TIERS:
 		var tier_id: String = tier["id"]
-		_add_table_cell(grid, tier["label"], tier["color"], HORIZONTAL_ALIGNMENT_LEFT, 30)
-		_add_table_cell(grid, str(StatsMgr.get_campaign_wins(tier_id)), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 30)
-		_add_table_cell(grid, str(StatsMgr.get_campaign_losses(tier_id)), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 30)
-
-	# Total row — the win count is the gold "total campaign wins" figure.
-	_add_table_cell(grid, "Total", HIGHLIGHT_GOLD, HORIZONTAL_ALIGNMENT_LEFT, 32)
-	_add_table_cell(grid, str(StatsMgr.get_total_campaign_wins()), HIGHLIGHT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 32)
-	_add_table_cell(grid, str(StatsMgr.get_total_campaign_losses()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 32)
+		var tier_color: Color = tier["color"]
+		_add_table_cell(grid, tier["label"], tier_color, HORIZONTAL_ALIGNMENT_LEFT, 30)
+		_add_table_cell(grid, str(StatsMgr.get_campaign_wins(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+		_add_table_cell(grid, str(StatsMgr.get_campaign_losses(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
 
 	return grid
 
-## Builds the right "Charts" panel: win donut, win-by-faction heatmap, loss donut, and
-## loss-by-faction heatmap, stacked top-to-bottom inside a scroll view.
+## Builds the right charts panel: a 2×2 grid of donut charts — rarity and faction breakdowns of
+## Campaign wins on the top row, losses on the bottom. No panel title; only the donuts and their
+## per-chart captions are shown.
 func _build_charts_panel() -> Control:
-	var built: Dictionary = _build_titled_panel("Charts")
-	var panel: PanelContainer = built["panel"]
-	var content: VBoxContainer = built["content"]
+	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.08, 0.12)
+	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 20
+	style.content_margin_right = 20
+	style.content_margin_top = 16
+	style.content_margin_bottom = 16
+	panel.add_theme_stylebox_override("panel", style)
 
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(scroll)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 18)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(grid)
 
-	var col: VBoxContainer = VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 18)
-	scroll.add_child(col)
-
-	col.add_child(_build_chart_section("Campaign Wins", _build_rarity_donut(true)))
-	col.add_child(_build_chart_section("Wins by Faction", _build_faction_heatmap(StatsMgr.get_wins_by_faction())))
-	col.add_child(_build_chart_section("Campaign Losses", _build_rarity_donut(false)))
-	col.add_child(_build_chart_section("Losses by Faction", _build_faction_heatmap(StatsMgr.get_losses_by_faction())))
+	grid.add_child(_build_chart_section("Campaign Wins [Rarity]", _build_rarity_donut(true)))
+	grid.add_child(_build_chart_section("Campaign Wins [Faction]", _build_faction_donut(StatsMgr.get_wins_by_faction())))
+	grid.add_child(_build_chart_section("Campaign Losses [Rarity]", _build_rarity_donut(false)))
+	grid.add_child(_build_chart_section("Campaign Losses [Faction]", _build_faction_donut(StatsMgr.get_losses_by_faction())))
 
 	return panel
 
-## A donut of campaign wins (or losses) broken down by rarity tier, with the grand total in the
-## hole. Tournament is folded in as a red segment so the ring sums to the total.
+## A donut of campaign wins (or losses) broken down by rarity tier — one segment per tier
+## (Common / Odd / Rare / Exotic) in its tier colour. No total is folded into the ring.
 func _build_rarity_donut(is_wins: bool) -> Control:
 	var donut: DonutChart = DonutChart.new()
 	donut.custom_minimum_size = Vector2(0, 180)
 	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var tiers: Array = STAT_TIERS.duplicate()
-	tiers.append(TOURNAMENT_DONUT_TIER)
 	var segments: Array = []
-	for tier: Dictionary in tiers:
+	for tier: Dictionary in STAT_TIERS:
 		var count: int = StatsMgr.get_campaign_wins(tier["id"]) if is_wins else StatsMgr.get_campaign_losses(tier["id"])
 		segments.append({"value": float(count), "color": tier["color"]})
 
-	var total: int = StatsMgr.get_total_campaign_wins() if is_wins else StatsMgr.get_total_campaign_losses()
-	donut.set_segments(segments, str(total), Color.WHITE)
+	donut.set_segments(segments, "", Color.WHITE)
 	return donut
 
-## A heatmap of campaign wins/losses by enemy faction: one row per campaign (S25) faction, each
-## tinted with that faction's primary colour at an intensity proportional to its count.
-func _build_faction_heatmap(data: Dictionary) -> Control:
-	var factions: Array[int] = _campaign_factions(data)
-	var max_count: int = 1
-	for f: int in factions:
-		max_count = maxi(max_count, int(data.get(f, 0)))
+## A donut of campaign wins (or losses) broken down by enemy faction — one segment per faction
+## with a recorded result, tinted with that faction's primary colour.
+func _build_faction_donut(data: Dictionary) -> Control:
+	var donut: DonutChart = DonutChart.new()
+	donut.custom_minimum_size = Vector2(0, 180)
+	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
-	var col: VBoxContainer = VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
-	for f: int in factions:
-		col.add_child(_build_heatmap_row(f, int(data.get(f, 0)), max_count))
-	return col
+	var segments: Array = []
+	for f: int in _campaign_factions(data):
+		var count: int = int(data.get(f, 0))
+		if count <= 0:
+			continue
+		var color: Color = Constants.GUILD_FILL_COLORS.get(f, Color(0.5, 0.5, 0.5))
+		segments.append({"value": float(count), "color": color})
 
-## One heatmap row: a bar tinted with the faction's primary colour (alpha scaled by its share of
-## the busiest faction), carrying the faction name on the left and its count on the right.
-func _build_heatmap_row(faction: int, count: int, max_count: int) -> Control:
-	var faction_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5))
-	var intensity: float = float(count) / float(max_count) if max_count > 0 else 0.0
-	var alpha: float = lerpf(0.12, 1.0, intensity)
+	donut.set_segments(segments, "", Color.WHITE)
+	return donut
 
-	var row: PanelContainer = PanelContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(faction_color.r, faction_color.g, faction_color.b, alpha)
-	style.set_corner_radius_all(4)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
-	row.add_theme_stylebox_override("panel", style)
-
-	var hbox: HBoxContainer = HBoxContainer.new()
-	row.add_child(hbox)
-	hbox.add_child(_heatmap_label(Constants.GUILD_DISPLAY_NAMES.get(faction, "Unknown"),
-		HORIZONTAL_ALIGNMENT_LEFT, true))
-	hbox.add_child(_heatmap_label(str(count), HORIZONTAL_ALIGNMENT_RIGHT, false))
-	return row
-
-## A white, black-outlined label used inside a heatmap row so it reads on any faction colour.
-func _heatmap_label(text: String, align: HorizontalAlignment, expand: bool) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.horizontal_alignment = align
-	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.add_theme_constant_override("outline_size", 3)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	if expand:
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return label
-
-## The factions shown on the heatmaps: every S25 (campaign) guild, plus any other faction that
-## actually appears in the data (so recorded results are never silently dropped).
+## The factions considered for the faction donuts: every S25 (campaign) guild, plus any other
+## faction that actually appears in the data (so recorded results are never silently dropped).
 func _campaign_factions(data: Dictionary) -> Array[int]:
 	var factions: Array[int] = []
 	for f: Variant in Constants.GUILD_SEASON_MAP.keys():
@@ -542,6 +512,7 @@ func _campaign_factions(data: Dictionary) -> Array[int]:
 func _build_chart_section(title: String, body: Control) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 6)
 	var cap: Label = Label.new()
 	cap.text = title
