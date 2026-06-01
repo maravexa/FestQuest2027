@@ -47,6 +47,15 @@ All AI decisions use scoring functions that combine personality weights + deck p
 - _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend)
 - _score_gear_target(): protect key synergy pieces
 
+## Spawn Placement Strategy
+
+WHAT to spawn is scored above; WHERE it lands is chosen by `TCGBoardState.get_spawn_slot(is_player, row, prefer_adjacent)`. The slot is resolved live against the current board each time a creature is placed (in `tcg_match_manager._run_ai_play_phase`), so the rank adapts as it fills.
+
+- **Spaced (default):** Minions/Icons fill every-other slot first (evens, then odds), and the first pass only takes slots with no occupied neighbour. On the 9-slot front row this seats the first 5 creatures at 0,2,4,6,8 before backfilling 1,3,5,7; the 4-slot back row seats Icons at 0,2 before 1,3. This keeps creatures off each other's shoulders so a single splash hit can't catch two at once while the rank is sparse.
+- **Adjacent (FORMATION-style):** Cards whose adjacency auras reward neighbours (detected via `AuraCalculator.wants_adjacent_placement` → currently the `FORMATION` keyword) do the opposite — they pick the empty slot with the most occupied neighbours, ideally landing *between* two allies for the max +2 bonus. With nothing to hug yet they seed centrally so later formation cards can cluster on both sides.
+
+Example (Imperial Legion): non-formation cards like Huntress spread out across the rank, while Recruits and Royals slot into the gaps between them to maximise the Formation shield bonus.
+
 ## 18 Guild Flavors
 
 ### Imperial: Siege (momentum), Formation (stat wall), Hunters (anti-undead)

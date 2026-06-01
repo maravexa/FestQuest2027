@@ -1,6 +1,6 @@
 ## TCGBoardState — tracks the current state of a match in progress.
 ## Match-scoped: created fresh each game, never persisted.
-## Board has spatial layout: front row (5 slots) and back row (3 slots) per side.
+## Board has spatial layout: front row (9 slots) and back row (4 slots) per side.
 class_name TCGBoardState
 extends RefCounted
 
@@ -118,6 +118,74 @@ func get_first_empty_slot(is_player: bool, row: Constants.BoardRow) -> int:
 	for i: int in range(slots.size()):
 		if slots[i] == null:
 			return i
+	return -1
+
+## Chooses a spawn slot using a spacing strategy, returning the slot index or -1 if full.
+## prefer_adjacent (FORMATION-style adjacency auras): hug existing allies, ideally
+## landing between two so the bonus is maximised. Otherwise spread out — fill every-other
+## slot first (avoiding splash-damage clusters) before backfilling the gaps.
+func get_spawn_slot(is_player: bool, row: Constants.BoardRow, prefer_adjacent: bool) -> int:
+	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	var size: int = slots.size()
+
+	var empty: Array[int] = []
+	for i: int in range(size):
+		if slots[i] == null:
+			empty.append(i)
+	if empty.is_empty():
+		return -1
+
+	if prefer_adjacent:
+		# FORMATION-style: maximise occupied neighbours (prefer sitting between two allies).
+		var best_slot: int = -1
+		var best_adj: int = -1
+		for i: int in empty:
+			var adj: int = _count_occupied_neighbors(slots, i)
+			if adj > best_adj:
+				best_adj = adj
+				best_slot = i
+		# No allies to hug yet — seed centrally so later formation cards cluster on both sides.
+		if best_adj <= 0:
+			return _nearest_empty_to(slots, size / 2)
+		return best_slot
+
+	# Spaced strategy: every-other slots first (evens, then odds).
+	var order: Array[int] = []
+	for i: int in range(0, size, 2):
+		order.append(i)
+	for i: int in range(1, size, 2):
+		order.append(i)
+
+	# First pass: only slots with no occupied neighbour (genuine spacing).
+	for i: int in order:
+		if slots[i] == null and _count_occupied_neighbors(slots, i) == 0:
+			return i
+	# Second pass: backfill remaining gaps, still in every-other order.
+	for i: int in order:
+		if slots[i] == null:
+			return i
+	return -1
+
+## Counts occupied immediate neighbours (slot-1, slot+1) of an index within a row array.
+static func _count_occupied_neighbors(slots: Array, index: int) -> int:
+	var count: int = 0
+	if index > 0 and slots[index - 1] != null:
+		count += 1
+	if index < slots.size() - 1 and slots[index + 1] != null:
+		count += 1
+	return count
+
+## Returns the empty slot closest to target (expanding outward), or -1 if none.
+static func _nearest_empty_to(slots: Array, target: int) -> int:
+	if target >= 0 and target < slots.size() and slots[target] == null:
+		return target
+	for dist: int in range(1, slots.size()):
+		var left: int = target - dist
+		if left >= 0 and slots[left] == null:
+			return left
+		var right: int = target + dist
+		if right < slots.size() and slots[right] == null:
+			return right
 	return -1
 
 # ---------------------------------------------------------------------------
