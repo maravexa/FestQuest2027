@@ -173,17 +173,7 @@ func _build_bar() -> void:
 	shop_content.add_child(_shop_label)
 
 	# A gold coin: a small gold circle with a black border.
-	var coin: Panel = Panel.new()
-	coin.custom_minimum_size = Vector2(40, 40)
-	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var coin_style: StyleBoxFlat = StyleBoxFlat.new()
-	coin_style.bg_color = HIGHLIGHT_GOLD
-	coin_style.border_color = Color.BLACK
-	coin_style.set_border_width_all(3)
-	coin_style.set_corner_radius_all(20)
-	coin.add_theme_stylebox_override("panel", coin_style)
-	shop_content.add_child(coin)
+	shop_content.add_child(MenuStyle.make_coin(40))
 
 	_doubloon_count_label = _make_shop_text("0")
 	shop_content.add_child(_doubloon_count_label)

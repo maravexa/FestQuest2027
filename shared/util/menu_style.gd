@@ -140,6 +140,27 @@ static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int)
 			btn.add_theme_font_size_override("font_size", common)
 
 
+## Gold used for the doubloon coin face.
+const COIN_GOLD: Color = Color("#FFD24A")
+
+## Builds a doubloon coin: a gold circle with a black border, sized to `diameter`. Used by
+## the ProfileBar's Shop button and the Campaign posters' reward lines. Mouse-transparent
+## and shrink-centered so it drops cleanly into a row beside text.
+static func make_coin(diameter: int) -> Panel:
+	var coin: Panel = Panel.new()
+	coin.custom_minimum_size = Vector2(diameter, diameter)
+	coin.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = COIN_GOLD
+	style.border_color = Color.BLACK
+	style.set_border_width_all(maxi(2, int(round(diameter / 13.0))))
+	style.set_corner_radius_all(int(round(diameter / 2.0)))
+	coin.add_theme_stylebox_override("panel", style)
+	return coin
+
+
 ## Applies a black background to a PanelContainer root.
 static func apply_black_background(panel: PanelContainer) -> void:
 	var bg_style := StyleBoxFlat.new()
