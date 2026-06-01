@@ -64,7 +64,9 @@ static func _score_spawn(
 	if card.definition.card_class == Constants.CardClass.ICON:
 		target_row = Constants.BoardRow.BACK
 
-	var slot: int = board_state.get_first_empty_slot(false, target_row)
+	# Spaced placement to dodge splash damage; FORMATION-style cards cluster instead.
+	var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
+	var slot: int = board_state.get_spawn_slot(false, target_row, prefer_adjacent)
 	if slot < 0:
 		return {}
 

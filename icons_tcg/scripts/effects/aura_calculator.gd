@@ -127,6 +127,16 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 	return descriptions
 
 # ---------------------------------------------------------------------------
+# Placement helpers
+# ---------------------------------------------------------------------------
+
+## True if a creature carries an adjacency-based aura (FORMATION) and therefore
+## benefits from being placed next to allies. The AI uses this to decide between
+## clustering (return true) and spacing out (return false) on spawn.
+static func wants_adjacent_placement(card: TCGCardInstance) -> bool:
+	return card.has_keyword(&"FORMATION")
+
+# ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
 

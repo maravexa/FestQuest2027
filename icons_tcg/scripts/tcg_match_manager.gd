@@ -559,8 +559,10 @@ func _run_ai_play_phase() -> void:
 				if cost > active_spawn_points:
 					continue
 				var target_row: Constants.BoardRow = action.get("row", Constants.BoardRow.FRONT)
-				# Always resolve to an empty slot — the AI's pre-chosen slot may be occupied
-				var slot: int = board_state.get_first_empty_slot(false, target_row)
+				# Resolve the slot live against the current board: spread minions out to
+				# dodge splash damage, but cluster FORMATION-style cards beside allies.
+				var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
+				var slot: int = board_state.get_spawn_slot(false, target_row, prefer_adjacent)
 				if slot < 0:
 					continue
 				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
