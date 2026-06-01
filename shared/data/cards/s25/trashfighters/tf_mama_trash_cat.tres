@@ -13,12 +13,13 @@ speed_modifier = 1
 script = ExtResource("2_ability")
 ability_name = "Scavenger"
 description = "Heal 1 HP per turn"
-keyword = &"SCAVENGER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Nightmist"
-description = "50% chance to dodge"
+description = "30% chance to dodge"
+keyword = &"DODGE"
+dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")
