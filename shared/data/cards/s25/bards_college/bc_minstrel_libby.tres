@@ -5,7 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Battle Cry"
+ability_name = "Battle Song"
+description = "Ally cards gain +1 DMG"
+keyword = &"VALOR"
 damage_modifier = 2
 attack_type = 1
 element = 4
@@ -20,6 +22,8 @@ resist_percent = 0.5
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Healing Melody"
+description = "All allies heal +1 HP at the start of each turn"
+keyword = &"MENDING"
 shield_modifier = 2
 attack_type = 1
 element = 4

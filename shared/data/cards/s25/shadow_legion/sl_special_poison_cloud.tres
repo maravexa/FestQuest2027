@@ -12,7 +12,7 @@ damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 3
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 

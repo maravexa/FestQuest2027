@@ -131,7 +131,7 @@ static func resolve_special(
 			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 1, results)
 
 		&"bc_special_pyrotechnics":
-			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 2, results)
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 3, results)
 
 		&"bc_special_encore":
 			# All friendly +1 combat turn for 1 turn (speed feeds into combat_turns_remaining)
@@ -194,9 +194,9 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
-			# All friendly +2 DMG for 2 turns
+			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2)
+				creature.apply_buff("attack", 2, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -297,7 +297,7 @@ static func resolve_special(
 
 		# ── Gourmet Guild ──────────────────────────────────────────────────
 		&"gg_special_kitchen_fire":
-			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 1, results)
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 2, results)
 
 		&"gg_special_spice_bomb":
 			_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)

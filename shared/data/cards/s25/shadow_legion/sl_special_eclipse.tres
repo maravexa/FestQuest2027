@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "All friendly creatures gain +2 DMG for 2 turns."
+description = "All friendly creatures gain +2 DMG for 1 turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -21,7 +21,7 @@ script = ExtResource("1_carddef")
 id = &"sl_special_eclipse"
 card_name = "Eclipse"
 season = 0
-rarity = 2
+rarity = 1
 card_class = 3
 subclass = "Special"
 faction = 5

@@ -117,7 +117,7 @@ const KEYWORDS: Array[StringName] = [
 	# Gourmet Guild
 	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College
-	&"GRACEFUL_TRANSITIONS",
+	&"GRACEFUL_TRANSITIONS", &"MENDING",
 	# Shadow Legion
 	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
 	# Special effect keywords
@@ -163,7 +163,7 @@ const ALL_KEYWORDS: Array[StringName] = [
 	# Gourmet Guild
 	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College
-	&"GRACEFUL_TRANSITIONS",
+	&"GRACEFUL_TRANSITIONS", &"MENDING",
 	# Shadow Legion
 	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
 	# Special effect keywords
