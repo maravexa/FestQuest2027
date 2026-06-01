@@ -21,6 +21,9 @@ var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
+# When > 0, cards are sized so this many fit across the grid's current width (recomputed on
+# resize) instead of using the fixed _card_size. Lets the deck builder fit N cards per panel.
+var _target_columns: int = 0
 
 # When overridden, the grid is built from exactly these CardDefinitions instead of the full
 # CardDatabase catalogue. Lets callers (e.g. the Conjure menu, the deck builder's deck grid)
@@ -46,7 +49,9 @@ var _count_label: Label = null
 # Pending visibility for the count label, honoured even when set before the node enters the
 # tree (before _build_ui has created _count_label). Applied in _build_ui.
 var _count_label_visible: bool = true
-var _filter_bar: HBoxContainer = null
+var _filter_bar: BoxContainer = null
+# Pending vertical-layout request, honoured even when set before _setup_filter_bar runs.
+var _filter_bar_vertical: bool = false
 var _card_grid_scroll: ScrollContainer = null
 var _card_grid: FlowContainer = null
 var _loading_label: Label = null
@@ -158,6 +163,43 @@ func set_compact_mode(enabled: bool) -> void:
 		_refresh_card_grid()
 	# If still loading, new _card_size will be used for remaining batches;
 	# _hide_loading_indicator() applies it to all cards before first refresh.
+
+## Size cards so exactly `columns` fit across the grid's current width, recomputed whenever the
+## grid resizes. Pass 0 to revert to the fixed _card_size (set_compact_mode). Used by the deck
+## builder to keep 4 cards per 40%-wide panel regardless of resolution.
+func set_target_columns(columns: int) -> void:
+	_target_columns = columns
+	if _card_grid_scroll != null and not _card_grid_scroll.resized.is_connected(_recompute_card_size):
+		_card_grid_scroll.resized.connect(_recompute_card_size)
+	_recompute_card_size()
+
+## Recomputes _card_size from the grid width so _target_columns cards fit across, and applies it
+## to the pool. No-op when not in target-columns mode or before the grid has been laid out.
+func _recompute_card_size() -> void:
+	if _target_columns <= 0 or _card_grid_scroll == null or _card_grid == null:
+		return
+	var avail: float = _card_grid_scroll.size.x
+	if avail < 50.0:
+		return  # not laid out yet — the resized signal will call us again
+	var h_sep: float = float(_card_grid.get_theme_constant("h_separation"))
+	var scrollbar: float = 16.0  # leave room for the vertical scrollbar
+	var usable: float = avail - scrollbar - h_sep * float(_target_columns - 1)
+	var card_w: float = floorf(usable / float(_target_columns))
+	card_w = maxf(card_w, 60.0)
+	# Keep the standard 240:340 card proportions.
+	var new_size: Vector2 = Vector2(card_w, card_w * 340.0 / 240.0)
+	if new_size.is_equal_approx(_card_size):
+		return
+	_card_size = new_size
+	for entry: Dictionary in _card_pool:
+		entry.instance.custom_minimum_size = _card_size
+
+## Switch the filter bar between a wide horizontal layout (default) and a vertical stack, for
+## hosting it in a narrow side column. Safe to call before the node enters the tree.
+func set_filter_bar_vertical(enabled: bool) -> void:
+	_filter_bar_vertical = enabled
+	if _filter_bar != null:
+		_filter_bar.vertical = enabled
 
 ## Returns the count label so parents can position it elsewhere if needed.
 func get_count_label() -> Label:
@@ -332,6 +374,8 @@ func _setup_filter_bar() -> void:
 	_filter_bar = HBoxContainer.new()
 	_filter_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_filter_bar.add_theme_constant_override("separation", 24)
+	# Honour a vertical layout requested before the node entered the tree (narrow side column).
+	_filter_bar.vertical = _filter_bar_vertical
 
 	var padded: MarginContainer = MarginContainer.new()
 	padded.add_theme_constant_override("margin_left", 12)

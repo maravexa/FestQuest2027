@@ -59,6 +59,11 @@ var _doubloon_count_label: Label = null
 ## the ProfileBar that lives INSIDE the Player Profile screen so it can't reopen itself.
 var navigation_enabled: bool = true
 
+## When false, clicking the Shop button does NOTHING. Set false on the ProfileBar that lives
+## INSIDE the deck builder (which already IS the Shop) so the button is a no-op there — clicking
+## it would otherwise spawn a second deck builder and reload the whole card catalogue (~10s).
+var shop_navigation_enabled: bool = true
+
 ## Modal overlays (built on demand).
 var _first_run_overlay: Control = null
 ## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
@@ -276,6 +281,9 @@ func _on_shop_button_input(event: InputEvent) -> void:
 		_on_shop_button_pressed()
 
 func _on_shop_button_pressed() -> void:
+	# No-op inside the deck builder itself — it already is the Shop.
+	if not shop_navigation_enabled:
+		return
 	if not ProfileMgr.has_profile():
 		_show_first_run()
 		return
