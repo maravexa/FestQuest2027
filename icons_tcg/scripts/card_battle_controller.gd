@@ -256,7 +256,7 @@ func setup_match(
 
 	_connect_signals()
 	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter)
-	_game_board.setup(match_manager.board_state, player_guild, opponent_guild)
+	_game_board.setup(match_manager.board_state, player_guild, opponent_guild, player_deck, opponent_deck)
 	_force_all_containers_transparent()
 
 	call_deferred("_start_match")

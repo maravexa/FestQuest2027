@@ -60,7 +60,7 @@ func _build_ui() -> void:
 
 	_preview_label = Label.new()
 	_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview_label.add_theme_font_size_override("font_size", 12)
+	_preview_label.add_theme_font_size_override("font_size", 24)
 	_preview_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_preview_label.clip_text = true
 	_preview_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -106,7 +106,7 @@ func _build_ui() -> void:
 	_log_text.selection_enabled = true
 	_log_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_text.add_theme_font_size_override("normal_font_size", 12)
+	_log_text.add_theme_font_size_override("normal_font_size", 24)
 	log_scroll.add_child(_log_text)
 
 # ---------------------------------------------------------------------------
