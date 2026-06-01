@@ -85,11 +85,13 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
 
-	# Point the standalone managers at the new (empty) profile, then seed it.
-	CurrencyMgr.reset_for_new_profile(STARTER_DOUBLOONS)
-	StatsMgr.reset_for_new_profile()
-	DeckMgr.reload_for_profile()
-	CardCollectionMgr.reset_for_new_profile(starter_deck_path)
+	# Point the standalone managers at the new (empty) profile, then seed it. These
+	# siblings are reached by node path rather than their autoload identifiers — see
+	# _sibling() for why.
+	_sibling("CurrencyMgr").reset_for_new_profile(STARTER_DOUBLOONS)
+	_sibling("StatsMgr").reset_for_new_profile()
+	_sibling("DeckMgr").reload_for_profile()
+	_sibling("CardCollectionMgr").reset_for_new_profile(starter_deck_path)
 
 	# Also save the chosen starter as a ready-to-play deck in the Deck Builder, and
 	# mark it the active deck so Campaign matches have a deck to play with until the
@@ -99,8 +101,9 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 		var deck: DeckDefinition = DeckDefinition.new()
 		deck.deck_name = starter.deck_name
 		deck.card_ids = starter.card_ids.duplicate()
-		DeckMgr.save_deck(deck)
-		DeckMgr.set_active_deck(StringName(deck.deck_name))
+		var deck_mgr: Node = _sibling("DeckMgr")
+		deck_mgr.save_deck(deck)
+		deck_mgr.set_active_deck(StringName(deck.deck_name))
 
 	# The new profile has no custom cards yet; clear any previously-loaded ones.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
@@ -119,10 +122,10 @@ func delete_active_profile() -> void:
 	_save_active()
 
 	# Drop all in-memory progress so the next first run starts clean.
-	CurrencyMgr.reset_for_new_profile(0)
-	StatsMgr.reset_for_new_profile()
-	DeckMgr.reload_for_profile()
-	CardCollectionMgr.reset_for_new_profile("")
+	_sibling("CurrencyMgr").reset_for_new_profile(0)
+	_sibling("StatsMgr").reset_for_new_profile()
+	_sibling("DeckMgr").reload_for_profile()
+	_sibling("CardCollectionMgr").reset_for_new_profile("")
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
@@ -173,6 +176,15 @@ func _save_active() -> void:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+## Reaches a sibling autoload by node path. Referencing those managers through their
+## global autoload identifiers here would make ProfileMgr statically depend on
+## CurrencyMgr/StatsMgr/DeckMgr/CardCollectionMgr — each of which depends on ProfileMgr
+## in turn. That cyclic autoload dependency surfaces as non-deterministic
+## "Identifier not found" compile errors. The /root/ lookup is resolved at runtime and
+## breaks the cycle (ModLoader is reached the same way, above).
+func _sibling(autoload_name: String) -> Node:
+	return get_node("/root/" + autoload_name)
 
 ## Maps a username to a filesystem-safe directory id.
 static func _sanitize(username: String) -> String:
