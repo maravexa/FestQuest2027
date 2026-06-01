@@ -1,8 +1,9 @@
 ## CampaignMainController — the Campaign menu, reached from the Icons & Minions splash.
-## Shows a "CAMPAIGN" title, an identical ProfileBar top bar, and the five game modes
-## (Common, Odd, Rare, Exotic, Tournament) presented as bounty posters hung side by side
-## inside a dark-grey-bordered board. Each poster fills the board vertically and takes an
-## equal 20% of its width, laid out top-to-bottom as: the mode name, its reward list
+## Shows a "CAMPAIGN" title with a "Bounty Board" subtitle, an identical ProfileBar top
+## bar, and the five game modes (Common, Odd, Rare, Exotic, Tournament) presented as bounty
+## posters hung side by side inside a dark-grey-bordered board. Each poster fills the board
+## vertically and takes an equal 20% of its width, laid out top-to-bottom as: the mode name
+## (underlined with a bottom-border rule), a LOCKED tag when locked, its reward list
 ## (doubloon payout + card-drop slot odds), and — only when locked — the unlock note.
 ##
 ## Rarity tiers are gated by the Campaign win track owned by StatsMgr: Common is always
@@ -32,6 +33,9 @@ const TIERS: Array[Dictionary] = [
 
 ## Dark grey used for the bounty board's border.
 const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
+
+## Poster title font size — 3× the original 28pt mode-name heading.
+const TITLE_FONT_SIZE: int = 84
 
 ## Advertised doubloon-reward bounds, before the tier multiplier. Mirror the floor and
 ## full-health ceiling of a Campaign win payout (TCGMainController._compute_base_reward
@@ -72,6 +76,14 @@ func _build_ui() -> void:
 	var title: Label = Label.new()
 	MenuStyle.style_heading(title, "CAMPAIGN", 72)
 	column.add_child(title)
+
+	# Subtitle hung directly under the campaign title, naming the board below.
+	var subtitle: Label = Label.new()
+	subtitle.text = "Bounty Board"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 32)
+	subtitle.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
+	column.add_child(subtitle)
 
 	# The bounty board: a dark-grey-bordered panel framing the five posters. It expands
 	# to take all the vertical room between the title and the back button.
@@ -132,8 +144,9 @@ func _populate_tiers() -> void:
 		_tiers_box.add_child(_build_poster(tier))
 
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically
-## and shares the width equally with its siblings (20% each). Content is stacked
-## top (mode name), middle (rewards), bottom (unlock note when locked).
+## and shares the width equally with its siblings (20% each). Content is stacked top
+## (underlined mode name, then a LOCKED tag when locked), middle (rewards), bottom
+## (unlock note when locked).
 func _build_poster(tier: Dictionary) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
@@ -179,15 +192,30 @@ func _build_poster(tier: Dictionary) -> Button:
 
 	var text_color: Color = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
 
-	# Top: the mode name.
+	# Top: the mode name, wrapped in a panel that draws a bottom-border rule beneath it.
+	var title_box: PanelContainer = PanelContainer.new()
+	title_box.add_theme_stylebox_override("panel", _title_underline_style(text_color))
+	_ignore_mouse(title_box)
+	stack.add_child(title_box)
+
 	var name_label: Label = Label.new()
 	name_label.text = tier["label"]
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.add_theme_font_size_override("font_size", 28)
+	name_label.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
 	name_label.add_theme_color_override("font_color", text_color)
 	_ignore_mouse(name_label)
-	stack.add_child(name_label)
+	title_box.add_child(name_label)
+
+	# Directly under the title: a LOCKED tag, shown only while the poster is locked.
+	if not unlocked:
+		var locked_label: Label = Label.new()
+		locked_label.text = "LOCKED"
+		locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		locked_label.add_theme_font_size_override("font_size", 18)
+		locked_label.add_theme_color_override("font_color", Color(0.88, 0.45, 0.4))
+		_ignore_mouse(locked_label)
+		stack.add_child(locked_label)
 
 	# Middle: the reward list, centered in the remaining vertical space.
 	var rewards: Control = _build_rewards(tier_id, multiplier, text_color, is_tournament)
@@ -220,28 +248,28 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 	_ignore_mouse(box)
 
 	if is_tournament:
-		box.add_child(_reward_line("Rewards: TBD", 16, text_color))
+		box.add_child(_reward_line("Rewards: TBD", 48, text_color))
 		return box
 
 	# Doubloon payout range for a win: the HP-scaled base reward (15–50) times this
 	# tier's multiplier.
 	var lo: int = int(round(BASE_REWARD_MIN * multiplier))
 	var hi: int = int(round(BASE_REWARD_MAX * multiplier))
-	box.add_child(_reward_line("%d–%d doubloons" % [lo, hi], 19, text_color))
+	box.add_child(_reward_line("%d–%d doubloons" % [lo, hi], 57, text_color))
 
 	# Post-win reward slots: how many reel spins this tier grants and the per-rarity
 	# (already-percentage) odds of each spin's card drop. Only non-zero rarities listed.
 	var rarity: int = _tier_rarity(tier_id)
 	var dim: Color = text_color.darkened(0.15)
 	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
-	box.add_child(_reward_line("%d card slot%s:" % [spins, "" if spins == 1 else "s"], 14, dim))
+	box.add_child(_reward_line("%d card slot%s:" % [spins, "" if spins == 1 else "s"], 42, dim))
 
 	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
 	for i: int in range(weights.size()):
 		var weight: int = int(weights[i])
 		if weight <= 0:
 			continue
-		box.add_child(_reward_line("%s %d%%" % [RARITY_NAMES[i], weight], 14, dim))
+		box.add_child(_reward_line("%s %d%%" % [RARITY_NAMES[i], weight], 42, dim))
 
 	return box
 
@@ -289,6 +317,16 @@ func _style_poster(button: Button, color: Color, unlocked: bool) -> void:
 		# Dimmed fill, but the themed (unlocked) colour is kept on the border.
 		var disabled: StyleBoxFlat = _poster_style(Color(0.13, 0.13, 0.16), color)
 		button.add_theme_stylebox_override("disabled", disabled)
+
+## Transparent stylebox that draws only a bottom-border rule, used to underline a
+## poster's title. The rule takes the title's own colour so it dims with a locked poster.
+func _title_underline_style(color: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = color
+	style.border_width_bottom = 3
+	style.content_margin_bottom = 6
+	return style
 
 ## Builds a poster stylebox with the given fill and border colours.
 func _poster_style(fill: Color, border: Color) -> StyleBoxFlat:
