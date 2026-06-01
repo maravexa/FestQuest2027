@@ -537,8 +537,10 @@ func _open_profile_dropdown() -> void:
 	# readable across resolutions.
 	var screen_h: float = get_viewport().get_visible_rect().size.y
 	menu.add_theme_font_size_override("font_size", int(clamp(screen_h * 0.035, 24, 56)))
-	# Delete Account reads in red as the destructive option.
-	menu.set_item_custom_fg_color(menu.get_item_index(1), Color("#E04545"))
+	# Delete Account is flagged as the destructive option. Godot 4's PopupMenu has no
+	# per-item font-colour API, so mark it with a warning glyph instead of red text.
+	var delete_idx: int = menu.get_item_index(1)
+	menu.set_item_text(delete_idx, "⚠ Delete Account")
 
 	add_child(menu)
 	menu.id_pressed.connect(func(id: int) -> void:

@@ -251,7 +251,7 @@ func _build_subtitle_line(season_label: String, index: int) -> Control:
 
 ## One half of the subtitle caption: a gold label that expands to fill its side of the
 ## centre pipe, aligned toward the pipe (right for "Bounty Board", left for the season).
-func _make_subtitle_label(text: String, align: int) -> Label:
+func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -275,13 +275,13 @@ func _make_pipe() -> Control:
 
 ## A fixed-width end slot holding a dim Q/E paging hint, aligned to its outer edge. The slot
 ## keeps its width even when the hint is hidden so the centre pipe stays centred.
-func _make_hint_slot(hint_text: String, show: bool, align: int) -> Control:
+func _make_hint_slot(hint_text: String, show_hint: bool, align: HorizontalAlignment) -> Control:
 	var slot: Control = Control.new()
 	slot.custom_minimum_size = Vector2(HINT_SLOT_WIDTH, 0)
 	var hint: Label = _make_nav_hint(hint_text)
 	hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hint.horizontal_alignment = align
-	hint.visible = show
+	hint.visible = show_hint
 	slot.add_child(hint)
 	return slot
 

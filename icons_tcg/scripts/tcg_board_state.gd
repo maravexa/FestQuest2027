@@ -146,6 +146,7 @@ func get_spawn_slot(is_player: bool, row: Constants.BoardRow, prefer_adjacent: b
 				best_slot = i
 		# No allies to hug yet — seed centrally so later formation cards cluster on both sides.
 		if best_adj <= 0:
+			@warning_ignore("integer_division")
 			return _nearest_empty_to(slots, size / 2)
 		return best_slot
 
