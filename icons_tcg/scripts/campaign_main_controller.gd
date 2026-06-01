@@ -34,7 +34,9 @@ const TIERS: Array[Dictionary] = [
 ## Dark grey used for the bounty board's border.
 const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 
-## Poster title font size — 3× the original 28pt mode-name heading.
+## Upper cap for the poster title font. The mode name scales up to this to fill the
+## poster width and shrinks below it on narrow posters / low resolutions (see
+## MenuStyle.autoscale_label), rather than being a fixed size.
 const TITLE_FONT_SIZE: int = 84
 
 ## Advertised doubloon-reward bounds, before the tier multiplier. Mirror the floor and
@@ -202,7 +204,8 @@ func _build_poster(tier: Dictionary) -> Button:
 	name_label.text = tier["label"]
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
+	# Fill the poster width up to the title cap, shrinking on narrow posters / low res.
+	MenuStyle.autoscale_label(name_label, TITLE_FONT_SIZE, 14)
 	name_label.add_theme_color_override("font_color", text_color)
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
@@ -212,7 +215,7 @@ func _build_poster(tier: Dictionary) -> Button:
 		var locked_label: Label = Label.new()
 		locked_label.text = "LOCKED"
 		locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		locked_label.add_theme_font_size_override("font_size", 18)
+		MenuStyle.autoscale_label(locked_label, 18, 10)
 		locked_label.add_theme_color_override("font_color", Color(0.88, 0.45, 0.4))
 		_ignore_mouse(locked_label)
 		stack.add_child(locked_label)
@@ -286,12 +289,13 @@ func _tier_rarity(tier_id: String) -> int:
 		_:
 			return Constants.Rarity.COMMON
 
-## One centered, mouse-transparent line of reward text.
+## One centered, mouse-transparent line of reward text. font_size is the cap the line
+## scales up to; it shrinks to fit the poster width on narrow posters / low resolutions.
 func _reward_line(text: String, font_size: int, color: Color) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", font_size)
+	MenuStyle.autoscale_label(lbl, font_size, 10)
 	lbl.add_theme_color_override("font_color", color)
 	_ignore_mouse(lbl)
 	return lbl

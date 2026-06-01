@@ -71,3 +71,37 @@ static func style_heading(label: Label, text: String, font_size: int = 36) -> vo
 	label.add_theme_constant_override("outline_size", 3)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## Makes a label responsively size its own font to fill the width it is given, re-fitting
+## whenever it is resized so menu text stays proportional across resolutions instead of
+## using fixed pixel sizes. max_size is the largest font allowed (used when there is room
+## to spare); the text is shrunk no smaller than min_size to fit the available box.
+static func autoscale_label(label: Label, max_size: int, min_size: int = 10) -> void:
+	label.clip_text = true
+	label.resized.connect(_fit_label.bind(label, max_size, min_size))
+	# Fit once the label has been laid out and has a real size to measure against.
+	_fit_label.bind(label, max_size, min_size).call_deferred()
+
+
+## Picks the largest font size in [min_size, max_size] whose rendered text fits within the
+## label's current width, and applies it. Width is the binding constraint in the horizontal
+## menu layouts this serves; the parents hug the text vertically, so there is always room to
+## grow downward. Only writes the override when the chosen size actually changes, so the
+## relayout it triggers settles instead of looping.
+static func _fit_label(label: Label, max_size: int, min_size: int) -> void:
+	var avail_width: float = label.size.x
+	var font: Font = label.get_theme_font("font")
+	if avail_width <= 0.0 or font == null or label.text.is_empty():
+		return
+
+	var best: int = min_size
+	for size: int in range(max_size, min_size - 1, -1):
+		# Measure as a single line: every label this serves is one unbreakable token
+		# (a tier name) or a one-line reward, so the longest line is the real width.
+		if font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= avail_width:
+			best = size
+			break
+
+	if label.get_theme_font_size("font_size") != best:
+		label.add_theme_font_size_override("font_size", best)
