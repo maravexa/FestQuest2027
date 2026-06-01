@@ -43,6 +43,9 @@ const BATCH_SIZE: int = 15
 
 # UI references
 var _count_label: Label = null
+# Pending visibility for the count label, honoured even when set before the node enters the
+# tree (before _build_ui has created _count_label). Applied in _build_ui.
+var _count_label_visible: bool = true
 var _filter_bar: HBoxContainer = null
 var _card_grid_scroll: ScrollContainer = null
 var _card_grid: FlowContainer = null
@@ -51,6 +54,9 @@ var _loading_label: Label = null
 # Filter bar wrapper — kept so callers can hide the whole filter UI (set_filter_bar_visible)
 # when filtering a tiny, fixed subset (e.g. a graveyard) would be pointless.
 var _filter_bar_container: Control = null
+# Pending visibility for the filter bar, honoured even when set before the node enters the
+# tree (before _setup_filter_bar has created _filter_bar_container). Applied in _build_ui.
+var _filter_bar_visible: bool = true
 
 # Filter row references for highlight tracking
 var _source_row: HBoxContainer = null
@@ -127,9 +133,18 @@ func set_card_source(cards: Array) -> void:
 	_initialize_pool()
 
 ## Show or hide the entire filter bar. Hidden for tiny fixed subsets where filtering is moot.
+## Safe to call before the node enters the tree — the value is applied once _build_ui runs.
 func set_filter_bar_visible(p_visible: bool) -> void:
+	_filter_bar_visible = p_visible
 	if _filter_bar_container != null:
 		_filter_bar_container.visible = p_visible
+
+## Show or hide the "N cards" count label. Safe to call before the node enters the tree —
+## the value is applied once _build_ui runs.
+func set_count_label_visible(p_visible: bool) -> void:
+	_count_label_visible = p_visible
+	if _count_label != null:
+		_count_label.visible = p_visible
 
 ## Switch between compact mode (popup) and full mode (deck builder).
 func set_compact_mode(enabled: bool) -> void:
@@ -307,6 +322,11 @@ func _build_ui() -> void:
 	if _own_preview_enabled:
 		_card_preview = CardPreviewController.new()
 		add_child(_card_preview)
+
+	# Honour any visibility set before the node entered the tree (e.g. a deck grid that hides
+	# its filter bar and count label before being parented in).
+	_filter_bar_container.visible = _filter_bar_visible
+	_count_label.visible = _count_label_visible
 
 func _setup_filter_bar() -> void:
 	_filter_bar = HBoxContainer.new()

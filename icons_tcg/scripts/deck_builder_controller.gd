@@ -252,7 +252,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.card_double_clicked.connect(_on_deck_card_double_clicked)
 	_deck_section.add_child(_deck_grid_browser)
 	_deck_grid_browser.set_filter_bar_visible(false)
-	_deck_grid_browser.get_count_label().visible = false
+	_deck_grid_browser.set_count_label_visible(false)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 12)
