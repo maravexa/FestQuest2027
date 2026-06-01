@@ -2,9 +2,12 @@
 ## Shows a "CAMPAIGN" title with a "Bounty Board" subtitle, an identical ProfileBar top
 ## bar, and the five game modes (Common, Odd, Rare, Exotic, Tournament) presented as bounty
 ## posters hung side by side inside a dark-grey-bordered board. Each poster fills the board
-## vertically and takes an equal 20% of its width, laid out top-to-bottom as: the mode name
-## (underlined with a bottom-border rule), a LOCKED tag when locked, its reward list
-## (doubloon payout + card-drop slot odds), and — only when locked — the unlock note.
+## vertically and takes an equal 20% of its width, laid out top-to-bottom as: the upper-cased
+## mode name (underlined with a bottom-border rule, normalized to one shared font size across
+## posters), the deck-preview card-art square (80% of the poster width), and — pinned to the
+## foot of the poster — its reward list (doubloon payout + card-drop slot odds). A locked or
+## coming-soon tier overlays a translucent black status band across its centre 20% carrying the
+## state line and (when locked) the unlock requirement.
 ##
 ## All tiers are gated by the Campaign win track owned by StatsMgr: Common is always
 ## playable, while Odd/Rare/Exotic and Tournament stay locked (keeping their themed border,
@@ -77,10 +80,10 @@ const TITLE_FONT_SIZE: int = 84
 ## the text in it keeps the rewards below aligned row-to-row across all posters.
 const TITLE_BAND_HEIGHT: int = 110
 
-## Fixed vertical slot reserved for the LOCKED tag under the title. Reserved on every
-## poster (blank when unlocked) so a locked poster's tag never shifts its rewards down
-## relative to an unlocked poster's.
-const LOCKED_SLOT_HEIGHT: int = 26
+## The doubloon reward line's fixed font size and coin diameter. Fixed (not autoscaled) so the
+## min/max payouts read at an identical size across every poster.
+const DOUBLOON_FONT_SIZE: int = 30
+const DOUBLOON_COIN_SIZE: int = 24
 
 ## Advertised doubloon-reward bounds, before the tier multiplier. Mirror the floor and
 ## full-health ceiling of a Campaign win payout (TCGMainController._compute_base_reward
@@ -411,14 +414,20 @@ func _fill_tiers(box: HBoxContainer, available: bool) -> void:
 		box.remove_child(child)
 		child.queue_free()
 
+	var title_labels: Array = []
 	for tier: Dictionary in TIERS:
-		box.add_child(_build_poster(tier, available))
+		box.add_child(_build_poster(tier, available, title_labels))
+	# Normalize every poster's title to one shared, responsive font size so they read at an
+	# identical size rather than each autoscaling independently.
+	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
 
-## Builds a single bounty poster: a clickable rectangle that fills the board vertically
-## and shares the width equally with its siblings (20% each). Content is stacked top
-## (underlined mode name, then a LOCKED tag when locked), middle (rewards), bottom
-## (unlock note when locked).
-func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
+## Builds a single bounty poster: a clickable rectangle that fills the board vertically and
+## shares the width equally with its siblings (20% each). Content is stacked top-to-bottom as
+## the upper-cased mode name (underlined), the 80%-width card-art square + caption, an expanding
+## spacer, and the reward lines pinned to the foot. A locked or coming-soon tier overlays a
+## translucent black status band across its centre 20%. `title_labels` collects each poster's
+## title so the caller can normalize them to one shared font size.
+func _build_poster(tier: Dictionary, season_available: bool = true, title_labels: Array = []) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
 	var multiplier: float = tier["multiplier"]
@@ -426,7 +435,7 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	# Determine the poster's state up front so styling and content stay in sync. Posters in
 	# a not-yet-released season are uniformly greyed-out and never playable. Otherwise every
 	# tier — Tournament included — is gated by its win prerequisite (Common is always open;
-	# Tournament unlocks at 10 Exotic wins), with the requirement shown along the bottom
+	# Tournament unlocks at 10 Exotic wins), with the requirement shown in the status band
 	# until met.
 	var unlocked: bool = season_available and StatsMgr.is_tier_unlocked(tier_id)
 
@@ -451,14 +460,16 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
 
-	# The label content is drawn in an overlay that ignores the mouse so the whole
-	# poster keeps acting as one button.
+	# The poster content is drawn in an overlay that ignores the mouse so the whole poster
+	# keeps acting as one button, and clips so a wide reward line on a narrow poster never
+	# spills over a neighbour.
 	var overlay: MarginContainer = MarginContainer.new()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.add_theme_constant_override("margin_left", 14)
 	overlay.add_theme_constant_override("margin_right", 14)
 	overlay.add_theme_constant_override("margin_top", 16)
 	overlay.add_theme_constant_override("margin_bottom", 16)
+	overlay.clip_contents = true
 	_ignore_mouse(overlay)
 	poster.add_child(overlay)
 
@@ -469,80 +480,111 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 
 	var text_color: Color = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
 
-	# Top: the mode name, wrapped in a panel that draws a bottom-border rule beneath it.
+	# Top: the mode name (always upper-case), wrapped in a panel that draws a bottom-border
+	# rule beneath it.
 	var title_box: PanelContainer = PanelContainer.new()
 	title_box.add_theme_stylebox_override("panel", _title_underline_style(text_color))
 	_ignore_mouse(title_box)
 	stack.add_child(title_box)
 
 	var name_label: Label = Label.new()
-	name_label.text = tier["label"]
+	name_label.text = String(tier["label"]).to_upper()
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# A fixed-height band so the title occupies the same vertical space on every poster
-	# regardless of the autoscaled font size, keeping the rewards below aligned.
+	# clip_text keeps the title to one line so it never inflates the poster width; the font
+	# size itself is set by the shared normalization pass (see _fill_tiers), not autoscaled
+	# per-poster, so every title reads at an identical size.
+	name_label.clip_text = true
+	# A fixed-height band so the title occupies the same vertical space on every poster,
+	# keeping the card art and rewards below aligned row-to-row.
 	name_label.custom_minimum_size = Vector2(0, TITLE_BAND_HEIGHT)
-	# Fill the poster width up to the title cap, shrinking on narrow posters / low res.
-	# No autowrap here: autoscale already shrinks the font to fit one line, and combining
-	# autowrap with clip_text (set by autoscale) collapses a Label's min height to 1px,
-	# which is what hid the title entirely.
-	MenuStyle.autoscale_label(name_label, TITLE_FONT_SIZE, 14)
 	# Title text in the tier's rarity colour with a thick black text border (doubled weight).
 	name_label.add_theme_color_override("font_color", color)
 	name_label.add_theme_constant_override("outline_size", TITLE_OUTLINE_SIZE)
 	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
+	# Tracked so every poster's title shares one normalized font size (see _fill_tiers).
+	title_labels.append(name_label)
 
-	# Directly under the title: a status tag — "COMING SOON" for an unreleased season,
-	# "LOCKED" for a gated tier, blank when playable. The slot is reserved on every poster
-	# so the tag never shifts the rewards down relative to a poster without one.
-	var tag_text: String = ""
-	var tag_color: Color = Color(0.88, 0.45, 0.4)
-	if not season_available:
-		tag_text = "COMING SOON"
-		tag_color = Color(0.7, 0.7, 0.75)
-	elif not unlocked:
-		tag_text = "LOCKED"
-	var locked_label: Label = Label.new()
-	locked_label.text = tag_text
-	locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	locked_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	locked_label.custom_minimum_size = Vector2(0, LOCKED_SLOT_HEIGHT)
-	MenuStyle.autoscale_label(locked_label, 18, 10)
-	locked_label.add_theme_color_override("font_color", tag_color)
-	_ignore_mouse(locked_label)
-	stack.add_child(locked_label)
-
-	# Middle: a square crop of the next AI deck's card art (framed in the card's faction
-	# primary colour) expanding to fill the poster's centre, with the compressed reward lines
-	# pinned below it. An unreleased season has no bounty to preview yet, so it gets an empty
-	# expanding spacer in their place — keeping the reward row aligned across posters.
+	# Middle: the card-art square (80% of the poster width) plus its caption. An unreleased
+	# season has no bounty to preview, so it gets nothing here — the spacer below pins the
+	# (absent) rewards row to the same baseline as its siblings.
 	if season_available:
-		var preview: Control = _build_deck_preview(tier_id, text_color, unlocked)
-		preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		stack.add_child(preview)
-		stack.add_child(_build_rewards(tier_id, multiplier, text_color))
-	else:
-		var spacer: Control = Control.new()
-		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_ignore_mouse(spacer)
-		stack.add_child(spacer)
+		stack.add_child(_build_deck_preview(tier_id, text_color, unlocked))
 
-	# Bottom: blank unless locked, in which case the win-prerequisite note lives here.
-	var note_color: Color = SUBTITLE_COLOR
-	var note_label: Label = Label.new()
-	note_label.text = bottom_note
-	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.custom_minimum_size = Vector2(0, 88)
-	note_label.add_theme_font_size_override("font_size", 22)
-	note_label.add_theme_color_override("font_color", note_color)
-	_ignore_mouse(note_label)
-	stack.add_child(note_label)
+	# Expanding spacer pins whatever follows to the foot of the poster.
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ignore_mouse(spacer)
+	stack.add_child(spacer)
+
+	# Bottom: the reward lines, anchored to the foot of the poster.
+	if season_available:
+		stack.add_child(_build_rewards(tier_id, multiplier, text_color))
+
+	# Status band: a translucent black bar across the centre 20% of the poster carrying the
+	# state line and (for a locked tier) its unlock requirement. Layered over the content so it
+	# reads on top of the card art.
+	if not season_available:
+		poster.add_child(_build_status_bar("COMING SOON", "", Color(0.7, 0.7, 0.75)))
+	elif not unlocked:
+		poster.add_child(_build_status_bar("LOCKED", bottom_note, Color(0.9, 0.32, 0.3)))
 
 	return poster
+
+## Builds the poster's status band: a translucent black bar spanning the full poster width and
+## occupying its centre 20% vertically, carrying a two-line message — `line1` (e.g. "LOCKED",
+## in `line1_color`) above `line2` (e.g. the unlock requirement). Layered over the poster
+## content and mouse-transparent so the whole poster still acts as one button.
+func _build_status_bar(line1: String, line2: String, line1_color: Color) -> Control:
+	var layer: Control = Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ignore_mouse(layer)
+
+	# Centre 20% of the poster, full width: anchors 0.4–0.6 vertically, 0–1 horizontally.
+	var bar: PanelContainer = PanelContainer.new()
+	bar.anchor_left = 0.0
+	bar.anchor_right = 1.0
+	bar.anchor_top = 0.4
+	bar.anchor_bottom = 0.6
+	bar.offset_left = 0.0
+	bar.offset_right = 0.0
+	bar.offset_top = 0.0
+	bar.offset_bottom = 0.0
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0.6)
+	bar.add_theme_stylebox_override("panel", style)
+	_ignore_mouse(bar)
+	layer.add_child(bar)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 2)
+	_ignore_mouse(vb)
+	bar.add_child(vb)
+
+	# Line 1: the state ("LOCKED" / "COMING SOON").
+	var l1: Label = Label.new()
+	l1.text = line1
+	l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l1.clip_text = true
+	l1.add_theme_color_override("font_color", line1_color)
+	l1.add_theme_font_size_override("font_size", 24)
+	_ignore_mouse(l1)
+	vb.add_child(l1)
+
+	# Line 2: the unlock description (blank for a coming-soon poster).
+	var l2: Label = Label.new()
+	l2.text = line2
+	l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l2.clip_text = true
+	l2.add_theme_color_override("font_color", SUBTITLE_COLOR)
+	l2.add_theme_font_size_override("font_size", 16)
+	_ignore_mouse(l2)
+	vb.add_child(l2)
+
+	return layer
 
 ## Builds the compressed two-line reward block for a poster: the doubloon payout range for a
 ## win, then the post-win card-slot line (number of spins plus the per-rarity drop odds, each
@@ -556,10 +598,10 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Co
 	_ignore_mouse(box)
 
 	# Line 1 — doubloon payout range for a win: the HP-scaled base reward (15–50) times this
-	# tier's multiplier as "+lo - +hi", followed by the coin.
+	# tier's multiplier, split into a left-pinned min, a centered dash, and a right-pinned max.
 	var lo: int = int(round(BASE_REWARD_MIN * multiplier))
 	var hi: int = int(round(BASE_REWARD_MAX * multiplier))
-	box.add_child(_doubloon_reward_line(lo, hi, 57))
+	box.add_child(_doubloon_reward_line(lo, hi))
 
 	# Line 2 — spins + per-rarity drop odds, collapsed onto one line.
 	box.add_child(_spins_reward_line(tier_id, text_color))
@@ -629,37 +671,70 @@ func _spins_reward_line(tier_id: String, text_color: Color) -> Control:
 	MenuStyle.autoscale_richtext(rich, plain, scaled_max, scaled_min)
 	return rich
 
-## The doubloon payout reward line: the "+lo - +hi" range followed by a gold coin icon. The
-## amounts are gold with a thick black text border; the "-" separator is white. A plain Label
-## can't mix colours per-segment, so this is a RichTextLabel driven by BBCode, autoscaled on
-## its tag-free text so it shrinks to fit narrow posters. The coin trails the numbers so it
-## reads as the unit that follows the amount.
-func _doubloon_reward_line(lo: int, hi: int, font_size: int) -> Control:
+## The doubloon payout reward line, split into three parts spanning the poster width: the
+## minimum payout pinned to the left, a dash divider centered, and the maximum payout pinned to
+## the right. Each payout is its "+N" amount (gold, thick black text border) immediately
+## followed by a doubloon coin, so the coin reads as the unit on both the min and the max.
+func _doubloon_reward_line(lo: int, hi: int) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ignore_mouse(row)
 
-	var gold_hex: String = MenuStyle.COIN_GOLD.to_html(false)
-	var amount_open: String = "[outline_size=%d][outline_color=#000000][color=#%s]" % [REWARD_OUTLINE_SIZE, gold_hex]
-	var amount_close: String = "[/color][/outline_color][/outline_size]"
+	# Min — pinned to the left.
+	var min_group: Control = _doubloon_amount(lo)
+	min_group.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	row.add_child(min_group)
 
-	var rich: RichTextLabel = RichTextLabel.new()
-	rich.bbcode_enabled = true
-	rich.fit_content = true
-	rich.scroll_active = false
-	rich.autowrap_mode = TextServer.AUTOWRAP_OFF
-	rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rich.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rich.text = "%s+%d%s [color=#FFFFFF]-[/color] %s+%d%s" % [
-		amount_open, lo, amount_close, amount_open, hi, amount_close]
-	_ignore_mouse(rich)
+	var left_gap: Control = Control.new()
+	left_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ignore_mouse(left_gap)
+	row.add_child(left_gap)
 
-	var scaled_max: int = maxi(1, int(round(font_size * REWARD_TEXT_SCALE)))
-	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
-	MenuStyle.autoscale_richtext(rich, "+%d - +%d" % [lo, hi], scaled_max, scaled_min)
-	row.add_child(rich)
-	row.add_child(MenuStyle.make_coin(30))
+	# Dash divider — centered.
+	var dash: Label = Label.new()
+	dash.text = "-"
+	dash.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	dash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dash.add_theme_color_override("font_color", Color.WHITE)
+	dash.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
+	dash.add_theme_color_override("font_outline_color", Color.BLACK)
+	dash.add_theme_font_size_override("font_size", DOUBLOON_FONT_SIZE)
+	_ignore_mouse(dash)
+	row.add_child(dash)
+
+	var right_gap: Control = Control.new()
+	right_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ignore_mouse(right_gap)
+	row.add_child(right_gap)
+
+	# Max — pinned to the right.
+	var max_group: Control = _doubloon_amount(hi)
+	max_group.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.add_child(max_group)
+
 	return row
+
+## One doubloon payout segment: the "+N" amount (gold, thick black text border) immediately
+## followed by a doubloon coin.
+func _doubloon_amount(value: int) -> Control:
+	var group: HBoxContainer = HBoxContainer.new()
+	group.add_theme_constant_override("separation", 6)
+	_ignore_mouse(group)
+
+	var label: Label = Label.new()
+	label.text = "+%d" % value
+	label.clip_text = true
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
+	label.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_font_size_override("font_size", DOUBLOON_FONT_SIZE)
+	_ignore_mouse(label)
+	group.add_child(label)
+
+	group.add_child(MenuStyle.make_coin(DOUBLOON_COIN_SIZE))
+	return group
 
 ## Styles a poster button. Unlocked posters get a dark tinted fill with their themed
 ## border and lit hover/pressed states. Locked posters keep the same themed border (per
@@ -706,10 +781,11 @@ func _poster_style(fill: Color, border: Color) -> StyleBoxFlat:
 	style.content_margin_right = 8
 	return style
 
-## Builds the poster's centre deck preview: a square, centre-cropped piece of the next AI
-## deck's card art, framed in that card's faction primary colour with a thick border, captioned
-## beneath with the card's name. Mirrors the in-match AI card flash. Locked tiers show the same
-## preview dimmed (the matchup still exists, it just isn't playable yet).
+## Builds the poster's deck preview: a square, centre-cropped piece of the next AI deck's card
+## art sized to 80% of the poster width and centered, framed in that card's faction primary
+## colour with a thick border, captioned beneath with the card's name. Mirrors the in-match AI
+## card flash. Locked tiers show the same preview dimmed (the matchup still exists, it just
+## isn't playable yet).
 func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> Control:
 	var card_id: StringName = _tier_card_ids.get(tier_id, &"")
 	var card: CardDefinition = CardDatabase.get_card(card_id) if card_id != &"" else null
@@ -720,16 +796,12 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 	block.add_theme_constant_override("separation", 6)
 	_ignore_mouse(block)
 
-	# Square crop, centered, expanding to fill the space between the title and the rewards.
-	var frame: AspectRatioContainer = AspectRatioContainer.new()
-	frame.ratio = 1.0
-	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	frame.size_flags_horizontal = Control.SIZE_FILL
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if not unlocked:
-		frame.modulate = Color(1, 1, 1, 0.4)
-	_ignore_mouse(frame)
-	block.add_child(frame)
+	# The square is free-positioned inside a plain holder so it can be sized to exactly 80% of
+	# the poster width and centered, rather than stretching to fill the whole row.
+	var holder: Control = Control.new()
+	holder.size_flags_horizontal = Control.SIZE_FILL
+	_ignore_mouse(holder)
+	block.add_child(holder)
 
 	var border: PanelContainer = PanelContainer.new()
 	border.clip_contents = true
@@ -739,8 +811,10 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 	bs.set_border_width_all(PREVIEW_BORDER_WIDTH)
 	bs.set_corner_radius_all(6)
 	border.add_theme_stylebox_override("panel", bs)
+	if not unlocked:
+		border.modulate = Color(1, 1, 1, 0.4)
 	_ignore_mouse(border)
-	frame.add_child(border)
+	holder.add_child(border)
 
 	var tex: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
 	if tex != null:
@@ -760,6 +834,18 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 		fallback.color = Constants.GUILD_COLORS.get(faction, Color(0.08, 0.08, 0.12))
 		_ignore_mouse(fallback)
 		border.add_child(fallback)
+
+	# Size the square to 80% of the holder's width and center it horizontally, re-running on
+	# every resize so it stays proportional. The holder reserves that height so the caption and
+	# rewards sit below the art rather than over it.
+	var fit_square: Callable = func() -> void:
+		var side: float = holder.size.x * 0.8
+		if not is_equal_approx(holder.custom_minimum_size.y, side):
+			holder.custom_minimum_size.y = side
+		border.size = Vector2(side, side)
+		border.position = Vector2((holder.size.x - side) * 0.5, 0.0)
+	holder.resized.connect(fit_square)
+	fit_square.call_deferred()
 
 	# Caption: the name of the card whose art is shown.
 	var caption: Label = Label.new()
@@ -844,12 +930,15 @@ func _is_tier_tagged(deck_name: String) -> bool:
 			return true
 	return false
 
-## Picks a random card from a deck to represent it on the poster. Returns &"" for an empty or
-## null deck; the preview then falls back to a guild-colored square with no caption.
+## Picks the card whose art represents a deck on the poster. Uses the same profile card the
+## in-match player/AI square uses (get_profile_card_id), so the poster previews the deck with an
+## Icon or minion of the appropriate rarity — never a Special or Gear card — and matches the
+## square shown once the bounty is launched. Returns &"" for an empty or null deck; the preview
+## then falls back to a guild-colored square with no caption.
 func _pick_representative_card(deck: DeckDefinition) -> StringName:
 	if deck == null or deck.card_ids.is_empty():
 		return &""
-	return deck.card_ids[randi() % deck.card_ids.size()]
+	return deck.get_profile_card_id(CardDatabase)
 
 ## Makes a control (and, by convention, its overlay descendants) transparent to the
 ## mouse so clicks fall through to the poster button beneath.
