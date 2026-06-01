@@ -184,6 +184,48 @@ static func _normalize_labels_now(labels: Array, max_size: int, min_size: int) -
 			lbl.add_theme_font_size_override("font_size", common)
 
 
+## Normalizes a set of RichTextLabels to share one responsive font size, the BBCode counterpart
+## of normalize_label_fonts (e.g. the Campaign posters' spins lines, which differ in length from
+## tier to tier). `entries` is an Array of { "rich": RichTextLabel, "plain": String }: the
+## tag-free plain text is what gets measured, since BBCode tags take no width. Re-fits on resize
+## so the size stays identical across the set and proportional across resolutions.
+static func normalize_richtext_fonts(entries: Array, max_size: int, min_size: int = 10) -> void:
+	for e: Variant in entries:
+		var rich: RichTextLabel = (e as Dictionary).get("rich") as RichTextLabel
+		if rich != null:
+			rich.resized.connect(_normalize_richtexts_now.bind(entries, max_size, min_size))
+	_normalize_richtexts_now.bind(entries, max_size, min_size).call_deferred()
+
+
+## Picks the common font size that fits every rich label and applies it to all of them via the
+## "normal_font_size" override. The binding constraint is whichever label has the least width for
+## its text. Only writes when the size changes, so the relayout it triggers settles.
+static func _normalize_richtexts_now(entries: Array, max_size: int, min_size: int) -> void:
+	var common: int = max_size
+	for e: Variant in entries:
+		var d: Dictionary = e as Dictionary
+		var rich: RichTextLabel = d.get("rich") as RichTextLabel
+		var plain: String = str(d.get("plain", ""))
+		if rich == null or plain.is_empty():
+			continue
+		var font: Font = rich.get_theme_font("normal_font")
+		if font == null:
+			font = ThemeDB.fallback_font
+		var avail_w: float = rich.size.x
+		if avail_w <= 0.0:
+			continue
+		var fit: int = min_size
+		for size: int in range(max_size, min_size - 1, -1):
+			if font.get_string_size(plain, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= avail_w:
+				fit = size
+				break
+		common = mini(common, fit)
+	for e: Variant in entries:
+		var rich2: RichTextLabel = (e as Dictionary).get("rich") as RichTextLabel
+		if rich2 != null and rich2.get_theme_font_size("normal_font_size") != common:
+			rich2.add_theme_font_size_override("normal_font_size", common)
+
+
 ## Gold used for the doubloon coin face.
 const COIN_GOLD: Color = Color("#FFD24A")
 
