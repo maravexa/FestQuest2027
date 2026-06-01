@@ -439,10 +439,19 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	gear_equipped.emit(target_creature, gear_card)
 
 	# Offensive consumables (POISON-element potions, e.g. Health Poison) are consumed on
-	# equip — they don't persist on the target. The poison stacks were already applied a
-	# single time by equip_gear() -> _apply_gear_stat_bonuses() (which also honours ROTBORN
-	# immunity), so here we only surface the resulting count to the UI, clear the slot, and
-	# send the spent potion to the graveyard. Applying stacks again here would double them.
+	# equip rather than persisting on the target — handled in one shared place so the player
+	# and AI equip paths stay in lockstep.
+	_consume_offensive_potion_if_needed(target_creature, gear_card)
+
+	return true
+
+## A POISON-element potion (Health Poison) is consumed the instant it's equipped: it does not
+## persist on the target. The poison stack was already applied a single time by
+## equip_gear() -> _apply_gear_stat_bonuses() (which also honours ROTBORN immunity), so here we
+## only surface the resulting count to the UI, clear the slot, and graveyard the spent potion.
+## Applying stacks again here would double them. No-op for all non-poison gear. Shared by the
+## player's request_equip_gear() and the AI's equip action in _run_ai_play_phase().
+func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	var gear_ability: CardAbility = def.get_gear_ability()
 	if (def.subclass.to_lower() == "potion"
@@ -452,8 +461,6 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 		element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
-
-	return true
 
 ## Player request: use a consumable from hand on a creature.
 func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -> bool:
@@ -594,9 +601,18 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
+				# Mirror request_equip_gear: a potion displaces any potion already in the slot
+				# (e.g. an offensive Health Poison landing on an enemy that holds a potion).
+				var displaced_potion: TCGCardInstance = null
+				if card.definition.subclass.to_lower() == "potion":
+					displaced_potion = target_creature.equipped_consumable
 				if target_creature.equip_gear(card):
 					ai_hand.remove_at(idx)
+					if displaced_potion != null:
+						board_state.move_to_graveyard(displaced_potion)
 					gear_equipped.emit(target_creature, card)
+					# Health Poison etc. are consumed on equip — same path as the player.
+					_consume_offensive_potion_if_needed(target_creature, card)
 			"special":
 				if active_specials_played >= 1:
 					continue
@@ -1629,8 +1645,17 @@ func _execute_end_phase() -> void:
 	all_creatures.append_array(board_state.get_all_creatures(true))
 	all_creatures.append_array(board_state.get_all_creatures(false))
 
+	# Element pips proc once per FULL ROUND (every other turn), at the start of the owner's
+	# turn — not once per game-turn. A round is two game-turns (one per player), so ticking
+	# every END phase would proc each creature's pips twice before its controller acts again.
+	# We resolve ticks only for the side whose turn is about to BEGIN (not is_player_turn,
+	# since the flip happens below). Resolving "right before your turn" reads as "at the start
+	# of your turn", and keeps frost/storm freezes landing on the creature that's about to act
+	# (cleared again at the END of that same turn in step 5).
+	var upkeep_creatures: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player_turn)
+
 	# 1. Element stack effects tick (via EffectElements)
-	for card: TCGCardInstance in all_creatures:
+	for card: TCGCardInstance in upkeep_creatures:
 		if not card.is_alive():
 			continue
 		var tick_results: Dictionary = EffectElements.resolve_element_ticks(card)
@@ -1643,16 +1668,17 @@ func _execute_end_phase() -> void:
 		if tick_results.has("storm") and tick_results["storm"].get("stunned", false):
 			creature_stunned.emit(card)
 
-	# 2. Poison ticks (true damage, via EffectElements)
-	for card: TCGCardInstance in all_creatures:
+	# 2. Poison ticks (true damage, via EffectElements) — same once-per-round upkeep side
+	for card: TCGCardInstance in upkeep_creatures:
 		if not card.is_alive():
 			continue
 		var poison_result: Dictionary = EffectElements.resolve_poison_tick(card)
 		if poison_result["stacks"] > 0:
 			poison_tick.emit(card, poison_result["stacks"], poison_result)
 
-	# 3. Decay all element stacks
-	for card: TCGCardInstance in all_creatures:
+	# 3. Decay element stacks — only on the side that just procced, so stacks decay in lockstep
+	# with their procs (once per round) rather than draining twice as fast.
+	for card: TCGCardInstance in upkeep_creatures:
 		EffectElements.decay_all_stacks(card)
 
 	# 4. Tick buffs

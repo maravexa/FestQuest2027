@@ -7,7 +7,11 @@
 - DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger REGENERATE/FORAGE. Increment turns_on_board.
 - PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
 - COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
-- END: Element stacks proc (fire damage, poison true damage, frost → lost turns, storm → stun check, sanguine → max HP drain). All stacks decay by 1. Temp buffs decrement.
+- END: Element stacks proc (fire damage, poison true damage, frost → lost turns, storm → stun check, sanguine → max HP drain) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
+
+## Turns vs Rounds (special card durations)
+
+A round = two game-turns (one per player). Temp stat/dodge buffs tick once per game-turn (both sides, in END phase), so card-facing durations are DOUBLED inside `apply_buff`/`apply_dodge_buff`: a special that reads "for 1 turn" stores 2 game-turns and persists through the caster's turn and the opponent's following turn. Card text and result strings stay in card-facing turns ("1 turn"); the engine doubles the stored count. Stuns (`lost_turn_count`) are NOT doubled — they decrement once per round (only on the owner's turn END) and already mean "skip N of your turns".
 
 ## Board Layout
 

@@ -59,7 +59,15 @@ Shields are a separate HP pool. Damage hits shields first, then HP.
 
 When a physical attack depletes the target's remaining shields (shields go to 0 from this hit): 10% chance to stun for 1 turn. Higher for heavy hitters (exact formula TBD).
 
-## Proc Resolution Order (END Phase)
+## Proc Cadence (once per round, not once per game-turn)
+
+A round is two game-turns (one per player). Pips proc and decay once per **round**, at the
+start of each creature's controller's turn — NOT every END phase. In `_execute_end_phase` the
+tick/poison/decay loops run only for the side whose turn is about to begin (`not is_player_turn`,
+before the turn flips), so a creature's stacks proc right before its own turn and never twice in
+the same round. The `-1/turn` decay column therefore means "-1 per round" in practice.
+
+## Proc Resolution Order (END Phase — upkeep side only)
 
 1. Fire procs (damage to each creature per fire stack)
 2. Poison procs (true damage per poison stack)

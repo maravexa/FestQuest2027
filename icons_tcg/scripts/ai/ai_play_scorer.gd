@@ -117,6 +117,13 @@ static func _score_gear(
 	board_state: TCGBoardState,
 	mode: Constants.AIPersonalityMode
 ) -> Array[Dictionary]:
+	# Health Poison is a "potion"-subclass GEAR whose ability applies POISON stacks to the
+	# creature it's attached to. Unlike every other potion it is a DEBUFF, so the AI must aim
+	# it at ENEMY creatures — equipping it on its own would poison itself. All other gear
+	# (buffs/heals) targets the AI's own creatures as before.
+	if _is_offensive_poison_potion(gear_card):
+		return _score_offensive_potion(gear_card, hand_index, board_state, mode)
+
 	var results: Array[Dictionary] = []
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(false)
 
@@ -143,6 +150,65 @@ static func _score_gear(
 			"card": gear_card,
 			"card_index": hand_index,
 			"target": creature,
+			"row": Constants.BoardRow.FRONT,
+			"slot": 0,
+			"score": score,
+		})
+
+	return results
+
+## True if this gear is an offensive POISON-element potion (Health Poison): a debuff the AI
+## should attach to enemy creatures, not its own. Mirrors the detection used by the player
+## UI in card_battle_controller and the equip/consume path in tcg_match_manager.
+static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
+	if gear_card.definition.card_class != Constants.CardClass.GEAR:
+		return false
+	if gear_card.definition.subclass.to_lower() != "potion":
+		return false
+	var ga: CardAbility = gear_card.definition.get_gear_ability()
+	return ga != null and ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0
+
+## Scores attaching an offensive poison potion to ENEMY creatures. The AI's enemies are the
+## player's creatures (side `true`). ROTBORN (poison-immune) and ANTIDOTE (blocks poison
+## stacks) targets are skipped — the potion would be wasted on them.
+static func _score_offensive_potion(
+	gear_card: TCGCardInstance,
+	hand_index: int,
+	board_state: TCGBoardState,
+	mode: Constants.AIPersonalityMode
+) -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var ga: CardAbility = gear_card.definition.get_gear_ability()
+	var stacks: int = ga.damage_modifier if ga != null else 1
+
+	for enemy: TCGCardInstance in board_state.get_all_creatures(true):
+		if enemy.gear_equipped_this_turn:
+			continue
+		if enemy.creature_state == Constants.CreatureState.PORTAL:
+			continue
+		if enemy.has_keyword(&"ROTBORN") or enemy.has_keyword(&"ANTIDOTE"):
+			continue  # immune to / blocks poison — no value
+
+		# Poison is true damage that bypasses shields, so value scales with the stack count and
+		# with how much HP the target has to grind through. Already-poisoned targets are worth
+		# a little less (the new stacks just extend an existing clock).
+		var score: float = 4.0 + float(stacks)
+		score += float(enemy.current_hp) * 0.25
+		var existing: int = enemy.element_stacks.get(Constants.ElementType.POISON, 0)
+		score -= float(existing) * 0.5
+
+		# Damage-over-time fits patient archetypes; ALL_IN would rather burst directly.
+		match mode:
+			Constants.AIPersonalityMode.CONTROL, Constants.AIPersonalityMode.ATTRITION:
+				score += 2.0
+			Constants.AIPersonalityMode.ALL_IN:
+				score -= 1.0
+
+		results.append({
+			"type": "equip",
+			"card": gear_card,
+			"card_index": hand_index,
+			"target": enemy,
 			"row": Constants.BoardRow.FRONT,
 			"slot": 0,
 			"score": score,
