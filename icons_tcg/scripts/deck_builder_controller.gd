@@ -7,16 +7,16 @@
 ##     (bottom-right).
 ##
 ## Deck Builder tab layout:
-##   Three columns — the owned-card inventory (40%) and the current deck (40%) split the left,
-##   with the card filter bar as a narrow right-hand column (20%). The deck-controls row sits
-##   in a thin strip above. Double-click an inventory card to add it; double-click a deck card
-##   to remove it. Inventory and deck cards are sized to fit 4 across each panel. No hover
-##   preview — the deck grid is a plain editing surface.
+##   Three columns — the card filter bar as a narrow far-left column (20%), then the owned-card
+##   inventory (40%) and the current deck (40%). The deck-controls row sits in a thin strip
+##   above. Double-click an inventory card to add it; double-click a deck card to remove it.
+##   Inventory and deck cards are sized to fit 4 across each panel. No hover preview — the deck
+##   grid is a plain editing surface.
 ##
 ## Shop tab layout:
-##   The full catalogue (50%), then a Buy / Sell panel (30%) with an embedded card-detail
-##   preview, an "Owned: N" readout, and the cost-labelled Buy / Sell buttons, then the same
-##   filter column (20%).
+##   The same far-left filter column (20%), then the full catalogue (50%, also 4 cards across),
+##   then a Buy / Sell panel (30%) with an embedded card-detail preview, an "Owned: N" readout,
+##   and the cost-labelled Buy / Sell buttons.
 ##
 ## Defaults to the S25 season filter on open; the user can broaden via the filter bar.
 class_name DeckBuilderController
@@ -188,9 +188,11 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content.add_theme_constant_override("separation", 8)
 	parent.add_child(_main_content)
 
+	# Filter column first so it sits on the far left, with the inventory and deck/shop
+	# columns shifted to its right.
+	_setup_filter_column()
 	_setup_left_column()
 	_setup_right_column()
-	_setup_filter_column()
 
 ## Left column: the shared card grid — owned cards (Deck Builder tab) or the full catalogue
 ## (Shop tab). Carries its own floating hover preview, the same as the card-battle scenes.
@@ -225,9 +227,9 @@ func _setup_right_column() -> void:
 	_setup_deck_section(_right_col)
 	_setup_shop_section(_right_col)
 
-## Right-most 20% column: a bordered panel hosting the card filter bar (reparented in by
-## _relocate_filter_bar). The bar is scrollable so its wide rows stay reachable when stacked
-## vertically in this narrow column.
+## Far-left 20% column: a bordered panel hosting the card filter bar (reparented in by
+## _relocate_filter_bar). The bar wraps its rows to fit this narrow column and scrolls
+## vertically only, so nothing spills off the right edge.
 func _setup_filter_column() -> void:
 	_filter_col = PanelContainer.new()
 	_filter_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -253,10 +255,11 @@ func _setup_filter_column() -> void:
 	header.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(header)
 
-	# The filter bar (reparented in _relocate_filter_bar) scrolls in both axes so its rows —
-	# wider than this narrow column — stay reachable.
+	# The filter bar (reparented in _relocate_filter_bar) wraps its rows to this column's width
+	# and scrolls vertically only — horizontal scrolling is disabled so the rows are forced to
+	# wrap within the panel instead of spilling off to the right.
 	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -545,8 +548,8 @@ func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, 
 	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 ## Switches the active tab: swaps the right panel (deck grid vs Buy/Sell), shows/hides the
-## deck controls, repartitions the three columns (inventory/deck/filter = 40/40/20 for the deck
-## builder; catalogue/buy-sell/filter = 50/30/20 for the shop), and points the shared grid at
+## deck controls, repartitions the three columns (filter/inventory/deck = 20/40/40 for the deck
+## builder; filter/catalogue/buy-sell = 20/50/30 for the shop), and points the shared grid at
 ## owned cards (deck) or the full catalogue (shop).
 func _set_active_tab(tab: Tab) -> void:
 	_active_tab = tab
@@ -564,11 +567,11 @@ func _set_active_tab(tab: Tab) -> void:
 		_filter_col.size_flags_stretch_ratio = 1.0 if is_deck else 2.0
 	_deck_tab_button.modulate = Color.WHITE if is_deck else Color(0.5, 0.5, 0.55)
 	_shop_tab_button.modulate = Color.WHITE if not is_deck else Color(0.5, 0.5, 0.55)
-	# Deck Builder shows only owned cards (4 across the 40% panel); Shop shows the full
-	# catalogue (3 across the wider 50% panel).
+	# Deck Builder shows only owned cards; Shop shows the full catalogue. Both size cards to
+	# fit 4 across their panel.
 	if _inventory_browser != null:
 		_inventory_browser.set_owned_only(is_deck)
-		_inventory_browser.set_target_columns(4 if is_deck else 3)
+		_inventory_browser.set_target_columns(4)
 	if not is_deck:
 		_refresh_shop_info()
 
