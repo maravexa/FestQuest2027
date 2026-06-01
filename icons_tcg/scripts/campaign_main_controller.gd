@@ -21,14 +21,15 @@ signal back_requested
 signal tier_selected(tier_id: String, multiplier: float)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
-## doubloon-reward multiplier applied to a win. Tiers with multiplier <= 0 (Tournament)
-## are stubs for now and are not yet wired to a match.
+## doubloon-reward multiplier applied to a win. Tournament is a clone of the Exotic
+## match-up that pays triple Exotic's doubloons (2.5 × 3 = 7.5) and runs the richer
+## Tournament reward reels; it must be unlocked once for a flat doubloon cost.
 const TIERS: Array[Dictionary] = [
 	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
 	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
 	{"id": "rare", "label": "Rare", "color": Color("#E8B923"), "multiplier": 1.5},       # gold
 	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD"), "multiplier": 2.5},   # purple
-	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 0.0},  # red (stub)
+	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 7.5},  # red
 ]
 
 ## Dark grey used for the bounty board's border.
@@ -36,6 +37,12 @@ const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 
 ## Red used for the Back button's text and border.
 const BACK_BUTTON_COLOR: Color = Color("#C0392B")
+
+## Flat doubloon cost to unlock the Tournament tier (a one-time purchase).
+const TOURNAMENT_UNLOCK_COST: int = 1000
+
+## Green used for the Tournament unlock button's text and border once affordable.
+const TOURNAMENT_UNLOCK_COLOR: Color = Color("#27AE60")
 
 ## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL
 ## triptych. Only S25 is live; later seasons display their posters greyed-out as
@@ -102,6 +109,9 @@ func _ready() -> void:
 	# Winning a Campaign match advances the unlock track; rebuild the posters so the
 	# menu reflects it immediately, even while this screen is hidden behind a match.
 	StatsMgr.stats_changed.connect(_populate_tiers)
+	# The Tournament unlock button lights up / greys out with the doubloon balance, so
+	# rebuild the live board whenever it changes too.
+	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
 	# Size the season pages to the viewport once it has a real size, and on every resize.
 	_season_area.resized.connect(_layout_season_pages)
 	_layout_season_pages.call_deferred()
@@ -346,14 +356,29 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	# Determine the poster's state up front so styling and content stay in sync. Posters in
 	# a not-yet-released season are uniformly greyed-out and never playable, regardless of
 	# tier or unlock progress.
+	#
+	# Tournament is special: rather than a win-gated tier, it is bought once for a flat
+	# doubloon cost. Until then its poster is an "Unlock" offer — clickable (and lit green)
+	# only when the player can afford it. Once unlocked it plays like any other tier.
 	var is_tournament: bool = tier_id == "tournament"
-	var unlocked: bool = season_available and (not is_tournament) and StatsMgr.is_tier_unlocked(tier_id)
+	var can_afford: bool = CurrencyMgr.get_doubloons_raw() >= TOURNAMENT_UNLOCK_COST
+	var unlock_offer: bool = is_tournament and season_available and not StatsMgr.is_tournament_unlocked()
+	var unlocked: bool
+	if not season_available:
+		unlocked = false
+	elif is_tournament:
+		unlocked = StatsMgr.is_tournament_unlocked()
+	else:
+		unlocked = StatsMgr.is_tier_unlocked(tier_id)
+
 	var bottom_note: String = ""
 	if not season_available:
 		bottom_note = ""
-	elif is_tournament:
-		bottom_note = "Under Development"
-	elif not unlocked:
+	elif unlock_offer:
+		bottom_note = "Unlock: %d Doubloons" % TOURNAMENT_UNLOCK_COST
+	elif unlocked:
+		bottom_note = ""
+	else:
 		bottom_note = StatsMgr.get_unlock_requirement_text(tier_id)
 
 	var poster: Button = Button.new()
@@ -361,10 +386,20 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	poster.custom_minimum_size = Vector2(0, 300)
 	poster.clip_text = true
-	_style_poster(poster, color, unlocked)
+
+	# Affordable unlock offers are lit green; unaffordable ones read as a plain greyed
+	# poster; everything else uses its themed (locked or lit) tier styling.
+	if unlock_offer and can_afford:
+		_style_poster(poster, TOURNAMENT_UNLOCK_COLOR, true)
+	elif unlock_offer:
+		_style_poster(poster, Color(0.4, 0.4, 0.45), false)
+	else:
+		_style_poster(poster, color, unlocked)
 
 	if unlocked:
 		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier))
+	elif unlock_offer and can_afford:
+		poster.pressed.connect(_on_tournament_unlock_pressed)
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -386,6 +421,9 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	overlay.add_child(stack)
 
 	var text_color: Color = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
+	# An affordable unlock offer reads in green to match its lit green frame.
+	if unlock_offer and can_afford:
+		text_color = TOURNAMENT_UNLOCK_COLOR
 
 	# Top: the mode name, wrapped in a panel that draws a bottom-border rule beneath it.
 	var title_box: PanelContainer = PanelContainer.new()
@@ -417,7 +455,8 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	if not season_available:
 		tag_text = "COMING SOON"
 		tag_color = Color(0.7, 0.7, 0.75)
-	elif not unlocked:
+	elif not unlocked and not unlock_offer:
+		# Tournament's unlock offer carries its own green note, so it skips the LOCKED tag.
 		tag_text = "LOCKED"
 	var locked_label: Label = Label.new()
 	locked_label.text = tag_text
@@ -434,14 +473,17 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	# to advertise yet, so it gets an empty expanding spacer in their place.
 	var rewards: Control
 	if season_available:
-		rewards = _build_rewards(tier_id, multiplier, text_color, is_tournament)
+		rewards = _build_rewards(tier_id, multiplier, text_color)
 	else:
 		rewards = Control.new()
 		_ignore_mouse(rewards)
 	rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(rewards)
 
-	# Bottom: blank unless locked, in which case the unlock note lives here.
+	# Bottom: blank unless locked / an unlock offer, in which case the note lives here.
+	var note_color: Color = Color(0.82, 0.78, 0.55)
+	if unlock_offer:
+		note_color = TOURNAMENT_UNLOCK_COLOR if can_afford else Color(0.62, 0.62, 0.68)
 	var note_label: Label = Label.new()
 	note_label.text = bottom_note
 	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -449,18 +491,29 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note_label.custom_minimum_size = Vector2(0, 88)
 	note_label.add_theme_font_size_override("font_size", 22)
-	note_label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
+	note_label.add_theme_color_override("font_color", note_color)
 	_ignore_mouse(note_label)
 	stack.add_child(note_label)
 
 	return poster
 
+## Charges the Tournament unlock cost and flips the tier unlocked. The button is only wired
+## to this when affordable, so the spend succeeds; the resulting stats_changed rebuild turns
+## the poster into a playable Tournament tier.
+func _on_tournament_unlock_pressed() -> void:
+	if CurrencyMgr.spend_doubloons(TOURNAMENT_UNLOCK_COST):
+		StatsMgr.unlock_tournament()
+
+## Rebuilds the live board when the doubloon balance changes so the Tournament unlock
+## offer lights up or greys out to match what the player can now afford.
+func _on_doubloons_changed(_new_amount: int) -> void:
+	_populate_tiers()
+
 ## Builds the top-aligned reward block for a poster: the doubloon payout range for a win
 ## plus the post-win card-slot details (number of spins and per-rarity drop odds). Slot
 ## numbers are read straight from SlotMachineController so the advertised chances match
-## what it actually rolls. Tournament has no wired rewards yet, so its block is a single
-## "Rewards: TBD" line.
-func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_tournament: bool) -> Control:
+## what it actually rolls — Tournament included.
+func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	# Top-aligned, not centered: every poster reserves the same title band, LOCKED slot and
 	# unlock-note slot, so the reward block starts at the same Y on each poster. Stacking
@@ -470,10 +523,6 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
 	_ignore_mouse(box)
-
-	if is_tournament:
-		box.add_child(_reward_line("Rewards: TBD", 48, text_color))
-		return box
 
 	# Doubloon payout range for a win: the HP-scaled base reward (15–50) times this
 	# tier's multiplier.
@@ -499,8 +548,9 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 
 	return box
 
-## Maps a campaign tier id to its Rarity enum value, matching the slot machine's
-## tier-keyed reward tables (TIER_SPINS / TIER_RARITY_WEIGHTS).
+## Maps a campaign tier id to the key its reward tables use in SlotMachineController
+## (TIER_SPINS / TIER_RARITY_WEIGHTS). Rarity tiers map onto the Rarity enum; Tournament
+## maps onto SlotMachineController.TOURNAMENT_TIER, which sits one past it.
 func _tier_rarity(tier_id: String) -> int:
 	match tier_id:
 		"odd":
@@ -509,6 +559,8 @@ func _tier_rarity(tier_id: String) -> int:
 			return Constants.Rarity.RARE
 		"exotic":
 			return Constants.Rarity.EXOTIC
+		"tournament":
+			return SlotMachineController.TOURNAMENT_TIER
 		_:
 			return Constants.Rarity.COMMON
 

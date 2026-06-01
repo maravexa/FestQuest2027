@@ -27,21 +27,30 @@ const WIN_CHANCE: float = 0.42
 ## Number of spins granted per campaign tier. Keys are Rarity enum values
 ## (COMMON=0, ODD=1, RARE=2, EXOTIC=3) written as literals so this stays a valid
 ## compile-time constant (autoload member access isn't allowed in const exprs).
+## TOURNAMENT_TIER (4) sits past the Rarity enum as the Campaign's top tier.
 const TIER_SPINS: Dictionary = {
-	0: 1,  # COMMON
-	1: 2,  # ODD
-	2: 3,  # RARE
-	3: 5,  # EXOTIC
+	0: 1,   # COMMON
+	1: 2,   # ODD
+	2: 3,   # RARE
+	3: 5,   # EXOTIC
+	4: 10,  # TOURNAMENT
 }
 
 ## Rarity reward weights per tier, indexed [COMMON, ODD, RARE, EXOTIC] (percent).
 ## Index order matches the Rarity enum so the rolled index *is* the rarity value.
+## Weights are relative — _roll_rarity normalizes by their sum — so a row need not
+## total exactly 100.
 const TIER_RARITY_WEIGHTS: Dictionary = {
-	0: [90, 9, 1, 0],     # COMMON tier
-	1: [50, 40, 10, 0],   # ODD tier
-	2: [10, 50, 35, 5],   # RARE tier
-	3: [5, 20, 60, 15],   # EXOTIC tier
+	0: [90, 10, 0, 0],    # COMMON tier
+	1: [40, 50, 10, 0],   # ODD tier
+	2: [9, 50, 50, 1],    # RARE tier
+	3: [0, 10, 80, 10],   # EXOTIC tier
+	4: [0, 10, 70, 20],   # TOURNAMENT tier
 }
+
+## Campaign tier id for the Tournament — one past the Rarity enum (COMMON..EXOTIC = 0..3).
+## Used as the key into TIER_SPINS / TIER_RARITY_WEIGHTS for Tournament matches.
+const TOURNAMENT_TIER: int = 4
 
 ## Animation timing.
 const SPIN_LEADIN: float = 0.3    # all reels blur+cycle before the first reveal

@@ -27,6 +27,10 @@ const TIER_PREREQS: Dictionary = {
 ## Campaign wins keyed by tier_id ("common" / "odd" / "rare" / "exotic").
 var _campaign_wins: Dictionary = {}
 
+## Whether the Tournament tier has been unlocked (one-time doubloon purchase). Unlike the
+## rarity tiers (gated by win counts), Tournament is a flat unlock the player buys once.
+var _tournament_unlocked: bool = false
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -39,6 +43,7 @@ func _ready() -> void:
 ## Called by ProfileMgr.
 func reset_for_new_profile() -> void:
 	_campaign_wins.clear()
+	_tournament_unlocked = false
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -70,6 +75,19 @@ func is_tier_unlocked(tier_id: String) -> bool:
 	var req: Dictionary = TIER_PREREQS[tier_id]
 	return get_campaign_wins(req["tier"]) >= int(req["wins"])
 
+## True once the player has purchased the Tournament unlock.
+func is_tournament_unlocked() -> bool:
+	return _tournament_unlocked
+
+## Marks the Tournament tier unlocked and persists it. The caller is responsible for
+## charging the doubloon cost (via CurrencyMgr) before calling this.
+func unlock_tournament() -> void:
+	if _tournament_unlocked:
+		return
+	_tournament_unlocked = true
+	_save_to_disk()
+	stats_changed.emit()
+
 ## Human-readable prerequisite for a locked tier, with current progress
 ## (e.g. "Win 5 Odd matches (2/5)"). Returns "" for always-unlocked tiers.
 func get_unlock_requirement_text(tier_id: String) -> String:
@@ -86,13 +104,17 @@ func get_unlock_requirement_text(tier_id: String) -> String:
 # ---------------------------------------------------------------------------
 
 func serialize() -> Dictionary:
-	return {"campaign_wins": _campaign_wins.duplicate()}
+	return {
+		"campaign_wins": _campaign_wins.duplicate(),
+		"tournament_unlocked": _tournament_unlocked,
+	}
 
 func deserialize(data: Dictionary) -> void:
 	_campaign_wins.clear()
 	var wins: Dictionary = data.get("campaign_wins", {})
 	for key: String in wins.keys():
 		_campaign_wins[str(key)] = int(wins[key])
+	_tournament_unlocked = bool(data.get("tournament_unlocked", false))
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -127,3 +149,4 @@ func _load_from_disk() -> void:
 		var wins: Dictionary = (parsed as Dictionary).get("campaign_wins", {})
 		for key: String in wins.keys():
 			_campaign_wins[str(key)] = int(wins[key])
+		_tournament_unlocked = bool((parsed as Dictionary).get("tournament_unlocked", false))

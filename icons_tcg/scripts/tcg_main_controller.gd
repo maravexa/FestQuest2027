@@ -191,8 +191,9 @@ func _return_to_campaign() -> void:
 	else:
 		_menu_container.visible = true
 
-## Maps a campaign tier id ("common"/"odd"/"rare"/"exotic") to its Rarity enum,
-## used to scale the post-game slot machine. Defaults to COMMON for unknown ids.
+## Maps a campaign tier id ("common"/"odd"/"rare"/"exotic"/"tournament") to the key the
+## post-game slot machine uses to scale its spins and reward odds. Tournament maps onto
+## SlotMachineController.TOURNAMENT_TIER (its richer reel table). Defaults to COMMON.
 func _tier_id_to_rarity(tier_id: String) -> int:
 	match tier_id:
 		"odd":
@@ -201,6 +202,8 @@ func _tier_id_to_rarity(tier_id: String) -> int:
 			return Constants.Rarity.RARE
 		"exotic":
 			return Constants.Rarity.EXOTIC
+		"tournament":
+			return SlotMachineController.TOURNAMENT_TIER
 		_:
 			return Constants.Rarity.COMMON
 
