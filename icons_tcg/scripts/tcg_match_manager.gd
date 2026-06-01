@@ -1629,8 +1629,17 @@ func _execute_end_phase() -> void:
 	all_creatures.append_array(board_state.get_all_creatures(true))
 	all_creatures.append_array(board_state.get_all_creatures(false))
 
+	# Element pips proc once per FULL ROUND (every other turn), at the start of the owner's
+	# turn — not once per game-turn. A round is two game-turns (one per player), so ticking
+	# every END phase would proc each creature's pips twice before its controller acts again.
+	# We resolve ticks only for the side whose turn is about to BEGIN (not is_player_turn,
+	# since the flip happens below). Resolving "right before your turn" reads as "at the start
+	# of your turn", and keeps frost/storm freezes landing on the creature that's about to act
+	# (cleared again at the END of that same turn in step 5).
+	var upkeep_creatures: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player_turn)
+
 	# 1. Element stack effects tick (via EffectElements)
-	for card: TCGCardInstance in all_creatures:
+	for card: TCGCardInstance in upkeep_creatures:
 		if not card.is_alive():
 			continue
 		var tick_results: Dictionary = EffectElements.resolve_element_ticks(card)
@@ -1643,16 +1652,17 @@ func _execute_end_phase() -> void:
 		if tick_results.has("storm") and tick_results["storm"].get("stunned", false):
 			creature_stunned.emit(card)
 
-	# 2. Poison ticks (true damage, via EffectElements)
-	for card: TCGCardInstance in all_creatures:
+	# 2. Poison ticks (true damage, via EffectElements) — same once-per-round upkeep side
+	for card: TCGCardInstance in upkeep_creatures:
 		if not card.is_alive():
 			continue
 		var poison_result: Dictionary = EffectElements.resolve_poison_tick(card)
 		if poison_result["stacks"] > 0:
 			poison_tick.emit(card, poison_result["stacks"], poison_result)
 
-	# 3. Decay all element stacks
-	for card: TCGCardInstance in all_creatures:
+	# 3. Decay element stacks — only on the side that just procced, so stacks decay in lockstep
+	# with their procs (once per round) rather than draining twice as fast.
+	for card: TCGCardInstance in upkeep_creatures:
 		EffectElements.decay_all_stacks(card)
 
 	# 4. Tick buffs

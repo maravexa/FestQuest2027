@@ -415,12 +415,17 @@ func decay_element_stacks() -> void:
 # ---------------------------------------------------------------------------
 
 ## Applies a temporary stat buff (positive) or debuff (negative).
+## `turns` is expressed in card-facing turns (one full round, i.e. one turn per player).
+## A round is two game-turns and buffs tick once per game-turn (in END phase, both sides),
+## so the stored duration is doubled: a card that reads "for 1 turn" persists through the
+## caster's turn AND the opponent's following turn. Card text stays "1 turn"; the engine
+## doubles it. See apply_dodge_buff for the same convention.
 func apply_buff(stat: String, amount: int, turns: int) -> void:
 	var buff: Dictionary = {
 		"id": &"buff_%d" % (randi() % 999999),
 		"stat": stat,
 		"amount": amount,
-		"turns_remaining": turns,
+		"turns_remaining": turns * 2,
 	}
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
@@ -474,10 +479,12 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 
 ## Applies a temporary dodge chance buff. Dodge stacks additively with the DODGE ability
 ## and other dodge buffs. Duration takes the longest of current vs new.
+## `turns` is in card-facing turns; like apply_buff, the dodge counter ticks once per
+## game-turn (both sides) so the stored duration is doubled to cover a full round.
 func apply_dodge_buff(chance: float, turns: int) -> void:
 	dodge_buff_active = true
 	dodge_buff_chance += chance
-	dodge_buff_turns = maxi(dodge_buff_turns, turns)
+	dodge_buff_turns = maxi(dodge_buff_turns, turns * 2)
 
 ## Removes all active temporary buffs and reverses their stat effects.
 ## Also clears the dodge buff. Used by Mass Dispel and Feast of Champions.
