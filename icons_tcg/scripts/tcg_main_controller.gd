@@ -8,6 +8,14 @@
 class_name TCGMainController
 extends PanelContainer
 
+## Reaches StatsMgr through the scene tree rather than its global autoload identifier.
+## StatsMgr is part of the ProfileMgr autoload cluster whose cyclic dependency makes its
+## compile-time global identifier resolve non-deterministically as "Identifier not found"
+## (see profile_manager.gd::_sibling for the full rationale). The /root/ lookup resolves at
+## runtime — StatsMgr is always registered by the time a match controller is on screen.
+func _stats() -> Node:
+	return get_node("/root/StatsMgr")
+
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
@@ -518,7 +526,7 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# is already recorded by the reward provider; exiting the post-game screen ("exit") is not a
 	# new loss, so only "forfeit" counts.
 	if result == "forfeit" and _campaign_mode and _campaign_tier_id != "":
-		StatsMgr.record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+		_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
 
 	if _battle_instance:
 		_battle_instance.queue_free()
@@ -601,9 +609,9 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 	# Both are tallied against the opponent's faction for the Stats screen heatmaps.
 	if _campaign_mode and _campaign_tier_id != "" and match_manager != null:
 		if match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
-			StatsMgr.record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
+			_stats().record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
 		elif match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
-			StatsMgr.record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
 
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:

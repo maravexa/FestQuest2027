@@ -54,6 +54,11 @@ var _right_col: VBoxContainer = null
 var _filter_col: PanelContainer = null
 var _inventory_browser: CardBrowserController = null
 var _deck_grid_browser: CardBrowserController = null
+# Inventory/catalogue panel header (mirrors the Current Deck panel): a title, a card-count
+# readout beside it, and a double-click hint. Title/hint text switch per tab.
+var _inventory_title_label: Label = null
+var _inventory_count_label: Label = null
+var _inventory_hint_label: Label = null
 # Lower-right swappable sections: deck grid (Deck Builder tab) vs Buy/Sell (Shop tab)
 var _deck_section: VBoxContainer = null
 var _shop_section: VBoxContainer = null
@@ -203,6 +208,33 @@ func _setup_left_column() -> void:
 	_left_col.add_theme_constant_override("separation", 4)
 	_main_content.add_child(_left_col)
 
+	# Header mirrors the Current Deck panel: a title with the card count beside it. Both the
+	# title and the hint below switch text per tab (Inventory vs the Shop catalogue).
+	var header: HBoxContainer = HBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	_inventory_title_label = Label.new()
+	_inventory_title_label.text = "Inventory"
+	_inventory_title_label.add_theme_font_size_override("font_size", 16)
+	_inventory_title_label.add_theme_color_override("font_color", Color.WHITE)
+	_inventory_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_inventory_title_label)
+
+	_inventory_count_label = Label.new()
+	_inventory_count_label.text = "(0 cards)"
+	_inventory_count_label.add_theme_font_size_override("font_size", 14)
+	_inventory_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	_inventory_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(_inventory_count_label)
+
+	_left_col.add_child(header)
+
+	_inventory_hint_label = Label.new()
+	_inventory_hint_label.text = "Double-click a card to add it."
+	_inventory_hint_label.add_theme_font_size_override("font_size", 11)
+	_inventory_hint_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	_left_col.add_child(_inventory_hint_label)
+
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_inventory_browser = browser_scene.instantiate()
 	_inventory_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,9 +244,19 @@ func _setup_left_column() -> void:
 	_inventory_browser.set_owns_hover_preview(false)
 	_inventory_browser.card_selected.connect(_on_browser_card_selected)
 	_inventory_browser.card_double_clicked.connect(_on_inventory_card_double_clicked)
+	# The browser's own "N cards" count is hidden — the count lives in the panel header beside the
+	# title (matching Current Deck), fed by the browser's grid_refreshed signal.
+	_inventory_browser.set_count_label_visible(false)
+	_inventory_browser.grid_refreshed.connect(_on_inventory_grid_refreshed)
 	_left_col.add_child(_inventory_browser)
 	# Default to S25 only — user can broaden via the filter bar.
 	_inventory_browser.set_season_filter(Constants.Season.S25)
+
+## Keeps the inventory/catalogue panel's count readout (beside the title) in sync with the
+## number of cards currently visible in the grid.
+func _on_inventory_grid_refreshed(card_count: int) -> void:
+	if _inventory_count_label != null:
+		_inventory_count_label.text = "(%d cards)" % card_count
 
 ## Right column: the current deck grid (Deck Builder tab) or the Buy/Sell panel (Shop tab),
 ## swapped by visibility in _set_active_tab.
@@ -572,6 +614,13 @@ func _set_active_tab(tab: Tab) -> void:
 	if _inventory_browser != null:
 		_inventory_browser.set_owned_only(is_deck)
 		_inventory_browser.set_target_columns(4)
+	# Retitle the left panel for its current role: the owned-card Inventory (deck builder) or the
+	# buyable catalogue (shop), with a matching double-click / click hint.
+	if _inventory_title_label != null:
+		_inventory_title_label.text = "Inventory" if is_deck else "Shop"
+	if _inventory_hint_label != null:
+		_inventory_hint_label.text = "Double-click a card to add it." if is_deck \
+			else "Click a card to buy or sell it."
 	if not is_deck:
 		_refresh_shop_info()
 
@@ -721,7 +770,8 @@ func _on_saved_deck_chosen(index: int) -> void:
 		_show_status("Could not load '%s'." % deck_name, false)
 		return
 	_deck_card_ids = deck.card_ids.duplicate()
-	_deck_name_edit.text = deck.deck_name
+	# The loaded deck's name is already shown (and selected) in the saved-decks dropdown, so the
+	# deck-name field is left as-is rather than echoing it on a redundant second line.
 	_refresh_deck_grid()
 	_show_status("Loaded deck '%s'." % deck.deck_name, true)
 

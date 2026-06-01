@@ -10,6 +10,13 @@
 class_name ProfileBar
 extends Control
 
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
+## global identifier resolve non-deterministically as "Identifier not found" (see
+## profile_manager.gd::_sibling for the full rationale). The /root/ lookup resolves at runtime.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
 ## First-run faction choices map each S25 guild to its COMMON default deck. The guild
 ## list is derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
@@ -77,16 +84,16 @@ func _ready() -> void:
 	_build_bar()
 
 	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
-	ProfileMgr.profile_created.connect(_on_profile_changed)
-	ProfileMgr.profile_deleted.connect(_on_profile_deleted)
-	ProfileMgr.profile_picture_changed.connect(_on_profile_picture_changed)
+	_profile().profile_created.connect(_on_profile_changed)
+	_profile().profile_deleted.connect(_on_profile_deleted)
+	_profile().profile_picture_changed.connect(_on_profile_picture_changed)
 
 	_refresh_top_bar()
 
 ## Shows the first-run profile prompt if no profile exists yet. Call this from the host
 ## screen's _ready() (only the main menu should drive first-run).
 func check_first_run() -> void:
-	if not ProfileMgr.has_profile():
+	if not _profile().has_profile():
 		_show_first_run()
 
 # ---------------------------------------------------------------------------
@@ -284,7 +291,7 @@ func _on_shop_button_pressed() -> void:
 	# No-op inside the deck builder itself — it already is the Shop.
 	if not shop_navigation_enabled:
 		return
-	if not ProfileMgr.has_profile():
+	if not _profile().has_profile():
 		_show_first_run()
 		return
 	if _shop_overlay != null:
@@ -308,8 +315,8 @@ func _close_shop() -> void:
 func _refresh_profile_display() -> void:
 	if _profile_name_label == null:
 		return
-	_profile_name_label.text = ProfileMgr.get_username() if ProfileMgr.has_profile() else "—"
-	var pic_id: StringName = ProfileMgr.get_profile_picture()
+	_profile_name_label.text = _profile().get_username() if _profile().has_profile() else "—"
+	var pic_id: StringName = _profile().get_profile_picture()
 	var tex: Texture2D = CardDatabase.get_card_texture(pic_id) if pic_id != &"" else null
 	_profile_pic.texture = tex
 
@@ -436,7 +443,7 @@ func _show_first_run() -> void:
 		if selected[0] < 0:
 			status.text = "Pick a faction."
 			return
-		ProfileMgr.create_profile(uname, _common_deck_path(starter_guilds[selected[0]]))
+		_profile().create_profile(uname, _common_deck_path(starter_guilds[selected[0]]))
 		_close_first_run()
 	)
 
@@ -519,7 +526,7 @@ func _on_profile_row_input(event: InputEvent) -> void:
 func _open_player_profile() -> void:
 	if not navigation_enabled:
 		return
-	if not ProfileMgr.has_profile():
+	if not _profile().has_profile():
 		_show_first_run()
 		return
 	if _player_profile_overlay != null:

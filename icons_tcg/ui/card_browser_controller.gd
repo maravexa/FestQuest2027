@@ -380,7 +380,11 @@ func _build_ui() -> void:
 	_count_label.visible = _count_label_visible
 
 func _setup_filter_bar() -> void:
-	_filter_bar = HBoxContainer.new()
+	# A plain BoxContainer (not HBoxContainer): Godot's BoxContainer.set_vertical() refuses to
+	# flip the orientation of an HBoxContainer/VBoxContainer, so set_filter_bar_vertical() can
+	# only take effect on a base BoxContainer. Defaults to horizontal (two side-by-side columns
+	# for the battle scenes); the deck builder/shop flip it vertical for a single stacked column.
+	_filter_bar = BoxContainer.new()
 	_filter_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_filter_bar.add_theme_constant_override("separation", 24)
 	# Honour a vertical layout requested before the node entered the tree (narrow side column).
@@ -445,8 +449,9 @@ func _setup_filter_bar() -> void:
 	right_col.add_theme_constant_override("separation", 4)
 	_filter_bar.add_child(right_col)
 
-	# "Guild" header doubles as the master "all seasons, all factions" toggle.
-	var guild_header: Button = _make_label_button("Guild", 15, Color(0.85, 0.85, 0.85), func():
+	# "Guilds" section header — styled to match the deck builder's "Filters" header, and doubles
+	# as the master "all seasons, all factions" toggle.
+	var guild_header: Button = _make_label_button("Guilds", 16, Color.WHITE, func():
 		_set_season_filter(-1)
 		_set_guild_filter(-1)
 	)

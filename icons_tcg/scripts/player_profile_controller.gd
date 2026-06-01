@@ -15,6 +15,17 @@ extends PanelContainer
 
 signal back_requested
 
+## Reach ProfileMgr / StatsMgr through the scene tree rather than their global autoload
+## identifiers. Both belong to the ProfileMgr autoload cluster whose cyclic dependency makes
+## their compile-time global identifiers resolve non-deterministically as "Identifier not
+## found" (see profile_manager.gd::_sibling for the full rationale). The /root/ lookups
+## resolve at runtime — both are always registered by the time this screen is on display.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
+func _stats() -> Node:
+	return get_node("/root/StatsMgr")
+
 ## The three tabs, left-to-right, paged with Q/E (wrapping at both ends).
 const TABS: Array[String] = ["Profile", "Stats", "Settings"]
 
@@ -66,8 +77,8 @@ func _ready() -> void:
 	_layout_tab_pages.call_deferred()
 	# Deleting the profile (from Settings) closes this screen; the host ProfileBar then drops
 	# back to its first-run prompt. Picking a new picture refreshes the full-res preview.
-	ProfileMgr.profile_deleted.connect(func() -> void: back_requested.emit())
-	ProfileMgr.profile_picture_changed.connect(_on_picture_changed)
+	_profile().profile_deleted.connect(func() -> void: back_requested.emit())
+	_profile().profile_picture_changed.connect(_on_picture_changed)
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -324,7 +335,7 @@ func _build_profile_page() -> Control:
 		btn.icon = tex
 		btn.expand_icon = true
 		var cid: StringName = card.id
-		btn.pressed.connect(func() -> void: ProfileMgr.set_profile_picture(cid))
+		btn.pressed.connect(func() -> void: _profile().set_profile_picture(cid))
 		grid.add_child(btn)
 		shown += 1
 
@@ -341,7 +352,7 @@ func _build_profile_page() -> Control:
 func _refresh_pic_preview() -> void:
 	if _profile_pic_preview == null:
 		return
-	var pic_id: StringName = ProfileMgr.get_profile_picture()
+	var pic_id: StringName = _profile().get_profile_picture()
 	_profile_pic_preview.texture = CardDatabase.get_card_texture(pic_id) if pic_id != &"" else null
 
 func _on_picture_changed(_card_id: StringName) -> void:
@@ -393,7 +404,7 @@ func _build_stats_summary_panel() -> Control:
 	_add_stat_row(grid, "Current Doubloons", str(CurrencyMgr.get_doubloons_raw()))
 	_add_stat_row(grid, "Lifetime Doubloons", str(CurrencyMgr.get_lifetime_doubloons()))
 	_add_stat_row(grid, "Unique Cards Unlocked", str(CardCollectionMgr.get_unique_card_count()))
-	_add_stat_row(grid, "Total Matches Played", str(StatsMgr.get_total_matches_played()))
+	_add_stat_row(grid, "Total Matches Played", str(_stats().get_total_matches_played()))
 
 	# Push the win/loss table to the bottom of the panel.
 	var spacer: Control = Control.new()
@@ -421,15 +432,15 @@ func _build_campaign_table() -> Control:
 	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
 	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
 	_add_table_cell(grid, "", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_LEFT, 26)
-	_add_table_cell(grid, "Win %d" % StatsMgr.get_total_campaign_wins(), win_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
-	_add_table_cell(grid, "Loss %d" % StatsMgr.get_total_campaign_losses(), loss_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
+	_add_table_cell(grid, "Win %d" % _stats().get_total_campaign_wins(), win_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
+	_add_table_cell(grid, "Loss %d" % _stats().get_total_campaign_losses(), loss_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
 
 	for tier: Dictionary in STAT_TIERS:
 		var tier_id: String = tier["id"]
 		var tier_color: Color = tier["color"]
 		_add_table_cell(grid, tier["label"], tier_color, HORIZONTAL_ALIGNMENT_LEFT, 30)
-		_add_table_cell(grid, str(StatsMgr.get_campaign_wins(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
-		_add_table_cell(grid, str(StatsMgr.get_campaign_losses(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+		_add_table_cell(grid, str(_stats().get_campaign_wins(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
+		_add_table_cell(grid, str(_stats().get_campaign_losses(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
 
 	return grid
 
@@ -488,7 +499,7 @@ func _build_winloss_panel(title: String, accent: Color, is_wins: bool) -> Contro
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(grid)
 
-	var faction_data: Dictionary = StatsMgr.get_wins_by_faction() if is_wins else StatsMgr.get_losses_by_faction()
+	var faction_data: Dictionary = _stats().get_wins_by_faction() if is_wins else _stats().get_losses_by_faction()
 	grid.add_child(_build_chart_section("Rarity", _build_rarity_donut(is_wins), accent))
 	grid.add_child(_build_chart_section("Faction", _build_faction_donut(faction_data), accent))
 
@@ -504,7 +515,7 @@ func _build_rarity_donut(is_wins: bool) -> Control:
 
 	var segments: Array = []
 	for tier: Dictionary in STAT_TIERS:
-		var count: int = StatsMgr.get_campaign_wins(tier["id"]) if is_wins else StatsMgr.get_campaign_losses(tier["id"])
+		var count: int = _stats().get_campaign_wins(tier["id"]) if is_wins else _stats().get_campaign_losses(tier["id"])
 		segments.append({"value": float(count), "color": tier["color"]})
 
 	donut.set_segments(segments, "", Color.WHITE)
@@ -704,11 +715,11 @@ func _confirm_delete_profile() -> void:
 	dialog.title = "Delete Profile"
 	dialog.dialog_text = ("Permanently delete '%s'?\n\nThis erases your unlocked cards, "
 		+ "custom decks, custom cards, and doubloons.\n"
-		+ "This cannot be undone.") % ProfileMgr.get_username()
+		+ "This cannot be undone.") % _profile().get_username()
 	dialog.ok_button_text = "Delete Forever"
 	dialog.get_cancel_button().text = "Cancel"
 	add_child(dialog)
-	dialog.confirmed.connect(ProfileMgr.delete_active_profile)
+	dialog.confirmed.connect(_profile().delete_active_profile)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()

@@ -18,6 +18,14 @@
 class_name CampaignMainController
 extends PanelContainer
 
+## Reaches StatsMgr through the scene tree rather than its global autoload identifier.
+## StatsMgr is part of the ProfileMgr autoload cluster whose cyclic dependency makes its
+## compile-time global identifier resolve non-deterministically as "Identifier not found"
+## (see profile_manager.gd::_sibling for the full rationale). The /root/ lookup resolves at
+## runtime — StatsMgr is always registered by the time the Campaign menu is built.
+func _stats() -> Node:
+	return get_node("/root/StatsMgr")
+
 signal back_requested
 ## Emitted when a playable tier is chosen. multiplier scales the doubloon reward for winning
 ## that tier's match. opponent_deck is the AI deck rolled for that bounty here in the Campaign
@@ -159,7 +167,7 @@ func _ready() -> void:
 	# Winning a Campaign match advances the unlock track (including the Tournament gate of
 	# 10 Exotic wins); rebuild the posters so the menu reflects it immediately, even while
 	# this screen is hidden behind a match.
-	StatsMgr.stats_changed.connect(_populate_tiers)
+	_stats().stats_changed.connect(_populate_tiers)
 	# Size the season pages to the viewport once it has a real size, and on every resize.
 	_season_area.resized.connect(_layout_season_pages)
 	_layout_season_pages.call_deferred()
@@ -448,11 +456,11 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 	# tier — Tournament included — is gated by its win prerequisite (Common is always open;
 	# Tournament unlocks at 10 Exotic wins), with the requirement shown in the status band
 	# until met.
-	var unlocked: bool = season_available and StatsMgr.is_tier_unlocked(tier_id)
+	var unlocked: bool = season_available and _stats().is_tier_unlocked(tier_id)
 
 	var bottom_note: String = ""
 	if season_available and not unlocked:
-		bottom_note = StatsMgr.get_unlock_requirement_text(tier_id)
+		bottom_note = _stats().get_unlock_requirement_text(tier_id)
 
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
