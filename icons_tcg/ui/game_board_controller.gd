@@ -3,6 +3,14 @@
 class_name GameBoardController
 extends VBoxContainer
 
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
+## global identifier resolve non-deterministically as "Identifier not found" (see
+## profile_manager.gd::_sibling for the full rationale). The /root/ lookup resolves at
+## runtime — ProfileMgr is always registered by the time the board is on screen.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
 # ---------------------------------------------------------------------------
 # Signals (bubbled up from sub-components)
 # ---------------------------------------------------------------------------
@@ -247,9 +255,9 @@ func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, o
 ## deck derives its own profile card (first of its tier, by rarity/class rules).
 func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: DeckDefinition, opponent_profile_card_id: StringName = &"") -> void:
 	# Player: account profile picture + username.
-	if ProfileMgr.has_profile():
-		_player_identity.set_bottom_label(ProfileMgr.get_username())
-		var pic_id: StringName = ProfileMgr.get_profile_picture()
+	if _profile().has_profile():
+		_player_identity.set_bottom_label(_profile().get_username())
+		var pic_id: StringName = _profile().get_profile_picture()
 		if pic_id != &"":
 			_player_identity.set_profile_texture(CardDatabase.get_card_texture(pic_id))
 

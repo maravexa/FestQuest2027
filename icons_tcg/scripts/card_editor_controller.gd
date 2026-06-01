@@ -8,6 +8,13 @@ extends PanelContainer
 
 signal back_requested
 
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
+## global identifier resolve non-deterministically as "Identifier not found" (see
+## profile_manager.gd::_sibling for the full rationale). The /root/ lookup resolves at runtime.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
 const CARD_SLOT_SCENE: String = "res://icons_tcg/ui/card_slot.tscn"
 const HAND_CARD_SCENE: String = "res://icons_tcg/ui/hand_card.tscn"
 
@@ -45,11 +52,11 @@ const CUSTOM_MOD_ID := "_custom_cards"
 
 ## Active profile's custom-card mod directory (e.g. user://profiles/<id>/_custom_cards/).
 func _custom_mod_path() -> String:
-	return ProfileMgr.get_custom_cards_dir()
+	return _profile().get_custom_cards_dir()
 
 ## Active profile's custom-card art directory.
 func _custom_art_dir() -> String:
-	return ProfileMgr.get_custom_cards_dir() + "art/"
+	return _profile().get_custom_cards_dir() + "art/"
 
 var _editing_card_id: String = ""
 
