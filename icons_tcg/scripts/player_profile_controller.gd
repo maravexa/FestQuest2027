@@ -70,12 +70,17 @@ func _ready() -> void:
 	ProfileMgr.profile_picture_changed.connect(_on_picture_changed)
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
+## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
+## bubble up to the CyberGIRL and step back a level underneath this overlay.
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cybergirl_tab_left"):
 		_change_tab(_wrap(_active_tab - 1), -1.0)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cybergirl_tab_right"):
 		_change_tab(_wrap(_active_tab + 1), 1.0)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_cancel"):
+		back_requested.emit()
 		get_viewport().set_input_as_handled()
 
 ## Wraps a tab index into [0, TABS.size()) so paging cycles endlessly.
