@@ -15,6 +15,14 @@ extends Control
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
 const COMMON_DECK_DIR: String = "res://shared/data/decks/default_decks/"
 
+## Grey used for the bar's bottom border, matching the other grey UI borders (menu
+## buttons / modal panels).
+const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
+
+## Y extent of the bar (offset_top + custom height) — the bottom border rule is drawn
+## across the full screen width at this height to underline the bar.
+const BAR_BOTTOM: float = 134.0
+
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
 var _profile_pic: TextureRect = null
@@ -50,6 +58,24 @@ func check_first_run() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_bar() -> void:
+	# A full-width rule under the bar: a transparent panel that draws only a bottom border
+	# in the shared grey. Added first (and mouse-transparent) so it sits behind the bar
+	# widgets and never intercepts clicks.
+	var border_line: Panel = Panel.new()
+	border_line.anchor_left = 0.0
+	border_line.anchor_right = 1.0
+	border_line.anchor_top = 0.0
+	border_line.anchor_bottom = 0.0
+	border_line.offset_top = 0.0
+	border_line.offset_bottom = BAR_BOTTOM
+	border_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var border_style: StyleBoxFlat = StyleBoxFlat.new()
+	border_style.bg_color = Color(0, 0, 0, 0)
+	border_style.border_color = BAR_BORDER_COLOR
+	border_style.border_width_bottom = 2
+	border_line.add_theme_stylebox_override("panel", border_style)
+	add_child(border_line)
+
 	var bar: HBoxContainer = HBoxContainer.new()
 	bar.anchor_left = 0.0
 	bar.anchor_right = 1.0

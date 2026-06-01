@@ -20,9 +20,12 @@ static func style_menu_button(button: Button, font_size: int = 22, min_width: in
 	normal.content_margin_right = 20
 	button.add_theme_stylebox_override("normal", normal)
 
+	# Hover lightens both the fill and the border: the border becomes a lighter shade of
+	# its own normal color (rather than a fixed grey), matching the background highlight so
+	# the two read as the same "lit" state.
 	var hover := normal.duplicate()
 	hover.bg_color = Color(0.2, 0.2, 0.28, 0.95)
-	hover.border_color = Color(0.6, 0.6, 0.7, 0.9)
+	hover.border_color = normal.border_color.lightened(0.25)
 	button.add_theme_stylebox_override("hover", hover)
 
 	var pressed := normal.duplicate()
@@ -48,6 +51,8 @@ static func style_menu_button_colored(button: Button, color: Color, font_size: i
 
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = color.lightened(0.15)
+	# Lighten the border to a brighter shade of its own color, mirroring the fill highlight.
+	hover.border_color = normal.border_color.lightened(0.25)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("focus", hover)
 

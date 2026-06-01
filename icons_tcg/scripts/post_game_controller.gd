@@ -316,7 +316,8 @@ func _build_reward_tile(card: CardDefinition) -> Control:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#0E0E16")
 	style.set_border_width_all(2)
-	style.border_color = Color("#444466")
+	# Border colored by the card's rarity (bronze/silver/gold/purple).
+	style.border_color = Constants.RARITY_COLORS.get(card.rarity, Color("#444466"))
 	style.set_corner_radius_all(6)
 	panel.add_theme_stylebox_override("panel", style)
 

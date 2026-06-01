@@ -27,21 +27,30 @@ const WIN_CHANCE: float = 0.42
 ## Number of spins granted per campaign tier. Keys are Rarity enum values
 ## (COMMON=0, ODD=1, RARE=2, EXOTIC=3) written as literals so this stays a valid
 ## compile-time constant (autoload member access isn't allowed in const exprs).
+## TOURNAMENT_TIER (4) sits past the Rarity enum as the Campaign's top tier.
 const TIER_SPINS: Dictionary = {
-	0: 1,  # COMMON
-	1: 2,  # ODD
-	2: 3,  # RARE
-	3: 5,  # EXOTIC
+	0: 1,   # COMMON
+	1: 2,   # ODD
+	2: 3,   # RARE
+	3: 5,   # EXOTIC
+	4: 10,  # TOURNAMENT
 }
 
 ## Rarity reward weights per tier, indexed [COMMON, ODD, RARE, EXOTIC] (percent).
 ## Index order matches the Rarity enum so the rolled index *is* the rarity value.
+## Weights are relative — _roll_rarity normalizes by their sum — so a row need not
+## total exactly 100.
 const TIER_RARITY_WEIGHTS: Dictionary = {
-	0: [90, 9, 1, 0],     # COMMON tier
-	1: [50, 40, 10, 0],   # ODD tier
-	2: [10, 50, 35, 5],   # RARE tier
-	3: [5, 20, 60, 15],   # EXOTIC tier
+	0: [90, 10, 0, 0],    # COMMON tier
+	1: [40, 50, 10, 0],   # ODD tier
+	2: [9, 40, 50, 1],    # RARE tier
+	3: [0, 10, 80, 10],   # EXOTIC tier
+	4: [0, 10, 70, 20],   # TOURNAMENT tier
 }
+
+## Campaign tier id for the Tournament — one past the Rarity enum (COMMON..EXOTIC = 0..3).
+## Used as the key into TIER_SPINS / TIER_RARITY_WEIGHTS for Tournament matches.
+const TOURNAMENT_TIER: int = 4
 
 ## Animation timing.
 const SPIN_LEADIN: float = 0.3    # all reels blur+cycle before the first reveal
@@ -227,7 +236,7 @@ func _do_spin() -> void:
 			await _wait(REVEAL_GAP)
 
 	if win and win_def != null:
-		await _flash_win()
+		await _flash_win(win_def)
 		card_won.emit(win_def)
 
 func _finalize_reel(index: int, card: CardDefinition) -> void:
@@ -279,6 +288,12 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 	tex.texture = texture
 	tex.visible = texture != null
 	name_label.text = card.card_name if (card != null and show_name) else ""
+	# A settled reel borders its card in the rarity color (bronze/silver/gold/purple);
+	# while blurred-and-cycling it stays neutral, since the image is a passing blur.
+	if card != null and not blurred:
+		_set_reel_border(index, _rarity_border(card))
+	elif blurred:
+		_set_reel_border(index, _NEUTRAL_BORDER)
 	_set_blur(index, blurred)
 
 func _set_blur(index: int, blurred: bool) -> void:
@@ -289,12 +304,19 @@ func _set_reel_border(index: int, color: Color) -> void:
 	var style: StyleBoxFlat = _reels[index]["style"]
 	style.border_color = color
 
-func _flash_win() -> void:
+## The rarity color used to border a settled reel/reward: bronze (Common), silver (Odd),
+## gold (Rare), purple (Exotic).
+func _rarity_border(card: CardDefinition) -> Color:
+	return Constants.RARITY_COLORS.get(card.rarity, _NEUTRAL_BORDER)
+
+## Flashes the matched reels gold, then settles them back to the won card's rarity color.
+func _flash_win(win_def: CardDefinition) -> void:
 	for i: int in range(3):
 		_set_reel_border(i, _WIN_BORDER)
 	await _wait(0.45)
+	var settled: Color = _rarity_border(win_def)
 	for i: int in range(3):
-		_set_reel_border(i, _NEUTRAL_BORDER)
+		_set_reel_border(i, settled)
 
 # ---------------------------------------------------------------------------
 # Reward rolls

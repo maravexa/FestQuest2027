@@ -21,18 +21,41 @@ signal back_requested
 signal tier_selected(tier_id: String, multiplier: float)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
-## doubloon-reward multiplier applied to a win. Tiers with multiplier <= 0 (Tournament)
-## are stubs for now and are not yet wired to a match.
+## doubloon-reward multiplier applied to a win. Tournament is a clone of the Exotic
+## match-up that pays triple Exotic's doubloons (2.5 × 3 = 7.5) and runs the richer
+## Tournament reward reels; it must be unlocked once for a flat doubloon cost.
 const TIERS: Array[Dictionary] = [
 	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
 	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
 	{"id": "rare", "label": "Rare", "color": Color("#E8B923"), "multiplier": 1.5},       # gold
 	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD"), "multiplier": 2.5},   # purple
-	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 0.0},  # red (stub)
+	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 7.5},  # red
 ]
 
 ## Dark grey used for the bounty board's border.
 const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
+
+## Red used for the Back button's text and border.
+const BACK_BUTTON_COLOR: Color = Color("#C0392B")
+
+## Flat doubloon cost to unlock the Tournament tier (a one-time purchase).
+const TOURNAMENT_UNLOCK_COST: int = 1000
+
+## Green used for the Tournament unlock button's text and border once affordable.
+const TOURNAMENT_UNLOCK_COLOR: Color = Color("#27AE60")
+
+## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL
+## triptych. Only S25 is live; later seasons display their posters greyed-out as
+## "Coming Soon". `available` gates whether the season's posters can be played.
+const SEASONS: Array[Dictionary] = [
+	{"label": "Season 25", "available": true},
+	{"label": "Season 26", "available": false},
+	{"label": "Season 27", "available": false},
+]
+
+## Horizontal travel of the slide-in when paging between seasons.
+const SEASON_SLIDE_OFFSET: float = 80.0
+const SEASON_SLIDE_DURATION: float = 0.18
 
 ## Upper cap for the poster title font. The mode name scales up to this to fill the
 ## poster width and shrinks below it on narrow posters / low resolutions (see
@@ -62,9 +85,23 @@ const BASE_REWARD_MAX: int = 50
 ## ([Common, Odd, Rare, Exotic] — the same order as the Rarity enum).
 const RARITY_NAMES: Array[String] = ["Common", "Odd", "Rare", "Exotic"]
 
-## Container holding one poster per tier — rebuilt whenever stats change so newly met
-## unlock prerequisites flip a locked poster to playable without leaving the menu.
+## The S25 poster row — rebuilt whenever stats change so newly met unlock prerequisites
+## flip a locked poster to playable without leaving the menu. Later seasons are static
+## "Coming Soon" rows and are not tracked here.
 var _tiers_box: HBoxContainer = null
+
+## The clip viewport that holds the season pages and crops the slide-in.
+var _season_area: Control = null
+
+## One page (subtitle line + bounty board) per entry in SEASONS, stacked in _season_area;
+## only the active page is visible at a time.
+var _season_pages: Array[Control] = []
+
+## Index into SEASONS of the page currently shown.
+var _active_season: int = 0
+
+## True while a season slide tween is running, to swallow further Q/E until it settles.
+var _season_sliding: bool = false
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -72,6 +109,22 @@ func _ready() -> void:
 	# Winning a Campaign match advances the unlock track; rebuild the posters so the
 	# menu reflects it immediately, even while this screen is hidden behind a match.
 	StatsMgr.stats_changed.connect(_populate_tiers)
+	# The Tournament unlock button lights up / greys out with the doubloon balance, so
+	# rebuild the live board whenever it changes too.
+	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
+	# Size the season pages to the viewport once it has a real size, and on every resize.
+	_season_area.resized.connect(_layout_season_pages)
+	_layout_season_pages.call_deferred()
+
+## Pages the bounty board left (Q) / right (E) between seasons, mirroring the CyberGIRL
+## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("cybergirl_tab_left"):
+		_change_season(_active_season - 1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cybergirl_tab_right"):
+		_change_season(_active_season + 1)
+		get_viewport().set_input_as_handled()
 
 func _build_ui() -> void:
 	# Outer margins frame the whole screen; the top margin clears the ProfileBar overlay.
@@ -91,34 +144,23 @@ func _build_ui() -> void:
 	MenuStyle.style_heading(title, "CAMPAIGN", 72)
 	column.add_child(title)
 
-	# Subtitle hung directly under the campaign title, naming the board below.
-	var subtitle: Label = Label.new()
-	subtitle.text = "Bounty Board"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 32)
-	subtitle.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
-	column.add_child(subtitle)
+	# Season pages live in a clipped viewport so a paged-in board slides in from the side
+	# without spilling over the title or back button. It is a plain Control (not a
+	# container) so each page can be positioned/sized manually for the slide.
+	_season_area = Control.new()
+	_season_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_season_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_season_area.clip_contents = true
+	column.add_child(_season_area)
 
-	# The bounty board: a dark-grey-bordered panel framing the five posters. It expands
-	# to take all the vertical room between the title and the back button.
-	var board: PanelContainer = PanelContainer.new()
-	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board.add_theme_stylebox_override("panel", _make_board_style())
-	column.add_child(board)
+	# One page per season — its subtitle line (with Q/E hints) and its bounty board.
+	for i: int in SEASONS.size():
+		var page: Control = _build_season_page(i)
+		page.visible = (i == _active_season)
+		_season_area.add_child(page)
+		_season_pages.append(page)
 
-	var board_margin: MarginContainer = MarginContainer.new()
-	board_margin.add_theme_constant_override("margin_left", 18)
-	board_margin.add_theme_constant_override("margin_right", 18)
-	board_margin.add_theme_constant_override("margin_top", 18)
-	board_margin.add_theme_constant_override("margin_bottom", 18)
-	board.add_child(board_margin)
-
-	_tiers_box = HBoxContainer.new()
-	_tiers_box.add_theme_constant_override("separation", 18)
-	board_margin.add_child(_tiers_box)
-	_populate_tiers()
-
-	# Back button: bottom-right of the screen, outside the bounty board.
+	# Back button: bottom-right of the screen, outside the bounty board. Red text + border.
 	var bottom_bar: HBoxContainer = HBoxContainer.new()
 	column.add_child(bottom_bar)
 
@@ -129,11 +171,150 @@ func _build_ui() -> void:
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
+	_apply_back_button_red(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	bottom_bar.add_child(back_btn)
 
 	# Identical top bar (profile left, doubloons right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
+
+## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing a
+## "Bounty Board | Season NN" caption) above that season's bounty board. The board for an
+## unavailable season is built once with greyed-out "Coming Soon" posters; the live S25
+## board is tracked in _tiers_box so it can be rebuilt as tiers unlock.
+func _build_season_page(index: int) -> Control:
+	var info: Dictionary = SEASONS[index]
+	var available: bool = info["available"]
+
+	var page: VBoxContainer = VBoxContainer.new()
+	# Name the container after its season (Season25 / Season26 / Season27) — the subtitle
+	# line and bounty board for that season live together under it.
+	page.name = "Season%s" % str(info["label"]).replace("Season ", "")
+	page.add_theme_constant_override("separation", 20)
+	page.add_child(_build_subtitle_line(info["label"], index))
+
+	var board: PanelContainer = PanelContainer.new()
+	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board.add_theme_stylebox_override("panel", _make_board_style())
+	page.add_child(board)
+
+	var board_margin: MarginContainer = MarginContainer.new()
+	board_margin.add_theme_constant_override("margin_left", 18)
+	board_margin.add_theme_constant_override("margin_right", 18)
+	board_margin.add_theme_constant_override("margin_top", 18)
+	board_margin.add_theme_constant_override("margin_bottom", 18)
+	board.add_child(board_margin)
+
+	var tiers_box: HBoxContainer = HBoxContainer.new()
+	tiers_box.add_theme_constant_override("separation", 18)
+	board_margin.add_child(tiers_box)
+
+	if available:
+		# The live board: keep a handle so stats changes can rebuild it in place.
+		_tiers_box = tiers_box
+		_populate_tiers()
+	else:
+		_fill_tiers(tiers_box, false)
+
+	return page
+
+## Builds a season's subtitle line: the centered "Bounty Board | Season NN" caption with a
+## floating "Q Left" hint on the far left and "E Right" on the far right. A hint is hidden
+## at the end of the range where it would lead nowhere (no left hint on the first season,
+## no right hint on the last).
+func _build_subtitle_line(season_label: String, index: int) -> Control:
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override("separation", 12)
+
+	var left_hint: Label = _make_nav_hint("◄ Q  Left")
+	left_hint.visible = index > 0
+	line.add_child(left_hint)
+
+	var left_spacer: Control = Control.new()
+	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(left_spacer)
+
+	var subtitle: Label = Label.new()
+	subtitle.text = "Bounty Board   |   %s" % season_label
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 32)
+	subtitle.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
+	line.add_child(subtitle)
+
+	var right_spacer: Control = Control.new()
+	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(right_spacer)
+
+	var right_hint: Label = _make_nav_hint("Right  E ►")
+	right_hint.visible = index < SEASONS.size() - 1
+	line.add_child(right_hint)
+
+	return line
+
+## A small dim hint label for the Q/E season-paging affordance.
+func _make_nav_hint(text: String) -> Label:
+	var hint: Label = Label.new()
+	hint.text = text
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return hint
+
+## Stretches every season page to fill the clip viewport and parks the active page at the
+## origin. Run after layout (deferred) and on every resize so the pages track the window.
+func _layout_season_pages() -> void:
+	if _season_area == null:
+		return
+	for page: Control in _season_pages:
+		page.size = _season_area.size
+	if _active_season >= 0 and _active_season < _season_pages.size():
+		_season_pages[_active_season].position = Vector2.ZERO
+
+## Pages to the season at `target`, clamped to the valid range (no wrap — like the
+## triptych, the ends are dead stops). The incoming page slides in from the side of travel
+## while the outgoing one slides out the opposite way.
+func _change_season(target: int) -> void:
+	if _season_sliding:
+		return
+	if target < 0 or target >= SEASONS.size() or target == _active_season:
+		return
+
+	var dir: float = 1.0 if target > _active_season else -1.0
+	var outgoing: Control = _season_pages[_active_season]
+	var incoming: Control = _season_pages[target]
+	_active_season = target
+	_season_sliding = true
+
+	incoming.size = _season_area.size
+	incoming.position = Vector2(dir * SEASON_SLIDE_OFFSET, 0.0)
+	incoming.modulate.a = 0.0
+	incoming.visible = true
+
+	var tween: Tween = create_tween().set_parallel(true)
+	tween.tween_property(incoming, "position:x", 0.0, SEASON_SLIDE_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(incoming, "modulate:a", 1.0, SEASON_SLIDE_DURATION)
+	tween.tween_property(outgoing, "position:x", -dir * SEASON_SLIDE_OFFSET, SEASON_SLIDE_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(outgoing, "modulate:a", 0.0, SEASON_SLIDE_DURATION)
+	tween.chain().tween_callback(func() -> void:
+		outgoing.visible = false
+		outgoing.position = Vector2.ZERO
+		outgoing.modulate.a = 1.0
+		_season_sliding = false
+	)
+
+## Styles the Back button with red text and a red border, keeping the shared menu-button
+## shape/hover behaviour underneath.
+func _apply_back_button_red(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		# Hover keeps the lighter-border treatment, derived from the red instead of grey.
+		style.border_color = BACK_BUTTON_COLOR.lightened(0.25) if state == "hover" else BACK_BUTTON_COLOR
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", BACK_BUTTON_COLOR.lightened(0.2))
+	button.add_theme_color_override("font_hover_color", BACK_BUTTON_COLOR.lightened(0.4))
+	button.add_theme_color_override("font_pressed_color", BACK_BUTTON_COLOR)
 
 ## Dark-grey-bordered stylebox for the bounty board panel.
 func _make_board_style() -> StyleBoxFlat:
@@ -150,29 +331,54 @@ func _make_board_style() -> StyleBoxFlat:
 func _populate_tiers() -> void:
 	if _tiers_box == null:
 		return
-	for child: Node in _tiers_box.get_children():
-		_tiers_box.remove_child(child)
+	_fill_tiers(_tiers_box, true)
+
+## (Re)builds one poster per tier into the given row. `available` is the season's
+## availability: the live S25 row (true) shows real lock/unlock state, while a future
+## season's row (false) renders every poster greyed-out as "Coming Soon".
+func _fill_tiers(box: HBoxContainer, available: bool) -> void:
+	for child: Node in box.get_children():
+		box.remove_child(child)
 		child.queue_free()
 
 	for tier: Dictionary in TIERS:
-		_tiers_box.add_child(_build_poster(tier))
+		box.add_child(_build_poster(tier, available))
 
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically
 ## and shares the width equally with its siblings (20% each). Content is stacked top
 ## (underlined mode name, then a LOCKED tag when locked), middle (rewards), bottom
 ## (unlock note when locked).
-func _build_poster(tier: Dictionary) -> Button:
+func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
 	var multiplier: float = tier["multiplier"]
 
-	# Determine the poster's state up front so styling and content stay in sync.
+	# Determine the poster's state up front so styling and content stay in sync. Posters in
+	# a not-yet-released season are uniformly greyed-out and never playable, regardless of
+	# tier or unlock progress.
+	#
+	# Tournament is special: rather than a win-gated tier, it is bought once for a flat
+	# doubloon cost. Until then its poster is an "Unlock" offer — clickable (and lit green)
+	# only when the player can afford it. Once unlocked it plays like any other tier.
 	var is_tournament: bool = tier_id == "tournament"
-	var unlocked: bool = (not is_tournament) and StatsMgr.is_tier_unlocked(tier_id)
+	var can_afford: bool = CurrencyMgr.get_doubloons_raw() >= TOURNAMENT_UNLOCK_COST
+	var unlock_offer: bool = is_tournament and season_available and not StatsMgr.is_tournament_unlocked()
+	var unlocked: bool
+	if not season_available:
+		unlocked = false
+	elif is_tournament:
+		unlocked = StatsMgr.is_tournament_unlocked()
+	else:
+		unlocked = StatsMgr.is_tier_unlocked(tier_id)
+
 	var bottom_note: String = ""
-	if is_tournament:
-		bottom_note = "Under Development"
-	elif not unlocked:
+	if not season_available:
+		bottom_note = ""
+	elif unlock_offer:
+		bottom_note = "Unlock: %d Doubloons" % TOURNAMENT_UNLOCK_COST
+	elif unlocked:
+		bottom_note = ""
+	else:
 		bottom_note = StatsMgr.get_unlock_requirement_text(tier_id)
 
 	var poster: Button = Button.new()
@@ -180,10 +386,20 @@ func _build_poster(tier: Dictionary) -> Button:
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	poster.custom_minimum_size = Vector2(0, 300)
 	poster.clip_text = true
-	_style_poster(poster, color, unlocked)
+
+	# Affordable unlock offers are lit green; unaffordable ones read as a plain greyed
+	# poster; everything else uses its themed (locked or lit) tier styling.
+	if unlock_offer and can_afford:
+		_style_poster(poster, TOURNAMENT_UNLOCK_COLOR, true)
+	elif unlock_offer:
+		_style_poster(poster, Color(0.4, 0.4, 0.45), false)
+	else:
+		_style_poster(poster, color, unlocked)
 
 	if unlocked:
 		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier))
+	elif unlock_offer and can_afford:
+		poster.pressed.connect(_on_tournament_unlock_pressed)
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -205,6 +421,9 @@ func _build_poster(tier: Dictionary) -> Button:
 	overlay.add_child(stack)
 
 	var text_color: Color = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
+	# An affordable unlock offer reads in green to match its lit green frame.
+	if unlock_offer and can_afford:
+		text_color = TOURNAMENT_UNLOCK_COLOR
 
 	# Top: the mode name, wrapped in a panel that draws a bottom-border rule beneath it.
 	var title_box: PanelContainer = PanelContainer.new()
@@ -228,26 +447,43 @@ func _build_poster(tier: Dictionary) -> Button:
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
 
-	# Directly under the title: a LOCKED tag. The slot is reserved on every poster (blank
-	# when unlocked) so a locked poster's tag never shifts its rewards down relative to an
-	# unlocked one — all posters keep an identical vertical layout.
+	# Directly under the title: a status tag — "COMING SOON" for an unreleased season,
+	# "LOCKED" for a gated tier, blank when playable. The slot is reserved on every poster
+	# so the tag never shifts the rewards down relative to a poster without one.
+	var tag_text: String = ""
+	var tag_color: Color = Color(0.88, 0.45, 0.4)
+	if not season_available:
+		tag_text = "COMING SOON"
+		tag_color = Color(0.7, 0.7, 0.75)
+	elif not unlocked and not unlock_offer:
+		# Tournament's unlock offer carries its own green note, so it skips the LOCKED tag.
+		tag_text = "LOCKED"
 	var locked_label: Label = Label.new()
-	locked_label.text = "LOCKED" if not unlocked else ""
+	locked_label.text = tag_text
 	locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	locked_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	locked_label.custom_minimum_size = Vector2(0, LOCKED_SLOT_HEIGHT)
 	MenuStyle.autoscale_label(locked_label, 18, 10)
-	locked_label.add_theme_color_override("font_color", Color(0.88, 0.45, 0.4))
+	locked_label.add_theme_color_override("font_color", tag_color)
 	_ignore_mouse(locked_label)
 	stack.add_child(locked_label)
 
 	# Middle: the reward list, top-aligned in the remaining vertical space so its lines
-	# stay aligned across posters (see _build_rewards).
-	var rewards: Control = _build_rewards(tier_id, multiplier, text_color, is_tournament)
+	# stay aligned across posters (see _build_rewards). An unreleased season has no rewards
+	# to advertise yet, so it gets an empty expanding spacer in their place.
+	var rewards: Control
+	if season_available:
+		rewards = _build_rewards(tier_id, multiplier, text_color)
+	else:
+		rewards = Control.new()
+		_ignore_mouse(rewards)
 	rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(rewards)
 
-	# Bottom: blank unless locked, in which case the unlock note lives here.
+	# Bottom: blank unless locked / an unlock offer, in which case the note lives here.
+	var note_color: Color = Color(0.82, 0.78, 0.55)
+	if unlock_offer:
+		note_color = TOURNAMENT_UNLOCK_COLOR if can_afford else Color(0.62, 0.62, 0.68)
 	var note_label: Label = Label.new()
 	note_label.text = bottom_note
 	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -255,18 +491,29 @@ func _build_poster(tier: Dictionary) -> Button:
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note_label.custom_minimum_size = Vector2(0, 88)
 	note_label.add_theme_font_size_override("font_size", 22)
-	note_label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
+	note_label.add_theme_color_override("font_color", note_color)
 	_ignore_mouse(note_label)
 	stack.add_child(note_label)
 
 	return poster
 
+## Charges the Tournament unlock cost and flips the tier unlocked. The button is only wired
+## to this when affordable, so the spend succeeds; the resulting stats_changed rebuild turns
+## the poster into a playable Tournament tier.
+func _on_tournament_unlock_pressed() -> void:
+	if CurrencyMgr.spend_doubloons(TOURNAMENT_UNLOCK_COST):
+		StatsMgr.unlock_tournament()
+
+## Rebuilds the live board when the doubloon balance changes so the Tournament unlock
+## offer lights up or greys out to match what the player can now afford.
+func _on_doubloons_changed(_new_amount: int) -> void:
+	_populate_tiers()
+
 ## Builds the top-aligned reward block for a poster: the doubloon payout range for a win
 ## plus the post-win card-slot details (number of spins and per-rarity drop odds). Slot
 ## numbers are read straight from SlotMachineController so the advertised chances match
-## what it actually rolls. Tournament has no wired rewards yet, so its block is a single
-## "Rewards: TBD" line.
-func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_tournament: bool) -> Control:
+## what it actually rolls — Tournament included.
+func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	# Top-aligned, not centered: every poster reserves the same title band, LOCKED slot and
 	# unlock-note slot, so the reward block starts at the same Y on each poster. Stacking
@@ -276,10 +523,6 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
 	_ignore_mouse(box)
-
-	if is_tournament:
-		box.add_child(_reward_line("Rewards: TBD", 48, text_color))
-		return box
 
 	# Doubloon payout range for a win: the HP-scaled base reward (15–50) times this
 	# tier's multiplier.
@@ -292,7 +535,7 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 	var rarity: int = _tier_rarity(tier_id)
 	var dim: Color = text_color.darkened(0.15)
 	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
-	box.add_child(_reward_line("%d card slot%s:" % [spins, "" if spins == 1 else "s"], 42, dim))
+	box.add_child(_reward_line("Spins: %d" % spins, 42, dim))
 
 	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
 	for i: int in range(weights.size()):
@@ -305,8 +548,9 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 
 	return box
 
-## Maps a campaign tier id to its Rarity enum value, matching the slot machine's
-## tier-keyed reward tables (TIER_SPINS / TIER_RARITY_WEIGHTS).
+## Maps a campaign tier id to the key its reward tables use in SlotMachineController
+## (TIER_SPINS / TIER_RARITY_WEIGHTS). Rarity tiers map onto the Rarity enum; Tournament
+## maps onto SlotMachineController.TOURNAMENT_TIER, which sits one past it.
 func _tier_rarity(tier_id: String) -> int:
 	match tier_id:
 		"odd":
@@ -315,6 +559,8 @@ func _tier_rarity(tier_id: String) -> int:
 			return Constants.Rarity.RARE
 		"exotic":
 			return Constants.Rarity.EXOTIC
+		"tournament":
+			return SlotMachineController.TOURNAMENT_TIER
 		_:
 			return Constants.Rarity.COMMON
 
