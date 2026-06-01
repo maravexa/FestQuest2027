@@ -415,19 +415,25 @@ func _fill_tiers(box: HBoxContainer, available: bool) -> void:
 		child.queue_free()
 
 	var title_labels: Array = []
+	var spins_entries: Array = []
 	for tier: Dictionary in TIERS:
-		box.add_child(_build_poster(tier, available, title_labels))
+		box.add_child(_build_poster(tier, available, title_labels, spins_entries))
 	# Normalize every poster's title to one shared, responsive font size so they read at an
 	# identical size rather than each autoscaling independently.
 	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
+	# Likewise normalize every poster's spins line to one shared font size — the tiers' spins
+	# text differs in length, so fitting each independently would read at different sizes.
+	var spins_max: int = maxi(1, int(round(42 * REWARD_TEXT_SCALE)))
+	var spins_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
+	MenuStyle.normalize_richtext_fonts(spins_entries, spins_max, spins_min)
 
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically and
 ## shares the width equally with its siblings (20% each). Content is stacked top-to-bottom as
-## the upper-cased mode name (underlined), the 80%-width card-art square + caption, an expanding
+## the upper-cased mode name (underlined), the full-width card-art square + caption, an expanding
 ## spacer, and the reward lines pinned to the foot. A locked or coming-soon tier overlays a
 ## translucent black status band across its centre 20%. `title_labels` collects each poster's
 ## title so the caller can normalize them to one shared font size.
-func _build_poster(tier: Dictionary, season_available: bool = true, title_labels: Array = []) -> Button:
+func _build_poster(tier: Dictionary, season_available: bool = true, title_labels: Array = [], spins_entries: Array = []) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
 	var multiplier: float = tier["multiplier"]
@@ -507,7 +513,7 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 	# Tracked so every poster's title shares one normalized font size (see _fill_tiers).
 	title_labels.append(name_label)
 
-	# Middle: the card-art square (80% of the poster width) plus its caption. An unreleased
+	# Middle: the card-art square (full poster width) plus its caption. An unreleased
 	# season has no bounty to preview, so it gets nothing here — the spacer below pins the
 	# (absent) rewards row to the same baseline as its siblings.
 	if season_available:
@@ -521,7 +527,7 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 
 	# Bottom: the reward lines, anchored to the foot of the poster.
 	if season_available:
-		stack.add_child(_build_rewards(tier_id, multiplier, text_color))
+		stack.add_child(_build_rewards(tier_id, multiplier, text_color, spins_entries))
 
 	# Status band: a translucent black bar across the centre 20% of the poster carrying the
 	# state line and (for a locked tier) its unlock requirement. Layered over the content so it
@@ -591,7 +597,7 @@ func _build_status_bar(line1: String, line2: String, line1_color: Color) -> Cont
 ## percentage tinted its rarity colour). Slot numbers are read straight from
 ## SlotMachineController so the advertised chances match what it actually rolls — Tournament
 ## included.
-func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Control:
+func _build_rewards(tier_id: String, multiplier: float, text_color: Color, spins_entries: Array = []) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
@@ -603,8 +609,9 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Co
 	var hi: int = int(round(BASE_REWARD_MAX * multiplier))
 	box.add_child(_doubloon_reward_line(lo, hi))
 
-	# Line 2 — spins + per-rarity drop odds, collapsed onto one line.
-	box.add_child(_spins_reward_line(tier_id, text_color))
+	# Line 2 — spins + per-rarity drop odds, collapsed onto one line. Its font is sized by the
+	# shared normalization pass in _fill_tiers (so all five posters match), not per-poster.
+	box.add_child(_spins_reward_line(tier_id, text_color, spins_entries))
 
 	return box
 
@@ -632,8 +639,9 @@ const REWARD_TEXT_SCALE: float = 0.8
 ## number of post-win reel spins and the bracketed percentages are each spin's per-rarity drop
 ## odds, each painted in its own rarity's colour (only non-zero rarities are shown). The whole
 ## line carries a thick black text border. Mixing colours per-segment needs BBCode, so this is
-## a RichTextLabel autoscaled on its tag-free text to fit narrow posters.
-func _spins_reward_line(tier_id: String, text_color: Color) -> Control:
+## a RichTextLabel whose tag-free text is registered in `spins_entries` so _fill_tiers can size
+## every poster's spins line to one shared font, identical across the row.
+func _spins_reward_line(tier_id: String, text_color: Color, spins_entries: Array = []) -> Control:
 	var rarity: int = _tier_rarity(tier_id)
 	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
 	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
@@ -665,10 +673,10 @@ func _spins_reward_line(tier_id: String, text_color: Color) -> Control:
 	rich.text = ol_open + body + ol_close
 	_ignore_mouse(rich)
 
+	# Register the tag-free text for the shared normalization pass (see _fill_tiers) so every
+	# poster's spins line ends up at one identical font size rather than each fitting on its own.
 	var plain: String = "Spins: %d  [%s]" % [spins, ", ".join(plain_parts)]
-	var scaled_max: int = maxi(1, int(round(42 * REWARD_TEXT_SCALE)))
-	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
-	MenuStyle.autoscale_richtext(rich, plain, scaled_max, scaled_min)
+	spins_entries.append({"rich": rich, "plain": plain})
 	return rich
 
 ## The doubloon payout reward line, split into three parts spanning the poster width: the
@@ -724,7 +732,8 @@ func _doubloon_amount(value: int) -> Control:
 
 	var label: Label = Label.new()
 	label.text = "+%d" % value
-	label.clip_text = true
+	# No clip_text here: the group is shrink-sized around its content, so clipping would collapse
+	# the label to zero width and hide the "+N" entirely, leaving only the coin.
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
 	label.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
@@ -796,8 +805,8 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 	block.add_theme_constant_override("separation", 6)
 	_ignore_mouse(block)
 
-	# The square is free-positioned inside a plain holder so it can be sized to exactly 80% of
-	# the poster width and centered, rather than stretching to fill the whole row.
+	# The square is free-positioned inside a plain holder so it can be sized to the full poster
+	# width, spanning the whole row.
 	var holder: Control = Control.new()
 	holder.size_flags_horizontal = Control.SIZE_FILL
 	_ignore_mouse(holder)
@@ -835,15 +844,15 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 		_ignore_mouse(fallback)
 		border.add_child(fallback)
 
-	# Size the square to 80% of the holder's width and center it horizontally, re-running on
-	# every resize so it stays proportional. The holder reserves that height so the caption and
-	# rewards sit below the art rather than over it.
+	# Size the square to the full holder width, re-running on every resize so it stays
+	# proportional. The holder reserves that height so the caption and rewards sit below the art
+	# rather than over it.
 	var fit_square: Callable = func() -> void:
-		var side: float = holder.size.x * 0.8
+		var side: float = holder.size.x
 		if not is_equal_approx(holder.custom_minimum_size.y, side):
 			holder.custom_minimum_size.y = side
 		border.size = Vector2(side, side)
-		border.position = Vector2((holder.size.x - side) * 0.5, 0.0)
+		border.position = Vector2.ZERO
 	holder.resized.connect(fit_square)
 	fit_square.call_deferred()
 

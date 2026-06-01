@@ -172,6 +172,32 @@ func _on_sandbox_pressed() -> void:
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()
 
+## Esc/back hook invoked by the CyberGIRL so the Escape key steps back one screen exactly like
+## the on-screen Back button. Backs out whichever internal sub-screen is open — deepest first, so
+## a flow launched from Mods returns to Mods — and returns true to mark Esc consumed. Returns
+## false only when the bare main menu is showing, signalling the CyberGIRL to pop this whole layer
+## (matching the Exit button). A live battle owns its own Esc (selection cancel), so while one is
+## running this reports the event consumed without navigating away.
+func handle_back() -> bool:
+	if _battle_instance != null:
+		return true
+	if _guild_select_instance != null:
+		_on_guild_select_back()
+		return true
+	if _deck_builder_instance != null:
+		_on_deck_builder_back()
+		return true
+	if _card_editor_instance != null:
+		_on_card_editor_back()
+		return true
+	if _campaign_instance != null:
+		_on_campaign_back()
+		return true
+	if _mods_instance != null:
+		_on_mods_back()
+		return true
+	return false
+
 # ---------------------------------------------------------------------------
 # Submenu navigation helpers — the active "menu" is the Mods submenu when it is open,
 # otherwise the main menu. Sub-flows (guild select, battle, deck builder, card editor)

@@ -34,8 +34,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 	elif event.is_action_pressed("ui_cancel"):
-		_close_cybergirl()
+		_go_back_one_level()
 		get_viewport().set_input_as_handled()
+
+
+## Esc goes back exactly one level, mirroring the active screen's Back button rather than
+## closing the whole CyberGIRL outright. It first asks the active pushed layer (e.g. Icons TCG)
+## to back out one of its own internal screens; if that layer reports it is already at its root
+## (or has no such hook), the layer itself is popped off the stack; and only when nothing is
+## pushed — i.e. the bare CyberGIRL menu is showing — does the CyberGIRL close to the overworld.
+func _go_back_one_level() -> void:
+	var active: Node = GameLayerMgr.get_active_layer()
+	if active != null and active.has_method("handle_back"):
+		var consumed: bool = active.call("handle_back")
+		if not consumed:
+			GameLayerMgr.pop_layer()
+		return
+	if GameLayerMgr.get_stack_depth() > 0:
+		GameLayerMgr.pop_layer()
+		return
+	_close_cybergirl()
 
 
 func _close_cybergirl() -> void:
