@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2uxqa2tsrwoi"
-path="res://.godot/imported/mg_apprentice_frost_mage.png-eabed66e88e22f55528cb5e38c8a9230.ctex"
+uid="uid://tq4inioymj21"
+path="res://.godot/imported/mg_novice_flame_mage.png-299e8a3e46fff866a57b1d1439c7207e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/mg_apprentice_frost_mage.png"
-dest_files=["res://.godot/imported/mg_apprentice_frost_mage.png-eabed66e88e22f55528cb5e38c8a9230.ctex"]
+source_file="res://assets/card_art/s25/mg_novice_flame_mage.png"
+dest_files=["res://.godot/imported/mg_novice_flame_mage.png-299e8a3e46fff866a57b1d1439c7207e.ctex"]
 
 [params]
 

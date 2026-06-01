@@ -1,42 +1,36 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cim1xwkvxm24s"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://buncfyshukmod"]
 
 [ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Frost"
+ability_name = "Sparks"
 damage_modifier = 2
 attack_type = 1
-element = 2
+element = 1
 elemental_chance = 50
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Mage Robes"
-description = "Resist Frost"
-keyword = &"RESIST"
-element = 2
-elemental_resistances = Array[int]([2])
-resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Ward"
+ability_name = "Mage Robes"
+description = "50% magic resist"
+keyword = &"RESIST"
 shield_modifier = 2
 element = 4
+elemental_resistances = Array[int]([4])
+resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"mg_apprentice_frost_mage"
-card_name = "Apprentice Frost Mage"
-subclass = "Apprentice"
+id = &"mg_novice_storm_mage"
+card_name = "Novice Storm Mage"
+subclass = "Novice"
 faction = 1
 hp = 2
 attack = 2
 defense = 0
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
-creature_tag = &"mg_apprentice_frost_mage"
-original_csv_id = "45"
+creature_tag = &"mg_novice_storm_mage"
+original_csv_id = "46"
