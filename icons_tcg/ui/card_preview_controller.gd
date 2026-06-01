@@ -91,6 +91,20 @@ func hide_preview() -> void:
 	_preview_panel.visible = false
 	_preview_visible = false
 
+## Whether the floating preview is currently on screen.
+func is_preview_visible() -> bool:
+	return _preview_visible
+
+## Show the floating detail preview immediately (no hover delay) for a card, positioned at the
+## given cursor location. Used by the deck builder's right-click toggle.
+func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector2) -> void:
+	_pending_card = card_instance
+	_pending_pos = hover_global_pos
+	_pending_is_hand = true
+	_pending_board_state = null
+	_pending_is_player = true
+	_show_pending()
+
 ## Show card detail immediately, filling this node's natural bounds.
 ## Used to embed this as a static detail view — no hover delay, no absolute positioning.
 ## Call again whenever the card data changes.

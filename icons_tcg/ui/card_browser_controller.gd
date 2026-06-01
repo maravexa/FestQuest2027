@@ -10,6 +10,7 @@ extends VBoxContainer
 
 signal card_selected(card_def: CardDefinition)
 signal card_double_clicked(card_def: CardDefinition)
+signal card_right_clicked(card_def: CardDefinition)
 signal grid_refreshed(card_count: int)
 
 var _filter_source: String = "all"  # "all", "core", "modded"
@@ -69,9 +70,15 @@ var _filter_bar_visible: bool = true
 var _source_row: FlowContainer = null
 var _type_row: FlowContainer = null
 var _rarity_row: FlowContainer = null
-var _guild_row_s25: FlowContainer = null  # "S25" toggle + S25 guilds
-var _guild_row_s26: FlowContainer = null  # S26 guilds
-var _guild_row_s27: FlowContainer = null  # S27 guilds
+# Each filter group's title doubles as its "All" toggle — clicking it clears that filter. Kept
+# so the title can be highlighted when "All" is the active selection (no specific button lit).
+var _source_title: Button = null
+var _type_title: Button = null
+var _rarity_title: Button = null
+# Per-season guild grids — three buttons across, equal width, on the line below the season title.
+var _guild_row_s25: GridContainer = null
+var _guild_row_s26: GridContainer = null
+var _guild_row_s27: GridContainer = null
 var _sort_row: FlowContainer = null
 
 # Card preview
@@ -277,6 +284,7 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
 		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
 		hand_card.hand_card_double_clicked.connect(_on_card_double_clicked.bind(card_def))
+		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked.bind(card_def))
 
 		_card_grid.add_child(hand_card)
 		# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
@@ -401,52 +409,53 @@ func _setup_filter_bar() -> void:
 
 	# Left column: Source, Type, Rarity, Sort. Expands to fill so its rows get a real width to
 	# wrap within (in horizontal mode they share the bar; in vertical mode they fill the column).
+	# A generous separation pads each filter group apart so they read as distinct blocks.
 	var left_col: VBoxContainer = VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	left_col.add_theme_constant_override("separation", 4)
+	left_col.add_theme_constant_override("separation", 16)
 	_filter_bar.add_child(left_col)
 
-	# SOURCE row
+	# SOURCE row — the "Source" title doubles as the "All" toggle (no separate All button).
 	_source_row = _make_filter_row()
-	_source_row.add_child(_make_filter_label("Source:"))
-	_add_filter_button(_source_row, "All", func(): _set_source_filter("all"))
+	_source_title = _make_label_button("Source", 13, Color(0.7, 0.7, 0.7), func(): _set_source_filter("all"))
+	_source_row.add_child(_source_title)
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
 	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
 	left_col.add_child(_source_row)
 
-	# TYPE row
+	# TYPE row — the "Type" title doubles as the "All" toggle.
 	_type_row = _make_filter_row()
-	_type_row.add_child(_make_filter_label("Type:"))
-	_add_filter_button(_type_row, "All", func(): _set_type_filter(-1))
+	_type_title = _make_label_button("Type", 13, Color(0.7, 0.7, 0.7), func(): _set_type_filter(-1))
+	_type_row.add_child(_type_title)
 	_add_filter_button(_type_row, "Icon", func(): _set_type_filter(Constants.CardClass.ICON))
 	_add_filter_button(_type_row, "Minion", func(): _set_type_filter(Constants.CardClass.MINION))
 	_add_filter_button(_type_row, "Gear", func(): _set_type_filter(Constants.CardClass.GEAR))
 	_add_filter_button(_type_row, "Special", func(): _set_type_filter(Constants.CardClass.SPECIAL))
 	left_col.add_child(_type_row)
 
-	# RARITY row
+	# RARITY row — the "Rarity" title doubles as the "All" toggle.
 	_rarity_row = _make_filter_row()
-	_rarity_row.add_child(_make_filter_label("Rarity:"))
-	_add_filter_button(_rarity_row, "All", func(): _set_rarity_filter(-1))
+	_rarity_title = _make_label_button("Rarity", 13, Color(0.7, 0.7, 0.7), func(): _set_rarity_filter(-1))
+	_rarity_row.add_child(_rarity_title)
 	_add_rarity_button(_rarity_row, "Common", Constants.Rarity.COMMON, Color("#A46628"))
 	_add_rarity_button(_rarity_row, "Odd", Constants.Rarity.ODD, Color("#999999"))
 	_add_rarity_button(_rarity_row, "Rare", Constants.Rarity.RARE, Color("#CCAC00"))
 	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
 	left_col.add_child(_rarity_row)
 
-	# SORT row
+	# SORT row — no "All" concept, so its title stays a plain label.
 	_sort_row = _make_filter_row()
 	_sort_row.add_child(_make_filter_label("Sort:"))
 	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
 		_add_sort_button(sort_opt[0], sort_opt[1])
 	left_col.add_child(_sort_row)
 
-	# Right column: Guild header + per-season rows
+	# Right column: Guild header + per-season sections (title line + 3-wide guild grid).
 	var right_col: VBoxContainer = VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	right_col.add_theme_constant_override("separation", 4)
+	right_col.add_theme_constant_override("separation", 16)
 	_filter_bar.add_child(right_col)
 
 	# "Guilds" section header — styled to match the deck builder's "Filters" header, and doubles
@@ -457,19 +466,21 @@ func _setup_filter_bar() -> void:
 	)
 	right_col.add_child(guild_header)
 
-	# One row per season. Buttons within each row follow Constants.GUILD_LOAD_ORDER,
-	# the same order cards stream into the grid, so the filter matches the reveal.
-	_guild_row_s25 = _build_guild_filter_row("S25:", Constants.Season.S25)
-	right_col.add_child(_guild_row_s25)
-	_guild_row_s26 = _build_guild_filter_row("S26:", Constants.Season.S26)
-	right_col.add_child(_guild_row_s26)
-	_guild_row_s27 = _build_guild_filter_row("S27:", Constants.Season.S27)
-	right_col.add_child(_guild_row_s27)
+	# One section per season: the season title on its own line, then a grid of guild buttons
+	# three across below it. Buttons follow Constants.GUILD_LOAD_ORDER, the same order cards
+	# stream into the grid, so the filter matches the reveal.
+	_guild_row_s25 = _add_guild_filter_section(right_col, "S25:", Constants.Season.S25)
+	_guild_row_s26 = _add_guild_filter_section(right_col, "S26:", Constants.Season.S26)
+	_guild_row_s27 = _add_guild_filter_section(right_col, "S27:", Constants.Season.S27)
 
-	# Apply initial highlights
-	_highlight_active_filter(_source_row, 0)
-	_highlight_active_filter(_type_row, 0)
-	_highlight_active_filter(_rarity_row, 0)
+	# Apply initial highlights — every group defaults to "All", so no specific button is lit and
+	# each title carries the active state instead.
+	_highlight_active_filter(_source_row, -1)
+	_highlight_active_filter(_type_row, -1)
+	_highlight_active_filter(_rarity_row, -1)
+	_set_filter_title_active(_source_title, true)
+	_set_filter_title_active(_type_title, true)
+	_set_filter_title_active(_rarity_title, true)
 	_highlight_guild_row(_guild_row_s25, -1)
 	_highlight_guild_row(_guild_row_s26, -1)
 	_highlight_guild_row(_guild_row_s27, -1)
@@ -563,32 +574,51 @@ func _add_rarity_button(row: FlowContainer, text: String, rarity: int, rarity_co
 	button.add_theme_color_override("font_color", rarity_color)
 	row.add_child(button)
 
-## Builds one season's guild filter row: a season-toggle label (index 0) followed by
-## a button per faction in that season, ordered by Constants.GUILD_LOAD_ORDER so the
-## buttons match the order cards stream into the grid.
-func _build_guild_filter_row(season_label: String, season: int) -> FlowContainer:
-	var row: FlowContainer = _make_filter_row()
-	# The "S2x" label doubles as a toggle for all factions in that season.
-	row.add_child(_make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
+## Builds one season's guild filter section into `parent`: a season-toggle title on its own
+## line, then a grid of faction buttons three across (equal width) on the line below. Buttons
+## are ordered by Constants.GUILD_LOAD_ORDER so they match the order cards stream into the grid.
+## Returns the guild button grid so callers can track it for highlight updates.
+func _add_guild_filter_section(parent: VBoxContainer, season_label: String, season: int) -> GridContainer:
+	# Group the season title and its grid tightly together so they read as one block, with the
+	# wider right-column separation padding this whole section apart from the next season.
+	var section: VBoxContainer = VBoxContainer.new()
+	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	section.add_theme_constant_override("separation", 4)
+	parent.add_child(section)
+
+	# The "S2x" title doubles as a toggle for all factions in that season — on its own line.
+	section.add_child(_make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
 		_set_season_filter(season)
 		_set_guild_filter(-1)
 	))
+
+	# Guild buttons: three across, equal width, on the line below the season title.
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	section.add_child(grid)
+
 	for guild: int in Constants.GUILD_LOAD_ORDER:
 		if Constants.GUILD_SEASON_MAP.get(guild, -1) != season:
 			continue
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(row, guild_name, guild, guild_color, season)
-	return row
+		_add_guild_button(grid, guild_name, guild, guild_color, season)
+	return grid
 
 ## season: the season this guild belongs to, applied to the season filter when
 ## the button is pressed so an S26/S27 guild click isn't silently rejected by a
 ## still-active S25 season filter. Pass -1 to leave the season filter alone.
-func _add_guild_button(row: FlowContainer, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
+func _add_guild_button(row: Container, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
 	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
 	button.text = text
-	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_font_size_override("font_size", 11)
+	# Equal width across the 3-column grid; clip long faction names rather than stretch the column.
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
 	button.custom_minimum_size = Vector2(0, 30)
 	# Stashed so _highlight_guild_row can rebuild the style without re-deriving the
 	# faction colors, keeping the primary fill / alt border intact across highlights.
@@ -606,8 +636,9 @@ func _add_guild_button(row: FlowContainer, text: String, guild: int, guild_color
 	style.border_color = guild_alt
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
+	# Tight horizontal margins so faction names fit the narrow 1/3-width cells.
+	style.content_margin_left = 4
+	style.content_margin_right = 4
 	style.content_margin_top = 4
 	style.content_margin_bottom = 4
 	button.add_theme_stylebox_override("normal", style)
@@ -677,10 +708,12 @@ func _highlight_active_filter(row: FlowContainer, active_index: int) -> void:
 
 ## Guild buttons keep their faction primary fill as the background regardless of
 ## selection state — unlike _highlight_active_filter, which derives the fill from
-## the border. The active guild is marked with a thicker alt-colored border.
-func _highlight_guild_row(row: FlowContainer, active_index: int) -> void:
-	for i: int in range(1, row.get_child_count()):
-		var button: Button = row.get_child(i) as Button
+## the border. The active guild is marked with a thicker alt-colored border. The grid
+## holds only guild buttons (the season title lives above it), so active_index maps
+## directly to a child index.
+func _highlight_guild_row(grid: GridContainer, active_index: int) -> void:
+	for i: int in range(grid.get_child_count()):
+		var button: Button = grid.get_child(i) as Button
 		if button == null:
 			continue
 		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
@@ -689,7 +722,7 @@ func _highlight_guild_row(row: FlowContainer, active_index: int) -> void:
 		var style: StyleBoxFlat = base_style.duplicate()
 		style.bg_color = button.get_meta("fill_color", style.bg_color)
 		style.border_color = button.get_meta("alt_color", style.border_color)
-		style.set_border_width_all(3 if i - 1 == active_index else 1)
+		style.set_border_width_all(3 if i == active_index else 1)
 		button.add_theme_stylebox_override("normal", style)
 
 func _highlight_active_sort() -> void:
@@ -734,8 +767,10 @@ func _highlight_active_sort() -> void:
 
 func _set_source_filter(source: String) -> void:
 	_filter_source = source
-	var active_index: int = ["all", "core", "modded"].find(source)
+	# "all" lights the title instead of a button; Core/Modded sit at button indices 0/1.
+	var active_index: int = ["core", "modded"].find(source)
 	_highlight_active_filter(_source_row, active_index)
+	_set_filter_title_active(_source_title, source == "all")
 	_refresh_card_grid()
 
 func _set_season_filter(season: int) -> void:
@@ -744,15 +779,26 @@ func _set_season_filter(season: int) -> void:
 
 func _set_type_filter(type: int) -> void:
 	_filter_type = type
-	var active_index: int = 0 if type < 0 else type + 1
+	# "all" (type < 0) lights the title; a specific class maps straight to its button index.
+	var active_index: int = -1 if type < 0 else type
 	_highlight_active_filter(_type_row, active_index)
+	_set_filter_title_active(_type_title, type < 0)
 	_refresh_card_grid()
 
 func _set_rarity_filter(rarity: int) -> void:
 	_filter_rarity = rarity
-	var active_index: int = 0 if rarity < 0 else rarity + 1
+	# "all" (rarity < 0) lights the title; a specific rarity maps straight to its button index.
+	var active_index: int = -1 if rarity < 0 else rarity
 	_highlight_active_filter(_rarity_row, active_index)
+	_set_filter_title_active(_rarity_title, rarity < 0)
 	_refresh_card_grid()
+
+## Brightens a filter group's title when its "All" state is active, dimming it otherwise — so the
+## title reads as the lit toggle when no specific option in that group is selected.
+func _set_filter_title_active(title: Button, active: bool) -> void:
+	if title == null:
+		return
+	title.add_theme_color_override("font_color", Color.WHITE if active else Color(0.5, 0.5, 0.55))
 
 func _set_guild_filter(guild: int) -> void:
 	_filter_guild = guild
@@ -894,3 +940,6 @@ func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
 
 func _on_card_double_clicked(_index: int, card_def: CardDefinition) -> void:
 	card_double_clicked.emit(card_def)
+
+func _on_card_right_clicked(_index: int, card_def: CardDefinition) -> void:
+	card_right_clicked.emit(card_def)
