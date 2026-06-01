@@ -44,9 +44,9 @@ var _opp_graveyard: GraveyardSquare = null
 var _center_divider: ColorRect = null
 
 # Last-played-card flash: the empty position to the LEFT of the opponent's deck
-# square hosts a transient hand-card view of the card the AI just played.
+# square hosts a transient square crop of the art of the card the AI just played.
 var _opp_card_flash_slot: Control = null
-var _opp_flash_card: HandCard = null
+var _opp_flash_card: Control = null
 var _opp_flash_tween: Tween = null
 
 # Stored guild factions for identity square transparency
@@ -285,9 +285,11 @@ func refresh_full_board() -> void:
 	_player_graveyard.update_display(board_state.player_graveyard)
 	_opp_graveyard.update_display(board_state.opponent_graveyard)
 
-## Flashes a hand-card view of the card the AI just played in the empty space to the
-## left of the opponent's deck. Holds at full opacity for 1 second, then fades out
-## gracefully over another second. A new play replaces any in-progress flash cleanly.
+## Flashes a square crop of the art of the card the AI just played in the empty space
+## to the left of the opponent's deck. At this scale a shrunken full hand-card reads
+## poorly, so we show just the art cropped to a centered square. Holds at full opacity
+## for 1 second, then fades out gracefully over another second. A new play replaces any
+## in-progress flash cleanly.
 func flash_opponent_card(card: TCGCardInstance) -> void:
 	if card == null or _opp_card_flash_slot == null:
 		return
@@ -299,21 +301,43 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 		_opp_flash_card.queue_free()
 	_opp_flash_card = null
 
-	var flash: HandCard = HandCard.new()
-	_opp_card_flash_slot.add_child(flash)
-	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
-	flash.setup(card, -1)
-	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flash.modulate = Color.WHITE
-	_opp_flash_card = flash
+	# Keep the crop square and centered inside the (possibly wider) host slot.
+	var frame: AspectRatioContainer = AspectRatioContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.ratio = 1.0
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.modulate = Color.WHITE
+	_opp_card_flash_slot.add_child(frame)
+
+	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
+	if texture != null:
+		var art: TextureRect = TextureRect.new()
+		art.texture = texture
+		# KEEP_ASPECT_COVERED fills the square and clips the 756x512 art down to its
+		# centered square region — no manual region math needed.
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.clip_contents = true
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(art)
+	else:
+		# Art-less cards fall back to a flat guild-colored square, matching the
+		# board's graceful fallback convention.
+		var fallback: ColorRect = ColorRect.new()
+		fallback.color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(fallback)
+
+	_opp_flash_card = frame
 
 	_opp_flash_tween = create_tween()
 	_opp_flash_tween.tween_interval(1.0)
-	_opp_flash_tween.tween_property(flash, "modulate:a", 0.0, 1.0)
+	_opp_flash_tween.tween_property(frame, "modulate:a", 0.0, 1.0)
 	_opp_flash_tween.tween_callback(func() -> void:
-		if is_instance_valid(flash):
-			flash.queue_free()
-		if _opp_flash_card == flash:
+		if is_instance_valid(frame):
+			frame.queue_free()
+		if _opp_flash_card == frame:
 			_opp_flash_card = null
 	)
 

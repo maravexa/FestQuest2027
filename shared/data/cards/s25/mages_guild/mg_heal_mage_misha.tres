@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Heal"
+ability_name = "Grand Healing"
 description = "Deals splash DMG"
 keyword = &"AOE_HEAL"
 damage_modifier = 2

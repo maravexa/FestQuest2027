@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Healing Potion"
 keyword = &"HEAL"
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 6
 
