@@ -18,6 +18,10 @@ const COMMON_DECK_DIR: String = "res://shared/data/decks/default_decks/"
 ## The deck builder scene the Shop button opens (on its Shop tab).
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
 
+## The Player Profile scene the profile row (username + picture) opens as a full-screen
+## overlay — a tabbed Profile / Stats / Settings menu.
+const PLAYER_PROFILE_PATH: String = "res://icons_tcg/scenes/player_profile.tscn"
+
 ## Username text colour: light grey at rest, gold while the profile row is hovered.
 const USERNAME_COLOR: Color = Color(0.8, 0.8, 0.82)
 ## Gold used for the Shop button and the profile-row hover highlight.
@@ -51,11 +55,14 @@ var _shop_button: PanelContainer = null
 var _shop_label: Label = null
 var _doubloon_count_label: Label = null
 
+## When false, clicking the profile row does NOT open the Player Profile screen. Set false on
+## the ProfileBar that lives INSIDE the Player Profile screen so it can't reopen itself.
+var navigation_enabled: bool = true
+
 ## Modal overlays (built on demand).
 var _first_run_overlay: Control = null
-var _picture_picker: Control = null
-var _doubloon_editor: Control = null
-var _player_stats: Control = null
+## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
+var _player_profile_overlay: Control = null
 ## The deck builder opened by the Shop button (full-screen overlay above the menu).
 var _shop_overlay: Control = null
 
@@ -307,50 +314,6 @@ func _on_profile_picture_changed(_card_id: StringName) -> void:
 	_refresh_profile_display()
 
 # ---------------------------------------------------------------------------
-# Modal overlay helper
-# ---------------------------------------------------------------------------
-
-## Builds a full-screen modal: a dim click-blocking background with a centered dark
-## panel. Returns {overlay: Control, content: VBoxContainer}; the caller fills content
-## and frees overlay when done.
-func _make_modal(panel_min: Vector2) -> Dictionary:
-	var overlay: Control = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
-
-	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.72)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.add_child(dim)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(center)
-
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = panel_min
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.1, 0.15, 1.0)
-	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 24
-	style.content_margin_right = 24
-	style.content_margin_top = 20
-	style.content_margin_bottom = 20
-	panel.add_theme_stylebox_override("panel", style)
-	center.add_child(panel)
-
-	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 14)
-	panel.add_child(content)
-
-	return {"overlay": overlay, "content": content}
-
-# ---------------------------------------------------------------------------
 # First-run prompt: username + starter deck
 # ---------------------------------------------------------------------------
 
@@ -527,291 +490,39 @@ func _close_first_run() -> void:
 		_first_run_overlay.queue_free()
 		_first_run_overlay = null
 
+
 # ---------------------------------------------------------------------------
-# Profile dropdown (change picture / delete account)
+# Profile row → Player Profile screen
 # ---------------------------------------------------------------------------
 
+## Clicking the profile row (username + picture) opens the Player Profile screen. On first
+## run (no profile yet) it shows the username/starter-deck prompt instead.
 func _on_profile_row_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_open_profile_dropdown()
+		_open_player_profile()
 
-func _open_profile_dropdown() -> void:
+## Opens the Player Profile screen as a full-screen overlay above the current menu (the same
+## pattern the Shop button uses for the deck builder). Closing it returns to whatever screen
+## was showing before. Suppressed on the ProfileBar that lives inside the Player Profile
+## screen itself (navigation_enabled = false) so it can't recursively reopen.
+func _open_player_profile() -> void:
+	if not navigation_enabled:
+		return
 	if not ProfileMgr.has_profile():
 		_show_first_run()
 		return
-	var menu: PopupMenu = PopupMenu.new()
-	menu.add_item("Change Profile Picture", 0)
-	menu.add_item("Player Stats", 2)
-	# The doubloon dev editor lives here now that the top-bar button opens the Shop.
-	menu.add_item("Edit Doubloons (dev)", 3)
-	menu.add_separator()
-	menu.add_item("Delete Account", 1)
-
-	# Dropdown text is twice the default size and scales with the screen so it stays
-	# readable across resolutions.
-	var screen_h: float = get_viewport().get_visible_rect().size.y
-	menu.add_theme_font_size_override("font_size", int(clamp(screen_h * 0.035, 24, 56)))
-	# Delete Account is flagged as the destructive option. Godot 4's PopupMenu has no
-	# per-item font-colour API, so mark it with a warning glyph instead of red text.
-	var delete_idx: int = menu.get_item_index(1)
-	menu.set_item_text(delete_idx, "⚠ Delete Account")
-
-	add_child(menu)
-	menu.id_pressed.connect(func(id: int) -> void:
-		if id == 0:
-			_show_picture_picker()
-		elif id == 2:
-			_show_player_stats()
-		elif id == 3:
-			_on_doubloon_button_pressed()
-		elif id == 1:
-			_confirm_delete_account()
-	)
-	menu.popup_hide.connect(menu.queue_free)
-	var below: Vector2 = _profile_row.get_screen_position() + Vector2(0, _profile_row.size.y + 4)
-	menu.position = Vector2i(below)
-	menu.popup()
-
-# ---------------------------------------------------------------------------
-# Player stats (read-only summary of saved progress)
-# ---------------------------------------------------------------------------
-
-## Shows a popup with the player's saved stats: current/lifetime doubloons, unique
-## cards unlocked, and Campaign wins broken down by rarity tier.
-func _show_player_stats() -> void:
-	if _player_stats != null:
+	if _player_profile_overlay != null:
 		return
-	var modal: Dictionary = _make_modal(Vector2(520, 0))
-	_player_stats = modal["overlay"]
-	var content: VBoxContainer = modal["content"]
-
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Player Stats", 24)
-	content.add_child(title)
-
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 40)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_child(grid)
-
-	_add_stat_row(grid, "Current Doubloons", str(CurrencyMgr.get_doubloons_raw()))
-	_add_stat_row(grid, "Lifetime Doubloons", str(CurrencyMgr.get_lifetime_doubloons()))
-	_add_stat_row(grid, "Unique Cards Unlocked", str(CardCollectionMgr.get_unique_card_count()))
-
-	_add_stat_section(grid, "Campaign Wins")
-	_add_stat_row(grid, "    Common", str(StatsMgr.get_campaign_wins("common")))
-	_add_stat_row(grid, "    Odd", str(StatsMgr.get_campaign_wins("odd")))
-	_add_stat_row(grid, "    Rare", str(StatsMgr.get_campaign_wins("rare")))
-	_add_stat_row(grid, "    Exotic", str(StatsMgr.get_campaign_wins("exotic")))
-
-	var close: Button = Button.new()
-	close.text = "Close"
-	MenuStyle.style_menu_button(close, 16, 160, 40)
-	close.pressed.connect(_close_player_stats)
-	content.add_child(close)
-
-## Appends a label/value pair as one row of the stats table.
-func _add_stat_row(grid: GridContainer, label_text: String, value_text: String) -> void:
-	var name_lbl: Label = Label.new()
-	name_lbl.text = label_text
-	name_lbl.add_theme_font_size_override("font_size", 16)
-	name_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
-	grid.add_child(name_lbl)
-
-	var value_lbl: Label = Label.new()
-	value_lbl.text = value_text
-	value_lbl.add_theme_font_size_override("font_size", 16)
-	value_lbl.add_theme_color_override("font_color", Color.WHITE)
-	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_child(value_lbl)
-
-## Appends a section header row (a highlighted label in the first column).
-func _add_stat_section(grid: GridContainer, text: String) -> void:
-	var header: Label = Label.new()
-	header.text = text
-	header.add_theme_font_size_override("font_size", 17)
-	header.add_theme_color_override("font_color", Color("#FFD24A"))
-	grid.add_child(header)
-	# Empty cell to keep the two-column grid aligned.
-	grid.add_child(Control.new())
-
-func _close_player_stats() -> void:
-	if _player_stats != null:
-		_player_stats.queue_free()
-		_player_stats = null
-
-# ---------------------------------------------------------------------------
-# Profile picture picker (unlocked cards only)
-# ---------------------------------------------------------------------------
-
-func _show_picture_picker() -> void:
-	if _picture_picker != null:
+	var scene: PackedScene = load(PLAYER_PROFILE_PATH)
+	if scene == null:
+		push_warning("ProfileBar: could not load player_profile.tscn")
 		return
-	var modal: Dictionary = _make_modal(Vector2(780, 580))
-	_picture_picker = modal["overlay"]
-	var content: VBoxContainer = modal["content"]
+	var screen: Control = scene.instantiate()
+	add_child(screen)
+	_player_profile_overlay = screen
+	screen.back_requested.connect(_close_player_profile)
 
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Choose Profile Picture", 24)
-	content.add_child(title)
-
-	var hint: Label = Label.new()
-	hint.text = "Only cards you have unlocked can be used as a profile picture."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	content.add_child(hint)
-
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(720, 440)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(scroll)
-
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 8
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid)
-
-	# Gate available pictures by ownership: only unlocked cards qualify (invariant — card
-	# acquisition flows through CardCollectionMgr, so has_card is the unlock source of truth).
-	var shown: int = 0
-	for card: CardDefinition in CardDatabase.get_all_cards():
-		if not CardCollectionMgr.has_card(card.id):
-			continue
-		var tex: Texture2D = CardDatabase.get_card_texture(card.id)
-		if tex == null:
-			continue
-		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(80, 80)
-		btn.tooltip_text = card.card_name
-		btn.icon = tex
-		btn.expand_icon = true
-		var cid: StringName = card.id
-		btn.pressed.connect(func() -> void:
-			ProfileMgr.set_profile_picture(cid)
-			_close_picture_picker()
-		)
-		grid.add_child(btn)
-		shown += 1
-
-	if shown == 0:
-		var empty: Label = Label.new()
-		empty.text = "You haven't unlocked any cards with art yet."
-		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty.add_theme_font_size_override("font_size", 15)
-		empty.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-		grid.add_child(empty)
-
-	var cancel: Button = Button.new()
-	cancel.text = "Cancel"
-	MenuStyle.style_menu_button(cancel, 16, 160, 40)
-	cancel.pressed.connect(_close_picture_picker)
-	content.add_child(cancel)
-
-func _close_picture_picker() -> void:
-	if _picture_picker != null:
-		_picture_picker.queue_free()
-		_picture_picker = null
-
-# ---------------------------------------------------------------------------
-# Delete account (with a second confirmation prompt)
-# ---------------------------------------------------------------------------
-
-func _confirm_delete_account() -> void:
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Delete Account"
-	dialog.dialog_text = ("Permanently delete '%s'?\n\nThis erases your unlocked cards, "
-		+ "custom decks, custom cards, and doubloons.\n"
-		+ "This cannot be undone.") % ProfileMgr.get_username()
-	dialog.ok_button_text = "Delete Forever"
-	dialog.get_cancel_button().text = "Cancel"
-	add_child(dialog)
-	dialog.confirmed.connect(ProfileMgr.delete_active_profile)
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
-
-# ---------------------------------------------------------------------------
-# Dev doubloon editor
-# ---------------------------------------------------------------------------
-
-func _on_doubloon_button_pressed() -> void:
-	if not ProfileMgr.has_profile():
-		_show_first_run()
-		return
-	if _doubloon_editor != null:
-		return
-	var modal: Dictionary = _make_modal(Vector2(440, 0))
-	_doubloon_editor = modal["overlay"]
-	var content: VBoxContainer = modal["content"]
-
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Edit Doubloons", 22)
-	content.add_child(title)
-
-	var hint: Label = Label.new()
-	hint.text = "Set your doubloon total to test currency-gated features."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	content.add_child(hint)
-
-	var edit: LineEdit = LineEdit.new()
-	edit.text = str(CurrencyMgr.get_doubloons_raw())
-	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	edit.add_theme_font_size_override("font_size", 20)
-	content.add_child(edit)
-
-	var quick: HBoxContainer = HBoxContainer.new()
-	quick.alignment = BoxContainer.ALIGNMENT_CENTER
-	quick.add_theme_constant_override("separation", 6)
-	for amt: int in [-100, 100, 1000]:
-		var qbtn: Button = Button.new()
-		qbtn.text = "%+d" % amt
-		MenuStyle.style_menu_button(qbtn, 14, 86, 34)
-		var delta: int = amt
-		qbtn.pressed.connect(func() -> void:
-			edit.text = str(maxi(edit.text.to_int() + delta, 0))
-		)
-		quick.add_child(qbtn)
-	var zero_btn: Button = Button.new()
-	zero_btn.text = "0"
-	MenuStyle.style_menu_button(zero_btn, 14, 60, 34)
-	zero_btn.pressed.connect(func() -> void: edit.text = "0")
-	quick.add_child(zero_btn)
-	content.add_child(quick)
-
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-
-	var set_btn: Button = Button.new()
-	set_btn.text = "Set"
-	MenuStyle.style_menu_button(set_btn, 16, 130, 40)
-	set_btn.pressed.connect(func() -> void:
-		CurrencyMgr.set_doubloons(maxi(edit.text.to_int(), 0))
-		_close_doubloon_editor()
-	)
-	row.add_child(set_btn)
-
-	var cancel: Button = Button.new()
-	cancel.text = "Cancel"
-	MenuStyle.style_menu_button(cancel, 16, 130, 40)
-	cancel.pressed.connect(_close_doubloon_editor)
-	row.add_child(cancel)
-
-	content.add_child(row)
-	edit.grab_focus()
-
-func _close_doubloon_editor() -> void:
-	if _doubloon_editor != null:
-		_doubloon_editor.queue_free()
-		_doubloon_editor = null
+func _close_player_profile() -> void:
+	if _player_profile_overlay != null:
+		_player_profile_overlay.queue_free()
+		_player_profile_overlay = null
