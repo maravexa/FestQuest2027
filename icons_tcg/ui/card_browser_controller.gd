@@ -63,14 +63,16 @@ var _filter_bar_container: Control = null
 # tree (before _setup_filter_bar has created _filter_bar_container). Applied in _build_ui.
 var _filter_bar_visible: bool = true
 
-# Filter row references for highlight tracking
-var _source_row: HBoxContainer = null
-var _type_row: HBoxContainer = null
-var _rarity_row: HBoxContainer = null
-var _guild_row_s25: HBoxContainer = null  # "S25" toggle + S25 guilds
-var _guild_row_s26: HBoxContainer = null  # S26 guilds
-var _guild_row_s27: HBoxContainer = null  # S27 guilds
-var _sort_row: HBoxContainer = null
+# Filter row references for highlight tracking. FlowContainers (not HBoxes) so their buttons
+# wrap to additional lines when the bar is hosted in a narrow column (e.g. the deck builder's
+# vertical filter column) instead of overflowing horizontally.
+var _source_row: FlowContainer = null
+var _type_row: FlowContainer = null
+var _rarity_row: FlowContainer = null
+var _guild_row_s25: FlowContainer = null  # "S25" toggle + S25 guilds
+var _guild_row_s26: FlowContainer = null  # S26 guilds
+var _guild_row_s27: FlowContainer = null  # S27 guilds
+var _sort_row: FlowContainer = null
 
 # Card preview
 var _card_preview: CardPreviewController = null
@@ -365,6 +367,13 @@ func _build_ui() -> void:
 		_card_preview = CardPreviewController.new()
 		add_child(_card_preview)
 
+	# Honour a target-columns request made before the node entered the tree (e.g. the deck
+	# grid sets it right after instantiation, when _card_grid_scroll didn't exist yet). Now
+	# that the scroll exists, wire its resize hook so cards size to fit N across.
+	if _target_columns > 0 and not _card_grid_scroll.resized.is_connected(_recompute_card_size):
+		_card_grid_scroll.resized.connect(_recompute_card_size)
+		_recompute_card_size()
+
 	# Honour any visibility set before the node entered the tree (e.g. a deck grid that hides
 	# its filter bar and count label before being parented in).
 	_filter_bar_container.visible = _filter_bar_visible
@@ -386,16 +395,16 @@ func _setup_filter_bar() -> void:
 	add_child(padded)
 	_filter_bar_container = padded
 
-	# Left column: Source, Type, Rarity, Sort
+	# Left column: Source, Type, Rarity, Sort. Expands to fill so its rows get a real width to
+	# wrap within (in horizontal mode they share the bar; in vertical mode they fill the column).
 	var left_col: VBoxContainer = VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_FILL
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	left_col.add_theme_constant_override("separation", 4)
 	_filter_bar.add_child(left_col)
 
 	# SOURCE row
-	_source_row = HBoxContainer.new()
-	_source_row.add_theme_constant_override("separation", 4)
+	_source_row = _make_filter_row()
 	_source_row.add_child(_make_filter_label("Source:"))
 	_add_filter_button(_source_row, "All", func(): _set_source_filter("all"))
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
@@ -403,8 +412,7 @@ func _setup_filter_bar() -> void:
 	left_col.add_child(_source_row)
 
 	# TYPE row
-	_type_row = HBoxContainer.new()
-	_type_row.add_theme_constant_override("separation", 4)
+	_type_row = _make_filter_row()
 	_type_row.add_child(_make_filter_label("Type:"))
 	_add_filter_button(_type_row, "All", func(): _set_type_filter(-1))
 	_add_filter_button(_type_row, "Icon", func(): _set_type_filter(Constants.CardClass.ICON))
@@ -414,8 +422,7 @@ func _setup_filter_bar() -> void:
 	left_col.add_child(_type_row)
 
 	# RARITY row
-	_rarity_row = HBoxContainer.new()
-	_rarity_row.add_theme_constant_override("separation", 4)
+	_rarity_row = _make_filter_row()
 	_rarity_row.add_child(_make_filter_label("Rarity:"))
 	_add_filter_button(_rarity_row, "All", func(): _set_rarity_filter(-1))
 	_add_rarity_button(_rarity_row, "Common", Constants.Rarity.COMMON, Color("#A46628"))
@@ -425,8 +432,7 @@ func _setup_filter_bar() -> void:
 	left_col.add_child(_rarity_row)
 
 	# SORT row
-	_sort_row = HBoxContainer.new()
-	_sort_row.add_theme_constant_override("separation", 4)
+	_sort_row = _make_filter_row()
 	_sort_row.add_child(_make_filter_label("Sort:"))
 	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
 		_add_sort_button(sort_opt[0], sort_opt[1])
@@ -468,6 +474,16 @@ func _setup_filter_bar() -> void:
 # Filter button helpers
 # ---------------------------------------------------------------------------
 
+## A filter-bar row: a FlowContainer (not an HBox) so its buttons wrap onto extra lines when the
+## bar is hosted in a narrow column rather than running off the edge. Expands to fill its column's
+## width so the wrap point tracks the available space.
+func _make_filter_row() -> FlowContainer:
+	var row: FlowContainer = FlowContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("h_separation", 4)
+	row.add_theme_constant_override("v_separation", 4)
+	return row
+
 func _make_filter_label(text: String) -> Label:
 	var label: Label = Label.new()
 	label.text = text
@@ -492,7 +508,7 @@ func _make_label_button(text: String, font_size: int, font_color: Color, callbac
 	button.pressed.connect(callback)
 	return button
 
-func _add_filter_button(row: HBoxContainer, text: String, callback: Callable) -> void:
+func _add_filter_button(row: FlowContainer, text: String, callback: Callable) -> void:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
@@ -517,7 +533,7 @@ func _add_filter_button(row: HBoxContainer, text: String, callback: Callable) ->
 	button.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(button)
 
-func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_color: Color) -> void:
+func _add_rarity_button(row: FlowContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
@@ -545,9 +561,8 @@ func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_co
 ## Builds one season's guild filter row: a season-toggle label (index 0) followed by
 ## a button per faction in that season, ordered by Constants.GUILD_LOAD_ORDER so the
 ## buttons match the order cards stream into the grid.
-func _build_guild_filter_row(season_label: String, season: int) -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+func _build_guild_filter_row(season_label: String, season: int) -> FlowContainer:
+	var row: FlowContainer = _make_filter_row()
 	# The "S2x" label doubles as a toggle for all factions in that season.
 	row.add_child(_make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
 		_set_season_filter(season)
@@ -564,7 +579,7 @@ func _build_guild_filter_row(season_label: String, season: int) -> HBoxContainer
 ## season: the season this guild belongs to, applied to the season filter when
 ## the button is pressed so an S26/S27 guild click isn't silently rejected by a
 ## still-active S25 season filter. Pass -1 to leave the season filter alone.
-func _add_guild_button(row: HBoxContainer, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
+func _add_guild_button(row: FlowContainer, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
 	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
 	button.text = text
@@ -636,7 +651,7 @@ func _add_sort_button(label: String, field: String) -> void:
 # Active filter highlighting
 # ---------------------------------------------------------------------------
 
-func _highlight_active_filter(row: HBoxContainer, active_index: int) -> void:
+func _highlight_active_filter(row: FlowContainer, active_index: int) -> void:
 	for i: int in range(1, row.get_child_count()):
 		var button: Button = row.get_child(i) as Button
 		if button == null:
@@ -658,7 +673,7 @@ func _highlight_active_filter(row: HBoxContainer, active_index: int) -> void:
 ## Guild buttons keep their faction primary fill as the background regardless of
 ## selection state — unlike _highlight_active_filter, which derives the fill from
 ## the border. The active guild is marked with a thicker alt-colored border.
-func _highlight_guild_row(row: HBoxContainer, active_index: int) -> void:
+func _highlight_guild_row(row: FlowContainer, active_index: int) -> void:
 	for i: int in range(1, row.get_child_count()):
 		var button: Button = row.get_child(i) as Button
 		if button == null:
