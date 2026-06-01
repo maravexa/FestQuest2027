@@ -16,9 +16,11 @@ class_name CampaignMainController
 extends PanelContainer
 
 signal back_requested
-## Emitted when a playable tier is chosen. multiplier scales the doubloon reward
-## for winning that tier's match. The host (TCGMainController) launches the battle.
-signal tier_selected(tier_id: String, multiplier: float)
+## Emitted when a playable tier is chosen. multiplier scales the doubloon reward for winning
+## that tier's match. opponent_deck is the AI deck rolled for that bounty here in the Campaign
+## screen — the host (TCGMainController) inherits it rather than choosing its own, so the
+## next-deck logic lives entirely on this screen. The host launches the battle.
+signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
 ## doubloon-reward multiplier applied to a win. Tournament is a clone of the Exotic
@@ -87,13 +89,10 @@ const LOCKED_SLOT_HEIGHT: int = 26
 const BASE_REWARD_MIN: int = 15
 const BASE_REWARD_MAX: int = 50
 
-## Reward-rarity labels, indexed to match SlotMachineController.TIER_RARITY_WEIGHTS
-## ([Common, Odd, Rare, Exotic] — the same order as the Rarity enum).
-const RARITY_NAMES: Array[String] = ["Common", "Odd", "Rare", "Exotic"]
-
-## Per-rarity reward-text colours, indexed like RARITY_NAMES: bronze / silver / gold / purple,
-## matching the poster tier palette. Each card-drop odds line is painted in its own rarity's
-## colour.
+## Per-rarity reward-text colours, indexed to match SlotMachineController.TIER_RARITY_WEIGHTS
+## ([Common, Odd, Rare, Exotic] — the same order as the Rarity enum): bronze / silver / gold /
+## purple, matching the poster tier palette. Each card-drop percentage is painted in its own
+## rarity's colour.
 const RARITY_COLORS: Array[Color] = [
 	Color("#CD7F32"),  # Common — bronze
 	Color("#AAB2BD"),  # Odd — silver
@@ -101,14 +100,34 @@ const RARITY_COLORS: Array[Color] = [
 	Color("#8E44AD"),  # Exotic — purple
 ]
 
-## "Thick" text-outline thicknesses for the poster title and the reward lines.
-const TITLE_OUTLINE_SIZE: int = 8
-const REWARD_OUTLINE_SIZE: int = 6
+## "Thick" text-outline thicknesses for the poster title and the reward lines — doubled from
+## their previous values (4/3 → 8/6 → here 16/12) so every bordered poster text reads with a
+## much heavier black border.
+const TITLE_OUTLINE_SIZE: int = 16
+const REWARD_OUTLINE_SIZE: int = 12
+
+## The deck-preview crop's faction-coloured border thickness and its caption band height.
+const PREVIEW_BORDER_WIDTH: int = 6
+const PREVIEW_CAPTION_HEIGHT: int = 28
+
+## Pre-authored AI deck directory and the per-tier name tags used to pick a bounty's opponent
+## deck. Common/Odd/Rare select decks whose name carries the matching tag; Exotic (and any
+## untagged tier) selects the untagged decks. Owned here so the next-deck roll lives on the
+## Campaign screen, not in the match controller.
+const CAMPAIGN_AI_DECKS_DIR: String = "res://shared/data/decks/default_decks/"
+const TIER_DECK_TAG: Dictionary = {"common": "COMMON", "odd": "ODD", "rare": "RARE"}
 
 ## The S25 poster row — rebuilt whenever stats change so newly met unlock prerequisites
 ## flip a locked poster to playable without leaving the menu. Later seasons are static
 ## "Coming Soon" rows and are not tracked here.
 var _tiers_box: HBoxContainer = null
+
+## The bounty roll: per-tier the AI deck the next match against that tier will use, plus the
+## card_id whose art represents it on the poster. Rolled in _ready() and re-rolled by
+## reroll_bounties() after every Campaign match, so each visit to the board shows a fresh
+## line-up of opponents.
+var _tier_decks: Dictionary = {}
+var _tier_card_ids: Dictionary = {}
 
 ## The clip viewport that holds the season pages and crops the slide-in.
 var _season_area: Control = null
@@ -125,6 +144,9 @@ var _season_sliding: bool = false
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
+	# Roll each bounty's opponent deck before building the posters so they can show the
+	# matching deck-preview art.
+	_roll_bounties()
 	_build_ui()
 	# Winning a Campaign match advances the unlock track (including the Tournament gate of
 	# 10 Exotic wins); rebuild the posters so the menu reflects it immediately, even while
@@ -421,7 +443,10 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	_style_poster(poster, color, unlocked)
 
 	if unlocked:
-		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier))
+		# Hand the pre-rolled opponent deck to the host so the match inherits this bounty's
+		# chosen deck instead of rolling its own.
+		var opponent_deck: DeckDefinition = _tier_decks.get(tier_id, null)
+		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier, opponent_deck))
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -462,10 +487,10 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	# autowrap with clip_text (set by autoscale) collapses a Label's min height to 1px,
 	# which is what hid the title entirely.
 	MenuStyle.autoscale_label(name_label, TITLE_FONT_SIZE, 14)
-	# Title text in the tier's rarity colour with a thick white text border.
+	# Title text in the tier's rarity colour with a thick black text border (doubled weight).
 	name_label.add_theme_color_override("font_color", color)
 	name_label.add_theme_constant_override("outline_size", TITLE_OUTLINE_SIZE)
-	name_label.add_theme_color_override("font_outline_color", Color.WHITE)
+	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
 
@@ -489,17 +514,20 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	_ignore_mouse(locked_label)
 	stack.add_child(locked_label)
 
-	# Middle: the reward list, top-aligned in the remaining vertical space so its lines
-	# stay aligned across posters (see _build_rewards). An unreleased season has no rewards
-	# to advertise yet, so it gets an empty expanding spacer in their place.
-	var rewards: Control
+	# Middle: a square crop of the next AI deck's card art (framed in the card's faction
+	# primary colour) expanding to fill the poster's centre, with the compressed reward lines
+	# pinned below it. An unreleased season has no bounty to preview yet, so it gets an empty
+	# expanding spacer in their place — keeping the reward row aligned across posters.
 	if season_available:
-		rewards = _build_rewards(tier_id, multiplier, text_color)
+		var preview: Control = _build_deck_preview(tier_id, text_color, unlocked)
+		preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stack.add_child(preview)
+		stack.add_child(_build_rewards(tier_id, multiplier, text_color))
 	else:
-		rewards = Control.new()
-		_ignore_mouse(rewards)
-	rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(rewards)
+		var spacer: Control = Control.new()
+		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_ignore_mouse(spacer)
+		stack.add_child(spacer)
 
 	# Bottom: blank unless locked, in which case the win-prerequisite note lives here.
 	var note_color: Color = SUBTITLE_COLOR
@@ -516,45 +544,25 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 
 	return poster
 
-## Builds the top-aligned reward block for a poster: the doubloon payout range for a win
-## plus the post-win card-slot details (number of spins and per-rarity drop odds). Slot
-## numbers are read straight from SlotMachineController so the advertised chances match
-## what it actually rolls — Tournament included.
+## Builds the compressed two-line reward block for a poster: the doubloon payout range for a
+## win, then the post-win card-slot line (number of spins plus the per-rarity drop odds, each
+## percentage tinted its rarity colour). Slot numbers are read straight from
+## SlotMachineController so the advertised chances match what it actually rolls — Tournament
+## included.
 func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
-	# Top-aligned, not centered: every poster reserves the same title band, LOCKED slot and
-	# unlock-note slot, so the reward block starts at the same Y on each poster. Stacking
-	# the lines from the top (rather than floating the block in the center of whatever space
-	# is left) makes matching lines sit at the same height across posters — a clean grid —
-	# instead of drifting with the line count.
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
 	_ignore_mouse(box)
 
-	# Doubloon payout range for a win: a coin icon, then the HP-scaled base reward (15–50)
-	# times this tier's multiplier as "+lo <-> +hi".
+	# Line 1 — doubloon payout range for a win: the HP-scaled base reward (15–50) times this
+	# tier's multiplier as "+lo - +hi", followed by the coin.
 	var lo: int = int(round(BASE_REWARD_MIN * multiplier))
 	var hi: int = int(round(BASE_REWARD_MAX * multiplier))
-	box.add_child(_doubloon_reward_line(lo, hi, 57, text_color))
+	box.add_child(_doubloon_reward_line(lo, hi, 57))
 
-	# Post-win reward slots: how many reel spins this tier grants and the per-rarity
-	# (already-percentage) odds of each spin's card drop. Only non-zero rarities listed.
-	var rarity: int = _tier_rarity(tier_id)
-	var dim: Color = text_color.darkened(0.15)
-	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
-	box.add_child(_reward_line("Spins: %d" % spins, 42, dim))
-
-	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
-	for i: int in range(weights.size()):
-		var weight: int = int(weights[i])
-		if weight <= 0:
-			continue
-		# Percentage first, zero-padded to two digits, then the rarity name — so the numbers
-		# line up in a fixed-width column instead of drifting with each name's length. Each
-		# line is painted in its own rarity's colour with a thick white text border.
-		box.add_child(_reward_line(
-			"%02d%% %s" % [weight, RARITY_NAMES[i]], 42, RARITY_COLORS[i],
-			Color.WHITE, REWARD_OUTLINE_SIZE))
+	# Line 2 — spins + per-rarity drop odds, collapsed onto one line.
+	box.add_child(_spins_reward_line(tier_id, text_color))
 
 	return box
 
@@ -574,36 +582,62 @@ func _tier_rarity(tier_id: String) -> int:
 		_:
 			return Constants.Rarity.COMMON
 
-## One left-aligned, mouse-transparent line of reward text. font_size is the cap the line
-## scales up to; it shrinks to fit the poster width on narrow posters / low resolutions.
-## The caps are scaled to 80% here (reward text reads 20% smaller than its callers request)
-## so every reward line shrinks uniformly without touching each call site.
+## Reward text caps are scaled to 80% (reward text reads 20% smaller than its callers
+## request) so every reward line shrinks uniformly without touching each call site.
 const REWARD_TEXT_SCALE: float = 0.8
 
-func _reward_line(text: String, font_size: int, color: Color, outline_color: Color = Color(0, 0, 0, 0), outline_size: int = 0) -> Label:
-	var lbl: Label = Label.new()
-	lbl.text = text
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var scaled_max: int = maxi(1, int(round(font_size * REWARD_TEXT_SCALE)))
-	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
-	MenuStyle.autoscale_label(lbl, scaled_max, scaled_min)
-	lbl.add_theme_color_override("font_color", color)
-	# Optional text border (used by the per-rarity card-drop odds lines).
-	if outline_size > 0:
-		lbl.add_theme_constant_override("outline_size", outline_size)
-		lbl.add_theme_color_override("font_outline_color", outline_color)
-	_ignore_mouse(lbl)
-	return lbl
+## The spins reward line, collapsed onto one row: "Spins: N [c%, o%, r%, e%]" where N is the
+## number of post-win reel spins and the bracketed percentages are each spin's per-rarity drop
+## odds, each painted in its own rarity's colour (only non-zero rarities are shown). The whole
+## line carries a thick black text border. Mixing colours per-segment needs BBCode, so this is
+## a RichTextLabel autoscaled on its tag-free text to fit narrow posters.
+func _spins_reward_line(tier_id: String, text_color: Color) -> Control:
+	var rarity: int = _tier_rarity(tier_id)
+	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
+	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
+	var dim_hex: String = text_color.darkened(0.15).to_html(false)
 
-## The doubloon payout reward line: a gold coin icon (kept where it is) followed by the
-## "+lo <-> +hi" range. The amounts are gold with a thick black text border; the "<->"
-## separator is white. A plain Label can't mix colours per-segment, so this is a RichTextLabel
-## driven by BBCode, autoscaled on its tag-free text so it shrinks to fit narrow posters.
-func _doubloon_reward_line(lo: int, hi: int, font_size: int, _color: Color) -> Control:
+	# Build the per-rarity percentage segments and a tag-free copy for width measurement.
+	var parts: Array[String] = []
+	var plain_parts: Array[String] = []
+	for i: int in range(weights.size()):
+		var weight: int = int(weights[i])
+		if weight <= 0:
+			continue
+		parts.append("[color=#%s]%02d%%[/color]" % [RARITY_COLORS[i].to_html(false), weight])
+		plain_parts.append("%02d%%" % weight)
+	var bb_sep: String = "[color=#%s], [/color]" % dim_hex
+	var body: String = "[color=#%s]Spins: %d  [lb][/color]%s[color=#%s][rb][/color]" % [
+		dim_hex, spins, bb_sep.join(parts), dim_hex]
+
+	var ol_open: String = "[outline_size=%d][outline_color=#000000]" % REWARD_OUTLINE_SIZE
+	var ol_close: String = "[/outline_color][/outline_size]"
+
+	var rich: RichTextLabel = RichTextLabel.new()
+	rich.bbcode_enabled = true
+	rich.fit_content = true
+	rich.scroll_active = false
+	rich.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rich.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rich.text = ol_open + body + ol_close
+	_ignore_mouse(rich)
+
+	var plain: String = "Spins: %d  [%s]" % [spins, ", ".join(plain_parts)]
+	var scaled_max: int = maxi(1, int(round(42 * REWARD_TEXT_SCALE)))
+	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
+	MenuStyle.autoscale_richtext(rich, plain, scaled_max, scaled_min)
+	return rich
+
+## The doubloon payout reward line: the "+lo - +hi" range followed by a gold coin icon. The
+## amounts are gold with a thick black text border; the "-" separator is white. A plain Label
+## can't mix colours per-segment, so this is a RichTextLabel driven by BBCode, autoscaled on
+## its tag-free text so it shrinks to fit narrow posters. The coin trails the numbers so it
+## reads as the unit that follows the amount.
+func _doubloon_reward_line(lo: int, hi: int, font_size: int) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_ignore_mouse(row)
-	row.add_child(MenuStyle.make_coin(30))
 
 	var gold_hex: String = MenuStyle.COIN_GOLD.to_html(false)
 	var amount_open: String = "[outline_size=%d][outline_color=#000000][color=#%s]" % [REWARD_OUTLINE_SIZE, gold_hex]
@@ -616,14 +650,15 @@ func _doubloon_reward_line(lo: int, hi: int, font_size: int, _color: Color) -> C
 	rich.autowrap_mode = TextServer.AUTOWRAP_OFF
 	rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rich.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rich.text = "%s+%d%s [color=#FFFFFF]<->[/color] %s+%d%s" % [
+	rich.text = "%s+%d%s [color=#FFFFFF]-[/color] %s+%d%s" % [
 		amount_open, lo, amount_close, amount_open, hi, amount_close]
 	_ignore_mouse(rich)
 
 	var scaled_max: int = maxi(1, int(round(font_size * REWARD_TEXT_SCALE)))
 	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
-	MenuStyle.autoscale_richtext(rich, "+%d <-> +%d" % [lo, hi], scaled_max, scaled_min)
+	MenuStyle.autoscale_richtext(rich, "+%d - +%d" % [lo, hi], scaled_max, scaled_min)
 	row.add_child(rich)
+	row.add_child(MenuStyle.make_coin(30))
 	return row
 
 ## Styles a poster button. Unlocked posters get a dark tinted fill with their themed
@@ -670,6 +705,151 @@ func _poster_style(fill: Color, border: Color) -> StyleBoxFlat:
 	style.content_margin_left = 8
 	style.content_margin_right = 8
 	return style
+
+## Builds the poster's centre deck preview: a square, centre-cropped piece of the next AI
+## deck's card art, framed in that card's faction primary colour with a thick border, captioned
+## beneath with the card's name. Mirrors the in-match AI card flash. Locked tiers show the same
+## preview dimmed (the matchup still exists, it just isn't playable yet).
+func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> Control:
+	var card_id: StringName = _tier_card_ids.get(tier_id, &"")
+	var card: CardDefinition = CardDatabase.get_card(card_id) if card_id != &"" else null
+	var faction: Constants.GuildFaction = card.faction if card != null else Constants.GuildFaction.IMPERIAL_LEGION
+	var border_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color.WHITE)
+
+	var block: VBoxContainer = VBoxContainer.new()
+	block.add_theme_constant_override("separation", 6)
+	_ignore_mouse(block)
+
+	# Square crop, centered, expanding to fill the space between the title and the rewards.
+	var frame: AspectRatioContainer = AspectRatioContainer.new()
+	frame.ratio = 1.0
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.size_flags_horizontal = Control.SIZE_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if not unlocked:
+		frame.modulate = Color(1, 1, 1, 0.4)
+	_ignore_mouse(frame)
+	block.add_child(frame)
+
+	var border: PanelContainer = PanelContainer.new()
+	border.clip_contents = true
+	var bs: StyleBoxFlat = StyleBoxFlat.new()
+	bs.bg_color = Color(0, 0, 0, 0)
+	bs.border_color = border_color
+	bs.set_border_width_all(PREVIEW_BORDER_WIDTH)
+	bs.set_corner_radius_all(6)
+	border.add_theme_stylebox_override("panel", bs)
+	_ignore_mouse(border)
+	frame.add_child(border)
+
+	var tex: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	if tex != null:
+		var art: TextureRect = TextureRect.new()
+		art.texture = tex
+		# KEEP_ASPECT_COVERED fills the square and crops the 756×512 art to its centered
+		# square region — no manual region math needed.
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.clip_contents = true
+		_ignore_mouse(art)
+		border.add_child(art)
+	else:
+		# Art-less cards fall back to a flat guild-colored square, matching the board's
+		# graceful fallback convention.
+		var fallback: ColorRect = ColorRect.new()
+		fallback.color = Constants.GUILD_COLORS.get(faction, Color(0.08, 0.08, 0.12))
+		_ignore_mouse(fallback)
+		border.add_child(fallback)
+
+	# Caption: the name of the card whose art is shown.
+	var caption: Label = Label.new()
+	caption.text = card.card_name if card != null else ""
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.custom_minimum_size = Vector2(0, PREVIEW_CAPTION_HEIGHT)
+	MenuStyle.autoscale_label(caption, 22, 10)
+	caption.add_theme_color_override("font_color", text_color)
+	caption.add_theme_constant_override("outline_size", 4)
+	caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_ignore_mouse(caption)
+	block.add_child(caption)
+	return block
+
+# ---------------------------------------------------------------------------
+# Bounty roll — the next-deck logic, owned here on the Campaign screen
+# ---------------------------------------------------------------------------
+
+## Re-rolls every bounty's opponent deck and rebuilds the live poster row. Called by the host
+## (TCGMainController) after each Campaign match so returning to the board shows a fresh
+## line-up of opponents.
+func reroll_bounties() -> void:
+	_roll_bounties()
+	_populate_tiers()
+
+## Picks, for every tier, the AI deck its next match will use plus a representative card whose
+## art previews it. Loads the deck pool once and shares it across tiers.
+func _roll_bounties() -> void:
+	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
+	for tier: Dictionary in TIERS:
+		var tier_id: String = tier["id"]
+		var deck: DeckDefinition = _pick_opponent_deck(tier_id, all_decks)
+		_tier_decks[tier_id] = deck
+		_tier_card_ids[tier_id] = _pick_representative_card(deck)
+
+## Picks a random AI deck for the given tier from the supplied pool. Common/Odd/Rare select
+## decks whose deck_name carries the matching tag; Exotic (and any unmapped tier) selects the
+## untagged decks. Returns null when no decks exist at all.
+func _pick_opponent_deck(tier_id: String, all_decks: Array[DeckDefinition]) -> DeckDefinition:
+	if all_decks.is_empty():
+		return null
+	var pool: Array[DeckDefinition] = []
+	if TIER_DECK_TAG.has(tier_id):
+		var tag: String = TIER_DECK_TAG[tier_id]
+		for deck: DeckDefinition in all_decks:
+			if deck.deck_name.begins_with(tag):
+				pool.append(deck)
+	else:
+		# Exotic / fallback: the untagged decks only (the original Exotic playlist).
+		for deck: DeckDefinition in all_decks:
+			if not _is_tier_tagged(deck.deck_name):
+				pool.append(deck)
+	if pool.is_empty():
+		push_warning("CampaignMain: no decks for tier '%s'; using full pool" % tier_id)
+		pool = all_decks
+	return pool[randi() % pool.size()]
+
+## Loads every DeckDefinition .tres from the Campaign AI decks directory.
+func _load_campaign_ai_decks() -> Array[DeckDefinition]:
+	var decks: Array[DeckDefinition] = []
+	var dir: DirAccess = DirAccess.open(CAMPAIGN_AI_DECKS_DIR)
+	if dir == null:
+		push_warning("CampaignMain: cannot open '%s'" % CAMPAIGN_AI_DECKS_DIR)
+		return decks
+	dir.list_dir_begin()
+	var fname: String = dir.get_next()
+	while fname != "":
+		if fname.ends_with(".tres") and not dir.current_is_dir():
+			var deck: DeckDefinition = load(CAMPAIGN_AI_DECKS_DIR + fname) as DeckDefinition
+			if deck != null:
+				decks.append(deck)
+		fname = dir.get_next()
+	dir.list_dir_end()
+	return decks
+
+## True when a deck name carries a Campaign tier tag (COMMON/ODD/RARE), i.e. it belongs to a
+## rarity tier rather than the untagged Exotic playlist.
+func _is_tier_tagged(deck_name: String) -> bool:
+	for tag: String in TIER_DECK_TAG.values():
+		if deck_name.begins_with(tag):
+			return true
+	return false
+
+## Picks a random card from a deck to represent it on the poster. Returns &"" for an empty or
+## null deck; the preview then falls back to a guild-colored square with no caption.
+func _pick_representative_card(deck: DeckDefinition) -> StringName:
+	if deck == null or deck.card_ids.is_empty():
+		return &""
+	return deck.card_ids[randi() % deck.card_ids.size()]
 
 ## Makes a control (and, by convention, its overlay descendants) transparent to the
 ## mouse so clicks fall through to the poster button beneath.

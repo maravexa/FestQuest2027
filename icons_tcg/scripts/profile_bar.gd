@@ -180,22 +180,25 @@ func _build_bar() -> void:
 	shop_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shop_button.add_child(shop_content)
 
-	# The SHOP title reads in gold with a white text border at the full label size.
-	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.WHITE)
+	# The SHOP title reads in gold with a black text border twice the normal thickness, at
+	# the full label size.
+	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
 	shop_content.add_child(_shop_label)
 
-	# A gold coin with a black border twice the normal thickness, sized to half the SHOP text
-	# height and anchored to the bottom of the row so it sits on the title's baseline.
-	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE / 2, Color.BLACK, 2.0)
-	coin.size_flags_vertical = Control.SIZE_SHRINK_END
-	shop_content.add_child(coin)
-
 	# Doubloon count: gold fill with a black outline twice the normal thickness, half the SHOP
-	# text height, bottom-anchored to sit alongside the coin.
+	# text height, bottom-anchored to sit on the title's baseline. The count comes first; the
+	# coin follows it.
 	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE / 2, HIGHLIGHT_GOLD, Color.BLACK, 12)
 	_doubloon_count_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	_doubloon_count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	shop_content.add_child(_doubloon_count_label)
+
+	# A gold coin with a black border twice the normal thickness, sized to half the SHOP text
+	# height and anchored to the bottom of the row — placed AFTER the count so the coin reads
+	# as the unit that follows the number.
+	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE / 2, Color.BLACK, 2.0)
+	coin.size_flags_vertical = Control.SIZE_SHRINK_END
+	shop_content.add_child(coin)
 
 func _refresh_top_bar() -> void:
 	_refresh_doubloon_display()
