@@ -94,6 +94,28 @@ func get_profile_card_id(card_db: Node) -> StringName:
 		return minion_id
 	return card_ids[0]
 
+## Returns the full "playlist" of distinct card ids whose art can represent this deck for the
+## given rarity tier — every Common/Odd minion or Rare/Exotic Icon the deck runs — so a caller
+## (e.g. a campaign bounty poster) can rotate through them and show a different creature each
+## time rather than always the same one. Cards keep deck order with duplicate copies collapsed
+## (decks often run several copies of a minion). When the deck holds no card of the requested
+## rarity+class it falls back to all its Icons, then all its minions, and only then to its whole
+## card list — so a profile picture is only ever a Special or Gear card when the deck has nothing
+## else. Requires access to the CardDatabase autoload.
+func get_profile_card_ids(card_db: Node, rarity: Constants.Rarity, card_class: Constants.CardClass) -> Array[StringName]:
+	var matches: Array[StringName] = _cards_matching(card_db, rarity, card_class)
+	if not matches.is_empty():
+		return matches
+	# Same Icon → minion → any fallback as get_profile_card_id, kept in lockstep so the playlist
+	# and the single-card pick never disagree on what counts as a valid profile picture.
+	var icons: Array[StringName] = _cards_of_class(card_db, Constants.CardClass.ICON)
+	if not icons.is_empty():
+		return icons
+	var minions: Array[StringName] = _cards_of_class(card_db, Constants.CardClass.MINION)
+	if not minions.is_empty():
+		return minions
+	return _unique_card_ids(card_ids)
+
 ## Returns this deck's rarity tier as an uppercase string parsed from deck_name
 ## ("COMMON", "ODD", "RARE", "EXOTIC"), or "" when the name carries no tier prefix.
 func _name_tier() -> String:
@@ -106,24 +128,50 @@ func _name_tier() -> String:
 ## Returns the id of the first card in the list with the given rarity and card class,
 ## or &"" if none is present.
 func _first_card_matching(card_db: Node, rarity: Constants.Rarity, card_class: Constants.CardClass) -> StringName:
-	for cid: StringName in card_ids:
-		var card: CardDefinition = card_db.get_card(cid)
-		if card == null:
-			continue
-		if card.rarity == rarity and card.card_class == card_class:
-			return cid
-	return &""
+	var ids: Array[StringName] = _cards_matching(card_db, rarity, card_class)
+	return ids[0] if not ids.is_empty() else &""
 
 ## Returns the id of the first card in the list with the given card class (any rarity),
 ## or &"" if none is present.
 func _first_card_of_class(card_db: Node, card_class: Constants.CardClass) -> StringName:
+	var ids: Array[StringName] = _cards_of_class(card_db, card_class)
+	return ids[0] if not ids.is_empty() else &""
+
+## Returns every distinct card id in the list with the given rarity and card class, in deck
+## order with duplicate copies collapsed.
+func _cards_matching(card_db: Node, rarity: Constants.Rarity, card_class: Constants.CardClass) -> Array[StringName]:
+	var out: Array[StringName] = []
 	for cid: StringName in card_ids:
+		if cid in out:
+			continue
+		var card: CardDefinition = card_db.get_card(cid)
+		if card == null:
+			continue
+		if card.rarity == rarity and card.card_class == card_class:
+			out.append(cid)
+	return out
+
+## Returns every distinct card id in the list with the given card class (any rarity), in deck
+## order with duplicate copies collapsed.
+func _cards_of_class(card_db: Node, card_class: Constants.CardClass) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for cid: StringName in card_ids:
+		if cid in out:
+			continue
 		var card: CardDefinition = card_db.get_card(cid)
 		if card == null:
 			continue
 		if card.card_class == card_class:
-			return cid
-	return &""
+			out.append(cid)
+	return out
+
+## Returns the given card ids with duplicates collapsed, preserving first-seen order.
+func _unique_card_ids(ids: Array[StringName]) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for cid: StringName in ids:
+		if cid not in out:
+			out.append(cid)
+	return out
 
 # ---------------------------------------------------------------------------
 # Validation
