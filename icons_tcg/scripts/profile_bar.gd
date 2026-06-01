@@ -1,6 +1,6 @@
 ## ProfileBar — the Icons & Minions title-screen top bar, shared by every splash-style
 ## screen (the main menu and the Campaign menu). It floats the username + profile picture
-## on the left and the doubloon counter (a dev editor button) on the right, and owns all of
+## on the left, the doubloon counter centered across the bar, the Shop button on the right, and owns all of
 ## the bar's modal flows: first-run profile creation, the profile dropdown, the (unlocked-
 ## card-gated) picture picker, account deletion, and the dev doubloon editor.
 ##
@@ -46,8 +46,8 @@ const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
 ## across the full screen width at this height to underline the bar.
 const BAR_BOTTOM: float = 134.0
 
-## Font size of the Shop button's "SHOP" title. The doubloon coin and count are sized to
-## half this so they read as noticeably smaller and sit on the title's baseline.
+## Font size of the Shop button's "SHOP" title. The centered doubloon coin and count read at
+## this same size so the counter matches the Shop button's title weight.
 const SHOP_FONT_SIZE: int = 48
 
 ## Top-bar widgets (built in code).
@@ -55,11 +55,12 @@ var _profile_row: HBoxContainer = null
 var _profile_pic: TextureRect = null
 var _profile_pic_frame: PanelContainer = null
 var _profile_name_label: Label = null
-## The Shop button (right side) and the parts of its label whose colour reacts to hover.
-## It is a clickable PanelContainer (rather than a Button) so it sizes to its mixed content
-## — the "SHOP" text, a coin circle, and the doubloon count — and manages its own hover.
+## The Shop button (right side). It is a clickable PanelContainer (rather than a Button) so it
+## carries the same grey-fill / gold-border styling as the doubloon counter and manages its own
+## hover. It now holds only the "SHOP" title — the doubloon counter is its own centered panel.
 var _shop_button: PanelContainer = null
 var _shop_label: Label = null
+## The doubloon count, shown in its own gold-bordered panel centered across the bar.
 var _doubloon_count_label: Label = null
 
 ## When false, clicking the profile row does NOT open the Player Profile screen. Set false on
@@ -166,51 +167,76 @@ func _build_bar() -> void:
 	_profile_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_row.add_child(_profile_name_label)
 
-	# --- Spacer pushes the doubloon counter to the right ---
+	# --- Spacer pushes the Shop button to the right edge ---
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
 
-	# --- Right: the Shop button (grey fill, gold border) — "SHOP" + a gold coin + the
-	# doubloon total. Opens the deck builder on its Shop tab. ---
+	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
+	# Opens the deck builder on its Shop tab. ---
 	_shop_button = PanelContainer.new()
 	_shop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_shop_button.tooltip_text = "Open the Shop"
 	_shop_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shop_button.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
-	# A click opens the Shop; hovering lifts the border + labels to the brighter gold.
+	# A click opens the Shop; hovering lifts the border to the brighter gold.
 	_shop_button.gui_input.connect(_on_shop_button_input)
 	_shop_button.mouse_entered.connect(_on_shop_hover.bind(true))
 	_shop_button.mouse_exited.connect(_on_shop_hover.bind(false))
 	bar.add_child(_shop_button)
 
-	# The button's content (label + coin + count), padded by the panel's content margins.
-	var shop_content: HBoxContainer = HBoxContainer.new()
-	shop_content.alignment = BoxContainer.ALIGNMENT_CENTER
-	shop_content.add_theme_constant_override("separation", 12)
-	shop_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shop_button.add_child(shop_content)
-
 	# The SHOP title reads in gold with a black text border twice the normal thickness, at
 	# the full label size.
 	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
-	shop_content.add_child(_shop_label)
+	_shop_button.add_child(_shop_label)
 
-	# Doubloon count: gold fill with a black outline twice the normal thickness, half the SHOP
-	# text height, bottom-anchored to sit on the title's baseline. The count comes first; the
-	# coin follows it.
-	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE / 2, HIGHLIGHT_GOLD, Color.BLACK, 12)
-	_doubloon_count_label.size_flags_vertical = Control.SIZE_SHRINK_END
-	_doubloon_count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	shop_content.add_child(_doubloon_count_label)
+	# --- Center: the doubloon counter in its own gold-bordered grey panel, centered across the
+	# bar independent of the profile-row / Shop-button widths. ---
+	_build_doubloon_counter()
 
-	# A gold coin with a black border twice the normal thickness, sized to half the SHOP text
-	# height and anchored to the bottom of the row — placed AFTER the count so the coin reads
-	# as the unit that follows the number.
-	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE / 2, Color.BLACK, 2.0)
-	coin.size_flags_vertical = Control.SIZE_SHRINK_END
-	shop_content.add_child(coin)
+## Builds the doubloon counter: a gold coin to the LEFT of the count, both at the full SHOP text
+## size, inside a grey-fill / gold-border panel matching the Shop button. The panel is centered
+## across the whole bar via a mouse-transparent centering layer that sits above the bar but never
+## intercepts clicks, so the menu underneath stays reachable on either side of the counter.
+func _build_doubloon_counter() -> void:
+	var center_layer: Control = Control.new()
+	center_layer.anchor_left = 0.0
+	center_layer.anchor_right = 1.0
+	center_layer.anchor_top = 0.0
+	center_layer.anchor_bottom = 0.0
+	center_layer.offset_top = 14.0
+	center_layer.offset_bottom = BAR_BOTTOM
+	center_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center_layer)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_layer.add_child(center)
+
+	# The counter panel reuses the Shop button's grey-fill / gold-border styling.
+	var panel: PanelContainer = PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	center.add_child(panel)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+
+	# A gold coin with a black border twice the normal thickness, sized to the full SHOP text
+	# height and placed to the LEFT of the count.
+	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE, Color.BLACK, 2.0)
+	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(coin)
+
+	# Doubloon count: gold fill with a black outline twice the normal thickness, at the full
+	# SHOP text size so it matches the Shop button's title weight.
+	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
+	row.add_child(_doubloon_count_label)
 
 func _refresh_top_bar() -> void:
 	_refresh_doubloon_display()
@@ -269,14 +295,12 @@ func _on_profile_row_hover(hovering: bool) -> void:
 		_profile_pic_frame.add_theme_stylebox_override(
 			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else PIC_FRAME_BORDER))
 
-## Lifts the Shop button's panel border + doubloon count to the brighter gold on hover.
-## The SHOP title stays white in every state.
+## Lifts the Shop button's panel border to the brighter gold on hover. The SHOP title stays
+## gold in every state.
 func _on_shop_hover(hovering: bool) -> void:
 	var color: Color = HIGHLIGHT_GOLD_BRIGHT if hovering else HIGHLIGHT_GOLD
 	if _shop_button != null:
 		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
-	if _doubloon_count_label != null:
-		_doubloon_count_label.add_theme_color_override("font_color", color)
 
 # ---------------------------------------------------------------------------
 # Shop (deck builder opened on its Shop tab)
