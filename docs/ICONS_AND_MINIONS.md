@@ -84,6 +84,8 @@ Extends CardBattleController. Identical UI to quickplay. Ctrl+Click: empty slot 
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — 172 card instances created once, visibility toggled on filter. Batch loading 15/frame. Stub deck panel (right 20%).
 
+Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD_LOAD_ORDER` — a single hand-authored list grouped by season (S25 → S26 → S27, ordered within each season). Cards whose faction isn't listed (mods) stream in last. Each pooled card gets its final `custom_minimum_size` set *after* `add_child` (HandCard's `_build_ui` resets it on `_ready`), so cards render at full size as they appear rather than squished until load completes.
+
 ## Card Editor
 
 Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards. Saves to user://mods/_custom_cards/ as a standard mod. Round-trip: save → load → edit → delete → new.

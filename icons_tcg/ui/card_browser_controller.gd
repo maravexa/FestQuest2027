@@ -158,12 +158,39 @@ func _initialize_pool() -> void:
 	_load_generation += 1
 	var generation: int = _load_generation
 
-	var all_cards: Array = _card_source_override if not _card_source_override.is_empty() else CardDatabase.get_all_cards()
+	# Full catalogue streams in by guild load order (S25→S26→S27, hand-ordered
+	# within each season) so cards reveal in a predictable, themed sequence. An
+	# explicit override (e.g. the Conjure menu's curated subset) keeps its order.
+	var all_cards: Array
+	if not _card_source_override.is_empty():
+		all_cards = _card_source_override
+	else:
+		all_cards = _sorted_by_guild_load_order(CardDatabase.get_all_cards())
 	_total_to_load = all_cards.size()
 	_loaded_count = 0
 
 	_show_loading_indicator()
 	_load_batch(all_cards, 0, generation)
+
+## Orders cards for progressive lazy-loading: by the hand-authored guild order in
+## Constants.GUILD_LOAD_ORDER (which is itself grouped by season), so the grid fills
+## S25 factions first, then S26, then S27. Cards whose faction isn't listed (mods)
+## stream in last. This only sets the reveal order — the visible grid is still sorted
+## by the active sort field in _refresh_card_grid().
+func _sorted_by_guild_load_order(cards: Array) -> Array:
+	var rank: Dictionary = {}
+	for i: int in range(Constants.GUILD_LOAD_ORDER.size()):
+		rank[Constants.GUILD_LOAD_ORDER[i]] = i
+	var fallback: int = Constants.GUILD_LOAD_ORDER.size()
+	var sorted: Array = cards.duplicate()
+	sorted.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
+		var ra: int = rank.get(a.faction, fallback)
+		var rb: int = rank.get(b.faction, fallback)
+		if ra != rb:
+			return ra < rb
+		return a.id < b.id
+	)
+	return sorted
 
 func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 	var end_index: int = mini(start_index + BATCH_SIZE, all_cards.size())
@@ -172,7 +199,6 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 		var card_def: CardDefinition = all_cards[i]
 		var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
 		var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
-		hand_card.custom_minimum_size = _card_size
 		hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 		hand_card.visible = false
 
@@ -181,6 +207,11 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
 
 		_card_grid.add_child(hand_card)
+		# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
+		# to its tiny default, so setting it earlier gets clobbered and the card renders
+		# squished (content clipped) until the post-load fixup. Setting it here gives each
+		# card its final size the moment it appears.
+		hand_card.custom_minimum_size = _card_size
 		hand_card.setup(card_instance, -1)
 
 		_card_pool.append({
@@ -338,57 +369,13 @@ func _setup_filter_bar() -> void:
 	)
 	right_col.add_child(guild_header)
 
-	_guild_row_s25 = HBoxContainer.new()
-	_guild_row_s25.add_theme_constant_override("separation", 4)
-	# "S25" label doubles as a toggle for all S25 factions.
-	_guild_row_s25.add_child(_make_label_button("S25:", 13, Color(0.7, 0.7, 0.7), func():
-		_set_season_filter(Constants.Season.S25)
-		_set_guild_filter(-1)
-	))
-	for guild: int in [
-		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD,
-		Constants.GuildFaction.TRASHFIGHTERS, Constants.GuildFaction.BARDS_COLLEGE,
-		Constants.GuildFaction.GOURMET_GUILD, Constants.GuildFaction.SHADOW_LEGION,
-	]:
-		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s25, guild_name, guild, guild_color, Constants.Season.S25)
+	# One row per season. Buttons within each row follow Constants.GUILD_LOAD_ORDER,
+	# the same order cards stream into the grid, so the filter matches the reveal.
+	_guild_row_s25 = _build_guild_filter_row("S25:", Constants.Season.S25)
 	right_col.add_child(_guild_row_s25)
-
-	_guild_row_s26 = HBoxContainer.new()
-	_guild_row_s26.add_theme_constant_override("separation", 4)
-	# "S26" label doubles as a toggle for all S26 factions.
-	_guild_row_s26.add_child(_make_label_button("S26:", 13, Color(0.7, 0.7, 0.7), func():
-		_set_season_filter(Constants.Season.S26)
-		_set_guild_filter(-1)
-	))
-	for guild: int in [
-		Constants.GuildFaction.CRIMSON_COVE, Constants.GuildFaction.CRESCENT_ACADEMY,
-		Constants.GuildFaction.PAINTED_SIRENS, Constants.GuildFaction.MOTLEY_FLOTILLA,
-		Constants.GuildFaction.SCRAPHAULERS, Constants.GuildFaction.GILDED_GALLEY,
-		Constants.GuildFaction.BLACK_BANNER,
-	]:
-		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s26, guild_name, guild, guild_color, Constants.Season.S26)
+	_guild_row_s26 = _build_guild_filter_row("S26:", Constants.Season.S26)
 	right_col.add_child(_guild_row_s26)
-
-	_guild_row_s27 = HBoxContainer.new()
-	_guild_row_s27.add_theme_constant_override("separation", 4)
-	# "S27" label doubles as a toggle for all S27 factions.
-	_guild_row_s27.add_child(_make_label_button("S27:", 13, Color(0.7, 0.7, 0.7), func():
-		_set_season_filter(Constants.Season.S27)
-		_set_guild_filter(-1)
-	))
-	for guild: int in [
-		Constants.GuildFaction.CAMPBELLCORP, Constants.GuildFaction.MARATECH,
-		Constants.GuildFaction.REGENSYS, Constants.GuildFaction.NOURISHCO,
-		Constants.GuildFaction.LYREWIRE, Constants.GuildFaction.PRISMACARTA,
-		Constants.GuildFaction.MERCNET,
-	]:
-		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(_guild_row_s27, guild_name, guild, guild_color, Constants.Season.S27)
+	_guild_row_s27 = _build_guild_filter_row("S27:", Constants.Season.S27)
 	right_col.add_child(_guild_row_s27)
 
 	# Apply initial highlights
@@ -477,6 +464,25 @@ func _add_rarity_button(row: HBoxContainer, text: String, rarity: int, rarity_co
 
 	button.add_theme_color_override("font_color", rarity_color)
 	row.add_child(button)
+
+## Builds one season's guild filter row: a season-toggle label (index 0) followed by
+## a button per faction in that season, ordered by Constants.GUILD_LOAD_ORDER so the
+## buttons match the order cards stream into the grid.
+func _build_guild_filter_row(season_label: String, season: int) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	# The "S2x" label doubles as a toggle for all factions in that season.
+	row.add_child(_make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
+		_set_season_filter(season)
+		_set_guild_filter(-1)
+	))
+	for guild: int in Constants.GUILD_LOAD_ORDER:
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) != season:
+			continue
+		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
+		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+		_add_guild_button(row, guild_name, guild, guild_color, season)
+	return row
 
 ## season: the season this guild belongs to, applied to the season filter when
 ## the button is pressed so an S26/S27 guild click isn't silently rejected by a
@@ -661,18 +667,34 @@ func _highlight_guild_rows() -> void:
 	var s26_index: int = -1
 	var s27_index: int = -1
 	# When no specific guild is selected, the season toggles / "Guild" master
-	# toggle own the "all" state — no per-guild button is highlighted.
-	if _filter_guild < 0:
-		pass
-	elif _filter_guild <= 5:
-		s25_index = _filter_guild  # IMPERIAL_LEGION(0) → first guild button
-	elif _filter_guild <= 12:
-		s26_index = _filter_guild - 6  # CRIMSON_COVE(6) → index 0
-	else:
-		s27_index = _filter_guild - 13  # CAMPBELLCORP(13) → index 0
+	# toggle own the "all" state — no per-guild button is highlighted. Otherwise
+	# resolve the button's position from GUILD_LOAD_ORDER (not enum value) so the
+	# highlight tracks the hand-authored S26/S27 button order.
+	if _filter_guild >= 0:
+		var season: int = Constants.GUILD_SEASON_MAP.get(_filter_guild, -1)
+		var idx: int = _guild_index_in_season(_filter_guild, season)
+		match season:
+			Constants.Season.S25:
+				s25_index = idx
+			Constants.Season.S26:
+				s26_index = idx
+			Constants.Season.S27:
+				s27_index = idx
 	_highlight_guild_row(_guild_row_s25, s25_index)
 	_highlight_guild_row(_guild_row_s26, s26_index)
 	_highlight_guild_row(_guild_row_s27, s27_index)
+
+## The 0-based position of a guild within its season's filter row, matching the
+## button order built from Constants.GUILD_LOAD_ORDER. Returns -1 if not found.
+func _guild_index_in_season(guild: int, season: int) -> int:
+	var idx: int = 0
+	for g: int in Constants.GUILD_LOAD_ORDER:
+		if Constants.GUILD_SEASON_MAP.get(g, -1) != season:
+			continue
+		if g == guild:
+			return idx
+		idx += 1
+	return -1
 
 # ---------------------------------------------------------------------------
 # Card grid — pool-based: toggle visibility + reorder, no instantiation
