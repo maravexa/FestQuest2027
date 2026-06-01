@@ -82,7 +82,13 @@ Extends CardBattleController. Identical UI to quickplay. Ctrl+Click: empty slot 
 
 ## Deck Builder
 
-Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — 172 card instances created once, visibility toggled on filter. Batch loading 15/frame. Stub deck panel (right 20%).
+Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.
+
+The deck builder + shop (`DeckBuilderController`) lays out three columns. Deck Builder tab: inventory (40%) | current deck (40%) | filter bar (20%). Shop tab: catalogue (50%) | Buy/Sell panel (30%) | filter bar (20%). The filter bar is reparented out of the inventory browser into the right-hand column and switched to a vertical, scrollable stack (`set_filter_bar_vertical`). Inventory and deck grids size cards to fit a fixed number across their panel via `CardBrowserController.set_target_columns(n)` (4 for the deck builder grids, 3 for the shop catalogue), recomputed on resize.
+
+Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
+
+The ProfileBar's Shop button is a no-op inside the deck builder itself (`shop_navigation_enabled = false`) — reopening would spawn a second builder and reload the whole catalogue.
 
 Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD_LOAD_ORDER` — a single hand-authored list grouped by season (S25 → S26 → S27, ordered within each season). Cards whose faction isn't listed (mods) stream in last. Each pooled card gets its final `custom_minimum_size` set *after* `add_child` (HandCard's `_build_ui` resets it on `_ready`), so cards render at full size as they appear rather than squished until load completes.
 

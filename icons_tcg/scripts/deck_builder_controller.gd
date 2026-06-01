@@ -7,13 +7,16 @@
 ##     (bottom-right).
 ##
 ## Deck Builder tab layout:
-##   A full-width filter + deck-controls panel at the top, then two equal (50/50) grids —
-##   the owned-card inventory on the left and the current deck on the right. Double-click an
-##   inventory card to add it; double-click a deck card to remove it. Card details show in a
-##   floating hover preview, the same one the card-battle scenes use.
+##   Three columns — the owned-card inventory (40%) and the current deck (40%) split the left,
+##   with the card filter bar as a narrow right-hand column (20%). The deck-controls row sits
+##   in a thin strip above. Double-click an inventory card to add it; double-click a deck card
+##   to remove it. Inventory and deck cards are sized to fit 4 across each panel. No hover
+##   preview — the deck grid is a plain editing surface.
 ##
 ## Shop tab layout:
-##   The full catalogue on the left and Buy / Sell controls on the right.
+##   The full catalogue (50%), then a Buy / Sell panel (30%) with an embedded card-detail
+##   preview, an "Owned: N" readout, and the cost-labelled Buy / Sell buttons, then the same
+##   filter column (20%).
 ##
 ## Defaults to the S25 season filter on open; the user can broaden via the filter bar.
 class_name DeckBuilderController
@@ -42,19 +45,25 @@ const SHOP_SELL_RATIO: float = 0.3
 const TOP_BAR_CLEARANCE: float = 150.0
 
 # UI references
-var _filter_bar_host: VBoxContainer = null
+var _top_controls: VBoxContainer = null
 var _deck_controls_row: HBoxContainer = null
 var _main_content: HBoxContainer = null
 var _left_col: VBoxContainer = null
 var _right_col: VBoxContainer = null
+# Right-most 20% column hosting the (now vertical) card filter bar.
+var _filter_col: PanelContainer = null
 var _inventory_browser: CardBrowserController = null
 var _deck_grid_browser: CardBrowserController = null
 # Lower-right swappable sections: deck grid (Deck Builder tab) vs Buy/Sell (Shop tab)
 var _deck_section: VBoxContainer = null
 var _shop_section: VBoxContainer = null
-var _shop_info_label: Label = null
-var _buy_button: Button = null
-var _sell_button: Button = null
+# Shop tab: an embedded static card-detail preview, an Owned readout, and the Buy/Sell actions.
+var _shop_preview: CardDetailCreaturePanel = null
+var _shop_owned_label: Label = null
+var _buy_button: PanelContainer = null
+var _sell_button: PanelContainer = null
+var _buy_cost_label: Label = null
+var _sell_cost_label: Label = null
 var _shop_status_label: Label = null
 var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
@@ -103,27 +112,30 @@ func _build_ui() -> void:
 
 	_setup_top_panel(root_vbox)
 	_setup_main_content(root_vbox)
-	# Filters live in the full-width top panel; lift them out of the inventory browser now
-	# that the browser exists (its _ready() built the filter bar).
+	# Lift the filters out of the inventory browser (its _ready() built the filter bar) into the
+	# right-hand 20% filter column, switching them to a vertical stack to suit the narrow column.
 	_relocate_filter_bar()
 	_setup_bottom_bar(root_vbox)
 
-	# Identical top bar (profile left, Shop button right) overlaid on top of everything.
-	add_child(ProfileBar.new())
+	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
+	# button is a no-op here — this screen already IS the Shop, so clicking it must not reload.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.shop_navigation_enabled = false
+	add_child(profile_bar)
 
 	# Start on the Shop tab when launched from the Shop button, otherwise Deck Builder.
 	_set_active_tab(Tab.SHOP if start_on_shop_tab else Tab.DECK_BUILDER)
 
-## Full-width panel above the grids: the deck-controls row (Deck Builder tab only) sits above
-## the card filter bar (reparented in from the inventory browser).
+## Full-width strip above the grids holding the deck-controls row (Deck Builder tab only). The
+## card filter bar lives in the right-hand filter column, not here.
 func _setup_top_panel(parent: VBoxContainer) -> void:
-	_filter_bar_host = VBoxContainer.new()
-	_filter_bar_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_filter_bar_host.add_theme_constant_override("separation", 6)
+	_top_controls = VBoxContainer.new()
+	_top_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_controls.add_theme_constant_override("separation", 6)
 
-	_setup_deck_controls_row(_filter_bar_host)
+	_setup_deck_controls_row(_top_controls)
 
-	parent.add_child(_filter_bar_host)
+	parent.add_child(_top_controls)
 
 ## The deck-name field, saved-deck dropdown, Save, Set Active, and Clear All controls — all
 ## the deck-management actions, kept in the top panel. Hidden on the Shop tab.
@@ -178,6 +190,7 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 
 	_setup_left_column()
 	_setup_right_column()
+	_setup_filter_column()
 
 ## Left column: the shared card grid — owned cards (Deck Builder tab) or the full catalogue
 ## (Shop tab). Carries its own floating hover preview, the same as the card-battle scenes.
@@ -192,6 +205,9 @@ func _setup_left_column() -> void:
 	_inventory_browser = browser_scene.instantiate()
 	_inventory_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inventory_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# No floating hover preview — card details show in the Shop tab's embedded preview, and the
+	# deck builder reads cards from the grid directly.
+	_inventory_browser.set_owns_hover_preview(false)
 	_inventory_browser.card_selected.connect(_on_browser_card_selected)
 	_inventory_browser.card_double_clicked.connect(_on_inventory_card_double_clicked)
 	_left_col.add_child(_inventory_browser)
@@ -208,6 +224,44 @@ func _setup_right_column() -> void:
 
 	_setup_deck_section(_right_col)
 	_setup_shop_section(_right_col)
+
+## Right-most 20% column: a bordered panel hosting the card filter bar (reparented in by
+## _relocate_filter_bar). The bar is scrollable so its wide rows stay reachable when stacked
+## vertically in this narrow column.
+func _setup_filter_column() -> void:
+	_filter_col = PanelContainer.new()
+	_filter_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_filter_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(6)
+	_filter_col.add_theme_stylebox_override("panel", style)
+	_main_content.add_child(_filter_col)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 6)
+	_filter_col.add_child(col)
+
+	var header: Label = Label.new()
+	header.text = "Filters"
+	header.add_theme_font_size_override("font_size", 16)
+	header.add_theme_color_override("font_color", Color.WHITE)
+	col.add_child(header)
+
+	# The filter bar (reparented in _relocate_filter_bar) scrolls in both axes so its rows —
+	# wider than this narrow column — stay reachable.
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.name = "FilterScroll"
+	col.add_child(scroll)
 
 ## Deck Builder tab's right panel: a live grid of the cards in the current deck. Double-click
 ## a card here to remove a copy.
@@ -249,10 +303,14 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.set_card_source([])
 	_deck_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_grid_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# No floating hover preview — the deck grid is a plain editing surface.
+	_deck_grid_browser.set_owns_hover_preview(false)
 	_deck_grid_browser.card_double_clicked.connect(_on_deck_card_double_clicked)
 	_deck_section.add_child(_deck_grid_browser)
 	_deck_grid_browser.set_filter_bar_visible(false)
 	_deck_grid_browser.set_count_label_visible(false)
+	# Size deck cards to fit 4 across this 40%-wide panel.
+	_deck_grid_browser.set_target_columns(4)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 12)
@@ -266,45 +324,52 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_refresh_saved_decks_dropdown()
 	_refresh_deck_grid()
 
-## Shop tab's right panel: a price/ownership readout and big Buy / Sell buttons.
+## Shop tab's right panel, top to bottom: an embedded card-detail preview filling the remaining
+## space, an "Owned: N" readout directly above the tall Buy / Sell buttons (each with a doubloon-
+## cost subtitle), and a transient status line.
 func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_section = VBoxContainer.new()
 	_shop_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_shop_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_shop_section.add_theme_constant_override("separation", 8)
 
-	var header: Label = Label.new()
-	header.text = "Shop"
-	header.add_theme_font_size_override("font_size", 16)
-	header.add_theme_color_override("font_color", Color.WHITE)
-	_shop_section.add_child(header)
+	# Card-detail preview — the same panel the hover preview used, now embedded here. Wrapped in
+	# an AspectRatioContainer so it keeps the 5:7 portrait shape while filling the spare space.
+	var preview_aspect: AspectRatioContainer = AspectRatioContainer.new()
+	preview_aspect.ratio = 5.0 / 7.0
+	preview_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	preview_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_shop_section.add_child(preview_aspect)
 
-	# Price + ownership readout for the selected card.
-	_shop_info_label = Label.new()
-	_shop_info_label.add_theme_font_size_override("font_size", 13)
-	_shop_info_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	_shop_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_shop_info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_shop_section.add_child(_shop_info_label)
+	_shop_preview = CardDetailCreaturePanel.new()
+	_shop_preview.visible = false
+	preview_aspect.add_child(_shop_preview)
 
-	# Double-height Buy / Sell buttons: green Buy, red Sell, ALL CAPS, text fitted to fill.
+	# "Owned: N" — sits directly above the Buy / Sell buttons.
+	_shop_owned_label = Label.new()
+	_shop_owned_label.text = "Owned: 0"
+	_shop_owned_label.add_theme_font_size_override("font_size", 16)
+	_shop_owned_label.add_theme_color_override("font_color", Color.WHITE)
+	_shop_owned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shop_section.add_child(_shop_owned_label)
+
+	# Tall Buy / Sell buttons (green Buy, red Sell), each with a doubloon-cost subtitle + coin.
 	var button_row: HBoxContainer = HBoxContainer.new()
 	button_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button_row.add_theme_constant_override("separation", 8)
 
-	_buy_button = _make_shop_action_button("BUY")
-	_apply_button_palette(_buy_button, Color("#2E8B2E"), Color("#3AAE3A"), Color("#1F5F1F"), Color("#2A4A2A"))
-	_buy_button.pressed.connect(_on_buy_pressed)
+	var buy: Array = _make_shop_action_button("BUY", Color("#2E8B2E"), _on_buy_pressed)
+	_buy_button = buy[0]
+	_buy_cost_label = buy[1]
 	button_row.add_child(_buy_button)
 
-	_sell_button = _make_shop_action_button("SELL")
-	_apply_button_palette(_sell_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
-	_sell_button.pressed.connect(_on_sell_pressed)
+	var sell: Array = _make_shop_action_button("SELL", Color("#A02323"), _on_sell_pressed)
+	_sell_button = sell[0]
+	_sell_cost_label = sell[1]
 	button_row.add_child(_sell_button)
 
 	_shop_section.add_child(button_row)
-	# Fit both labels to the largest size that fills the (now double-height) buttons.
-	MenuStyle.normalize_button_fonts([_buy_button, _sell_button], 48, 18)
 
 	_shop_status_label = Label.new()
 	_shop_status_label.add_theme_font_size_override("font_size", 12)
@@ -315,20 +380,89 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 
 	parent.add_child(_shop_section)
 
-## A Buy/Sell button: double the normal button height, expanding to fill its half of the row,
-## with its label fitted responsively (see normalize_button_fonts in _setup_shop_section).
-func _make_shop_action_button(label: String) -> Button:
-	var button: Button = Button.new()
-	button.text = label
-	button.disabled = true
-	button.clip_text = true
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Double the standard 36px menu-button height.
-	button.custom_minimum_size = Vector2(0, 72)
-	return button
+## A tall Buy/Sell action button: a clickable PanelContainer with a big title and, beneath it, a
+## smaller cost line (number + gold-with-black-border coin). Returns [panel, cost_label] so the
+## caller can update the cost and wire enablement. on_press fires only while the button is enabled.
+func _make_shop_action_button(title: String, base_color: Color, on_press: Callable) -> Array:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Slightly taller than the standard 36px menu button to fit the title + cost subtitle.
+	panel.custom_minimum_size = Vector2(0, 56)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.set_meta("base_color", base_color)
+	panel.set_meta("enabled", false)
 
-## Lifts the inventory browser's filter bar into the full-width top panel so the filters span
-## the whole screen while the grids below split 50/50.
+	var content: VBoxContainer = VBoxContainer.new()
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 2)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(content)
+
+	var title_label: Label = Label.new()
+	title_label.text = title
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_font_size_override("font_size", 24)
+	title_label.add_theme_color_override("font_color", Color.WHITE)
+	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(title_label)
+
+	# Cost subtitle: the doubloon number followed by a gold coin with a black border.
+	var cost_row: HBoxContainer = HBoxContainer.new()
+	cost_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cost_row.add_theme_constant_override("separation", 6)
+	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(cost_row)
+
+	var cost_label: Label = Label.new()
+	cost_label.text = "0"
+	cost_label.add_theme_font_size_override("font_size", 15)
+	cost_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	cost_label.add_theme_constant_override("outline_size", 4)
+	cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cost_row.add_child(cost_label)
+
+	cost_row.add_child(MenuStyle.make_coin(16, Color.BLACK, 1.0))
+
+	panel.gui_input.connect(func(event: InputEvent) -> void:
+		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+			return
+		if panel.get_meta("enabled", false):
+			on_press.call())
+	panel.mouse_entered.connect(_paint_shop_button.bind(panel, true))
+	panel.mouse_exited.connect(_paint_shop_button.bind(panel, false))
+	_paint_shop_button(panel, false)
+	return [panel, cost_label]
+
+## Paints a Buy/Sell button's fill from its base colour and current enabled/hover state, and
+## dims it when disabled.
+func _paint_shop_button(panel: PanelContainer, hovering: bool) -> void:
+	var base: Color = panel.get_meta("base_color", Color.GRAY)
+	var enabled: bool = panel.get_meta("enabled", false)
+	var bg: Color
+	if not enabled:
+		bg = base.lerp(Color.BLACK, 0.6)
+	elif hovering:
+		bg = base.lightened(0.15)
+	else:
+		bg = base
+	var s: StyleBoxFlat = StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = bg.lightened(0.25)
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(6)
+	s.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", s)
+	panel.modulate = Color.WHITE if enabled else Color(1, 1, 1, 0.5)
+	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled else Control.CURSOR_ARROW
+
+## Enables/disables a Buy/Sell button (repainting it to match).
+func _set_shop_button_enabled(panel: PanelContainer, enabled: bool) -> void:
+	panel.set_meta("enabled", enabled)
+	_paint_shop_button(panel, false)
+
+## Lifts the inventory browser's filter bar into the right-hand 20% filter column, switching it
+## to a vertical stack (the column is narrow) inside that column's scroll container.
 func _relocate_filter_bar() -> void:
 	var bar: Control = _inventory_browser.get_filter_bar_container()
 	if bar == null:
@@ -337,7 +471,10 @@ func _relocate_filter_bar() -> void:
 	if old_parent != null:
 		old_parent.remove_child(bar)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_filter_bar_host.add_child(bar)
+	_inventory_browser.set_filter_bar_vertical(true)
+	var scroll: ScrollContainer = _filter_col.find_child("FilterScroll", true, false)
+	if scroll != null:
+		scroll.add_child(bar)
 
 ## Bottom bar: the Deck Builder / Shop tab buttons on the left (equal width, responsive) and a
 ## red Back button on the right.
@@ -408,8 +545,9 @@ func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, 
 	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 ## Switches the active tab: swaps the right panel (deck grid vs Buy/Sell), shows/hides the
-## deck controls, repartitions the columns (50/50 for the deck builder, 70/30 for the shop),
-## and points the shared grid at owned cards (deck) or the full catalogue (shop).
+## deck controls, repartitions the three columns (inventory/deck/filter = 40/40/20 for the deck
+## builder; catalogue/buy-sell/filter = 50/30/20 for the shop), and points the shared grid at
+## owned cards (deck) or the full catalogue (shop).
 func _set_active_tab(tab: Tab) -> void:
 	_active_tab = tab
 	var is_deck: bool = tab == Tab.DECK_BUILDER
@@ -419,14 +557,18 @@ func _set_active_tab(tab: Tab) -> void:
 		_shop_section.visible = not is_deck
 	if _deck_controls_row != null:
 		_deck_controls_row.visible = is_deck
-	# Deck builder: equal 50/50 columns. Shop: a wider catalogue beside the Buy/Sell panel.
-	_left_col.size_flags_stretch_ratio = 1.0 if is_deck else 7.0
-	_right_col.size_flags_stretch_ratio = 1.0 if is_deck else 3.0
+	# Deck builder: 40/40/20. Shop: 50/30/20 (a wider catalogue beside the Buy/Sell panel).
+	_left_col.size_flags_stretch_ratio = 2.0 if is_deck else 5.0
+	_right_col.size_flags_stretch_ratio = 2.0 if is_deck else 3.0
+	if _filter_col != null:
+		_filter_col.size_flags_stretch_ratio = 1.0 if is_deck else 2.0
 	_deck_tab_button.modulate = Color.WHITE if is_deck else Color(0.5, 0.5, 0.55)
 	_shop_tab_button.modulate = Color.WHITE if not is_deck else Color(0.5, 0.5, 0.55)
-	# Deck Builder shows only owned cards; Shop shows the full catalogue.
+	# Deck Builder shows only owned cards (4 across the 40% panel); Shop shows the full
+	# catalogue (3 across the wider 50% panel).
 	if _inventory_browser != null:
 		_inventory_browser.set_owned_only(is_deck)
+		_inventory_browser.set_target_columns(4 if is_deck else 3)
 	if not is_deck:
 		_refresh_shop_info()
 
@@ -629,24 +771,31 @@ func _card_buy_price(card_def: CardDefinition) -> int:
 func _card_sell_price(card_def: CardDefinition) -> int:
 	return int(_card_buy_price(card_def) * SHOP_SELL_RATIO)
 
-## Updates the Shop tab's price/ownership readout and Buy/Sell button enablement for
-## the currently selected card. Safe to call regardless of the active tab.
+## Updates the Shop tab's embedded card preview, "Owned: N" readout, Buy/Sell costs, and button
+## enablement for the currently selected card. Safe to call regardless of the active tab.
 func _refresh_shop_info() -> void:
-	if _shop_info_label == null:
+	if _shop_owned_label == null:
 		return
 	if _selected_card_def == null:
-		_shop_info_label.text = "Select a card to buy or sell."
-		_buy_button.disabled = true
-		_sell_button.disabled = true
+		_shop_owned_label.text = "Select a card to buy or sell."
+		_buy_cost_label.text = "0"
+		_sell_cost_label.text = "0"
+		_set_shop_button_enabled(_buy_button, false)
+		_set_shop_button_enabled(_sell_button, false)
+		if _shop_preview != null:
+			_shop_preview.visible = false
 		return
 	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
-	_shop_info_label.text = "%s\nBuy: %d  •  Sell: %d  •  Owned: %d" % [
-		_selected_card_def.card_name,
-		_card_buy_price(_selected_card_def),
-		_card_sell_price(_selected_card_def),
-		owned]
-	_buy_button.disabled = false
-	_sell_button.disabled = owned <= 0
+	_shop_owned_label.text = "Owned: %d" % owned
+	_buy_cost_label.text = str(_card_buy_price(_selected_card_def))
+	_sell_cost_label.text = str(_card_sell_price(_selected_card_def))
+	_set_shop_button_enabled(_buy_button, true)
+	_set_shop_button_enabled(_sell_button, owned > 0)
+	if _shop_preview != null:
+		var inst: TCGCardInstance = TCGCardInstance.create_from_definition(_selected_card_def, true)
+		_shop_preview.update_card(inst)
+		_shop_preview.apply_guild_style(_selected_card_def.faction)
+		_shop_preview.visible = true
 
 func _on_buy_pressed() -> void:
 	if _selected_card_def == null:
