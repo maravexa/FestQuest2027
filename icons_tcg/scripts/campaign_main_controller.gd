@@ -39,6 +39,18 @@ const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 ## MenuStyle.autoscale_label), rather than being a fixed size.
 const TITLE_FONT_SIZE: int = 84
 
+## Fixed vertical band the title occupies on every poster. Because the title font is
+## autoscaled per-poster (a long word like "Tournament" shrinks more than "Odd"), the
+## rendered title heights would otherwise differ and push each poster's rewards to a
+## different Y. Reserving a constant band — taller than the largest title — and centering
+## the text in it keeps the rewards below aligned row-to-row across all posters.
+const TITLE_BAND_HEIGHT: int = 110
+
+## Fixed vertical slot reserved for the LOCKED tag under the title. Reserved on every
+## poster (blank when unlocked) so a locked poster's tag never shifts its rewards down
+## relative to an unlocked poster's.
+const LOCKED_SLOT_HEIGHT: int = 26
+
 ## Advertised doubloon-reward bounds, before the tier multiplier. Mirror the floor and
 ## full-health ceiling of a Campaign win payout (TCGMainController._compute_base_reward
 ## returns an HP-scaled 15–50); the range shown on a poster is these bounds scaled by the
@@ -203,24 +215,34 @@ func _build_poster(tier: Dictionary) -> Button:
 	var name_label: Label = Label.new()
 	name_label.text = tier["label"]
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# A fixed-height band so the title occupies the same vertical space on every poster
+	# regardless of the autoscaled font size, keeping the rewards below aligned.
+	name_label.custom_minimum_size = Vector2(0, TITLE_BAND_HEIGHT)
 	# Fill the poster width up to the title cap, shrinking on narrow posters / low res.
+	# No autowrap here: autoscale already shrinks the font to fit one line, and combining
+	# autowrap with clip_text (set by autoscale) collapses a Label's min height to 1px,
+	# which is what hid the title entirely.
 	MenuStyle.autoscale_label(name_label, TITLE_FONT_SIZE, 14)
 	name_label.add_theme_color_override("font_color", text_color)
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
 
-	# Directly under the title: a LOCKED tag, shown only while the poster is locked.
-	if not unlocked:
-		var locked_label: Label = Label.new()
-		locked_label.text = "LOCKED"
-		locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		MenuStyle.autoscale_label(locked_label, 18, 10)
-		locked_label.add_theme_color_override("font_color", Color(0.88, 0.45, 0.4))
-		_ignore_mouse(locked_label)
-		stack.add_child(locked_label)
+	# Directly under the title: a LOCKED tag. The slot is reserved on every poster (blank
+	# when unlocked) so a locked poster's tag never shifts its rewards down relative to an
+	# unlocked one — all posters keep an identical vertical layout.
+	var locked_label: Label = Label.new()
+	locked_label.text = "LOCKED" if not unlocked else ""
+	locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	locked_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	locked_label.custom_minimum_size = Vector2(0, LOCKED_SLOT_HEIGHT)
+	MenuStyle.autoscale_label(locked_label, 18, 10)
+	locked_label.add_theme_color_override("font_color", Color(0.88, 0.45, 0.4))
+	_ignore_mouse(locked_label)
+	stack.add_child(locked_label)
 
-	# Middle: the reward list, centered in the remaining vertical space.
+	# Middle: the reward list, top-aligned in the remaining vertical space so its lines
+	# stay aligned across posters (see _build_rewards).
 	var rewards: Control = _build_rewards(tier_id, multiplier, text_color, is_tournament)
 	rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(rewards)
@@ -231,22 +253,27 @@ func _build_poster(tier: Dictionary) -> Button:
 	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.custom_minimum_size = Vector2(0, 44)
-	note_label.add_theme_font_size_override("font_size", 15)
+	note_label.custom_minimum_size = Vector2(0, 88)
+	note_label.add_theme_font_size_override("font_size", 22)
 	note_label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.55))
 	_ignore_mouse(note_label)
 	stack.add_child(note_label)
 
 	return poster
 
-## Builds the centered reward block for a poster: the doubloon payout range for a win
+## Builds the top-aligned reward block for a poster: the doubloon payout range for a win
 ## plus the post-win card-slot details (number of spins and per-rarity drop odds). Slot
 ## numbers are read straight from SlotMachineController so the advertised chances match
 ## what it actually rolls. Tournament has no wired rewards yet, so its block is a single
 ## "Rewards: TBD" line.
 func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_tournament: bool) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Top-aligned, not centered: every poster reserves the same title band, LOCKED slot and
+	# unlock-note slot, so the reward block starts at the same Y on each poster. Stacking
+	# the lines from the top (rather than floating the block in the center of whatever space
+	# is left) makes matching lines sit at the same height across posters — a clean grid —
+	# instead of drifting with the line count.
+	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
 	_ignore_mouse(box)
 
@@ -272,7 +299,9 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, is_to
 		var weight: int = int(weights[i])
 		if weight <= 0:
 			continue
-		box.add_child(_reward_line("%s %d%%" % [RARITY_NAMES[i], weight], 42, dim))
+		# Percentage first, zero-padded to two digits, then the rarity name — so the numbers
+		# line up in a fixed-width column instead of drifting with each name's length.
+		box.add_child(_reward_line("%02d%% %s" % [weight, RARITY_NAMES[i]], 42, dim))
 
 	return box
 
