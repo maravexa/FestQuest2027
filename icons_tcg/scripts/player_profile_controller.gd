@@ -433,16 +433,33 @@ func _build_campaign_table() -> Control:
 
 	return grid
 
-## Builds the right charts panel: a 2×2 grid of donut charts — rarity and faction breakdowns of
-## Campaign wins on the top row, losses on the bottom. No panel title; only the donuts and their
-## per-chart captions are shown.
+## Builds the right charts column: two stacked bordered panels — a green "WINS" panel above a
+## red "LOSSES" panel. Each holds a Rarity donut and a Faction donut with colour-matched titles.
 func _build_charts_panel() -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 24)
+
+	# Reuse the same green/red the campaign table already uses for win/loss totals so the whole
+	# Stats screen reads consistently (Trashfighters green = wins, Imperial Legion red = losses).
+	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
+	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
+
+	col.add_child(_build_winloss_panel("WINS", win_color, true))
+	col.add_child(_build_winloss_panel("LOSSES", loss_color, false))
+	return col
+
+## One win/loss charts panel: an accent-coloured border + centred title (WINS / LOSSES) over a
+## Rarity donut and a Faction donut, their captions tinted to match. is_wins selects the win vs
+## loss data fed to both donuts.
+func _build_winloss_panel(title: String, accent: Color, is_wins: bool) -> Control:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.08, 0.12)
-	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
+	style.border_color = accent
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(8)
 	style.content_margin_left = 20
@@ -451,18 +468,29 @@ func _build_charts_panel() -> Control:
 	style.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", style)
 
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(content)
+
+	var header: Label = Label.new()
+	header.text = title
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_theme_font_size_override("font_size", 32)
+	header.add_theme_color_override("font_color", accent)
+	content.add_child(header)
+
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 18)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.add_child(grid)
+	content.add_child(grid)
 
-	grid.add_child(_build_chart_section("Campaign Wins [Rarity]", _build_rarity_donut(true)))
-	grid.add_child(_build_chart_section("Campaign Wins [Faction]", _build_faction_donut(StatsMgr.get_wins_by_faction())))
-	grid.add_child(_build_chart_section("Campaign Losses [Rarity]", _build_rarity_donut(false)))
-	grid.add_child(_build_chart_section("Campaign Losses [Faction]", _build_faction_donut(StatsMgr.get_losses_by_faction())))
+	var faction_data: Dictionary = StatsMgr.get_wins_by_faction() if is_wins else StatsMgr.get_losses_by_faction()
+	grid.add_child(_build_chart_section("Rarity", _build_rarity_donut(is_wins), accent))
+	grid.add_child(_build_chart_section("Faction", _build_faction_donut(faction_data), accent))
 
 	return panel
 
@@ -513,8 +541,9 @@ func _campaign_factions(data: Dictionary) -> Array[int]:
 			factions.append(int(f))
 	return factions
 
-## A captioned chart section: a centred title above the chart body.
-func _build_chart_section(title: String, body: Control) -> Control:
+## A captioned chart section: a centred title above the chart body. caption_color tints the
+## title (defaults to the neutral light grey used elsewhere).
+func _build_chart_section(title: String, body: Control, caption_color: Color = Color(0.82, 0.82, 0.9)) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -523,7 +552,7 @@ func _build_chart_section(title: String, body: Control) -> Control:
 	cap.text = title
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.add_theme_font_size_override("font_size", 22)
-	cap.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
+	cap.add_theme_color_override("font_color", caption_color)
 	box.add_child(cap)
 	box.add_child(body)
 	return box
