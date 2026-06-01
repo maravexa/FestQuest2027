@@ -17,6 +17,10 @@ var _opponent_guild_color: Color = Color.WHITE
 # Panel reference so the overlay can grow when the slot machine is shown.
 var _panel: PanelContainer = null
 
+# Button row, repopulated per match by _configure_buttons() (Campaign = single Close;
+# Quickplay = Play Again / Change Guild / Back).
+var _btn_row: HBoxContainer = null
+
 # Campaign-only post-victory slot machine + its rewards readout.
 var _slot_section: VBoxContainer = null
 var _slot_machine: SlotMachineController = null
@@ -116,29 +120,46 @@ func _build_ui() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(spacer)
 
-	# Buttons
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 12)
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_child(btn_row)
+	# Button row — populated by _configure_buttons() once show_results() knows whether this was
+	# a Campaign match (a single "Close" that returns to the bounty board) or a Quickplay match
+	# (Play Again / Change Guild / Back).
+	_btn_row = HBoxContainer.new()
+	_btn_row.add_theme_constant_override("separation", 12)
+	_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(_btn_row)
+
+## (Re)builds the post-game button row. A Campaign match shows a single "Close" button that
+## returns to the bounty board (reusing back_requested); a Quickplay match keeps the full
+## Play Again / Change Guild / Back trio.
+func _configure_buttons(is_campaign: bool) -> void:
+	for child: Node in _btn_row.get_children():
+		child.queue_free()
+
+	if is_campaign:
+		var close_btn: Button = Button.new()
+		close_btn.text = "Close"
+		close_btn.custom_minimum_size = Vector2(120, 36)
+		close_btn.pressed.connect(func() -> void: back_requested.emit())
+		_btn_row.add_child(close_btn)
+		return
 
 	var play_again_btn: Button = Button.new()
 	play_again_btn.text = "Play Again"
 	play_again_btn.custom_minimum_size = Vector2(120, 36)
 	play_again_btn.pressed.connect(func() -> void: play_again_requested.emit())
-	btn_row.add_child(play_again_btn)
+	_btn_row.add_child(play_again_btn)
 
 	var change_guild_btn: Button = Button.new()
 	change_guild_btn.text = "Change Guild"
 	change_guild_btn.custom_minimum_size = Vector2(120, 36)
 	change_guild_btn.pressed.connect(func() -> void: change_guild_requested.emit())
-	btn_row.add_child(change_guild_btn)
+	_btn_row.add_child(change_guild_btn)
 
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	back_btn.custom_minimum_size = Vector2(100, 36)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	btn_row.add_child(back_btn)
+	_btn_row.add_child(back_btn)
 
 ## Builds the (initially hidden) slot machine + rewards block. Only revealed by
 ## show_results() after a Campaign victory.
@@ -232,6 +253,10 @@ func show_results(
 		str(maxi(board_state.opponent_hp, 0)))
 
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won)
+
+	# Campaign matches collapse to a single Close button (back to the bounty board); Quickplay
+	# keeps the Play Again / Change Guild / Back trio.
+	_configure_buttons(is_campaign)
 
 	visible = true
 

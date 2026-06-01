@@ -271,7 +271,7 @@ func _on_campaign_back() -> void:
 ## the Campaign screen rolled for that bounty, with the tier's doubloon-reward multiplier. No
 ## deck-selection screen — the opponent deck is inherited from the bounty, the player deck is
 ## their active deck.
-func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition) -> void:
+func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName) -> void:
 	var player_deck: DeckDefinition = _resolve_player_deck()
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck available for Campaign")
@@ -287,7 +287,7 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
 
-	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck)
+	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck, profile_card_id)
 	_last_match_config = config
 	_start_battle(config)
 
@@ -330,8 +330,11 @@ func _resolve_player_deck() -> DeckDefinition:
 	var all_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
 	return all_decks[0] if not all_decks.is_empty() else null
 
-## Builds a Quickplay-style match config (player active deck vs AI deck) for Campaign.
-func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefinition) -> Dictionary:
+## Builds a Quickplay-style match config (player active deck vs AI deck) for Campaign. The
+## opponent_profile_card_id carries the exact card the bounty poster showed so the in-match AI
+## identity square displays the same face (rather than re-rolling its own), and Play Again
+## preserves it through _last_match_config.
+func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefinition, opponent_profile_card_id: StringName = &"") -> Dictionary:
 	var ai_personality: AIPersonality = AIPersonality.new()
 	var modes: Array = Constants.AIPersonalityMode.values()
 	ai_personality.mode = modes[randi() % modes.size()]
@@ -343,6 +346,7 @@ func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefi
 		"ai_personality": ai_personality,
 		"player_guild": _deck_representative_guild(player_deck),
 		"opponent_guild": _deck_representative_guild(opponent_deck),
+		"opponent_profile_card_id": opponent_profile_card_id,
 		"season_filter": [Constants.Season.S25],
 	}
 
@@ -482,13 +486,14 @@ func _start_battle(config: Dictionary) -> void:
 	var player_guild: Constants.GuildFaction = config["player_guild"]
 	var opponent_guild: Constants.GuildFaction = config["opponent_guild"]
 	var sf: Array = config.get("season_filter", _build_season_filter())
+	var opponent_profile_card_id: StringName = config.get("opponent_profile_card_id", &"")
 	var board_theme: String = context.get("board_theme", "")
 	if board_theme.is_empty():
 		board_theme = "cyber" if Constants.Season.S27 in sf else "parchment"
 
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
-		player_guild, opponent_guild, board_theme
+		player_guild, opponent_guild, board_theme, opponent_profile_card_id
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
