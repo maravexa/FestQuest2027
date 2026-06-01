@@ -300,7 +300,8 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_set_stat_label(_hp_label, card.current_hp, 0, STAT_COLORS.hp)
 	_set_stat_label(_d_label, card.get_effective_attack(), 0, STAT_COLORS.dmg)
 	_set_stat_label(_s_label, card.current_shield, 0, STAT_COLORS.shd)
-	_set_stat_label(_t_label, card.get_effective_speed(), 1, STAT_COLORS.spd)
+	# SPD shows its number (including 1); only a 0 SPD collapses to the stat circle.
+	_set_stat_label(_t_label, card.get_effective_speed(), 0, STAT_COLORS.spd)
 
 	# Accent-colored border, fill-tinted card background
 	_base_style.border_color = guild_accent

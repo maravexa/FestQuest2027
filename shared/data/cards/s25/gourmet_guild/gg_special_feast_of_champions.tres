@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Heal all friendly creatures to full HP. Remove all negative element stacks. All friendly creatures gain +1 attack and +1 defense for 1 turn."
+description = "Heal all friendly creatures to full HP. All friendly creatures gain +1 to all four stats for 1 turn."
 
 [resource]
 script = ExtResource("1_carddef")

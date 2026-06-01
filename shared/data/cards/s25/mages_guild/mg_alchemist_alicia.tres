@@ -20,12 +20,12 @@ keyword = &"ANTIDOTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Landstrider"
-description = "50% chance to dodge incoming attacks"
+description = "30% chance to dodge incoming attacks"
 keyword = &"DODGE"
 shield_modifier = 2
 attack_type = 1
 element = 4
-dodge_chance = 0.5
+dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")

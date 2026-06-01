@@ -1102,6 +1102,16 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		]})
 		effective_damage = antidote_reduced
 
+	# Step 8f: Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
+	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and effective_damage > 0:
+		var resist_reduced: int = int(effective_damage * (1.0 - target.damage_resist_buff_pct))
+		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
+			target.definition.card_name,
+			target.damage_resist_buff_pct * 100.0,
+			effective_damage, resist_reduced,
+		]})
+		effective_damage = resist_reduced
+
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
 	damage_result["keyword_events"] = keyword_events

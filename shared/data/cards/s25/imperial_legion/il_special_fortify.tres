@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures heal 3 HP."
-element = 6
+description = "All friendly creatures gain +3 SHD for 1 turn."
+element = 4
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_special_fortify"
 card_name = "Fortify"
-rarity = 1
+rarity = 2
 card_class = 3
 subclass = "Scroll"
 hp = 0

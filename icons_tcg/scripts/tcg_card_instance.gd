@@ -72,6 +72,13 @@ var dodge_buff_active: bool = false
 var dodge_buff_chance: float = 0.0
 var dodge_buff_turns: int = 0
 
+# Damage-resistance buff (from special cards granting temporary resistance to ALL damage
+# types, e.g. Arcane Barrier). Reduces incoming attack and special/splash damage by a
+# percentage, honoured in both the direct-attack pipeline and resolve_incoming_damage.
+var damage_resist_buff_active: bool = false
+var damage_resist_buff_pct: float = 0.0
+var damage_resist_buff_turns: int = 0
+
 # ---------------------------------------------------------------------------
 # Buffs & status
 # ---------------------------------------------------------------------------
@@ -380,6 +387,9 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	# ANTIDOTE — 50% reduction to Fire / Poison / Frost
 	if has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS:
 		dmg = int(dmg * 0.5)
+	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces every element.
+	if damage_resist_buff_active and damage_resist_buff_pct > 0.0:
+		dmg = int(dmg * (1.0 - damage_resist_buff_pct))
 	return {"damage": maxi(0, dmg), "immune": false}
 
 # ---------------------------------------------------------------------------
@@ -449,6 +459,13 @@ func tick_buffs() -> void:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
 
+	# Tick damage-resistance buff
+	if damage_resist_buff_active:
+		damage_resist_buff_turns -= 1
+		if damage_resist_buff_turns <= 0:
+			damage_resist_buff_active = false
+			damage_resist_buff_pct = 0.0
+
 ## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
 ## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
 func get_dodge_chance() -> float:
@@ -486,6 +503,19 @@ func apply_dodge_buff(chance: float, turns: int) -> void:
 	dodge_buff_chance += chance
 	dodge_buff_turns = maxi(dodge_buff_turns, turns * 2)
 
+## Applies a temporary all-damage resistance buff (e.g. Arcane Barrier's 50% resistance to all
+## damage types). Takes the strongest pct and longest duration if reapplied. Like apply_buff,
+## the counter ticks once per game-turn (both sides) so the stored duration is doubled to cover
+## a full round.
+func apply_damage_resist_buff(pct: float, turns: int) -> void:
+	damage_resist_buff_active = true
+	damage_resist_buff_pct = maxf(damage_resist_buff_pct, pct)
+	damage_resist_buff_turns = maxi(damage_resist_buff_turns, turns * 2)
+
+## The active temporary damage-resistance fraction (0.0–1.0); 0.0 when no buff is active.
+func get_damage_resist_pct() -> float:
+	return damage_resist_buff_pct if damage_resist_buff_active else 0.0
+
 ## Removes all active temporary buffs and reverses their stat effects.
 ## Also clears the dodge buff. Used by Mass Dispel and Feast of Champions.
 func clear_all_buffs() -> void:
@@ -495,6 +525,9 @@ func clear_all_buffs() -> void:
 	dodge_buff_active = false
 	dodge_buff_chance = 0.0
 	dodge_buff_turns = 0
+	damage_resist_buff_active = false
+	damage_resist_buff_pct = 0.0
+	damage_resist_buff_turns = 0
 
 ## Removes a specific gear card from its slot and reverses the stat bonuses.
 ## Returns true if the gear was found and stripped.

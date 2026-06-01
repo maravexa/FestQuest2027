@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 DMG to all enemies."
+description = "3 DMG to all enemies. 50% chance to stun."
 attack_type = 1
 element = 1
-elemental_chance = 33
+elemental_chance = 50
 
 [resource]
 script = ExtResource("1_carddef")

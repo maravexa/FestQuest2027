@@ -6,9 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "RingShadows"
-description = "50% chance to dodge"
+description = "30% chance to dodge"
 keyword = &"DODGE"
-dodge_chance = 0.5
+dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")

@@ -566,7 +566,8 @@ func _update_stats_bar(
 	_set_stat_label(hp_label, card_instance.current_hp, 0, STAT_COLORS.hp)
 	_set_stat_label(d_label, card_instance.get_effective_attack(), 0, STAT_COLORS.dmg)
 	_set_stat_label(s_label, card_instance.current_shield, 0, STAT_COLORS.shd)
-	_set_stat_label(t_label, card_instance.get_effective_speed(), 1, STAT_COLORS.spd)
+	# SPD shows its number (including 1); only a 0 SPD collapses to the stat circle.
+	_set_stat_label(t_label, card_instance.get_effective_speed(), 0, STAT_COLORS.spd)
 
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
