@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "RARE -- Bards College"
+card_ids = Array[StringName]([&"bc_firedancer_angie", &"bc_firedancer_michelena", &"bc_dj_trebor", &"bc_flowdancer_alexis", &"bc_skydancer_jess", &"bc_minstrel_libby", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_skydancer", &"bc_skydancer", &"bc_firedancer", &"bc_firedancer", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_murkwater_amulet", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_flaming_knives", &"bc_flaming_corset", &"bc_flame_baton", &"bc_special_war_drums", &"bc_special_encore", &"bc_special_showstopper", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_pyrotechnics", &"bc_special_lullaby"])
