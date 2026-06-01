@@ -62,19 +62,34 @@ func is_exotic() -> bool:
 	return rarity == Constants.Rarity.EXOTIC
 
 ## Effective shop cost in doubloons (copper). Uses the per-card doubloon_cost when set
-## (> 0); otherwise falls back to a rarity-based default.
+## (> 0); otherwise falls back to a rarity- and class-based default.
+##
+## Common/Odd/Rare are priced off a per-rarity base (35 / 80 / 230) with a class premium:
+## Minions +8%, Specials +23%, Icons +33% — Gear stays at the base. Exotic is a special
+## case set as flat values: Gear is discounted to 555 while Icons (and the other classes)
+## hold at 777.
 func get_doubloon_cost() -> int:
 	if doubloon_cost > 0:
 		return doubloon_cost
+	if rarity == Constants.Rarity.EXOTIC:
+		return 555 if card_class == Constants.CardClass.GEAR else 777
+	var base: int
 	match rarity:
 		Constants.Rarity.ODD:
-			return 80
+			base = 80
 		Constants.Rarity.RARE:
-			return 230
-		Constants.Rarity.EXOTIC:
-			return 777
+			base = 230
 		_:
-			return 35
+			base = 35
+	match card_class:
+		Constants.CardClass.MINION:
+			return roundi(base * 1.08)
+		Constants.CardClass.SPECIAL:
+			return roundi(base * 1.23)
+		Constants.CardClass.ICON:
+			return roundi(base * 1.33)
+		_:
+			return base
 
 func matches_season_filter(seasons: Array) -> bool:
 	return season in seasons
