@@ -35,6 +35,10 @@ const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
 ## across the full screen width at this height to underline the bar.
 const BAR_BOTTOM: float = 134.0
 
+## Font size of the Shop button's "SHOP" title. The doubloon coin and count are sized to
+## half this so they read as noticeably smaller and sit on the title's baseline.
+const SHOP_FONT_SIZE: int = 48
+
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
 var _profile_pic: TextureRect = null
@@ -169,16 +173,21 @@ func _build_bar() -> void:
 	shop_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shop_button.add_child(shop_content)
 
-	# The SHOP title reads in white at the full label size.
-	_shop_label = _make_shop_text("SHOP", 48, Color.WHITE, Color(0, 0, 0, 0.8))
+	# The SHOP title reads in gold with a white text border at the full label size.
+	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.WHITE)
 	shop_content.add_child(_shop_label)
 
-	# A gold coin with a white border, 25% smaller than the title (40 → 30) so the
-	# doubloon counter reads as noticeably smaller than "SHOP".
-	shop_content.add_child(MenuStyle.make_coin(30, Color.WHITE))
+	# A gold coin with a black border twice the normal thickness, sized to half the SHOP text
+	# height and anchored to the bottom of the row so it sits on the title's baseline.
+	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE / 2, Color.BLACK, 2.0)
+	coin.size_flags_vertical = Control.SIZE_SHRINK_END
+	shop_content.add_child(coin)
 
-	# Doubloon count: gold fill with a white outline, 25% smaller than the title (48 → 36).
-	_doubloon_count_label = _make_shop_text("0", 36, HIGHLIGHT_GOLD, Color.WHITE)
+	# Doubloon count: gold fill with a black outline twice the normal thickness, half the SHOP
+	# text height, bottom-anchored to sit alongside the coin.
+	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE / 2, HIGHLIGHT_GOLD, Color.BLACK, 12)
+	_doubloon_count_label.size_flags_vertical = Control.SIZE_SHRINK_END
+	_doubloon_count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	shop_content.add_child(_doubloon_count_label)
 
 func _refresh_top_bar() -> void:
@@ -193,14 +202,15 @@ func _refresh_doubloon_display() -> void:
 		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw())
 
 ## An outlined label used for the Shop button's "SHOP" text and doubloon count. The fill
-## and outline colours and the font size are passed in so the title (white, large) and the
-## doubloon count (gold fill, white outline, smaller) can share one builder.
-func _make_shop_text(text: String, font_size: int, font_color: Color, outline_color: Color) -> Label:
+## and outline colours, font size, and outline thickness are passed in so the title (gold
+## fill, white outline) and the doubloon count (gold fill, thicker black outline, smaller,
+## bottom-anchored) can share one builder.
+func _make_shop_text(text: String, font_size: int, font_color: Color, outline_color: Color, outline_size: int = 6) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", font_color)
-	label.add_theme_constant_override("outline_size", 6)
+	label.add_theme_constant_override("outline_size", outline_size)
 	label.add_theme_color_override("font_outline_color", outline_color)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE

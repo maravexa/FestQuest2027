@@ -28,23 +28,27 @@ func _build_ui() -> void:
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)
 
-	# A row of [spacer | content column | spacer] centers the column horizontally while
-	# letting its width be driven by its widest child (the title), so the buttons span the
-	# title's width when they fill the column.
+	# A row of [spacer | content column | spacer] centers the column horizontally and sizes it
+	# to the middle 60% of the row: the spacers and column expand at a 1 : 3 : 1 stretch ratio
+	# (3 / (1 + 3 + 1) = 60%), matching the main menu.
 	var row: HBoxContainer = HBoxContainer.new()
 	frame.add_child(row)
 
 	var left_spacer: Control = Control.new()
 	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_spacer.size_flags_stretch_ratio = 1.0
 	row.add_child(left_spacer)
 
 	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = 3.0
 	column.add_theme_constant_override("separation", 24)
 	row.add_child(column)
 
 	var right_spacer: Control = Control.new()
 	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_spacer.size_flags_stretch_ratio = 1.0
 	row.add_child(right_spacer)
 
 	var title: Label = Label.new()
@@ -62,6 +66,16 @@ func _build_ui() -> void:
 	var editor_btn: Button = _make_button("CARD EDITOR")
 	editor_btn.pressed.connect(func() -> void: card_editor_requested.emit())
 	column.add_child(editor_btn)
+
+	# A blank, invisible button between Card Editor and Back. It occupies an equal slot in the
+	# column so the four real buttons keep the same height/spacing as the five-button main menu
+	# and Back sits at the bottom — but it draws nothing and ignores input.
+	var spacer_btn: Button = _make_button("")
+	spacer_btn.disabled = true
+	spacer_btn.focus_mode = Control.FOCUS_NONE
+	spacer_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spacer_btn.modulate = Color(1, 1, 1, 0)
+	column.add_child(spacer_btn)
 
 	var back_btn: Button = _make_button("BACK")
 	# BACK reads as the leave action: grey fill, red border + text.

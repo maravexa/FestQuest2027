@@ -91,6 +91,20 @@ const BASE_REWARD_MAX: int = 50
 ## ([Common, Odd, Rare, Exotic] — the same order as the Rarity enum).
 const RARITY_NAMES: Array[String] = ["Common", "Odd", "Rare", "Exotic"]
 
+## Per-rarity reward-text colours, indexed like RARITY_NAMES: bronze / silver / gold / purple,
+## matching the poster tier palette. Each card-drop odds line is painted in its own rarity's
+## colour.
+const RARITY_COLORS: Array[Color] = [
+	Color("#CD7F32"),  # Common — bronze
+	Color("#AAB2BD"),  # Odd — silver
+	Color("#E8B923"),  # Rare — gold
+	Color("#8E44AD"),  # Exotic — purple
+]
+
+## "Thick" text-outline thicknesses for the poster title and the reward lines.
+const TITLE_OUTLINE_SIZE: int = 8
+const REWARD_OUTLINE_SIZE: int = 6
+
 ## The S25 poster row — rebuilt whenever stats change so newly met unlock prerequisites
 ## flip a locked poster to playable without leaving the menu. Later seasons are static
 ## "Coming Soon" rows and are not tracked here.
@@ -448,7 +462,10 @@ func _build_poster(tier: Dictionary, season_available: bool = true) -> Button:
 	# autowrap with clip_text (set by autoscale) collapses a Label's min height to 1px,
 	# which is what hid the title entirely.
 	MenuStyle.autoscale_label(name_label, TITLE_FONT_SIZE, 14)
-	name_label.add_theme_color_override("font_color", text_color)
+	# Title text in the tier's rarity colour with a thick white text border.
+	name_label.add_theme_color_override("font_color", color)
+	name_label.add_theme_constant_override("outline_size", TITLE_OUTLINE_SIZE)
+	name_label.add_theme_color_override("font_outline_color", Color.WHITE)
 	_ignore_mouse(name_label)
 	title_box.add_child(name_label)
 
@@ -515,7 +532,7 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Co
 	_ignore_mouse(box)
 
 	# Doubloon payout range for a win: a coin icon, then the HP-scaled base reward (15–50)
-	# times this tier's multiplier as "+lo – +hi".
+	# times this tier's multiplier as "+lo <-> +hi".
 	var lo: int = int(round(BASE_REWARD_MIN * multiplier))
 	var hi: int = int(round(BASE_REWARD_MAX * multiplier))
 	box.add_child(_doubloon_reward_line(lo, hi, 57, text_color))
@@ -533,8 +550,11 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color) -> Co
 		if weight <= 0:
 			continue
 		# Percentage first, zero-padded to two digits, then the rarity name — so the numbers
-		# line up in a fixed-width column instead of drifting with each name's length.
-		box.add_child(_reward_line("%02d%% %s" % [weight, RARITY_NAMES[i]], 42, dim))
+		# line up in a fixed-width column instead of drifting with each name's length. Each
+		# line is painted in its own rarity's colour with a thick white text border.
+		box.add_child(_reward_line(
+			"%02d%% %s" % [weight, RARITY_NAMES[i]], 42, RARITY_COLORS[i],
+			Color.WHITE, REWARD_OUTLINE_SIZE))
 
 	return box
 
@@ -560,7 +580,7 @@ func _tier_rarity(tier_id: String) -> int:
 ## so every reward line shrinks uniformly without touching each call site.
 const REWARD_TEXT_SCALE: float = 0.8
 
-func _reward_line(text: String, font_size: int, color: Color) -> Label:
+func _reward_line(text: String, font_size: int, color: Color, outline_color: Color = Color(0, 0, 0, 0), outline_size: int = 0) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -568,20 +588,42 @@ func _reward_line(text: String, font_size: int, color: Color) -> Label:
 	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
 	MenuStyle.autoscale_label(lbl, scaled_max, scaled_min)
 	lbl.add_theme_color_override("font_color", color)
+	# Optional text border (used by the per-rarity card-drop odds lines).
+	if outline_size > 0:
+		lbl.add_theme_constant_override("outline_size", outline_size)
+		lbl.add_theme_color_override("font_outline_color", outline_color)
 	_ignore_mouse(lbl)
 	return lbl
 
-## The doubloon payout reward line: a gold coin icon followed by the "+lo – +hi" range. The
-## text reuses _reward_line (so it autoscales like the other lines) and expands to fill the
-## row beside the fixed-size coin.
-func _doubloon_reward_line(lo: int, hi: int, font_size: int, color: Color) -> Control:
+## The doubloon payout reward line: a gold coin icon (kept where it is) followed by the
+## "+lo <-> +hi" range. The amounts are gold with a thick black text border; the "<->"
+## separator is white. A plain Label can't mix colours per-segment, so this is a RichTextLabel
+## driven by BBCode, autoscaled on its tag-free text so it shrinks to fit narrow posters.
+func _doubloon_reward_line(lo: int, hi: int, font_size: int, _color: Color) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_ignore_mouse(row)
 	row.add_child(MenuStyle.make_coin(30))
-	var lbl: Label = _reward_line("+%d – +%d" % [lo, hi], font_size, color)
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(lbl)
+
+	var gold_hex: String = MenuStyle.COIN_GOLD.to_html(false)
+	var amount_open: String = "[outline_size=%d][outline_color=#000000][color=#%s]" % [REWARD_OUTLINE_SIZE, gold_hex]
+	var amount_close: String = "[/color][/outline_color][/outline_size]"
+
+	var rich: RichTextLabel = RichTextLabel.new()
+	rich.bbcode_enabled = true
+	rich.fit_content = true
+	rich.scroll_active = false
+	rich.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rich.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rich.text = "%s+%d%s [color=#FFFFFF]<->[/color] %s+%d%s" % [
+		amount_open, lo, amount_close, amount_open, hi, amount_close]
+	_ignore_mouse(rich)
+
+	var scaled_max: int = maxi(1, int(round(font_size * REWARD_TEXT_SCALE)))
+	var scaled_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
+	MenuStyle.autoscale_richtext(rich, "+%d <-> +%d" % [lo, hi], scaled_max, scaled_min)
+	row.add_child(rich)
 	return row
 
 ## Styles a poster button. Unlocked posters get a dark tinted fill with their themed

@@ -23,10 +23,13 @@ layout_mode = 2
 [node name="LeftSpacer" type="Control" parent="Frame/Row"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0
 
 [node name="ContentColumn" type="VBoxContainer" parent="Frame/Row"]
 layout_mode = 2
+size_flags_horizontal = 3
 size_flags_vertical = 3
+size_flags_stretch_ratio = 3.0
 theme_override_constants/separation = 24
 
 [node name="TitleRow" type="HBoxContainer" parent="Frame/Row/ContentColumn"]
@@ -90,3 +93,4 @@ text = "EXIT"
 [node name="RightSpacer" type="Control" parent="Frame/Row"]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0
