@@ -15,10 +15,16 @@ const HP_YELLOW := Color("#CCCC22")
 const HP_RED := Color("#CC2222")
 const HP_DEPLETED := Color("#441111")
 
+# Responsive-text bounds — the HP and name labels grow to fill their bar within this range.
+const MIN_FONT_SIZE: int = 6
+const MAX_FONT_SIZE: int = 48
+
 var _hp_bar_bg: Panel = null
 var _hp_bar_fill: Panel = null
 var _hp_label: Label = null
 var _guild_panel: PanelContainer = null
+var _profile_pic: TextureRect = null
+var _name_strip: PanelContainer = null
 var _guild_name_label: Label = null
 
 var _fill_style: StyleBoxFlat = null
@@ -43,32 +49,35 @@ func _update_font_sizes() -> void:
 	_update_text_sizes()
 
 func _update_text_sizes() -> void:
-	if _hp_label == null:
+	# Both the HP text and the name text grow (or shrink) to fill their own bar — they
+	# track the largest font size that still fits the bar in both width and height.
+	_fit_label_to_box(_hp_label, _hp_bar_bg)
+	_fit_label_to_box(_guild_name_label, _name_strip)
+
+## Picks the largest font size (within [MIN_FONT_SIZE, MAX_FONT_SIZE]) at which [label]'s
+## text fits inside [box] in both width and height, so the text expands to fill its bar.
+func _fit_label_to_box(label: Label, box: Control) -> void:
+	if label == null or box == null:
 		return
-	var available_width: float = size.x - 8.0
-	if available_width < 4.0:
-		available_width = 60.0
+	var avail_w: float = box.size.x - 6.0
+	var avail_h: float = box.size.y - 2.0
+	# Before the first layout pass the box has no size; fall back to sane defaults so the
+	# text is never collapsed to the minimum.
+	if avail_w < 4.0:
+		avail_w = size.x - 8.0 if size.x > 12.0 else 60.0
+	if avail_h < 4.0:
+		avail_h = 16.0
 
-	# Guild name: auto-fit font size
-	var guild_text: String = _guild_name_label.text
-	var font: Font = _guild_name_label.get_theme_font("font")
-	var target_size: int = 13
-	while target_size > 6:
-		var text_width: float = font.get_string_size(guild_text, HORIZONTAL_ALIGNMENT_CENTER, -1, target_size).x
-		if text_width <= available_width:
+	var font: Font = label.get_theme_font("font")
+	var text: String = label.text
+	var best: int = MIN_FONT_SIZE
+	for candidate: int in range(MIN_FONT_SIZE, MAX_FONT_SIZE + 1):
+		var dim: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, candidate)
+		if dim.x <= avail_w and dim.y <= avail_h:
+			best = candidate
+		else:
 			break
-		target_size -= 1
-	_guild_name_label.add_theme_font_size_override("font_size", target_size)
-
-	# HP label: auto-fit font size
-	var hp_text: String = _hp_label.text
-	var hp_target: int = 12
-	while hp_target > 6:
-		var w: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_CENTER, -1, hp_target).x
-		if w <= available_width:
-			break
-		hp_target -= 1
-	_hp_label.add_theme_font_size_override("font_size", hp_target)
+	label.add_theme_font_size_override("font_size", best)
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,27 +130,42 @@ func _build_ui() -> void:
 	_hp_label.label_settings = hp_settings
 	_hp_bar_bg.add_child(_hp_label)
 
-	# Guild Fill Area — 50% of identity square height
+	# Profile Picture Area — 50% of identity square height, between the HP and name bars.
+	# Holds the landscape card art (cover-cropped to fill); the guild color shows through
+	# as the graceful fallback when no profile picture is set.
 	_guild_panel = PanelContainer.new()
 	_guild_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guild_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_guild_panel.size_flags_stretch_ratio = 2.0  # 50% (2/4)
+	_guild_panel.clip_contents = true
 	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
 	guild_style.bg_color = Color.DARK_GRAY
 	guild_style.set_corner_radius_all(2)
 	_guild_panel.add_theme_stylebox_override("panel", guild_style)
 	vbox.add_child(_guild_panel)
 
+	# Profile picture — fills the space between the HP bar and the name bar. The 756x512
+	# landscape art is cover-cropped so it fills the area at any square size without
+	# distortion. Hidden until a texture is supplied.
+	_profile_pic = TextureRect.new()
+	_profile_pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_profile_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_profile_pic.visible = false
+	_guild_panel.add_child(_profile_pic)
+
 	# Name Bar Area — 25% of identity square height
-	var name_strip: PanelContainer = PanelContainer.new()
-	name_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	name_strip.size_flags_stretch_ratio = 1.0  # 25% (1/4)
+	_name_strip = PanelContainer.new()
+	_name_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_name_strip.size_flags_stretch_ratio = 1.0  # 25% (1/4)
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
 	strip_style.bg_color = Color(0, 0, 0, 0.5)
 	strip_style.set_content_margin_all(2)
-	name_strip.add_theme_stylebox_override("panel", strip_style)
-	vbox.add_child(name_strip)
+	_name_strip.add_theme_stylebox_override("panel", strip_style)
+	vbox.add_child(_name_strip)
 
 	_guild_name_label = Label.new()
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -150,7 +174,7 @@ func _build_ui() -> void:
 	_guild_name_label.clip_text = true
 	_guild_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guild_name_label.add_theme_font_size_override("font_size", 13)
-	name_strip.add_child(_guild_name_label)
+	_name_strip.add_child(_guild_name_label)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -185,6 +209,22 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	_guild_name_label.add_theme_color_override("font_color", alt_color)
 
 	update_hp(max_hp, max_hp)
+	_update_text_sizes()
+
+## Sets the central profile picture (the landscape card art for the player or AI deck).
+## Passing null reveals the guild-color fallback again.
+func set_profile_texture(tex: Texture2D) -> void:
+	if _profile_pic == null:
+		return
+	_profile_pic.texture = tex
+	_profile_pic.visible = tex != null
+
+## Overrides the bottom-bar label text (used to show the player's name in place of the
+## faction). The text stays responsive — it re-fits to fill the bar.
+func set_bottom_label(text: String) -> void:
+	if _guild_name_label == null:
+		return
+	_guild_name_label.text = text
 	_update_text_sizes()
 
 func update_hp(current_hp: int, max_hp: int) -> void:

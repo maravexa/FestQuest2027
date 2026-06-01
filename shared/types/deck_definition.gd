@@ -55,6 +55,58 @@ func is_legal(min_cards: int, max_cards: int) -> bool:
 	return count >= min_cards and count <= max_cards
 
 # ---------------------------------------------------------------------------
+# Profile picture
+# ---------------------------------------------------------------------------
+
+## Returns the card id whose art represents this deck as a profile picture.
+## The deck's rarity tier is read from its name prefix (e.g. "COMMON -- Bards College"):
+##   COMMON → first COMMON minion, ODD → first ODD minion,
+##   RARE → first RARE Icon, EXOTIC → first EXOTIC Icon.
+## Any deck without a recognized tier prefix (themed/custom decks) falls back to the
+## first card in the list — as does a tiered deck that contains no matching card.
+## Requires access to the CardDatabase autoload.
+func get_profile_card_id(card_db: Node) -> StringName:
+	if card_ids.is_empty():
+		return &""
+
+	var tier: String = _name_tier()
+	var match_id: StringName = &""
+	match tier:
+		"COMMON":
+			match_id = _first_card_matching(card_db, Constants.Rarity.COMMON, Constants.CardClass.MINION)
+		"ODD":
+			match_id = _first_card_matching(card_db, Constants.Rarity.ODD, Constants.CardClass.MINION)
+		"RARE":
+			match_id = _first_card_matching(card_db, Constants.Rarity.RARE, Constants.CardClass.ICON)
+		"EXOTIC":
+			match_id = _first_card_matching(card_db, Constants.Rarity.EXOTIC, Constants.CardClass.ICON)
+
+	if match_id != &"":
+		return match_id
+	# Fallback: the first card in the list.
+	return card_ids[0]
+
+## Returns this deck's rarity tier as an uppercase string parsed from deck_name
+## ("COMMON", "ODD", "RARE", "EXOTIC"), or "" when the name carries no tier prefix.
+func _name_tier() -> String:
+	var upper: String = deck_name.strip_edges().to_upper()
+	for tier: String in ["COMMON", "ODD", "RARE", "EXOTIC"]:
+		if upper.begins_with(tier):
+			return tier
+	return ""
+
+## Returns the id of the first card in the list with the given rarity and card class,
+## or &"" if none is present.
+func _first_card_matching(card_db: Node, rarity: Constants.Rarity, card_class: Constants.CardClass) -> StringName:
+	for cid: StringName in card_ids:
+		var card: CardDefinition = card_db.get_card(cid)
+		if card == null:
+			continue
+		if card.rarity == rarity and card.card_class == card_class:
+			return cid
+	return &""
+
+# ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
 
