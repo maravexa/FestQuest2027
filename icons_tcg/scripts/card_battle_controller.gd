@@ -765,12 +765,17 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 		_refresh_all()
 		return
 
-	var hp_lost: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
-	var total_dmg: int = hp_lost + shield_abs
+	# Use the TRUE splash damage — the full intended value including any overkill
+	# remainder — not just what the target had room to absorb. Otherwise a splash
+	# onto a nearly-dead creature logged/drew a smaller number (e.g. 1 instead of
+	# the real 5), and the tracer width shrank with the leftover damage.
+	var total_dmg: int = result.get("total_damage", result.get("hp_lost", 0) + shield_abs)
+	# HP-directed portion of the true damage (includes overkill beyond the shield).
+	var hp_number: int = maxi(0, total_dmg - shield_abs)
 	_combat_log.add_event("SPLASH: %s takes %d splash damage from %s!" % [splash_target.definition.card_name, total_dmg, attacker.definition.card_name], "combat")
 
-	# Flash arrow from primary target to splash target (width = damage value)
+	# Flash arrow from primary target to splash target (width = true damage value)
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
 		var element: Constants.ElementType = attacker.get_active_element()
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, element)
@@ -785,10 +790,10 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 				Color("#4488FF"),
 				0.75
 			)
-		if hp_lost > 0:
+		if hp_number > 0:
 			_floating_combat_text.spawn_text(
 				to_pos,
-				str(hp_lost),
+				str(hp_number),
 				_get_floating_text_color(element),
 				1.0
 			)

@@ -350,6 +350,38 @@ func take_true_damage(amount: int) -> Dictionary:
 		"shield_absorbed": 0,
 	}
 
+## Applies this creature's elemental resistances/immunities to an incoming raw
+## damage value and returns {"damage": int, "immune": bool}. Mirrors the
+## resistance steps of the direct-attack pipeline (HIGH_HEAT, undead physical,
+## RESIST keyword, ANTIDOTE) plus full immunities (ROTBORN vs poison,
+## FIRE_IMMUNE vs fire) so that special-card and SPLASH damage honour the same
+## reductions as a normal attack. immune=true means the element is fully negated
+## and the caller should apply NO damage, stacks, or procs.
+## Reductions are applied step-wise with int truncation to match the pipeline.
+func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int) -> Dictionary:
+	if raw_damage <= 0:
+		return {"damage": maxi(0, raw_damage), "immune": false}
+	# Full immunities
+	if has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON:
+		return {"damage": 0, "immune": true}
+	if has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE:
+		return {"damage": 0, "immune": true}
+	var dmg: int = raw_damage
+	# HIGH_HEAT — 50% fire damage
+	if has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
+		dmg = int(dmg * 0.5)
+	# UNDEAD physical resistance — 50% physical damage
+	if is_undead() and attack_element == Constants.ElementType.PHYSICAL:
+		dmg = int(dmg * 0.5)
+	# RESIST keyword — reduce damage when the attack element matches the resist element
+	var resist_ability: CardAbility = find_ability_with_keyword(&"RESIST")
+	if resist_ability != null and resist_ability.element == attack_element:
+		dmg = int(dmg * (1.0 - resist_ability.resist_percent))
+	# ANTIDOTE — 50% reduction to Fire / Poison / Frost
+	if has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS:
+		dmg = int(dmg * 0.5)
+	return {"damage": maxi(0, dmg), "immune": false}
+
 # ---------------------------------------------------------------------------
 # Element stacks
 # ---------------------------------------------------------------------------

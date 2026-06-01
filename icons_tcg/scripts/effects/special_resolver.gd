@@ -84,15 +84,16 @@ static func resolve_special(
 				for adj: TCGCardInstance in adjacent:
 					if not adj.is_alive():
 						continue
-					var splash_result: Dictionary = adj.take_damage(2)
-					adj.apply_element_stack(Constants.ElementType.STORM, 1)
+					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.STORM, 2)
+					if not adj_dr["immune"]:
+						adj.apply_element_stack(Constants.ElementType.STORM, 1)
 					results["splash_pattern"].append({
 						"primary_target": target,
 						"splash_target": adj,
-						"damage": 2,
-						"result": splash_result,
+						"damage": adj_dr["damage"],
+						"result": adj_dr["result"],
 					})
-					results["total_damage"] += 2
+					results["total_damage"] += adj_dr["damage"]
 
 		&"mg_special_firestorm":
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 25, "burn", results)
@@ -525,6 +526,30 @@ static func get_splash_preview(
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+## Applies a single damage instance to a target through its elemental resistances.
+## Specials deal element-typed damage, so — like a direct attack — the target's
+## RESIST / HIGH_HEAT / undead-physical / ANTIDOTE reductions and ROTBORN /
+## FIRE_IMMUNE immunities must be honoured (previously specials bypassed them).
+## Returns {"result": take_damage dict, "damage": int (post-resistance), "immune": bool}.
+static func _apply_resisted_damage(
+	target: TCGCardInstance,
+	element: Constants.ElementType,
+	raw_damage: int
+) -> Dictionary:
+	var resisted: Dictionary = target.resolve_incoming_damage(element, raw_damage)
+	if resisted["immune"]:
+		return {
+			"result": {
+				"shield_absorbed": 0, "hp_lost": 0, "killed": false,
+				"overkill": 0, "total_damage": 0, "immune": true,
+			},
+			"damage": 0,
+			"immune": true,
+		}
+	var final_damage: int = resisted["damage"]
+	return {"result": target.take_damage(final_damage), "damage": final_damage, "immune": false}
+
+
 ## AoE damage to all living targets. Applies element stacks if stacks > 0.
 static func _aoe_damage(
 	targets: Array[TCGCardInstance],
@@ -536,11 +561,11 @@ static func _aoe_damage(
 	for target: TCGCardInstance in targets:
 		if not target.is_alive():
 			continue
-		var dmg_result: Dictionary = target.take_damage(damage)
-		if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+		var dr: Dictionary = _apply_resisted_damage(target, element, damage)
+		if not dr["immune"] and stacks > 0 and element in Constants.STACKING_ELEMENTS:
 			target.apply_element_stack(element, stacks)
-		results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
-		results["total_damage"] += damage
+		results["targets_hit"].append({"creature": target, "damage": dr["damage"], "result": dr["result"]})
+		results["total_damage"] += dr["damage"]
 	results["special_effect"] = "aoe_damage"
 
 
@@ -558,20 +583,21 @@ static func _aoe_damage_with_proc(
 	for target: TCGCardInstance in targets:
 		if not target.is_alive():
 			continue
-		var dmg_result: Dictionary = target.take_damage(damage)
-		if stacks > 0 and element in Constants.STACKING_ELEMENTS:
-			target.apply_element_stack(element, stacks)
-		if randi() % 100 < proc_chance_pct:
-			match proc_effect:
-				"stun":
-					target.lost_turn_count += 1
-					target.is_stunned = true
-				"freeze":
-					target.is_frozen = true
-				"burn":
-					target.apply_element_stack(Constants.ElementType.FIRE, 1)
-		results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
-		results["total_damage"] += damage
+		var dr: Dictionary = _apply_resisted_damage(target, element, damage)
+		if not dr["immune"]:
+			if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+				target.apply_element_stack(element, stacks)
+			if randi() % 100 < proc_chance_pct:
+				match proc_effect:
+					"stun":
+						target.lost_turn_count += 1
+						target.is_stunned = true
+					"freeze":
+						target.is_frozen = true
+					"burn":
+						target.apply_element_stack(Constants.ElementType.FIRE, 1)
+		results["targets_hit"].append({"creature": target, "damage": dr["damage"], "result": dr["result"]})
+		results["total_damage"] += dr["damage"]
 	results["special_effect"] = "aoe_damage"
 
 
@@ -585,11 +611,11 @@ static func _single_damage(
 ) -> void:
 	if not target.is_alive():
 		return
-	var dmg_result: Dictionary = target.take_damage(damage)
-	if stacks > 0 and element in Constants.STACKING_ELEMENTS:
+	var dr: Dictionary = _apply_resisted_damage(target, element, damage)
+	if not dr["immune"] and stacks > 0 and element in Constants.STACKING_ELEMENTS:
 		target.apply_element_stack(element, stacks)
-	results["targets_hit"].append({"creature": target, "damage": damage, "result": dmg_result})
-	results["total_damage"] += damage
+	results["targets_hit"].append({"creature": target, "damage": dr["damage"], "result": dr["result"]})
+	results["total_damage"] += dr["damage"]
 	results["special_effect"] = "single_damage"
 
 
