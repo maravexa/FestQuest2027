@@ -22,8 +22,11 @@ signal back_requested
 ## Emitted when a playable tier is chosen. multiplier scales the doubloon reward for winning
 ## that tier's match. opponent_deck is the AI deck rolled for that bounty here in the Campaign
 ## screen — the host (TCGMainController) inherits it rather than choosing its own, so the
-## next-deck logic lives entirely on this screen. The host launches the battle.
-signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition)
+## next-deck logic lives entirely on this screen. profile_card_id is the exact card whose art
+## the bounty poster is showing — it travels with the deck so the in-match AI identity square
+## shows the same face the player clicked on (rather than re-rolling its own). The host launches
+## the battle.
+signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
 ## doubloon-reward multiplier applied to a win. Tournament is a clone of the Exotic
@@ -460,10 +463,12 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 	_style_poster(poster, color, unlocked)
 
 	if unlocked:
-		# Hand the pre-rolled opponent deck to the host so the match inherits this bounty's
-		# chosen deck instead of rolling its own.
+		# Hand the pre-rolled opponent deck — and the exact card whose art this poster is
+		# showing — to the host so the match inherits this bounty's chosen deck instead of
+		# rolling its own, and the in-match AI face matches the poster the player clicked.
 		var opponent_deck: DeckDefinition = _tier_decks.get(tier_id, null)
-		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier, opponent_deck))
+		var profile_card_id: StringName = _tier_card_ids.get(tier_id, &"")
+		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id))
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE

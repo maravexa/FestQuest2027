@@ -230,20 +230,22 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 # Public API
 # ---------------------------------------------------------------------------
 
-func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, opponent_guild: Constants.GuildFaction, player_deck: DeckDefinition = null, opponent_deck: DeckDefinition = null) -> void:
+func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, opponent_guild: Constants.GuildFaction, player_deck: DeckDefinition = null, opponent_deck: DeckDefinition = null, opponent_profile_card_id: StringName = &"") -> void:
 	board_state = p_board_state
 	_player_guild = player_guild
 	_opp_guild = opponent_guild
 	_player_identity.setup(player_guild, Constants.PLAYER_MAX_HP, true)
 	_opp_identity.setup(opponent_guild, Constants.PLAYER_MAX_HP, false)
-	_apply_identity_profiles(player_deck, opponent_deck)
+	_apply_identity_profiles(player_deck, opponent_deck, opponent_profile_card_id)
 	refresh_full_board()
 	_force_slot_transparency()
 
 ## Fills the two identity squares' profile pictures and the player's name label.
 ## The player square shows the account's profile picture and username; the AI square
-## shows its deck's profile picture (the faction name stays as the AI's bottom label).
-func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: DeckDefinition) -> void:
+## shows its deck's profile picture. opponent_profile_card_id, when supplied (e.g. a Campaign
+## bounty), pins the AI face to the exact card art the player saw on the poster; otherwise the
+## deck derives its own profile card (first of its tier, by rarity/class rules).
+func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: DeckDefinition, opponent_profile_card_id: StringName = &"") -> void:
 	# Player: account profile picture + username.
 	if ProfileMgr.has_profile():
 		_player_identity.set_bottom_label(ProfileMgr.get_username())
@@ -251,11 +253,12 @@ func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: D
 		if pic_id != &"":
 			_player_identity.set_profile_texture(CardDatabase.get_card_texture(pic_id))
 
-	# AI: deck profile picture (first card of the deck's tier, by rarity/class rules).
-	if opponent_deck != null:
-		var opp_pic_id: StringName = opponent_deck.get_profile_card_id(CardDatabase)
-		if opp_pic_id != &"":
-			_opp_identity.set_profile_texture(CardDatabase.get_card_texture(opp_pic_id))
+	# AI: the bounty's chosen card art when one was handed in, else the deck's own profile card.
+	var opp_pic_id: StringName = opponent_profile_card_id
+	if opp_pic_id == &"" and opponent_deck != null:
+		opp_pic_id = opponent_deck.get_profile_card_id(CardDatabase)
+	if opp_pic_id != &"":
+		_opp_identity.set_profile_texture(CardDatabase.get_card_texture(opp_pic_id))
 
 func refresh_full_board() -> void:
 	if board_state == null:
