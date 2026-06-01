@@ -149,9 +149,10 @@ const COIN_GOLD: Color = Color("#FFD24A")
 
 ## Builds a doubloon coin: a gold circle with a coloured border, sized to `diameter`. Used by
 ## the ProfileBar's Shop button and the Campaign posters' reward lines. Border defaults to
-## black; callers can pass another colour (e.g. white on the Shop button). Mouse-transparent
-## and shrink-centered so it drops cleanly into a row beside text.
-static func make_coin(diameter: int, border_color: Color = Color.BLACK) -> Panel:
+## black; callers can pass another colour (e.g. white on the Shop button). `border_scale`
+## multiplies the computed ring thickness (e.g. 2.0 for a border twice as thick).
+## Mouse-transparent and shrink-centered so it drops cleanly into a row beside text.
+static func make_coin(diameter: int, border_color: Color = Color.BLACK, border_scale: float = 1.0) -> Panel:
 	var coin: Panel = Panel.new()
 	coin.custom_minimum_size = Vector2(diameter, diameter)
 	coin.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -160,7 +161,7 @@ static func make_coin(diameter: int, border_color: Color = Color.BLACK) -> Panel
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = COIN_GOLD
 	style.border_color = border_color
-	style.set_border_width_all(maxi(2, int(round(diameter / 13.0))))
+	style.set_border_width_all(maxi(2, int(round(diameter / 13.0 * border_scale))))
 	style.set_corner_radius_all(int(round(diameter / 2.0)))
 	coin.add_theme_stylebox_override("panel", style)
 	return coin
@@ -183,24 +184,25 @@ static func style_heading(label: Label, text: String, font_size: int = 36) -> vo
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
-## Styles a single heading "word-tile": a filled, bordered box around white outlined text.
-## Used by the TCG main menu to give each word of "ICONS & MINIONS" its own colour scheme.
-## `bg` fills the tile, `border` colours its edge, `border_width` sets the edge thickness
-## (use a larger value for a "thick" border), and `font_size` keeps the heading size.
-static func style_heading_word(label: Label, text: String, bg: Color, border: Color, border_width: int, font_size: int = 108) -> void:
+## Styles a single heading "word-tile" as coloured text with a thick text outline, over a
+## fully transparent container (no fill, no border). Used by the TCG main menu to give each
+## word of "ICONS & MINIONS" its own colour scheme. `text_color` paints the glyphs,
+## `outline_color` is the text border, `outline_width` sets that border's thickness (use a
+## larger value for a "thick" border), and `font_size` keeps the heading size.
+static func style_heading_word(label: Label, text: String, text_color: Color, outline_color: Color, outline_width: int, font_size: int = 108) -> void:
 	label.text = text
 	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.add_theme_constant_override("outline_size", 3)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_color_override("font_color", text_color)
+	label.add_theme_constant_override("outline_size", outline_width)
+	label.add_theme_color_override("font_outline_color", outline_color)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
+	# Transparent container: no background fill and no border — only the outlined text shows.
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = bg
-	style.border_color = border
-	style.set_border_width_all(border_width)
-	style.set_corner_radius_all(8)
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = Color(0, 0, 0, 0)
+	style.set_border_width_all(0)
 	style.content_margin_left = 18
 	style.content_margin_right = 18
 	style.content_margin_top = 4
@@ -255,3 +257,34 @@ static func _fit_label(label: Label, max_size: int, min_size: int) -> void:
 
 	if label.get_theme_font_size("font_size") != best:
 		label.add_theme_font_size_override("font_size", best)
+
+
+## Like autoscale_label, but for a RichTextLabel whose coloured BBCode spans can't live in a
+## plain Label. `plain_text` is the rendered text stripped of BBCode tags — it is what gets
+## measured to pick the font size, since the tags themselves take no width. Re-fits on resize
+## so the line stays proportional across resolutions.
+static func autoscale_richtext(rich: RichTextLabel, plain_text: String, max_size: int, min_size: int = 10) -> void:
+	rich.resized.connect(_fit_richtext.bind(rich, plain_text, max_size, min_size))
+	_fit_richtext.bind(rich, plain_text, max_size, min_size).call_deferred()
+
+
+## Picks the largest font size in [min_size, max_size] whose rendered `plain_text` fits the
+## RichTextLabel's current width, and applies it via the "normal_font_size" override (the key
+## RichTextLabel reads for its base font size). Falls back to the engine default font when the
+## label has no themed font yet. Only writes when the size changes, so the relayout settles.
+static func _fit_richtext(rich: RichTextLabel, plain_text: String, max_size: int, min_size: int) -> void:
+	var avail_width: float = rich.size.x
+	var font: Font = rich.get_theme_font("normal_font")
+	if font == null:
+		font = ThemeDB.fallback_font
+	if avail_width <= 0.0 or font == null or plain_text.is_empty():
+		return
+
+	var best: int = min_size
+	for size: int in range(max_size, min_size - 1, -1):
+		if font.get_string_size(plain_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= avail_width:
+			best = size
+			break
+
+	if rich.get_theme_font_size("normal_font_size") != best:
+		rich.add_theme_font_size_override("normal_font_size", best)

@@ -87,11 +87,12 @@ func _setup_tcg_menu_styling() -> void:
 	# Black background
 	MenuStyle.apply_black_background(self)
 
-	# Title — three coloured word-tiles, each a filled, bordered box (font size kept at 108).
-	# ICONS: purple fill / thick gold border. &: light-grey fill / white border.
-	# MINIONS: bronze fill / thick silver border.
-	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#6A2C91"), MenuStyle.COIN_GOLD, 8, 108)
-	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 4, 108)
+	# Title — three coloured words over transparent containers, each glyph painted in its
+	# own colour with a thick text outline (font size kept at 108).
+	# ICONS: purple text / thick gold outline. &: light-grey text / white outline.
+	# MINIONS: bronze text / thick silver outline.
+	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 8, 108)
+	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 8, 108)
 	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 8, 108)
 
 	# Menu buttons span the title's width and split the remaining height evenly: fill the

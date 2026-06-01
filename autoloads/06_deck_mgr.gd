@@ -25,15 +25,24 @@ var _decks: Array[DeckDefinition] = []
 var _active_deck_name: StringName = &""
 
 func _ready() -> void:
-	if ProfileMgr.has_profile():
+	if _profile().has_profile():
 		_load_from_disk()
+
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## Referencing the global here would make this autoload statically depend on ProfileMgr,
+## reintroducing the inter-autoload cyclic dependency that Godot surfaces as
+## non-deterministic "Identifier not found" compile errors (see profile_manager.gd
+## ::_sibling for the full rationale). The /root/ lookup resolves at runtime — ProfileMgr
+## is registered before this autoload, so the node always exists by the time it is used.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
 
 ## Reloads decks for the active profile (or clears them when none is active).
 ## Called by ProfileMgr on profile create/delete.
 func reload_for_profile() -> void:
 	_decks.clear()
 	_active_deck_name = &""
-	if ProfileMgr.has_profile():
+	if _profile().has_profile():
 		_load_from_disk()
 
 # ---------------------------------------------------------------------------
@@ -169,9 +178,9 @@ func deserialize(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _save_to_disk() -> void:
-	if not ProfileMgr.has_profile():
+	if not _profile().has_profile():
 		return
-	var path: String = ProfileMgr.get_profile_path(DECKS_FILE)
+	var path: String = _profile().get_profile_path(DECKS_FILE)
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_warning("DeckMgr: cannot write decks to '%s'" % path)
@@ -180,7 +189,7 @@ func _save_to_disk() -> void:
 	file.close()
 
 func _load_from_disk() -> void:
-	var path: String = ProfileMgr.get_profile_path(DECKS_FILE)
+	var path: String = _profile().get_profile_path(DECKS_FILE)
 	if not FileAccess.file_exists(path):
 		return
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)

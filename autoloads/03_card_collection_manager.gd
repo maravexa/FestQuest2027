@@ -27,8 +27,17 @@ func _ready() -> void:
 	# Load the active profile's collection. When no profile exists (first run) the
 	# collection stays empty until create_profile() seeds the chosen starter deck.
 	# Loading a save slot calls deserialize(), which replaces this.
-	if ProfileMgr.has_profile():
+	if _profile().has_profile():
 		_load_from_disk()
+
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## Referencing the global here would make this autoload statically depend on ProfileMgr,
+## reintroducing the inter-autoload cyclic dependency that Godot surfaces as
+## non-deterministic "Identifier not found" compile errors (see profile_manager.gd
+## ::_sibling for the full rationale). The /root/ lookup resolves at runtime — ProfileMgr
+## is registered before this autoload, so the node always exists by the time it is used.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
 
 ## Clears the collection and seeds it from the given starter deck, then persists it.
 ## Called by ProfileMgr when a profile is created (and with an empty path on delete).
@@ -131,9 +140,9 @@ func deserialize(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _save_to_disk() -> void:
-	if _suspend_autosave or not ProfileMgr.has_profile():
+	if _suspend_autosave or not _profile().has_profile():
 		return
-	var file: FileAccess = FileAccess.open(ProfileMgr.get_profile_path(COLLECTION_FILE), FileAccess.WRITE)
+	var file: FileAccess = FileAccess.open(_profile().get_profile_path(COLLECTION_FILE), FileAccess.WRITE)
 	if file == null:
 		push_warning("CardCollectionMgr: cannot write collection to profile dir")
 		return
@@ -141,7 +150,7 @@ func _save_to_disk() -> void:
 	file.close()
 
 func _load_from_disk() -> void:
-	var path: String = ProfileMgr.get_profile_path(COLLECTION_FILE)
+	var path: String = _profile().get_profile_path(COLLECTION_FILE)
 	if not FileAccess.file_exists(path):
 		return
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)

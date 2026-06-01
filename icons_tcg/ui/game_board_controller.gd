@@ -361,6 +361,34 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 
 	_opp_flash_card = frame
 
+	# Caption the flash with the card's name: white text on a translucent black plate, hugging
+	# the bottom-left corner of the square art. A full-rect layer (mouse-transparent, clipped by
+	# the border) hosts the label so it overlays the art without disturbing the square ratio.
+	var caption_layer: Control = Control.new()
+	caption_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	caption_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	border.add_child(caption_layer)
+
+	var name_label: Label = Label.new()
+	name_label.text = card.definition.card_name
+	name_label.add_theme_color_override("font_color", Color.WHITE)
+	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_constant_override("outline_size", 3)
+	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var name_plate: StyleBoxFlat = StyleBoxFlat.new()
+	name_plate.bg_color = Color(0, 0, 0, 0.55)
+	name_plate.content_margin_left = 6
+	name_plate.content_margin_right = 6
+	name_plate.content_margin_top = 2
+	name_plate.content_margin_bottom = 2
+	name_label.add_theme_stylebox_override("normal", name_plate)
+	# Bottom-left corner of the art; the plate sizes to the text and clips at the square edge.
+	name_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	name_label.grow_horizontal = Control.GROW_DIRECTION_END
+	name_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	caption_layer.add_child(name_label)
+
 	_opp_flash_tween = create_tween()
 	_opp_flash_tween.tween_interval(1.0)
 	_opp_flash_tween.tween_property(frame, "modulate:a", 0.0, 1.0)

@@ -34,8 +34,17 @@ var _campaign_wins: Dictionary = {}
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
-	if ProfileMgr.has_profile():
+	if _profile().has_profile():
 		_load_from_disk()
+
+## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
+## Referencing the global here would make this autoload statically depend on ProfileMgr,
+## reintroducing the inter-autoload cyclic dependency that Godot surfaces as
+## non-deterministic "Identifier not found" compile errors (see profile_manager.gd
+## ::_sibling for the full rationale). The /root/ lookup resolves at runtime — ProfileMgr
+## is registered before this autoload, so the node always exists by the time it is used.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
 
 ## Clears stats for a freshly created (or deleted) profile and persists the empty state.
 ## Called by ProfileMgr.
@@ -106,9 +115,9 @@ func deserialize(data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _save_to_disk() -> void:
-	if not ProfileMgr.has_profile():
+	if not _profile().has_profile():
 		return
-	var path: String = ProfileMgr.get_profile_path(STATS_FILE)
+	var path: String = _profile().get_profile_path(STATS_FILE)
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_warning("StatsMgr: cannot write stats to '%s'" % path)
@@ -117,7 +126,7 @@ func _save_to_disk() -> void:
 	file.close()
 
 func _load_from_disk() -> void:
-	var path: String = ProfileMgr.get_profile_path(STATS_FILE)
+	var path: String = _profile().get_profile_path(STATS_FILE)
 	if not FileAccess.file_exists(path):
 		return
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
