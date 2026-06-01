@@ -21,8 +21,13 @@ var _panel: PanelContainer = null
 var _slot_section: VBoxContainer = null
 var _slot_machine: SlotMachineController = null
 var _rewards_doubloon_label: Label = null
-var _rewards_hand: HandAreaController = null
+var _rewards_row: HBoxContainer = null
 var _won_cards: Array[CardDefinition] = []
+
+## Won-card tile dimensions for the rewards readout. Mirrors the slot reel's
+## art + caption presentation so reward cards stay legible (rather than the
+## smushed full hand-card instance they used to render as).
+const _REWARD_TILE_SIZE: Vector2 = Vector2(100, 140)
 
 func _ready() -> void:
 	_build_ui()
@@ -162,10 +167,13 @@ func _build_slot_section(vbox: VBoxContainer) -> void:
 	_rewards_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
 	_slot_section.add_child(_rewards_doubloon_label)
 
-	_rewards_hand = HandAreaController.new()
-	_rewards_hand.custom_minimum_size = Vector2(0, 160)
-	_rewards_hand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_slot_section.add_child(_rewards_hand)
+	# Won cards render as compact slot-style tiles (art + small name caption),
+	# laid out left-to-right and anchored to the left edge.
+	_rewards_row = HBoxContainer.new()
+	_rewards_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_rewards_row.add_theme_constant_override("separation", 10)
+	_rewards_row.size_flags_horizontal = Control.SIZE_FILL
+	_slot_section.add_child(_rewards_row)
 
 func show_results(
 	result: String,
@@ -291,11 +299,59 @@ func _on_slot_card_won(card_def: CardDefinition) -> void:
 	_won_cards.append(card_def)
 	_refresh_rewards_hand()
 
-## Rebuilds the rewards hand-view from the cards won so far this screen.
+## Rebuilds the rewards view from the cards won so far this screen. Each won card
+## is shown as a compact slot-style tile (card art + small name caption) rather
+## than a full hand-card instance, which rendered too smushed to read.
 func _refresh_rewards_hand() -> void:
-	var hand: Array[TCGCardInstance] = []
+	for child: Node in _rewards_row.get_children():
+		child.queue_free()
 	for card_def: CardDefinition in _won_cards:
-		hand.append(TCGCardInstance.create_from_definition(card_def, true))
-	# PLAY phase with effectively unlimited spawn points so reward cards render
-	# fully lit rather than dimmed-as-unplayable.
-	_rewards_hand.update_hand(hand, Constants.TurnPhase.PLAY, 9999)
+		_rewards_row.add_child(_build_reward_tile(card_def))
+
+## Builds one won-card tile mirroring the slot machine reel's finalized look:
+## card art filling the tile with a small name caption along the bottom.
+func _build_reward_tile(card: CardDefinition) -> Control:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = _REWARD_TILE_SIZE
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color("#0E0E16")
+	style.set_border_width_all(2)
+	style.border_color = Color("#444466")
+	style.set_corner_radius_all(6)
+	panel.add_theme_stylebox_override("panel", style)
+
+	# Non-container root so the layered children can use anchors freely.
+	var root: Control = Control.new()
+	root.clip_contents = true
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(root)
+
+	var texture: Texture2D = CardDatabase.get_card_texture(card.id)
+
+	var bg: ColorRect = ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Tint with the card's rarity color so art-less cards still read as distinct.
+	bg.color = Constants.RARITY_COLORS.get(card.rarity, Color("#222233")).darkened(0.45)
+	root.add_child(bg)
+
+	var tex: TextureRect = TextureRect.new()
+	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tex.texture = texture
+	tex.visible = texture != null
+	root.add_child(tex)
+
+	var name_label: Label = Label.new()
+	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	name_label.offset_top = -22.0
+	name_label.text = card.card_name
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.add_theme_font_size_override("font_size", 10)
+	name_label.add_theme_color_override("font_color", Color.WHITE)
+	name_label.add_theme_constant_override("outline_size", 3)
+	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	root.add_child(name_label)
+
+	return panel
