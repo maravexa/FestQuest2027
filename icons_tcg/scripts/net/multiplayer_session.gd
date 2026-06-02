@@ -76,6 +76,9 @@ var lobby_roster: Array = []
 ## The local player's handshake payload, captured at host/join time.
 var _local_deck_ids: Array = []
 var _local_guild: int = 0
+## The local account's profile-picture card id (String), rides along in the handshake so the
+## opponent / spectators can paint this player's identity square with the account avatar.
+var _local_pic: String = ""
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -105,13 +108,14 @@ func _bind_multiplayer_signals() -> void:
 
 ## Starts hosting: opens the ENet server, registers self as HOST, and begins LAN advertising.
 ## Returns OK or a non-OK Error if the server port could not be opened.
-func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, guild: int) -> int:
+func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "") -> int:
 	leave()
 	role = Role.HOST
 	server_name = p_server_name
 	local_player_name = p_player_name
 	_local_deck_ids = deck_ids.duplicate()
 	_local_guild = guild
+	_local_pic = p_pic
 
 	_peer = ENetMultiplayerPeer.new()
 	var err: int = _peer.create_server(GAME_PORT, MAX_PEERS)
@@ -124,7 +128,7 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 
 	# Host is always peer id 1 and the first roster entry.
 	_peers = {
-		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild),
+		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild, _local_pic),
 	}
 	_start_advertising()
 	_broadcast_lobby()
@@ -134,12 +138,13 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 ## Joins an advertised host as either PLAYER or SPECTATOR. Connection is asynchronous —
 ## `connection_succeeded` / `connection_failed` report the outcome. Returns OK if the client
 ## peer was created, else a non-OK Error.
-func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int) -> int:
+func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "") -> int:
 	leave()
 	role = Role.SPECTATOR if as_spectator else Role.PLAYER
 	local_player_name = p_player_name
 	_local_deck_ids = deck_ids.duplicate()
 	_local_guild = guild
+	_local_pic = p_pic
 
 	_peer = ENetMultiplayerPeer.new()
 	var err: int = _peer.create_client(address, GAME_PORT)
@@ -244,7 +249,7 @@ func _on_peer_disconnected(id: int) -> void:
 ## Client side: TCP/ENet handshake to the host completed — send our REGISTER payload.
 func _on_connected_to_server() -> void:
 	connection_succeeded.emit()
-	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild)
+	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild, _local_pic)
 
 func _on_connection_failed() -> void:
 	connection_failed.emit("Could not reach host")
@@ -261,7 +266,7 @@ func _on_server_disconnected() -> void:
 ## Client -> Host. Registers a joining peer. The host enforces the single-PLAYER rule:
 ## a second PLAYER is demoted to SPECTATOR. Version mismatches are rejected.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_register(version: int, player_name: String, requested_role: int, deck_ids: Array, guild: int) -> void:
+func _rpc_register(version: int, player_name: String, requested_role: int, deck_ids: Array, guild: int, pic: String = "") -> void:
 	if role != Role.HOST:
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -273,7 +278,7 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 	var final_role: int = requested_role
 	if requested_role == Role.PLAYER and has_player_slot_filled():
 		final_role = Role.SPECTATOR  # opponent seat taken — watch instead
-	_peers[sender] = _make_peer_entry(sender, player_name, final_role, deck_ids, guild)
+	_peers[sender] = _make_peer_entry(sender, player_name, final_role, deck_ids, guild, pic)
 	if final_role != requested_role:
 		_rpc_role_assigned.rpc_id(sender, final_role)
 	_broadcast_lobby()
@@ -353,7 +358,7 @@ func _emit_player_slot() -> void:
 	if role == Role.HOST:
 		player_slot_changed.emit(has_player_slot_filled())
 
-func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Array, guild: int) -> Dictionary:
+func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Array, guild: int, pic: String = "") -> Dictionary:
 	return {
 		"id": id,
 		"name": player_name,
@@ -361,6 +366,7 @@ func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Ar
 		"ready": false,
 		"deck_ids": deck_ids.duplicate(),
 		"guild": guild,
+		"pic": pic,
 	}
 
 func _start_advertising(in_progress: bool = false) -> void:
@@ -399,9 +405,11 @@ func _build_match_config() -> Dictionary:
 		"host_name": local_player_name,
 		"host_deck_ids": _local_deck_ids.duplicate(),
 		"host_guild": _local_guild,
+		"host_pic": _local_pic,
 		"client_name": String(opponent.get("name", "Opponent")),
 		"client_deck_ids": (opponent.get("deck_ids", []) as Array).duplicate(),
 		"client_guild": int(opponent.get("guild", 0)),
+		"client_pic": String(opponent.get("pic", "")),
 	}
 
 func _find_player_peer() -> Dictionary:

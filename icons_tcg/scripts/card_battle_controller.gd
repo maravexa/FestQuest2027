@@ -37,6 +37,38 @@ var _special_targeting_enemies: bool = false  ## True when a targeted special ne
 var _special_targeting_both: bool = false  ## True when a targeted special may hit either side
 
 # ---------------------------------------------------------------------------
+# Viewer mode (LAN multiplayer guest / spectator)
+# ---------------------------------------------------------------------------
+# The SAME scene drives single-player, the host, the joining guest, and spectators, so the view is
+# identical everywhere. In viewer mode no local TCGMatchManager runs: the board is rebuilt from the
+# host's authoritative snapshots (apply_snapshot), the guest's inputs are relayed up through
+# viewer_action_submitter, and a spectator's board hides both hands while still flashing both
+# sides' plays. The interactive handlers below branch to lightweight viewer paths when is_viewer.
+
+## True for a guest/spectator instance (no local engine; snapshot-driven, read-mostly board).
+var is_viewer: bool = false
+## True for a spectator (a viewer with no hand and no input).
+var is_spectator: bool = false
+## Guest input sink: called with an action Dictionary (see net_match_bridge ACTION SCHEMA). Set by
+## the multiplayer battle-view controller to NetMatchBridge.submit_action.
+var viewer_action_submitter: Callable = Callable()
+
+## Lightweight viewer selection (mirrors the relayed-action shape, not the full state machine).
+enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER }
+var _v_sel: ViewerSel = ViewerSel.NONE
+var _v_hand_index: int = -1
+var _v_attacker_inst: int = 0
+var _v_stance: Constants.Stance = Constants.Stance.ATTACK
+var _v_your_turn: bool = false
+var _v_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
+var _v_turn: int = 0
+## Display-only hand instances rebuilt from the latest snapshot (index == host hand index).
+var _viewer_hand_cards: Array[TCGCardInstance] = []
+## Seconds left on the multiplayer turn clock (-1 = no clock). Viewers tick it down locally
+## between snapshots; the host reads it straight from the match manager.
+var _mp_turn_seconds_left: float = -1.0
+
+# ---------------------------------------------------------------------------
 # Match config (stored for Play Again)
 # ---------------------------------------------------------------------------
 
@@ -296,6 +328,275 @@ func setup_match(
 func _start_match() -> void:
 	match_manager.start_match()
 
+## Paints both identity squares with explicit usernames + avatars (multiplayer host side), so the
+## opponent square shows the joined player's account rather than the deck's faction face. Safe to
+## call any time after setup_match (the board + squares already exist).
+func set_identity_profiles(player_name: String, player_pic_id: StringName, opponent_name: String, opponent_pic_id: StringName) -> void:
+	if _game_board == null:
+		return
+	_game_board.set_side_identity(true, player_name, player_pic_id)
+	_game_board.set_side_identity(false, opponent_name, opponent_pic_id)
+
+# ---------------------------------------------------------------------------
+# Viewer mode setup + snapshot rendering (LAN guest / spectator)
+# ---------------------------------------------------------------------------
+
+## Stands up this controller as a read-only viewer of a remote match: the full battle chrome
+## (board, identity squares, hand panel, combat log, bottom bar, card preview, flash) is built
+## exactly as for single-player, but no engine runs. Both identity squares are painted with the
+## two accounts' usernames + profile pictures. A spectator gets no hand and no input.
+func setup_viewer(
+	player_guild: Constants.GuildFaction,
+	opponent_guild: Constants.GuildFaction,
+	board_theme: String,
+	p_is_spectator: bool,
+	player_name: String,
+	player_pic_id: StringName,
+	opponent_name: String,
+	opponent_pic_id: StringName
+) -> void:
+	is_viewer = true
+	is_spectator = p_is_spectator
+	_player_guild = player_guild
+	_opponent_guild = opponent_guild
+	_apply_board_theme(board_theme)
+
+	# A fresh, display-only board state; snapshots replace it wholesale on every update.
+	_game_board.setup(TCGBoardState.new(), player_guild, opponent_guild)
+	_force_all_containers_transparent()
+
+	# Both player squares show real usernames + avatars (overriding the faction-name default).
+	_game_board.set_side_identity(true, player_name, player_pic_id)
+	_game_board.set_side_identity(false, opponent_name, opponent_pic_id)
+
+	interaction_state = InteractionState.WAITING
+	_bottom_bar.set_end_phase_visible(false)
+	if is_spectator:
+		# Spectators have no hand, so suppress the hand toggle entirely.
+		_bottom_bar.set_hand_toggle_visible(false)
+	_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal")
+
+## Applies one authoritative board snapshot (see net_match_bridge SNAPSHOT SCHEMA). Rebuilds the
+## board, refreshes the guest's hand, flashes any just-played card, and resyncs the turn clock.
+func apply_snapshot(snapshot: Dictionary) -> void:
+	if not is_viewer or _game_board == null:
+		return
+	var you: Dictionary = snapshot.get("you", {})
+	var them: Dictionary = snapshot.get("them", {})
+	var bs: TCGBoardState = TCGBoardState.new()
+	bs.apply_display_side(true, you)
+	bs.apply_display_side(false, them)
+	_game_board.board_state = bs
+	_game_board.refresh_full_board()
+
+	_v_turn = int(snapshot.get("turn", _v_turn))
+	_v_phase = snapshot.get("phase", Constants.TurnPhase.DRAW)
+	_v_your_turn = bool(snapshot.get("your_turn", false))
+	_mp_turn_seconds_left = float(snapshot.get("turn_seconds_left", -1.0))
+	_update_timer_label()
+
+	# A fresh authoritative state invalidates any in-progress selection.
+	_viewer_clear_selection()
+
+	if not is_spectator:
+		_rebuild_viewer_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
+		# Auto-open the hand on the guest's play phase, close it otherwise (mirrors single-player).
+		if _v_your_turn and _v_phase == Constants.TurnPhase.PLAY and not _hand_expanded:
+			_toggle_hand()
+		elif (not _v_your_turn or _v_phase == Constants.TurnPhase.COMBAT) and _hand_expanded:
+			_toggle_hand()
+
+	var flash: Dictionary = snapshot.get("flash", {})
+	if not flash.is_empty():
+		_viewer_flash(flash)
+
+	_update_viewer_bottom_bar()
+
+## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
+func _rebuild_viewer_hand(hand_views: Array, spawn_points: int) -> void:
+	_viewer_hand_cards.clear()
+	for hv: Variant in hand_views:
+		var inst: TCGCardInstance = TCGCardInstance.from_net_view(hv as Dictionary, true)
+		if inst != null:
+			_viewer_hand_cards.append(inst)
+	_hand_area.update_hand(_viewer_hand_cards, _v_phase, spawn_points)
+	_bottom_bar.update_hand_count(_viewer_hand_cards.size())
+
+## Flashes a just-played card on the correct side. The host computes which side ("is_player") the
+## play lands on from this recipient's seat, so we just forward it to the board.
+func _viewer_flash(flash: Dictionary) -> void:
+	var card_id: StringName = StringName(String(flash.get("card_id", "")))
+	var def: CardDefinition = CardDatabase.get_card(card_id)
+	if def == null:
+		return
+	var inst: TCGCardInstance = TCGCardInstance.new()
+	inst.definition = def
+	inst.net_display = true
+	_game_board.flash_card(bool(flash.get("is_player", false)), inst)
+
+func _update_viewer_bottom_bar() -> void:
+	_bottom_bar.update_phase(_v_turn, _v_phase)
+	# update_phase exposes the End button for PLAY/COMBAT; a spectator never gets one, and a guest
+	# only on their own turn.
+	if is_spectator:
+		_bottom_bar.set_end_phase_visible(false)
+	else:
+		var can_act: bool = _v_your_turn and (_v_phase == Constants.TurnPhase.PLAY or _v_phase == Constants.TurnPhase.COMBAT)
+		_bottom_bar.set_end_phase_visible(can_act)
+
+# --- Viewer interaction (mirrors the relayed-action shape) -------------------
+
+func _viewer_clear_selection() -> void:
+	_v_sel = ViewerSel.NONE
+	_v_hand_index = -1
+	_v_attacker_inst = 0
+	if _hand_area != null:
+		_hand_area.deselect_all()
+	if _game_board != null:
+		_game_board.clear_all_highlights()
+
+func _viewer_submit(action: Dictionary) -> void:
+	if viewer_action_submitter.is_valid():
+		viewer_action_submitter.call(action)
+	# The board only changes when the host's next snapshot arrives — never simulate locally.
+	_viewer_clear_selection()
+	_update_viewer_bottom_bar()
+
+## The display-only creature at a board position, read from the snapshot-built board state.
+func _viewer_creature_at(is_player_side: bool, is_front_row: bool, slot: int) -> TCGCardInstance:
+	if _game_board == null or _game_board.board_state == null:
+		return null
+	var row: Array = _game_board.board_state.get_front_row(is_player_side) if is_front_row else _game_board.board_state.get_back_row(is_player_side)
+	if slot >= 0 and slot < row.size():
+		return row[slot] as TCGCardInstance
+	return null
+
+func _viewer_on_hand_card_clicked(hand_index: int) -> void:
+	if is_spectator or not _v_your_turn or _v_phase != Constants.TurnPhase.PLAY:
+		return
+	if hand_index < 0 or hand_index >= _viewer_hand_cards.size():
+		return
+	# Clicking the selected card again cancels.
+	if hand_index == _v_hand_index:
+		_viewer_clear_selection()
+		_update_viewer_bottom_bar()
+		return
+	_v_hand_index = hand_index
+	_hand_area.select_card(hand_index)
+	_game_board.clear_all_highlights()
+	match _viewer_hand_cards[hand_index].definition.card_class:
+		Constants.CardClass.ICON, Constants.CardClass.MINION:
+			_v_sel = ViewerSel.HAND_CREATURE
+			_viewer_highlight_empty_player_slots()
+		Constants.CardClass.GEAR:
+			_v_sel = ViewerSel.HAND_GEAR
+			_game_board.highlight_valid_targets(_viewer_all_creatures(true), "valid_target")
+		Constants.CardClass.SPECIAL:
+			_v_sel = ViewerSel.HAND_SPECIAL
+			_game_board.highlight_valid_targets(_viewer_all_creatures(true), "valid_target")
+			_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+		_:
+			_v_sel = ViewerSel.NONE
+
+func _viewer_on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
+	if is_spectator or not _v_your_turn:
+		return
+	if _v_phase == Constants.TurnPhase.PLAY:
+		match _v_sel:
+			ViewerSel.HAND_CREATURE:
+				if is_player_side and _viewer_creature_at(true, is_front_row, slot_index) == null:
+					_viewer_submit({"type": "spawn", "hand_index": _v_hand_index, "slot": slot_index})
+			ViewerSel.HAND_GEAR:
+				var gtarget: TCGCardInstance = _viewer_creature_at(is_player_side, is_front_row, slot_index)
+				if gtarget != null:
+					_viewer_submit({"type": "equip", "hand_index": _v_hand_index, "target_inst": gtarget.net_id})
+			ViewerSel.HAND_SPECIAL:
+				var starget: TCGCardInstance = _viewer_creature_at(is_player_side, is_front_row, slot_index)
+				if starget != null:
+					_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": starget.net_id})
+			_:
+				pass
+	elif _v_phase == Constants.TurnPhase.COMBAT:
+		if _v_sel == ViewerSel.ATTACKER:
+			if not is_player_side:
+				var tgt: TCGCardInstance = _viewer_creature_at(false, is_front_row, slot_index)
+				if tgt != null:
+					_viewer_submit({"type": "attack", "attacker_inst": _v_attacker_inst, "stance": int(_v_stance), "target_inst": tgt.net_id})
+			return
+		if is_player_side:
+			var atk: TCGCardInstance = _viewer_creature_at(true, is_front_row, slot_index)
+			if atk != null and atk.can_attack():
+				_v_attacker_inst = atk.net_id
+				_v_sel = ViewerSel.ATTACKER
+				_v_stance = Constants.Stance.ATTACK
+				_game_board.clear_all_highlights()
+				_game_board.highlight_valid_targets([atk], "selected")
+				_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+				_combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat")
+
+func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
+	# Right-click an own creature while an attacker is selected to flip the stance the attack is
+	# sent with (matching single-player's right-click-to-toggle-stance).
+	if is_spectator or _v_sel != ViewerSel.ATTACKER or not is_player_side:
+		return
+	var creature: TCGCardInstance = _viewer_creature_at(true, is_front_row, slot_index)
+	if creature == null or creature.net_id != _v_attacker_inst:
+		return
+	_v_stance = Constants.Stance.DEFENSE if _v_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
+	_combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_v_stance], "combat")
+
+func _viewer_on_identity_clicked(p_is_player: bool) -> void:
+	# Clicking the enemy face with an attacker selected is a direct attack.
+	if is_spectator or _v_sel != ViewerSel.ATTACKER or p_is_player:
+		return
+	_viewer_submit({"type": "direct", "attacker_inst": _v_attacker_inst})
+
+func _viewer_on_end_phase_pressed() -> void:
+	if is_spectator or not _v_your_turn:
+		return
+	if _v_phase == Constants.TurnPhase.PLAY:
+		_viewer_submit({"type": "end_play"})
+	elif _v_phase == Constants.TurnPhase.COMBAT:
+		_viewer_submit({"type": "skip_combat"})
+
+func _viewer_highlight_empty_player_slots() -> void:
+	var sel_card: TCGCardInstance = _viewer_hand_cards[_v_hand_index] if (_v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size()) else null
+	if sel_card == null:
+		return
+	var want_front: bool = sel_card.definition.card_class == Constants.CardClass.MINION
+	var data_row: Array = _game_board.board_state.get_front_row(true) if want_front else _game_board.board_state.get_back_row(true)
+	var visual_slots: Array[CardSlot] = _game_board._player_front_slots if want_front else _game_board._player_back_slots
+	for i: int in range(data_row.size()):
+		if i < visual_slots.size() and data_row[i] == null:
+			visual_slots[i].set_highlight("spawn_valid")
+
+func _viewer_all_creatures(is_player_side: bool) -> Array[TCGCardInstance]:
+	var empty: Array[TCGCardInstance] = []
+	if _game_board == null or _game_board.board_state == null:
+		return empty
+	return _game_board.board_state.get_all_creatures(is_player_side)
+
+# --- Turn-clock readout (host + viewers) -------------------------------------
+
+func _update_timer_label() -> void:
+	if _bottom_bar == null:
+		return
+	if _mp_turn_seconds_left < 0.0:
+		_bottom_bar.set_timer_text("")
+		return
+	_bottom_bar.set_timer_text("⏱ %ds" % int(ceil(_mp_turn_seconds_left)))
+
+func _process(delta: float) -> void:
+	if is_viewer:
+		# Tick the clock down locally between snapshots for a smooth countdown; each snapshot
+		# resyncs it to the host's authoritative value.
+		if _mp_turn_seconds_left > 0.0:
+			_mp_turn_seconds_left = maxf(0.0, _mp_turn_seconds_left - delta)
+			_update_timer_label()
+	elif match_manager != null and match_manager.turn_time_limit > 0.0:
+		_mp_turn_seconds_left = match_manager.get_turn_time_left()
+		_update_timer_label()
+
 func _apply_board_theme(board_theme: String) -> void:
 	if _board_bg == null:
 		return
@@ -455,7 +756,8 @@ func _input(event: InputEvent) -> void:
 
 	match event.keycode:
 		KEY_SPACE:
-			_toggle_hand()
+			if not is_spectator:  # spectators have no hand to toggle
+				_toggle_hand()
 			get_viewport().set_input_as_handled()
 		KEY_TAB:
 			_combat_log.toggle_expanded()
@@ -464,7 +766,10 @@ func _input(event: InputEvent) -> void:
 			_on_end_phase_pressed()
 			get_viewport().set_input_as_handled()
 		KEY_ESCAPE:
-			_cancel_current_selection()
+			if is_viewer:
+				_viewer_clear_selection()
+			else:
+				_cancel_current_selection()
 			get_viewport().set_input_as_handled()
 
 # ---------------------------------------------------------------------------
@@ -1051,6 +1356,9 @@ func _get_floating_text_color(element: Constants.ElementType) -> Color:
 # ---------------------------------------------------------------------------
 
 func _on_hand_card_clicked(hand_index: int) -> void:
+	if is_viewer:
+		_viewer_on_hand_card_clicked(hand_index)
+		return
 	if interaction_state == InteractionState.WAITING:
 		return  # Not player's turn
 
@@ -1137,6 +1445,9 @@ func _select_hand_card(hand_index: int) -> void:
 			interaction_state = InteractionState.PLAY_CARD_SELECTED
 
 func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if is_viewer:
+		_viewer_on_board_slot_clicked(slot_index, is_front_row, is_player)
+		return
 	match interaction_state:
 		InteractionState.PLAY_IDLE:
 			pass  # Nothing selected, clicking board does nothing in play phase
@@ -1434,6 +1745,9 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 		_check_arrow_preview_transition()
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if is_viewer:
+		_viewer_on_board_slot_right_clicked(slot_index, is_front_row, is_player)
+		return
 	if _is_processing_input:
 		return
 	_is_processing_input = true
@@ -1841,6 +2155,9 @@ func _resolve_sequential_attacks() -> void:
 	match_manager.request_advance_to_end_phase()
 
 func _on_identity_clicked(p_is_player: bool) -> void:
+	if is_viewer:
+		_viewer_on_identity_clicked(p_is_player)
+		return
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
 		if selected_attacker == null:
 			return
@@ -1856,6 +2173,8 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 		_cancel_current_selection()
 
 func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
+	if is_viewer:
+		return
 	_cancel_current_selection()
 
 ## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
@@ -1863,6 +2182,8 @@ func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
 ## graveyard was clicked. Otherwise it opens the same popup in read-only VIEW mode so the player
 ## can inspect that graveyard's contents at any time.
 func _on_graveyard_clicked(is_player: bool) -> void:
+	if is_viewer:
+		return
 	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
 			and selected_attacker != null
 			and selected_attacker.has_keyword(&"GRAVE_ROB")
@@ -1959,6 +2280,12 @@ func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) ->
 # ---------------------------------------------------------------------------
 
 func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	if is_viewer:
+		# Read-only board info preview from the snapshot-built state (no damage tracer).
+		var vc: TCGCardInstance = _viewer_creature_at(is_player, is_front_row, slot_index)
+		if vc != null and _card_preview != null:
+			_card_preview.queue_preview(vc, _game_board.get_slot_global_position(slot_index, is_front_row, is_player))
+		return
 	if match_manager == null or match_manager.board_state == null:
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
@@ -2071,6 +2398,10 @@ func _clear_hover_damage_preview() -> void:
 		_attack_arrows_overlay.clear_preview_arrows()
 
 func _on_hand_hovered(hand_index: int) -> void:
+	if is_viewer:
+		if hand_index >= 0 and hand_index < _viewer_hand_cards.size() and _card_preview != null:
+			_card_preview.queue_preview(_viewer_hand_cards[hand_index], _hand_area.get_card_global_position(hand_index), true)
+		return
 	if match_manager == null or match_manager.board_state == null:
 		return
 	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
@@ -2086,6 +2417,9 @@ func _on_hand_hover_exited() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_end_phase_pressed() -> void:
+	if is_viewer:
+		_viewer_on_end_phase_pressed()
+		return
 	match interaction_state:
 		InteractionState.PLAY_IDLE, InteractionState.PLAY_CARD_SELECTED, \
 		InteractionState.PLAY_CHOOSING_SLOT, InteractionState.PLAY_CHOOSING_TARGET:
@@ -2131,6 +2465,10 @@ func _on_end_phase_pressed() -> void:
 			_resolve_sequential_attacks()
 
 func _on_exit_requested() -> void:
+	# A viewer has no local match to forfeit — leave straight away.
+	if is_viewer:
+		match_finished.emit("exit", "back")
+		return
 	# If the match has already concluded (the post-game screen is up), there is no
 	# active game to abandon — exit straight back to the menu.
 	if _post_game != null and _post_game.visible:

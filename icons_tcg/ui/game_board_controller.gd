@@ -51,11 +51,14 @@ var _player_graveyard: GraveyardSquare = null
 var _opp_graveyard: GraveyardSquare = null
 var _center_divider: ColorRect = null
 
-# Last-played-card flash: the empty position to the LEFT of the opponent's deck
-# square hosts a transient square crop of the art of the card the AI just played.
+# Last-played-card flash: a transient square crop of the art of the card a side just played,
+# hosted in the empty position beside that side's deck square. The opponent slot drives the
+# single-player AI flash; the player slot lets multiplayer spectators see BOTH sides' plays.
 var _opp_card_flash_slot: Control = null
-var _opp_flash_card: Control = null
-var _opp_flash_tween: Tween = null
+var _player_card_flash_slot: Control = null
+## Per-side transient flash card + its fade tween, keyed by is_player (bool).
+var _flash_cards: Dictionary = {}
+var _flash_tweens: Dictionary = {}
 
 # Stored guild factions for identity square transparency
 var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
@@ -210,7 +213,10 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		row.add_child(dk)
-		row.add_child(_make_placeholder())
+		# The rightmost placeholder (immediately right of the player's deck) doubles as the host
+		# for the player's last-played-card flash, mirroring the opponent's flash slot.
+		_player_card_flash_slot = _make_placeholder()
+		row.add_child(_player_card_flash_slot)
 		_player_back_slots = slots
 		_player_identity = identity
 		_player_deck = dk
@@ -268,6 +274,18 @@ func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: D
 	if opp_pic_id != &"":
 		_opp_identity.set_profile_texture(CardDatabase.get_card_texture(opp_pic_id))
 
+## Overrides one side's identity square with an explicit display name and profile-picture card id.
+## Used by multiplayer so both squares show the two accounts' usernames + avatars instead of the
+## faction name and the deck's derived face. Empty name / id leave the existing value untouched.
+func set_side_identity(is_player: bool, display_name: String, picture_card_id: StringName) -> void:
+	var identity: IdentitySquare = _player_identity if is_player else _opp_identity
+	if identity == null:
+		return
+	if display_name != "":
+		identity.set_bottom_label(display_name)
+	if picture_card_id != &"":
+		identity.set_profile_texture(CardDatabase.get_card_texture(picture_card_id))
+
 func refresh_full_board() -> void:
 	if board_state == null:
 		return
@@ -320,15 +338,24 @@ func refresh_full_board() -> void:
 ## for 1 second, then fades out gracefully over another second. A new play replaces any
 ## in-progress flash cleanly.
 func flash_opponent_card(card: TCGCardInstance) -> void:
-	if card == null or _opp_card_flash_slot == null:
+	flash_card(false, card)
+
+## Flashes a square crop of a card one side just played in the empty space beside that side's deck.
+## is_player picks which flash slot hosts it; each side tracks its own transient card + fade tween,
+## so a multiplayer spectator can see both players' plays flash at the same time.
+func flash_card(is_player: bool, card: TCGCardInstance) -> void:
+	var flash_slot: Control = _player_card_flash_slot if is_player else _opp_card_flash_slot
+	if card == null or flash_slot == null:
 		return
 
-	# Cancel any flash still on screen so the newest play takes over without popping.
-	if _opp_flash_tween != null and _opp_flash_tween.is_valid():
-		_opp_flash_tween.kill()
-	if _opp_flash_card != null and is_instance_valid(_opp_flash_card):
-		_opp_flash_card.queue_free()
-	_opp_flash_card = null
+	# Cancel any flash still on screen for this side so the newest play takes over without popping.
+	var prev_tween: Tween = _flash_tweens.get(is_player, null) as Tween
+	if prev_tween != null and prev_tween.is_valid():
+		prev_tween.kill()
+	var prev_card: Control = _flash_cards.get(is_player, null) as Control
+	if prev_card != null and is_instance_valid(prev_card):
+		prev_card.queue_free()
+	_flash_cards[is_player] = null
 
 	# Keep the crop square and centered inside the (possibly wider) host slot.
 	var frame: AspectRatioContainer = AspectRatioContainer.new()
@@ -337,7 +364,7 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.modulate = Color.WHITE
-	_opp_card_flash_slot.add_child(frame)
+	flash_slot.add_child(frame)
 
 	# Frame the flashed art with a border in the card's faction primary color.
 	var border: PanelContainer = PanelContainer.new()
@@ -370,7 +397,7 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		border.add_child(fallback)
 
-	_opp_flash_card = frame
+	_flash_cards[is_player] = frame
 
 	# Caption the flash with the card's name: white text on a translucent black plate, hugging
 	# the bottom-left corner of the square art. A full-rect layer (mouse-transparent, clipped by
@@ -400,14 +427,15 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 	name_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	caption_layer.add_child(name_label)
 
-	_opp_flash_tween = create_tween()
-	_opp_flash_tween.tween_interval(1.0)
-	_opp_flash_tween.tween_property(frame, "modulate:a", 0.0, 1.0)
-	_opp_flash_tween.tween_callback(func() -> void:
+	var tween: Tween = create_tween()
+	_flash_tweens[is_player] = tween
+	tween.tween_interval(1.0)
+	tween.tween_property(frame, "modulate:a", 0.0, 1.0)
+	tween.tween_callback(func() -> void:
 		if is_instance_valid(frame):
 			frame.queue_free()
-		if _opp_flash_card == frame:
-			_opp_flash_card = null
+		if _flash_cards.get(is_player, null) == frame:
+			_flash_cards[is_player] = null
 	)
 
 func refresh_slot(row: Constants.BoardRow, slot: int, p_is_player: bool) -> void:

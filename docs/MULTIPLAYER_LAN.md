@@ -37,7 +37,7 @@ known limitations / verification status.
 | `icons_tcg/scripts/net/net_match_bridge.gd` | In-match sync seam — per-recipient snapshot push, action relay, conclude, late-join pull. |
 | `icons_tcg/scripts/multiplayer_browser_controller.gd` + `scenes/multiplayer_browser.tscn` | CS-style server browser. |
 | `icons_tcg/scripts/multiplayer_lobby_controller.gd` + `scenes/multiplayer_lobby.tscn` | Pre-match lobby. |
-| `icons_tcg/scripts/multiplayer_battle_view_controller.gd` + `scenes/multiplayer_battle_view.tscn` | Battle destination. Role-driven: HOST runs the authoritative `CardBattleController` + streams snapshots; PLAYER/SPECTATOR render snapshots (player also submits actions). |
+| `icons_tcg/scripts/multiplayer_battle_view_controller.gd` + `scenes/multiplayer_battle_view.tscn` | Battle destination. Role-driven: every role hosts a `CardBattleController` — HOST runs the authoritative engine + streams snapshots; PLAYER/SPECTATOR run it in **viewer mode** (`setup_viewer` / `apply_snapshot`) so the view is byte-for-byte the single-player scene (the player also relays actions). |
 | `icons_tcg/scripts/tcg_main_controller.gd` | Owns the flow: browser → lobby → battle, plus session lifetime. |
 
 ## Architecture
@@ -121,15 +121,39 @@ The four pieces, as built:
    `request_initial_snapshot()`, which also serves mid-match late joins (the host replies with a
    per-recipient snapshot to whoever asks).
 
-### Deviation from the original follow-up plan
+### Unified view — guest & spectator reuse the single-player scene
 
-The follow-up prompt suggested adding an `is_spectator` read-only mode *inside*
-`CardBattleController`. Instead, viewers use a **purpose-built controller**
-(`multiplayer_battle_view_controller.gd`) layered on the self-contained `GameBoardController`.
-Retrofitting the 2358-line interactive controller into a snapshot consumer — in an environment
-with no Godot binary to compile against — carried a high risk of destabilising the working
-single-player engine. The dedicated viewer keeps all networked rendering/input out of the
-single-player path entirely.
+Every role renders the **same** `CardBattleController` so the board, identity squares, hand panel,
+combat log, bottom bar, card preview and last-played-card flash are identical across single-player,
+quickplay, host, guest and spectator. The guest/spectator path is a read-only **viewer mode** on
+that controller:
+
+- `setup_viewer(player_guild, opp_guild, theme, is_spectator, player_name, player_pic, opp_name,
+  opp_pic)` builds the full chrome but runs no engine, and paints both identity squares with the
+  two accounts' usernames + profile pictures.
+- `apply_snapshot(snapshot)` rebuilds the display-only board from each host snapshot, refreshes the
+  guest's hand, resyncs the turn clock, and flashes any just-played card.
+- The existing interactive handlers branch (`if is_viewer`) to a lightweight viewer path that
+  relays spawn / equip / special / end-play / attack / direct / skip up to the host via
+  `viewer_action_submitter` (→ `NetMatchBridge.submit_action`). The single-player path is untouched
+  (`is_viewer` defaults false).
+
+**Identity profiles.** Both squares show usernames + avatars in MP. The avatar card-id rides along
+in the lobby handshake (`MultiplayerSession` register RPC → match config `host_pic`/`client_pic`);
+the host calls `CardBattleController.set_identity_profiles(...)`, and viewers pass them through
+`setup_viewer`. `GameBoardController.set_side_identity()` paints each square.
+
+**Spectator card flash.** The host tags each snapshot with the just-played card
+(`flash: {card_id, is_player}`), mapped to the recipient's seat. Spectators (who see no hands) get
+the flash for **both** sides via `GameBoardController.flash_card(is_player, card)` — the player back
+row gained a flash slot mirroring the opponent's — so a watcher can follow the action. A guest, like
+single-player, only flashes the opponent's plays.
+
+**Turn clock (MP only).** The host arms `TCGMatchManager.turn_time_limit = 30s`; the manager counts
+down during PLAY/COMBAT in `_process` and calls `force_end_turn()` on expiry, reusing the guarded
+`request_*` / `apply_remote_*` transitions. The remaining seconds ride in each snapshot
+(`turn_seconds_left`) and show in the bottom bar; viewers tick locally between snapshots for a
+smooth countdown. Single-player leaves `turn_time_limit` at 0 (untimed).
 
 ### Known limitations / next steps
 
