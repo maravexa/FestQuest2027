@@ -859,6 +859,40 @@ func _card_buy_price(card_def: CardDefinition) -> int:
 func _card_sell_price(card_def: CardDefinition) -> int:
 	return int(_card_buy_price(card_def) * SHOP_SELL_RATIO)
 
+## The campaign bounty tier that gates a rarity in the shop — matching StatsMgr's unlock track.
+## Unlocking a tier's bounties unlocks every card of that rarity for purchase.
+func _rarity_tier_id(rarity: int) -> String:
+	match rarity:
+		Constants.Rarity.ODD:
+			return "odd"
+		Constants.Rarity.RARE:
+			return "rare"
+		Constants.Rarity.EXOTIC:
+			return "exotic"
+		_:
+			return "common"
+
+## Whether a card may be bought from the shop yet. Cards are gated by their rarity's campaign
+## bounty tier — a rarity becomes buyable once that tier's bounties are unlocked (Common from the
+## start, then Odd / Rare / Exotic as the campaign progresses). Exotic Icons are the exception:
+## they unlock per-card only once owned (won from a tournament, the slot machine, or any other
+## source), never via the bounty track.
+func _is_card_unlocked(card_def: CardDefinition) -> bool:
+	if card_def == null:
+		return false
+	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
+		return CardCollectionMgr.has_card(card_def.id)
+	return StatsMgr.is_tier_unlocked(_rarity_tier_id(card_def.rarity))
+
+## Human-readable reason a card can't be bought yet, for the Buy/Sell readout. Empty when unlocked.
+func _card_lock_reason(card_def: CardDefinition) -> String:
+	if card_def == null or _is_card_unlocked(card_def):
+		return ""
+	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
+		return "Locked — win the '%s' Exotic Icon to unlock it in the shop." % card_def.card_name
+	var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
+	return "Locked — unlock %s bounties to buy %s cards." % [rarity_name, rarity_name]
+
 ## Updates the Shop tab's embedded card preview, "Owned: N" readout, Buy/Sell costs, and button
 ## enablement for the currently selected card. Safe to call regardless of the active tab.
 func _refresh_shop_info() -> void:
@@ -877,8 +911,15 @@ func _refresh_shop_info() -> void:
 	_shop_owned_label.text = "Owned: %d" % owned
 	_buy_cost_label.text = str(_card_buy_price(_selected_card_def))
 	_sell_cost_label.text = str(_card_sell_price(_selected_card_def))
-	_set_shop_button_enabled(_buy_button, true)
+	# Buy is gated by the card's rarity unlock (Exotic Icons by ownership); selling needs a copy.
+	var unlocked: bool = _is_card_unlocked(_selected_card_def)
+	_set_shop_button_enabled(_buy_button, unlocked)
 	_set_shop_button_enabled(_sell_button, owned > 0)
+	# Surface why a locked card can't be bought yet, so the disabled Buy button isn't a mystery.
+	if unlocked:
+		_shop_status_label.text = ""
+	else:
+		_show_shop_status(_card_lock_reason(_selected_card_def), false)
 	if _shop_preview != null:
 		var inst: TCGCardInstance = TCGCardInstance.create_from_definition(_selected_card_def, true)
 		_shop_preview.update_card(inst)
@@ -887,6 +928,10 @@ func _refresh_shop_info() -> void:
 
 func _on_buy_pressed() -> void:
 	if _selected_card_def == null:
+		return
+	# Enforce the rarity/ownership gate even if the button was somehow triggered while locked.
+	if not _is_card_unlocked(_selected_card_def):
+		_show_shop_status(_card_lock_reason(_selected_card_def), false)
 		return
 	var price: int = _card_buy_price(_selected_card_def)
 	if not CurrencyMgr.spend_doubloons(price):

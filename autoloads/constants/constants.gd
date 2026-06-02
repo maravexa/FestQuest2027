@@ -74,6 +74,7 @@ const STACKING_ELEMENTS         = _Core.STACKING_ELEMENTS
 const ANTIDOTE_ELEMENTS         = _Core.ANTIDOTE_ELEMENTS
 const ELEMENT_EFFECTS           = _Core.ELEMENT_EFFECTS
 const RARITY_COLORS             = _Core.RARITY_COLORS
+const STAT_COLORS               = _Core.STAT_COLORS
 const GUILD_COLORS              = _Core.GUILD_COLORS
 const GUILD_ALT_COLORS          = _Core.GUILD_ALT_COLORS
 const GUILD_FILL_COLORS         = _Core.GUILD_FILL_COLORS

@@ -200,6 +200,18 @@ const RARITY_COLORS: Dictionary = {
 }
 
 # ---------------------------------------------------------------------------
+# Stat color map — the canonical per-stat colors (HP green, DMG red, SHD blue,
+# SPD purple) used by the board/preview stat readouts and the deck builder's
+# stat-sort buttons so every surface that names a stat tints it identically.
+# ---------------------------------------------------------------------------
+const STAT_COLORS: Dictionary = {
+	"hp":  Color("#22CC22"),
+	"dmg": Color("#CC2222"),
+	"shd": Color("#4488FF"),
+	"spd": Color("#AA44FF"),
+}
+
+# ---------------------------------------------------------------------------
 # Guild color maps
 # ---------------------------------------------------------------------------
 const GUILD_COLORS: Dictionary = {
