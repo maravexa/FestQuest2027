@@ -1171,6 +1171,19 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	_check_hp_death()
 	return true
 
+## Remote opponent flips an attacker's combat stance during planning, before committing the attack.
+## Mirrors the host player's right-click-to-toggle-stance (card_battle_controller._toggle_stance),
+## which mutates the authoritative creature's stance immediately so the orientation flip shows on
+## every viewer's next snapshot. The chosen stance still rides with the eventual apply_remote_attack,
+## so this is purely a live-preview sync. Returns true if the stance was applied.
+func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
+		return false
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+		return false
+	attacker.switch_stance(chosen_stance)
+	return true
+
 ## Remote opponent makes a direct attack against player 1 (the host). Only legal when the
 ## attacker has no valid creature targets (front-row-first rule). Mirrors
 ## request_resolve_single_direct_attack for the `false` side. Returns {"damage": int, "dead": bool}.
