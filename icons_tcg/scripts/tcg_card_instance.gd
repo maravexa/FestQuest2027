@@ -36,6 +36,11 @@ var owner_is_player: bool = true
 var controller_is_player: bool = true
 var board_row: Constants.BoardRow = Constants.BoardRow.FRONT
 
+## Set once when this creature's death is folded into match statistics, so the same death is
+## never double-counted across the multiple paths that can route through _handle_creature_death
+## (combat, splash, momentum, reflect, sacrifice, end-of-phase cleanup).
+var slain_counted: bool = false
+
 # ---------------------------------------------------------------------------
 # Element stacks
 # ---------------------------------------------------------------------------

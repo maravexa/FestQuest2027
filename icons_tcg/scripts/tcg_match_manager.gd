@@ -90,6 +90,22 @@ var match_stats: Dictionary = {
 	"player_specials_used": 0,
 	"opponent_specials_used": 0,
 	"total_turns": 0,
+	# Lifetime-stat detail (folded into StatsMgr at match end). Damage broken out by
+	# ElementType (enum int) and creatures slain broken out by Rarity / CardClass (enum int),
+	# split into the player's kills (enemy) and the player's losses (ally).
+	"player_damage_by_element": {},
+	"opponent_damage_by_element": {},
+	"enemy_slain_by_rarity": {},
+	"enemy_slain_by_class": {},
+	"ally_slain_by_rarity": {},
+	"ally_slain_by_class": {},
+	# Elemental effects applied (by ElementType int): inflicted on enemies vs taken by the player.
+	"elements_inflicted": {},
+	"elements_taken": {},
+	# Creatures the player raised from a graveyard (by CardClass int) and total HP healed onto
+	# the player's own creatures.
+	"resurrected_by_class": {},
+	"player_healing": 0,
 }
 
 ## Opening hand size.
@@ -134,6 +150,16 @@ func setup_match(
 		"player_specials_used": 0,
 		"opponent_specials_used": 0,
 		"total_turns": 0,
+		"player_damage_by_element": {},
+		"opponent_damage_by_element": {},
+		"enemy_slain_by_rarity": {},
+		"enemy_slain_by_class": {},
+		"ally_slain_by_rarity": {},
+		"ally_slain_by_class": {},
+		"elements_inflicted": {},
+		"elements_taken": {},
+		"resurrected_by_class": {},
+		"player_healing": 0,
 	}
 
 	board_state = TCGBoardState.new()
@@ -302,6 +328,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 				card.max_hp += 1
 				card.current_hp = card.max_hp
 			else:
+				_record_healing(card, card.max_hp - card.current_hp)
 				card.current_hp = card.max_hp
 			continue
 
@@ -317,6 +344,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
 			if regen_heal > 0:
 				card.current_hp += regen_heal
+				_record_healing(card, regen_heal)
 
 		# Healing keywords — use HealResolver for type interaction (damages undead)
 		var heal_amount: int = 0
@@ -328,6 +356,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 		if heal_amount > 0:
 			var effective: int = HealResolver.resolve_heal(heal_amount, card.definition.living_type)
 			if effective > 0:
+				_record_healing(card, mini(effective, card.max_hp - card.current_hp))
 				card.current_hp = mini(card.current_hp + effective, card.max_hp)
 			elif effective < 0:
 				card.take_true_damage(-effective)
@@ -354,6 +383,7 @@ func _process_healing_keywords(is_player: bool) -> void:
 				continue
 			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
 			if mend_effective > 0:
+				_record_healing(card, mini(mend_effective, card.max_hp - card.current_hp))
 				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
 			elif mend_effective < 0:
 				card.take_true_damage(-mend_effective)
@@ -458,7 +488,7 @@ func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_
 			and gear_ability != null
 			and gear_ability.element == Constants.ElementType.POISON):
 		var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
-		element_stack_applied.emit(target_creature, Constants.ElementType.POISON, poison_count)
+		_emit_element_stack(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
 
@@ -506,6 +536,7 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 	var results: Dictionary = SpecialResolver.resolve_special(
 		special_card, target as TCGCardInstance, board_state, true
 	)
+	_count_resurrections(results, true)
 
 	# Splash/chain visuals (e.g. Chain Lightning) — emit BEFORE any death so the primary
 	# target is still on the board when the UI captures arrow positions (mirrors Mara).
@@ -534,7 +565,7 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 		if special_ability:
 			element = special_ability.element
 		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
-			element_stack_applied.emit(creature, element, creature.element_stacks.get(element, 0))
+			_emit_element_stack(creature, element, creature.element_stacks.get(element, 0))
 
 	# Handle splash-target deaths after their arrows have captured positions.
 	for splash: Dictionary in results.get("splash_pattern", []):
@@ -784,6 +815,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 ## via creature_spawned so the board refreshes and logs it.
 func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, chosen: TCGCardInstance = null) -> void:
 	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
+	_count_resurrections(results, is_player)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
 		var creature: TCGCardInstance = hit.get("creature")
@@ -1119,8 +1151,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
 	if attacker.controller_is_player:
 		match_stats["player_damage_dealt"] += dealt
+		_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
 	else:
 		match_stats["opponent_damage_dealt"] += dealt
+		_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
 
 	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
 	var _active_ability: CardAbility = attacker.get_active_ability()
@@ -1134,7 +1168,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 				attacker, target, attack_element, proc_chance, maxi(1, _active_ability.stack_count)
 			)
 			if elem_result["applied"]:
-				element_stack_applied.emit(target, elem_result["element"], elem_result["new_count"])
+				_emit_element_stack(target, elem_result["element"], elem_result["new_count"])
 
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
@@ -1146,16 +1180,17 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attacker.has_keyword(&"BURN_ON_HIT"):
 		target.apply_element_stack(Constants.ElementType.FIRE, 1)
 		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
-		element_stack_applied.emit(target, Constants.ElementType.FIRE, fire_count)
+		_emit_element_stack(target, Constants.ElementType.FIRE, fire_count)
 
 	# POISON_BLADES: apply 1 poison stack to target on hit (ROTBORN immune)
 	if _find_keyword_ability(attacker, &"POISON_BLADES") != null and not target.has_keyword(&"ROTBORN"):
 		target.apply_element_stack(Constants.ElementType.POISON, 1)
 		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
-		element_stack_applied.emit(target, Constants.ElementType.POISON, poison_count)
+		_emit_element_stack(target, Constants.ElementType.POISON, poison_count)
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
+		_record_healing(attacker, mini(1, attacker.max_hp - attacker.current_hp))
 		attacker.current_hp = mini(attacker.current_hp + 1, attacker.max_hp)
 		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains 1 HP!" % attacker.definition.card_name})
 
@@ -1209,7 +1244,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			if attacker.is_alive() and parry_element in Constants.STACKING_ELEMENTS:
 				attacker.apply_element_stack(parry_element, 1)
 				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
-				element_stack_applied.emit(attacker, parry_element, parry_count)
+				_emit_element_stack(attacker, parry_element, parry_count)
 				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, parry_count]})
 
 	# Step 14b: PICKPOCKET — defense-stance reaction. When a creature in DEFENSE stance
@@ -1288,14 +1323,16 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
 		if attacker.controller_is_player:
 			match_stats["player_damage_dealt"] += dealt
+			_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
 		else:
 			match_stats["opponent_damage_dealt"] += dealt
+			_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
 
 		# 50% chance to apply 1 element stack to adjacent target
 		if attack_element in Constants.STACKING_ELEMENTS and randf() < 0.5:
 			adj.apply_element_stack(attack_element, 1)
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
-			element_stack_applied.emit(adj, attack_element, stack_count)
+			_emit_element_stack(adj, attack_element, stack_count)
 
 		splash_resolved.emit(attacker, primary_target, adj, splash_result)
 
@@ -1331,6 +1368,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 		var actual_splash_heal: int = mini(splash_heal, adj.max_hp - adj.current_hp)
 		if actual_splash_heal > 0:
 			adj.current_hp += actual_splash_heal
+			_record_healing(adj, actual_splash_heal)
 		splash_heal_resolved.emit(attacker, primary_target, adj, actual_splash_heal)
 
 ## Resolves direct damage to player HP when no creatures to target.
@@ -1578,6 +1616,7 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 	var actual_heal: int = mini(heal_amount, target.max_hp - target.current_hp)
 	if actual_heal > 0:
 		target.current_hp += actual_heal
+		_record_healing(target, actual_heal)
 	var heal_result: Dictionary = {
 		"shield_absorbed": 0, "hp_lost": 0, "killed": false,
 		"overkill": 0, "total_damage": 0, "healed": actual_heal,
@@ -1724,8 +1763,66 @@ func _execute_end_phase() -> void:
 # ---------------------------------------------------------------------------
 
 func _handle_creature_death(card: TCGCardInstance) -> void:
+	_record_creature_slain(card)
 	board_state.move_to_graveyard(card)
 	creature_killed.emit(card)
+
+## Folds a creature's death into the per-match slain tallies, once per creature. Opponent-
+## controlled deaths are the player's kills ("enemy"); player-controlled deaths are the player's
+## losses ("ally"). Each is bucketed by Rarity and by CardClass; only ICON / MINION are counted.
+func _record_creature_slain(card: TCGCardInstance) -> void:
+	if card.slain_counted or card.definition == null:
+		return
+	var card_class: int = card.definition.card_class
+	if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
+		return
+	card.slain_counted = true
+	var rarity: int = card.definition.rarity
+	if card.controller_is_player:
+		_bump_stat(match_stats["ally_slain_by_rarity"], rarity)
+		_bump_stat(match_stats["ally_slain_by_class"], card_class)
+	else:
+		_bump_stat(match_stats["enemy_slain_by_rarity"], rarity)
+		_bump_stat(match_stats["enemy_slain_by_class"], card_class)
+
+## Adds positive damage to a {ElementType(int) → total} bucket. No-op for non-positive amounts.
+func _record_damage_by_element(bucket: Dictionary, element: Constants.ElementType, amount: int) -> void:
+	if amount <= 0:
+		return
+	bucket[int(element)] = int(bucket.get(int(element), 0)) + amount
+
+## Increments a {key(int) → count} bucket by one.
+func _bump_stat(bucket: Dictionary, key: int) -> void:
+	bucket[key] = int(bucket.get(key, 0)) + 1
+
+## Single chokepoint for "an elemental effect landed on a creature": tallies it for the Stats
+## screen (by element, split into effects inflicted on enemies vs taken by the player) and then
+## emits element_stack_applied for the UI. Every stack application routes through here.
+func _emit_element_stack(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
+	if target.controller_is_player:
+		_bump_stat(match_stats["elements_taken"], int(element))
+	else:
+		_bump_stat(match_stats["elements_inflicted"], int(element))
+	element_stack_applied.emit(target, element, new_count)
+
+## Records HP healed onto the player's own creatures (positive amounts only) toward lifetime
+## healing. No-op for the opponent's creatures or non-positive amounts.
+func _record_healing(card: TCGCardInstance, amount: int) -> void:
+	if amount > 0 and card.controller_is_player:
+		match_stats["player_healing"] += amount
+
+## Tallies creatures the player raised from a graveyard. A resolver result reports "resurrect"
+## and lists the raised creature(s) — now on the resurrector's board — in targets_hit. Counted by
+## CardClass for the player only (player_resurrector true).
+func _count_resurrections(results: Dictionary, player_resurrector: bool) -> void:
+	if not player_resurrector or results.get("special_effect", "") != "resurrect":
+		return
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null or creature.definition == null:
+			continue
+		if creature.controller_is_player and not board_state.find_card_position(creature).is_empty():
+			_bump_stat(match_stats["resurrected_by_class"], int(creature.definition.card_class))
 
 func _cleanup_dead_creatures() -> void:
 	for is_player: bool in [true, false]:
