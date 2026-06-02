@@ -589,6 +589,13 @@ func is_undead() -> bool:
 		return current_living_type == Constants.LivingType.UNDEAD
 	return definition.living_type == Constants.LivingType.UNDEAD
 
+## Returns the creature's effective living type, respecting runtime overrides
+## (e.g. Necromancy / Grave Robbing). Use for heal/repair matrix lookups.
+func get_effective_living_type() -> Constants.LivingType:
+	if _living_type_overridden:
+		return current_living_type
+	return definition.living_type
+
 ## Returns true if this creature can receive healing (not undead).
 func can_heal() -> bool:
 	return not is_undead()

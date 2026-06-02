@@ -15,15 +15,15 @@ const STATS_FILE: String = "stats.json"
 
 ## Campaign tier-unlock prerequisites: tier_id → {tier: prerequisite_tier_id, wins: count}.
 ## "common" has no entry — it is always unlocked.
-##   Odd        ← win 1 Common match
-##   Rare       ← win 5 Odd matches
-##   Exotic     ← win 25 Rare matches
-##   Tournament ← win 10 Exotic matches
+##   Odd        ← win 5 Common bounties
+##   Rare       ← win 10 Odd bounties
+##   Exotic     ← win 15 Rare bounties
+##   Tournament ← win 25 Exotic bounties
 const TIER_PREREQS: Dictionary = {
-	"odd": {"tier": "common", "wins": 1},
-	"rare": {"tier": "odd", "wins": 5},
-	"exotic": {"tier": "rare", "wins": 25},
-	"tournament": {"tier": "exotic", "wins": 10},
+	"odd": {"tier": "common", "wins": 5},
+	"rare": {"tier": "odd", "wins": 10},
+	"exotic": {"tier": "rare", "wins": 15},
+	"tournament": {"tier": "exotic", "wins": 25},
 }
 
 ## Campaign wins keyed by tier_id ("common" / "odd" / "rare" / "exotic" / "tournament").
