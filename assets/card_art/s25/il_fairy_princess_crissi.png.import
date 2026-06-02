@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dr0ojx7nmsb4o"
-path="res://.godot/imported/il_royal_fairy_crissi.png-1b73dc35dce93ec47c5f98e8ed665c77.ctex"
+path="res://.godot/imported/il_fairy_princess_crissi.png-1b73dc35dce93ec47c5f98e8ed665c77.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/il_royal_fairy_crissi.png"
-dest_files=["res://.godot/imported/il_royal_fairy_crissi.png-1b73dc35dce93ec47c5f98e8ed665c77.ctex"]
+source_file="res://assets/card_art/s25/il_fairy_princess_crissi.png"
+dest_files=["res://.godot/imported/il_fairy_princess_crissi.png-1b73dc35dce93ec47c5f98e8ed665c77.ctex"]
 
 [params]
 
