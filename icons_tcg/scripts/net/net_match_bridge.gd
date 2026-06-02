@@ -44,8 +44,10 @@ signal snapshot_received(snapshot: Dictionary)
 ## authoritative match (after validation). The host's match driver consumes this.
 signal remote_action_received(action: Dictionary)
 
-## Emitted on every peer when the match concludes (host broadcasts the result).
-signal match_concluded(result: String)
+## Emitted on every peer when the match concludes (host broadcasts the result). `stats` carries the
+## host-perspective end-of-match summary (turn count, match_stats, final HP, deck counts) so viewers
+## can render the full post-game screen; empty on a bare/early conclude.
+signal match_concluded(result: String, stats: Dictionary)
 
 ## The owning session (for role checks + viewer enumeration). Set by the battle-view controller.
 var session: MultiplayerSession = null
@@ -131,13 +133,14 @@ func broadcast_snapshots() -> void:
 	for viewer_id: int in session.get_viewer_peer_ids():
 		push_snapshot(viewer_id)
 
-## Host: broadcast the final result to all viewers and emit `match_concluded` locally.
-func conclude_match(result: String) -> void:
+## Host: broadcast the final result + end-of-match stats to all viewers and emit `match_concluded`
+## locally. `stats` is the host-perspective summary the post-game screen renders.
+func conclude_match(result: String, stats: Dictionary = {}) -> void:
 	if session == null or session.role != MultiplayerSession.Role.HOST:
 		return
 	if multiplayer.has_multiplayer_peer():
-		_rpc_match_concluded.rpc(result)
-	match_concluded.emit(result)
+		_rpc_match_concluded.rpc(result, stats)
+	match_concluded.emit(result, stats)
 
 ## Client(player) -> Host. The remote player's chosen action, to validate + apply. Runs on the
 ## host. Only the registered PLAYER may submit actions — spectator/unknown input is dropped here;
@@ -163,8 +166,8 @@ func _rpc_snapshot(snapshot: Dictionary) -> void:
 
 ## Host -> all. The match ended.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_match_concluded(result: String) -> void:
-	match_concluded.emit(result)
+func _rpc_match_concluded(result: String, stats: Dictionary) -> void:
+	match_concluded.emit(result, stats)
 
 ## Client(player): send a local action up to the host. Called by the interactive battle UI.
 func submit_action(action: Dictionary) -> void:

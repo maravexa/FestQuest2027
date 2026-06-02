@@ -78,6 +78,9 @@ var _v_your_turn: bool = false
 var _v_active_is_player: bool = false
 var _v_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 var _v_turn: int = 0
+## Guards the viewer's combat auto-end so a single `skip_combat` is relayed per combat turn rather
+## than re-fired on every snapshot while the host's response is in flight. Reset on turn/phase change.
+var _v_combat_autoend_sent: bool = false
 ## Display-only hand instances rebuilt from the latest snapshot (index == host hand index).
 var _viewer_hand_cards: Array[TCGCardInstance] = []
 ## Seconds left on the multiplayer turn clock (-1 = no clock). Viewers tick it down locally
@@ -409,9 +412,14 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	_game_board.board_state = bs
 	_game_board.refresh_full_board()
 
+	var prev_turn: int = _v_turn
+	var prev_phase: Constants.TurnPhase = _v_phase
 	_v_turn = int(snapshot.get("turn", _v_turn))
 	_v_phase = snapshot.get("phase", Constants.TurnPhase.DRAW)
 	_v_your_turn = bool(snapshot.get("your_turn", false))
+	# A new turn or phase clears the once-per-combat auto-end guard (Issue 3).
+	if _v_turn != prev_turn or _v_phase != prev_phase:
+		_v_combat_autoend_sent = false
 	_v_active_is_player = bool(snapshot.get("active_is_player", false))
 	_mp_turn_seconds_left = float(snapshot.get("turn_seconds_left", -1.0))
 	_update_timer_label()
@@ -433,6 +441,14 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 			_v_stance = atk.stance
 			_game_board.highlight_valid_targets([atk], "selected")
 			_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+
+	# Combat-turn assistance for the interactive guest (never the spectator) when no attacker is
+	# mid-selection: auto-end the phase if nothing is left to do (mirrors single-player's auto-skip
+	# in _check_arrow_preview_transition), otherwise paint the attackable creatures yellow (mirrors
+	# the host's _on_combat_action_needed).
+	if not is_spectator and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT and _v_sel != ViewerSel.ATTACKER:
+		if not _viewer_maybe_autoend_combat():
+			_game_board.highlight_valid_targets(_viewer_get_attackers(), "attackable")
 
 	if not is_spectator:
 		_rebuild_viewer_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
@@ -692,6 +708,55 @@ func _viewer_all_creatures(is_player_side: bool) -> Array[TCGCardInstance]:
 	if _game_board == null or _game_board.board_state == null:
 		return empty
 	return _game_board.board_state.get_all_creatures(is_player_side)
+
+## The guest's own creatures that can still attack this combat phase (display-board equivalent of
+## the host's _get_player_attackers). Display instances answer can_attack() from the host snapshot.
+func _viewer_get_attackers() -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for c: TCGCardInstance in _viewer_all_creatures(true):
+		if c != null and c.can_attack():
+			result.append(c)
+	return result
+
+## Relays a single `skip_combat` when the guest has nothing left to do this combat turn — no
+## attackers remain, or no remaining attacker has an enemy creature target or a non-combat action.
+## With apply_remote_skip_combat's undefended-face auto-attack, an empty enemy board is handled by
+## the host. Returns true if it relayed (the caller then skips re-highlighting). Guarded to fire
+## once per combat turn. Mirrors single-player's _check_arrow_preview_transition auto-skip.
+func _viewer_maybe_autoend_combat() -> bool:
+	if _v_combat_autoend_sent or _game_board == null or _game_board.board_state == null:
+		return false
+	var remaining: Array[TCGCardInstance] = _viewer_get_attackers()
+	var should_end: bool = true
+	if not remaining.is_empty():
+		for atk: TCGCardInstance in remaining:
+			if not _game_board.board_state.get_valid_targets(atk, true).is_empty():
+				should_end = false
+				break
+			if _viewer_attacker_has_noncombat_action(atk):
+				should_end = false
+				break
+	if not should_end:
+		return false
+	_v_combat_autoend_sent = true
+	_viewer_submit({"type": "skip_combat"})
+	return true
+
+## True if the attacker has a useful combat action that needs no enemy creature — a HEAL-ability
+## creature with an injured non-MECH ally. Mirrors the heal branch of the host's
+## _attacker_has_ally_or_graveyard_action; GRAVE_ROB/RECYCLE conjure verbs are intentionally not
+## covered for the remote client (already unwired per docs/MULTIPLAYER_LAN.md).
+func _viewer_attacker_has_noncombat_action(attacker: TCGCardInstance) -> bool:
+	if attacker == null or not _creature_has_heal_ability(attacker):
+		return false
+	for ally: TCGCardInstance in _viewer_all_creatures(true):
+		if ally == attacker or ally == null or not ally.is_alive():
+			continue
+		if ally.definition.living_type == Constants.LivingType.MECH:
+			continue
+		if ally.current_hp < ally.max_hp:
+			return true
+	return false
 
 ## Finds the display-only board creature carrying the given stable net id (or null), used to
 ## re-anchor the guest's attacker selection after a snapshot rebuilds the board.
@@ -1010,6 +1075,11 @@ func _collect_opponent_cards() -> Array:
 func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	var side: String = "Your Turn" if is_player else "Opponent's Turn"
 	_combat_log.add_event("--- Turn %d: %s ---" % [turn_num, side], "normal")
+	# Clear any combat leftovers at the turn boundary so the yellow "attackable" highlights and
+	# persistent direct-attack arrows fade regardless of how the prior combat ended (notably the
+	# timeout / undefended auto-attack path, which never routed through a selection-clearing handler).
+	_game_board.clear_all_highlights()
+	_clear_attack_arrows()
 	if not is_player:
 		interaction_state = InteractionState.WAITING
 		_bottom_bar.set_end_phase_visible(false)

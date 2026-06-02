@@ -51,6 +51,11 @@ var _pending_tracers: Array = []
 ## The reused battle scene, in viewer mode (guest / spectator). Snapshots are fed straight in.
 var _viewer_battle: CardBattleController = null
 var _result_overlay: Control = null
+## The PLAYER-client's full post-game screen (built on conclude). Spectators keep the lightweight
+## _result_overlay instead. Seat guilds are captured at setup so the screen can label both sides.
+var _post_game: PostGameController = null
+var _view_player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
+var _view_opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -206,7 +211,25 @@ func _record_flash(card: TCGCardInstance) -> void:
 
 func _on_host_match_ended(result: String) -> void:
 	if bridge != null and is_instance_valid(bridge):
-		bridge.conclude_match(result)
+		bridge.conclude_match(result, _build_conclude_stats())
+
+## Host-perspective end-of-match summary the PLAYER-client renders in its full post-game screen.
+## HP + deck counts also ride snapshots, but sending them here avoids any final-frame lag.
+func _build_conclude_stats() -> Dictionary:
+	if _host_battle == null or _host_battle.match_manager == null:
+		return {}
+	var mm: TCGMatchManager = _host_battle.match_manager
+	var bs: TCGBoardState = mm.board_state
+	var stats: Dictionary = {
+		"turn": mm.current_turn,
+		"match_stats": mm.match_stats,
+	}
+	if bs != null:
+		stats["player_hp"] = bs.player_hp
+		stats["opponent_hp"] = bs.opponent_hp
+		stats["player_deck_count"] = bs.player_deck.size()
+		stats["opponent_deck_count"] = bs.opponent_deck.size()
+	return stats
 
 func _on_host_battle_finished(_result: String, _action: String) -> void:
 	# Any post-game choice on the host (back / play again / forfeit) leaves the LAN match — there
@@ -366,6 +389,10 @@ func _setup_viewer() -> void:
 		opp_name = String(config.get("client_name", "Opponent"))
 		opp_pic = String(config.get("client_pic", ""))
 
+	# Remember the seat guilds so the PLAYER-client's post-game screen can label both sides.
+	_view_player_guild = player_guild
+	_view_opp_guild = opp_guild
+
 	_viewer_battle = CardBattleController.new()
 	_viewer_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	# Guest input is relayed up to the host; spectators leave this unset (no input).
@@ -391,7 +418,7 @@ func _on_snapshot(snapshot: Dictionary) -> void:
 # Match end
 # ---------------------------------------------------------------------------
 
-func _on_match_concluded(result: String) -> void:
+func _on_match_concluded(result: String, stats: Dictionary) -> void:
 	# `result` is "victory"/"defeat" from player 1's (the host's) perspective. Translate for the
 	# recipient's seat.
 	var role: int = session.role if session != null else MultiplayerSession.Role.NONE
@@ -399,12 +426,65 @@ func _on_match_concluded(result: String) -> void:
 	# second overlay on top of it.
 	if role == MultiplayerSession.Role.HOST:
 		return
-	var text: String
 	if role == MultiplayerSession.Role.PLAYER:
-		text = "DEFEAT" if result == "victory" else "VICTORY"
+		# The PLAYER-client gets the full host-style VICTORY/DEFEAT post-game screen.
+		_show_player_post_game(result, stats)
 	else:
-		text = "HOST WINS" if result == "victory" else "OPPONENT WINS"
-	_show_result_overlay(text)
+		# Spectator keeps the lightweight overlay.
+		_show_result_overlay("HOST WINS" if result == "victory" else "OPPONENT WINS")
+
+## Builds the PLAYER-client's full post-game screen (the same PostGameController the host uses),
+## seat-relative: the host-perspective `result` and `stats` are flipped to the client's side.
+func _show_player_post_game(result: String, stats: Dictionary) -> void:
+	if _post_game != null and is_instance_valid(_post_game):
+		_post_game.queue_free()
+	_post_game = PostGameController.new()
+	_post_game.z_index = 200
+	_post_game.viewer_mode = true  # single BACK button; no Play Again / Change Guild / Proceed
+	_post_game.back_requested.connect(func() -> void: exit_requested.emit())
+	add_child(_post_game)
+
+	# Flip the result and the host-perspective stat keys onto the client's seat.
+	var seat_result: String = "defeat" if result == "victory" else "victory"
+	var seat_stats: Dictionary = _flip_stats_for_player(stats.get("match_stats", {}))
+	var board: TCGBoardState = _player_seat_board(stats)
+	_post_game.show_results(
+		seat_result,
+		_view_player_guild,
+		_view_opp_guild,
+		int(stats.get("turn", 0)),
+		board,
+		seat_stats
+	)
+
+## Swaps the host-perspective `player_*`/`opponent_*` stat keys so the PLAYER-client sees its own
+## numbers on its side of the post-game table.
+func _flip_stats_for_player(host_stats: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: Variant in host_stats:
+		var k: String = String(key)
+		var flipped: String = k
+		if k.begins_with("player_"):
+			flipped = "opponent_" + k.substr(7)
+		elif k.begins_with("opponent_"):
+			flipped = "player_" + k.substr(9)
+		out[flipped] = host_stats[key]
+	return out
+
+## A board state for the post-game stat rows (deck counts + final HP), seen from the client's seat.
+## The live display board is already client-perspective (its player_/opponent_ deck + HP map to the
+## guest's seat); we only overlay the authoritative final HP from the conclude payload (host-
+## perspective, so flipped) to avoid any last-frame snapshot lag on the killing blow.
+func _player_seat_board(stats: Dictionary) -> TCGBoardState:
+	var board: TCGBoardState = null
+	if _viewer_battle != null and _viewer_battle._game_board != null:
+		board = _viewer_battle._game_board.board_state
+	if board == null:
+		board = TCGBoardState.new()
+	if stats.has("player_hp"):
+		board.player_hp = int(stats.get("opponent_hp", board.player_hp))
+		board.opponent_hp = int(stats.get("player_hp", board.opponent_hp))
+	return board
 
 func _show_result_overlay(text: String) -> void:
 	if _result_overlay != null and is_instance_valid(_result_overlay):
