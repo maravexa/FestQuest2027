@@ -33,8 +33,7 @@ var _attack_toggles: Dictionary = {}  ## TCGCardInstance → bool (true = attack
 var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is launching
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
 var _is_processing_input: bool = false
-var _special_targeting_enemies: bool = false  ## True when a targeted special needs an enemy target
-var _special_targeting_both: bool = false  ## True when a targeted special may hit either side
+var _special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES  ## Target type of the special being aimed while in PLAY_CHOOSING_TARGET
 
 # ---------------------------------------------------------------------------
 # Viewer mode (LAN multiplayer guest / spectator)
@@ -537,6 +536,7 @@ func _viewer_clear_selection() -> void:
 		_hand_area.deselect_all()
 	if _game_board != null:
 		_game_board.clear_all_highlights()
+	_clear_hover_damage_preview()
 
 func _viewer_submit(action: Dictionary) -> void:
 	if viewer_action_submitter.is_valid():
@@ -576,8 +576,17 @@ func _viewer_on_hand_card_clicked(hand_index: int) -> void:
 			_game_board.highlight_valid_targets(_viewer_all_creatures(true), "valid_target")
 		Constants.CardClass.SPECIAL:
 			_v_sel = ViewerSel.HAND_SPECIAL
-			_game_board.highlight_valid_targets(_viewer_all_creatures(true), "valid_target")
-			_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+			# Same per-type highlighting as the host: foes red, friendlies green, faces lit for
+			# SELF_PLAYER / ENEMY_PLAYER. The local player (bottom side) is always the caster.
+			var stt: Constants.SpecialTarget = _viewer_hand_cards[hand_index].definition.special_target_type
+			if SpecialResolver.highlights_enemy_creatures(stt):
+				_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+			if SpecialResolver.highlights_ally_creatures(stt):
+				_game_board.highlight_valid_targets(_viewer_all_creatures(true), "heal_living")
+			if SpecialResolver.targets_self_face(stt):
+				_game_board.highlight_identity(true, "valid_target")
+			if SpecialResolver.targets_enemy_face(stt):
+				_game_board.highlight_identity(false, "valid_target")
 		_:
 			_v_sel = ViewerSel.NONE
 
@@ -595,8 +604,15 @@ func _viewer_on_board_slot_clicked(slot_index: int, is_front_row: bool, is_playe
 					_viewer_submit({"type": "equip", "hand_index": _v_hand_index, "target_inst": gtarget.net_id})
 			ViewerSel.HAND_SPECIAL:
 				var starget: TCGCardInstance = _viewer_creature_at(is_player_side, is_front_row, slot_index)
-				if starget != null:
-					_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": starget.net_id})
+				if starget != null and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
+					var stt: Constants.SpecialTarget = _viewer_hand_cards[_v_hand_index].definition.special_target_type
+					var v_side_ok: bool = (is_player_side and SpecialResolver.highlights_ally_creatures(stt)) \
+						or (not is_player_side and SpecialResolver.highlights_enemy_creatures(stt))
+					if v_side_ok:
+						# AoE specials hit the whole side — send no target (-1); the host resolver
+						# iterates the side. Single / splash send the clicked creature's inst id.
+						var inst_id: int = -1 if SpecialResolver.is_aoe(stt) else starget.net_id
+						_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": inst_id})
 			_:
 				pass
 	elif _v_phase == Constants.TurnPhase.COMBAT:
@@ -636,8 +652,19 @@ func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is
 		viewer_action_submitter.call({"type": "stance", "attacker_inst": _v_attacker_inst, "stance": int(_v_stance)})
 
 func _viewer_on_identity_clicked(p_is_player: bool) -> void:
+	if is_spectator:
+		return
+	# Face-targeting specials (SELF_PLAYER / ENEMY_PLAYER) confirm on the matching identity square.
+	if _v_sel == ViewerSel.HAND_SPECIAL and _v_your_turn and _v_phase == Constants.TurnPhase.PLAY \
+			and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
+		var stt: Constants.SpecialTarget = _viewer_hand_cards[_v_hand_index].definition.special_target_type
+		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(stt)) \
+			or (not p_is_player and SpecialResolver.targets_enemy_face(stt))
+		if face_ok:
+			_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": -1})
+		return
 	# Clicking the enemy face with an attacker selected is a direct attack.
-	if is_spectator or _v_sel != ViewerSel.ATTACKER or p_is_player:
+	if _v_sel != ViewerSel.ATTACKER or p_is_player:
 		return
 	_viewer_submit({"type": "direct", "attacker_inst": _v_attacker_inst})
 
@@ -810,8 +837,7 @@ func _refresh_after_action() -> void:
 	_bottom_bar.update_hand_count(hand.size())
 
 func _cancel_current_selection() -> void:
-	_special_targeting_both = false
-	_special_targeting_enemies = false
+	_clear_hover_damage_preview()
 	match interaction_state:
 		InteractionState.PLAY_IDLE, \
 		InteractionState.PLAY_CARD_SELECTED, \
@@ -1555,20 +1581,12 @@ func _select_hand_card(hand_index: int) -> void:
 				_combat_log.add_event("Already played a Special this turn", "warning")
 				_cancel_current_selection()
 				return
-			var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
-			if SpecialResolver.is_targeted(target_type):
-				# Targeted special — highlight valid targets and wait for player to pick
-				_highlight_special_targets_by_type(card, target_type)
-				interaction_state = InteractionState.PLAY_CHOOSING_TARGET
-			else:
-				# Untargeted — play immediately
-				var success: bool = match_manager.request_play_special(selected_hand_index, null)
-				if success:
-					_cancel_current_selection()
-					_refresh_after_action()
-				else:
-					_combat_log.add_event("Cannot play that special", "warning")
-					_cancel_current_selection()
+			# Unified flow: EVERY special goes through a targeting phase (matching the multiplayer
+			# client) so the player picks a target and sees the translucent damage tracers before
+			# committing — single-player and host included.
+			_special_target_type = SpecialResolver.get_target_type(card.definition)
+			_highlight_special_targets_by_type(card, _special_target_type)
+			interaction_state = InteractionState.PLAY_CHOOSING_TARGET
 
 		_:
 			interaction_state = InteractionState.PLAY_CARD_SELECTED
@@ -1621,17 +1639,21 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		return
 
 	if _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
-		# Targeted special: validate correct side was clicked (either side is valid for both-sides specials)
-		if not _special_targeting_both:
-			var want_player_side: bool = not _special_targeting_enemies
-			if is_player != want_player_side:
-				return  # Wrong side clicked — don't cancel, let player try again
+		var tt: Constants.SpecialTarget = _special_target_type
 		var special_row: Array = match_manager.board_state.get_front_row(is_player) if is_front_row else match_manager.board_state.get_back_row(is_player)
 		if slot_index < 0 or slot_index >= special_row.size():
 			return
-		var special_target: TCGCardInstance = special_row[slot_index] as TCGCardInstance
-		if special_target == null:
-			return
+		var clicked: TCGCardInstance = special_row[slot_index] as TCGCardInstance
+		if clicked == null:
+			return  # Empty slot — don't cancel, let the player try another target
+		# The clicked creature must sit on a side this special accepts.
+		var side_ok: bool = (is_player and SpecialResolver.highlights_ally_creatures(tt)) \
+			or (not is_player and SpecialResolver.highlights_enemy_creatures(tt))
+		if not side_ok:
+			return  # Wrong side clicked — let the player try again
+		# AoE specials hit a whole side — the specific creature is irrelevant, so resolve with no
+		# explicit target (the resolver iterates the side). Single / splash pass the clicked creature.
+		var special_target: TCGCardInstance = null if SpecialResolver.is_aoe(tt) else clicked
 		var success: bool = match_manager.request_play_special(selected_hand_index, special_target)
 		if success:
 			_cancel_current_selection()
@@ -1720,20 +1742,17 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	_game_board.highlight_valid_targets(valid, "gear_valid")
 
 func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Constants.SpecialTarget) -> void:
-	_special_targeting_both = SpecialResolver.targets_both_sides(target_type)
-	if _special_targeting_both:
-		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
-		_game_board.highlight_valid_targets(allies, "heal_living")
-		_game_board.highlight_valid_targets(enemies, "valid_target")
-		return
-	_special_targeting_enemies = SpecialResolver.targets_enemy_side(target_type)
-	if _special_targeting_enemies:
-		var enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
-		_game_board.highlight_valid_targets(enemies, "valid_target")
-	else:
-		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-		_game_board.highlight_valid_targets(allies, "heal_living")
+	# Enemy-targeting specials paint the foes red; ally / heal / buff specials paint friendlies
+	# green; SINGLE_ANY lights both. Face specials (SELF_PLAYER / ENEMY_PLAYER) light the matching
+	# identity square instead, since they have no board creature to pick.
+	if SpecialResolver.highlights_enemy_creatures(target_type):
+		_game_board.highlight_valid_targets(match_manager.board_state.get_all_creatures(false), "valid_target")
+	if SpecialResolver.highlights_ally_creatures(target_type):
+		_game_board.highlight_valid_targets(match_manager.board_state.get_all_creatures(true), "heal_living")
+	if SpecialResolver.targets_self_face(target_type):
+		_game_board.highlight_identity(true, "valid_target")
+	if SpecialResolver.targets_enemy_face(target_type):
+		_game_board.highlight_identity(false, "valid_target")
 
 # ---------------------------------------------------------------------------
 # COMBAT phase player interactions
@@ -2318,6 +2337,21 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 	if is_viewer:
 		_viewer_on_identity_clicked(p_is_player)
 		return
+	# Face-targeting specials (SELF_PLAYER / ENEMY_PLAYER) are confirmed by clicking the matching
+	# identity square during the targeting phase — they have no board creature to pick.
+	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
+			and _selected_card != null \
+			and _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
+		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(_special_target_type)) \
+			or (not p_is_player and SpecialResolver.targets_enemy_face(_special_target_type))
+		if face_ok:
+			if match_manager.request_play_special(selected_hand_index, null):
+				_cancel_current_selection()
+				_refresh_after_action()
+			else:
+				_combat_log.add_event("Cannot play that special", "warning")
+				_cancel_current_selection()
+		return
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
 		if selected_attacker == null:
 			return
@@ -2508,8 +2542,13 @@ func _execute_player_recycle(source_is_player: bool, chosen: TCGCardInstance) ->
 
 func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if is_viewer:
-		# Read-only board info preview from the snapshot-built state (no damage tracer).
 		var vc: TCGCardInstance = _viewer_creature_at(is_player, is_front_row, slot_index)
+		# While aiming a special, draw the same translucent affected-creature tracers as the host,
+		# built from the snapshot board state (the local player is always the caster: bottom side).
+		if _v_sel == ViewerSel.HAND_SPECIAL and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
+			_update_special_hover_preview(vc, _viewer_hand_cards[_v_hand_index], _game_board.board_state, true)
+			return
+		# Otherwise a read-only board info preview from the snapshot-built state (no damage tracer).
 		if vc != null and _card_preview != null:
 			_card_preview.queue_preview(vc, _game_board.get_slot_global_position(slot_index, is_front_row, is_player))
 		return
@@ -2521,6 +2560,15 @@ func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> v
 	# (splash/momentum aware) so the player can preview the hit before committing.
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and selected_attacker != null:
 		_update_hover_damage_preview(creature)
+		return
+
+	# While aiming a special, hovering shows translucent tracers from the player square to every
+	# creature the special would affect (single, splash, or whole-side AoE) — same tracer style as
+	# the attack targeting flow.
+	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
+			and _selected_card != null \
+			and _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
+		_update_special_hover_preview(creature, _selected_card, match_manager.board_state, true)
 		return
 
 	# Suppress the card info preview during the other active selection states — it
@@ -2623,6 +2671,46 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 func _clear_hover_damage_preview() -> void:
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_preview_arrows()
+
+## Draws translucent preview tracer(s) from the caster's identity square to every creature (or
+## face) the selected special would affect — single target, splash spread, or whole-side AoE.
+## Shared by single-player / host (live match board) and the multiplayer client (snapshot board);
+## the caller passes the board state and which side is casting. Tracers originate from the player
+## square exactly like the committed special-damage arrows do.
+func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstance,
+		board_state: TCGBoardState, caster_is_player: bool) -> void:
+	_clear_hover_damage_preview()
+	if _attack_arrows_overlay == null or card == null or board_state == null:
+		return
+	var entries: Array[Dictionary] = SpecialResolver.get_targeting_preview(
+		card.definition, hovered, board_state, caster_is_player)
+	if entries.is_empty():
+		return
+	var origin: Vector2 = _game_board.get_identity_global_center(caster_is_player)
+	if origin == Vector2.ZERO:
+		return
+	var element: Constants.ElementType = _special_preview_element(card)
+	var arrows: Array[Dictionary] = []
+	for entry: Dictionary in entries:
+		var to_pos: Vector2
+		if entry.get("face", false):
+			to_pos = _game_board.get_identity_global_center(bool(entry["is_player"]))
+		else:
+			to_pos = _game_board.get_card_global_center(entry["creature"] as TCGCardInstance)
+		if to_pos == Vector2.ZERO:
+			continue
+		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": element})
+	if not arrows.is_empty():
+		_attack_arrows_overlay.set_preview_arrows(arrows)
+
+## Tracer color for a special preview: beneficial (ally / self) specials read green (HEAL); all
+## others use the special's own attack element so the preview matches the committed damage arrow.
+func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
+	var tt: Constants.SpecialTarget = card.definition.special_target_type
+	if tt in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.SINGLE_ALLY,
+			Constants.SpecialTarget.SPLASH_ALLY, Constants.SpecialTarget.SELF_PLAYER]:
+		return Constants.ElementType.HEAL
+	return card.get_active_element()
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if is_viewer:

@@ -507,6 +507,107 @@ static func get_target_type(card_def: CardDefinition) -> Constants.SpecialTarget
 	return card_def.special_target_type
 
 
+# ---------------------------------------------------------------------------
+# Unified targeting helpers (UI). Every special now goes through a targeting phase,
+# so these describe which board squares to highlight / accept and what the hover
+# tracers should point at. Distinct from is_targeted()/targets_enemy_side() above,
+# which the AI uses to gate single-target picking.
+# ---------------------------------------------------------------------------
+
+## True if the special highlights / accepts ENEMY creatures (single, splash, AoE, or either side).
+static func highlights_enemy_creatures(target_type: Constants.SpecialTarget) -> bool:
+	return target_type in [
+		Constants.SpecialTarget.SINGLE_ENEMY,
+		Constants.SpecialTarget.SPLASH_ENEMY,
+		Constants.SpecialTarget.ALL_ENEMIES,
+		Constants.SpecialTarget.SINGLE_ANY,
+	]
+
+
+## True if the special highlights / accepts FRIENDLY creatures (single, splash, AoE, or either side).
+static func highlights_ally_creatures(target_type: Constants.SpecialTarget) -> bool:
+	return target_type in [
+		Constants.SpecialTarget.SINGLE_ALLY,
+		Constants.SpecialTarget.SPLASH_ALLY,
+		Constants.SpecialTarget.ALL_ALLIES,
+		Constants.SpecialTarget.SINGLE_ANY,
+	]
+
+
+## True if the special is confirmed by clicking the caster's OWN identity square — player-side
+## effects with no board creature to pick (e.g. the resurrection specials raise from a graveyard).
+static func targets_self_face(target_type: Constants.SpecialTarget) -> bool:
+	return target_type == Constants.SpecialTarget.SELF_PLAYER
+
+
+## True if the special is confirmed by clicking the OPPONENT'S identity square (direct face damage).
+static func targets_enemy_face(target_type: Constants.SpecialTarget) -> bool:
+	return target_type == Constants.SpecialTarget.ENEMY_PLAYER
+
+
+## True for whole-side AoE specials. The player still picks a target square (per design), but the
+## specific creature is irrelevant — the effect hits every creature on the side — so the resolved
+## target is passed as null and the resolver iterates the whole side.
+static func is_aoe(target_type: Constants.SpecialTarget) -> bool:
+	return target_type in [
+		Constants.SpecialTarget.ALL_ENEMIES,
+		Constants.SpecialTarget.ALL_ALLIES,
+	]
+
+
+## Returns the board positions a special would affect, for drawing translucent hover-preview
+## tracers (one per affected creature / face) from the caster's identity square. Each entry is:
+##   {"creature": TCGCardInstance}      — a board creature the special touches
+##   {"face": true, "is_player": bool}  — an identity square (SELF_PLAYER / ENEMY_PLAYER)
+## `hovered` is the creature under the cursor (may be null). Single / splash specials only resolve
+## a preview when a valid creature is hovered; AoE and face specials ignore `hovered` entirely and
+## always return their full affected set so the player sees every tracer at once.
+static func get_targeting_preview(
+	card_def: CardDefinition,
+	hovered: TCGCardInstance,
+	board_state: TCGBoardState,
+	is_player: bool
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
+	var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player)
+	match card_def.special_target_type:
+		Constants.SpecialTarget.ALL_ENEMIES:
+			for c: TCGCardInstance in enemies:
+				if c.is_alive():
+					out.append({"creature": c})
+		Constants.SpecialTarget.ALL_ALLIES:
+			for c: TCGCardInstance in allies:
+				if c.is_alive():
+					out.append({"creature": c})
+		Constants.SpecialTarget.SINGLE_ENEMY:
+			if hovered != null and hovered.is_alive() and enemies.has(hovered):
+				out.append({"creature": hovered})
+		Constants.SpecialTarget.SINGLE_ALLY:
+			if hovered != null and hovered.is_alive() and allies.has(hovered):
+				out.append({"creature": hovered})
+		Constants.SpecialTarget.SINGLE_ANY:
+			if hovered != null and hovered.is_alive() and (allies.has(hovered) or enemies.has(hovered)):
+				out.append({"creature": hovered})
+		Constants.SpecialTarget.SPLASH_ENEMY:
+			if hovered != null and hovered.is_alive() and enemies.has(hovered):
+				out.append({"creature": hovered})
+				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, not is_player):
+					if adj.is_alive():
+						out.append({"creature": adj})
+		Constants.SpecialTarget.SPLASH_ALLY:
+			if hovered != null and hovered.is_alive() and allies.has(hovered):
+				out.append({"creature": hovered})
+				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, is_player):
+					if adj.is_alive():
+						out.append({"creature": adj})
+		Constants.SpecialTarget.SELF_PLAYER:
+			out.append({"face": true, "is_player": is_player})
+		Constants.SpecialTarget.ENEMY_PLAYER:
+			out.append({"face": true, "is_player": not is_player})
+	return out
+
+
 ## Returns true if this special card draws from a graveyard as its source.
 ## is_player: the side playing the card (false = AI).
 ## The source graveyard differs per card: steal specials read the opponent's
