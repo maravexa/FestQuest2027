@@ -90,6 +90,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	# _sibling() for why.
 	_sibling("CurrencyMgr").reset_for_new_profile(STARTER_DOUBLOONS)
 	_sibling("StatsMgr").reset_for_new_profile()
+	_sibling("AchievementMgr").reset_for_new_profile()
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("CardCollectionMgr").reset_for_new_profile(starter_deck_path)
 
@@ -124,6 +125,7 @@ func delete_active_profile() -> void:
 	# Drop all in-memory progress so the next first run starts clean.
 	_sibling("CurrencyMgr").reset_for_new_profile(0)
 	_sibling("StatsMgr").reset_for_new_profile()
+	_sibling("AchievementMgr").reset_for_new_profile()
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("CardCollectionMgr").reset_for_new_profile("")
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")

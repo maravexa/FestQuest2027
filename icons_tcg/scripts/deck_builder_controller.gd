@@ -1025,6 +1025,9 @@ func _on_buy_pressed() -> void:
 	_refresh_shop_info()
 	_show_shop_status("Bought '%s' for %d doubloons." % [
 		_selected_card_def.card_name, price], true)
+	# Buying cards can complete a collection achievement (e.g. "Collect all Season 25 common
+	# cards"); re-check so the unlock and its popup fire immediately.
+	get_node("/root/AchievementMgr").check_all()
 
 func _on_sell_pressed() -> void:
 	if _selected_card_def == null:

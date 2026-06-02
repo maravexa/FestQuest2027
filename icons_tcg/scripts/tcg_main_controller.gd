@@ -16,6 +16,9 @@ extends PanelContainer
 func _stats() -> Node:
 	return get_node("/root/StatsMgr")
 
+func _achievements() -> Node:
+	return get_node("/root/AchievementMgr")
+
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
@@ -74,6 +77,15 @@ func _ready() -> void:
 	_setup_tcg_menu_styling()
 	_profile_bar = ProfileBar.new()
 	add_child(_profile_bar)
+
+	# The achievement-unlock popup floats above every Icons & Minions screen. Mounting it once
+	# here (the Icons TCG root) covers the menus, the Campaign board, battles, the shop / deck
+	# builder, and the Player Profile, since all of those live under this controller.
+	add_child(AchievementPopup.new())
+
+	# Opening the game is a chance to catch up any achievements already earned (e.g. on a
+	# profile that progressed before this update shipped).
+	_achievements().check_all()
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
@@ -472,6 +484,8 @@ func _on_guild_select_start(config: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _start_battle(config: Dictionary) -> void:
+	# Loading a new gamemode is one of the checkpoints where new achievements can surface.
+	_achievements().check_all()
 	_hide_current_menu()
 	# The profile/doubloon top bar belongs on the title and Campaign screens, not in the
 	# game view — hide it for the duration of the match (restored in _on_battle_finished).
@@ -531,6 +545,10 @@ func _on_battle_finished(result: String, action: String) -> void:
 		_stats().record_match_result(false)
 		if _campaign_mode and _campaign_tier_id != "":
 			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+
+	# Exiting a gamemode after a win or loss is a checkpoint for new achievements: by now the
+	# match's wins/losses, damage, and elemental tallies have all been folded into StatsMgr.
+	_achievements().check_all()
 
 	if _battle_instance:
 		_battle_instance.queue_free()

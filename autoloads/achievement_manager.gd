@@ -1,0 +1,233 @@
+## AchievementMgr — per-profile Icons & Minions achievement tracking.
+##
+## Owns the achievement roster (the single source of truth shared by the Player Profile's
+## Achievements tab and the in-game unlock popups) and the set of achievements the active
+## profile has unlocked. Conditions are evaluated against StatsMgr (campaign progress,
+## damage, elemental effects) and CardCollectionMgr (collection completion) on demand.
+##
+## Persists to user://profiles/<id>/achievements.json immediately on every change so it
+## survives restarts independent of save slots — mirroring StatsMgr / CurrencyMgr.
+##
+## Registered as an autoload AFTER StatsMgr / CardCollectionMgr so it can resolve them and
+## the active profile path in its own _ready().
+extends Node
+
+## Emitted once per achievement the moment it transitions from locked to unlocked. The
+## in-game popup listens for this to slide a notification up from the bottom bar.
+signal achievement_unlocked(id: StringName, title: String, description: String)
+
+## Emitted whenever the unlocked set changes (one or more unlocks), so any open screen can
+## refresh its locked/unlocked styling.
+@warning_ignore("unused_signal")
+signal achievements_changed
+
+## Standalone per-profile persistence file name (resolved against the active profile dir).
+const ACHIEVEMENTS_FILE: String = "achievements.json"
+
+## The achievement roster, in display order. Each entry carries a stable StringName `id`
+## (the persistence + unlock key), the bold all-caps `title`, and the `description` of how
+## to unlock it. The `id` also selects the unlock condition in _is_condition_met().
+const ROSTER: Array[Dictionary] = [
+	{"id": &"oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode"},
+	{"id": &"rare_bird", "title": "Rare Bird", "description": "Unlock Season 25 Rare Bounties in Campaign mode"},
+	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode"},
+	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
+	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
+	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
+	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
+	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
+	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
+	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 100 Burn pips"},
+	{"id": &"frosty", "title": "Frosty", "description": "Inflict 100 Freeze pips"},
+	{"id": &"sparky", "title": "Sparky", "description": "Inflict 100 Shock pips"},
+	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 100 Poison pips"},
+	{"id": &"shredder", "title": "Shredder", "description": "Inflict 100 Shred pips"},
+	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 100 Hex pips"},
+	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 100 HP"},
+	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 100 Sanguine pips"},
+	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
+	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
+	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards"},
+	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards"},
+	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
+	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
+]
+
+## Unlocked achievement ids, stored as a set: { id_string: true }.
+var _unlocked: Dictionary = {}
+
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
+func _ready() -> void:
+	if _profile().has_profile():
+		_load_from_disk()
+
+## Reaches the sibling profile-cluster autoloads through the scene tree rather than their
+## global autoload identifiers. Those managers form a cyclic dependency cluster whose
+## compile-time global identifiers resolve non-deterministically as "Identifier not found"
+## (see profile_manager.gd::_sibling for the full rationale). The /root/ lookups resolve at
+## runtime — every one of these is registered before this autoload.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
+func _stats() -> Node:
+	return get_node("/root/StatsMgr")
+
+func _collection() -> Node:
+	return get_node("/root/CardCollectionMgr")
+
+func _card_db() -> Node:
+	return get_node("/root/CardDatabase")
+
+## Clears unlocked achievements for a freshly created (or deleted) profile and persists the
+## empty state. Called by ProfileMgr.
+func reset_for_new_profile() -> void:
+	_unlocked.clear()
+	_save_to_disk()
+	achievements_changed.emit()
+
+# ---------------------------------------------------------------------------
+# Queries (consumed by the Player Profile Achievements tab)
+# ---------------------------------------------------------------------------
+
+## The achievement roster, in display order. Copy, safe to iterate.
+func get_roster() -> Array[Dictionary]:
+	return ROSTER.duplicate(true)
+
+## True when the achievement with the given id has been unlocked on this profile.
+func is_unlocked(id: StringName) -> bool:
+	return bool(_unlocked.get(str(id), false))
+
+## Count of achievements unlocked on this profile.
+func get_unlocked_count() -> int:
+	return _unlocked.size()
+
+# ---------------------------------------------------------------------------
+# Unlock checking
+# ---------------------------------------------------------------------------
+
+## Re-evaluates every still-locked achievement's condition and unlocks any that are now met,
+## emitting achievement_unlocked for each. Called whenever progress could have advanced:
+## loading a gamemode, leaving one after a win/loss, and after buying cards. No-op when no
+## profile is active. Persists once for the whole batch.
+func check_all() -> void:
+	if not _profile().has_profile():
+		return
+	var newly: Array[Dictionary] = []
+	for entry: Dictionary in ROSTER:
+		var id: StringName = entry["id"]
+		if bool(_unlocked.get(str(id), false)):
+			continue
+		if _is_condition_met(id):
+			_unlocked[str(id)] = true
+			newly.append(entry)
+	if newly.is_empty():
+		return
+	_save_to_disk()
+	achievements_changed.emit()
+	for entry: Dictionary in newly:
+		achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
+
+## Evaluates a single achievement's unlock condition against the live stats / collection.
+## "what_a_stunner" has no stat source yet (stuns are not tracked), so it stays locked until
+## one exists rather than unlocking spuriously.
+func _is_condition_met(id: StringName) -> bool:
+	match id:
+		&"oddball":
+			return _stats().is_tier_unlocked("odd")
+		&"rare_bird":
+			return _stats().is_tier_unlocked("rare")
+		&"born_to_the_purple":
+			return _stats().is_tier_unlocked("exotic")
+		&"enter_the_arena":
+			return _stats().is_tier_unlocked("tournament")
+		&"grand_champion":
+			return _stats().get_campaign_wins("tournament") >= 1
+		&"first_blood":
+			return _stats().get_total_campaign_wins() >= 1
+		&"the_100":
+			return _stats().get_total_campaign_wins() >= 100
+		&"over_9000":
+			return _stats().get_total_damage_dealt() >= 9001
+		&"card_collector":
+			return _all_s25_collected([])
+		&"burnanator":
+			return _element_inflicted(Constants.ElementType.FIRE) >= 100
+		&"frosty":
+			return _element_inflicted(Constants.ElementType.FROST) >= 100
+		&"sparky":
+			return _element_inflicted(Constants.ElementType.STORM) >= 100
+		&"aqua_tofana":
+			return _element_inflicted(Constants.ElementType.POISON) >= 100
+		&"shredder":
+			return _element_inflicted(Constants.ElementType.SHRED) >= 100
+		&"sabrina":
+			return _element_inflicted(Constants.ElementType.HEX) >= 100
+		&"the_doctor":
+			return _stats().get_total_healing() >= 100
+		&"team_edward":
+			return _element_inflicted(Constants.ElementType.SANGUINE) >= 100
+		&"what_a_stunner":
+			return false
+		&"you_cant_win_em_all":
+			return _stats().get_total_campaign_losses() >= 1
+		&"commoner":
+			return _all_s25_collected([Constants.Rarity.COMMON])
+		&"odd_one_out":
+			return _all_s25_collected([Constants.Rarity.ODD])
+		&"cards_rare":
+			return _all_s25_collected([Constants.Rarity.RARE])
+		&"collector_exotica":
+			return _all_s25_collected([Constants.Rarity.EXOTIC])
+	return false
+
+## Total elemental effects of one ElementType the player has inflicted on enemies this profile.
+func _element_inflicted(element: int) -> int:
+	return int(_stats().get_elements_inflicted().get(element, 0))
+
+## True when every Season 25 card matching `rarities` is owned. An empty `rarities` means
+## "every rarity". Returns false when the query is empty so an unseeded database never trips
+## a collection achievement.
+func _all_s25_collected(rarities: Array) -> bool:
+	# Untyped Array: the call goes through an untyped /root node, so the typed return can't be
+	# assigned straight into an Array[CardDefinition] without a conversion error.
+	var cards: Array = _card_db().query([Constants.Season.S25], rarities)
+	if cards.is_empty():
+		return false
+	for card: CardDefinition in cards:
+		if not _collection().has_card(card.id):
+			return false
+	return true
+
+# ---------------------------------------------------------------------------
+# Standalone disk persistence (per-profile, independent of save slots)
+# ---------------------------------------------------------------------------
+
+func _save_to_disk() -> void:
+	if not _profile().has_profile():
+		return
+	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_warning("AchievementMgr: cannot write achievements to '%s'" % path)
+		return
+	file.store_string(JSON.stringify({"unlocked": _unlocked.keys()}, "\t"))
+	file.close()
+
+func _load_from_disk() -> void:
+	_unlocked.clear()
+	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
+	if not FileAccess.file_exists(path):
+		return
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("AchievementMgr: cannot read achievements from '%s'" % path)
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		for id: Variant in (parsed as Dictionary).get("unlocked", []):
+			_unlocked[str(id)] = true
