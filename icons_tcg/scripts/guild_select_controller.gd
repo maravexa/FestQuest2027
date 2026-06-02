@@ -564,13 +564,21 @@ func _deck_representative_guild(deck: DeckDefinition) -> Constants.GuildFaction:
 
 func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
 	var guild_name: String = Constants.GuildFaction.keys()[guild].to_lower()
-	var path := "res://shared/data/decks/starter_decks/%s_starter.tres" % guild_name
-	if ResourceLoader.exists(path):
-		return load(path) as DeckDefinition
+	# S25 guilds carry a faction-named deck in s25_starter_decks/ (e.g. bards_college.tres); S26
+	# guilds keep their "<guild>_starter.tres" deck in s26_starter_decks/. Probe both layouts.
+	var candidates: Array[String] = [
+		"res://shared/data/decks/s25_starter_decks/%s.tres" % guild_name,
+		"res://shared/data/decks/s26_starter_decks/%s_starter.tres" % guild_name,
+	]
+	for path: String in candidates:
+		if ResourceLoader.exists(path):
+			return load(path) as DeckDefinition
 
-	for filename: String in DirAccess.get_files_at("res://shared/data/decks/starter_decks/"):
-		if filename.ends_with("_starter.tres") and guild_name in filename:
-			return load("res://shared/data/decks/starter_decks/" + filename) as DeckDefinition
+	# Fallback: scan both starter directories for any file matching the guild name.
+	for dir_path: String in ["res://shared/data/decks/s25_starter_decks/", "res://shared/data/decks/s26_starter_decks/"]:
+		for filename: String in DirAccess.get_files_at(dir_path):
+			if filename.ends_with(".tres") and guild_name in filename:
+				return load(dir_path + filename) as DeckDefinition
 
 	push_warning("No starter deck found for guild: %s" % guild_name)
 	return null

@@ -8,7 +8,7 @@
 ##   unlock <tier>         — unlock a Campaign bounty tier: odd | rare | exotic | tournament
 ##   cardcollector         — add 5 copies of every card to the collection (unlocks all cards)
 ##   opensesame            — unlock everything: all Season 25 bounty tiers, 5 copies of every
-##                           card, and 1,000,000 doubloons
+##                           card, 1,000,000 doubloons, and the default decks added to your decks
 ##   help                  — list the available commands
 ##   clear                 — clear the output log
 ##
@@ -30,6 +30,11 @@ const SOURCE: String = "dev_console"
 
 ## Campaign tiers `unlock` accepts. "common" is always unlocked, so it is not a target here.
 const UNLOCKABLE_TIERS: PackedStringArray = ["odd", "rare", "exotic", "tournament"]
+
+## Directory of default decks `opensesame` copies into the player's saved decks. The Exotic group
+## holds one of each themed deck; its Tournament twin carries the same names, so this one folder
+## grants every unique default deck exactly once.
+const DEFAULT_DECKS_DIR: String = "res://shared/data/decks/exotic/"
 
 var _output: RichTextLabel = null
 var _input: LineEdit = null
@@ -213,24 +218,45 @@ func _cmd_cardcollector() -> void:
 	_success("unlocked all cards: granted %d copies each of %d cards." % [CARD_COLLECTOR_COPIES, granted])
 
 ## opensesame — unlock everything: every Season 25 Campaign bounty tier, 5 copies of every card,
-## and 1,000,000 doubloons. A one-shot "give me the whole game" cheat.
+## 1,000,000 doubloons, and the default decks added to the player's saved decks. A one-shot
+## "give me the whole game" cheat.
 func _cmd_opensesame() -> void:
 	for tier: String in UNLOCKABLE_TIERS:
 		_stats().unlock_campaign_tier(tier)
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
+	var decks_added: int = _grant_default_decks()
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	_success("unlocked everything: all Campaign tiers, %d copies each of %d cards, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
-		CARD_COLLECTOR_COPIES, granted, OPENSESAME_DOUBLOONS,
+	_success("unlocked everything: all Campaign tiers, %d copies each of %d cards, %d default decks, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
+		CARD_COLLECTOR_COPIES, granted, decks_added, OPENSESAME_DOUBLOONS,
 		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]
 	])
+
+## Copies every default deck (the Exotic group) into the player's saved decks so opensesame yields
+## a ready-to-play deck list. Each deck is duplicated before being handed to DeckMgr — never the
+## shared on-disk resource — and DeckMgr replaces any saved deck of the same name. Returns the
+## number of decks added.
+func _grant_default_decks() -> int:
+	var added: int = 0
+	for fname: String in DirAccess.get_files_at(DEFAULT_DECKS_DIR):
+		if not fname.ends_with(".tres"):
+			continue
+		var deck: DeckDefinition = load(DEFAULT_DECKS_DIR + fname) as DeckDefinition
+		if deck == null:
+			continue
+		var copy: DeckDefinition = DeckDefinition.new()
+		copy.deck_name = deck.deck_name
+		copy.card_ids = deck.card_ids.duplicate()
+		DeckMgr.save_deck(copy)
+		added += 1
+	return added
 
 func _cmd_help() -> void:
 	_echo("[color=#9AD8FF]Available commands:[/color]")
 	_echo("  [color=#FFD24A]ilovemoney[/color] <amount>   add <amount> doubloons to the purse")
 	_echo("  [color=#FFD24A]unlock[/color] <tier>         unlock a Campaign tier: odd | rare | exotic | tournament")
 	_echo("  [color=#FFD24A]cardcollector[/color]         add 5 copies of every card (unlock all cards)")
-	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (all tiers, all cards, 1,000,000 doubloons)")
+	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (all tiers, all cards, doubloons, default decks)")
 	_echo("  [color=#FFD24A]help[/color]                  show this list")
 	_echo("  [color=#FFD24A]clear[/color]                 clear the console")
 

@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "RARE -- Mages Guild"
+deck_name = "Mages Guild"
 card_ids = Array[StringName]([&"mg_spellweaver_jess", &"mg_luna_starpaw", &"mg_alchemist_cadence", &"mg_conjurer_michael", &"mg_fire_mage_mik", &"mg_ice_mage_ram", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_rainbow_corset", &"mg_mishas_amulet", &"mg_ring_of_warding", &"mg_storm_staff", &"mg_frost_staff", &"mg_flame_staff", &"mg_magic_potion", &"mg_special_chain_lightning", &"mg_special_mass_dispel", &"mg_special_arcane_barrier", &"mg_special_mana_surge", &"mg_special_thunderstorm", &"mg_special_firestorm", &"mg_special_recall"])

@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "COMMON -- Gourmet Guild"
+deck_name = "Gourmet Guild"
 card_ids = Array[StringName]([&"gg_chef_ram", &"gg_chef_liz", &"gg_chef_julia", &"gg_chef_elle", &"gg_sous_chef", &"gg_sous_chef", &"gg_sous_chef", &"gg_barista", &"gg_barista", &"gg_barista", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_griller", &"gg_griller", &"gg_griller", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_cast_iron_lid", &"gg_chef_hat", &"gg_garden_shovel", &"gg_cleaver", &"gg_special_spice_bomb", &"gg_special_spice_bomb", &"gg_special_spice_bomb", &"gg_special_soothing_broth", &"gg_special_soothing_broth", &"gg_special_iron_chef", &"gg_special_food_coma", &"gg_special_food_coma"])
