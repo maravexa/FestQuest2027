@@ -53,6 +53,13 @@ var is_spectator: bool = false
 ## the multiplayer battle-view controller to NetMatchBridge.submit_action.
 var viewer_action_submitter: Callable = Callable()
 
+## HOST-only: emitted whenever a combat flash arrow is drawn, with board-relative (0..1) endpoints
+## so viewers can replay the same damage tracer on their own board. Wired only when the LAN host
+## sets emit_net_tracers; the single-player path leaves it dormant.
+signal net_tracer_fired(event: Dictionary)
+## Set true by the multiplayer host controller so flash arrows are relayed to viewers.
+var emit_net_tracers: bool = false
+
 ## Lightweight viewer selection (mirrors the relayed-action shape, not the full state machine).
 enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER }
 var _v_sel: ViewerSel = ViewerSel.NONE
@@ -273,6 +280,7 @@ func _build_layout() -> void:
 	_attack_arrows_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_attack_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_arrows_overlay.z_index = 5
+	_attack_arrows_overlay.flash_arrow_added.connect(_on_flash_arrow_added)
 	add_child(_attack_arrows_overlay)
 
 	# Floating combat text — renders above arrows, below UI panels
@@ -413,7 +421,53 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	if not flash.is_empty():
 		_viewer_flash(flash)
 
+	# Replay any combat damage tracers the host recorded since the last snapshot.
+	var tracer_log: Array = snapshot.get("log", [])
+	if not tracer_log.is_empty():
+		_viewer_replay_tracers(tracer_log)
+
 	_update_viewer_bottom_bar()
+
+## HOST: a flash arrow was just drawn on the live board. Normalize its endpoints to board-relative
+## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
+## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
+## host enabled relaying.
+func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType) -> void:
+	if not emit_net_tracers or _game_board == null:
+		return
+	var rect: Rect2 = _game_board.get_global_rect()
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	net_tracer_fired.emit({
+		"fx": (from_global.x - rect.position.x) / rect.size.x,
+		"fy": (from_global.y - rect.position.y) / rect.size.y,
+		"tx": (to_global.x - rect.position.x) / rect.size.x,
+		"ty": (to_global.y - rect.position.y) / rect.size.y,
+		"dmg": damage,
+		"el": int(element),
+	})
+
+## VIEWER: replays the host's recorded tracers as flash arrows on this board. Endpoints arrive as
+## board-relative fractions (already vertically flipped per-recipient by the host when the viewer's
+## perspective is mirrored), so we map them straight back onto our own board's global rect.
+func _viewer_replay_tracers(events: Array) -> void:
+	if _attack_arrows_overlay == null or _game_board == null:
+		return
+	var rect: Rect2 = _game_board.get_global_rect()
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	for ev_v: Variant in events:
+		var ev: Dictionary = ev_v as Dictionary
+		var from_global := Vector2(
+			rect.position.x + float(ev.get("fx", 0.0)) * rect.size.x,
+			rect.position.y + float(ev.get("fy", 0.0)) * rect.size.y
+		)
+		var to_global := Vector2(
+			rect.position.x + float(ev.get("tx", 0.0)) * rect.size.x,
+			rect.position.y + float(ev.get("ty", 0.0)) * rect.size.y
+		)
+		var element: Constants.ElementType = int(ev.get("el", 0)) as Constants.ElementType
+		_attack_arrows_overlay.add_flash_arrow(from_global, to_global, int(ev.get("dmg", 0)), element)
 
 ## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
 func _rebuild_viewer_hand(hand_views: Array, spawn_points: int) -> void:

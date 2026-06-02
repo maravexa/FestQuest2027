@@ -22,6 +22,12 @@ extends Control
 ## }
 var _arrows: Array[Dictionary] = []
 
+## Emitted whenever a flash arrow is added, carrying the same global-space endpoints + damage +
+## element. The LAN host listens to this single choke point to relay every combat tracer (normal
+## hits, heals, cleanses, momentum hops, splash, direct attacks) to viewers — no per-call-site
+## wiring. Single-player ignores it.
+signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType)
+
 const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
 const HOLD_TIME: float = 1.50      # full arrow holds before fading
 const FADE_TIME: float = 0.25      # tail dissolves toward head
@@ -74,6 +80,7 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	})
 	set_process(true)
 	queue_redraw()
+	flash_arrow_added.emit(from_global, to_global, damage, element)
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.

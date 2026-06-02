@@ -70,6 +70,11 @@ var _opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 
 func _ready() -> void:
 	_build_board()
+	# Re-square the slots whenever the board is (re)laid out. The viewer-mode boards (LAN guest /
+	# spectator) are sized later than the host's, so the single deferred pass in _build_board can run
+	# while the board still has zero width — leaving the slots as flat lines. Reacting to `resized`
+	# guarantees the square heights are (re)applied once the board gets a real size.
+	resized.connect(_on_board_resized)
 
 func _build_board() -> void:
 	# Main container styling
@@ -632,9 +637,29 @@ func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func _enforce_slot_squares() -> void:
-	# Call ONCE after board is added to tree and has valid size.
+	# First pass after the board is added to the tree. Wait one layout pass so the size is valid,
+	# then apply. Subsequent relayouts are handled by the `resized` connection in _ready.
 	await get_tree().process_frame  # wait for layout pass so size is valid
+	_apply_slot_square_heights()
 
+## Re-squares the slots after a board resize. The slots are re-laid-out by their HBox/AspectRatio
+## containers on a deferred sort pass, so reading their width synchronously in the `resized` callback
+## can return a stale (or zero) value — wait one process frame for the layout to settle first. The
+## guard coalesces the burst of resizes during a continuous relayout into a single apply.
+var _resquare_queued: bool = false
+func _on_board_resized() -> void:
+	if _resquare_queued:
+		return
+	_resquare_queued = true
+	await get_tree().process_frame
+	_resquare_queued = false
+	_apply_slot_square_heights()
+
+## Makes each slot as tall as it is wide (a square) by pinning its minimum height to the current
+## row width. Synchronous and idempotent — safe to call from the `resized` signal. Guards on a
+## non-zero width so a premature call (board not yet sized) is a harmless no-op until the real
+## layout arrives.
+func _apply_slot_square_heights() -> void:
 	# Front row: 9 slots share the row width
 	if _player_front_slots.size() > 0 and _player_front_slots[0].size.x > 0:
 		var front_height: float = _player_front_slots[0].size.x
