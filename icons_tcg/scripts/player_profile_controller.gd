@@ -230,8 +230,8 @@ func _refresh_tab_buttons() -> void:
 	_refresh_achievement_progress()
 
 ## Updates the far-left bottom-bar readout with the share of achievements unlocked, and shows it
-## only while the Achievements tab is active. Reads "N% (Total / Unlocked)" per the requested
-## format, where N is the percentage of the roster unlocked.
+## only while the Achievements tab is active. Reads "N% (Unlocked / Total)", where N is the
+## percentage of the roster unlocked.
 func _refresh_achievement_progress() -> void:
 	if _achievement_progress == null:
 		return
@@ -241,7 +241,7 @@ func _refresh_achievement_progress() -> void:
 	var total: int = _achievements().get_total_count()
 	var unlocked: int = _achievements().get_unlocked_count()
 	var percent: int = int(round(float(unlocked) / float(total) * 100.0)) if total > 0 else 0
-	_achievement_progress.text = "%d%% (%d / %d)" % [percent, total, unlocked]
+	_achievement_progress.text = "%d%% (%d / %d)" % [percent, unlocked, total]
 
 ## Builds the page for a tab index. Each page is a plain Control whose content fills it via
 ## anchors, so _layout_tab_pages can size/position it for the slide.
