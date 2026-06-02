@@ -60,6 +60,25 @@ var _player_card_flash_slot: Control = null
 var _flash_cards: Dictionary = {}
 var _flash_tweens: Dictionary = {}
 
+# Turn-clock timer squares — hosted in the empty position beside each side's graveyard (the
+# opposite end of the back row from that side's last-played-card flash). Only the side whose turn
+# it currently is shows its timer; the waiting side's stays hidden, so every view (host, guest,
+# spectator) can read at a glance which player is acting. The square is framed with a thick border
+# in that side's faction primary color, mirroring the flash preview, and its icon + seconds scale
+# with the square to fill it.
+var _player_timer_slot: Control = null
+var _opp_timer_slot: Control = null
+var _player_timer_frame: AspectRatioContainer = null
+var _opp_timer_frame: AspectRatioContainer = null
+var _player_timer_panel: PanelContainer = null
+var _opp_timer_panel: PanelContainer = null
+var _player_timer_border: StyleBoxFlat = null
+var _opp_timer_border: StyleBoxFlat = null
+var _player_timer_icon: Label = null
+var _opp_timer_icon: Label = null
+var _player_timer_value: Label = null
+var _opp_timer_value: Label = null
+
 # Stored guild factions for identity square transparency
 var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 var _opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
@@ -172,9 +191,11 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_theme_constant_override("separation", 4)
 
-	# Back row layout (9 positions, all 1x):
-	# Player:   [Empty] [GY] [Icon] [Icon] [Player] [Icon] [Icon] [Deck] [Empty]
-	# Opponent: [Empty] [Deck] [Icon] [Icon] [Opponent] [Icon] [Icon] [GY] [Empty]
+	# Back row layout (9 positions, all 1x). The two end "empty" squares are not dead space: the one
+	# beside each graveyard hosts that side's turn-clock timer, and the one at the far (deck) end
+	# hosts that side's last-played-card flash — so timer and flash sit on opposite ends of the row.
+	# Player:   [Timer] [GY] [Icon] [Icon] [Player] [Icon] [Icon] [Deck] [Flash]
+	# Opponent: [Flash] [Deck] [Icon] [Icon] [Opponent] [Icon] [Icon] [GY] [Timer]
 
 	var gy: GraveyardSquare = GraveyardSquare.new()
 	gy.setup(p_is_player)
@@ -211,7 +232,11 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	# Asymmetric layout: both graveyards face center, both decks face edges.
 	# Placeholder spacers at each end bring total to 9 positions (matching front row).
 	if p_is_player:
-		row.add_child(_make_placeholder())
+		# The leftmost placeholder (immediately left of the player's graveyard — the opposite end of
+		# the row from the player's flash slot) hosts the player's turn-clock timer.
+		_player_timer_slot = _make_placeholder()
+		row.add_child(_player_timer_slot)
+		_build_turn_timer(true, _player_timer_slot)
 		row.add_child(gy)
 		for i: int in range(Constants.BACK_ROW_SIZE):
 			row.add_child(_wrap_slot_in_arc(slots[i]))
@@ -237,7 +262,11 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 			if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
 				row.add_child(identity)
 		row.add_child(gy)
-		row.add_child(_make_placeholder())
+		# The rightmost placeholder (immediately right of the opponent's graveyard — the opposite
+		# end of the row from the opponent's flash slot) hosts the opponent's turn-clock timer.
+		_opp_timer_slot = _make_placeholder()
+		row.add_child(_opp_timer_slot)
+		_build_turn_timer(false, _opp_timer_slot)
 		_opp_back_slots = slots
 		_opp_identity = identity
 		_opp_deck = dk
@@ -442,6 +471,127 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 		if _flash_cards.get(is_player, null) == frame:
 			_flash_cards[is_player] = null
 	)
+
+# ---------------------------------------------------------------------------
+# Turn-clock timer squares
+# ---------------------------------------------------------------------------
+
+## Builds the (initially hidden) turn-clock square inside the empty slot beside a side's graveyard.
+## It mirrors the last-played-card flash framing — a centered square with a thick border in that
+## side's faction primary color — and stacks a clock icon over the remaining seconds, both scaling
+## with the square so they fill it responsively (see _on_timer_resized).
+func _build_turn_timer(is_player: bool, host: Control) -> void:
+	var frame: AspectRatioContainer = AspectRatioContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.ratio = 1.0
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.visible = false
+	host.add_child(frame)
+
+	var border: PanelContainer = PanelContainer.new()
+	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	border.clip_contents = true
+	var border_style: StyleBoxFlat = StyleBoxFlat.new()
+	border_style.bg_color = Color(0, 0, 0, 0.55)
+	border_style.border_color = Color.WHITE
+	border_style.set_border_width_all(4)
+	border_style.set_corner_radius_all(4)
+	border.add_theme_stylebox_override("panel", border_style)
+	frame.add_child(border)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 0)
+	border.add_child(vbox)
+
+	var icon: Label = Label.new()
+	icon.text = "⏱"
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	icon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(icon)
+
+	var value: Label = Label.new()
+	value.text = ""
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	value.add_theme_color_override("font_color", Color.WHITE)
+	value.add_theme_constant_override("outline_size", 3)
+	value.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	value.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(value)
+
+	# Rescale the glyph + number whenever the framed square is (re)sized.
+	border.resized.connect(_on_timer_resized.bind(is_player))
+
+	if is_player:
+		_player_timer_frame = frame
+		_player_timer_panel = border
+		_player_timer_border = border_style
+		_player_timer_icon = icon
+		_player_timer_value = value
+	else:
+		_opp_timer_frame = frame
+		_opp_timer_panel = border
+		_opp_timer_border = border_style
+		_opp_timer_icon = icon
+		_opp_timer_value = value
+
+## Scales the clock icon + seconds to fill the framed square — the icon takes the upper portion,
+## the number the lower, so together they read large from across the board on any screen size.
+func _on_timer_resized(is_player: bool) -> void:
+	var panel: PanelContainer = _player_timer_panel if is_player else _opp_timer_panel
+	var icon: Label = _player_timer_icon if is_player else _opp_timer_icon
+	var value: Label = _player_timer_value if is_player else _opp_timer_value
+	if panel == null or icon == null or value == null:
+		return
+	var side: float = minf(panel.size.x, panel.size.y)
+	if side <= 0.0:
+		return
+	icon.add_theme_font_size_override("font_size", maxi(8, int(side * 0.40)))
+	value.add_theme_font_size_override("font_size", maxi(8, int(side * 0.34)))
+
+## Drives the turn-clock squares for all three views (host, guest, spectator). `seconds < 0`
+## (single-player / untimed) hides both squares; otherwise only the active side's square is shown —
+## framed in that side's faction color — and the waiting side's is hidden, so every view can see
+## which player is currently acting. The seconds switch sides automatically as turns alternate.
+func set_turn_timer(seconds: float, active_is_player: bool) -> void:
+	var show: bool = seconds >= 0.0
+	var text: String = "%ds" % int(ceil(maxf(seconds, 0.0)))
+	_update_timer_side(true, show and active_is_player, text)
+	_update_timer_side(false, show and not active_is_player, text)
+
+func _update_timer_side(is_player: bool, p_visible: bool, text: String) -> void:
+	var frame: AspectRatioContainer = _player_timer_frame if is_player else _opp_timer_frame
+	if frame == null:
+		return
+	frame.visible = p_visible
+	if not p_visible:
+		return
+	var value: Label = _player_timer_value if is_player else _opp_timer_value
+	if value != null:
+		value.text = text
+	# Match the flash preview: a thick border in this side's faction primary color. Re-apply the
+	# stylebox here because the board's setup-time transparency pass (_make_transparent_recursive)
+	# blanks every PanelContainer's panel stylebox, which would otherwise wipe this border.
+	var border_style: StyleBoxFlat = _player_timer_border if is_player else _opp_timer_border
+	var panel: PanelContainer = _player_timer_panel if is_player else _opp_timer_panel
+	if border_style != null:
+		var guild: Constants.GuildFaction = _player_guild if is_player else _opp_guild
+		border_style.border_color = Constants.GUILD_FILL_COLORS.get(guild, Color.WHITE)
+		if panel != null:
+			panel.add_theme_stylebox_override("panel", border_style)
+	# Make sure the glyph + number are sized for the square the moment it appears (the `resized`
+	# signal may not fire if the host slot was already laid out while the timer was hidden).
+	_on_timer_resized(is_player)
 
 func refresh_slot(row: Constants.BoardRow, slot: int, p_is_player: bool) -> void:
 	var slots: Array[CardSlot]
