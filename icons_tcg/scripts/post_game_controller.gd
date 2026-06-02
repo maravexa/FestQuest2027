@@ -6,9 +6,15 @@ extends Control
 signal play_again_requested
 signal change_guild_requested
 signal back_requested
+## Emitted when the player clicks "Proceed to Next Match" after winning a non-final
+## Tournament gauntlet match. The host (TCGMainController) launches the next match.
+signal proceed_requested
 
 var _title_label: Label = null
 var _subtitle_label: Label = null
+## Tournament progress line ("Tournament Progress: 3 / 5 matches won"). Hidden for every
+## non-Tournament match; populated by show_results() from the tournament_info dictionary.
+var _tournament_label: Label = null
 var _reward_label: Label = null
 var _stats_container: VBoxContainer = null
 var _player_guild_color: Color = Color.WHITE
@@ -86,6 +92,15 @@ func _build_ui() -> void:
 	_subtitle_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	vbox.add_child(_subtitle_label)
 
+	# Tournament progress line — how many of the gauntlet's matches have been won so far.
+	# Hidden by default; show_results() reveals and colours it for Tournament matches only.
+	_tournament_label = Label.new()
+	_tournament_label.add_theme_font_size_override("font_size", 15)
+	_tournament_label.add_theme_constant_override("outline_size", 2)
+	_tournament_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_tournament_label.visible = false
+	vbox.add_child(_tournament_label)
+
 	# Doubloon delta for this match — a reward earned (gold) or a Campaign loss penalty
 	# charged (red). Hidden by default; show_results() reveals it when the match settled
 	# a non-zero doubloon change.
@@ -129,12 +144,31 @@ func _build_ui() -> void:
 	_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_btn_row)
 
-## (Re)builds the post-game button row. A Campaign match shows a single "Close" button that
-## returns to the bounty board (reusing back_requested); a Quickplay match keeps the full
+## (Re)builds the post-game button row. A Tournament match mid-gauntlet (a win that is not the
+## fifth) shows a single "Proceed to Next Match" button; the final win and any elimination fall
+## through to the Campaign "Close" button. A plain Campaign match shows a single "Close" button
+## that returns to the bounty board (reusing back_requested); a Quickplay match keeps the full
 ## Play Again / Change Guild / Back trio.
-func _configure_buttons(is_campaign: bool) -> void:
+func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> void:
 	for child: Node in _btn_row.get_children():
 		child.queue_free()
+
+	# Tournament: a non-final win continues the gauntlet via "Proceed to Next Match"; the final
+	# win and any loss (elimination) close back to the bounty board like a normal Campaign match.
+	if tournament_info.get("active", false):
+		if tournament_info.get("won", false) and not tournament_info.get("is_final", false):
+			var proceed_btn: Button = Button.new()
+			proceed_btn.text = "Proceed to Next Match"
+			proceed_btn.custom_minimum_size = Vector2(200, 36)
+			proceed_btn.pressed.connect(func() -> void: proceed_requested.emit())
+			_btn_row.add_child(proceed_btn)
+			return
+		var done_btn: Button = Button.new()
+		done_btn.text = "Close"
+		done_btn.custom_minimum_size = Vector2(120, 36)
+		done_btn.pressed.connect(func() -> void: back_requested.emit())
+		_btn_row.add_child(done_btn)
+		return
 
 	if is_campaign:
 		var close_btn: Button = Button.new()
@@ -207,7 +241,8 @@ func show_results(
 	doubloons_won: int = 0,
 	is_campaign: bool = false,
 	campaign_tier: int = Constants.Rarity.COMMON,
-	opponent_cards: Array = []
+	opponent_cards: Array = [],
+	tournament_info: Dictionary = {}
 ) -> void:
 	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
 	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
@@ -224,6 +259,10 @@ func show_results(
 	var p_name: String = Constants.GUILD_DISPLAY_NAMES.get(player_guild, "?")
 	var o_name: String = Constants.GUILD_DISPLAY_NAMES.get(opponent_guild, "?")
 	_subtitle_label.text = "%s vs %s — %d turns" % [p_name, o_name, turn_count]
+
+	# Tournament progress: how many of the gauntlet's matches have been won so far. A win counts
+	# the match just played; an elimination counts only the matches won before this loss.
+	_refresh_tournament_progress(tournament_info)
 
 	# Doubloon delta for this match, settled the moment the match concluded. A positive value
 	# is a reward paid out (Quickplay win, or a Campaign win before the slot machine takes over
@@ -264,10 +303,35 @@ func show_results(
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won)
 
 	# Campaign matches collapse to a single Close button (back to the bounty board); Quickplay
-	# keeps the Play Again / Change Guild / Back trio.
-	_configure_buttons(is_campaign)
+	# keeps the Play Again / Change Guild / Back trio. A Tournament gauntlet swaps in "Proceed to
+	# Next Match" after a non-final win.
+	_configure_buttons(is_campaign, tournament_info)
 
 	visible = true
+
+## Populates the Tournament progress line from the host's tournament_info, or hides it entirely
+## for a non-Tournament match. `match_number` is the 1-based match just played and `total` the
+## gauntlet length; a win counts that match toward the tally, a loss counts only the matches won
+## before it. The final win reads as "Complete", a loss as "Eliminated".
+func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
+	if not tournament_info.get("active", false):
+		_tournament_label.visible = false
+		return
+	var match_number: int = int(tournament_info.get("match_number", 0))
+	var total: int = int(tournament_info.get("total", 0))
+	var won: bool = tournament_info.get("won", false)
+	var is_final: bool = tournament_info.get("is_final", false)
+	var won_count: int = match_number if won else maxi(match_number - 1, 0)
+	if won and is_final:
+		_tournament_label.text = "TOURNAMENT COMPLETE — %d / %d matches won!" % [won_count, total]
+		_tournament_label.add_theme_color_override("font_color", Color("#22CC22"))
+	elif won:
+		_tournament_label.text = "Tournament Progress: %d / %d matches won" % [won_count, total]
+		_tournament_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	else:
+		_tournament_label.text = "ELIMINATED — %d / %d matches won. No rewards." % [won_count, total]
+		_tournament_label.add_theme_color_override("font_color", Color("#FF6B6B"))
+	_tournament_label.visible = true
 
 func _add_stat_row(label_text: String, player_val: String, opponent_val: String) -> void:
 	var hbox: HBoxContainer = HBoxContainer.new()
