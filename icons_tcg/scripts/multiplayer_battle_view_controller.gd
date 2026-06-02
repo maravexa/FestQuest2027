@@ -303,10 +303,17 @@ func _on_remote_action(action: Dictionary) -> void:
 		"end_play":
 			mm.apply_remote_end_play()
 		"stance":
-			mm.apply_remote_stance(
+			# apply_remote_stance mutates the creature's stance silently (switch_stance fires no engine
+			# signal), so unlike every other relayed action it triggers none of the host's engine-signal
+			# handlers — the host's own live board would not repaint and the guest's flip would stay
+			# invisible to the host. Refresh the host's local board on success (the snapshot broadcast
+			# below separately re-syncs guests/spectators). Only on success to skip redundant redraws on
+			# rejected input.
+			if mm.apply_remote_stance(
 				_resolve_inst(int(action.get("attacker_inst", 0))),
 				action.get("stance", Constants.Stance.ATTACK)
-			)
+			) and _host_battle != null:
+				_host_battle.refresh_board_display()
 		"attack":
 			mm.apply_remote_attack(
 				_resolve_inst(int(action.get("attacker_inst", 0))),

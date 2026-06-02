@@ -771,6 +771,16 @@ func _refresh_all() -> void:
 	_game_board.refresh_full_board()
 	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
 
+## Public board-orientation repaint for the LAN host. After the host applies a guest's relayed stance
+## toggle (TCGMatchManager.apply_remote_stance), the authoritative creature's stance is mutated
+## silently — switch_stance fires no engine signal, so none of the host's engine-signal handlers run
+## and its own live board never repaints. The multiplayer view controller calls this to flip the host's
+## local card orientation immediately. No-op until the board exists; single-player never calls this.
+func refresh_board_display() -> void:
+	if _game_board == null:
+		return
+	_game_board.refresh_full_board()
+
 func _refresh_hand() -> void:
 	if match_manager == null or match_manager.board_state == null:
 		return
