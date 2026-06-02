@@ -19,7 +19,7 @@ keyword = &"GRACEFUL_TRANSITIONS"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Tumble"
-shield_modifier = 2
+shield_modifier = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -27,8 +27,9 @@ id = &"bc_jester"
 card_name = "Jester"
 subclass = "Acrobat"
 faction = 3
-hp = 3
+hp = 2
 attack = 2
+defense = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
