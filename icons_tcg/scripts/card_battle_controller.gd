@@ -59,6 +59,13 @@ var reward_provider: Callable = Callable()
 ## scaled by campaign_tier (a Constants.Rarity value).
 var is_campaign_mode: bool = false
 var campaign_tier: int = Constants.Rarity.COMMON
+## Tournament gauntlet context, set per-match by the launcher (TCGMainController). When
+## tournament_active is true this match is one leg of a five-match gauntlet: rewards (doubloons
+## + the post-game slot machine) are withheld until the final match is won, and a non-final win
+## offers "Proceed to Next Match" instead of closing back to the bounty board.
+var tournament_active: bool = false
+var tournament_match_number: int = 0  # 1-based index of this match within the gauntlet
+var tournament_total: int = 0          # total matches in the gauntlet (e.g. 5)
 var _game_board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
@@ -206,6 +213,7 @@ func _build_layout() -> void:
 	_post_game.play_again_requested.connect(_on_play_again)
 	_post_game.change_guild_requested.connect(_on_change_guild)
 	_post_game.back_requested.connect(_on_back_to_menu)
+	_post_game.proceed_requested.connect(_on_proceed_to_next_match)
 	add_child(_post_game)
 
 	# Attack arrows overlay — full-rect, passes mouse events through, draws above the board
@@ -463,10 +471,31 @@ func _on_match_ended(result: String) -> void:
 	_refresh_all()
 
 	# Pay out any match-end reward (Quickplay doubloons) now, while the match
-	# manager still holds final HP, so the post-game screen can display it.
+	# manager still holds final HP, so the post-game screen can display it. The
+	# reward provider itself withholds doubloons for an unfinished Tournament gauntlet
+	# (returning 0 until the final match is won), so this honours the all-or-nothing rule.
 	var doubloons_won: int = 0
 	if reward_provider.is_valid():
 		doubloons_won = reward_provider.call(result, match_manager)
+
+	# Tournament context for the post-game screen: the progress line and the "Proceed to Next
+	# Match" button key off this. is_final marks the last leg of the gauntlet.
+	var is_final: bool = tournament_active and tournament_match_number >= tournament_total
+	var tournament_info: Dictionary = {}
+	if tournament_active:
+		tournament_info = {
+			"active": true,
+			"match_number": tournament_match_number,
+			"total": tournament_total,
+			"won": result == "victory",
+			"is_final": is_final,
+		}
+
+	# Card rewards (the slot machine) follow the same all-or-nothing rule as doubloons: only the
+	# final Tournament win opens the reels. A mid-gauntlet win (or any loss) shows no rewards, so
+	# the opponent's cards are withheld and the slot machine stays closed.
+	var show_rewards: bool = (not tournament_active) or (result == "victory" and is_final)
+	var reward_cards: Array = _collect_opponent_cards() if show_rewards else []
 
 	# Show post-game results. On a Campaign win the slot machine draws its reward
 	# pool from the deck we just defeated.
@@ -480,7 +509,8 @@ func _on_match_ended(result: String) -> void:
 		doubloons_won,
 		is_campaign_mode,
 		campaign_tier,
-		_collect_opponent_cards()
+		reward_cards,
+		tournament_info
 	)
 
 ## Reconstructs the defeated AI's full deck (every card it held in any zone) as a
@@ -2122,6 +2152,10 @@ func _on_change_guild() -> void:
 
 func _on_back_to_menu() -> void:
 	match_finished.emit("done", "back")
+
+## "Proceed to Next Match" on a mid-gauntlet Tournament win — the host launches the next leg.
+func _on_proceed_to_next_match() -> void:
+	match_finished.emit("done", "proceed")
 
 # ---------------------------------------------------------------------------
 # Parry / reflect visual tracers

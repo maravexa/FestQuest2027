@@ -37,9 +37,12 @@ signal back_requested
 signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
-## doubloon-reward multiplier applied to a win. Tournament is a clone of the Exotic
-## match-up that pays triple Exotic's doubloons (2.5 × 3 = 7.5) and runs the richer
-## Tournament reward reels; it unlocks after 10 Exotic wins (see StatsMgr.TIER_PREREQS).
+## doubloon-reward multiplier applied to a win. Tournament is a five-match gauntlet of Exotic
+## matchups (see TCGMainController._advance_tournament): its rewards are all-or-nothing — the
+## doubloons (triple Exotic's, 2.5 × 3 = 7.5) and the richer Tournament reward reels are paid
+## out only on winning all five; losing any match eliminates the player with nothing. The
+## advertised reward range/spins below describe that final clear. Tournament unlocks after 10
+## Exotic wins (see StatsMgr.TIER_PREREQS).
 const TIERS: Array[Dictionary] = [
 	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
 	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
@@ -900,6 +903,17 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 func reroll_bounties() -> void:
 	_roll_bounties()
 	_populate_tiers()
+
+## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the Exotic
+## pool (the untagged default decks the Exotic/Tournament tiers draw from) plus a representative
+## Exotic Icon for the in-match identity square. Returns {"deck": DeckDefinition, "card_id":
+## StringName}; deck is null only when no AI decks exist at all. Called by the host
+## (TCGMainController) so the five Tournament matches face a varied line-up of Exotic opponents.
+func roll_tournament_opponent() -> Dictionary:
+	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
+	var deck: DeckDefinition = _pick_opponent_deck("exotic", all_decks)
+	var card_id: StringName = _pick_representative_card("exotic", deck) if deck != null else &""
+	return {"deck": deck, "card_id": card_id}
 
 ## Picks, for every tier, the AI deck its next match will use plus a representative card whose
 ## art previews it. Loads the deck pool once and shares it across tiers.

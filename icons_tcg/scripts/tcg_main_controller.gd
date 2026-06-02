@@ -52,6 +52,14 @@ var _reward_multiplier: float = 1.0
 ## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
 var _campaign_tier_id: String = ""
 
+## The Tournament gauntlet: the "Tournament" Campaign tier runs five Exotic matches back to
+## back. Rewards (doubloons + the post-game slot machine) are all-or-nothing — withheld until
+## the fifth match is won — and losing any match eliminates the player with no reward. _tournament_round
+## is the 1-based index of the match currently in progress (0 outside a gauntlet).
+const TOURNAMENT_MATCH_COUNT: int = 5
+var _tournament_active: bool = false
+var _tournament_round: int = 0
+
 ## Campaign loss penalty. Losing a Campaign match (any tier) deducts doubloons so players
 ## can't bail out of a losing match for free. The penalty is LOSS_PENALTY_FRACTION (40%) of
 ## the win-reward range, rolled randomly across that scaled range and then multiplied by the
@@ -316,6 +324,9 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 	_sandbox_mode = false
 	_campaign_tier_id = tier_id
 	_reward_multiplier = multiplier
+	# The Tournament tier launches a five-match gauntlet; every other tier is a single match.
+	_tournament_active = (tier_id == "tournament")
+	_tournament_round = 1 if _tournament_active else 0
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
 
@@ -332,6 +343,39 @@ func _return_to_campaign() -> void:
 		_campaign_instance.reroll_bounties()
 	else:
 		_menu_container.visible = true
+
+## Launches the next leg of the Tournament gauntlet after a non-final win. Rolls a fresh Exotic
+## opponent (each leg is a new Exotic matchup) and starts the battle. Falls back to ending the
+## run cleanly if no player or opponent deck can be resolved.
+func _advance_tournament() -> void:
+	_tournament_round += 1
+	var player_deck: DeckDefinition = _resolve_player_deck()
+	if player_deck == null:
+		push_warning("TCGMainController: no player deck for next Tournament match")
+		_end_tournament()
+		return
+	var opponent: Dictionary = {}
+	if _campaign_instance != null and _campaign_instance.has_method("roll_tournament_opponent"):
+		opponent = _campaign_instance.roll_tournament_opponent()
+	var opponent_deck: DeckDefinition = opponent.get("deck", null)
+	if opponent_deck == null:
+		# Fall back to the previous leg's opponent rather than aborting the gauntlet.
+		opponent_deck = _last_match_config.get("opponent_deck", null)
+	if opponent_deck == null:
+		push_warning("TCGMainController: no opponent deck for next Tournament match")
+		_end_tournament()
+		return
+	var profile_card_id: StringName = opponent.get("card_id", &"")
+	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck, profile_card_id)
+	_last_match_config = config
+	_start_battle(config)
+
+## Ends the Tournament gauntlet — after the final win, an elimination, or a forfeit — and returns
+## to the bounty board. Clears the gauntlet state so the next tier launches a normal single match.
+func _end_tournament() -> void:
+	_tournament_active = false
+	_tournament_round = 0
+	_return_to_campaign()
 
 ## Maps a campaign tier id ("common"/"odd"/"rare"/"exotic"/"tournament") to the key the
 ## post-game slot machine uses to scale its spins and reward odds. Tournament maps onto
@@ -541,6 +585,11 @@ func _start_battle(config: Dictionary) -> void:
 		# Campaign wins open the post-game slot machine, scaled by the active tier.
 		battle.is_campaign_mode = _campaign_mode
 		battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
+		# Tournament context drives the post-game progress line, the "Proceed to Next Match"
+		# button, and the all-or-nothing reward gate (see _award_match_doubloons).
+		battle.tournament_active = _tournament_active
+		battle.tournament_match_number = _tournament_round
+		battle.tournament_total = TOURNAMENT_MATCH_COUNT
 
 func _on_battle_finished(result: String, action: String) -> void:
 	# Doubloons for a won match are awarded at match-end via the battle's
@@ -555,7 +604,12 @@ func _on_battle_finished(result: String, action: String) -> void:
 		# A forfeit never reaches the reward provider, so its loss is recorded here. It breaks
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
 		_stats().record_match_result(false)
-		if _campaign_mode and _campaign_tier_id != "":
+		if _tournament_active:
+			# Quitting mid-gauntlet is elimination: it's recorded as a Tournament loss but, unlike
+			# a rarity-tier Campaign match, charges no doubloon loss penalty — the cost of losing a
+			# Tournament is forfeiting its all-or-nothing reward, nothing more.
+			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
+		elif _campaign_mode and _campaign_tier_id != "":
 			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
 			# Quitting a Campaign match mid-game is still a loss, so it pays the same defeat penalty
 			# (40% of the win range, scaled by tier) — otherwise forfeiting would be a free way to
@@ -578,6 +632,16 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# below (Play Again), _start_battle hides it again.
 	if _profile_bar != null:
 		_profile_bar.visible = true
+
+	# Tournament gauntlet: a "Proceed to Next Match" launches the next leg; anything else
+	# (the final-win Close, an elimination Close, or a forfeit) ends the run and returns to the
+	# bounty board. Handled before the generic Campaign branch since both set _campaign_mode.
+	if _tournament_active:
+		if action == "proceed":
+			_advance_tournament()
+		else:
+			_end_tournament()
+		return
 
 	# Campaign matches return to the Campaign menu rather than the deck-select flow.
 	if _campaign_mode:
@@ -646,6 +710,10 @@ func _compute_base_reward(match_manager: TCGMatchManager) -> int:
 ## can display it. Returns 0 unless the just-finished match was a victory. Wired as
 ## the battle's reward_provider and invoked the moment the match concludes.
 func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+	# The Tournament gauntlet pays all-or-nothing, on its own track — handle it first.
+	if _tournament_active:
+		return _award_tournament_match(match_manager)
+
 	# A Campaign victory advances the rarity-tier unlock track, independent of the doubloon
 	# payout (a win at 0 reward still counts toward the next tier). A defeat is scored as a loss.
 	# Both are tallied against the opponent's faction for the Stats screen heatmaps.
@@ -677,6 +745,40 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		return 0
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
 	CurrencyMgr.add_doubloons(reward)
+	return reward
+
+## Settles one leg of the Tournament gauntlet, enforcing the all-or-nothing reward rule. Every
+## leg feeds the lifetime detail stats and the win streak (the matches really happened), but
+## doubloons are paid out only when the FINAL match is won — and never on an intermediate win or
+## any loss. A loss eliminates the player: it is recorded as a Tournament loss but, unlike a
+## rarity-tier Campaign defeat, charges no doubloon penalty (the cost of losing is forfeiting the
+## reward). Winning the final leg also records the Tournament-tier Campaign win, advances the
+## tournaments-won tally, and pays the full HP-scaled reward at the Tournament multiplier.
+func _award_tournament_match(match_manager: TCGMatchManager) -> int:
+	if match_manager == null:
+		return 0
+	var won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
+	_stats().record_match_stats(match_manager.match_stats)
+	_stats().record_match_result(won)
+
+	if not won:
+		# Eliminated — record the loss (no penalty) and walk away with nothing.
+		if match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
+			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
+		return 0
+
+	if _tournament_round < TOURNAMENT_MATCH_COUNT:
+		# A mid-gauntlet win banks no reward — the player must clear all five.
+		return 0
+
+	# Final match won — the gauntlet is cleared. Credit the Tournament-tier Campaign win, tally
+	# the tournament, and pay the full reward.
+	_stats().record_campaign_win("tournament", _campaign_opponent_faction())
+	_stats().record_tournament_won()
+	var base: int = _compute_base_reward(match_manager)
+	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
+	if reward > 0:
+		CurrencyMgr.add_doubloons(reward)
 	return reward
 
 ## Rolls the doubloon penalty for a lost Campaign match: a random value across 40% of the
