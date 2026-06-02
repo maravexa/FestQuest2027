@@ -74,6 +74,9 @@ var _v_hand_index: int = -1
 var _v_attacker_inst: int = 0
 var _v_stance: Constants.Stance = Constants.Stance.ATTACK
 var _v_your_turn: bool = false
+## Whether the LOCAL board's player (bottom) side is the one currently acting. Distinct from
+## `_v_your_turn`: a spectator is never "you", but still needs to know which side's clock to show.
+var _v_active_is_player: bool = false
 var _v_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 var _v_turn: int = 0
 ## Display-only hand instances rebuilt from the latest snapshot (index == host hand index).
@@ -410,6 +413,7 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	_v_turn = int(snapshot.get("turn", _v_turn))
 	_v_phase = snapshot.get("phase", Constants.TurnPhase.DRAW)
 	_v_your_turn = bool(snapshot.get("your_turn", false))
+	_v_active_is_player = bool(snapshot.get("active_is_player", false))
 	_mp_turn_seconds_left = float(snapshot.get("turn_seconds_left", -1.0))
 	_update_timer_label()
 
@@ -674,13 +678,21 @@ func _viewer_find_creature_by_net_id(is_player_side: bool, net_id: int) -> TCGCa
 
 # --- Turn-clock readout (host + viewers) -------------------------------------
 
+## Routes the turn clock to the board's per-side timer squares (beside each graveyard) rather than
+## the bottom bar, so all three views see the countdown sitting on the active player's side and
+## switching sides as turns alternate. The active side is the local player (bottom) when it's the
+## player's turn (host/single-player) or `active_is_player` from the snapshot (guest/spectator).
 func _update_timer_label() -> void:
-	if _bottom_bar == null:
+	if _game_board == null:
 		return
-	if _mp_turn_seconds_left < 0.0:
-		_bottom_bar.set_timer_text("")
-		return
-	_bottom_bar.set_timer_text("⏱ %ds" % int(ceil(_mp_turn_seconds_left)))
+	var active_is_player: bool
+	if is_viewer:
+		active_is_player = _v_active_is_player
+	elif match_manager != null:
+		active_is_player = match_manager.is_player_turn
+	else:
+		active_is_player = true
+	_game_board.set_turn_timer(_mp_turn_seconds_left, active_is_player)
 
 func _process(delta: float) -> void:
 	if is_viewer:

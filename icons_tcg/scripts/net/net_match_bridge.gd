@@ -67,6 +67,9 @@ var build_snapshot_callable: Callable = Callable()
 #   {
 #     "v": SNAPSHOT_VERSION,
 #     "turn": int, "phase": int(Constants.TurnPhase), "your_turn": bool,
+#     "turn_seconds_left": float,   # turn clock; -1 when untimed
+#     "active_is_player": bool,     # is the recipient's bottom (player) side the one acting now
+#                                   # (drives the on-board turn-clock square's side)
 #     "you":  side_dict,     # the recipient's side (full hand for a PLAYER; empty for spectators)
 #     "them": side_dict,     # the opponent's side (hand_count only — cards face-down)
 #     "log": [ event_dict, ... ],   # public events since the last snapshot (attacks, deaths…)

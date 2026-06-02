@@ -251,12 +251,18 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		# revealed) and the host is "them" (hand hidden). It is their turn when the engine is on
 		# the opponent's turn.
 		snapshot["your_turn"] = (not mm.is_player_turn)
+		# On the guest's board they render as the bottom (player) side, so the bottom side is the
+		# active one exactly when it is the guest's turn — used to place the turn-clock square.
+		snapshot["active_is_player"] = (not mm.is_player_turn)
 		snapshot["spawn_points"] = mm.active_spawn_points
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
 		# Spectator: field only, both hands hidden. Host on the bottom ("you"), client on top.
 		snapshot["your_turn"] = false
+		# The spectator shares the host's orientation (host = bottom = "you"), so the bottom side
+		# is active exactly when it is the host player's turn.
+		snapshot["active_is_player"] = mm.is_player_turn
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 
