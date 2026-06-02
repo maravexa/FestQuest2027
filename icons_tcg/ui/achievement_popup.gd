@@ -1,0 +1,96 @@
+## AchievementPopup — the in-game "achievement unlocked" notification, shared across every
+## Icons & Minions screen. Mounted once (as a CanvasLayer) at the Icons TCG root so it floats
+## above whatever screen is showing — the main menu, the Campaign board, a card battle, the
+## deck builder / shop, or the Player Profile — and listens to AchievementMgr for unlocks.
+##
+## On an unlock it slides a single achievement row up from the bottom bar, holds it for a few
+## seconds, then fades it away. The row spans the centre 50% of the screen — narrower than the
+## full-width rows on the Achievements tab. Multiple unlocks queue and show one at a time.
+class_name AchievementPopup
+extends CanvasLayer
+
+## Render above the regular (layer 0) screen content so the popup is never occluded by the
+## board, hand, or any in-screen overlay.
+const POPUP_LAYER: int = 100
+
+## How long the row holds fully visible before it fades away.
+const HOLD_TIME: float = 5.0
+## Slide-in (up from the bottom) duration.
+const SLIDE_TIME: float = 0.4
+## Fade-out duration after the hold.
+const FADE_TIME: float = 0.6
+## Gap between the row and the bottom edge of the screen, clearing the bottom bar.
+const BOTTOM_MARGIN: float = 28.0
+
+## Pending unlocks not yet shown — {title, description} dictionaries, shown oldest-first.
+var _queue: Array[Dictionary] = []
+## True while a row is on screen (or animating), so further unlocks queue behind it.
+var _showing: bool = false
+
+func _ready() -> void:
+	layer = POPUP_LAYER
+	get_node("/root/AchievementMgr").achievement_unlocked.connect(_on_achievement_unlocked)
+
+func _on_achievement_unlocked(_id: StringName, title: String, description: String) -> void:
+	_queue.append({"title": title, "description": description})
+	if not _showing:
+		_show_next()
+
+## Pops the next queued unlock and presents it; idles when the queue drains.
+func _show_next() -> void:
+	if _queue.is_empty():
+		_showing = false
+		return
+	_showing = true
+	var entry: Dictionary = _queue.pop_front()
+	_present(entry["title"], entry["description"])
+
+## Builds, animates, and tears down one notification row: slide up from the bottom while
+## fading in, hold, fade out, free, then show whatever queued behind it.
+func _present(title: String, description: String) -> void:
+	# A bottom-anchored wrapper spanning the centre 50% of the screen, parked one row tall just
+	# above the bottom edge. The row inside it slides up from below and fades in/out.
+	var wrapper: Control = Control.new()
+	wrapper.anchor_left = 0.25
+	wrapper.anchor_right = 0.75
+	wrapper.anchor_top = 1.0
+	wrapper.anchor_bottom = 1.0
+	wrapper.offset_top = -(AchievementButton.ROW_HEIGHT + BOTTOM_MARGIN)
+	wrapper.offset_bottom = -BOTTOM_MARGIN
+	wrapper.clip_contents = true
+	wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(wrapper)
+
+	var row: Button = AchievementButton.build(title, description, true)
+	# Span the wrapper's full width at one row tall, top-anchored so its `position:y` is free to
+	# animate (anchoring the bottom too would stretch it instead of moving it).
+	row.anchor_left = 0.0
+	row.anchor_right = 1.0
+	row.anchor_top = 0.0
+	row.anchor_bottom = 0.0
+	row.offset_left = 0.0
+	row.offset_right = 0.0
+	row.offset_top = 0.0
+	row.offset_bottom = float(AchievementButton.ROW_HEIGHT)
+	# Purely a notification: ignore mouse so it never intercepts clicks meant for the screen
+	# underneath (and never flips into a hover/pressed state). Not `disabled`, which would drop
+	# the styled normal stylebox for the theme's default greyed one.
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrapper.add_child(row)
+
+	# Start below the wrapper (off the bottom, clipped) and transparent, then slide up.
+	row.position.y = AchievementButton.ROW_HEIGHT
+	row.modulate.a = 0.0
+
+	var tween: Tween = create_tween()
+	# Slide up and fade in together...
+	tween.tween_property(row, "position:y", 0.0, SLIDE_TIME) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(row, "modulate:a", 1.0, SLIDE_TIME)
+	# ...hold, then fade the whole row out, free the wrapper, and advance the queue.
+	tween.tween_interval(HOLD_TIME)
+	tween.tween_property(row, "modulate:a", 0.0, FADE_TIME)
+	tween.tween_callback(func() -> void:
+		wrapper.queue_free()
+		_show_next()
+	)
