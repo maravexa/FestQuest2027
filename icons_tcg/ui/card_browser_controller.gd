@@ -45,6 +45,10 @@ var _own_preview_enabled: bool = true   # when false, parent provides its own st
 
 const BATCH_SIZE: int = 15
 
+## Accent color for the non-stat sort buttons (Name/Guild/Rarity/Subclass). The stat sort
+## buttons (HP/DMG/SHD/SPD) instead use their canonical Constants.STAT_COLORS tints.
+const _SORT_NEUTRAL_COLOR: Color = Color(0.45, 0.45, 0.6)
+
 # UI references
 var _count_label: Label = null
 # Pending visibility for the count label, honoured even when set before the node enters the
@@ -64,12 +68,13 @@ var _filter_bar_container: Control = null
 # tree (before _setup_filter_bar has created _filter_bar_container). Applied in _build_ui.
 var _filter_bar_visible: bool = true
 
-# Filter row references for highlight tracking. FlowContainers (not HBoxes) so their buttons
-# wrap to additional lines when the bar is hosted in a narrow column (e.g. the deck builder's
-# vertical filter column) instead of overflowing horizontally.
-var _source_row: FlowContainer = null
-var _type_row: FlowContainer = null
-var _rarity_row: FlowContainer = null
+# Filter button grids for highlight tracking. Every filter group mirrors the guild sections:
+# its title sits on its own line and its buttons sit in a 4-wide GridContainer below, equal
+# width across the column. The grids hold ONLY filter buttons (the title lives above them), so
+# a button's child index maps straight to its filter value.
+var _source_row: GridContainer = null
+var _type_row: GridContainer = null
+var _rarity_row: GridContainer = null
 # Each filter group's title doubles as its "All" toggle — clicking it clears that filter. Kept
 # so the title can be highlighted when "All" is the active selection (no specific button lit).
 var _source_title: Button = null
@@ -79,7 +84,7 @@ var _rarity_title: Button = null
 var _guild_row_s25: GridContainer = null
 var _guild_row_s26: GridContainer = null
 var _guild_row_s27: GridContainer = null
-var _sort_row: FlowContainer = null
+var _sort_row: GridContainer = null
 
 # Card preview
 var _card_preview: CardPreviewController = null
@@ -416,40 +421,45 @@ func _setup_filter_bar() -> void:
 	left_col.add_theme_constant_override("separation", 16)
 	_filter_bar.add_child(left_col)
 
-	# SOURCE row — the "Source" title doubles as the "All" toggle (no separate All button).
-	_source_row = _make_filter_row()
-	_source_title = _make_label_button("Source", 13, Color(0.7, 0.7, 0.7), func(): _set_source_filter("all"))
-	_source_row.add_child(_source_title)
+	# SOURCE — the "Source" title doubles as the "All" toggle (no separate All button); its two
+	# buttons sit in the 4-wide grid below.
+	var source_section: Array = _add_filter_grid_section(left_col, "Source", func(): _set_source_filter("all"))
+	_source_title = source_section[0]
+	_source_row = source_section[1]
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
-	_add_filter_button(_source_row, "Modded", func(): _set_source_filter("modded"))
-	left_col.add_child(_source_row)
+	_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded"))
 
-	# TYPE row — the "Type" title doubles as the "All" toggle.
-	_type_row = _make_filter_row()
-	_type_title = _make_label_button("Type", 13, Color(0.7, 0.7, 0.7), func(): _set_type_filter(-1))
-	_type_row.add_child(_type_title)
+	# TYPE — the "Type" title doubles as the "All" toggle; its four buttons fill one grid line.
+	var type_section: Array = _add_filter_grid_section(left_col, "Type", func(): _set_type_filter(-1))
+	_type_title = type_section[0]
+	_type_row = type_section[1]
 	_add_filter_button(_type_row, "Icon", func(): _set_type_filter(Constants.CardClass.ICON))
 	_add_filter_button(_type_row, "Minion", func(): _set_type_filter(Constants.CardClass.MINION))
 	_add_filter_button(_type_row, "Gear", func(): _set_type_filter(Constants.CardClass.GEAR))
 	_add_filter_button(_type_row, "Special", func(): _set_type_filter(Constants.CardClass.SPECIAL))
-	left_col.add_child(_type_row)
 
-	# RARITY row — the "Rarity" title doubles as the "All" toggle.
-	_rarity_row = _make_filter_row()
-	_rarity_title = _make_label_button("Rarity", 13, Color(0.7, 0.7, 0.7), func(): _set_rarity_filter(-1))
-	_rarity_row.add_child(_rarity_title)
+	# RARITY — the "Rarity" title doubles as the "All" toggle; its four buttons fill one grid line.
+	var rarity_section: Array = _add_filter_grid_section(left_col, "Rarity", func(): _set_rarity_filter(-1))
+	_rarity_title = rarity_section[0]
+	_rarity_row = rarity_section[1]
 	_add_rarity_button(_rarity_row, "Common", Constants.Rarity.COMMON, Color("#A46628"))
 	_add_rarity_button(_rarity_row, "Odd", Constants.Rarity.ODD, Color("#999999"))
 	_add_rarity_button(_rarity_row, "Rare", Constants.Rarity.RARE, Color("#CCAC00"))
 	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
-	left_col.add_child(_rarity_row)
 
-	# SORT row — no "All" concept, so its title stays a plain label.
-	_sort_row = _make_filter_row()
-	_sort_row.add_child(_make_filter_label("Sort:"))
-	for sort_opt: Array in [["Name", "name"], ["Guild", "guild"], ["Rarity", "rarity"], ["HP", "hp"], ["DMG", "dmg"], ["SHD", "shd"], ["SPD", "spd"]]:
-		_add_sort_button(sort_opt[0], sort_opt[1])
-	left_col.add_child(_sort_row)
+	# SORT — no "All" concept, so its title is a static toggle that simply re-applies the current
+	# sort. Eight options fill two grid lines: Name/Guild/Rarity/Subclass, then the four stat
+	# fields (HP/DMG/SHD/SPD), each carrying its canonical stat color.
+	var sort_section: Array = _add_filter_grid_section(left_col, "Sort", func(): _refresh_card_grid())
+	_sort_row = sort_section[1]
+	var stat_colors: Dictionary = Constants.STAT_COLORS
+	for sort_opt: Array in [
+		["Name", "name", _SORT_NEUTRAL_COLOR], ["Guild", "guild", _SORT_NEUTRAL_COLOR],
+		["Rarity", "rarity", _SORT_NEUTRAL_COLOR], ["Subclass", "subclass", _SORT_NEUTRAL_COLOR],
+		["HP", "hp", stat_colors["hp"]], ["DMG", "dmg", stat_colors["dmg"]],
+		["SHD", "shd", stat_colors["shd"]], ["SPD", "spd", stat_colors["spd"]],
+	]:
+		_add_sort_button(sort_opt[0], sort_opt[1], sort_opt[2])
 
 	# Right column: Guild header + per-season sections (title line + 3-wide guild grid).
 	var right_col: VBoxContainer = VBoxContainer.new()
@@ -490,28 +500,33 @@ func _setup_filter_bar() -> void:
 # Filter button helpers
 # ---------------------------------------------------------------------------
 
-## A filter-bar row: a FlowContainer (not an HBox) so its buttons wrap onto extra lines when the
-## bar is hosted in a narrow column rather than running off the edge. Expands to fill its column's
-## width so the wrap point tracks the available space.
-func _make_filter_row() -> FlowContainer:
-	var row: FlowContainer = FlowContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("h_separation", 4)
-	row.add_theme_constant_override("v_separation", 4)
-	return row
+## Builds one filter group into `parent`, mirroring the guild sections: a title (which doubles
+## as the group's "All"/reset toggle) on its own line, then a GridContainer of equal-width filter
+## buttons four across on the lines below. Returns [title_button, button_grid] so the caller can
+## track the title for highlighting and append buttons to the grid.
+func _add_filter_grid_section(parent: VBoxContainer, title_text: String, all_callback: Callable) -> Array:
+	# Group the title and its button grid tightly so they read as one block; the left column's
+	# wider separation pads each group apart from the next.
+	var section: VBoxContainer = VBoxContainer.new()
+	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	section.add_theme_constant_override("separation", 4)
+	parent.add_child(section)
 
-func _make_filter_label(text: String) -> Label:
-	var label: Label = Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 13)
-	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	label.custom_minimum_size.x = 60
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	return label
+	var title: Button = _make_label_button(title_text, 13, Color(0.7, 0.7, 0.7), all_callback)
+	section.add_child(title)
 
-## A label-styled button used for the season toggles and the "Guild" master
-## toggle. Lives at child index 0 of its row, so _highlight_active_filter (which
-## scans from index 1) never restyles it.
+	# Four buttons across, equal width, on the lines below the title.
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	section.add_child(grid)
+	return [title, grid]
+
+## A label-styled button used as a filter group's title (Source/Type/Rarity/Sort) and for the
+## season toggles + "Guild" master toggle. It sits on its own line above the button grid — never
+## inside it — so the highlight helpers, which only walk the grid's children, never restyle it.
 func _make_label_button(text: String, font_size: int, font_color: Color, callback: Callable) -> Button:
 	var button: Button = Button.new()
 	button.text = text
@@ -524,11 +539,14 @@ func _make_label_button(text: String, font_size: int, font_color: Color, callbac
 	button.pressed.connect(callback)
 	return button
 
-func _add_filter_button(row: FlowContainer, text: String, callback: Callable) -> void:
+func _add_filter_button(row: GridContainer, text: String, callback: Callable) -> void:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
-	button.custom_minimum_size = Vector2(70, 30)
+	# Equal width across the 4-column grid; clip long labels rather than stretch the column.
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+	button.custom_minimum_size = Vector2(0, 30)
 	button.pressed.connect(callback)
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -549,11 +567,14 @@ func _add_filter_button(row: FlowContainer, text: String, callback: Callable) ->
 	button.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(button)
 
-func _add_rarity_button(row: FlowContainer, text: String, rarity: int, rarity_color: Color) -> void:
+func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
-	button.custom_minimum_size = Vector2(80, 30)
+	# Equal width across the 4-column grid; clip rather than stretch the column.
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+	button.custom_minimum_size = Vector2(0, 30)
 	button.pressed.connect(func(): _set_rarity_filter(rarity))
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -650,11 +671,20 @@ func _add_guild_button(row: Container, text: String, guild: int, guild_color: Co
 	button.add_theme_color_override("font_color", guild_alt)
 	row.add_child(button)
 
-func _add_sort_button(label: String, field: String) -> void:
+## Adds a sort button to the sort grid. `accent` tints it: the stat fields (HP/DMG/SHD/SPD) pass
+## their canonical Constants.STAT_COLORS, the rest pass _SORT_NEUTRAL_COLOR. The field/label/accent
+## are stashed as meta so _highlight_active_sort can repaint from the accent (active vs dimmed)
+## without re-deriving it, and append the ascending/descending arrow to the active button.
+func _add_sort_button(label: String, field: String, accent: Color) -> void:
 	var button: Button = Button.new()
-	button.text = label
 	button.add_theme_font_size_override("font_size", 12)
-	button.custom_minimum_size = Vector2(55, 30)
+	# Equal width across the 4-column grid; clip rather than stretch the column.
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+	button.custom_minimum_size = Vector2(0, 30)
+	button.set_meta("sort_field", field)
+	button.set_meta("sort_label", label)
+	button.set_meta("accent", accent)
 	button.pressed.connect(func():
 		if _sort_field == field:
 			_sort_ascending = !_sort_ascending
@@ -664,38 +694,24 @@ func _add_sort_button(label: String, field: String) -> void:
 		_highlight_active_sort()
 		_refresh_card_grid()
 	)
-
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
-	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	style.content_margin_left = 6
-	style.content_margin_right = 6
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
-	button.add_theme_stylebox_override("normal", style)
-
-	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = Color(0.25, 0.25, 0.35, 0.95)
-	button.add_theme_stylebox_override("hover", hover)
-
-	button.add_theme_color_override("font_color", Color.WHITE)
 	_sort_row.add_child(button)
 
 # ---------------------------------------------------------------------------
 # Active filter highlighting
 # ---------------------------------------------------------------------------
 
-func _highlight_active_filter(row: FlowContainer, active_index: int) -> void:
-	for i: int in range(1, row.get_child_count()):
-		var button: Button = row.get_child(i) as Button
+## Lights the active filter button in `grid` (or none when active_index < 0). The grid holds only
+## filter buttons — the title lives above it — so a button's child index maps straight to its
+## filter value (Core=0/Mods=1, Icon=0…Special=3, Common=0…Exotic=3).
+func _highlight_active_filter(grid: GridContainer, active_index: int) -> void:
+	for i: int in range(grid.get_child_count()):
+		var button: Button = grid.get_child(i) as Button
 		if button == null:
 			continue
 		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
 		if base_style == null:
 			continue
-		if i - 1 == active_index:
+		if i == active_index:
 			var active_style: StyleBoxFlat = base_style.duplicate()
 			active_style.bg_color = active_style.border_color.lerp(Color.BLACK, 0.3)
 			active_style.set_border_width_all(2)
@@ -725,41 +741,36 @@ func _highlight_guild_row(grid: GridContainer, active_index: int) -> void:
 		style.set_border_width_all(3 if i == active_index else 1)
 		button.add_theme_stylebox_override("normal", style)
 
+## Repaints every sort button from its stashed accent: the active field gets a thicker, brighter
+## border plus the ascending/descending arrow on its label; the rest dim back to their accent. The
+## sort grid holds only sort buttons, so every child is repainted (no title to skip).
 func _highlight_active_sort() -> void:
-	var sort_fields: Array[String] = ["name", "guild", "rarity", "hp", "dmg", "shd", "spd"]
-	var sort_labels: Array[String] = ["Name", "Guild", "Rarity", "HP", "DMG", "SHD", "SPD"]
-	for i: int in range(1, _sort_row.get_child_count()):
-		var button: Button = _sort_row.get_child(i) as Button
-		if button == null:
+	for button: Node in _sort_row.get_children():
+		if not (button is Button):
 			continue
-		var field_index: int = i - 1
-		if field_index >= sort_fields.size():
-			continue
-		if sort_fields[field_index] == _sort_field:
-			var arrow: String = " ▲" if _sort_ascending else " ▼"
-			button.text = sort_labels[field_index] + arrow
-			var active_style: StyleBoxFlat = StyleBoxFlat.new()
-			active_style.bg_color = Color(0.3, 0.3, 0.45, 0.95)
-			active_style.border_color = Color(0.5, 0.5, 0.7, 0.9)
-			active_style.set_border_width_all(2)
-			active_style.set_corner_radius_all(4)
-			active_style.content_margin_left = 6
-			active_style.content_margin_right = 6
-			active_style.content_margin_top = 4
-			active_style.content_margin_bottom = 4
-			button.add_theme_stylebox_override("normal", active_style)
-		else:
-			button.text = sort_labels[field_index]
-			var dim_style: StyleBoxFlat = StyleBoxFlat.new()
-			dim_style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
-			dim_style.border_color = Color(0.3, 0.3, 0.4, 0.6)
-			dim_style.set_border_width_all(1)
-			dim_style.set_corner_radius_all(4)
-			dim_style.content_margin_left = 6
-			dim_style.content_margin_right = 6
-			dim_style.content_margin_top = 4
-			dim_style.content_margin_bottom = 4
-			button.add_theme_stylebox_override("normal", dim_style)
+		var b: Button = button as Button
+		var field: String = str(b.get_meta("sort_field", ""))
+		var label: String = str(b.get_meta("sort_label", b.text))
+		var accent: Color = b.get_meta("accent", _SORT_NEUTRAL_COLOR)
+		var active: bool = field == _sort_field
+
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = accent.lerp(Color.BLACK, 0.3 if active else 0.65)
+		style.border_color = accent
+		style.set_border_width_all(2 if active else 1)
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 6
+		style.content_margin_right = 6
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+		b.add_theme_stylebox_override("normal", style)
+
+		var hover: StyleBoxFlat = style.duplicate()
+		hover.bg_color = accent.lerp(Color.BLACK, 0.15 if active else 0.45)
+		b.add_theme_stylebox_override("hover", hover)
+
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.text = label + (" ▲" if _sort_ascending else " ▼") if active else label
 
 # ---------------------------------------------------------------------------
 # Filter setters
@@ -907,6 +918,15 @@ func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
 		"rarity":
 			if a.rarity != b.rarity:
 				result = a.rarity < b.rarity
+			else:
+				var an := a.card_name.to_lower()
+				var bn := b.card_name.to_lower()
+				result = an < bn if an != bn else a.id < b.id
+		"subclass":
+			var asc := a.subclass.to_lower()
+			var bsc := b.subclass.to_lower()
+			if asc != bsc:
+				result = asc < bsc
 			else:
 				var an := a.card_name.to_lower()
 				var bn := b.card_name.to_lower()

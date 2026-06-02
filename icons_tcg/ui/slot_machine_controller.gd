@@ -68,6 +68,10 @@ var _tier: int = Constants.Rarity.COMMON
 var _spins_remaining: int = 0
 var _spinning: bool = false
 
+## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
+## that unlocks that Icon in the shop). Consumed after the first spin so later spins roll normally.
+var _guarantee_exotic_icon: bool = false
+
 # Per-reel node bundles: {panel, bg, tex, mat, name, style}
 var _reels: Array[Dictionary] = []
 var _reel_spinning: Array[bool] = [false, false, false]
@@ -181,6 +185,8 @@ func configure(opponent_cards: Array, tier: int) -> void:
 			_pool.append(card)
 	_tier = tier
 	_spins_remaining = int(TIER_SPINS.get(tier, 1))
+	# Winning a tournament guarantees one random Exotic Icon on the first spin.
+	_guarantee_exotic_icon = tier == TOURNAMENT_TIER
 
 	# Seed each reel with a random card so it looks like a primed machine.
 	for i: int in range(3):
@@ -213,11 +219,17 @@ func _on_spin_all_pressed() -> void:
 ## Runs one spin: blur all reels, then finalize them left → right. Returns when
 ## the spin's animation has fully resolved.
 func _do_spin() -> void:
-	var win: bool = randf() < WIN_CHANCE and not _pool.is_empty()
+	# A tournament win guarantees the very first spin lands a random Exotic Icon (drawn from the
+	# whole catalogue, not the defeated deck). The flag is consumed so later spins roll normally.
+	var forced_def: CardDefinition = null
+	if _guarantee_exotic_icon:
+		_guarantee_exotic_icon = false
+		forced_def = _random_exotic_icon()
+	var win: bool = forced_def != null or (randf() < WIN_CHANCE and not _pool.is_empty())
 	var reel_defs: Array[CardDefinition] = [null, null, null]
 	var win_def: CardDefinition = null
 	if win:
-		win_def = _pick_card_of_rarity(_roll_rarity())
+		win_def = forced_def if forced_def != null else _pick_card_of_rarity(_roll_rarity())
 		reel_defs = [win_def, win_def, win_def]
 	else:
 		reel_defs = _losing_reel_defs()
@@ -355,6 +367,22 @@ func _random_pool_card() -> CardDefinition:
 	if _pool.is_empty():
 		return null
 	return _pool[randi() % _pool.size()]
+
+## A random Exotic Icon from the full catalogue, preferring ones the player doesn't own yet so a
+## tournament reward keeps expanding the collection. Returns null if the game defines no Exotic
+## Icons. Independent of the defeated deck — the guaranteed tournament reward isn't drawn from it.
+func _random_exotic_icon() -> CardDefinition:
+	var all_icons: Array[CardDefinition] = []
+	var unowned: Array[CardDefinition] = []
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if card.rarity == Constants.Rarity.EXOTIC and card.card_class == Constants.CardClass.ICON:
+			all_icons.append(card)
+			if not CardCollectionMgr.has_card(card.id):
+				unowned.append(card)
+	var icon_pool: Array[CardDefinition] = unowned if not unowned.is_empty() else all_icons
+	if icon_pool.is_empty():
+		return null
+	return icon_pool[randi() % icon_pool.size()]
 
 func _distinct_pool_count() -> int:
 	var ids: Dictionary = {}
