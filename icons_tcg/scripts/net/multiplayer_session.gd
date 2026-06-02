@@ -1,0 +1,408 @@
+## MultiplayerSession — the connection + lobby spine for Icons & Minions LAN play.
+##
+## One instance owns the whole multiplayer lifetime: the ENet peer, the lobby roster, the
+## deck handshake, ready state, and the match-start broadcast. It is created by the TCG main
+## controller when the player opens the Multiplayer browser and is reparented to `/root` under
+## a FIXED node name (`SESSION_NODE_NAME`) so that every peer resolves the same RPC node path.
+## High-level RPCs require identical node paths on all peers; anchoring at `/root/<name>` (the
+## way an autoload would sit) guarantees that without adding a project-wide autoload.
+##
+## Roles:
+##   - HOST: runs the ENet server (peer id 1), plays as player 1, AND is the authoritative
+##     simulator once a match starts (see net_match_bridge.gd). Advertises on the LAN.
+##   - PLAYER: the single joining opponent (player 2). Sends input to the host; renders the
+##     authoritative board the host streams back.
+##   - SPECTATOR: any number of watchers. Render the field only — never the hands.
+##
+## Authority model: the host (peer 1) is authoritative. Clients REGISTER (name, deck, role)
+## with the host; the host owns the canonical roster and re-broadcasts it. Only the host may
+## start the match. This file is the lobby/handshake layer; the in-match state sync lives in
+## net_match_bridge.gd (scaffolded — see that file and docs/MULTIPLAYER_LAN.md).
+class_name MultiplayerSession
+extends Node
+
+enum Role { NONE, HOST, PLAYER, SPECTATOR }
+
+## ENet game port (distinct from LanDiscovery.DISCOVERY_PORT).
+const GAME_PORT: int = 9510
+
+## Bumped when the lobby/handshake wire format changes; mismatched peers are rejected.
+const PROTOCOL_VERSION: int = 1
+
+## 1 host + 1 player + spectators.
+const MAX_PEERS: int = 16
+
+## Fixed name this node takes when reparented to /root, so RPC paths match across peers.
+const SESSION_NODE_NAME: StringName = &"MpSession"
+
+# --- Lobby / connection signals (consumed by the browser + lobby UIs) ---
+
+## The canonical lobby roster changed. Carries an Array of peer Dictionaries:
+##   { "id": int, "name": String, "role": int(Role), "ready": bool, "is_local": bool }
+signal lobby_changed(roster: Array)
+
+## A join attempt (PLAYER/SPECTATOR) succeeded in connecting to the host.
+signal connection_succeeded()
+
+## A join attempt failed to reach the host (wrong address, host down, full, version mismatch).
+signal connection_failed(reason: String)
+
+## The host went away (or kicked us) after we had connected.
+signal server_disconnected()
+
+## The match is beginning. Carries the match config the host built (see _build_match_config()).
+## Fires on every peer — host and clients alike — so all transition into the battle scene together.
+signal match_starting(config: Dictionary)
+
+## Host-only convenience: whether the single PLAYER slot is currently filled (gates "Start").
+signal player_slot_changed(filled: bool)
+
+var role: int = Role.NONE
+var local_player_name: String = "Player"
+var server_name: String = ""
+
+var _peer: ENetMultiplayerPeer = null
+var _signals_bound: bool = false
+
+## The LAN beacon broadcaster (host only).
+var discovery: LanDiscovery = null
+
+## Host-side authoritative registry: peer_id(int) -> peer dict (see lobby_changed).
+var _peers: Dictionary = {}
+
+## Client-side mirror of the host's roster (Array of peer dicts).
+var lobby_roster: Array = []
+
+## The local player's handshake payload, captured at host/join time.
+var _local_deck_ids: Array = []
+var _local_guild: int = 0
+
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
+func _ready() -> void:
+	if discovery == null:
+		discovery = LanDiscovery.new()
+		discovery.name = "Discovery"
+		add_child(discovery)
+	_bind_multiplayer_signals()
+
+## Connects the SceneTree's MultiplayerAPI signals once. Idempotent.
+func _bind_multiplayer_signals() -> void:
+	if _signals_bound:
+		return
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	_signals_bound = true
+
+# ---------------------------------------------------------------------------
+# Host / Join
+# ---------------------------------------------------------------------------
+
+## Starts hosting: opens the ENet server, registers self as HOST, and begins LAN advertising.
+## Returns OK or a non-OK Error if the server port could not be opened.
+func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, guild: int) -> int:
+	leave()
+	role = Role.HOST
+	server_name = p_server_name
+	local_player_name = p_player_name
+	_local_deck_ids = deck_ids.duplicate()
+	_local_guild = guild
+
+	_peer = ENetMultiplayerPeer.new()
+	var err: int = _peer.create_server(GAME_PORT, MAX_PEERS)
+	if err != OK:
+		push_warning("MultiplayerSession: create_server failed (err %d)" % err)
+		_peer = null
+		role = Role.NONE
+		return err
+	multiplayer.multiplayer_peer = _peer
+
+	# Host is always peer id 1 and the first roster entry.
+	_peers = {
+		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild),
+	}
+	_start_advertising()
+	_broadcast_lobby()
+	_emit_player_slot()
+	return OK
+
+## Joins an advertised host as either PLAYER or SPECTATOR. Connection is asynchronous —
+## `connection_succeeded` / `connection_failed` report the outcome. Returns OK if the client
+## peer was created, else a non-OK Error.
+func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int) -> int:
+	leave()
+	role = Role.SPECTATOR if as_spectator else Role.PLAYER
+	local_player_name = p_player_name
+	_local_deck_ids = deck_ids.duplicate()
+	_local_guild = guild
+
+	_peer = ENetMultiplayerPeer.new()
+	var err: int = _peer.create_client(address, GAME_PORT)
+	if err != OK:
+		push_warning("MultiplayerSession: create_client failed (err %d)" % err)
+		_peer = null
+		role = Role.NONE
+		return err
+	multiplayer.multiplayer_peer = _peer
+	return OK
+
+## Tears the session all the way down: stops advertising, closes the peer, clears the roster.
+func leave() -> void:
+	if discovery != null:
+		discovery.stop()
+	if _peer != null:
+		_peer.close()
+		_peer = null
+	# Only clear the global peer if it is still ours (avoid stomping a re-created session).
+	if multiplayer.has_multiplayer_peer():
+		multiplayer.multiplayer_peer = null
+	_peers.clear()
+	lobby_roster.clear()
+	role = Role.NONE
+	server_name = ""
+
+func _exit_tree() -> void:
+	leave()
+
+# ---------------------------------------------------------------------------
+# Local lobby actions
+# ---------------------------------------------------------------------------
+
+## Toggles the local player's ready flag (host sets it directly; clients RPC the host).
+func set_ready(ready: bool) -> void:
+	if role == Role.HOST:
+		if _peers.has(1):
+			(_peers[1] as Dictionary)["ready"] = ready
+			_broadcast_lobby()
+	else:
+		_rpc_set_ready.rpc_id(1, ready)
+
+## Host-only: begins the match. Validates that the PLAYER slot is filled, builds the shared
+## match config, broadcasts it to all clients, and emits `match_starting` locally so the host
+## transitions too. No-op (with a warning) for non-hosts or with no opponent present.
+func start_match() -> void:
+	if role != Role.HOST:
+		push_warning("MultiplayerSession: only the host can start the match")
+		return
+	if not has_player_slot_filled():
+		push_warning("MultiplayerSession: cannot start — no PLAYER has joined")
+		return
+	var config: Dictionary = _build_match_config()
+	# Reflect "in progress" in the beacon so late browsers see the server is busy.
+	_start_advertising(true)
+	_rpc_start_match.rpc(config)
+	match_starting.emit(config)
+
+## True when exactly one connected peer holds the PLAYER role (host-side view).
+func has_player_slot_filled() -> bool:
+	for id: int in _peers:
+		if int((_peers[id] as Dictionary).get("role", Role.NONE)) == Role.PLAYER:
+			return true
+	return false
+
+# ---------------------------------------------------------------------------
+# MultiplayerAPI callbacks
+# ---------------------------------------------------------------------------
+
+func _on_peer_connected(_id: int) -> void:
+	# Host waits for the client's REGISTER RPC before adding it to the roster — that carries
+	# the role/name/deck. A bare connection isn't yet a lobby member.
+	pass
+
+func _on_peer_disconnected(id: int) -> void:
+	if role != Role.HOST:
+		return
+	if _peers.erase(id):
+		_broadcast_lobby()
+		_emit_player_slot()
+
+## Client side: TCP/ENet handshake to the host completed — send our REGISTER payload.
+func _on_connected_to_server() -> void:
+	connection_succeeded.emit()
+	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild)
+
+func _on_connection_failed() -> void:
+	connection_failed.emit("Could not reach host")
+	leave()
+
+func _on_server_disconnected() -> void:
+	server_disconnected.emit()
+	leave()
+
+# ---------------------------------------------------------------------------
+# RPCs — handshake & lobby (host is authority)
+# ---------------------------------------------------------------------------
+
+## Client -> Host. Registers a joining peer. The host enforces the single-PLAYER rule:
+## a second PLAYER is demoted to SPECTATOR. Version mismatches are rejected.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_register(version: int, player_name: String, requested_role: int, deck_ids: Array, guild: int) -> void:
+	if role != Role.HOST:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if version != PROTOCOL_VERSION:
+		# Politely refuse: tell just this peer the match can't be joined, then drop it.
+		_rpc_join_rejected.rpc_id(sender, "Protocol version mismatch (host v%d)" % PROTOCOL_VERSION)
+		_peer.disconnect_peer(sender)
+		return
+	var final_role: int = requested_role
+	if requested_role == Role.PLAYER and has_player_slot_filled():
+		final_role = Role.SPECTATOR  # opponent seat taken — watch instead
+	_peers[sender] = _make_peer_entry(sender, player_name, final_role, deck_ids, guild)
+	if final_role != requested_role:
+		_rpc_role_assigned.rpc_id(sender, final_role)
+	_broadcast_lobby()
+	_emit_player_slot()
+
+## Client -> Host. Updates a peer's ready flag.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_set_ready(ready: bool) -> void:
+	if role != Role.HOST:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if _peers.has(sender):
+		(_peers[sender] as Dictionary)["ready"] = ready
+		_broadcast_lobby()
+
+## Host -> Clients. The canonical roster, rebuilt and pushed on every change.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_lobby(roster: Array) -> void:
+	lobby_roster = _localize_roster(roster)
+	lobby_changed.emit(lobby_roster)
+
+## Host -> one Client. The host changed our requested role (e.g. PLAYER -> SPECTATOR).
+@rpc("authority", "call_remote", "reliable")
+func _rpc_role_assigned(assigned_role: int) -> void:
+	role = assigned_role
+
+## Host -> one Client. Join refused before entering the lobby.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_join_rejected(reason: String) -> void:
+	connection_failed.emit(reason)
+	leave()
+
+## Host -> Clients. The match is starting; everyone transitions into the battle scene.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_start_match(config: Dictionary) -> void:
+	match_starting.emit(config)
+
+# ---------------------------------------------------------------------------
+# Host-side helpers
+# ---------------------------------------------------------------------------
+
+## Pushes the current roster to all clients and emits it locally (host UI).
+func _broadcast_lobby() -> void:
+	var roster: Array = _build_roster()
+	lobby_roster = _localize_roster(roster)
+	if role == Role.HOST and multiplayer.has_multiplayer_peer():
+		_rpc_lobby.rpc(roster)
+	lobby_changed.emit(lobby_roster)
+
+## Builds the wire roster (no per-recipient `is_local` flag — that's added on receipt).
+func _build_roster() -> Array:
+	var roster: Array = []
+	# Host first, then others by ascending peer id for a stable display order.
+	var ids: Array = _peers.keys()
+	ids.sort()
+	for id: int in ids:
+		var p: Dictionary = _peers[id]
+		roster.append({
+			"id": int(p.get("id", id)),
+			"name": String(p.get("name", "Player")),
+			"role": int(p.get("role", Role.SPECTATOR)),
+			"ready": bool(p.get("ready", false)),
+		})
+	return roster
+
+## Stamps each roster entry with whether it is the local peer (by unique id).
+func _localize_roster(roster: Array) -> Array:
+	var local_id: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	var out: Array = []
+	for entry: Dictionary in roster:
+		var e: Dictionary = entry.duplicate()
+		e["is_local"] = int(e.get("id", -1)) == local_id
+		out.append(e)
+	return out
+
+func _emit_player_slot() -> void:
+	if role == Role.HOST:
+		player_slot_changed.emit(has_player_slot_filled())
+
+func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Array, guild: int) -> Dictionary:
+	return {
+		"id": id,
+		"name": player_name,
+		"role": peer_role,
+		"ready": false,
+		"deck_ids": deck_ids.duplicate(),
+		"guild": guild,
+	}
+
+func _start_advertising(in_progress: bool = false) -> void:
+	if discovery == null:
+		return
+	var info: Dictionary = {
+		"name": server_name,
+		"port": GAME_PORT,
+		"players": _count_connected(),
+		"max_players": 2,
+		"in_progress": in_progress,
+	}
+	if in_progress:
+		discovery.update_advertising(info)
+	else:
+		discovery.start_advertising(info)
+
+## Counts players occupying a play seat (host + the one PLAYER); spectators don't count.
+func _count_connected() -> int:
+	var n: int = 0
+	for id: int in _peers:
+		var r: int = int((_peers[id] as Dictionary).get("role", Role.SPECTATOR))
+		if r == Role.HOST or r == Role.PLAYER:
+			n += 1
+	return n
+
+## Assembles the config both sides use to spin up the match. The host owns this — it knows
+## both decks (its own + the registered PLAYER's). The `seed` is included so the follow-up
+## sync work can make the shuffle/coin-flip deterministic across peers (see net_match_bridge).
+func _build_match_config() -> Dictionary:
+	var opponent: Dictionary = _find_player_peer()
+	return {
+		"protocol": PROTOCOL_VERSION,
+		"seed": randi(),
+		"board_theme": "parchment",
+		"host_name": local_player_name,
+		"host_deck_ids": _local_deck_ids.duplicate(),
+		"host_guild": _local_guild,
+		"client_name": String(opponent.get("name", "Opponent")),
+		"client_deck_ids": (opponent.get("deck_ids", []) as Array).duplicate(),
+		"client_guild": int(opponent.get("guild", 0)),
+	}
+
+func _find_player_peer() -> Dictionary:
+	for id: int in _peers:
+		var p: Dictionary = _peers[id]
+		if int(p.get("role", Role.NONE)) == Role.PLAYER:
+			return p
+	return {}
+
+# ---------------------------------------------------------------------------
+# Static helpers
+# ---------------------------------------------------------------------------
+
+## Human-readable label for a Role value (UI).
+static func role_label(r: int) -> String:
+	match r:
+		Role.HOST:
+			return "Host"
+		Role.PLAYER:
+			return "Player"
+		Role.SPECTATOR:
+			return "Spectator"
+		_:
+			return "—"

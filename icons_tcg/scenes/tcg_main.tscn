@@ -73,7 +73,6 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 clip_text = true
-disabled = true
 text = "MULTIPLAYER"
 
 [node name="ModsButton" type="Button" parent="Frame/Row/ContentColumn"]
