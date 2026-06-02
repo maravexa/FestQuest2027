@@ -146,8 +146,8 @@ func check_all() -> void:
 		achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
 
 ## Evaluates a single achievement's unlock condition against the live stats / collection.
-## "what_a_stunner" has no stat source yet (stuns are not tracked), so it stays locked until
-## one exists rather than unlocking spuriously.
+## Every condition is backed by a StatsMgr counter or a CardCollectionMgr query; an unknown id
+## falls through to the trailing `return false`.
 func _is_condition_met(id: StringName) -> bool:
 	match id:
 		&"oddball":
@@ -184,21 +184,34 @@ func _is_condition_met(id: StringName) -> bool:
 			return _stats().get_total_healing() >= 1000
 		&"team_edward":
 			return _element_inflicted(Constants.ElementType.SANGUINE) >= 1000
-		# These have no stat source yet (the underlying actions are not tracked), so they stay
-		# locked until one exists rather than unlocking spuriously — mirroring "what_a_stunner".
-		&"what_a_stunner", \
-		&"five_finger_discount", \
-		&"cant_touch_this", \
-		&"resistance_is_worthwhile", \
-		&"bring_out_your_dead", \
-		&"cannon_fodder", \
-		&"jango_unchained", \
-		&"potion_master", \
-		&"amulet_afficianado", \
-		&"like_a_glove", \
-		&"and_my_axe", \
+		&"what_a_stunner":
+			# stuns_enemy = turns the player kept the opponent's creatures stunned.
+			return _stats().get_stuns_enemy() >= 100
+		&"five_finger_discount":
+			# steals_self = gear steals performed by the player's own creatures.
+			return _stats().get_steals_self() >= 100
+		&"cant_touch_this":
+			# dodges_self = attacks the player's own creatures evaded.
+			return _stats().get_dodges_self() >= 100
+		&"resistance_is_worthwhile":
+			return _stats().get_total_damage_resisted() >= 1000
+		&"bring_out_your_dead":
+			# Ally resurrections are the player's own raises (Icons + Minions).
+			return _stats().get_total_resurrected() >= 500
+		&"cannon_fodder":
+			return _enemy_slain_of_class(Constants.CardClass.MINION) >= 1000
+		&"jango_unchained":
+			return _enemy_slain_of_class(Constants.CardClass.ICON) >= 500
+		&"potion_master":
+			return _gear_equipped_of_subclass("potion") >= 1000
+		&"amulet_afficianado":
+			return _gear_equipped_of_subclass("amulet") >= 1000
+		&"like_a_glove":
+			return _gear_equipped_of_subclass("armor") >= 1000
+		&"and_my_axe":
+			return _gear_equipped_of_subclass("weapon") >= 1000
 		&"all_power_to_shields":
-			return false
+			return _gear_equipped_of_subclass("shield") >= 1000
 		&"you_cant_win_em_all":
 			return _stats().get_total_campaign_losses() >= 1
 		&"commoner":
@@ -214,6 +227,15 @@ func _is_condition_met(id: StringName) -> bool:
 ## Total elemental effects of one ElementType the player has inflicted on enemies this profile.
 func _element_inflicted(element: int) -> int:
 	return int(_stats().get_elements_inflicted().get(element, 0))
+
+## Enemy creatures of one CardClass (ICON / MINION) the player has slain this profile.
+func _enemy_slain_of_class(card_class: int) -> int:
+	return int(_stats().get_enemy_slain_by_class().get(card_class, 0))
+
+## Gear pieces of one subclass the player has equipped this profile. Subclass keys are stored
+## lower-cased (see TCGMatchManager.request_equip_gear), so callers pass lower-case names.
+func _gear_equipped_of_subclass(subclass: String) -> int:
+	return int(_stats().get_gear_equipped_by_subclass().get(subclass, 0))
 
 ## True when every Season 25 card matching `rarities` is owned. An empty `rarities` means
 ## "every rarity". Returns false when the query is empty so an unseeded database never trips
