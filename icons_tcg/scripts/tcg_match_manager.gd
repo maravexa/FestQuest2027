@@ -368,12 +368,41 @@ func force_end_turn() -> void:
 		if current_phase == Constants.TurnPhase.PLAY:
 			request_end_play_phase()
 		if current_phase == Constants.TurnPhase.COMBAT:
+			if _auto_attack_undefended_player(true):
+				return
 			request_skip_combat()
 	else:
 		if current_phase == Constants.TurnPhase.PLAY:
 			apply_remote_end_play()
 		if current_phase == Constants.TurnPhase.COMBAT:
+			if _auto_attack_undefended_player(false):
+				return
 			apply_remote_skip_combat()
+
+## On a combat-phase timeout, creatures that still have attacks left auto-attack the OPPOSING
+## player's face — but ONLY when there are no opposing creatures on the field. If any defenders
+## remain, the unused attacks are forfeited (the timing-out side does not bypass blockers to hit
+## the face). HEAL-element creatures never auto-attack the face (mirrors the End-Phase forfeit
+## rule). Returns true if the match concluded during resolution (so the caller skips the trailing
+## skip / end-phase transition).
+func _auto_attack_undefended_player(attacking_is_player: bool) -> bool:
+	if not board_state.get_all_creatures(not attacking_is_player).is_empty():
+		return false  # Defenders present — skip the attacks, don't auto-target anything.
+	var target_is_player: bool = not attacking_is_player
+	for creature: TCGCardInstance in board_state.get_all_creatures(attacking_is_player):
+		if creature == null or not creature.is_alive():
+			continue
+		if creature.get_active_element() == Constants.ElementType.HEAL:
+			continue
+		if not creature._combat_turns_set:
+			creature._combat_turns_set = true
+			creature.combat_turns_remaining = creature.get_effective_speed()
+		while creature.is_alive() and creature.can_attack():
+			_resolve_direct_player_damage(creature, target_is_player)
+			creature.combat_turns_remaining -= 1
+			if _check_hp_death():
+				return true
+	return false
 
 # ---------------------------------------------------------------------------
 # DRAW phase — automatic, no player decisions

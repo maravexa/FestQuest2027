@@ -40,6 +40,29 @@ Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glo
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
+## Special Targeting
+
+EVERY special goes through a targeting phase (`PLAY_CHOOSING_TARGET`) in **all** game modes —
+single-player, host, and client are identical. Clicking a special from the hand never resolves it
+instantly; the player must pick a target square (or identity square) first. While aiming, hovering
+draws translucent damage tracers — the same `AttackArrowsOverlay.set_preview_arrows()` style the
+creature-attack flow uses — originating from the **caster's identity square** (matching where the
+committed special-damage arrows fall back to) and pointing at **every** affected creature:
+
+- **Single / splash** (`SINGLE_ENEMY/ALLY/ANY`, `SPLASH_*`): one tracer to the hovered creature,
+  plus splash-adjacency tracers. Resolves with that creature as the target.
+- **AoE** (`ALL_ENEMIES`, `ALL_ALLIES`): tracers to every creature on the side at once (hover any
+  highlighted square). The player still clicks a square to confirm, but the resolved target is
+  `null` — the resolver iterates the whole side.
+- **Face** (`SELF_PLAYER`, `ENEMY_PLAYER`): confirmed by clicking the matching identity square
+  (the square is highlighted). Used by the resurrection specials, which have no board target.
+
+Tracer color: ally / self specials read green (HEAL); enemy specials use the card's attack element.
+`SpecialResolver` exposes the UI helpers (`highlights_enemy_creatures` / `highlights_ally_creatures`
+/ `targets_self_face` / `targets_enemy_face` / `is_aoe` / `get_targeting_preview`); the AI's own
+`is_targeted` / `targets_enemy_side` predicates are unchanged. The client relays the chosen target
+inst (or `-1` for AoE / face) to the host, which validates and resolves it like any other action.
+
 ## Combat Damage Pipeline (17 steps)
 
 1. Declare attack

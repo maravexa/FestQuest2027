@@ -165,6 +165,20 @@ down during PLAY/COMBAT in `_process` and calls `force_end_turn()` on expiry, re
 (`turn_seconds_left`) and show in the bottom bar; viewers tick locally between snapshots for a
 smooth countdown. Single-player leaves `turn_time_limit` at 0 (untimed).
 
+**Combat-phase timeout auto-attack (MP only).** When the clock expires during COMBAT,
+`force_end_turn` first runs `_auto_attack_undefended_player(attacking_is_player)` before skipping:
+if there are **no** opposing creatures on the field, every still-able creature on the timing-out
+side spends its remaining attacks on the opponent's face (HEAL-element creatures abstain, mirroring
+the End-Phase forfeit rule); if **any** defenders remain, the unused attacks are forfeited and
+nothing is auto-targeted. Each hit flows through `_resolve_direct_player_damage`, so the existing
+`direct_damage_dealt` → snapshot/tracer relay carries it to all viewers. Applies on both the host's
+own turn (`request_skip_combat` path) and the remote client's turn (`apply_remote_skip_combat`).
+
+**Unified special targeting.** Specials no longer diverge between host and client — both route
+through the same targeting phase with the same affected-creature hover tracers (see
+`docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
+`-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
+
 ### Known limitations / next steps
 
 - **No Godot binary in this environment**, so every file was hand-reviewed for syntax, types,

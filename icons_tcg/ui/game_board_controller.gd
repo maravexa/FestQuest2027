@@ -628,6 +628,11 @@ func clear_all_highlights() -> void:
 		_style_support_square(_player_graveyard, _player_guild)
 	if _opp_graveyard != null:
 		_style_support_square(_opp_graveyard, _opp_guild)
+	# Restore identity squares (they can be highlighted as a face-targeting special target).
+	if _player_identity != null:
+		_style_identity_square(_player_identity, _player_guild)
+	if _opp_identity != null:
+		_style_identity_square(_opp_identity, _opp_guild)
 
 ## Highlights a graveyard square as a Conjure Minion ("attack the graveyard") target.
 ## Pass any non-"conjure" type to restore the default support-square style.
