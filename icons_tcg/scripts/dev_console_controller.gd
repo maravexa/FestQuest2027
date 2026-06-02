@@ -7,6 +7,8 @@
 ##   ilovemoney <amount>   — add <amount> doubloons (copper units) to the purse
 ##   unlock <tier>         — unlock a Campaign bounty tier: odd | rare | exotic | tournament
 ##   cardcollector         — add 5 copies of every card to the collection (unlocks all cards)
+##   opensesame            — unlock everything: all Season 25 bounty tiers, 5 copies of every
+##                           card, and 1,000,000 doubloons
 ##   help                  — list the available commands
 ##   clear                 — clear the output log
 ##
@@ -17,8 +19,11 @@ extends PanelContainer
 
 signal back_requested
 
-## Copies of each card granted by `cardcollector`.
+## Copies of each card granted by `cardcollector` (and by `opensesame`).
 const CARD_COLLECTOR_COPIES: int = 5
+
+## Doubloons (copper units) handed out by `opensesame`.
+const OPENSESAME_DOUBLOONS: int = 1000000
 
 ## Source tag recorded against cards/currency granted from the console.
 const SOURCE: String = "dev_console"
@@ -137,12 +142,23 @@ func _make_screen_style() -> StyleBoxFlat:
 func _on_command_submitted(text: String) -> void:
 	var line: String = text.strip_edges()
 	_input.clear()
-	if line.is_empty():
+	if not line.is_empty():
+		# Echo the command as the player typed it, behind the prompt.
+		_echo("[color=#5CE65C]>[/color] %s" % line)
+		_run_command(line)
+	# Re-grab focus after the submit settles so the player can keep typing and stringing commands
+	# without clicking back into the field. Deferred because grabbing focus synchronously inside
+	# text_submitted is undone as the LineEdit finishes processing the Enter this same frame.
+	_input.call_deferred("grab_focus")
+
+## Keeps the command line continuously focused: if focus is ever lost (e.g. the player clicked
+## elsewhere on the console) the next keypress hands focus straight back so they can just type.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _input == null or _input.has_focus():
 		return
-	# Echo the command as the player typed it, behind the prompt.
-	_echo("[color=#5CE65C]>[/color] %s" % line)
-	_run_command(line)
-	_input.grab_focus()
+	var key: InputEventKey = event as InputEventKey
+	if key != null and key.pressed:
+		_input.grab_focus()
 
 func _run_command(line: String) -> void:
 	var parts: PackedStringArray = line.split(" ", false)
@@ -155,6 +171,8 @@ func _run_command(line: String) -> void:
 			_cmd_unlock(args)
 		"cardcollector":
 			_cmd_cardcollector()
+		"opensesame":
+			_cmd_opensesame()
 		"help":
 			_cmd_help()
 		"clear":
@@ -194,11 +212,25 @@ func _cmd_cardcollector() -> void:
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	_success("unlocked all cards: granted %d copies each of %d cards." % [CARD_COLLECTOR_COPIES, granted])
 
+## opensesame — unlock everything: every Season 25 Campaign bounty tier, 5 copies of every card,
+## and 1,000,000 doubloons. A one-shot "give me the whole game" cheat.
+func _cmd_opensesame() -> void:
+	for tier: String in UNLOCKABLE_TIERS:
+		_stats().unlock_campaign_tier(tier)
+	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
+	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
+	var d: Dictionary = CurrencyMgr.get_doubloons_display()
+	_success("unlocked everything: all Campaign tiers, %d copies each of %d cards, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
+		CARD_COLLECTOR_COPIES, granted, OPENSESAME_DOUBLOONS,
+		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]
+	])
+
 func _cmd_help() -> void:
 	_echo("[color=#9AD8FF]Available commands:[/color]")
 	_echo("  [color=#FFD24A]ilovemoney[/color] <amount>   add <amount> doubloons to the purse")
 	_echo("  [color=#FFD24A]unlock[/color] <tier>         unlock a Campaign tier: odd | rare | exotic | tournament")
 	_echo("  [color=#FFD24A]cardcollector[/color]         add 5 copies of every card (unlock all cards)")
+	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (all tiers, all cards, 1,000,000 doubloons)")
 	_echo("  [color=#FFD24A]help[/color]                  show this list")
 	_echo("  [color=#FFD24A]clear[/color]                 clear the console")
 

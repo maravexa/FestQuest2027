@@ -34,23 +34,23 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
 	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
 	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
+	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
-	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
+	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
+	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
 	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips"},
 	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips"},
 	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips"},
 	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips"},
 	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips"},
 	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 1000 Hex pips"},
-	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
 	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
-	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
-	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards"},
 	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards"},
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
+	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
 ]
 
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
@@ -103,6 +103,10 @@ func is_unlocked(id: StringName) -> bool:
 ## Count of achievements unlocked on this profile.
 func get_unlocked_count() -> int:
 	return _unlocked.size()
+
+## Total number of achievements in the roster.
+func get_total_count() -> int:
+	return ROSTER.size()
 
 # ---------------------------------------------------------------------------
 # Unlock checking
