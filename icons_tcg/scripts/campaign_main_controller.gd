@@ -863,6 +863,11 @@ func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> 
 	# proportional. The holder reserves that height so the caption and rewards sit below the art
 	# rather than over it.
 	var fit_square: Callable = func() -> void:
+		# Guard against running after the poster was rebuilt: `_fill_tiers` queue_frees every
+		# block, so a deferred or queued `resized` call can fire once `holder`/`border` are gone
+		# (GDScript passes freed captures as null). Bail out rather than touch dead nodes.
+		if not is_instance_valid(holder) or not is_instance_valid(border):
+			return
 		var side: float = holder.size.x
 		if not is_equal_approx(holder.custom_minimum_size.y, side):
 			holder.custom_minimum_size.y = side
