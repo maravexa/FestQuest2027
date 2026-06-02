@@ -21,9 +21,12 @@ func get_display_name() -> String:
 
 
 func get_description() -> String:
-	# Report the live card count so the CyberGIRL entry stays accurate as new
-	# cards ship, rather than carrying a stale hardcoded total.
-	return "Card game — %d cards" % _get_card_count()
+	# Report the player's live progress so the CyberGIRL entry doubles as a
+	# progress readout: cards unlocked out of the total in the database, plus
+	# the share of achievements earned. Both update as the player progresses.
+	return "Cards: %d/%d · Achievements: %d%%" % [
+		_get_unlocked_card_count(), _get_total_card_count(), _get_achievement_percent()
+	]
 
 
 func get_icon_hint() -> String:
@@ -82,10 +85,33 @@ func _get_icons_save_mgr() -> Node:
 	return Engine.get_main_loop().root.get_node_or_null("IconsSaveManager")
 
 
-## Total number of cards currently in the database, used for the menu blurb.
-func _get_card_count() -> int:
+## Total number of cards currently in the database — the denominator of the card
+## unlock progress shown in the menu blurb.
+func _get_total_card_count() -> int:
 	var db: Node = Engine.get_main_loop().root.get_node_or_null("CardDatabase")
 	if db != null and db.has_method("get_all_cards"):
 		return db.get_all_cards().size()
 	push_warning("IconsAndMinionsEntry: CardDatabase autoload not found")
 	return 0
+
+
+## Number of distinct cards the active profile has unlocked — the numerator of the
+## card unlock progress shown in the menu blurb (not the total in the game).
+func _get_unlocked_card_count() -> int:
+	var collection: Node = Engine.get_main_loop().root.get_node_or_null("CardCollectionMgr")
+	if collection != null and collection.has_method("get_unique_card_count"):
+		return collection.get_unique_card_count()
+	push_warning("IconsAndMinionsEntry: CardCollectionMgr autoload not found")
+	return 0
+
+
+## Share of the achievement roster the active profile has unlocked, as a whole percent.
+func _get_achievement_percent() -> int:
+	var ach: Node = Engine.get_main_loop().root.get_node_or_null("AchievementMgr")
+	if ach == null or not ach.has_method("get_total_count"):
+		push_warning("IconsAndMinionsEntry: AchievementMgr autoload not found")
+		return 0
+	var total: int = ach.get_total_count()
+	if total <= 0:
+		return 0
+	return int(round(float(ach.get_unlocked_count()) / float(total) * 100.0))
