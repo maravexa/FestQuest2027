@@ -215,10 +215,13 @@ func _build_doubloon_counter() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_layer.add_child(center)
 
-	# The counter panel reuses the Shop button's grey-fill / gold-border styling.
+	# The counter panel reuses the Shop button's gold-border styling, but fills black instead
+	# of the Shop button's grey so the doubloon count reads against a solid background.
 	var panel: PanelContainer = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	var panel_style: StyleBoxFlat = _shop_button_style(HIGHLIGHT_GOLD)
+	panel_style.bg_color = Color.BLACK
+	panel.add_theme_stylebox_override("panel", panel_style)
 	center.add_child(panel)
 
 	var row: HBoxContainer = HBoxContainer.new()
