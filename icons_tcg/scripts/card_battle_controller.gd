@@ -220,8 +220,12 @@ func _build_layout() -> void:
 	_hand_area.hand_card_clicked.connect(_on_hand_card_clicked)
 	_hand_panel.add_child(_hand_area)
 
-	# Post-game overlay (hidden by default)
+	# Post-game overlay (hidden by default). Sits above everything else — the
+	# board's element pips draw at z 1, the hand at 10, arrows (5), combat text
+	# (6) and the hover preview (100). The results screen is modal and must have
+	# nothing painted over it, so it takes the top z_index of all battle overlays.
 	_post_game = PostGameController.new()
+	_post_game.z_index = 200
 	_post_game.visible = false
 	_post_game.play_again_requested.connect(_on_play_again)
 	_post_game.change_guild_requested.connect(_on_change_guild)
