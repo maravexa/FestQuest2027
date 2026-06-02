@@ -369,11 +369,18 @@ func _on_picture_changed(_card_id: StringName) -> void:
 # charts panel (40%) with a 2×2 grid of rarity/faction win/loss donut charts.
 # ---------------------------------------------------------------------------
 
+## Minimum height of the donut charts on the Stats tab. Kept short so each charts column matches
+## the height of the (now shorter) stat panel beside it rather than towering over it.
+const DONUT_MIN_HEIGHT: int = 130
+
+## Gear subclasses surfaced (always, even at 0) in the Special section's Gear Equipped table.
+const GEAR_SUBCLASSES: Array[String] = ["weapon", "shield", "armor", "amulet", "potion"]
+
 func _build_stats_page() -> Control:
 	var page: Control = Control.new()
 
-	# The Stats tab now carries more than one screenful, so it scrolls vertically. Horizontal
-	# scrolling is disabled so the inner column is stretched to the tab width (no side spill).
+	# The Stats tab carries several screenfuls, so it scrolls vertically. Horizontal scrolling is
+	# disabled so the inner column is stretched to the tab width (no side spill).
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -391,36 +398,111 @@ func _build_stats_page() -> Control:
 	column.add_theme_constant_override("separation", 24)
 	margin.add_child(column)
 
-	# Top row, unchanged: the summary + campaign table on the left (60%), the win/loss donut
-	# charts on the right (40%), via a 3 : 2 stretch split.
-	var split: HBoxContainer = HBoxContainer.new()
-	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 24)
-	column.add_child(split)
-
-	var left_panel: Control = _build_stats_summary_panel()
-	left_panel.size_flags_stretch_ratio = 3.0
-	split.add_child(left_panel)
-
-	var right_panel: Control = _build_charts_panel()
-	right_panel.size_flags_stretch_ratio = 2.0
-	split.add_child(right_panel)
-
-	# Detail breakdowns below the fold.
-	column.add_child(_build_damage_panel())
-	column.add_child(_build_creatures_panel())
-	column.add_child(_build_elemental_effects_panel())
+	# Section order: Stats, Creatures, Damage, Elements — each a 3 : 2 split of a stat panel (left
+	# 60%) beside its donut charts (right 40%) — then the new full-width Special panel.
+	column.add_child(_build_stats_section())
+	column.add_child(_build_creatures_section())
+	column.add_child(_build_damage_section())
+	column.add_child(_build_elements_section())
+	column.add_child(_build_special_panel())
 
 	return page
 
-## Builds the left "Stats" panel: the summary rows, the total matches played, and the campaign
-## wins/losses table by rarity.
+## Wraps a left stat panel (60%) and a right charts column (40%) into the shared 3 : 2 split used
+## by every section of the Stats tab.
+func _build_section_split(left_panel: Control, right_charts: Control) -> Control:
+	var split: HBoxContainer = HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 24)
+
+	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_panel.size_flags_stretch_ratio = 3.0
+	split.add_child(left_panel)
+
+	right_charts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_charts.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_charts.size_flags_stretch_ratio = 2.0
+	split.add_child(right_charts)
+	return split
+
+## Stats section: the summary panel beside the WINS / LOSSES donut charts.
+func _build_stats_section() -> Control:
+	return _build_section_split(_build_stats_summary_panel(), _build_charts_panel())
+
+## Creatures section: the slain + resurrected tables beside two rows of donuts (Slain, Resurrected).
+func _build_creatures_section() -> Control:
+	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
+	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
+
+	var built: Dictionary = _build_titled_panel("Creatures")
+	var content: VBoxContainer = built["content"]
+	content.add_child(_make_subheading("Slain"))
+	content.add_child(_build_slain_table())
+	content.add_child(HSeparator.new())
+	content.add_child(_make_subheading("Resurrected"))
+	content.add_child(_build_resurrected_table())
+
+	var charts: Control = _build_donut_charts([
+		[
+			{"title": "Enemy", "total": _stats().get_total_enemy_slain(),
+				"segments": _rarity_segments(_stats().get_enemy_slain_by_rarity()), "accent": win_color},
+			{"title": "Ally", "total": _stats().get_total_ally_slain(),
+				"segments": _rarity_segments(_stats().get_ally_slain_by_rarity()), "accent": loss_color},
+		],
+		[
+			{"title": "Enemy", "total": _stats().get_total_enemy_resurrected(),
+				"segments": _rarity_segments(_stats().get_enemy_resurrected_by_rarity()), "accent": win_color},
+			{"title": "Ally", "total": _stats().get_total_ally_resurrected(),
+				"segments": _rarity_segments(_stats().get_ally_resurrected_by_rarity()), "accent": loss_color},
+		],
+	])
+	return _build_section_split(built["panel"], charts)
+
+## Damage section: damage dealt vs taken by element, beside Dealt / Taken donuts.
+func _build_damage_section() -> Control:
+	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
+	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
+
+	var built: Dictionary = _build_titled_panel("Damage")
+	built["content"].add_child(_build_element_table(
+		"Dealt", "Taken",
+		_stats().get_damage_dealt_by_element(), _stats().get_damage_taken_by_element(),
+		_stats().get_total_damage_dealt(), _stats().get_total_damage_taken()))
+
+	var charts: Control = _build_donut_charts([[
+		{"title": "Dealt", "total": _stats().get_total_damage_dealt(),
+			"segments": _element_segments(_stats().get_damage_dealt_by_element()), "accent": win_color},
+		{"title": "Taken", "total": _stats().get_total_damage_taken(),
+			"segments": _element_segments(_stats().get_damage_taken_by_element()), "accent": loss_color},
+	]])
+	return _build_section_split(built["panel"], charts)
+
+## Elements section: elemental effects inflicted vs taken by element, beside Inflicted / Taken donuts.
+func _build_elements_section() -> Control:
+	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
+	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
+
+	var built: Dictionary = _build_titled_panel("Elements")
+	built["content"].add_child(_build_element_table(
+		"Inflicted", "Taken",
+		_stats().get_elements_inflicted(), _stats().get_elements_taken(),
+		_stats().get_total_elements_inflicted(), _stats().get_total_elements_taken()))
+
+	var charts: Control = _build_donut_charts([[
+		{"title": "Inflicted", "total": _stats().get_total_elements_inflicted(),
+			"segments": _element_segments(_stats().get_elements_inflicted()), "accent": win_color},
+		{"title": "Taken", "total": _stats().get_total_elements_taken(),
+			"segments": _element_segments(_stats().get_elements_taken()), "accent": loss_color},
+	]])
+	return _build_section_split(built["panel"], charts)
+
+## Builds the left "Stats" panel: the summary rows, ending with the total lifetime damage resisted.
+## The campaign wins/losses by rarity now live solely in the WINS / LOSSES donut charts beside it.
 func _build_stats_summary_panel() -> Control:
 	var built: Dictionary = _build_titled_panel("Stats")
 	var panel: PanelContainer = built["panel"]
 	var content: VBoxContainer = built["content"]
 
-	# Summary rows, ending with the total matches played sitting just above the table.
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 60)
@@ -439,44 +521,10 @@ func _build_stats_summary_panel() -> Control:
 	_add_stat_row(grid, "Damage Dealt", str(_stats().get_total_damage_dealt()))
 	_add_stat_row(grid, "Damage Taken", str(_stats().get_total_damage_taken()))
 	_add_stat_row(grid, "Total Healing", str(_stats().get_total_healing()))
+	# Total lifetime damage resisted sits at the bottom of the stats list.
+	_add_stat_row(grid, "Damage Resisted", str(_stats().get_total_damage_resisted()))
 
-	# Push the win/loss table to the bottom of the panel.
-	var spacer: Control = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(spacer)
-
-	# Horizontal border between the summary stats above and the win/loss table below.
-	content.add_child(HSeparator.new())
-
-	content.add_child(_build_campaign_table())
 	return panel
-
-## Builds the campaign wins/losses table: a (blank) | Win N | Loss N title line over one row per
-## rarity tier (the rarity name and its win/loss counts all in that tier's colour). The title
-## line carries the grand totals — "Win N" in dark green, "Loss N" in dark red.
-func _build_campaign_table() -> Control:
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 40)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	# Title line: blank rarity column, then the grand totals coloured like their charts factions —
-	# wins in Trashfighters green, losses in Imperial Legion red.
-	var win_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS]
-	var loss_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
-	_add_table_cell(grid, "", Color(0.7, 0.7, 0.78), HORIZONTAL_ALIGNMENT_LEFT, 26)
-	_add_table_cell(grid, "Win %d" % _stats().get_total_campaign_wins(), win_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
-	_add_table_cell(grid, "Loss %d" % _stats().get_total_campaign_losses(), loss_color, HORIZONTAL_ALIGNMENT_RIGHT, 26)
-
-	for tier: Dictionary in STAT_TIERS:
-		var tier_id: String = tier["id"]
-		var tier_color: Color = tier["color"]
-		_add_table_cell(grid, tier["label"], tier_color, HORIZONTAL_ALIGNMENT_LEFT, 30)
-		_add_table_cell(grid, str(_stats().get_campaign_wins(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
-		_add_table_cell(grid, str(_stats().get_campaign_losses(tier_id)), tier_color, HORIZONTAL_ALIGNMENT_RIGHT, 30)
-
-	return grid
 
 ## Builds the right charts column: two stacked bordered panels — a green "WINS" panel above a
 ## red "LOSSES" panel. Each holds a Rarity donut and a Faction donut with colour-matched titles.
@@ -518,12 +566,9 @@ func _build_winloss_panel(title: String, accent: Color, is_wins: bool) -> Contro
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(content)
 
-	var header: Label = Label.new()
-	header.text = title
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header.add_theme_font_size_override("font_size", 32)
-	header.add_theme_color_override("font_color", accent)
-	content.add_child(header)
+	# Title carries the grand total to its right (e.g. "WINS   12").
+	var total: int = _stats().get_total_campaign_wins() if is_wins else _stats().get_total_campaign_losses()
+	content.add_child(_build_panel_title_row(title, total, accent, 32))
 
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
@@ -543,7 +588,7 @@ func _build_winloss_panel(title: String, accent: Color, is_wins: bool) -> Contro
 ## (Common / Odd / Rare / Exotic) in its tier colour. No total is folded into the ring.
 func _build_rarity_donut(is_wins: bool) -> Control:
 	var donut: DonutChart = DonutChart.new()
-	donut.custom_minimum_size = Vector2(0, 180)
+	donut.custom_minimum_size = Vector2(0, DONUT_MIN_HEIGHT)
 	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
@@ -559,7 +604,7 @@ func _build_rarity_donut(is_wins: bool) -> Control:
 ## with a recorded result, tinted with that faction's primary colour.
 func _build_faction_donut(data: Dictionary) -> Control:
 	var donut: DonutChart = DonutChart.new()
-	donut.custom_minimum_size = Vector2(0, 180)
+	donut.custom_minimum_size = Vector2(0, DONUT_MIN_HEIGHT)
 	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
@@ -603,34 +648,89 @@ func _build_chart_section(title: String, body: Control, caption_color: Color = C
 	return box
 
 # ---------------------------------------------------------------------------
-# Detail breakdown panels (damage / creatures / elemental effects)
+# Donut chart helpers (shared by every section's right 40% charts column)
 # ---------------------------------------------------------------------------
 
-## Damage dealt vs taken, broken out by element, with a Total row. Each element row is tinted
-## with that element's colour.
-func _build_damage_panel() -> Control:
-	var built: Dictionary = _build_titled_panel("Damage by Element")
-	var content: VBoxContainer = built["content"]
-	content.add_child(_build_element_table(
-		"Dealt", "Taken",
-		_stats().get_damage_dealt_by_element(), _stats().get_damage_taken_by_element(),
-		_stats().get_total_damage_dealt(), _stats().get_total_damage_taken()))
-	return built["panel"]
+## A right-hand charts column made of donut rows. Each entry in `rows` is an Array of donut specs
+## ({"title", "total", "segments", "accent"}); every row becomes a horizontal pair of titled
+## donuts (Creatures uses two rows — Slain then Resurrected; Damage/Elements use one).
+func _build_donut_charts(rows: Array) -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 18)
+	for row_specs: Array in rows:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 24)
+		for spec: Dictionary in row_specs:
+			row.add_child(_build_titled_donut(spec["title"], spec["total"], spec["segments"], spec["accent"]))
+		col.add_child(row)
+	return col
 
-## Elemental effects inflicted on enemies vs taken from enemies, broken out by element. The row
-## (element name and both counts) is tinted with the element's colour, per the design.
-func _build_elemental_effects_panel() -> Control:
-	var built: Dictionary = _build_titled_panel("Elemental Effects")
-	var content: VBoxContainer = built["content"]
-	content.add_child(_build_element_table(
-		"Inflicted", "Taken",
-		_stats().get_elements_inflicted(), _stats().get_elements_taken(),
-		_stats().get_total_elements_inflicted(), _stats().get_total_elements_taken()))
-	return built["panel"]
+## A titled donut: a count-bearing title row (label left, total right) above a squished donut
+## filled from `segments`. The title and count are tinted with `accent`.
+func _build_titled_donut(title: String, total: int, segments: Array, accent: Color) -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+	box.add_child(_build_panel_title_row(title, total, accent, 22))
+	var donut: DonutChart = DonutChart.new()
+	donut.custom_minimum_size = Vector2(0, DONUT_MIN_HEIGHT)
+	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	donut.set_segments(segments, "", Color.WHITE)
+	box.add_child(donut)
+	return box
 
-## A 3-column table — Element | left count | right count — with one row per element that has any
-## value (tinted with the element colour) and a white Total row. Shared by the damage and
-## elemental-effects panels.
+## A title row carrying its grand total to the right of the label, both tinted with `accent`.
+func _build_panel_title_row(text: String, total: int, accent: Color, font_size: int) -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name_lbl: Label = Label.new()
+	name_lbl.text = text
+	name_lbl.add_theme_font_size_override("font_size", font_size)
+	name_lbl.add_theme_color_override("font_color", accent)
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_lbl)
+	var count_lbl: Label = Label.new()
+	count_lbl.text = str(total)
+	count_lbl.add_theme_font_size_override("font_size", font_size)
+	count_lbl.add_theme_color_override("font_color", accent)
+	count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(count_lbl)
+	return row
+
+## One donut segment per ElementType, in element order, tinted with that element's colour. Zero
+## values draw nothing (the donut shows an empty ring), so a fresh profile still renders cleanly.
+func _element_segments(data: Dictionary) -> Array:
+	var segments: Array = []
+	for element: int in Constants.ElementType.values():
+		segments.append({
+			"value": float(int(data.get(element, 0))),
+			"color": _readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE)),
+		})
+	return segments
+
+## One donut segment per Rarity tier, in rarity order, tinted with that tier's colour.
+func _rarity_segments(data: Dictionary) -> Array:
+	var segments: Array = []
+	for rarity: int in Constants.Rarity.values():
+		segments.append({
+			"value": float(int(data.get(rarity, 0))),
+			"color": _readable_on_dark(Constants.RARITY_COLORS.get(rarity, Color.WHITE)),
+		})
+	return segments
+
+# ---------------------------------------------------------------------------
+# Detail breakdown tables (damage / elements / creatures)
+# ---------------------------------------------------------------------------
+
+## A 3-column table — Element | left count | right count — with one row per element type (always,
+## even at 0, tinted with the element colour) and a white Total row. Shared by the Damage and
+## Elements sections.
 func _build_element_table(left_header: String, right_header: String, left_data: Dictionary, right_data: Dictionary, left_total: int, right_total: int) -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 3
@@ -643,39 +743,41 @@ func _build_element_table(left_header: String, right_header: String, left_data: 
 	_add_table_cell(grid, left_header, header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
 	_add_table_cell(grid, right_header, header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
 
+	# Every element is listed even when both counts are 0, so the table is fully populated from
+	# the very first match (a fresh profile no longer shows a half-empty list).
 	var element_names: Array = Constants.ElementType.keys()
 	for element: int in Constants.ElementType.values():
-		var left_val: int = int(left_data.get(element, 0))
-		var right_val: int = int(right_data.get(element, 0))
-		if left_val == 0 and right_val == 0:
-			continue
 		var color: Color = _readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE))
 		_add_table_cell(grid, str(element_names[element]).capitalize(), color, HORIZONTAL_ALIGNMENT_LEFT, 24)
-		_add_table_cell(grid, str(left_val), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
-		_add_table_cell(grid, str(right_val), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+		_add_table_cell(grid, str(int(left_data.get(element, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+		_add_table_cell(grid, str(int(right_data.get(element, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 
 	_add_table_cell(grid, "Total", Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 24)
 	_add_table_cell(grid, str(left_total), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 	_add_table_cell(grid, str(right_total), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 	return grid
 
-## Creatures slain (the player's kills vs losses, by rarity and class) and creatures the player
-## has resurrected (by class).
-func _build_creatures_panel() -> Control:
-	var built: Dictionary = _build_titled_panel("Creatures")
-	var content: VBoxContainer = built["content"]
-
-	content.add_child(_make_subheading("Slain"))
-	content.add_child(_build_slain_table())
-	content.add_child(HSeparator.new())
-	content.add_child(_make_subheading("Resurrected"))
-	content.add_child(_build_resurrected_table())
-	return built["panel"]
-
-## A 3-column table — category | Enemy | Ally — listing creatures slain by rarity (tinted with
-## the rarity colour) then by class (Icon / Minion), with a white Total row. "Enemy" is the
-## player's kills; "Ally" is the player's losses.
+## The Slain table: creatures slain by rarity then class, Enemy (the player's kills) vs Ally (the
+## player's losses), with a white Total row.
 func _build_slain_table() -> Control:
+	return _build_creature_table(
+		_stats().get_enemy_slain_by_rarity(), _stats().get_ally_slain_by_rarity(),
+		_stats().get_enemy_slain_by_class(), _stats().get_ally_slain_by_class(),
+		_stats().get_total_enemy_slain(), _stats().get_total_ally_slain())
+
+## The Resurrected table: identical layout to Slain (rarity then class, Enemy vs Ally, white
+## Total), so resurrections read the same way as kills/losses. Enemy = the opponent's raises;
+## Ally = the player's own raises.
+func _build_resurrected_table() -> Control:
+	return _build_creature_table(
+		_stats().get_enemy_resurrected_by_rarity(), _stats().get_ally_resurrected_by_rarity(),
+		_stats().get_enemy_resurrected_by_class(), _stats().get_ally_resurrected_by_class(),
+		_stats().get_total_enemy_resurrected(), _stats().get_total_ally_resurrected())
+
+## A 3-column table — category | Enemy | Ally — listing creatures by rarity (tinted with the
+## rarity colour) then by class (Icon / Minion), with a white Total row. Shared by the Slain and
+## Resurrected tables so they stay in lockstep.
+func _build_creature_table(enemy_rarity: Dictionary, ally_rarity: Dictionary, enemy_class: Dictionary, ally_class: Dictionary, total_enemy: int, total_ally: int) -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 40)
@@ -687,8 +789,6 @@ func _build_slain_table() -> Control:
 	_add_table_cell(grid, "Enemy", header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
 	_add_table_cell(grid, "Ally", header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
 
-	var enemy_rarity: Dictionary = _stats().get_enemy_slain_by_rarity()
-	var ally_rarity: Dictionary = _stats().get_ally_slain_by_rarity()
 	var rarity_names: Array = Constants.Rarity.keys()
 	for rarity: int in Constants.Rarity.values():
 		var color: Color = _readable_on_dark(Constants.RARITY_COLORS.get(rarity, Color.WHITE))
@@ -696,8 +796,6 @@ func _build_slain_table() -> Control:
 		_add_table_cell(grid, str(int(enemy_rarity.get(rarity, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 		_add_table_cell(grid, str(int(ally_rarity.get(rarity, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 
-	var enemy_class: Dictionary = _stats().get_enemy_slain_by_class()
-	var ally_class: Dictionary = _stats().get_ally_slain_by_class()
 	for cls: int in [Constants.CardClass.ICON, Constants.CardClass.MINION]:
 		var label: String = "Icon" if cls == Constants.CardClass.ICON else "Minion"
 		var color: Color = Color(0.82, 0.82, 0.9)
@@ -706,27 +804,80 @@ func _build_slain_table() -> Control:
 		_add_table_cell(grid, str(int(ally_class.get(cls, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 
 	_add_table_cell(grid, "Total", Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 24)
-	_add_table_cell(grid, str(_stats().get_total_enemy_slain()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
-	_add_table_cell(grid, str(_stats().get_total_ally_slain()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_add_table_cell(grid, str(total_enemy), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_add_table_cell(grid, str(total_ally), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 	return grid
 
-## A 2-column table of creatures the player has resurrected: Icons, Minions, then a white Total.
-func _build_resurrected_table() -> Control:
+# ---------------------------------------------------------------------------
+# Special section — specials played, gear equipped by subclass, and the
+# self/enemy dodges / stuns / steals tallies.
+# ---------------------------------------------------------------------------
+
+## The full-width Special panel at the bottom of the Stats tab.
+func _build_special_panel() -> Control:
+	var built: Dictionary = _build_titled_panel("Special")
+	var content: VBoxContainer = built["content"]
+
+	# Specials played sits on its own row above the gear breakdown.
+	var top_grid: GridContainer = GridContainer.new()
+	top_grid.columns = 2
+	top_grid.add_theme_constant_override("h_separation", 60)
+	top_grid.add_theme_constant_override("v_separation", 12)
+	top_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(top_grid)
+	_add_stat_row(top_grid, "Specials Played", str(_stats().get_specials_played()))
+
+	content.add_child(HSeparator.new())
+	content.add_child(_make_subheading("Gear Equipped"))
+	content.add_child(_build_gear_table())
+
+	content.add_child(HSeparator.new())
+	content.add_child(_make_subheading("Combat Effects"))
+	content.add_child(_build_self_enemy_table())
+	return built["panel"]
+
+## A 2-column table of gear equipped by subclass (always listing every subclass, even at 0), with
+## a white Total row.
+func _build_gear_table() -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 60)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var data: Dictionary = _stats().get_gear_equipped_by_subclass()
+	var muted: Color = Color(0.82, 0.82, 0.9)
+	for sub: String in GEAR_SUBCLASSES:
+		_add_table_cell(grid, sub.capitalize(), muted, HORIZONTAL_ALIGNMENT_LEFT, 24)
+		_add_table_cell(grid, str(int(data.get(sub, 0))), muted, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_add_table_cell(grid, "Total", Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 24)
+	_add_table_cell(grid, str(_stats().get_total_gear_equipped()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	return grid
+
+## A 3-column table — category | Self | Enemies — for Dodges, Stuns (in turns), and Steals.
+func _build_self_enemy_table() -> Control:
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 40)
 	grid.add_theme_constant_override("v_separation", 8)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var by_class: Dictionary = _stats().get_resurrected_by_class()
+	var header_color: Color = Color(0.7, 0.7, 0.78)
+	_add_table_cell(grid, "", header_color, HORIZONTAL_ALIGNMENT_LEFT, 22)
+	_add_table_cell(grid, "Self", header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
+	_add_table_cell(grid, "Enemies", header_color, HORIZONTAL_ALIGNMENT_RIGHT, 22)
+
 	var muted: Color = Color(0.82, 0.82, 0.9)
-	_add_table_cell(grid, "Icons", muted, HORIZONTAL_ALIGNMENT_LEFT, 24)
-	_add_table_cell(grid, str(int(by_class.get(Constants.CardClass.ICON, 0))), muted, HORIZONTAL_ALIGNMENT_RIGHT, 24)
-	_add_table_cell(grid, "Minions", muted, HORIZONTAL_ALIGNMENT_LEFT, 24)
-	_add_table_cell(grid, str(int(by_class.get(Constants.CardClass.MINION, 0))), muted, HORIZONTAL_ALIGNMENT_RIGHT, 24)
-	_add_table_cell(grid, "Total", Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 24)
-	_add_table_cell(grid, str(_stats().get_total_resurrected()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_add_self_enemy_row(grid, "Dodges", _stats().get_dodges_self(), _stats().get_dodges_enemy(), muted)
+	_add_self_enemy_row(grid, "Stuns (turns)", _stats().get_stuns_self(), _stats().get_stuns_enemy(), muted)
+	_add_self_enemy_row(grid, "Steals", _stats().get_steals_self(), _stats().get_steals_enemy(), muted)
 	return grid
+
+## Appends one category row of the self/enemy table.
+func _add_self_enemy_row(grid: GridContainer, label: String, self_val: int, enemy_val: int, color: Color) -> void:
+	_add_table_cell(grid, label, color, HORIZONTAL_ALIGNMENT_LEFT, 24)
+	_add_table_cell(grid, str(self_val), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_add_table_cell(grid, str(enemy_val), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 
 ## A left-aligned sub-section heading used inside the detail panels.
 func _make_subheading(text: String) -> Label:

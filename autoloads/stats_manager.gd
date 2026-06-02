@@ -69,8 +69,39 @@ var _total_healing: int = 0
 var _elements_inflicted: Dictionary = {}
 var _elements_taken: Dictionary = {}
 
-## Creatures the player has resurrected, keyed by CardClass (enum int — only ICON / MINION).
-var _resurrected_by_class: Dictionary = {}
+## Creatures resurrected, split by side and broken down two ways, mirroring the slain tallies.
+## "Ally" creatures are player-controlled creatures the player raised (the player's own
+## resurrections); "enemy" creatures are opponent-controlled creatures the opponent raised. Each
+## side is tallied by Rarity (enum int) and by CardClass (enum int — only ICON / MINION).
+var _enemy_resurrected_by_rarity: Dictionary = {}
+var _enemy_resurrected_by_class: Dictionary = {}
+var _ally_resurrected_by_rarity: Dictionary = {}
+var _ally_resurrected_by_class: Dictionary = {}
+
+## Total lifetime HP damage prevented by the player's own creatures' resistances (HIGH_HEAT,
+## undead physical resistance, RESIST, ANTIDOTE, resist buffs, and full immunities).
+var _total_damage_resisted: int = 0
+
+## Total special cards the player has played across all competitive matches.
+var _specials_played: int = 0
+
+## Gear the player has equipped, keyed by gear subclass (lower-case string → count).
+var _gear_equipped_by_subclass: Dictionary = {}
+
+## Dodges, split by side: "self" counts the player's own creatures evading an attack; "enemy"
+## counts the opponent's creatures evading the player's attacks.
+var _dodges_self: int = 0
+var _dodges_enemy: int = 0
+
+## Stuns measured as total turns lost to a stun, split by side: "self" is turns the player's own
+## creatures were stunned; "enemy" is turns the opponent's creatures were stunned.
+var _stuns_self: int = 0
+var _stuns_enemy: int = 0
+
+## Gear steals, split by side: "self" counts steals performed by the player's creatures; "enemy"
+## counts steals performed by the opponent's creatures.
+var _steals_self: int = 0
+var _steals_enemy: int = 0
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -108,7 +139,19 @@ func reset_for_new_profile() -> void:
 	_total_healing = 0
 	_elements_inflicted.clear()
 	_elements_taken.clear()
-	_resurrected_by_class.clear()
+	_enemy_resurrected_by_rarity.clear()
+	_enemy_resurrected_by_class.clear()
+	_ally_resurrected_by_rarity.clear()
+	_ally_resurrected_by_class.clear()
+	_total_damage_resisted = 0
+	_specials_played = 0
+	_gear_equipped_by_subclass.clear()
+	_dodges_self = 0
+	_dodges_enemy = 0
+	_stuns_self = 0
+	_stuns_enemy = 0
+	_steals_self = 0
+	_steals_enemy = 0
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -191,8 +234,20 @@ func record_match_stats(match_stats: Dictionary) -> void:
 	_merge_int_dict(_ally_slain_by_class, match_stats.get("ally_slain_by_class", {}))
 	_merge_int_dict(_elements_inflicted, match_stats.get("elements_inflicted", {}))
 	_merge_int_dict(_elements_taken, match_stats.get("elements_taken", {}))
-	_merge_int_dict(_resurrected_by_class, match_stats.get("resurrected_by_class", {}))
+	_merge_int_dict(_enemy_resurrected_by_rarity, match_stats.get("enemy_resurrected_by_rarity", {}))
+	_merge_int_dict(_enemy_resurrected_by_class, match_stats.get("enemy_resurrected_by_class", {}))
+	_merge_int_dict(_ally_resurrected_by_rarity, match_stats.get("ally_resurrected_by_rarity", {}))
+	_merge_int_dict(_ally_resurrected_by_class, match_stats.get("ally_resurrected_by_class", {}))
+	_merge_string_dict(_gear_equipped_by_subclass, match_stats.get("gear_equipped_by_subclass", {}))
 	_total_healing += int(match_stats.get("player_healing", 0))
+	_total_damage_resisted += int(match_stats.get("player_damage_resisted", 0))
+	_specials_played += int(match_stats.get("player_specials_used", 0))
+	_dodges_self += int(match_stats.get("dodges_self", 0))
+	_dodges_enemy += int(match_stats.get("dodges_enemy", 0))
+	_stuns_self += int(match_stats.get("stuns_self", 0))
+	_stuns_enemy += int(match_stats.get("stuns_enemy", 0))
+	_steals_self += int(match_stats.get("steals_self", 0))
+	_steals_enemy += int(match_stats.get("steals_enemy", 0))
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -220,6 +275,15 @@ func _merge_int_dict(dst: Dictionary, src: Variant) -> void:
 		return
 	for key: Variant in (src as Dictionary).keys():
 		var k: int = int(key)
+		dst[k] = int(dst.get(k, 0)) + int((src as Dictionary)[key])
+
+## Adds every {String → int} pair from src into dst, keeping keys as Strings (used for the
+## gear-equipped-by-subclass tally, whose keys are subclass names rather than enum ints).
+func _merge_string_dict(dst: Dictionary, src: Variant) -> void:
+	if not (src is Dictionary):
+		return
+	for key: Variant in (src as Dictionary).keys():
+		var k: String = str(key)
 		dst[k] = int(dst.get(k, 0)) + int((src as Dictionary)[key])
 
 # ---------------------------------------------------------------------------
@@ -302,13 +366,73 @@ func get_total_elements_inflicted() -> int:
 func get_total_elements_taken() -> int:
 	return _sum_values(_elements_taken)
 
-## Creatures resurrected per CardClass (enum int → count). Copy, safe to mutate.
-func get_resurrected_by_class() -> Dictionary:
-	return _resurrected_by_class.duplicate()
+## Enemy creatures resurrected per Rarity (enum int → count). Copy, safe to mutate.
+func get_enemy_resurrected_by_rarity() -> Dictionary:
+	return _enemy_resurrected_by_rarity.duplicate()
 
-## Total creatures the player has resurrected (Icons plus Minions).
+## Enemy creatures resurrected per CardClass (enum int → count). Copy, safe to mutate.
+func get_enemy_resurrected_by_class() -> Dictionary:
+	return _enemy_resurrected_by_class.duplicate()
+
+## Ally (the player's own) creatures resurrected per Rarity (enum int → count). Copy.
+func get_ally_resurrected_by_rarity() -> Dictionary:
+	return _ally_resurrected_by_rarity.duplicate()
+
+## Ally (the player's own) creatures resurrected per CardClass (enum int → count). Copy.
+func get_ally_resurrected_by_class() -> Dictionary:
+	return _ally_resurrected_by_class.duplicate()
+
+## Total enemy creatures resurrected (the opponent's resurrections).
+func get_total_enemy_resurrected() -> int:
+	return _sum_values(_enemy_resurrected_by_rarity)
+
+## Total ally creatures resurrected (the player's own resurrections).
+func get_total_ally_resurrected() -> int:
+	return _sum_values(_ally_resurrected_by_rarity)
+
+## Total creatures the player has resurrected (Icons plus Minions) — the player's own raises.
 func get_total_resurrected() -> int:
-	return _sum_values(_resurrected_by_class)
+	return get_total_ally_resurrected()
+
+## Total lifetime HP damage prevented by the player's own creatures' resistances.
+func get_total_damage_resisted() -> int:
+	return _total_damage_resisted
+
+## Total special cards the player has played.
+func get_specials_played() -> int:
+	return _specials_played
+
+## Gear equipped per subclass (lower-case subclass string → count). Copy, safe to mutate.
+func get_gear_equipped_by_subclass() -> Dictionary:
+	return _gear_equipped_by_subclass.duplicate()
+
+## Total gear pieces the player has equipped across all subclasses.
+func get_total_gear_equipped() -> int:
+	return _sum_values(_gear_equipped_by_subclass)
+
+## Dodges by the player's own creatures.
+func get_dodges_self() -> int:
+	return _dodges_self
+
+## Dodges by the opponent's creatures.
+func get_dodges_enemy() -> int:
+	return _dodges_enemy
+
+## Turns the player's own creatures spent stunned.
+func get_stuns_self() -> int:
+	return _stuns_self
+
+## Turns the opponent's creatures spent stunned.
+func get_stuns_enemy() -> int:
+	return _stuns_enemy
+
+## Gear steals performed by the player's own creatures.
+func get_steals_self() -> int:
+	return _steals_self
+
+## Gear steals performed by the opponent's creatures.
+func get_steals_enemy() -> int:
+	return _steals_enemy
 
 # ---------------------------------------------------------------------------
 # Tier-unlock gating (consumed by the Campaign menu)
@@ -356,7 +480,19 @@ func serialize() -> Dictionary:
 		"total_healing": _total_healing,
 		"elements_inflicted": _elements_inflicted.duplicate(),
 		"elements_taken": _elements_taken.duplicate(),
-		"resurrected_by_class": _resurrected_by_class.duplicate(),
+		"enemy_resurrected_by_rarity": _enemy_resurrected_by_rarity.duplicate(),
+		"enemy_resurrected_by_class": _enemy_resurrected_by_class.duplicate(),
+		"ally_resurrected_by_rarity": _ally_resurrected_by_rarity.duplicate(),
+		"ally_resurrected_by_class": _ally_resurrected_by_class.duplicate(),
+		"total_damage_resisted": _total_damage_resisted,
+		"specials_played": _specials_played,
+		"gear_equipped_by_subclass": _gear_equipped_by_subclass.duplicate(),
+		"dodges_self": _dodges_self,
+		"dodges_enemy": _dodges_enemy,
+		"stuns_self": _stuns_self,
+		"stuns_enemy": _stuns_enemy,
+		"steals_self": _steals_self,
+		"steals_enemy": _steals_enemy,
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -384,7 +520,21 @@ func _load_from_data(data: Dictionary) -> void:
 	_total_healing = int(data.get("total_healing", 0))
 	_elements_inflicted = _read_int_keyed_ints(data.get("elements_inflicted", {}))
 	_elements_taken = _read_int_keyed_ints(data.get("elements_taken", {}))
-	_resurrected_by_class = _read_int_keyed_ints(data.get("resurrected_by_class", {}))
+	_enemy_resurrected_by_rarity = _read_int_keyed_ints(data.get("enemy_resurrected_by_rarity", {}))
+	_enemy_resurrected_by_class = _read_int_keyed_ints(data.get("enemy_resurrected_by_class", {}))
+	_ally_resurrected_by_rarity = _read_int_keyed_ints(data.get("ally_resurrected_by_rarity", {}))
+	# Legacy saves only tracked the player's own resurrections by class — migrate them into the
+	# ally (player-side) class bucket so the figure carries forward.
+	_ally_resurrected_by_class = _read_int_keyed_ints(data.get("ally_resurrected_by_class", data.get("resurrected_by_class", {})))
+	_total_damage_resisted = int(data.get("total_damage_resisted", 0))
+	_specials_played = int(data.get("specials_played", 0))
+	_gear_equipped_by_subclass = _read_string_keyed_ints(data.get("gear_equipped_by_subclass", {}))
+	_dodges_self = int(data.get("dodges_self", 0))
+	_dodges_enemy = int(data.get("dodges_enemy", 0))
+	_stuns_self = int(data.get("stuns_self", 0))
+	_stuns_enemy = int(data.get("stuns_enemy", 0))
+	_steals_self = int(data.get("steals_self", 0))
+	_steals_enemy = int(data.get("steals_enemy", 0))
 
 ## Reads a {string → int} dictionary, normalizing keys to String and values to int.
 func _read_string_keyed_ints(src: Dictionary) -> Dictionary:
