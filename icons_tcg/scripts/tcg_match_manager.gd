@@ -81,6 +81,18 @@ var active_specials_played: int = 0  ## Max 1 per player per turn
 ## Delay in seconds between AI actions for visual feedback. Set to 0 for instant.
 var ai_action_delay: float = 0.0
 
+## LAN multiplayer: when true, the opponent (the `false` side) is a remote human, not the AI.
+## Its PLAY and COMBAT phases pause for relayed, validated actions (apply_remote_*) instead of
+## running the synchronous AIController. Default false, so single-player / AI matches are
+## completely unaffected. Set via setup_match(..., p_remote_opponent).
+var remote_opponent: bool = false
+## True while the engine is paused at the start of the remote opponent's PLAY phase, awaiting
+## relayed actions. Gates apply_remote_spawn/equip/special/end_play.
+var awaiting_remote_play: bool = false
+## True while the engine is paused during the remote opponent's COMBAT phase, awaiting relayed
+## attacks. Gates apply_remote_attack/direct_attack/skip_combat.
+var awaiting_remote_combat: bool = false
+
 ## Match statistics for post-game display.
 var match_stats: Dictionary = {
 	"player_damage_dealt": 0,
@@ -148,10 +160,21 @@ func setup_match(
 	player_deck: DeckDefinition,
 	opponent_deck: DeckDefinition,
 	opponent_ai: AIPersonality,
-	p_season_filter: Array
+	p_season_filter: Array,
+	p_remote_opponent: bool = false,
+	p_seed: int = 0
 ) -> void:
 	match_state = MatchState.SETUP
 	season_filter = p_season_filter
+	remote_opponent = p_remote_opponent
+	awaiting_remote_play = false
+	awaiting_remote_combat = false
+	# Determinism (LAN multiplayer): seed the global RNG before the coin flip and shuffles so the
+	# host's authoritative match is reproducible from the shared config seed. Only the host runs
+	# the engine, so this is the single source of truth — clients never simulate. p_seed == 0 (the
+	# single-player default) leaves the RNG untouched, so existing matches are byte-for-byte equal.
+	if p_seed != 0:
+		seed(p_seed)
 	current_turn = 0
 	# Coin flip: randomly decide whether the player or the opponent takes the first turn.
 	player_goes_first = (randi() % 2 == 0)
@@ -244,6 +267,11 @@ func start_match() -> void:
 
 ## Runs the mulligan phase. AI auto-mulligans; player auto-keeps for now.
 func _run_mulligan() -> void:
+	# Remote opponent (LAN): the `false` side is a human, not the AI — keep their opening hand as
+	# dealt rather than running the AI mulligan heuristic on someone else's cards. (Player 1 also
+	# auto-keeps, so both sides keep their opening hands in multiplayer.)
+	if remote_opponent:
+		return
 	var ai_hand: Array[TCGCardInstance] = board_state.opponent_hand.duplicate()
 	var ai_kept: Array[int] = ai_controller.decide_mulligan(ai_hand)
 	_apply_mulligan(false, ai_hand, ai_kept)
@@ -425,6 +453,11 @@ func _execute_play_phase() -> void:
 
 	if is_player_turn:
 		player_play_phase_started.emit(active_spawn_points)
+	elif remote_opponent:
+		# Remote human opponent: pause and wait for relayed PLAY-phase actions (apply_remote_*)
+		# instead of running the AI. The phase_changed(PLAY) signal already fired above, so the
+		# host streams a snapshot and the client sees it is now their turn to act.
+		awaiting_remote_play = true
 	else:
 		_run_ai_play_phase()
 
@@ -747,6 +780,10 @@ func _execute_combat_phase() -> void:
 
 	if is_player_turn:
 		_run_player_combat(attackers)
+	elif remote_opponent:
+		# Remote human opponent: pause and wait for relayed COMBAT actions (apply_remote_attack /
+		# direct_attack / skip_combat) instead of running the AI combat loop.
+		awaiting_remote_combat = true
 	else:
 		_run_ai_combat(attackers)
 
@@ -894,6 +931,172 @@ func request_advance_to_end_phase() -> void:
 	if current_phase != Constants.TurnPhase.COMBAT:
 		return
 	_execute_end_phase()
+
+# ---------------------------------------------------------------------------
+# Remote opponent (LAN multiplayer) — the `false` side is driven by relayed, validated actions
+# instead of the AI. Every method guards on remote_opponent + the opponent's turn + match state +
+# the expected phase + the matching awaiting flag, so they are completely inert in single-player
+# and reject out-of-turn / out-of-phase input. The bodies mirror the AI paths
+# (_run_ai_play_phase / _run_ai_combat) and the player request_* paths, operating on the `false`
+# side. The host resolves inst ids to instances before calling these (see the battle controller).
+# ---------------------------------------------------------------------------
+
+## True while it is the remote opponent's turn and the match is live.
+func _remote_turn_active() -> bool:
+	return remote_opponent and not is_player_turn and match_state == MatchState.IN_PROGRESS
+
+## Remote opponent spawns a creature from its hand into the requested slot. Returns true on
+## success. Mirrors request_spawn / the AI "spawn" action for the `false` side.
+func apply_remote_spawn(hand_index: int, slot: int) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	if hand_index < 0 or hand_index >= hand.size():
+		return false
+	var card: TCGCardInstance = hand[hand_index]
+	var cost: int = card.get_spawn_cost()
+	if cost > active_spawn_points:
+		return false
+	if card.definition.card_class != Constants.CardClass.ICON and card.definition.card_class != Constants.CardClass.MINION:
+		return false
+	# Icons → back row, Minions → front row (enforce default placement, as request_spawn does).
+	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
+	if card.definition.card_class == Constants.CardClass.ICON:
+		target_row = Constants.BoardRow.BACK
+	if not board_state.place_creature(card, target_row, slot, false):
+		return false
+	hand.remove_at(hand_index)
+	active_spawn_points -= cost
+	match_stats["opponent_creatures_spawned"] += 1
+	creature_spawned.emit(card, target_row, slot)
+	return true
+
+## Remote opponent equips a gear card from its hand onto a board creature. Mirrors
+## request_equip_gear / the AI "equip" action for the `false` side.
+func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	if target_creature == null or board_state.find_card_position(target_creature).is_empty():
+		return false
+	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	if hand_index < 0 or hand_index >= hand.size():
+		return false
+	var gear_card: TCGCardInstance = hand[hand_index]
+	if gear_card.definition.card_class != Constants.CardClass.GEAR:
+		return false
+	var displaced_potion: TCGCardInstance = null
+	if gear_card.definition.subclass.to_lower() == "potion":
+		displaced_potion = target_creature.equipped_consumable
+	if not target_creature.equip_gear(gear_card):
+		return false
+	if displaced_potion != null:
+		board_state.move_to_graveyard(displaced_potion)
+	hand.remove_at(hand_index)
+	gear_equipped.emit(target_creature, gear_card)
+	_consume_offensive_potion_if_needed(target_creature, gear_card)
+	return true
+
+## Remote opponent plays a special card. `target` may be null for untargeted specials. Mirrors
+## the AI "special" block for the `false` side.
+func apply_remote_special(hand_index: int, target: TCGCardInstance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	if active_specials_played >= 1:
+		return false
+	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	if hand_index < 0 or hand_index >= hand.size():
+		return false
+	var special_card: TCGCardInstance = hand[hand_index]
+	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
+		return false
+
+	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, false)
+	_count_resurrections(results)
+	match_stats["steals_enemy"] += int(results.get("stolen_gear_names", []).size())
+
+	# Splash/chain visuals — emit before deaths so positions stay valid (mirrors the AI path).
+	for splash: Dictionary in results.get("splash_pattern", []):
+		var splash_target: TCGCardInstance = splash.get("splash_target")
+		if splash_target == null:
+			continue
+		splash_resolved.emit(special_card, splash.get("primary_target"), splash_target, splash.get("result", {}))
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null:
+			continue
+		var hit_result: Dictionary = hit.get("result", {})
+		if hit_result.get("killed", false):
+			hit_result["pre_death_pos"] = board_state.find_card_position(creature)
+			_handle_creature_death(creature)
+		if hit.has("damage"):
+			attack_resolved.emit(special_card, creature, hit_result)
+	for splash: Dictionary in results.get("splash_pattern", []):
+		var splash_target2: TCGCardInstance = splash.get("splash_target")
+		if splash_target2 != null and splash.get("result", {}).get("killed", false):
+			_handle_creature_death(splash_target2)
+
+	hand.remove_at(hand_index)
+	active_specials_played += 1
+	match_stats["opponent_specials_used"] += 1
+	board_state.move_to_graveyard(special_card)
+	special_played.emit(special_card, results)
+	return true
+
+## Remote opponent ends its PLAY phase, advancing to COMBAT.
+func apply_remote_end_play() -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	awaiting_remote_play = false
+	_execute_combat_phase()
+	return true
+
+## Remote opponent attacks a creature with the chosen stance. Mirrors request_attack for the
+## `false` side (without the player-UI free-order re-prompt — the remote client drives ordering
+## by submitting its next action).
+func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
+		return false
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+		return false
+	var valid_targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
+	if target == null or not valid_targets.has(target):
+		return false
+	attacker.switch_stance(chosen_stance)
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	_resolve_attack(attacker, target)
+	attacker.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+	_check_hp_death()
+	return true
+
+## Remote opponent makes a direct attack against player 1 (the host). Only legal when the
+## attacker has no valid creature targets (front-row-first rule). Mirrors
+## request_resolve_single_direct_attack for the `false` side. Returns {"damage": int, "dead": bool}.
+func apply_remote_direct_attack(attacker: TCGCardInstance) -> Dictionary:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
+		return {"damage": 0, "dead": false}
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+		return {"damage": 0, "dead": false}
+	if not board_state.get_valid_targets(attacker, false).is_empty():
+		return {"damage": 0, "dead": false}
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	# The opponent attacks the player (host = the `true` side).
+	var damage: int = _resolve_direct_player_damage(attacker, true)
+	attacker.combat_turns_remaining -= 1
+	var dead: bool = _check_hp_death()
+	return {"damage": damage, "dead": dead}
+
+## Remote opponent ends its COMBAT phase, advancing to END (and passing the turn back).
+func apply_remote_skip_combat() -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
+		return false
+	awaiting_remote_combat = false
+	_execute_end_phase()
+	return true
 
 ## Resumes player combat after an attack resolves. No ordering is enforced.
 ## If the last attacker still has turns, it is re-offered (the player may switch freely).

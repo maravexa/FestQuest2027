@@ -118,6 +118,27 @@ var _cached_aura_bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
 var _has_friendly_allies: bool = false
 
 # ---------------------------------------------------------------------------
+# LAN multiplayer (display-only reconstruction)
+# ---------------------------------------------------------------------------
+
+## Stable per-match network id, assigned lazily by the authoritative host when this instance
+## is first serialized into a snapshot. 0 = unassigned. Lets a viewer's relayed action refer
+## back to the exact board creature the host knows. Never used in single-player.
+var net_id: int = 0
+
+## When true, this is a display-only instance rebuilt on a viewer (client/spectator) from a
+## host snapshot — NOT an authoritative engine instance. The effective-stat getters and
+## can_attack() short-circuit to the authoritative values the host sent, so the viewer renders
+## exactly what the host computed instead of re-deriving from base stats + auras (which it
+## cannot do faithfully without the hidden full board). Always false on the host and in
+## single-player, so the live engine is completely unaffected.
+var net_display: bool = false
+var net_attack: int = 0      ## Authoritative effective attack (display mode)
+var net_shield: int = 0      ## Authoritative effective shield (display mode)
+var net_speed: int = 0       ## Authoritative effective speed (display mode)
+var net_can_attack: bool = false  ## Authoritative can_attack() (display mode)
+
+# ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
 
@@ -209,6 +230,8 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 
 ## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack + VITALITY (current_hp, ATTACK stance only). Floor at 0.
 func get_effective_attack() -> int:
+	if net_display:
+		return net_attack
 	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance
 	if stance == Constants.Stance.ATTACK:
@@ -235,6 +258,8 @@ func get_effective_attack() -> int:
 ## This is the value shields reset to at the start of each turn.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
+	if net_display:
+		return net_shield
 	var total: int = base_shield  # base defense + gear bonuses (baked in at equip time)
 	# Stance ability modifier — ONLY when in defense stance
 	if stance == Constants.Stance.DEFENSE:
@@ -292,6 +317,8 @@ func get_active_attack_type() -> Constants.AttackType:
 ## Effective speed = base + speed modifier from active stance ability + aura bonuses
 ## + FURY (+1) + HERDSTRIKE (+current_hp). Minimum 1.
 func get_effective_speed() -> int:
+	if net_display:
+		return net_speed
 	var total: int = current_speed
 	if stance == Constants.Stance.ATTACK:
 		if definition != null and definition.attack_ability != null:
@@ -560,6 +587,8 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 
 ## Returns true if the creature can attack this combat sub-turn.
 func can_attack() -> bool:
+	if net_display:
+		return net_can_attack
 	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0
 		and not is_stunned
@@ -820,3 +849,88 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		if ga.health_modifier != 0:
 			max_hp += ga.health_modifier
 			current_hp += ga.health_modifier
+
+# ---------------------------------------------------------------------------
+# LAN multiplayer serialization (the authoritative -> viewer card_view contract)
+# ---------------------------------------------------------------------------
+
+## Serializes this creature into the Variant-safe `card_view` dictionary the host streams to
+## viewers (see net_match_bridge.gd SNAPSHOT SCHEMA). All values are plain ints/strings/dicts so
+## the high-level RPC can marshal them. The effective (post-stance/gear/aura) stats are sent so
+## the viewer never has to recompute them. `inst_id` is the stable per-match network id the host
+## assigned to this instance.
+func to_net_view(inst_id: int) -> Dictionary:
+	var elements: Dictionary = {}
+	for element: Constants.ElementType in element_stacks:
+		elements[int(element)] = int(element_stacks[element])
+	var gear_ids: Array = []
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card != null and gear_card.definition != null:
+			gear_ids.append(String(gear_card.definition.id))
+	return {
+		"inst": inst_id,
+		"card_id": String(definition.id) if definition != null else "",
+		"hp": current_hp,
+		"max_hp": max_hp,
+		"atk": get_effective_attack(),
+		"shield": current_shield,
+		"speed": get_effective_speed(),
+		"stance": int(stance),
+		"state": int(creature_state),
+		"can_act": can_attack(),
+		"elements": elements,
+		"gear": gear_ids,
+	}
+
+## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
+## a live engine instance: its effective-stat getters short-circuit (net_display) to the
+## authoritative values the host sent, so it renders exactly what the host computed. Returns null
+## if the card_view's card_id can't be resolved through CardDatabase (every peer has the same DB).
+static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCardInstance:
+	var card_id: StringName = StringName(String(view.get("card_id", "")))
+	var card_def: CardDefinition = CardDatabase.get_card(card_id)
+	if card_def == null:
+		push_warning("TCGCardInstance.from_net_view: unknown card_id '%s'" % card_id)
+		return null
+	var inst: TCGCardInstance = TCGCardInstance.new()
+	inst.definition = card_def
+	inst.net_display = true
+	inst.net_id = int(view.get("inst", 0))
+	inst.current_hp = int(view.get("hp", 0))
+	inst.max_hp = int(view.get("max_hp", inst.current_hp))
+	inst.net_attack = int(view.get("atk", 0))
+	inst.current_attack = inst.net_attack
+	inst.current_shield = int(view.get("shield", 0))
+	inst.net_shield = inst.current_shield
+	inst.base_shield = inst.current_shield
+	inst.net_speed = int(view.get("speed", 0))
+	inst.current_speed = inst.net_speed
+	inst.stance = view.get("stance", Constants.Stance.DEFENSE)
+	inst.creature_state = view.get("state", Constants.CreatureState.AWAKE)
+	inst.net_can_attack = bool(view.get("can_act", false))
+	inst.owner_is_player = owner_is_player_side
+	inst.controller_is_player = owner_is_player_side
+	inst.current_living_type = card_def.living_type
+	var elements: Dictionary = view.get("elements", {})
+	for key: Variant in elements:
+		inst.element_stacks[int(key)] = int(elements[key])
+	# Best-effort gear reconstruction for the slot icon — display only, no stat math applied
+	# (the authoritative atk/shield/speed already include gear). Slot by subclass.
+	for gear_id: Variant in view.get("gear", []):
+		var gear_def: CardDefinition = CardDatabase.get_card(StringName(String(gear_id)))
+		if gear_def == null:
+			continue
+		var gear_inst: TCGCardInstance = TCGCardInstance.new()
+		gear_inst.definition = gear_def
+		gear_inst.net_display = true
+		match gear_def.subclass.to_lower():
+			"weapon":
+				inst.equipped_weapon = gear_inst
+			"shield":
+				inst.equipped_shield_gear = gear_inst
+			"armor":
+				inst.equipped_armor = gear_inst
+			"amulet":
+				inst.equipped_amulet = gear_inst
+	return inst
