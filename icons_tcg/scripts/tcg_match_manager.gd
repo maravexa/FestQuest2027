@@ -37,6 +37,7 @@ signal shield_reset(card: TCGCardInstance, shield_value: int)
 signal gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance)
 signal special_played(card: TCGCardInstance, result: Dictionary)
 signal conjure_resolved(attacker: TCGCardInstance, result: Dictionary)
+signal recycle_resolved(attacker: TCGCardInstance, result: Dictionary)
 
 signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType)
 
@@ -900,6 +901,52 @@ func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_
 		if not pos.is_empty():
 			creature_spawned.emit(creature, pos["row"], pos["slot"])
 
+## Player request: a RECYCLE / REUSE creature "attacks the graveyard" instead of an enemy, spending
+## one combat action to return a card from the chosen graveyard to the player's HAND. RECYCLE pulls
+## GEAR; REUSE (the creature also carrying that keyword) also pulls SPECIAL cards. source_is_player
+## selects which graveyard (true = player's, false = opponent's). chosen is the specific card the
+## player picked from the recycle menu (null falls back to a random card). Returns true if the
+## recycle was performed (and a combat turn consumed).
+func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
+	if not is_player_turn or current_phase != Constants.TurnPhase.COMBAT:
+		return false
+	if not _waiting_for_player_combat:
+		return false
+	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
+		return false
+	if not (attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE")):
+		return false
+	var include_special: bool = attacker.has_keyword(&"REUSE")
+	# Nothing to recycle from the chosen graveyard — don't consume the turn; let the player retry.
+	if not SpecialResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
+		return false
+	# No room in hand for the returned card — don't consume the turn so the attack isn't wasted.
+	if not SpecialResolver.can_receive_recycled_card(board_state, true):
+		return false
+
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+
+	attacker.switch_stance(chosen_stance)
+	if not attacker._combat_turns_set:
+		attacker._combat_turns_set = true
+		attacker.combat_turns_remaining = attacker.get_effective_speed()
+
+	_resolve_recycle_gear(attacker, true, source_is_player, include_special, chosen)
+	attacker.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+	if _check_hp_death():
+		return true
+
+	_resume_free_order_combat(attacker)
+	return true
+
+## Runs the recycle for a "graveyard attack" and surfaces the returned card via recycle_resolved so
+## the board/hand UI refreshes and logs it.
+func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, include_special: bool, chosen: TCGCardInstance = null) -> void:
+	var results: Dictionary = SpecialResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
+	recycle_resolved.emit(attacker, results)
+
 ## Resolves a single direct-damage hit from one creature to the opponent player.
 ## Returns {"damage": int, "dead": bool}. The caller is responsible for looping
 ## over selected attackers and inserting delays between hits.
@@ -1177,6 +1224,24 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					var best_heal_target: TCGCardInstance = _best_heal_ally(attacker)
 					if best_heal_target != null:
 						_resolve_attack(attacker, best_heal_target)
+						attacker.combat_turns_remaining -= 1
+						_cleanup_dead_creatures()
+						if _check_hp_death():
+							return
+						if is_inside_tree():
+							await get_tree().create_timer(0.3).timeout
+						continue
+
+				# RECYCLE / REUSE: with no enemies to hit, return a card from a graveyard to hand (a
+				# recycler's utility action) instead of poking the player's face. Prefer the player's
+				# graveyard, fall back to its own. Self-limits as graveyards empty / its hand fills.
+				if attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE"):
+					var ai_inc_special: bool = attacker.has_keyword(&"REUSE")
+					if SpecialResolver.can_receive_recycled_card(board_state, false) \
+							and SpecialResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
+						# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
+						var recycle_src_is_player: bool = SpecialResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
+						_resolve_recycle_gear(attacker, false, recycle_src_is_player, ai_inc_special)
 						attacker.combat_turns_remaining -= 1
 						_cleanup_dead_creatures()
 						if _check_hp_death():

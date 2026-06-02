@@ -83,10 +83,13 @@ var _hand_expanded: bool = false
 # Quit confirmation dialog — built lazily when the player presses X during an active match.
 var _quit_confirm: ConfirmationDialog = null
 
-# Conjure Minion select menu (overlay) — lets the player pick which graveyard minion to raise.
+# Conjure Minion / Recycle select menu (overlay) — lets the player pick which graveyard card to
+# raise (GRAVE_ROB → board) or recycle (RECYCLE / REUSE → hand). The same modal is reused for both.
 var _conjure_menu: Control = null
 var _conjure_bg_catcher: ColorRect = null
-var _conjure_source_is_player: bool = true  # which graveyard the pending conjure draws from
+var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
+var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
+var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
 
 const AI_ACTION_DELAY: float = 0.4
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
@@ -335,6 +338,7 @@ func _connect_signals() -> void:
 	match_manager.gear_equipped.connect(_on_gear_equipped)
 	match_manager.special_played.connect(_on_special_played)
 	match_manager.conjure_resolved.connect(_on_conjure_resolved)
+	match_manager.recycle_resolved.connect(_on_recycle_resolved)
 
 	# Combat phase
 	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
@@ -630,6 +634,16 @@ func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void
 		var raised: TCGCardInstance = hits[0].get("creature")
 		var raised_name: String = raised.definition.card_name if raised != null else "a creature"
 		_combat_log.add_event("CONJURE: %s raises %s from the graveyard (undead)!" % [attacker.definition.card_name, raised_name], "keywords")
+	_refresh_all()
+
+func _on_recycle_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
+	var hits: Array = result.get("targets_hit", [])
+	if hits.is_empty():
+		_combat_log.add_event("%s finds no card to recycle from the graveyard" % attacker.definition.card_name, "combat")
+	else:
+		var card: TCGCardInstance = hits[0].get("creature")
+		var card_name: String = card.definition.card_name if card != null else "a card"
+		_combat_log.add_event("RECYCLE: %s returns %s to hand!" % [attacker.definition.card_name, card_name], "keywords")
 	_refresh_all()
 
 func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[TCGCardInstance]) -> void:
@@ -1554,6 +1568,23 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			if can_own or can_opp:
 				_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
 
+	# Recycle / Re-use: a RECYCLE (gear) or REUSE (gear + special) attacker may "attack" EITHER
+	# graveyard to return a card to hand. Highlight each graveyard holding a recyclable card — but
+	# only while there's hand space to receive it, so a full hand doesn't invite a wasted attack.
+	if _attacker_has_recycle(attacker) and match_manager.board_state != null:
+		var rbs: TCGBoardState = match_manager.board_state
+		var inc_special: bool = attacker.has_keyword(&"REUSE")
+		if SpecialResolver.can_receive_recycled_card(rbs, true):
+			var r_own: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
+			var r_opp: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, false, inc_special)
+			if r_own:
+				_game_board.highlight_graveyard(true, "conjure")
+			if r_opp:
+				_game_board.highlight_graveyard(false, "conjure")
+			if r_own or r_opp:
+				var verb: String = "Re-use" if inc_special else "Recycle"
+				_combat_log.add_event("%s can attack a graveyard to %s a card" % [attacker.definition.card_name, verb], "combat")
+
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
 			_game_board.highlight_valid_targets([other], "attackable")
@@ -1776,6 +1807,11 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 	# Conjure Minion — raise from the opponent's graveyard.
 	if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true):
 		return true
+	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
+	if _attacker_has_recycle(attacker) \
+			and SpecialResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_keyword(&"REUSE")) \
+			and SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
+		return true
 	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
 	if _creature_has_heal_ability(attacker):
 		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
@@ -1786,6 +1822,11 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 			if ally.current_hp < ally.max_hp:
 				return true
 	return false
+
+## True if the attacker carries a graveyard-recycle keyword: RECYCLE (gear only) or the stronger
+## REUSE (gear + special). Both let the creature "attack" a graveyard to return a card to hand.
+func _attacker_has_recycle(attacker: TCGCardInstance) -> bool:
+	return attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE")
 
 ## True if any of the creature's ability slots uses the HEAL element (stance-independent).
 func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
@@ -1876,6 +1917,21 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 			return
 		_open_conjure_select_menu(is_player)
 		return
+	# Recycle / Re-use: a RECYCLE / REUSE attacker "attacks" the clicked graveyard to return one of
+	# its recyclable cards to hand. Opens the recycle pick menu for whichever graveyard was clicked.
+	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
+			and selected_attacker != null
+			and _attacker_has_recycle(selected_attacker)
+			and selected_attacker.can_attack()
+			and match_manager != null and match_manager.board_state != null
+			and SpecialResolver.graveyard_has_recyclable_card(match_manager.board_state, is_player, selected_attacker.has_keyword(&"REUSE"))):
+		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
+		# waste the attack; the player can still switch and attack normally.
+		if not SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
+			_combat_log.add_event("Hand is full — %s can't Recycle right now" % selected_attacker.definition.card_name, "warning")
+			return
+		_open_recycle_select_menu(is_player)
+		return
 	# Not a conjure attack — open the clicked graveyard in read-only VIEW mode so the player can
 	# inspect what's been destroyed (clicking cards there does nothing). Cancel any pending
 	# selection first, matching the old deck/graveyard click behaviour.
@@ -1885,12 +1941,27 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 ## Opens the modal Conjure Minion menu, populated with only the minions in the clicked graveyard.
 func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
+	_graveyard_action_is_recycle = false
 	var minion_defs: Array[CardDefinition] = []
 	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
 		if card.definition.card_class == Constants.CardClass.MINION:
 			minion_defs.append(card.definition)
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
+
+## Opens the modal graveyard menu in RECYCLE mode, populated with only the recyclable cards in the
+## clicked graveyard (GEAR for RECYCLE; GEAR + SPECIAL for the stronger REUSE).
+func _open_recycle_select_menu(source_is_player: bool) -> void:
+	_conjure_source_is_player = source_is_player
+	_graveyard_action_is_recycle = true
+	_recycle_include_special = selected_attacker.has_keyword(&"REUSE")
+	var card_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.GEAR or (_recycle_include_special and cc == Constants.CardClass.SPECIAL):
+			card_defs.append(card.definition)
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_recycle(card_defs, source_is_player, _recycle_include_special)
 
 ## Opens the graveyard popup in read-only VIEW mode, showing every card in the clicked graveyard.
 ## Clicking a card does nothing here — it's purely an inspection view. Does nothing if the
@@ -1904,6 +1975,7 @@ func _open_graveyard_view_menu(is_player: bool) -> void:
 	if card_defs.is_empty():
 		return
 	_conjure_source_is_player = is_player
+	_graveyard_action_is_recycle = false
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_view(card_defs, is_player)
 
@@ -1921,9 +1993,16 @@ func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
 			_close_conjure_menu()
 			accept_event()
 
-## The player picked a graveyard minion to raise. Resolve the conjure with that exact creature.
+## The player picked a graveyard card. Resolve a conjure (raise a minion) or a recycle (return a
+## card to hand) with that exact instance, depending on which mode the menu was opened in.
 func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 	_close_conjure_menu()
+	if _graveyard_action_is_recycle:
+		var to_recycle: TCGCardInstance = _find_graveyard_card_instance(_conjure_source_is_player, card_def, _recycle_include_special)
+		if to_recycle == null:
+			return  # graveyard changed out from under us — keep selection, no turn spent
+		_execute_player_recycle(_conjure_source_is_player, to_recycle)
+		return
 	var chosen: TCGCardInstance = _find_graveyard_minion_instance(_conjure_source_is_player, card_def)
 	if chosen == null:
 		return  # graveyard changed out from under us — keep selection, no turn spent
@@ -1933,6 +2012,17 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
 	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
 		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION:
+			return card
+	return null
+
+## Maps a chosen CardDefinition back to a concrete recyclable card instance still in the graveyard.
+## include_special widens eligibility from GEAR-only (RECYCLE) to GEAR + SPECIAL (REUSE).
+func _find_graveyard_card_instance(source_is_player: bool, card_def: CardDefinition, include_special: bool) -> TCGCardInstance:
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
+		if card.definition.id != card_def.id:
+			continue
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL):
 			return card
 	return null
 
@@ -1946,6 +2036,24 @@ func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) ->
 	var attack_stance := attacker.stance
 	if not match_manager.request_conjure_minion(attacker, attack_stance, source_is_player, chosen):
 		return  # nothing was raised — keep the current selection
+	_game_board.refresh_full_board()
+	if attacker.is_alive() and attacker.can_attack():
+		_game_board.clear_all_highlights()
+		_select_attacker(attacker)
+	else:
+		_deselect_attacker()
+		_check_arrow_preview_transition()
+
+## Executes a Recycle / Re-use "graveyard attack" with the selected attacker, returning the chosen
+## card from the clicked graveyard (source_is_player) to the player's hand, then resumes combat
+## exactly like a normal attack (re-select if it can still act, otherwise advance).
+func _execute_player_recycle(source_is_player: bool, chosen: TCGCardInstance) -> void:
+	var attacker := selected_attacker
+	if attacker == null:
+		return
+	var attack_stance := attacker.stance
+	if not match_manager.request_recycle_gear(attacker, attack_stance, source_is_player, chosen):
+		return  # nothing was recycled — keep the current selection
 	_game_board.refresh_full_board()
 	if attacker.is_alive() and attacker.can_attack():
 		_game_board.clear_all_highlights()
@@ -2305,6 +2413,17 @@ class _ConjureSelectMenu extends PanelContainer:
 		_view_only = false
 		_title_label.text = "Conjure Minion — choose a creature to raise"
 		_empty_label.text = "No minions to raise."
+		_back_btn.text = "← Back (keep attack)"
+		_show_with_defs(defs)
+
+	## RECYCLE mode: (re)builds the browser seeded with the graveyard's recyclable cards, then shows
+	## the menu centered. include_special distinguishes the stronger Re-use (gear + special) from the
+	## plain Recycle (gear only) in the title text. defs holds every recyclable CardDefinition.
+	func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, include_special: bool = false) -> void:
+		_view_only = false
+		var verb: String = "Re-use" if include_special else "Recycle"
+		_title_label.text = "%s — choose a card to return to hand" % verb
+		_empty_label.text = "No cards to %s." % verb.to_lower()
 		_back_btn.text = "← Back (keep attack)"
 		_show_with_defs(defs)
 
