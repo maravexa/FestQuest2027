@@ -2,9 +2,9 @@
 ##
 ## Reached from the Mods submenu (Deck Editor button). Where the Deck Builder edits the player's
 ## personal collection into custom decks (and sells/buys via its Shop tab), this tool edits the
-## hand-authored DeckDefinition .tres files that ship with the game — the starter decks, the
-## Campaign/AI default decks, and the Icon test decks — and writes every change straight back to
-## the .tres on disk, so deck tweaks don't require regenerating data or reloading the project.
+## hand-authored DeckDefinition .tres files that ship with the game — the S25/S26 starter decks
+## and the Common/Odd/Rare/Exotic/Tournament reward decks — and writes every change straight back
+## to the .tres on disk, so deck tweaks don't require regenerating data or reloading the project.
 ##
 ## Differences from the Deck Builder it was copied from:
 ##   - No Shop tab. The whole screen is the editor; there is just a Back button on the bottom bar.
@@ -24,10 +24,17 @@ signal back_requested
 
 ## The directories of pre-authored DeckDefinition .tres files this editor browses and writes back
 ## to, each paired with the label that heads its group in the deck picker. Order drives grouping.
+## Decks are grouped by season for the starter sets, then by rarity (Common/Odd/Rare) and finally
+## by the Exotic/Tournament reward pools. The Icon test decks are not listed here — they stay on
+## disk for the Act 1 bracket challenges that reference them, but are not browsable in this editor.
 const DECK_DIRS: Array = [
-	{"path": "res://shared/data/decks/starter_decks/", "label": "Starter Decks"},
-	{"path": "res://shared/data/decks/default_decks/", "label": "Default Decks"},
-	{"path": "res://shared/data/decks/icon_decks/", "label": "Icon Decks"},
+	{"path": "res://shared/data/decks/s25_starter_decks/", "label": "S25 Starter Decks"},
+	{"path": "res://shared/data/decks/s26_starter_decks/", "label": "S26 Starter Decks"},
+	{"path": "res://shared/data/decks/common/", "label": "COMMON"},
+	{"path": "res://shared/data/decks/odd/", "label": "ODD"},
+	{"path": "res://shared/data/decks/rare/", "label": "RARE"},
+	{"path": "res://shared/data/decks/exotic/", "label": "EXOTIC"},
+	{"path": "res://shared/data/decks/tournament/", "label": "TOURNAMENT"},
 ]
 
 ## Top margin that clears the ProfileBar overlay (matches the Mods / Deck Builder screens).

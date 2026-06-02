@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="DeckDefinition" format=3 uid="uid://cchwa6ae47osy"]
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
 
-[ext_resource type="Script" uid="uid://byy4hxa82tg5n" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
 
 [resource]
 script = ExtResource("1_deckdef")

@@ -127,12 +127,17 @@ const REWARD_OUTLINE_SIZE: int = 12
 const PREVIEW_BORDER_WIDTH: int = 6
 const PREVIEW_CAPTION_HEIGHT: int = 28
 
-## Pre-authored AI deck directory and the per-tier name tags used to pick a bounty's opponent
-## deck. Common/Odd/Rare select decks whose name carries the matching tag; Exotic (and any
-## untagged tier) selects the untagged decks. Owned here so the next-deck roll lives on the
+## Per-tier AI deck directories. Each bounty tier draws its opponent deck from its own deck-group
+## folder, so decks are added to or removed from a tier's playlist purely by moving .tres files
+## between folders — no name tags or code changes. Owned here so the next-deck roll lives on the
 ## Campaign screen, not in the match controller.
-const CAMPAIGN_AI_DECKS_DIR: String = "res://shared/data/decks/default_decks/"
-const TIER_DECK_TAG: Dictionary = {"common": "COMMON", "odd": "ODD", "rare": "RARE"}
+const TIER_DECK_DIRS: Dictionary = {
+	"common": "res://shared/data/decks/common/",
+	"odd": "res://shared/data/decks/odd/",
+	"rare": "res://shared/data/decks/rare/",
+	"exotic": "res://shared/data/decks/exotic/",
+	"tournament": "res://shared/data/decks/tournament/",
+}
 
 ## The S25 poster row — rebuilt whenever stats change so newly met unlock prerequisites
 ## flip a locked poster to playable without leaving the menu. Later seasons are static
@@ -904,74 +909,55 @@ func reroll_bounties() -> void:
 	_roll_bounties()
 	_populate_tiers()
 
-## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the Exotic
-## pool (the untagged default decks the Exotic/Tournament tiers draw from) plus a representative
-## Exotic Icon for the in-match identity square. Returns {"deck": DeckDefinition, "card_id":
-## StringName}; deck is null only when no AI decks exist at all. Called by the host
-## (TCGMainController) so the five Tournament matches face a varied line-up of Exotic opponents.
+## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the Tournament
+## deck group plus a representative Exotic Icon for the in-match identity square. Returns
+## {"deck": DeckDefinition, "card_id": StringName}; deck is null only when the Tournament group is
+## empty. Called by the host (TCGMainController) so the five Tournament matches face a varied
+## line-up of opponents.
 func roll_tournament_opponent() -> Dictionary:
-	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
-	var deck: DeckDefinition = _pick_opponent_deck("exotic", all_decks)
-	var card_id: StringName = _pick_representative_card("exotic", deck) if deck != null else &""
+	var deck: DeckDefinition = _pick_opponent_deck("tournament")
+	var card_id: StringName = _pick_representative_card("tournament", deck) if deck != null else &""
 	return {"deck": deck, "card_id": card_id}
 
 ## Picks, for every tier, the AI deck its next match will use plus a representative card whose
-## art previews it. Loads the deck pool once and shares it across tiers.
+## art previews it. Each tier draws from its own deck-group folder.
 func _roll_bounties() -> void:
-	var all_decks: Array[DeckDefinition] = _load_campaign_ai_decks()
 	for tier: Dictionary in TIERS:
 		var tier_id: String = tier["id"]
-		var deck: DeckDefinition = _pick_opponent_deck(tier_id, all_decks)
+		var deck: DeckDefinition = _pick_opponent_deck(tier_id)
 		_tier_decks[tier_id] = deck
 		_tier_card_ids[tier_id] = _pick_representative_card(tier_id, deck)
 
-## Picks a random AI deck for the given tier from the supplied pool. Common/Odd/Rare select
-## decks whose deck_name carries the matching tag; Exotic (and any unmapped tier) selects the
-## untagged decks. Returns null when no decks exist at all.
-func _pick_opponent_deck(tier_id: String, all_decks: Array[DeckDefinition]) -> DeckDefinition:
-	if all_decks.is_empty():
-		return null
-	var pool: Array[DeckDefinition] = []
-	if TIER_DECK_TAG.has(tier_id):
-		var tag: String = TIER_DECK_TAG[tier_id]
-		for deck: DeckDefinition in all_decks:
-			if deck.deck_name.begins_with(tag):
-				pool.append(deck)
-	else:
-		# Exotic / fallback: the untagged decks only (the original Exotic playlist).
-		for deck: DeckDefinition in all_decks:
-			if not _is_tier_tagged(deck.deck_name):
-				pool.append(deck)
+## Picks a random AI deck for the given tier from that tier's deck-group folder. Returns null when
+## the tier has no folder or the folder holds no decks.
+func _pick_opponent_deck(tier_id: String) -> DeckDefinition:
+	var pool: Array[DeckDefinition] = _load_tier_decks(tier_id)
 	if pool.is_empty():
-		push_warning("CampaignMain: no decks for tier '%s'; using full pool" % tier_id)
-		pool = all_decks
+		push_warning("CampaignMain: no decks for tier '%s'" % tier_id)
+		return null
 	return pool[randi() % pool.size()]
 
-## Loads every DeckDefinition .tres from the Campaign AI decks directory.
-func _load_campaign_ai_decks() -> Array[DeckDefinition]:
+## Loads every DeckDefinition .tres from the given tier's deck-group directory.
+func _load_tier_decks(tier_id: String) -> Array[DeckDefinition]:
 	var decks: Array[DeckDefinition] = []
-	var dir: DirAccess = DirAccess.open(CAMPAIGN_AI_DECKS_DIR)
+	var dir_path: String = TIER_DECK_DIRS.get(tier_id, "")
+	if dir_path.is_empty():
+		push_warning("CampaignMain: no deck directory for tier '%s'" % tier_id)
+		return decks
+	var dir: DirAccess = DirAccess.open(dir_path)
 	if dir == null:
-		push_warning("CampaignMain: cannot open '%s'" % CAMPAIGN_AI_DECKS_DIR)
+		push_warning("CampaignMain: cannot open '%s'" % dir_path)
 		return decks
 	dir.list_dir_begin()
 	var fname: String = dir.get_next()
 	while fname != "":
 		if fname.ends_with(".tres") and not dir.current_is_dir():
-			var deck: DeckDefinition = load(CAMPAIGN_AI_DECKS_DIR + fname) as DeckDefinition
+			var deck: DeckDefinition = load(dir_path + fname) as DeckDefinition
 			if deck != null:
 				decks.append(deck)
 		fname = dir.get_next()
 	dir.list_dir_end()
 	return decks
-
-## True when a deck name carries a Campaign tier tag (COMMON/ODD/RARE), i.e. it belongs to a
-## rarity tier rather than the untagged Exotic playlist.
-func _is_tier_tagged(deck_name: String) -> bool:
-	for tag: String in TIER_DECK_TAG.values():
-		if deck_name.begins_with(tag):
-			return true
-	return false
 
 ## Picks the card whose art represents a deck on the poster this roll. Rather than always showing
 ## the deck's first profile card, it draws at random from the tier's full playlist — every Common
@@ -979,8 +965,8 @@ func _is_tier_tagged(deck_name: String) -> bool:
 ## — so the bounties rotate through all of a deck's creatures across visits instead of a fixed face.
 ## When the playlist has more than one card it avoids repeating the card this tier last showed, so
 ## the poster visibly changes each time. The playlist is driven by the campaign tier_id (not the
-## deck name) so an untagged Exotic deck still rotates its Exotic Icons. Returns &"" for an empty or
-## null deck; the preview then falls back to a guild-colored square with no caption.
+## deck name) so an Exotic/Tournament deck still rotates its Exotic Icons. Returns &"" for an empty
+## or null deck; the preview then falls back to a guild-colored square with no caption.
 func _pick_representative_card(tier_id: String, deck: DeckDefinition) -> StringName:
 	if deck == null or deck.card_ids.is_empty():
 		return &""
@@ -998,7 +984,7 @@ func _pick_representative_card(tier_id: String, deck: DeckDefinition) -> StringN
 ## The [rarity, card class] of the creatures a tier's poster rotates through: Common/Odd cycle
 ## that rarity's minions, Rare cycles Rare Icons, and Exotic — plus Tournament, an Exotic clone —
 ## cycles Exotic Icons. Drives the deck's profile playlist by the campaign tier rather than the
-## deck name, so even an untagged (themed) Exotic deck still rotates its Exotic Icons.
+## deck name, so a themed Exotic/Tournament deck still rotates its Exotic Icons.
 func _tier_profile_filter(tier_id: String) -> Array:
 	match tier_id:
 		"common":

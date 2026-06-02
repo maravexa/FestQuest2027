@@ -20,7 +20,7 @@ func _profile() -> Node:
 ## First-run faction choices map each S25 guild to its COMMON default deck. The guild
 ## list is derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
-const COMMON_DECK_DIR: String = "res://shared/data/decks/default_decks/"
+const COMMON_DECK_DIR: String = "res://shared/data/decks/common/"
 
 ## The deck builder scene the Shop button opens (on its Shop tab).
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
@@ -486,11 +486,11 @@ func _s25_guilds() -> Array[int]:
 			guilds.append(guild)
 	return guilds
 
-## Resolves a guild enum to its COMMON default deck path by naming convention
-## (e.g. IMPERIAL_LEGION → common_imperial_legion.tres).
+## Resolves a guild enum to its COMMON deck path by naming convention
+## (e.g. IMPERIAL_LEGION → common/imperial_legion.tres).
 func _common_deck_path(guild: int) -> String:
 	var key: String = Constants.GuildFaction.keys()[guild].to_lower()
-	return "%scommon_%s.tres" % [COMMON_DECK_DIR, key]
+	return "%s%s.tres" % [COMMON_DECK_DIR, key]
 
 ## Builds a toggle button for one guild — faction name only, painted in the guild's
 ## own palette. The selected (pressed) state shows the bright faction fill color.
