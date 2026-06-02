@@ -1017,6 +1017,73 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 # Attack resolution
 # ---------------------------------------------------------------------------
 
+## Non-destructively predicts the outcome of attacker hitting target, for the hover
+## damage preview. Mirrors the DETERMINISTIC resistance steps of _resolve_attack
+## (steps 3-8f) without applying anything and without RNG (DODGE and stun are not
+## predicted). Returns:
+##   {
+##     element: Constants.ElementType,  # the attack element (for tracer color)
+##     is_heal: bool,                   # true = this would heal the target
+##     immune: bool,                    # true = fully negated (ROTBORN/FIRE_IMMUNE/MECH heal)
+##     damage: int,                     # full post-resist damage (drives SPLASH math)
+##     dealt: int,                      # damage actually landed on the target (capped at shield+HP,
+##                                      #   or the capped heal amount) — matches the committed tracer
+##     resisted: int,                   # damage prevented by resistances (0 if none)
+##     kills: bool,                     # true if damage would drop the target to 0 HP
+##     overkill: int,                   # leftover damage past the target's shield+HP (for momentum)
+##   }
+func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dictionary:
+	var element: Constants.ElementType = attacker.get_active_element()
+	var raw: int = attacker.get_effective_attack()
+
+	# Steps 4-5: attacker offensive modifiers
+	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
+		raw = int(ceil(float(raw) * 1.5))
+	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
+		raw += 1
+
+	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
+	# amount is capped at the target's missing HP to match _resolve_heal_attack.
+	if element == Constants.ElementType.HEAL and not target.is_undead():
+		var heal_amount: int = raw
+		if attacker.has_keyword(&"CHEF_MASTERY"):
+			heal_amount *= 2
+		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
+		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
+		return {
+			"element": element, "is_heal": true, "immune": mech_immune,
+			"damage": capped_heal, "dealt": capped_heal, "resisted": 0,
+			"kills": false, "overkill": 0,
+		}
+
+	# Step 8c: HEAL vs undead deals 150% true damage
+	if element == Constants.ElementType.HEAL and target.is_undead():
+		var base_dmg: int = raw
+		if attacker.has_keyword(&"CHEF_MASTERY"):
+			base_dmg *= 2
+		raw = int(ceil(float(base_dmg) * 1.5))
+
+	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
+	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
+	var resolved: Dictionary = target.resolve_incoming_damage(element, raw)
+	if resolved.get("immune", false):
+		return {
+			"element": element, "is_heal": false, "immune": true,
+			"damage": 0, "dealt": 0, "resisted": raw, "kills": false, "overkill": 0,
+		}
+
+	var final_dmg: int = resolved.get("damage", 0)
+	var resisted: int = maxi(0, raw - final_dmg)
+	var pool: int = target.current_shield + target.current_hp
+	var dealt: int = mini(final_dmg, pool)
+	var kills: bool = pool > 0 and final_dmg >= pool
+	var overkill: int = maxi(0, final_dmg - pool)
+	return {
+		"element": element, "is_heal": false, "immune": false,
+		"damage": final_dmg, "dealt": dealt, "resisted": resisted,
+		"kills": kills, "overkill": overkill,
+	}
+
 ## Resolves a single attack from attacker to target following the keyword pipeline.
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
@@ -1040,6 +1107,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 3: Calculate base damage (bonus_damage added here for LAUNCHER launch attacks)
 	var effective_damage: int = attacker.get_effective_attack() + bonus_damage
 	var keyword_events: Array[Dictionary] = []
+	# Running total of damage prevented by the target's defensive resistances
+	# (HIGH_HEAT, undead physical, RESIST, ANTIDOTE, resist buff). Surfaced in the
+	# result so the UI can float "resist" text alongside the damage number.
+	var resisted_total: int = 0
 
 	# Step 4: UNDEAD_BANE — +50% damage to undead
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
@@ -1053,7 +1124,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Step 6: HIGH_HEAT — target resists fire (50% damage, floored)
 	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
+		var before_high_heat: int = effective_damage
 		effective_damage = int(effective_damage * 0.5)
+		resisted_total += before_high_heat - effective_damage
 		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
 	# Step 7: ROTBORN — target immune to poison (zero damage, no stacks)
@@ -1078,7 +1151,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
+		var before_undead_phys: int = effective_damage
 		effective_damage = int(effective_damage * 0.5)
+		resisted_total += before_undead_phys - effective_damage
 
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
 	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
@@ -1121,6 +1196,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			resist_ability.resist_percent * 100.0,
 			effective_damage, reduced,
 		]})
+		resisted_total += effective_damage - reduced
 		effective_damage = reduced
 
 	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
@@ -1132,6 +1208,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			Constants.ElementType.keys()[attack_element],
 			effective_damage, antidote_reduced,
 		]})
+		resisted_total += effective_damage - antidote_reduced
 		effective_damage = antidote_reduced
 
 	# Step 8f: Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
@@ -1142,11 +1219,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			target.damage_resist_buff_pct * 100.0,
 			effective_damage, resist_reduced,
 		]})
+		resisted_total += effective_damage - resist_reduced
 		effective_damage = resist_reduced
 
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
 	damage_result["keyword_events"] = keyword_events
+	damage_result["resisted"] = resisted_total
 
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
 	if attacker.controller_is_player:

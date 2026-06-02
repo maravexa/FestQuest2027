@@ -715,6 +715,18 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 					1.0
 				)
 
+			# Resist text — whenever defensive resistances reduced the incoming damage,
+			# float a separate "RESIST N" line in the attack's element color, above the
+			# damage number so the two don't overlap.
+			var resisted: int = result.get("resisted", 0)
+			if resisted > 0:
+				_floating_combat_text.spawn_text(
+					ft_target_pos + Vector2(0, -34),
+					"RESIST %d" % resisted,
+					_get_floating_text_color(ft_element),
+					0.7
+				)
+
 	_refresh_all()
 
 ## Logs keyword events from the attack result dictionary.
@@ -1250,6 +1262,8 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
+	# Drop any stale hover tracer left over from a previously selected attacker.
+	_clear_hover_damage_preview()
 
 	# Selecting an attacker changes no board data — only UI selection state.
 	# Just reset and reapply highlights (no full 18-slot rebuild on the click→target path).
@@ -1265,6 +1279,7 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 func _deselect_attacker() -> void:
 	selected_attacker = null
 	interaction_state = InteractionState.COMBAT_IDLE
+	_clear_hover_damage_preview()
 	# Restore yellow highlights on all remaining attackers
 	_game_board.clear_all_highlights()
 	_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
@@ -1289,6 +1304,8 @@ func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> T
 	return row[slot_index] as TCGCardInstance
 
 func _execute_player_attack(target: TCGCardInstance) -> void:
+	# Clear the hover preview tracer — real flash arrows take over now.
+	_clear_hover_damage_preview()
 	var attacker := selected_attacker
 	var attack_stance := attacker.stance
 
@@ -1825,20 +1842,116 @@ func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) ->
 # ---------------------------------------------------------------------------
 
 func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	# Suppress preview during active selection states — it would distract from targeting
-	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
-			InteractionState.PLAY_CHOOSING_TARGET,
-			InteractionState.COMBAT_ATTACKER_SELECTED]:
-		return
 	if match_manager == null or match_manager.board_state == null:
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
+
+	# With an attacker selected, hovering a target shows a translucent damage tracer
+	# (splash/momentum aware) so the player can preview the hit before committing.
+	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and selected_attacker != null:
+		_update_hover_damage_preview(creature)
+		return
+
+	# Suppress the card info preview during the other active selection states — it
+	# would distract from targeting.
+	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
+			InteractionState.PLAY_CHOOSING_TARGET]:
+		return
 	if creature != null:
 		var slot_pos: Vector2 = _game_board.get_slot_global_position(slot_index, is_front_row, is_player)
 		_card_preview.queue_preview(creature, slot_pos)
 
 func _on_slot_hover_exited() -> void:
 	_card_preview.hide_preview()
+	_clear_hover_damage_preview()
+
+## Draws translucent preview tracer(s) from the selected attacker to the hovered
+## target — including SPLASH lines onto adjacent creatures and MOMENTUM hops when
+## the hit would kill the target. No-op (and clears) if the hovered creature is not
+## a valid target for the current attacker.
+func _update_hover_damage_preview(target: TCGCardInstance) -> void:
+	_clear_hover_damage_preview()
+	if _attack_arrows_overlay == null or selected_attacker == null:
+		return
+	var attacker: TCGCardInstance = selected_attacker
+	if target == null or not target.is_alive():
+		return
+
+	# Validate the hovered creature is something this attacker can actually hit.
+	var atk_element: Constants.ElementType = attacker.get_active_element()
+	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
+	var is_valid: bool = target in valid_targets
+	if not is_valid and atk_element == Constants.ElementType.HEAL \
+			and target != attacker and target.controller_is_player == attacker.controller_is_player:
+		# HEAL attackers may also target friendly creatures (mirrors the click handler).
+		is_valid = true
+	if not is_valid:
+		return
+
+	var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+	var target_pos: Vector2 = _game_board.get_card_global_center(target)
+	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
+		return
+
+	var preview: Dictionary = match_manager.preview_attack(attacker, target)
+	var element: Constants.ElementType = preview["element"]
+	var arrows: Array[Dictionary] = []
+
+	# Primary tracer. Heals use the green HEAL color; immune hits draw a 0-damage
+	# line (the overlay omits the number) so the player still sees "no effect".
+	# The tracer shows the capped damage actually landed (matches the committed arrow).
+	if preview.get("is_heal", false):
+		arrows.append({
+			"from_global": attacker_pos, "to_global": target_pos,
+			"damage": preview["dealt"], "element": Constants.ElementType.HEAL,
+		})
+		_attack_arrows_overlay.set_preview_arrows(arrows)
+		return
+
+	arrows.append({
+		"from_global": attacker_pos, "to_global": target_pos,
+		"damage": preview["dealt"], "element": element,
+	})
+
+	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
+	# SPLASH derives from the full post-resist damage, not the capped landed amount.
+	var full_dmg: int = preview["damage"]
+	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
+		var splash_damage: int = int(full_dmg / 2.0)
+		if splash_damage > 0:
+			for adj: TCGCardInstance in match_manager.board_state.get_adjacent_creatures(target):
+				var adj_pos: Vector2 = _game_board.get_card_global_center(adj)
+				if adj_pos != Vector2.ZERO:
+					arrows.append({
+						"from_global": target_pos, "to_global": adj_pos,
+						"damage": splash_damage, "element": element,
+					})
+
+	# MOMENTUM preview — chain hops when the hit would kill the target with overkill.
+	if attacker.has_keyword(&"MOMENTUM") and preview.get("kills", false) and preview.get("overkill", 0) > 0:
+		var killed_pos: Dictionary = match_manager.board_state.find_card_position(target)
+		var chain: Array[Dictionary] = EffectMomentum.preview_chain(
+			attacker, target, preview["overkill"], match_manager.board_state, killed_pos
+		)
+		var hop_from: Vector2 = target_pos
+		for hop: Dictionary in chain:
+			var hop_target: TCGCardInstance = hop.get("target")
+			if hop_target == null:
+				continue
+			var hop_to: Vector2 = _game_board.get_card_global_center(hop_target)
+			if hop_to == Vector2.ZERO:
+				continue
+			arrows.append({
+				"from_global": hop_from, "to_global": hop_to,
+				"damage": hop.get("damage", 0), "element": element,
+			})
+			hop_from = hop_to
+
+	_attack_arrows_overlay.set_preview_arrows(arrows)
+
+func _clear_hover_damage_preview() -> void:
+	if _attack_arrows_overlay != null:
+		_attack_arrows_overlay.clear_preview_arrows()
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if match_manager == null or match_manager.board_state == null:

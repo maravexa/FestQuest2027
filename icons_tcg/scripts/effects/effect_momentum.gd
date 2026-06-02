@@ -133,6 +133,78 @@ static func resolve_chain(
 
 	return chain_results
 
+## Non-destructive preview of the momentum chain, for the hover damage tracer.
+## Mirrors resolve_chain's slot-walking and overkill math but mutates NOTHING and
+## ignores RNG (DODGE is not predicted; the chain is shown as if every hop lands).
+## REFLECT_MELEE_2 still ends the chain (the reflecting creature takes no chain damage);
+## PARRY still shaves 2 off the carried-over damage.
+## Returns Array of {target: TCGCardInstance, damage: int} for each predicted hop.
+static func preview_chain(
+	attacker: TCGCardInstance,
+	killed_target: TCGCardInstance,
+	overkill: int,
+	board_state: TCGBoardState,
+	pre_death_pos: Dictionary = {}
+) -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var remaining: int = overkill
+	var target_is_player: bool = not attacker.controller_is_player
+
+	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
+	if killed_pos.is_empty():
+		return results
+
+	var front: Array = board_state.get_front_row(target_is_player)
+	var back: Array = board_state.get_back_row(target_is_player)
+
+	# 1. Front row — slots to the RIGHT of the killed slot (a blank slot stops the chain).
+	if killed_pos["row"] == Constants.BoardRow.FRONT:
+		for i: int in range(killed_pos["slot"] + 1, front.size()):
+			if remaining <= 0:
+				break
+			var chain_target: TCGCardInstance = front[i]
+			if chain_target == null or not chain_target.is_alive():
+				break
+			if chain_target.has_keyword(&"REFLECT_MELEE_2"):
+				results.append({"target": chain_target, "damage": 0})
+				return results
+			if chain_target.has_keyword(&"PARRY"):
+				remaining -= 2
+			if remaining <= 0:
+				break
+			var pool: int = chain_target.current_shield + chain_target.current_hp
+			results.append({"target": chain_target, "damage": mini(remaining, pool)})
+			remaining = maxi(0, remaining - pool)
+
+	# 2. Back row (Icon rank) — only when no minions remain in play.
+	if remaining > 0:
+		var from_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
+		if from_front and _row_has_alive(front):
+			return results
+		var start_slot: int = 0 if from_front else killed_pos["slot"] + 1
+		var entered_rank: bool = false
+		for i: int in range(start_slot, back.size()):
+			if remaining <= 0:
+				break
+			var chain_target: TCGCardInstance = back[i]
+			if chain_target == null or not chain_target.is_alive():
+				if from_front and not entered_rank:
+					continue
+				break
+			entered_rank = true
+			if chain_target.has_keyword(&"REFLECT_MELEE_2"):
+				results.append({"target": chain_target, "damage": 0})
+				return results
+			if chain_target.has_keyword(&"PARRY"):
+				remaining -= 2
+			if remaining <= 0:
+				break
+			var pool: int = chain_target.current_shield + chain_target.current_hp
+			results.append({"target": chain_target, "damage": mini(remaining, pool)})
+			remaining = maxi(0, remaining - pool)
+
+	return results
+
 ## Returns true if any slot in the given row holds a living creature.
 static func _row_has_alive(row: Array) -> bool:
 	for slot: Variant in row:

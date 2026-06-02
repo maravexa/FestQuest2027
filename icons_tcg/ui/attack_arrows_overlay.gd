@@ -18,6 +18,7 @@ extends Control
 ##   travel_time: float,      # Phase 1: head moves from source to target
 ##   hold_time: float,        # Phase 2: full arrow visible, damage number shown
 ##   is_persistent: bool,     # preview arrows — no animation, never expire
+##   is_preview: bool,        # hover damage preview — static + translucent (a persistent subset)
 ## }
 var _arrows: Array[Dictionary] = []
 
@@ -25,6 +26,7 @@ const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
 const HOLD_TIME: float = 1.50      # full arrow holds before fading
 const FADE_TIME: float = 0.25      # tail dissolves toward head
 const TOTAL_LIFETIME: float = 2.0  # TRAVEL + HOLD + FADE
+const PREVIEW_OPACITY: float = 0.5 # translucency factor for hover preview arrows
 
 func _process(delta: float) -> void:
 	var needs_redraw := false
@@ -77,8 +79,8 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 ## arrow_data entries must have: from_global, to_global, damage, element.
 ## Optional: source — an object with get_effective_attack() / get_active_element() for live updates.
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
-	# Remove existing persistent arrows, keep flash arrows
-	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
+	# Remove existing persistent arrows, keep flash arrows and translucent hover-preview arrows
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
 
 	var inv := get_global_transform().affine_inverse()
 	for data: Dictionary in arrow_data:
@@ -103,9 +105,42 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 		set_process(true)
 	queue_redraw()
 
-## Clear persistent arrows only (flash arrows animate on their own).
+## Clear persistent arrows only (flash arrows animate on their own; preview arrows persist).
 func clear_persistent_arrows() -> void:
-	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent)
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
+	queue_redraw()
+
+## Set translucent hover-preview arrows — replaces any existing preview arrows.
+## Used during target selection to show the damage that WOULD be dealt (including
+## splash/momentum hops) before the player commits to a target.
+## arrow_data entries must have: from_global, to_global, damage, element.
+func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
+	# Remove existing preview arrows, keep flash and end-of-combat persistent arrows
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
+
+	var inv := get_global_transform().affine_inverse()
+	for data: Dictionary in arrow_data:
+		_arrows.append({
+			"from_pos": inv * data.from_global,
+			"to_pos": inv * data.to_global,
+			"damage": data.damage,
+			"element": data.element,
+			"offset": Vector2.ZERO,
+			"age": 0.0,
+			"total_lifetime": 0.0,
+			"travel_time": 0.0,
+			"hold_time": 0.0,
+			"is_persistent": true,
+			"is_preview": true,
+		})
+
+	if not _arrows.is_empty():
+		set_process(true)
+	queue_redraw()
+
+## Clear hover-preview arrows only (flash + persistent arrows are left untouched).
+func clear_preview_arrows() -> void:
+	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
 	queue_redraw()
 
 ## Clear everything.
@@ -191,6 +226,11 @@ func _draw_arrow(arrow: Dictionary) -> void:
 			tail_t = fade_progress
 			opacity = 1.0 - fade_progress
 			show_damage_number = true
+
+	# Hover-preview arrows render translucent so they read as "what would happen"
+	# rather than a committed attack.
+	if arrow.get("is_preview", false):
+		opacity *= PREVIEW_OPACITY
 
 	# Actual draw positions
 	var draw_from: Vector2 = from.lerp(to, tail_t)  # tail position
