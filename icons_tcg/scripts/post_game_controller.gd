@@ -27,6 +27,10 @@ var _panel: PanelContainer = null
 # Quickplay = Play Again / Change Guild / Back).
 var _btn_row: HBoxContainer = null
 
+## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the button row is a
+## single "Back to Menu" (wired to back_requested). Set before show_results().
+var viewer_mode: bool = false
+
 # Campaign-only post-victory slot machine + its rewards readout.
 var _slot_section: VBoxContainer = null
 var _slot_machine: SlotMachineController = null
@@ -152,6 +156,15 @@ func _build_ui() -> void:
 func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> void:
 	for child: Node in _btn_row.get_children():
 		child.queue_free()
+
+	# LAN PLAYER-client: no local match to replay/reconfigure — a single "Back to Menu" exit.
+	if viewer_mode:
+		var menu_btn: Button = Button.new()
+		menu_btn.text = "Back to Menu"
+		menu_btn.custom_minimum_size = Vector2(160, 36)
+		menu_btn.pressed.connect(func() -> void: back_requested.emit())
+		_btn_row.add_child(menu_btn)
+		return
 
 	# Tournament: a non-final win continues the gauntlet via "Proceed to Next Match"; the final
 	# win and any loss (elimination) close back to the bounty board like a normal Campaign match.

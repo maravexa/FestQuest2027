@@ -1237,6 +1237,12 @@ func apply_remote_skip_combat() -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
 		return false
 	awaiting_remote_combat = false
+	# Mirror the host's own End-Combat behaviour: when the enemy board is empty, the remote side's
+	# still-able creatures spend their remaining attacks on the undefended face before the phase
+	# ends. Reuses the same authoritative resolver (and its direct_damage_dealt → snapshot/tracer
+	# relay) as the timeout path in force_end_turn. Bail early if the match concluded mid-resolution.
+	if _auto_attack_undefended_player(false):
+		return true
 	_execute_end_phase()
 	return true
 
