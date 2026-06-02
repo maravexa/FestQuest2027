@@ -968,18 +968,10 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					attacker._combat_turns_set = true
 					attacker.combat_turns_remaining = attacker.get_effective_speed()
 
-				# HEAL element: when no enemies exist, try to heal an injured ally instead of
-				# attacking the player directly.
+				# HEAL element: with no enemies to hit, heal the most-injured Living ally
+				# instead of "attacking" the player face with a heal.
 				if attacker.get_active_element() == Constants.ElementType.HEAL:
-					var best_heal_target: TCGCardInstance = null
-					var most_damage_taken: int = 0
-					for ally: TCGCardInstance in board_state.get_all_creatures(false):
-						if ally == attacker or not ally.is_alive() or ally.is_undead():
-							continue
-						var damage_taken: int = ally.max_hp - ally.current_hp
-						if damage_taken > most_damage_taken:
-							most_damage_taken = damage_taken
-							best_heal_target = ally
+					var best_heal_target: TCGCardInstance = _best_heal_ally(attacker)
 					if best_heal_target != null:
 						_resolve_attack(attacker, best_heal_target)
 						attacker.combat_turns_remaining -= 1
@@ -1010,24 +1002,19 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 
 			attacker.switch_stance(chosen_stance)
 
-			# HEAL element: AI checks whether an injured ally needs healing more than an enemy needs attacking
-			if attacker.get_active_element() == Constants.ElementType.HEAL:
-				var best_heal_target: TCGCardInstance = null
-				var most_damage_taken: int = 0
-				for ally: TCGCardInstance in board_state.get_all_creatures(false):
-					if ally == attacker or not ally.is_alive() or ally.is_undead():
-						continue
-					var damage_taken: int = ally.max_hp - ally.current_hp
-					if damage_taken > most_damage_taken:
-						most_damage_taken = damage_taken
-						best_heal_target = ally
-				# Heal if an ally is below 50% HP
-				if best_heal_target != null and most_damage_taken * 2 > best_heal_target.max_hp:
-					target = best_heal_target
-
 			if not attacker._combat_turns_set:
 				attacker._combat_turns_set = true
 				attacker.combat_turns_remaining = attacker.get_effective_speed()
+
+			# HEAL element: a heal "attack" heals Living, deals true damage to Undead, and
+			# no-ops on Mech (per HealEffMatrix). Redirect to a constructive target — an injured
+			# Living ally or an enemy Undead — and never heal the player's creatures.
+			if attacker.get_active_element() == Constants.ElementType.HEAL:
+				target = _choose_heal_element_target(attacker, targets, target)
+				if target == null:
+					# Nothing worth healing or damaging — hold rather than heal an enemy.
+					attacker.combat_turns_remaining -= 1
+					continue
 
 			# LAUNCHER: AI checks whether to fire a launch attack instead of a normal attack
 			if attacker.has_keyword(&"LAUNCHER"):
@@ -1050,6 +1037,60 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				return
 
 	_execute_end_phase()
+
+## Returns the most-injured friendly creature that a HEAL would actually heal.
+## HEAL helps only Living creatures (the matrix damages Undead and no-ops on Mech), so
+## Undead/Mech allies are skipped. Returns null when no ally would benefit from a heal.
+func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
+	var best: TCGCardInstance = null
+	var most_missing: int = 0
+	for ally: TCGCardInstance in board_state.get_all_creatures(false):
+		if ally == attacker or not ally.is_alive():
+			continue
+		if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
+			continue
+		var missing: int = ally.max_hp - ally.current_hp
+		if missing > most_missing:
+			most_missing = missing
+			best = ally
+	return best
+
+## Picks the smartest target for a HEAL-element attacker, or null if it should hold.
+## A heal "attack" heals Living, deals true damage to Undead, and does nothing to Mech, so
+## the AI never wastes a heal on the player's Living/Mech creatures (which would help them).
+## Priority: badly hurt Living ally (>=50% missing HP) > damage an enemy Undead > top off any
+## injured ally > do nothing.
+func _choose_heal_element_target(
+	attacker: TCGCardInstance,
+	enemy_targets: Array[TCGCardInstance],
+	preferred_enemy: TCGCardInstance
+) -> TCGCardInstance:
+	var best_ally: TCGCardInstance = _best_heal_ally(attacker)
+	var most_missing: int = 0
+	if best_ally != null:
+		most_missing = best_ally.max_hp - best_ally.current_hp
+
+	# An enemy is only worth a HEAL hit if it would take damage (Undead). Honour the
+	# personality-chosen target when it qualifies, otherwise find any undead in range.
+	var damageable_enemy: TCGCardInstance = null
+	if preferred_enemy != null and preferred_enemy.is_alive() \
+			and Constants.resolve_heal_multiplier("heal", preferred_enemy.get_effective_living_type()) < 0.0:
+		damageable_enemy = preferred_enemy
+	else:
+		for enemy: TCGCardInstance in enemy_targets:
+			if enemy.is_alive() and Constants.resolve_heal_multiplier("heal", enemy.get_effective_living_type()) < 0.0:
+				damageable_enemy = enemy
+				break
+
+	# A badly hurt ally outranks chip damage on an undead.
+	if best_ally != null and most_missing * 2 >= best_ally.max_hp:
+		return best_ally
+	if damageable_enemy != null:
+		return damageable_enemy
+	# No undead to punish — top off an injured ally rather than heal the enemy.
+	if best_ally != null:
+		return best_ally
+	return null
 
 # ---------------------------------------------------------------------------
 # Attack resolution

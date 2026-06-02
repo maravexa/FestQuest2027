@@ -41,7 +41,7 @@ signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefi
 ## matchups (see TCGMainController._advance_tournament): its rewards are all-or-nothing — the
 ## doubloons (triple Exotic's, 2.5 × 3 = 7.5) and the richer Tournament reward reels are paid
 ## out only on winning all five; losing any match eliminates the player with nothing. The
-## advertised reward range/spins below describe that final clear. Tournament unlocks after 10
+## advertised reward range/spins below describe that final clear. Tournament unlocks after 25
 ## Exotic wins (see StatsMgr.TIER_PREREQS).
 const TIERS: Array[Dictionary] = [
 	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
