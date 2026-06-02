@@ -14,6 +14,7 @@ var _texture_cache: Dictionary = {}  # StringName → Texture2D
 
 func _ready() -> void:
 	_load_all_cards()
+	_diagnose_card_loading()  # TEMP DIAGNOSTIC — remove after root cause is found
 	_preload_textures_async()
 	if _DEBUG:
 		push_warning("=== CardDatabase Diagnostic ===")
@@ -29,6 +30,48 @@ func _ready() -> void:
 		else:
 			push_warning("WARNING: No cards loaded!")
 		push_warning("=== End Diagnostic ===")
+
+# ===== TEMP DIAGNOSTIC — remove after root cause is found =====
+# Uses print() (not push_warning) intentionally: this must land on stdout so the
+# exported binary launched from a terminal shows it. Clearly marked for removal.
+func _diagnose_card_loading() -> void:
+	print("========== CARDDB DIAGNOSTIC ==========")
+	print("[DIAG] context: %s (editor=%s template=%s)" % [
+		"EDITOR" if OS.has_feature("editor") else "EXPORT",
+		OS.has_feature("editor"), OS.has_feature("template")])
+	print("[DIAG] CARD_DIR      = %s" % CARD_DIR)
+	print("[DIAG] MANIFEST_PATH = %s" % MANIFEST_PATH)
+	# --- Stage A: manifest presence + parse ---
+	var man_exists := FileAccess.file_exists(MANIFEST_PATH)
+	print("[DIAG] A. manifest file_exists = %s" % man_exists)
+	var man_paths: Array = []
+	if man_exists:
+		var f := FileAccess.open(MANIFEST_PATH, FileAccess.READ)
+		var raw := f.get_as_text()
+		print("[DIAG] A. manifest bytes = %d" % raw.length())
+		var data: Variant = JSON.parse_string(raw)
+		if typeof(data) == TYPE_DICTIONARY and data.has("paths"):
+			man_paths = data["paths"]
+			print("[DIAG] A. manifest count-field = %s | paths-array = %d" % [data.get("count", "?"), man_paths.size()])
+		else:
+			print("[DIAG] A. manifest PARSE FAILED or missing 'paths' key")
+	# --- Stage B: what directory enumeration actually sees ---
+	var dir := DirAccess.open(CARD_DIR)
+	if dir:
+		var names := dir.get_files()
+		print("[DIAG] B. DirAccess.get_files() = %d, first 5 = %s" % [names.size(), str(names.slice(0, 5))])
+	else:
+		print("[DIAG] B. DirAccess.open(CARD_DIR) = NULL")
+	# --- Stage C: probe a concrete path (manifest's first, else known card) ---
+	var probe: String = man_paths[0] if man_paths.size() > 0 else "res://shared/data/cards/s25/shadow_legion/sl_gray_fox_cadi.tres"
+	print("[DIAG] C. probe = %s" % probe)
+	print("[DIAG] C.   ResourceLoader.exists = %s" % ResourceLoader.exists(probe))
+	var res := ResourceLoader.load(probe)
+	print("[DIAG] C.   load() = %s (class=%s)" % ["NULL" if res == null else "OK", "-" if res == null else res.get_class()])
+	# --- Stage D: final registered count ---
+	print("[DIAG] D. registered cards in DB = %d" % _cards.size())
+	print("=======================================")
+# ===== END TEMP DIAGNOSTIC =====
 
 # ---------------------------------------------------------------------------
 # Internal loading
