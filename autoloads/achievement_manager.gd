@@ -37,14 +37,14 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
 	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
-	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 100 Burn pips"},
-	{"id": &"frosty", "title": "Frosty", "description": "Inflict 100 Freeze pips"},
-	{"id": &"sparky", "title": "Sparky", "description": "Inflict 100 Shock pips"},
-	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 100 Poison pips"},
-	{"id": &"shredder", "title": "Shredder", "description": "Inflict 100 Shred pips"},
-	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 100 Hex pips"},
-	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 100 HP"},
-	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 100 Sanguine pips"},
+	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips"},
+	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips"},
+	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips"},
+	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips"},
+	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips"},
+	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 1000 Hex pips"},
+	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
+	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
 	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
 	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards"},
@@ -154,21 +154,21 @@ func _is_condition_met(id: StringName) -> bool:
 		&"card_collector":
 			return _all_s25_collected([])
 		&"burnanator":
-			return _element_inflicted(Constants.ElementType.FIRE) >= 100
+			return _element_inflicted(Constants.ElementType.FIRE) >= 1000
 		&"frosty":
-			return _element_inflicted(Constants.ElementType.FROST) >= 100
+			return _element_inflicted(Constants.ElementType.FROST) >= 1000
 		&"sparky":
-			return _element_inflicted(Constants.ElementType.STORM) >= 100
+			return _element_inflicted(Constants.ElementType.STORM) >= 1000
 		&"aqua_tofana":
-			return _element_inflicted(Constants.ElementType.POISON) >= 100
+			return _element_inflicted(Constants.ElementType.POISON) >= 1000
 		&"shredder":
-			return _element_inflicted(Constants.ElementType.SHRED) >= 100
+			return _element_inflicted(Constants.ElementType.SHRED) >= 1000
 		&"sabrina":
-			return _element_inflicted(Constants.ElementType.HEX) >= 100
+			return _element_inflicted(Constants.ElementType.HEX) >= 1000
 		&"the_doctor":
-			return _stats().get_total_healing() >= 100
+			return _stats().get_total_healing() >= 1000
 		&"team_edward":
-			return _element_inflicted(Constants.ElementType.SANGUINE) >= 100
+			return _element_inflicted(Constants.ElementType.SANGUINE) >= 1000
 		&"what_a_stunner":
 			return false
 		&"you_cant_win_em_all":
