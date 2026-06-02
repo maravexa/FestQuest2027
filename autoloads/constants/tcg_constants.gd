@@ -119,7 +119,7 @@ const KEYWORDS: Array[StringName] = [
 	# Bards College
 	&"GRACEFUL_TRANSITIONS", &"MENDING",
 	# Shadow Legion
-	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
+	&"POISON_BLADES", &"STEALTH_100", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
@@ -168,7 +168,7 @@ const ALL_KEYWORDS: Array[StringName] = [
 	# Bards College
 	&"GRACEFUL_TRANSITIONS", &"MENDING",
 	# Shadow Legion
-	&"POISON_BLADES", &"STEALTH_100", &"LOOT!", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
+	&"POISON_BLADES", &"STEALTH_100", &"BONEHUNTER", &"LIFESTEAL", &"PICKPOCKET",
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
@@ -178,6 +178,9 @@ const ALL_KEYWORDS: Array[StringName] = [
 	&"RANGED", &"REFLECT_MELEE",
 	# Deprecated aliases — migrated to parameterized DODGE (dodge_chance), kept for mod validation
 	&"DODGE_50", &"DODGE_25",
+	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
+	# combat still treats it as a LOOT alias, kept here for mod validation only
+	&"LOOT!",
 	# S26 — Crimson Cove
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",

@@ -20,7 +20,7 @@ keyword = &"POISON_BLADES"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Vanish"
+ability_name = "Shadowlurk"
 description = "30% chance to dodge"
 keyword = &"DODGE"
 shield_modifier = 2

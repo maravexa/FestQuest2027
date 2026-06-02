@@ -10,9 +10,9 @@ damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "LOOT!"
-description = "50% chance to steal gear card from creatures when they die"
-keyword = &"LOOT!"
+ability_name = "Recycle"
+description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
