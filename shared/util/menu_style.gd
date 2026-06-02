@@ -114,6 +114,8 @@ static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int 
 static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int, scale: float = 1.0) -> void:
 	var common: int = max_size
 	for b: Variant in buttons:
+		if not is_instance_valid(b):
+			continue
 		var btn: Button = b as Button
 		if btn == null or btn.text.is_empty():
 			continue
@@ -139,6 +141,8 @@ static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int,
 	# Apply the optional final shrink, clamped so it never drops below the floor.
 	var final_size: int = maxi(min_size, int(round(common * scale)))
 	for b: Variant in buttons:
+		if not is_instance_valid(b):
+			continue
 		var btn: Button = b as Button
 		if btn != null and btn.get_theme_font_size("font_size") != final_size:
 			btn.add_theme_font_size_override("font_size", final_size)
@@ -163,6 +167,8 @@ static func normalize_label_fonts(labels: Array, max_size: int, min_size: int = 
 static func _normalize_labels_now(labels: Array, max_size: int, min_size: int) -> void:
 	var common: int = max_size
 	for l: Variant in labels:
+		if not is_instance_valid(l):
+			continue
 		var lbl: Label = l as Label
 		if lbl == null or lbl.text.is_empty():
 			continue
@@ -179,6 +185,8 @@ static func _normalize_labels_now(labels: Array, max_size: int, min_size: int) -
 				break
 		common = mini(common, fit)
 	for l: Variant in labels:
+		if not is_instance_valid(l):
+			continue
 		var lbl: Label = l as Label
 		if lbl != null and lbl.get_theme_font_size("font_size") != common:
 			lbl.add_theme_font_size_override("font_size", common)
@@ -204,7 +212,10 @@ static func _normalize_richtexts_now(entries: Array, max_size: int, min_size: in
 	var common: int = max_size
 	for e: Variant in entries:
 		var d: Dictionary = e as Dictionary
-		var rich: RichTextLabel = d.get("rich") as RichTextLabel
+		var rich_raw: Variant = d.get("rich")
+		if not is_instance_valid(rich_raw):
+			continue
+		var rich: RichTextLabel = rich_raw as RichTextLabel
 		var plain: String = str(d.get("plain", ""))
 		if rich == null or plain.is_empty():
 			continue
@@ -221,7 +232,10 @@ static func _normalize_richtexts_now(entries: Array, max_size: int, min_size: in
 				break
 		common = mini(common, fit)
 	for e: Variant in entries:
-		var rich2: RichTextLabel = (e as Dictionary).get("rich") as RichTextLabel
+		var rich2_raw: Variant = (e as Dictionary).get("rich")
+		if not is_instance_valid(rich2_raw):
+			continue
+		var rich2: RichTextLabel = rich2_raw as RichTextLabel
 		if rich2 != null and rich2.get_theme_font_size("normal_font_size") != common:
 			rich2.add_theme_font_size_override("normal_font_size", common)
 
@@ -323,7 +337,16 @@ static func autoscale_label(label: Label, max_size: int, min_size: int = 10) -> 
 ## menu layouts this serves; the parents hug the text vertically, so there is always room to
 ## grow downward. Only writes the override when the chosen size actually changes, so the
 ## relayout it triggers settles instead of looping.
-static func _fit_label(label: Label, max_size: int, min_size: int) -> void:
+static func _fit_label(label_obj: Variant, max_size: int, min_size: int) -> void:
+	# `label_obj` is untyped because this runs deferred / on the `resized` signal: by the
+	# time it fires, the label may have been freed (e.g. the menu was torn down in the same
+	# frame). A typed Label parameter would fail at the deferred marshalling boundary when the
+	# bound object is freed, so we accept it untyped and bail out if it is no longer valid.
+	if not is_instance_valid(label_obj):
+		return
+	var label: Label = label_obj as Label
+	if label == null:
+		return
 	var avail_width: float = label.size.x
 	var font: Font = label.get_theme_font("font")
 	if avail_width <= 0.0 or font == null or label.text.is_empty():
@@ -354,7 +377,14 @@ static func autoscale_richtext(rich: RichTextLabel, plain_text: String, max_size
 ## RichTextLabel's current width, and applies it via the "normal_font_size" override (the key
 ## RichTextLabel reads for its base font size). Falls back to the engine default font when the
 ## label has no themed font yet. Only writes when the size changes, so the relayout settles.
-static func _fit_richtext(rich: RichTextLabel, plain_text: String, max_size: int, min_size: int) -> void:
+static func _fit_richtext(rich_obj: Variant, plain_text: String, max_size: int, min_size: int) -> void:
+	# `rich_obj` is untyped for the same reason as `_fit_label`: this runs deferred / on the
+	# `resized` signal, so the RichTextLabel may already be freed. Bail out if it is invalid.
+	if not is_instance_valid(rich_obj):
+		return
+	var rich: RichTextLabel = rich_obj as RichTextLabel
+	if rich == null:
+		return
 	var avail_width: float = rich.size.x
 	var font: Font = rich.get_theme_font("normal_font")
 	if font == null:
