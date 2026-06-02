@@ -74,6 +74,13 @@ var _tab_sliding: bool = false
 ## The full-resolution preview of the current profile picture on the Profile tab.
 var _profile_pic_preview: TextureRect = null
 
+## Far-left label on the shared bottom bar showing achievement completion. Only visible while
+## the Achievements tab is active; refreshed by _refresh_tab_buttons on every tab change.
+var _achievement_progress: Label = null
+
+## Index of the Achievements tab within TABS (used to gate the progress label's visibility).
+const ACHIEVEMENTS_TAB: int = 2
+
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
@@ -138,9 +145,15 @@ func _build_ui() -> void:
 		_tab_area.add_child(page)
 		_tab_pages.append(page)
 
-	# Back button: bottom-right of the screen, identical to the Campaign menu's.
+	# Bottom bar shared by every tab: an achievement-progress readout pinned far left (shown only
+	# on the Achievements tab) and the Campaign-style Back button far right.
 	var bottom_bar: HBoxContainer = HBoxContainer.new()
 	column.add_child(bottom_bar)
+	_achievement_progress = Label.new()
+	_achievement_progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_achievement_progress.add_theme_font_size_override("font_size", 22)
+	_achievement_progress.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	bottom_bar.add_child(_achievement_progress)
 	var pusher: Control = Control.new()
 	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_bar.add_child(pusher)
@@ -204,7 +217,8 @@ func _make_tab_button(index: int) -> Button:
 	)
 	return btn
 
-## Recolours the tab headers so the active tab reads gold and the rest read dim grey.
+## Recolours the tab headers so the active tab reads gold and the rest read dim grey, and keeps
+## the bottom-bar achievement-progress readout in sync with the active tab.
 func _refresh_tab_buttons() -> void:
 	for i: int in _tab_buttons.size():
 		var active: bool = (i == _active_tab)
@@ -213,6 +227,21 @@ func _refresh_tab_buttons() -> void:
 		_tab_buttons[i].add_theme_color_override("font_hover_color",
 			HIGHLIGHT_GOLD if active else Color(0.85, 0.85, 0.9))
 		_tab_buttons[i].add_theme_color_override("font_pressed_color", color)
+	_refresh_achievement_progress()
+
+## Updates the far-left bottom-bar readout with the share of achievements unlocked, and shows it
+## only while the Achievements tab is active. Reads "N% (Unlocked / Total)", where N is the
+## percentage of the roster unlocked.
+func _refresh_achievement_progress() -> void:
+	if _achievement_progress == null:
+		return
+	_achievement_progress.visible = (_active_tab == ACHIEVEMENTS_TAB)
+	if not _achievement_progress.visible:
+		return
+	var total: int = _achievements().get_total_count()
+	var unlocked: int = _achievements().get_unlocked_count()
+	var percent: int = int(round(float(unlocked) / float(total) * 100.0)) if total > 0 else 0
+	_achievement_progress.text = "%d%% (%d / %d)" % [percent, unlocked, total]
 
 ## Builds the page for a tab index. Each page is a plain Control whose content fills it via
 ## anchors, so _layout_tab_pages can size/position it for the slide.

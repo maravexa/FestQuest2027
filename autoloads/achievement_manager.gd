@@ -34,23 +34,34 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
 	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
 	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
+	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
-	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
+	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
+	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
 	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips"},
 	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips"},
 	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips"},
 	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips"},
 	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips"},
 	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 1000 Hex pips"},
-	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
 	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
-	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
-	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
+	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards"},
+	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks"},
+	{"id": &"resistance_is_worthwhile", "title": "Resistance Is Worthwhile", "description": "Resist 1000 damage"},
+	{"id": &"bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures"},
+	{"id": &"cannon_fodder", "title": "Cannon Fodder", "description": "Slay 1000 Minions"},
+	{"id": &"jango_unchained", "title": "Jango Unchained", "description": "Slay 500 Icons"},
+	{"id": &"potion_master", "title": "Potion Master", "description": "Play 1000 potion cards"},
+	{"id": &"amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards"},
+	{"id": &"like_a_glove", "title": "Like a Glove", "description": "Equip 1000 Armor cards"},
+	{"id": &"and_my_axe", "title": "And My Axe", "description": "Equip 1000 Weapon cards"},
+	{"id": &"all_power_to_shields", "title": "All Power to Shields", "description": "Equip 1000 Shield cards"},
 	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards"},
 	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards"},
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
+	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
 ]
 
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
@@ -103,6 +114,10 @@ func is_unlocked(id: StringName) -> bool:
 ## Count of achievements unlocked on this profile.
 func get_unlocked_count() -> int:
 	return _unlocked.size()
+
+## Total number of achievements in the roster.
+func get_total_count() -> int:
+	return ROSTER.size()
 
 # ---------------------------------------------------------------------------
 # Unlock checking
@@ -169,7 +184,20 @@ func _is_condition_met(id: StringName) -> bool:
 			return _stats().get_total_healing() >= 1000
 		&"team_edward":
 			return _element_inflicted(Constants.ElementType.SANGUINE) >= 1000
-		&"what_a_stunner":
+		# These have no stat source yet (the underlying actions are not tracked), so they stay
+		# locked until one exists rather than unlocking spuriously — mirroring "what_a_stunner".
+		&"what_a_stunner", \
+		&"five_finger_discount", \
+		&"cant_touch_this", \
+		&"resistance_is_worthwhile", \
+		&"bring_out_your_dead", \
+		&"cannon_fodder", \
+		&"jango_unchained", \
+		&"potion_master", \
+		&"amulet_afficianado", \
+		&"like_a_glove", \
+		&"and_my_axe", \
+		&"all_power_to_shields":
 			return false
 		&"you_cant_win_em_all":
 			return _stats().get_total_campaign_losses() >= 1
