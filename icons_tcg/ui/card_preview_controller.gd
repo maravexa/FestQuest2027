@@ -267,18 +267,38 @@ func _update_preview_size() -> void:
 	_preview_panel.custom_minimum_size = Vector2(total_width, target_height)
 	_preview_panel.size = Vector2(total_width, target_height)
 
+	# Scale the creature panel's fonts to the final height *now*, before the container lays it
+	# out. The creature panel expand-fills to ~target_height inside the HBox, so this matches its
+	# laid-out height and keeps its minimum size correct on the first show — preventing the
+	# intermittent oversize/stretch that happened when the deferred resized scaling ran first.
+	_creature_panel.scale_to_height(target_height)
+
 func _position_preview(_hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
 	if viewport_size.x < 10 or viewport_size.y < 10:
 		return
 
+	var margin: float = 8.0
+
+	# Use the larger of the explicitly-set size and the layout's combined minimum size so the
+	# clamp accounts for the panel's *actual* rendered footprint (a PanelContainer grows to fit
+	# its content on the next layout pass, which would otherwise overflow the clamp).
 	var panel_size: Vector2 = _preview_panel.size
+	var min_size: Vector2 = _preview_panel.get_combined_minimum_size()
+	panel_size.x = maxf(panel_size.x, min_size.x)
+	panel_size.y = maxf(panel_size.y, min_size.y)
 	if panel_size.x < 10:
-		panel_size = _preview_panel.custom_minimum_size
+		panel_size.x = _preview_panel.custom_minimum_size.x
+	if panel_size.y < 10:
+		panel_size.y = _preview_panel.custom_minimum_size.y
+
+	# The panel can never be wider/taller than the viewport, or no placement keeps it fully
+	# on-screen. _update_preview_size already caps it, but guard here too.
+	panel_size.x = minf(panel_size.x, viewport_size.x - margin * 2.0)
+	panel_size.y = minf(panel_size.y, viewport_size.y - margin * 2.0)
 
 	var cursor: Vector2 = get_global_mouse_position()
 	var cursor_offset: float = 20.0
-	var margin: float = 8.0
 
 	# Horizontal: prefer right of cursor; flip left if it would overflow.
 	var x: float = cursor.x + cursor_offset
@@ -290,7 +310,7 @@ func _position_preview(_hovered_card_global_pos: Vector2) -> void:
 	if y + panel_size.y > viewport_size.y - margin:
 		y = cursor.y - panel_size.y - cursor_offset
 
-	# Clamp to viewport bounds.
+	# Final clamp guarantees the whole panel stays inside the viewport, never clipped.
 	x = clampf(x, margin, viewport_size.x - panel_size.x - margin)
 	y = clampf(y, margin, viewport_size.y - panel_size.y - margin)
 

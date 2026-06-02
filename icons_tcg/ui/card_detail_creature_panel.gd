@@ -372,11 +372,20 @@ func _build_detail_vbox() -> VBoxContainer:
 # ---------------------------------------------------------------------------
 
 ## Recalculate all font sizes proportional to card height.
-## Connected to the resized signal. Only sets font_size overrides — never custom_minimum_size.
-func _scale_fonts() -> void:
+## Scale all fonts to a known target height *immediately*, bypassing the deferred resized path.
+## CardPreviewController calls this with the final panel height before the panel is laid out, so
+## the content's minimum size is already correct on the very first show. Without it, the first
+## hover of a match can briefly scale fonts against a stale (zero/oversized) `size.y`, ballooning
+## the panel's minimum size so the PanelContainer renders giant/stretched until a re-hover resets it.
+func scale_to_height(card_height: float) -> void:
+	_scale_fonts(card_height)
+
+## Connected to the resized signal (which passes no argument, so explicit_height stays -1 and the
+## live `size.y` is used). Only sets font_size overrides — never custom_minimum_size.
+func _scale_fonts(explicit_height: float = -1.0) -> void:
 	# Clamp to a sane maximum so proportional sizes never exceed Godot's
 	# 4096-px glyph-bitmap limit (text_server_adv rasterize_bitmap).
-	var card_height: float = minf(size.y, 2048.0)
+	var card_height: float = minf(explicit_height if explicit_height > 0.0 else size.y, 2048.0)
 	if card_height <= 0.0:
 		return
 	# Guard against layout feedback loops: resized → _scale_fonts → font change →

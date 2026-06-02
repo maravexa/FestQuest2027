@@ -74,6 +74,15 @@ func _on_deck_or_graveyard_clicked(is_player: bool) -> void:
 		return
 	super._on_deck_or_graveyard_clicked(is_player)
 
+## Graveyard clicks now open a view/conjure popup in the base controller, so intercept Ctrl+Click
+## here to keep the sandbox debug hand-add tool working (it previously rode the deck/graveyard
+## handler's fall-through). A plain click defers to the base (conjure or read-only view).
+func _on_graveyard_clicked(is_player: bool) -> void:
+	if Input.is_key_pressed(KEY_CTRL) and is_player:
+		_show_debug_hand_add_menu()
+		return
+	super._on_graveyard_clicked(is_player)
+
 func _on_identity_clicked(p_is_player: bool) -> void:
 	if Input.is_key_pressed(KEY_CTRL):
 		if not p_is_player:
