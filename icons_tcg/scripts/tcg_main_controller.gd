@@ -23,7 +23,7 @@ const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.t
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
-const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
+const DECK_EDITOR_PATH: String = "res://icons_tcg/scenes/deck_editor.tscn"
 const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
@@ -68,7 +68,7 @@ var _profile_bar: ProfileBar = null
 ## Active child scenes.
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
-var _deck_builder_instance: Control = null
+var _deck_editor_instance: Control = null
 var _card_editor_instance: Control = null
 var _campaign_instance: Control = null
 var _mods_instance: Control = null
@@ -204,8 +204,8 @@ func handle_back() -> bool:
 	if _guild_select_instance != null:
 		_on_guild_select_back()
 		return true
-	if _deck_builder_instance != null:
-		_on_deck_builder_back()
+	if _deck_editor_instance != null:
+		_on_deck_editor_back()
 		return true
 	if _card_editor_instance != null:
 		_on_card_editor_back()
@@ -254,7 +254,7 @@ func _show_mods() -> void:
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
 	_mods_instance.sandbox_requested.connect(_on_sandbox_pressed)
-	_mods_instance.deck_builder_requested.connect(_show_deck_builder)
+	_mods_instance.deck_editor_requested.connect(_show_deck_editor)
 	_mods_instance.card_editor_requested.connect(_show_card_editor)
 
 func _on_mods_back() -> void:
@@ -393,26 +393,26 @@ func _campaign_opponent_faction() -> int:
 	return int(_last_match_config.get("opponent_guild", -1))
 
 # ---------------------------------------------------------------------------
-# Deck builder flow
+# Deck editor flow (developer tool — edits the shipped deck .tres files)
 # ---------------------------------------------------------------------------
 
-func _show_deck_builder() -> void:
+func _show_deck_editor() -> void:
 	_hide_current_menu()
 
-	var db_scene: PackedScene = load(DECK_BUILDER_PATH)
-	if db_scene == null:
-		push_warning("TCGMainController: could not load deck_builder.tscn")
+	var de_scene: PackedScene = load(DECK_EDITOR_PATH)
+	if de_scene == null:
+		push_warning("TCGMainController: could not load deck_editor.tscn")
 		_restore_after_submenu()
 		return
 
-	_deck_builder_instance = db_scene.instantiate()
-	add_child(_deck_builder_instance)
-	_deck_builder_instance.back_requested.connect(_on_deck_builder_back)
+	_deck_editor_instance = de_scene.instantiate()
+	add_child(_deck_editor_instance)
+	_deck_editor_instance.back_requested.connect(_on_deck_editor_back)
 
-func _on_deck_builder_back() -> void:
-	if _deck_builder_instance:
-		_deck_builder_instance.queue_free()
-		_deck_builder_instance = null
+func _on_deck_editor_back() -> void:
+	if _deck_editor_instance:
+		_deck_editor_instance.queue_free()
+		_deck_editor_instance = null
 	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------

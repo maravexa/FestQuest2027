@@ -94,6 +94,17 @@ The ProfileBar's Shop button is a no-op inside the deck builder itself (`shop_na
 
 Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD_LOAD_ORDER` — a single hand-authored list grouped by season (S25 → S26 → S27, ordered within each season). Cards whose faction isn't listed (mods) stream in last. Each pooled card gets its final `custom_minimum_size` set *after* `add_child` (HandCard's `_build_ui` resets it on `_ready`), so cards render at full size as they appear rather than squished until load completes.
 
+## Deck Editor (developer tool)
+
+The Mods submenu's **Deck Editor** button (`mods.tscn` → `deck_editor_requested` → `TCGMainController._show_deck_editor`) opens `DeckEditorController` (`deck_editor.tscn`), a developer-mode editor for the game's *pre-authored* deck `.tres` files. It was copied from the Deck Builder and shares its three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder (`DeckBuilderController`) is unchanged and still opens from the ProfileBar's Shop button.
+
+Differences from the Deck Builder:
+- **No Shop tab.** The whole screen is the editor; the bottom bar carries only a "DECK EDITOR — DEVELOPER MODE" caption and a Back button.
+- **Full catalogue, ungated.** The card grid shows every card (`set_owned_only(false)`, `set_season_filter(-1)`) regardless of ownership or campaign unlocks, so any card can be dropped into any deck. No composition caps (size / copies / Icon / Minion) — a developer may build whatever a deck needs; the header shows live `(N cards · XI YM)` counts.
+- **Deck picker.** A dropdown grouped by source directory (`DECK_DIRS`: `starter_decks/`, `default_decks/`, `icon_decks/`, each behind an `OptionButton` separator) lists every shipped deck by `deck_name`. `_picker_entries` is kept index-parallel to the popup items (placeholder + separators carry an empty path) so selecting a real entry loads its `.tres`.
+- **Writes back to disk.** Save mutates the loaded `DeckDefinition` in place (so the cached copy the rest of the game reads stays in sync — no project reload) and `ResourceSaver.save`s it back to its source `.tres`. Reload re-reads past the resource cache (`CACHE_MODE_REPLACE`) to drop unsaved edits. The deck-name field is editable and persisted; the filename is unchanged.
+- **Preserves unknown card IDs.** Card IDs not present in `CardDatabase` (e.g. the stale `icon_decks/` test decks) can't render in the grid but stay in the working list and survive a save; the header flags them as `+N unknown` so they aren't silently dropped.
+
 ## Card Editor
 
 Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards. Saves to user://mods/_custom_cards/ as a standard mod. Round-trip: save → load → edit → delete → new.
