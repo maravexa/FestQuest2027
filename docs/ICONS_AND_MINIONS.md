@@ -94,9 +94,26 @@ The ProfileBar's Shop button is a no-op inside the deck builder itself (`shop_na
 
 Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD_LOAD_ORDER` — a single hand-authored list grouped by season (S25 → S26 → S27, ordered within each season). Cards whose faction isn't listed (mods) stream in last. Each pooled card gets its final `custom_minimum_size` set *after* `add_child` (HandCard's `_build_ui` resets it on `_ready`), so cards render at full size as they appear rather than squished until load completes.
 
+## Deck Editor (developer tool)
+
+The Mods submenu's **Deck Editor** button (`mods.tscn` → `deck_editor_requested` → `TCGMainController._show_deck_editor`) opens `DeckEditorController` (`deck_editor.tscn`), a developer-mode editor for the game's *pre-authored* deck `.tres` files. It was copied from the Deck Builder and shares its three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder (`DeckBuilderController`) is unchanged and still opens from the ProfileBar's Shop button.
+
+Differences from the Deck Builder:
+- **No Shop tab.** The whole screen is the editor; the bottom bar carries only a "DECK EDITOR — DEVELOPER MODE" caption and a Back button.
+- **Full catalogue, ungated.** The card grid shows every card (`set_owned_only(false)`, `set_season_filter(-1)`) regardless of ownership or campaign unlocks, so any card can be dropped into any deck. No composition caps (size / copies / Icon / Minion) — a developer may build whatever a deck needs; the header shows live `(N cards · XI YM)` counts.
+- **Deck picker.** A dropdown grouped by source directory (`DECK_DIRS`: `starter_decks/`, `default_decks/`, `icon_decks/`, each behind an `OptionButton` separator) lists every shipped deck by `deck_name`. `_picker_entries` is kept index-parallel to the popup items (placeholder + separators carry an empty path) so selecting a real entry loads its `.tres`.
+- **Writes back to disk.** Save mutates the loaded `DeckDefinition` in place (so the cached copy the rest of the game reads stays in sync — no project reload) and `ResourceSaver.save`s it back to its source `.tres`. Reload re-reads past the resource cache (`CACHE_MODE_REPLACE`) to drop unsaved edits. The deck-name field is editable and persisted; the filename is unchanged.
+- **Preserves unknown card IDs.** Card IDs not present in `CardDatabase` (e.g. the stale `icon_decks/` test decks) can't render in the grid but stay in the working list and survive a save; the header flags them as `+N unknown` so they aren't silently dropped.
+
 ## Card Editor
 
-Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards. Saves to user://mods/_custom_cards/ as a standard mod. Round-trip: save → load → edit → delete → new.
+Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards (the per-profile custom cards). Round-trip: save → load → edit → delete → new.
+
+The top bar carries a **Load Core** dropdown and two save buttons. `_apply_all_fields()` calls `_apply_identity_fields()` first so programmatically set identity widgets (loading a card) propagate into the live preview definition, not just user edits.
+
+- **Load Core dropdown** (`_populate_core_card_dropdown` / `_on_core_card_chosen`) lists every shipped (non-`MOD`) card, grouped by "Season · Guild" under non-selectable separators, sorted season → guild → name. `_core_card_ids` is kept index-parallel to the popup items (placeholder + separators carry an empty id). Selecting a card runs `_load_core_card_for_editing`, which populates every field from the `CardDefinition` resource (`_load_ability_from_resource` for the stance/class abilities, `CardDatabase.get_card_texture` for the art) and remembers the card's `resource_path` so a later Save to Core writes back to it. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core cards — which carry `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown includes **Mech** for S27 cards.
+- **Save Mod** (`_on_save_pressed`, the original behaviour) writes a per-profile custom mod card to `ProfileMgr.get_custom_cards_dir()` (`cards.json` + `mod.json` + art) and hot-reloads it through `ModLoader`.
+- **Save to Core** (`_on_save_to_core_pressed`) writes the card back to the shipped `.tres` files via `ResourceSaver`. Editing an existing core card overwrites only the editor-managed fields on its loaded resource — `_merge_ability_from_ui` merges ability edits onto the existing `CardAbility` resources (or nulls a blank section) so fields the editor doesn't expose (`health_modifier`, `stack_count`, gear/special abilities, companion ids, doubloon cost, targeting, splash) are preserved. A brand-new core card derives its id from the name and its folder from `Season`/`GuildFaction` enum keys (which lowercase exactly to `shared/data/cards/<season>/<guild>/`). After saving it upserts the card into `CardDatabase._cards` (and points `_texture_cache` at any selected art) so the edit is live in-session without a reload. A transient status line in the top bar reports both saves.
 
 ## Hotkeys
 

@@ -2,7 +2,7 @@
 ## button. It clones the main menu's format (a "MODS" title above a column of equal,
 ## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
 ## top bar. Its buttons launch the three modding/free-play tools — Sandbox Mode, Deck
-## Builder, Card Editor — by emitting signals the host (TCGMainController) acts on, so the
+## Editor, Card Editor — by emitting signals the host (TCGMainController) acts on, so the
 ## actual launch/return flow stays in one place. Hosted as a child of TCGMainController,
 ## which shows/hides its menu and listens for back_requested; it never frees itself or
 ## touches the parent layer directly.
@@ -11,7 +11,7 @@ extends PanelContainer
 
 signal back_requested
 signal sandbox_requested
-signal deck_builder_requested
+signal deck_editor_requested
 signal card_editor_requested
 
 func _ready() -> void:
@@ -59,8 +59,8 @@ func _build_ui() -> void:
 	sandbox_btn.pressed.connect(func() -> void: sandbox_requested.emit())
 	column.add_child(sandbox_btn)
 
-	var deck_btn: Button = _make_button("DECK BUILDER")
-	deck_btn.pressed.connect(func() -> void: deck_builder_requested.emit())
+	var deck_btn: Button = _make_button("DECK EDITOR")
+	deck_btn.pressed.connect(func() -> void: deck_editor_requested.emit())
 	column.add_child(deck_btn)
 
 	var editor_btn: Button = _make_button("CARD EDITOR")
