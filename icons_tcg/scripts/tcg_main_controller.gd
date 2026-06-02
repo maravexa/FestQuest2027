@@ -27,6 +27,7 @@ const DECK_EDITOR_PATH: String = "res://icons_tcg/scenes/deck_editor.tscn"
 const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
+const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
 
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
@@ -92,6 +93,7 @@ var _deck_editor_instance: Control = null
 var _card_editor_instance: Control = null
 var _campaign_instance: Control = null
 var _mods_instance: Control = null
+var _dev_console_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
@@ -233,6 +235,10 @@ func handle_back() -> bool:
 	if _campaign_instance != null:
 		_on_campaign_back()
 		return true
+	# The dev console launches from Mods, so back it out (to Mods) before the Mods submenu itself.
+	if _dev_console_instance != null:
+		_on_dev_console_back()
+		return true
 	if _mods_instance != null:
 		_on_mods_back()
 		return true
@@ -276,12 +282,36 @@ func _show_mods() -> void:
 	_mods_instance.sandbox_requested.connect(_on_sandbox_pressed)
 	_mods_instance.deck_editor_requested.connect(_show_deck_editor)
 	_mods_instance.card_editor_requested.connect(_show_card_editor)
+	_mods_instance.console_requested.connect(_show_dev_console)
 
 func _on_mods_back() -> void:
 	if _mods_instance:
 		_mods_instance.queue_free()
 		_mods_instance = null
 	_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Developer console flow (cheat terminal — launched from the Mods submenu)
+# ---------------------------------------------------------------------------
+
+func _show_dev_console() -> void:
+	_hide_current_menu()
+
+	var dc_scene: PackedScene = load(DEV_CONSOLE_PATH)
+	if dc_scene == null:
+		push_warning("TCGMainController: could not load dev_console.tscn")
+		_restore_after_submenu()
+		return
+
+	_dev_console_instance = dc_scene.instantiate()
+	add_child(_dev_console_instance)
+	_dev_console_instance.back_requested.connect(_on_dev_console_back)
+
+func _on_dev_console_back() -> void:
+	if _dev_console_instance:
+		_dev_console_instance.queue_free()
+		_dev_console_instance = null
+	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------
 # Campaign flow
