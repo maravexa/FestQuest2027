@@ -162,7 +162,7 @@ func _setup_host() -> void:
 		for sig: StringName in [
 			&"turn_started", &"phase_changed", &"creature_spawned", &"creature_killed",
 			&"attack_resolved", &"special_played", &"gear_equipped", &"direct_damage_dealt",
-			&"element_stack_applied", &"conjure_resolved",
+			&"element_stack_applied", &"conjure_resolved", &"creature_state_changed",
 		]:
 			mm.connect(sig, Callable(self, "_on_host_state_changed"))
 		# Capture the played card for the viewers' flash preview (both sides for spectators).
@@ -170,6 +170,9 @@ func _setup_host() -> void:
 		mm.gear_equipped.connect(func(_c: TCGCardInstance, gear: TCGCardInstance) -> void: _record_flash(gear))
 		mm.special_played.connect(func(card: TCGCardInstance, _res: Variant) -> void: _record_flash(card))
 		mm.match_ended.connect(_on_host_match_ended)
+	# The host's own planning stance toggles (right-click) mutate the board but fire no engine signal,
+	# so schedule a snapshot off this dedicated hook to relay the orientation flip to viewers.
+	_host_battle.board_display_changed.connect(_on_host_state_changed)
 	_host_battle.match_finished.connect(_on_host_battle_finished)
 
 ## A single state-changing engine signal fired — mark the snapshot dirty. Multiple signals in one
@@ -299,6 +302,11 @@ func _on_remote_action(action: Dictionary) -> void:
 			mm.apply_remote_special(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", -1))))
 		"end_play":
 			mm.apply_remote_end_play()
+		"stance":
+			mm.apply_remote_stance(
+				_resolve_inst(int(action.get("attacker_inst", 0))),
+				action.get("stance", Constants.Stance.ATTACK)
+			)
 		"attack":
 			mm.apply_remote_attack(
 				_resolve_inst(int(action.get("attacker_inst", 0))),

@@ -60,6 +60,13 @@ signal net_tracer_fired(event: Dictionary)
 ## Set true by the multiplayer host controller so flash arrows are relayed to viewers.
 var emit_net_tracers: bool = false
 
+## HOST-only: emitted when a display-affecting board change happens that fires NO engine signal —
+## currently the host player toggling a creature's combat stance during planning (switch_stance is a
+## silent property assignment). The LAN host controller connects this to schedule a fresh snapshot
+## so guests/spectators see the orientation flip immediately. Dormant in single-player (nothing
+## connected), so the local path is unaffected.
+signal board_display_changed
+
 ## Lightweight viewer selection (mirrors the relayed-action shape, not the full state machine).
 enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER }
 var _v_sel: ViewerSel = ViewerSel.NONE
@@ -406,8 +413,23 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	_mp_turn_seconds_left = float(snapshot.get("turn_seconds_left", -1.0))
 	_update_timer_label()
 
-	# A fresh authoritative state invalidates any in-progress selection.
+	# A fresh authoritative state normally invalidates any in-progress selection. Preserve an
+	# in-progress attacker selection across the update, though, so a stance toggle (which round-trips
+	# through the host and returns as a new snapshot) doesn't drop the guest's selected attacker
+	# mid-planning. Only restore it while it is still the guest's combat turn and the attacker is
+	# still on the board and able to act.
+	var prev_sel: ViewerSel = _v_sel
+	var prev_attacker_inst: int = _v_attacker_inst
 	_viewer_clear_selection()
+	if (not is_spectator and prev_sel == ViewerSel.ATTACKER and prev_attacker_inst != 0
+			and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT):
+		var atk: TCGCardInstance = _viewer_find_creature_by_net_id(true, prev_attacker_inst)
+		if atk != null and atk.can_attack():
+			_v_sel = ViewerSel.ATTACKER
+			_v_attacker_inst = prev_attacker_inst
+			_v_stance = atk.stance
+			_game_board.highlight_valid_targets([atk], "selected")
+			_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
 
 	if not is_spectator:
 		_rebuild_viewer_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
@@ -601,6 +623,13 @@ func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is
 		return
 	_v_stance = Constants.Stance.DEFENSE if _v_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
 	_combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_v_stance], "combat")
+	# Relay the toggle so the host flips the authoritative creature's stance now (matching the host's
+	# own planning behaviour) and broadcasts a snapshot — that makes the orientation flip visible to
+	# the host, the spectator, and (via the returning snapshot) this guest. Unlike the other viewer
+	# actions we do NOT clear the selection: the guest is still picking an attack target. The chosen
+	# stance also rides along with the eventual "attack" action, so the host stays in sync either way.
+	if viewer_action_submitter.is_valid():
+		viewer_action_submitter.call({"type": "stance", "attacker_inst": _v_attacker_inst, "stance": int(_v_stance)})
 
 func _viewer_on_identity_clicked(p_is_player: bool) -> void:
 	# Clicking the enemy face with an attacker selected is a direct attack.
@@ -632,6 +661,16 @@ func _viewer_all_creatures(is_player_side: bool) -> Array[TCGCardInstance]:
 	if _game_board == null or _game_board.board_state == null:
 		return empty
 	return _game_board.board_state.get_all_creatures(is_player_side)
+
+## Finds the display-only board creature carrying the given stable net id (or null), used to
+## re-anchor the guest's attacker selection after a snapshot rebuilds the board.
+func _viewer_find_creature_by_net_id(is_player_side: bool, net_id: int) -> TCGCardInstance:
+	if net_id == 0:
+		return null
+	for c: TCGCardInstance in _viewer_all_creatures(is_player_side):
+		if c != null and c.net_id == net_id:
+			return c
+	return null
 
 # --- Turn-clock readout (host + viewers) -------------------------------------
 
@@ -1890,6 +1929,10 @@ func _toggle_stance(creature: TCGCardInstance) -> void:
 		creature.switch_stance(Constants.Stance.ATTACK)
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
 	_combat_log.add_event("%s switched to %s stance" % [creature.definition.card_name, stance_name], "combat")
+	# switch_stance fires no engine signal, so on the LAN host this is the only hook that tells the
+	# battle-view controller to push a fresh snapshot — otherwise the orientation flip stays invisible
+	# to guests/spectators until the next state-changing engine event. No-op in single-player.
+	board_display_changed.emit()
 
 func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	var slot_info: Dictionary = _game_board.get_slot_for_card(attacker)
@@ -2627,9 +2670,11 @@ func _on_end_phase_pressed() -> void:
 			_resolve_sequential_attacks()
 
 func _on_exit_requested() -> void:
-	# A viewer has no local match to forfeit — leave straight away.
+	# A viewer (guest / spectator) has no local match to forfeit, but still confirms before leaving
+	# so an accidental click on the exit button doesn't drop them out of the live match — mirroring
+	# the host's quit confirmation.
 	if is_viewer:
-		match_finished.emit("exit", "back")
+		_show_viewer_quit_confirmation()
 		return
 	# If the match has already concluded (the post-game screen is up), there is no
 	# active game to abandon — exit straight back to the menu.
@@ -2638,6 +2683,23 @@ func _on_exit_requested() -> void:
 		return
 	# Otherwise confirm before quitting an in-progress match.
 	_show_quit_confirmation()
+
+## Builds (once) and pops up a confirmation dialog before a guest/spectator leaves the LAN match.
+func _show_viewer_quit_confirmation() -> void:
+	if _quit_confirm == null:
+		_quit_confirm = ConfirmationDialog.new()
+		_quit_confirm.title = "Leave Match"
+		if is_spectator:
+			_quit_confirm.dialog_text = "Are you sure you want to stop spectating and leave the match?"
+		else:
+			_quit_confirm.dialog_text = "Are you sure you want to leave the current match?\nLeaving forfeits the game."
+		_quit_confirm.get_ok_button().text = "Leave"
+		_quit_confirm.get_cancel_button().text = "Keep Watching" if is_spectator else "Keep Playing"
+		# Stay interactive even if a parent layer pauses the scene tree.
+		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("exit", "back"))
+		add_child(_quit_confirm)
+	_quit_confirm.popup_centered()
 
 ## Builds (once) and pops up a confirmation dialog before abandoning an active match.
 func _show_quit_confirmation() -> void:

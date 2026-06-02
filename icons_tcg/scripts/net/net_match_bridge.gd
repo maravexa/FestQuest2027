@@ -93,6 +93,7 @@ var build_snapshot_callable: Callable = Callable()
 #   { "type": "equip",   "hand_index": int, "target_inst": int }
 #   { "type": "special", "hand_index": int, "target_inst": int (or -1 for untargeted) }
 #   { "type": "end_play" }
+#   { "type": "stance",  "attacker_inst": int, "stance": int }  # live planning-stance flip (pre-attack)
 #   { "type": "attack",  "attacker_inst": int, "stance": int, "target_inst": int }
 #   { "type": "direct",  "attacker_inst": int }
 #   { "type": "skip_combat" }
