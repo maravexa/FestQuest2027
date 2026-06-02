@@ -25,8 +25,11 @@ var _preview_instance: TCGCardInstance
 # -- Node references (built in _ready) --
 var _top_bar: HBoxContainer
 var _title_label: Label
+var _load_core_dropdown: OptionButton
+var _save_core_btn: Button
 var _save_btn: Button
 var _back_btn: Button
+var _save_status_label: Label
 
 var _main_content: HBoxContainer
 var _preview_column: VBoxContainer
@@ -59,6 +62,17 @@ func _custom_art_dir() -> String:
 	return _profile().get_custom_cards_dir() + "art/"
 
 var _editing_card_id: String = ""
+
+## Core-card editing state. When a core card is loaded from the Load Core dropdown, these track
+## its source .tres path and id so "Save to Core" updates that file in place (preserving editor-
+## omitted fields). Both empty when the current card isn't a loaded core card — then "Save to Core"
+## derives a fresh id + path from the card's name, season, and guild.
+var _loaded_core_path: String = ""
+var _loaded_core_id: StringName = &""
+
+## Card ids backing the Load Core dropdown, parallel to its items (index 0 is the placeholder and
+## the per-group separators carry an empty id, so selecting them is a no-op).
+var _core_card_ids: Array[StringName] = []
 
 # -- Art selector nodes --
 var _core_art_tab: Button
@@ -107,6 +121,8 @@ var _flavor_input: TextEdit
 func _ready() -> void:
 	_build_layout()
 	_save_btn.pressed.connect(_on_save_pressed)
+	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
+	_load_core_dropdown.item_selected.connect(_on_core_card_chosen)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
@@ -114,6 +130,7 @@ func _ready() -> void:
 	_setup_previews()
 	_setup_art_tabs()
 	_populate_core_art()
+	_populate_core_card_dropdown()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
 	_refresh_my_cards_bar()
@@ -144,13 +161,39 @@ func _build_layout() -> void:
 	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_top_bar.add_child(_title_label)
 
-	var top_spacer := Control.new()
-	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_bar.add_child(top_spacer)
+	# Load Core dropdown — pick any shipped (non-mod) card to populate the whole editor with its
+	# values for editing. Populated in _ready once CardDatabase is up.
+	var load_label := Label.new()
+	load_label.text = "Load Core:"
+	load_label.add_theme_font_size_override("font_size", 13)
+	load_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	load_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_top_bar.add_child(load_label)
+
+	_load_core_dropdown = OptionButton.new()
+	_load_core_dropdown.custom_minimum_size.x = 220
+	_load_core_dropdown.add_theme_font_size_override("font_size", 12)
+	_top_bar.add_child(_load_core_dropdown)
+
+	# Transient save feedback, centered between the loader and the action buttons.
+	_save_status_label = Label.new()
+	_save_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_status_label.add_theme_font_size_override("font_size", 12)
+	_save_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_save_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_save_status_label.clip_text = true
+	_top_bar.add_child(_save_status_label)
+
+	# "Save to Core" writes the card back to the shipped .tres files (green = commits to disk);
+	# "Save Mod" keeps the original behaviour of saving a per-profile custom mod card.
+	_save_core_btn = Button.new()
+	_save_core_btn.text = "Save to Core"
+	MenuStyle.style_menu_button(_save_core_btn, 14, 110, 32)
+	_top_bar.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
-	_save_btn.text = "Save"
-	MenuStyle.style_menu_button(_save_btn, 14, 80, 32)
+	_save_btn.text = "Save Mod"
+	MenuStyle.style_menu_button(_save_btn, 14, 90, 32)
 	_top_bar.add_child(_save_btn)
 
 	_back_btn = Button.new()
@@ -547,6 +590,8 @@ func _build_identity_section() -> VBoxContainer:
 	_living_dropdown = OptionButton.new()
 	_living_dropdown.add_item("Living", Constants.LivingType.LIVING)
 	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
+	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
+	_living_dropdown.add_item("Mech", Constants.LivingType.MECH)
 	_living_dropdown.add_theme_font_size_override("font_size", 13)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
@@ -604,10 +649,12 @@ func _build_stats_section() -> VBoxContainer:
 	var stats_row := HBoxContainer.new()
 	stats_row.add_theme_constant_override("separation", 16)
 
-	_hp_spin = _make_stat_spin("HP", Color("#22CC22"), 1, 20, 3)
+	# Minimums are 0 (not 1) so loading GEAR/SPECIAL core cards — which carry hp=0 / speed=0 — and
+	# re-saving them doesn't clamp those stats up to 1. Maxima sit above the highest shipped values.
+	_hp_spin = _make_stat_spin("HP", Color("#22CC22"), 0, 20, 3)
 	_dmg_spin = _make_stat_spin("DMG", Color("#CC2222"), 0, 10, 2)
 	_shd_spin = _make_stat_spin("SHD", Color("#4488FF"), 0, 10, 1)
-	_spd_spin = _make_stat_spin("SPD", Color("#AA44FF"), 1, 5, 1)
+	_spd_spin = _make_stat_spin("SPD", Color("#AA44FF"), 0, 5, 1)
 
 	stats_row.add_child(_hp_spin.container)
 	stats_row.add_child(_dmg_spin.container)
@@ -1176,10 +1223,26 @@ func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: i
 # ===========================================================================
 
 func _apply_all_fields() -> void:
+	_apply_identity_fields()
 	_apply_stats()
 	_apply_ability(true, _atk_data)
 	_apply_ability(false, _def_data)
 	_apply_class_ability()
+
+## Pulls the identity dropdowns / text fields into the preview definition. The per-field signal
+## handlers do this for live user edits, but those signals don't fire when a field is set
+## programmatically (loading a card), so this is called from _apply_all_fields after a load to
+## sync the whole identity block in one shot.
+func _apply_identity_fields() -> void:
+	_preview_definition.card_name = _name_input.text
+	_preview_definition.faction = _guild_dropdown.get_selected_id()
+	_preview_definition.card_class = _type_dropdown.get_selected_id()
+	_preview_definition.rarity = _rarity_dropdown.get_selected_id()
+	_preview_definition.living_type = _living_dropdown.get_selected_id()
+	_preview_definition.season = _season_dropdown.get_selected_id()
+	_preview_definition.subclass = _subclass_input.text
+	_preview_definition.creature_tag = StringName(_creature_tag_input.text)
+	_preview_definition.flavor_text = _flavor_input.text
 
 # ===========================================================================
 # Save pipeline
@@ -1187,7 +1250,7 @@ func _apply_all_fields() -> void:
 
 func _on_save_pressed() -> void:
 	if _name_input.text.strip_edges() == "":
-		push_warning("Card Editor: Card name is empty")
+		_set_save_status("Enter a card name before saving.", false)
 		return
 
 	DirAccess.make_dir_recursive_absolute(_custom_mod_path())
@@ -1235,6 +1298,7 @@ func _on_save_pressed() -> void:
 	_editing_card_id = card_id
 	_refresh_my_cards_bar()
 
+	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
 
 
@@ -1353,6 +1417,10 @@ func _refresh_my_cards_bar() -> void:
 
 
 func _load_card_for_editing(card_data: Dictionary) -> void:
+	# Loading a custom (mod) card clears any loaded-core state, so a subsequent "Save to Core"
+	# treats it as a new core card (deriving a fresh id + path) rather than overwriting whatever
+	# core card was open before.
+	_clear_core_loaded()
 	_editing_card_id = card_data.get("id", "")
 
 	_name_input.text = card_data.get("name", "")
@@ -1380,7 +1448,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 	# Living type
 	var life_str: String = card_data.get("default_life_state", "LIVING")
-	_living_dropdown.selected = 1 if life_str == "UNDEAD" else 0
+	_select_living_by_key(life_str)
 
 	# Season
 	var season_str: String = card_data.get("season", "MOD")
@@ -1488,6 +1556,7 @@ func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) ->
 # ===========================================================================
 
 func _on_new_pressed() -> void:
+	_clear_core_loaded()
 	_editing_card_id = ""
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
@@ -1590,3 +1659,304 @@ func _on_delete_pressed() -> void:
 
 	_on_new_pressed()
 	_refresh_my_cards_bar()
+
+# ===========================================================================
+# Load Core card dropdown — populate the editor from a shipped (non-mod) card
+# ===========================================================================
+
+## Fills the Load Core dropdown with every shipped (non-mod) card, grouped by "Season · Guild"
+## under non-selectable separators. _core_card_ids is kept index-parallel to the popup items
+## (placeholder + separators carry an empty id). Pass select_id to re-select a card after a rebuild
+## (e.g. after a Save to Core that may have renamed it); otherwise the placeholder is selected.
+func _populate_core_card_dropdown(select_id: StringName = &"") -> void:
+	_load_core_dropdown.clear()
+	_core_card_ids.clear()
+	_load_core_dropdown.add_item("Load a core card…")
+	_core_card_ids.append(&"")
+
+	var cards: Array[CardDefinition] = []
+	for c: CardDefinition in CardDatabase.get_all_cards():
+		if c.season == Constants.Season.MOD:
+			continue
+		cards.append(c)
+	cards.sort_custom(_compare_core_cards)
+
+	var select_index: int = -1
+	var last_group: String = ""
+	for c: CardDefinition in cards:
+		var group: String = "%s · %s" % [
+			Constants.Season.keys()[c.season],
+			Constants.GUILD_DISPLAY_NAMES.get(c.faction, "Unknown")]
+		if group != last_group:
+			_load_core_dropdown.add_separator(group)
+			_core_card_ids.append(&"")
+			last_group = group
+		var label: String = c.card_name if not c.card_name.is_empty() else str(c.id)
+		_load_core_dropdown.add_item("   " + label)
+		_core_card_ids.append(c.id)
+		if select_id != &"" and c.id == select_id:
+			select_index = _load_core_dropdown.item_count - 1
+
+	_load_core_dropdown.select(select_index if select_index >= 0 else 0)
+
+## Sort comparator for the Load Core dropdown: season, then guild, then card name (natural order).
+func _compare_core_cards(a: CardDefinition, b: CardDefinition) -> bool:
+	if a.season != b.season:
+		return a.season < b.season
+	if a.faction != b.faction:
+		return a.faction < b.faction
+	return a.card_name.naturalnocasecmp_to(b.card_name) < 0
+
+## Loads the card chosen in the Load Core dropdown into the editor (placeholder / separators no-op).
+func _on_core_card_chosen(index: int) -> void:
+	if index < 0 or index >= _core_card_ids.size():
+		return
+	var id: StringName = _core_card_ids[index]
+	if id == &"":
+		return
+	var card: CardDefinition = CardDatabase.get_card(id)
+	if card == null:
+		_set_save_status("Could not load card '%s'." % id, false)
+		return
+	_load_core_card_for_editing(card)
+
+## Populates every editor field from a CardDefinition resource and remembers it as the loaded core
+## card so "Save to Core" writes back to its .tres in place.
+func _load_core_card_for_editing(card_def: CardDefinition) -> void:
+	# This is a core card, not a custom mod card — clear the custom-card cursor so Delete (which
+	# targets custom cards) doesn't act on it.
+	_editing_card_id = ""
+
+	_name_input.text = card_def.card_name
+	_select_dropdown_by_id(_guild_dropdown, card_def.faction)
+	_select_dropdown_by_id(_type_dropdown, card_def.card_class)
+	_select_dropdown_by_id(_rarity_dropdown, card_def.rarity)
+	_select_dropdown_by_id(_living_dropdown, card_def.living_type)
+	_select_dropdown_by_id(_season_dropdown, card_def.season)
+	_subclass_input.text = card_def.subclass
+	_creature_tag_input.text = str(card_def.creature_tag)
+
+	_hp_spin.spin.value = card_def.hp
+	_dmg_spin.spin.value = card_def.attack
+	_shd_spin.spin.value = card_def.defense
+	_spd_spin.spin.value = card_def.speed
+
+	_load_ability_from_resource(card_def.attack_ability, _atk_data)
+	_load_ability_from_resource(card_def.defense_ability, _def_data)
+	_load_ability_from_resource(card_def.class_ability, _class_data)
+
+	_flavor_input.text = card_def.flavor_text
+
+	# Art: pull the card's existing texture into the preview, or clear the selection when art-less.
+	var tex: Texture2D = CardDatabase.get_card_texture(card_def.id)
+	if tex != null:
+		_select_art(card_def.id, tex)
+	else:
+		_selected_art_id = &""
+		_selected_art_texture = null
+
+	_loaded_core_path = card_def.resource_path
+	_loaded_core_id = card_def.id
+
+	_apply_all_fields()
+	_refresh_all_previews()
+	_refresh_my_cards_bar()
+	_set_save_status("Editing core card '%s'." % card_def.card_name, true)
+
+## Populates a stance/class ability UI block from a CardAbility resource (or clears it when null).
+func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> void:
+	if ability == null:
+		ui_data.ability_name_input.text = ""
+		ui_data.description_input.text = ""
+		ui_data.element.selected = 0
+		ui_data.atk_type.selected = 0
+		ui_data.dmg_mod.spin.value = 0
+		ui_data.shd_mod.spin.value = 0
+		ui_data.spd_mod.spin.value = 0
+		ui_data.ele_chance.value = 0
+		_select_keyword_in_dropdown(ui_data.keyword, "")
+		for cb: CheckBox in ui_data.resist_checks:
+			cb.button_pressed = false
+		return
+
+	ui_data.ability_name_input.text = ability.ability_name
+	ui_data.description_input.text = ability.description
+	_select_dropdown_by_id(ui_data.element, ability.element)
+	_select_dropdown_by_id(ui_data.atk_type, ability.attack_type)
+	ui_data.dmg_mod.spin.value = ability.damage_modifier
+	ui_data.shd_mod.spin.value = ability.shield_modifier
+	ui_data.spd_mod.spin.value = ability.speed_modifier
+	ui_data.ele_chance.value = ability.elemental_chance
+	_select_keyword_in_dropdown(ui_data.keyword, str(ability.keyword) if ability.keyword != &"" else "")
+	for i: int in range(ui_data.resist_checks.size()):
+		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.values()[i] in ability.elemental_resistances)
+
+# ===========================================================================
+# Save to Core — writes the card back to the shipped .tres files
+# ===========================================================================
+
+func _on_save_to_core_pressed() -> void:
+	if _name_input.text.strip_edges() == "":
+		_set_save_status("Enter a card name before saving.", false)
+		return
+	# Sync the preview definition with the form before reading scalar fields from it.
+	_apply_all_fields()
+
+	var season_id: int = _preview_definition.season
+	if season_id == Constants.Season.MOD:
+		_set_save_status("Pick a core season (S25/S26/S27) — MOD cards save with Save Mod.", false)
+		return
+
+	var editing_existing: bool = _loaded_core_path != ""
+	var card_id: String = str(_loaded_core_id) if editing_existing else _generate_card_id_from_name()
+	var path: String = _loaded_core_path if editing_existing \
+		else _core_card_path_for(card_id, season_id, _preview_definition.faction)
+
+	# When editing an existing core card, start from its on-disk resource so fields the editor
+	# doesn't expose (gear/special abilities, companion ids, doubloon cost, targeting, splash) are
+	# preserved. A brand-new core card starts blank.
+	var card: CardDefinition = null
+	if editing_existing and ResourceLoader.exists(path):
+		card = load(path) as CardDefinition
+	if card == null:
+		card = CardDefinition.new()
+	card.id = StringName(card_id)
+
+	# Scalar identity / stats (read from the synced preview definition).
+	card.card_name = _preview_definition.card_name
+	card.season = _preview_definition.season
+	card.rarity = _preview_definition.rarity
+	card.card_class = _preview_definition.card_class
+	card.subclass = _preview_definition.subclass
+	card.faction = _preview_definition.faction
+	card.living_type = _preview_definition.living_type
+	card.hp = _preview_definition.hp
+	card.attack = _preview_definition.attack
+	card.defense = _preview_definition.defense
+	card.speed = _preview_definition.speed
+	card.flavor_text = _preview_definition.flavor_text
+	card.creature_tag = _preview_definition.creature_tag
+
+	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
+	# editor-omitted fields), or null them out when the editor left the section blank.
+	card.attack_ability = _merge_ability_from_ui(card.attack_ability, _atk_data)
+	card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
+	card.class_ability = _merge_ability_from_ui(card.class_ability, _class_data)
+
+	# Recompute keywords from whatever abilities survived the merge.
+	var kws: Array[StringName] = []
+	for a: CardAbility in [card.attack_ability, card.defense_ability, card.class_ability]:
+		if a != null and a.keyword != &"" and a.keyword not in kws:
+			kws.append(a.keyword)
+	card.keywords = kws
+
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var err: int = ResourceSaver.save(card, path)
+	if err != OK:
+		_set_save_status("Save to core failed (error %d). Project files may be read-only." % err, false)
+		push_warning("Card Editor: save to core failed (error %d) for %s" % [err, path])
+		return
+
+	# Make the edit live this session: upsert into CardDatabase (the game reads cards from here) and
+	# point the texture cache at any selected art so previews/battles use it without a reload.
+	CardDatabase._cards[card.id] = card
+	if _selected_art_texture != null:
+		CardDatabase._texture_cache[card.id] = _selected_art_texture
+
+	_loaded_core_path = path
+	_loaded_core_id = card.id
+	_editing_card_id = ""
+	_populate_core_card_dropdown(card.id)
+	_set_save_status("Saved core card '%s' → %s" % [card.card_name, path.get_file()], true)
+	push_warning("Card Editor: saved core card '%s' → %s" % [card.card_name, path])
+
+## Derives a filesystem-safe card id from the current name (mirrors the mod-save id generator).
+func _generate_card_id_from_name() -> String:
+	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
+	var clean_id: String = ""
+	for c: String in raw_id:
+		if c.is_valid_identifier() or c == "_":
+			clean_id += c
+	return clean_id if clean_id != "" else "custom_%d" % Time.get_ticks_msec()
+
+## Builds the canonical core-card .tres path for a new card from its season and guild — the
+## GuildFaction / Season enum keys lowercase exactly to the shipped folder names.
+func _core_card_path_for(card_id: String, season_id: int, faction_id: int) -> String:
+	var season_folder: String = Constants.Season.keys()[season_id].to_lower()
+	var guild_folder: String = Constants.GuildFaction.keys()[faction_id].to_lower()
+	return "res://shared/data/cards/%s/%s/%s.tres" % [season_folder, guild_folder, card_id]
+
+## Merges the editor-managed fields of an ability UI block onto an existing CardAbility resource
+## (preserving fields the editor doesn't expose), or returns null when the block is left blank.
+func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardAbility:
+	if _ui_ability_is_empty(ui_data):
+		return null
+	var a: CardAbility = existing if existing != null else CardAbility.new()
+	a.ability_name = ui_data.ability_name_input.text.strip_edges()
+	a.description = ui_data.description_input.text.strip_edges()
+	a.element = ui_data.element.get_selected_id()
+	a.attack_type = ui_data.atk_type.get_selected_id()
+	a.damage_modifier = int(ui_data.dmg_mod.spin.value)
+	a.shield_modifier = int(ui_data.shd_mod.spin.value)
+	a.speed_modifier = int(ui_data.spd_mod.spin.value)
+	a.elemental_chance = int(ui_data.ele_chance.value)
+	var kw_idx: int = ui_data.keyword.selected
+	a.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	a.elemental_resistances.clear()
+	for i: int in range(ui_data.resist_checks.size()):
+		if ui_data.resist_checks[i].button_pressed:
+			a.elemental_resistances.append(Constants.ElementType.values()[i])
+	return a
+
+## True when an ability UI block carries no authored content (blank name + description, all
+## modifiers zero, no keyword, no resistances) — treated as "no ability" on save.
+func _ui_ability_is_empty(ui_data: Dictionary) -> bool:
+	if ui_data.ability_name_input.text.strip_edges() != "":
+		return false
+	if ui_data.description_input.text.strip_edges() != "":
+		return false
+	if int(ui_data.dmg_mod.spin.value) != 0 or int(ui_data.shd_mod.spin.value) != 0:
+		return false
+	if int(ui_data.spd_mod.spin.value) != 0 or int(ui_data.ele_chance.value) != 0:
+		return false
+	if ui_data.keyword.selected != 0:
+		return false
+	for cb: CheckBox in ui_data.resist_checks:
+		if cb.button_pressed:
+			return false
+	return true
+
+# ===========================================================================
+# Small shared helpers for loading values into the form
+# ===========================================================================
+
+## Selects the dropdown item whose item id equals `id` (no-op when absent).
+func _select_dropdown_by_id(dropdown: OptionButton, id: int) -> void:
+	for i: int in range(dropdown.get_item_count()):
+		if dropdown.get_item_id(i) == id:
+			dropdown.selected = i
+			return
+
+## Selects the living-type dropdown entry matching a LivingType enum key string (e.g. "MECH").
+func _select_living_by_key(life_str: String) -> void:
+	for i: int in range(_living_dropdown.get_item_count()):
+		if Constants.LivingType.keys()[_living_dropdown.get_item_id(i)] == life_str:
+			_living_dropdown.selected = i
+			return
+	_living_dropdown.selected = 0
+
+## Clears the loaded-core-card state and resets the Load Core dropdown to its placeholder, so a
+## subsequent Save to Core treats the current card as new. select(0) does not emit item_selected.
+func _clear_core_loaded() -> void:
+	_loaded_core_path = ""
+	_loaded_core_id = &""
+	if _load_core_dropdown != null:
+		_load_core_dropdown.select(0)
+
+## Shows a transient save-status message in the top bar. ok=true renders green, ok=false amber.
+func _set_save_status(message: String, ok: bool) -> void:
+	if _save_status_label == null:
+		return
+	_save_status_label.text = message
+	_save_status_label.add_theme_color_override(
+		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))

@@ -107,7 +107,13 @@ Differences from the Deck Builder:
 
 ## Card Editor
 
-Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards. Saves to user://mods/_custom_cards/ as a standard mod. Round-trip: save → load → edit → delete → new.
+Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards (the per-profile custom cards). Round-trip: save → load → edit → delete → new.
+
+The top bar carries a **Load Core** dropdown and two save buttons. `_apply_all_fields()` calls `_apply_identity_fields()` first so programmatically set identity widgets (loading a card) propagate into the live preview definition, not just user edits.
+
+- **Load Core dropdown** (`_populate_core_card_dropdown` / `_on_core_card_chosen`) lists every shipped (non-`MOD`) card, grouped by "Season · Guild" under non-selectable separators, sorted season → guild → name. `_core_card_ids` is kept index-parallel to the popup items (placeholder + separators carry an empty id). Selecting a card runs `_load_core_card_for_editing`, which populates every field from the `CardDefinition` resource (`_load_ability_from_resource` for the stance/class abilities, `CardDatabase.get_card_texture` for the art) and remembers the card's `resource_path` so a later Save to Core writes back to it. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core cards — which carry `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown includes **Mech** for S27 cards.
+- **Save Mod** (`_on_save_pressed`, the original behaviour) writes a per-profile custom mod card to `ProfileMgr.get_custom_cards_dir()` (`cards.json` + `mod.json` + art) and hot-reloads it through `ModLoader`.
+- **Save to Core** (`_on_save_to_core_pressed`) writes the card back to the shipped `.tres` files via `ResourceSaver`. Editing an existing core card overwrites only the editor-managed fields on its loaded resource — `_merge_ability_from_ui` merges ability edits onto the existing `CardAbility` resources (or nulls a blank section) so fields the editor doesn't expose (`health_modifier`, `stack_count`, gear/special abilities, companion ids, doubloon cost, targeting, splash) are preserved. A brand-new core card derives its id from the name and its folder from `Season`/`GuildFaction` enum keys (which lowercase exactly to `shared/data/cards/<season>/<guild>/`). After saving it upserts the card into `CardDatabase._cards` (and points `_texture_cache` at any selected art) so the edit is live in-session without a reload. A transient status line in the top bar reports both saves.
 
 ## Hotkeys
 
