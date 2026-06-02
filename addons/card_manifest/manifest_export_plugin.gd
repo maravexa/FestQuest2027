@@ -12,6 +12,10 @@ func _get_name() -> String:
 	return "CardManifestExporter"
 
 func _export_begin(features: PackedStringArray, is_debug: bool, path: String, flags: int) -> void:
+	# Fire heartbeat: printed BEFORE add_file() so we can tell "_export_begin ran"
+	# apart from "add_file landed". Absence here (with the load heartbeat present)
+	# means the export virtual itself isn't being called.
+	print("[CardManifest] _export_begin fired — features=%s debug=%s" % [str(features), is_debug])
 	var paths := PackedStringArray()
 	_scan_card_paths(CARD_DIR, paths)
 	paths.sort()  # deterministic order → stable, greppable manifest
