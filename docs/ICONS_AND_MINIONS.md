@@ -99,3 +99,39 @@ Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom 
 ## Hotkeys
 
 SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. ESCAPE: cancel selection. All guarded against firing when popups are open or text inputs are focused.
+
+## Player Stats & Profile
+
+Per-profile lifetime statistics live in the **`StatsMgr`** autoload (`autoloads/stats_manager.gd`), part of the ProfileMgr autoload cluster. It persists immediately to `user://profiles/<id>/stats.json` on every change (independent of save slots) and is also serialized into save slots by `SaveManager` (`serialize()` / `deserialize()`). Because the cluster has a cyclic dependency, consumers reach it via `get_node("/root/StatsMgr")` (the `_stats()` helper), never the global identifier. All breakdown dictionaries are keyed by enum **int** (Rarity / CardClass / ElementType / GuildFaction); JSON loads them back through `_read_int_keyed_ints`.
+
+### Tracked stats
+
+| Stat | Storage | Breakdowns |
+|------|---------|-----------|
+| Campaign wins / losses | `_campaign_wins`, `_campaign_losses` | by rarity tier; also `_wins_by_faction` / `_losses_by_faction` (opponent GuildFaction) |
+| Damage dealt / taken | `_damage_dealt_by_element`, `_damage_taken_by_element` | total + per ElementType |
+| Creatures slain | `_enemy_slain_by_*` (player's kills), `_ally_slain_by_*` (player's losses) | total + per Rarity + per CardClass (ICON/MINION) |
+| Creatures resurrected | `_resurrected_by_class` | total + per CardClass (Icons/Minions) |
+| Elemental effects | `_elements_inflicted` (on enemies), `_elements_taken` (on the player) | total + per ElementType |
+| Total healing | `_total_healing` | HP healed onto the player's own creatures |
+| Win streak | `_current_win_streak`, `_longest_win_streak` | longest is the lifetime high-water mark |
+| Tournaments won | `_tournaments_won` | one per bracket half cleared |
+
+### How stats are collected
+
+Per-match detail accumulates in **`TCGMatchManager.match_stats`** during combat, then is folded into the lifetime counters at match end via `StatsMgr.record_match_stats(match_stats)`. Match outcome feeds `record_match_result(won)` (streak). Match-manager chokepoints:
+
+- **Damage by element** — recorded next to the existing `player/opponent_damage_dealt` totals in `_apply_attack` and `_resolve_splash_damage` (`_record_damage_by_element`), keyed by the attack element. Attribution is by `attacker.controller_is_player`.
+- **Creatures slain** — `_handle_creature_death` → `_record_creature_slain`, attributed by `controller_is_player` (enemy = opponent-owned death = your kill; ally = your creature's death). Guarded by the `slain_counted` flag on `TCGCardInstance` so the many death paths (combat, splash, momentum, reflect, sacrifice, cleanup) never double-count; resurrection resets the flag.
+- **Elemental effects** — every element stack flows through the single `_emit_element_stack(target, element, count)` helper (which also emits `element_stack_applied` for the UI); attributed by `target.controller_is_player`.
+- **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/SCAVENGER, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
+- **Resurrections** — `_count_resurrections(results, player_resurrector)` counts creatures a resolver reports as `"resurrect"` (GRAVE_ROB conjure + resurrection specials), by class, for the player only.
+
+Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. Sandbox matches never flush (no reward provider, `_sandbox_mode` guard).
+
+### Player Profile screen
+
+`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around triptych (Profile / Stats / Settings) opened from the ProfileBar. The **Stats** tab is a vertical `ScrollContainer`:
+
+- Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
+- Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.

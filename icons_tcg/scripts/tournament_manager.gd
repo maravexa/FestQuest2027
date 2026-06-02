@@ -43,6 +43,14 @@ var player_deck: DeckDefinition = null
 # Setup
 # ---------------------------------------------------------------------------
 
+## Reaches StatsMgr through the scene tree rather than its global autoload identifier.
+## StatsMgr is part of the ProfileMgr autoload cluster whose cyclic dependency makes its
+## compile-time global identifier resolve non-deterministically as "Identifier not found"
+## (see profile_manager.gd::_sibling). The /root/ lookup resolves at runtime — StatsMgr is
+## always registered by the time a tournament round is being played.
+func _stats() -> Node:
+	return get_node("/root/StatsMgr")
+
 ## Starts or resumes a tournament. bracket must be the WINNERS bracket.
 ## Pass existing_progress to resume a saved run, or null to create fresh progress.
 func start_tournament(bracket: TournamentBracket, existing_progress: BracketProgress) -> void:
@@ -117,6 +125,12 @@ func on_match_ended(result: String) -> void:
 	if challenge == null:
 		return
 
+	# Fold the round's detail stats and outcome into the profile (damage by element, creatures
+	# slain, win streak) before routing to win/loss handling.
+	if _match_manager != null:
+		_stats().record_match_stats(_match_manager.match_stats)
+	_stats().record_match_result(result == "victory")
+
 	match result:
 		"victory":
 			_handle_win(challenge)
@@ -166,6 +180,7 @@ func _on_bracket_half_completed() -> void:
 		progress.tournament_complete_winners = true
 	else:
 		progress.tournament_complete_losers = true
+	_stats().record_tournament_won()
 	bracket_completed.emit(completed_type, progress.bracket_id)
 
 # ---------------------------------------------------------------------------

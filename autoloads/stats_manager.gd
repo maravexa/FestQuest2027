@@ -38,6 +38,40 @@ var _campaign_losses: Dictionary = {}
 var _wins_by_faction: Dictionary = {}
 var _losses_by_faction: Dictionary = {}
 
+## Cumulative combat damage keyed by ElementType (enum int). "Dealt" is damage the player's
+## creatures inflicted; "taken" is damage the opponent inflicted on the player's side. The
+## per-element totals sum to the headline damage figures shown on the Stats screen.
+var _damage_dealt_by_element: Dictionary = {}
+var _damage_taken_by_element: Dictionary = {}
+
+## Creatures slain, split by side and broken down two ways. "Enemy" creatures are opponent-
+## controlled creatures that fell (the player's kills); "ally" creatures are player-controlled
+## creatures that fell (the player's losses). Each side is tallied both by Rarity (enum int) and
+## by CardClass (enum int — only ICON / MINION are counted). Gear/Special never die as creatures.
+var _enemy_slain_by_rarity: Dictionary = {}
+var _enemy_slain_by_class: Dictionary = {}
+var _ally_slain_by_rarity: Dictionary = {}
+var _ally_slain_by_class: Dictionary = {}
+
+## Win-streak tracking. _current_win_streak resets to 0 on any loss; _longest_win_streak is the
+## high-water mark across the profile's lifetime.
+var _current_win_streak: int = 0
+var _longest_win_streak: int = 0
+
+## Total tournaments won — one per tournament bracket half fully cleared.
+var _tournaments_won: int = 0
+
+## Total lifetime HP healed onto the player's own creatures.
+var _total_healing: int = 0
+
+## Elemental effects (element stacks) applied, keyed by ElementType (enum int). "Inflicted" lands
+## on enemy creatures; "taken" lands on the player's own creatures.
+var _elements_inflicted: Dictionary = {}
+var _elements_taken: Dictionary = {}
+
+## Creatures the player has resurrected, keyed by CardClass (enum int — only ICON / MINION).
+var _resurrected_by_class: Dictionary = {}
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -62,6 +96,19 @@ func reset_for_new_profile() -> void:
 	_campaign_losses.clear()
 	_wins_by_faction.clear()
 	_losses_by_faction.clear()
+	_damage_dealt_by_element.clear()
+	_damage_taken_by_element.clear()
+	_enemy_slain_by_rarity.clear()
+	_enemy_slain_by_class.clear()
+	_ally_slain_by_rarity.clear()
+	_ally_slain_by_class.clear()
+	_current_win_streak = 0
+	_longest_win_streak = 0
+	_tournaments_won = 0
+	_total_healing = 0
+	_elements_inflicted.clear()
+	_elements_taken.clear()
+	_resurrected_by_class.clear()
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -128,6 +175,142 @@ func _sum_values(d: Dictionary) -> int:
 	return total
 
 # ---------------------------------------------------------------------------
+# Per-match detail stats (damage by element, creatures slain) — folded in at match end
+# ---------------------------------------------------------------------------
+
+## Folds a finished match's detail tallies (TCGMatchManager.match_stats) into the lifetime
+## counters: damage dealt/taken by element and enemy/ally creatures slain by rarity and class.
+## Sandbox matches must not call this — only competitive matches (Quickplay / Campaign /
+## Tournament) feed the profile. Persists once for the whole batch.
+func record_match_stats(match_stats: Dictionary) -> void:
+	_merge_int_dict(_damage_dealt_by_element, match_stats.get("player_damage_by_element", {}))
+	_merge_int_dict(_damage_taken_by_element, match_stats.get("opponent_damage_by_element", {}))
+	_merge_int_dict(_enemy_slain_by_rarity, match_stats.get("enemy_slain_by_rarity", {}))
+	_merge_int_dict(_enemy_slain_by_class, match_stats.get("enemy_slain_by_class", {}))
+	_merge_int_dict(_ally_slain_by_rarity, match_stats.get("ally_slain_by_rarity", {}))
+	_merge_int_dict(_ally_slain_by_class, match_stats.get("ally_slain_by_class", {}))
+	_merge_int_dict(_elements_inflicted, match_stats.get("elements_inflicted", {}))
+	_merge_int_dict(_elements_taken, match_stats.get("elements_taken", {}))
+	_merge_int_dict(_resurrected_by_class, match_stats.get("resurrected_by_class", {}))
+	_total_healing += int(match_stats.get("player_healing", 0))
+	_save_to_disk()
+	stats_changed.emit()
+
+## Records a finished competitive match's outcome for win-streak tracking. A win extends the
+## current streak (and the longest if it sets a new high); any other result breaks it.
+func record_match_result(won: bool) -> void:
+	if won:
+		_current_win_streak += 1
+		_longest_win_streak = maxi(_longest_win_streak, _current_win_streak)
+	else:
+		_current_win_streak = 0
+	_save_to_disk()
+	stats_changed.emit()
+
+## Records a tournament victory — one bracket half (Winners or Losers) fully cleared.
+func record_tournament_won() -> void:
+	_tournaments_won += 1
+	_save_to_disk()
+	stats_changed.emit()
+
+## Adds every {key → int} pair from src into dst, keeping keys as ints (so JSON-loaded string
+## keys and live enum-int keys land on the same bucket).
+func _merge_int_dict(dst: Dictionary, src: Variant) -> void:
+	if not (src is Dictionary):
+		return
+	for key: Variant in (src as Dictionary).keys():
+		var k: int = int(key)
+		dst[k] = int(dst.get(k, 0)) + int((src as Dictionary)[key])
+
+# ---------------------------------------------------------------------------
+# Damage / creatures-slain / streak / tournament getters (consumed by the Stats screen)
+# ---------------------------------------------------------------------------
+
+## Damage dealt per ElementType (enum int → total). Copy, safe to mutate.
+func get_damage_dealt_by_element() -> Dictionary:
+	return _damage_dealt_by_element.duplicate()
+
+## Damage taken per ElementType (enum int → total). Copy, safe to mutate.
+func get_damage_taken_by_element() -> Dictionary:
+	return _damage_taken_by_element.duplicate()
+
+## Total cumulative damage dealt across every element.
+func get_total_damage_dealt() -> int:
+	return _sum_values(_damage_dealt_by_element)
+
+## Total cumulative damage taken across every element.
+func get_total_damage_taken() -> int:
+	return _sum_values(_damage_taken_by_element)
+
+## Enemy creatures slain per Rarity (enum int → count). Copy, safe to mutate.
+func get_enemy_slain_by_rarity() -> Dictionary:
+	return _enemy_slain_by_rarity.duplicate()
+
+## Enemy creatures slain per CardClass (enum int → count). Copy, safe to mutate.
+func get_enemy_slain_by_class() -> Dictionary:
+	return _enemy_slain_by_class.duplicate()
+
+## Ally creatures slain per Rarity (enum int → count). Copy, safe to mutate.
+func get_ally_slain_by_rarity() -> Dictionary:
+	return _ally_slain_by_rarity.duplicate()
+
+## Ally creatures slain per CardClass (enum int → count). Copy, safe to mutate.
+func get_ally_slain_by_class() -> Dictionary:
+	return _ally_slain_by_class.duplicate()
+
+## Total enemy creatures slain (the player's lifetime kill count).
+func get_total_enemy_slain() -> int:
+	return _sum_values(_enemy_slain_by_rarity)
+
+## Total ally creatures slain (the player's lifetime losses).
+func get_total_ally_slain() -> int:
+	return _sum_values(_ally_slain_by_rarity)
+
+## Total creatures slain across the player's matches — enemy kills plus ally losses.
+func get_total_creatures_slain() -> int:
+	return get_total_enemy_slain() + get_total_ally_slain()
+
+## The active (unbroken) win streak.
+func get_current_win_streak() -> int:
+	return _current_win_streak
+
+## The longest win streak ever achieved on this profile.
+func get_longest_win_streak() -> int:
+	return _longest_win_streak
+
+## Total tournaments won (bracket halves cleared).
+func get_tournaments_won() -> int:
+	return _tournaments_won
+
+## Total lifetime HP healed onto the player's own creatures.
+func get_total_healing() -> int:
+	return _total_healing
+
+## Elemental effects inflicted on enemies per ElementType (enum int → count). Copy.
+func get_elements_inflicted() -> Dictionary:
+	return _elements_inflicted.duplicate()
+
+## Elemental effects taken from enemies per ElementType (enum int → count). Copy.
+func get_elements_taken() -> Dictionary:
+	return _elements_taken.duplicate()
+
+## Total elemental effects inflicted on enemies across every element.
+func get_total_elements_inflicted() -> int:
+	return _sum_values(_elements_inflicted)
+
+## Total elemental effects taken from enemies across every element.
+func get_total_elements_taken() -> int:
+	return _sum_values(_elements_taken)
+
+## Creatures resurrected per CardClass (enum int → count). Copy, safe to mutate.
+func get_resurrected_by_class() -> Dictionary:
+	return _resurrected_by_class.duplicate()
+
+## Total creatures the player has resurrected (Icons plus Minions).
+func get_total_resurrected() -> int:
+	return _sum_values(_resurrected_by_class)
+
+# ---------------------------------------------------------------------------
 # Tier-unlock gating (consumed by the Campaign menu)
 # ---------------------------------------------------------------------------
 
@@ -161,6 +344,19 @@ func serialize() -> Dictionary:
 		"campaign_losses": _campaign_losses.duplicate(),
 		"wins_by_faction": _wins_by_faction.duplicate(),
 		"losses_by_faction": _losses_by_faction.duplicate(),
+		"damage_dealt_by_element": _damage_dealt_by_element.duplicate(),
+		"damage_taken_by_element": _damage_taken_by_element.duplicate(),
+		"enemy_slain_by_rarity": _enemy_slain_by_rarity.duplicate(),
+		"enemy_slain_by_class": _enemy_slain_by_class.duplicate(),
+		"ally_slain_by_rarity": _ally_slain_by_rarity.duplicate(),
+		"ally_slain_by_class": _ally_slain_by_class.duplicate(),
+		"longest_win_streak": _longest_win_streak,
+		"current_win_streak": _current_win_streak,
+		"tournaments_won": _tournaments_won,
+		"total_healing": _total_healing,
+		"elements_inflicted": _elements_inflicted.duplicate(),
+		"elements_taken": _elements_taken.duplicate(),
+		"resurrected_by_class": _resurrected_by_class.duplicate(),
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -176,6 +372,19 @@ func _load_from_data(data: Dictionary) -> void:
 	_campaign_losses = _read_string_keyed_ints(data.get("campaign_losses", {}))
 	_wins_by_faction = _read_int_keyed_ints(data.get("wins_by_faction", {}))
 	_losses_by_faction = _read_int_keyed_ints(data.get("losses_by_faction", {}))
+	_damage_dealt_by_element = _read_int_keyed_ints(data.get("damage_dealt_by_element", {}))
+	_damage_taken_by_element = _read_int_keyed_ints(data.get("damage_taken_by_element", {}))
+	_enemy_slain_by_rarity = _read_int_keyed_ints(data.get("enemy_slain_by_rarity", {}))
+	_enemy_slain_by_class = _read_int_keyed_ints(data.get("enemy_slain_by_class", {}))
+	_ally_slain_by_rarity = _read_int_keyed_ints(data.get("ally_slain_by_rarity", {}))
+	_ally_slain_by_class = _read_int_keyed_ints(data.get("ally_slain_by_class", {}))
+	_longest_win_streak = int(data.get("longest_win_streak", 0))
+	_current_win_streak = int(data.get("current_win_streak", 0))
+	_tournaments_won = int(data.get("tournaments_won", 0))
+	_total_healing = int(data.get("total_healing", 0))
+	_elements_inflicted = _read_int_keyed_ints(data.get("elements_inflicted", {}))
+	_elements_taken = _read_int_keyed_ints(data.get("elements_taken", {}))
+	_resurrected_by_class = _read_int_keyed_ints(data.get("resurrected_by_class", {}))
 
 ## Reads a {string → int} dictionary, normalizing keys to String and values to int.
 func _read_string_keyed_ints(src: Dictionary) -> Dictionary:

@@ -525,8 +525,12 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# reward provider, so score it as a loss here against the bounty's faction. A natural defeat
 	# is already recorded by the reward provider; exiting the post-game screen ("exit") is not a
 	# new loss, so only "forfeit" counts.
-	if result == "forfeit" and _campaign_mode and _campaign_tier_id != "":
-		_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+	if result == "forfeit" and not _sandbox_mode:
+		# A forfeit never reaches the reward provider, so its loss is recorded here. It breaks
+		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
+		_stats().record_match_result(false)
+		if _campaign_mode and _campaign_tier_id != "":
+			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
 
 	if _battle_instance:
 		_battle_instance.queue_free()
@@ -607,11 +611,18 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 	# A Campaign victory advances the rarity-tier unlock track, independent of the doubloon
 	# payout (a win at 0 reward still counts toward the next tier). A defeat is scored as a loss.
 	# Both are tallied against the opponent's faction for the Stats screen heatmaps.
-	if _campaign_mode and _campaign_tier_id != "" and match_manager != null:
-		if match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
-			_stats().record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
-		elif match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
-			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+	if match_manager != null:
+		var won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
+		if _campaign_mode and _campaign_tier_id != "":
+			if won:
+				_stats().record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
+			elif match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
+				_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+		# Quickplay and Campaign matches alike feed the lifetime detail stats (damage by element,
+		# creatures slain) and the win streak. Sandbox never reaches here — its battle has no
+		# reward_provider wired.
+		_stats().record_match_stats(match_manager.match_stats)
+		_stats().record_match_result(won)
 
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:

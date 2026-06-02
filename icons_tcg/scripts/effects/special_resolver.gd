@@ -752,6 +752,7 @@ static func _resurrect_from_graveyard(
 	best.is_stunned = false
 	best.is_frozen = false
 	best.lost_turn_count = 0
+	best.slain_counted = false  # Back on the board — a future death is a fresh kill/loss to tally.
 	best.creature_state = Constants.CreatureState.SLEEPING
 	best.turns_until_active = 1
 	best.owner_is_player = dest_is_player
