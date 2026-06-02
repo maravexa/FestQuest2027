@@ -198,6 +198,26 @@ func start_match() -> void:
 	_rpc_start_match.rpc(config)
 	match_starting.emit(config)
 
+## Host-side: the peer ids of every connected viewer (PLAYER + SPECTATORs), i.e. everyone the
+## authoritative host must stream board snapshots to. Excludes the host itself (peer 1).
+## Empty for non-hosts. Used by NetMatchBridge.broadcast_snapshots().
+func get_viewer_peer_ids() -> Array:
+	var ids: Array = []
+	if role != Role.HOST:
+		return ids
+	for id: int in _peers:
+		if id == 1:
+			continue
+		ids.append(id)
+	return ids
+
+## Host-side: the Role of a connected peer by id (Role.NONE if unknown). Lets the bridge build
+## per-recipient snapshots (a PLAYER sees their own hand; a SPECTATOR sees neither hand).
+func role_of(id: int) -> int:
+	if _peers.has(id):
+		return int((_peers[id] as Dictionary).get("role", Role.NONE))
+	return Role.NONE
+
 ## True when exactly one connected peer holds the PLAYER role (host-side view).
 func has_player_slot_filled() -> bool:
 	for id: int in _peers:

@@ -441,3 +441,77 @@ func get_total_element_stacks(is_player: bool) -> Dictionary:
 		for element: Constants.ElementType in card.element_stacks:
 			totals[element] = totals.get(element, 0) + card.element_stacks[element]
 	return totals
+
+# ---------------------------------------------------------------------------
+# LAN multiplayer — per-recipient snapshot serialization
+# ---------------------------------------------------------------------------
+
+## Host: builds the `side_dict` (see net_match_bridge.gd SNAPSHOT SCHEMA) for one side of the
+## board, from the perspective of a single recipient. `reveal_hand` is true only for the side the
+## recipient owns (a PLAYER sees their own hand; the opponent's hand and spectators' views always
+## hide hand cards, sending only the face-down count). `id_provider` is a Callable taking a
+## TCGCardInstance and returning its stable per-match net id (the host assigns these).
+func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) -> Dictionary:
+	var front_views: Array = []
+	for card: Variant in get_front_row(is_player):
+		front_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
+	var back_views: Array = []
+	for card: Variant in get_back_row(is_player):
+		back_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
+	var graveyard_views: Array = []
+	for card: TCGCardInstance in get_graveyard(is_player):
+		graveyard_views.append(card.to_net_view(0))
+	var hand_views: Array = []
+	if reveal_hand:
+		for card: TCGCardInstance in get_hand(is_player):
+			hand_views.append(card.to_net_view(int(id_provider.call(card))))
+	return {
+		"hp": get_hp(is_player),
+		"shield": player_shield if is_player else opponent_shield,
+		"deck_count": get_deck(is_player).size(),
+		"front": front_views,
+		"back": back_views,
+		"graveyard": graveyard_views,
+		"hand": hand_views,
+		"hand_count": get_hand(is_player).size(),
+	}
+
+func _card_view_or_null(card: TCGCardInstance, id_provider: Callable) -> Variant:
+	if card == null:
+		return null
+	return card.to_net_view(int(id_provider.call(card)))
+
+## Viewer: populates one side of THIS (display-only) board from a received `side_dict`. Rows are
+## rebuilt as display-only instances (see TCGCardInstance.from_net_view); the deck is padded to
+## its reported size purely so the deck-count square reads correctly. The hand is NOT applied here
+## (it is a separate UI strip on the viewer, not part of the board render).
+func apply_display_side(is_player: bool, side: Dictionary) -> void:
+	set_hp(is_player, int(side.get("hp", Constants.PLAYER_MAX_HP)))
+	if is_player:
+		player_shield = int(side.get("shield", 0))
+	else:
+		opponent_shield = int(side.get("shield", 0))
+
+	_fill_display_row(get_front_row(is_player), side.get("front", []), is_player)
+	_fill_display_row(get_back_row(is_player), side.get("back", []), is_player)
+
+	var graveyard: Array[TCGCardInstance] = get_graveyard(is_player)
+	graveyard.clear()
+	for gv: Variant in side.get("graveyard", []):
+		var ginst: TCGCardInstance = TCGCardInstance.from_net_view(gv as Dictionary, is_player)
+		if ginst != null:
+			graveyard.append(ginst)
+
+	# Pad the deck array to the reported count so DeckSquare.update_count() reads correctly.
+	var deck: Array[TCGCardInstance] = get_deck(is_player)
+	deck.clear()
+	var deck_count: int = int(side.get("deck_count", 0))
+	for i: int in range(deck_count):
+		deck.append(null)
+
+func _fill_display_row(row: Array, views: Array, is_player: bool) -> void:
+	for i: int in range(row.size()):
+		if i < views.size() and views[i] != null:
+			row[i] = TCGCardInstance.from_net_view(views[i] as Dictionary, is_player)
+		else:
+			row[i] = null

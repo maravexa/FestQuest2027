@@ -47,8 +47,13 @@ signal remote_action_received(action: Dictionary)
 ## Emitted on every peer when the match concludes (host broadcasts the result).
 signal match_concluded(result: String)
 
-## The owning session (for role checks). Set by the battle-view controller after construction.
+## The owning session (for role checks + viewer enumeration). Set by the battle-view controller.
 var session: MultiplayerSession = null
+
+## Host only: builds the per-recipient snapshot for a given peer id. Set by the host match driver
+## (the battle controller) to a Callable taking (peer_id: int) -> Dictionary. The bridge stays
+## agnostic of the board internals — it only transports what this Callable produces.
+var build_snapshot_callable: Callable = Callable()
 
 # ===========================================================================
 # SNAPSHOT SCHEMA (the authoritative -> viewer contract)
@@ -96,48 +101,85 @@ var session: MultiplayerSession = null
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# Host side (authority)  — TODO: implement in the follow-up
+# Host side (authority)
 # ---------------------------------------------------------------------------
 
-## Host: serialize the authoritative board for `recipient_id` (hiding hands per the rules
-## above) and push it. Called after every state-changing match-manager signal.
-## TODO(follow-up): build the snapshot from TCGBoardState and rpc_id it to the recipient.
-func push_snapshot(_recipient_id: int) -> void:
-	pass
+## Host: serialize the authoritative board for `recipient_id` (hiding hands per the rules above)
+## and push it. Called after every state-changing match-manager signal, and once on connect for
+## late-joining spectators. No-op unless we are the host with a snapshot provider and a live peer.
+func push_snapshot(recipient_id: int) -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	if not build_snapshot_callable.is_valid():
+		return
+	if not multiplayer.has_multiplayer_peer():
+		return
+	var snapshot: Dictionary = build_snapshot_callable.call(recipient_id)
+	if snapshot.is_empty():
+		return
+	_rpc_snapshot.rpc_id(recipient_id, snapshot)
 
-## Host: serialize + push a snapshot to every connected viewer (player + spectators).
-## TODO(follow-up): iterate connected peers and call push_snapshot for each.
+## Host: serialize + push a per-recipient snapshot to every connected viewer (the PLAYER and all
+## SPECTATORs). Each gets a view built for them (own hand only; spectators see neither hand).
 func broadcast_snapshots() -> void:
-	pass
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	for viewer_id: int in session.get_viewer_peer_ids():
+		push_snapshot(viewer_id)
 
-## Host: broadcast the final result to all peers and emit `match_concluded` locally.
-## TODO(follow-up): rpc the result string.
-func conclude_match(_result: String) -> void:
-	pass
+## Host: broadcast the final result to all viewers and emit `match_concluded` locally.
+func conclude_match(result: String) -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	if multiplayer.has_multiplayer_peer():
+		_rpc_match_concluded.rpc(result)
+	match_concluded.emit(result)
 
-## Client(player) -> Host. The remote player's chosen action, to validate + apply.
-## TODO(follow-up): on the host, validate against current phase/turn and emit
-## `remote_action_received`; reject illegal input.
+## Client(player) -> Host. The remote player's chosen action, to validate + apply. Runs on the
+## host. Only the registered PLAYER may submit actions — spectator/unknown input is dropped here;
+## the match manager performs full turn/phase/legality validation when the action is applied.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_submit_action(_action: Dictionary) -> void:
-	pass
+func _rpc_submit_action(action: Dictionary) -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if session.role_of(sender) != MultiplayerSession.Role.PLAYER:
+		return
+	remote_action_received.emit(action)
 
 # ---------------------------------------------------------------------------
-# Viewer side (client / spectator)  — TODO: implement in the follow-up
+# Viewer side (client / spectator)
 # ---------------------------------------------------------------------------
 
-## Host -> viewer. Deliver a per-recipient board snapshot.
-## TODO(follow-up): emit `snapshot_received` so the read-only board view rebuilds itself.
+## Host -> viewer. Deliver a per-recipient board snapshot; the battle view rebuilds its read-only
+## board from it.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_snapshot(_snapshot: Dictionary) -> void:
-	pass
+func _rpc_snapshot(snapshot: Dictionary) -> void:
+	snapshot_received.emit(snapshot)
 
 ## Host -> all. The match ended.
 @rpc("authority", "call_remote", "reliable")
-func _rpc_match_concluded(_result: String) -> void:
-	pass
+func _rpc_match_concluded(result: String) -> void:
+	match_concluded.emit(result)
 
 ## Client(player): send a local action up to the host. Called by the interactive battle UI.
-## TODO(follow-up): rpc_id(1, "_rpc_submit_action", action).
-func submit_action(_action: Dictionary) -> void:
-	pass
+func submit_action(action: Dictionary) -> void:
+	if not multiplayer.has_multiplayer_peer():
+		return
+	_rpc_submit_action.rpc_id(1, action)
+
+## Viewer (player/spectator): ask the host for a fresh full snapshot. Called once when the viewer
+## enters the battle scene (initial render) and serves double duty for mid-match late joins —
+## the host replies by pushing a per-recipient snapshot to the requester.
+func request_initial_snapshot() -> void:
+	if not multiplayer.has_multiplayer_peer():
+		return
+	_rpc_request_snapshot.rpc_id(1)
+
+## Viewer -> Host. Runs on the host: pushes a current snapshot back to whoever asked. Allowed for
+## any peer so spectators (who never submit actions) can still pull their initial/late-join view.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_snapshot() -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	push_snapshot(multiplayer.get_remote_sender_id())

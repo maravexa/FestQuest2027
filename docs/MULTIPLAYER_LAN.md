@@ -20,12 +20,13 @@ Three features, as specified:
 | ENet host / join / spectate connection | ✅ done |
 | Lobby: roles, roster, ready, deck handshake, host Start | ✅ done |
 | Transition into the battle scene (all peers together) | ✅ done |
-| **Live, server-authoritative in-match board sync** | 🚧 **scaffold (follow-up)** — `net_match_bridge.gd` |
+| **Live, server-authoritative in-match board sync** | ✅ **done** — `net_match_bridge.gd` + host driver + viewer |
 
-The in-match sync is intentionally a scaffold: the existing match engine
-(`tcg_match_manager.gd`) is hardwired for player-vs-AI (the local player drives one side via
-`request_*` calls; the opponent side runs the AI synchronously), so making it
-server-authoritative is a focused, separate task. See **Follow-up** below.
+The host runs the real `TCGMatchManager`; player 1 plays on the normal local UI; the opponent
+side is driven by the remote player's relayed, validated actions instead of the AI; and the host
+streams per-recipient board snapshots to every viewer after each state-changing engine signal.
+See **Live match implementation** below for the design, the one architecture deviation, and the
+known limitations / verification status.
 
 ## Files
 
@@ -33,10 +34,10 @@ server-authoritative is a focused, separate task. See **Follow-up** below.
 |------|------|
 | `icons_tcg/scripts/net/lan_discovery.gd` | UDP beacon broadcast (host) + listen (browser). Port `9511`. |
 | `icons_tcg/scripts/net/multiplayer_session.gd` | ENet peer, roles, lobby roster, deck handshake, ready/start. Game port `9510`. |
-| `icons_tcg/scripts/net/net_match_bridge.gd` | In-match sync seam — snapshot/action schema + RPCs (**scaffold**). |
+| `icons_tcg/scripts/net/net_match_bridge.gd` | In-match sync seam — per-recipient snapshot push, action relay, conclude, late-join pull. |
 | `icons_tcg/scripts/multiplayer_browser_controller.gd` + `scenes/multiplayer_browser.tscn` | CS-style server browser. |
 | `icons_tcg/scripts/multiplayer_lobby_controller.gd` + `scenes/multiplayer_lobby.tscn` | Pre-match lobby. |
-| `icons_tcg/scripts/multiplayer_battle_view_controller.gd` + `scenes/multiplayer_battle_view.tscn` | Battle destination (foundation placeholder hosting the bridge). |
+| `icons_tcg/scripts/multiplayer_battle_view_controller.gd` + `scenes/multiplayer_battle_view.tscn` | Battle destination. Role-driven: HOST runs the authoritative `CardBattleController` + streams snapshots; PLAYER/SPECTATOR render snapshots (player also submits actions). |
 | `icons_tcg/scripts/tcg_main_controller.gd` | Owns the flow: browser → lobby → battle, plus session lifetime. |
 
 ## Architecture
@@ -88,21 +89,57 @@ Only one browser can bind the discovery port per machine, so two browsers on one
 scan. Hosting + browsing on a single machine is fine (the advertiser is send-only). Cross-machine
 LAN play — the target — is unaffected.
 
-## Follow-up — server-authoritative live match
+## Live match implementation — server-authoritative
 
-Implemented through `net_match_bridge.gd` (which documents the full snapshot/action schema):
+The four pieces, as built:
 
-1. **Host drives both sides.** On the host, run the real `TCGMatchManager`. Keep player 1 on
-   local UI. Replace the opponent's AI with the remote player's relayed actions: gate the
-   opponent's PLAY/COMBAT on `remote_action_received` instead of `_run_ai_play_phase` /
-   `_run_ai_combat`, validating each action against the current turn/phase.
-2. **Per-recipient snapshots.** After each state-changing match-manager signal, serialize a
-   public board snapshot **per recipient** (each player sees only their own hand; spectators see
-   neither) and push it via the bridge. Reference card instances by a stable per-match `inst` id
-   + `card_id` (resolved through `CardDatabase`, which every peer has).
-3. **Read-only viewers.** On clients/spectators, rebuild a read-only board from snapshots. The
-   `GameBoardController` already renders from a `TCGBoardState`, so reconstruct a display-only
-   board state from the snapshot and call `refresh_full_board()`. Add an `is_spectator` /
-   read-only guard to `CardBattleController` input handlers and hide the hand panel.
-4. **Determinism / late join.** Use the config `seed` for any shared RNG; gate spectator joins
-   mid-match by sending a full snapshot on connect.
+1. **Host drives both sides.** The battle-view controller, on the HOST, stands up a real
+   `CardBattleController` (reused unchanged — it already drives player 1 via `request_*` and
+   renders *every* match-manager signal regardless of which side acted). `TCGMatchManager` gains
+   an opt-in `remote_opponent` mode: when it is the opponent's turn the engine pauses
+   (`awaiting_remote_play` / `awaiting_remote_combat`) instead of running `_run_ai_play_phase` /
+   `_run_ai_combat`, and the host feeds in the remote player's relayed actions through new
+   `apply_remote_spawn / equip / special / end_play / attack / direct_attack / skip_combat`
+   methods. Each `apply_remote_*` guards on turn + phase + the awaiting flag and re-validates
+   legality (hand index, spawn cost, valid targets, can-attack) — illegal input is rejected. The
+   single-player / AI path is untouched (the flags default off).
+2. **Per-recipient snapshots.** `TCGCardInstance.to_net_view` / `from_net_view` and
+   `TCGBoardState.build_side_view` / `apply_display_side` (all additive) produce the
+   Variant-safe snapshot in `net_match_bridge.gd`. After each state-changing engine signal the
+   host coalesces a single `broadcast_snapshots()`; each PLAYER gets their own hand revealed and
+   the opponent's hidden; SPECTATORS get neither hand. Instances are referenced by a stable
+   per-match `inst` id the host assigns lazily, plus `card_id` resolved through `CardDatabase`.
+3. **Read-only viewers.** Clients/spectators rebuild a display-only `TCGBoardState` from each
+   snapshot and feed `GameBoardController.refresh_full_board()`. Display-only instances carry a
+   `net_display` flag so the effective-stat getters short-circuit to the authoritative values the
+   host sent (the viewer never re-derives stats it can't see). The PLAYER also gets an
+   interaction layer (hand strip + context action bar) that routes inputs through
+   `NetMatchBridge.submit_action`; spectators get no input.
+4. **Determinism / late join.** The host seeds the global RNG from `config.seed` at match setup,
+   so the authoritative simulation is reproducible (only the host simulates — clients never do,
+   so cross-peer RNG lockstep isn't required). Viewers pull a full snapshot on entry via
+   `request_initial_snapshot()`, which also serves mid-match late joins (the host replies with a
+   per-recipient snapshot to whoever asks).
+
+### Deviation from the original follow-up plan
+
+The follow-up prompt suggested adding an `is_spectator` read-only mode *inside*
+`CardBattleController`. Instead, viewers use a **purpose-built controller**
+(`multiplayer_battle_view_controller.gd`) layered on the self-contained `GameBoardController`.
+Retrofitting the 2358-line interactive controller into a snapshot consumer — in an environment
+with no Godot binary to compile against — carried a high risk of destabilising the working
+single-player engine. The dedicated viewer keeps all networked rendering/input out of the
+single-player path entirely.
+
+### Known limitations / next steps
+
+- **No Godot binary in this environment**, so every file was hand-reviewed for syntax, types,
+  signal signatures, and tab indentation, but the live flow has **not been run**. Expect the
+  client interaction layer (selection/targeting UX) to need runtime polish.
+- The remote opponent's interaction covers spawn / equip / special / end-play / attack / direct /
+  skip. Niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure) and an interactive mulligan are
+  **not** wired for the remote client yet (both sides auto-keep their opening hand in MP).
+- Snapshots are full board states; the optional incremental `log` (combat-text events) is sent
+  empty for now — viewers re-render the whole board each update instead of animating deltas.
+- Late-join still requires the joiner to already be in the battle scene; the lobby→battle
+  transition for a spectator that connects mid-match is a separate flow.
