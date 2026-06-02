@@ -9,7 +9,7 @@
 ##     state-changing engine signal the host streams a per-recipient board snapshot through the
 ##     NetMatchBridge — each PLAYER sees only their own hand, spectators see neither. The host also
 ##     paints both identity squares with the two accounts' usernames + avatars, and arms the
-##     30-second multiplayer turn clock.
+##     60-second multiplayer turn clock.
 ##   - PLAYER (guest): a CardBattleController in viewer mode — the same board/hand/chrome rebuilt
 ##     from snapshots, with a minimal interaction layer that relays spawn / equip / special /
 ##     end-play / attack / direct / skip up to the host. Nothing is simulated locally.
@@ -22,7 +22,7 @@ extends PanelContainer
 signal exit_requested
 
 ## Multiplayer turn clock: the maximum seconds a single turn may take before the host force-ends it.
-const MP_TURN_SECONDS: float = 30.0
+const MP_TURN_SECONDS: float = 60.0
 
 var session: MultiplayerSession = null
 var config: Dictionary = {}
@@ -42,6 +42,10 @@ var _snap_pending: bool = false
 ## Set by the play signals, attached per-recipient in _build_snapshot_for_peer, cleared after each
 ## broadcast. Empty means no new play to flash.
 var _pending_flash: Dictionary = {}
+## Combat damage tracers recorded (in host-perspective, board-relative fractions) since the last
+## broadcast. Each is remapped per-recipient in _build_snapshot_for_peer and attached as the
+## snapshot "log", then cleared. Lets viewers replay the host's damage arrows.
+var _pending_tracers: Array = []
 
 # --- Viewer state -------------------------------------------------------------
 ## The reused battle scene, in viewer mode (guest / spectator). Snapshots are fed straight in.
@@ -129,6 +133,9 @@ func _setup_host() -> void:
 
 	_host_battle = CardBattleController.new()
 	_host_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Relay the host's combat flash arrows to viewers as board-relative tracer events.
+	_host_battle.emit_net_tracers = true
+	_host_battle.net_tracer_fired.connect(_on_host_tracer)
 	add_child(_host_battle)
 
 	# A blank AIPersonality satisfies the engine's setup wiring; with remote_opponent the AI never
@@ -150,7 +157,7 @@ func _setup_host() -> void:
 	# the first turn begins.
 	var mm: TCGMatchManager = _host_battle.match_manager
 	if mm != null:
-		# Multiplayer-only: cap each turn at 30s so games can't stall (single-player stays untimed).
+		# Multiplayer-only: cap each turn at 60s so games can't stall (single-player stays untimed).
 		mm.turn_time_limit = MP_TURN_SECONDS
 		for sig: StringName in [
 			&"turn_started", &"phase_changed", &"creature_spawned", &"creature_killed",
@@ -178,8 +185,16 @@ func _flush_snapshots() -> void:
 	_snap_pending = false
 	if bridge != null and is_instance_valid(bridge):
 		bridge.broadcast_snapshots()
-	# The flash is one-shot: it rode along in the snapshots just sent, so clear it.
+	# The flash and tracers are one-shot: they rode along in the snapshots just sent, so clear them.
 	_pending_flash = {}
+	_pending_tracers = []
+
+## A combat flash arrow fired on the host's board (board-relative fractions). Buffer it for the next
+## snapshot and ensure a broadcast is scheduled — some tracers (momentum / splash) fire on a delay
+## after their triggering signal's snapshot already went out, so they need their own flush.
+func _on_host_tracer(event: Dictionary) -> void:
+	_pending_tracers.append(event)
+	_on_host_state_changed()
 
 ## Records the card a side just played so the next snapshot flashes it on the viewers' boards.
 func _record_flash(card: TCGCardInstance) -> void:
@@ -241,6 +256,20 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["your_turn"] = false
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
+
+	# Attach combat damage tracers, mapped to this recipient's perspective. The PLAYER (guest) sees
+	# the board vertically mirrored relative to the host, so flip the y fractions; the SPECTATOR
+	# shares the host's orientation (host on the bottom), so they pass through unchanged.
+	if not _pending_tracers.is_empty():
+		var flip: bool = role == MultiplayerSession.Role.PLAYER
+		var out_log: Array = []
+		for tr: Variant in _pending_tracers:
+			var ev: Dictionary = (tr as Dictionary).duplicate()
+			if flip:
+				ev["fy"] = 1.0 - float(ev.get("fy", 0.0))
+				ev["ty"] = 1.0 - float(ev.get("ty", 0.0))
+			out_log.append(ev)
+		snapshot["log"] = out_log
 
 	# Attach the just-played card to flash, mapped to this recipient's seat.
 	if not _pending_flash.is_empty():

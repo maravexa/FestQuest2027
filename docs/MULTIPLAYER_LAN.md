@@ -149,7 +149,17 @@ the flash for **both** sides via `GameBoardController.flash_card(is_player, card
 row gained a flash slot mirroring the opponent's — so a watcher can follow the action. A guest, like
 single-player, only flashes the opponent's plays.
 
-**Turn clock (MP only).** The host arms `TCGMatchManager.turn_time_limit = 30s`; the manager counts
+**Damage tracers (MP only).** The host's `CardBattleController` already draws a flash arrow for
+every combat hit, heal, cleanse, momentum hop, splash, and direct attack. Those all funnel through
+one choke point — `AttackArrowsOverlay.add_flash_arrow()` — which emits `flash_arrow_added`. On the
+host the controller normalizes each arrow's endpoints to board-relative (0..1) fractions and re-emits
+`net_tracer_fired`; the battle-view controller buffers them and attaches them to the next snapshot's
+`log`, remapped per recipient (the guest's board is vertically mirrored, so its y fractions are
+flipped; the spectator shares the host's orientation). Viewers replay each event as a flash arrow on
+their own board in `apply_snapshot` → `_viewer_replay_tracers`. Momentum / splash arrows fire on a
+short delay, so recording a tracer also schedules a fresh snapshot broadcast so it isn't missed.
+
+**Turn clock (MP only).** The host arms `TCGMatchManager.turn_time_limit = 60s`; the manager counts
 down during PLAY/COMBAT in `_process` and calls `force_end_turn()` on expiry, reusing the guarded
 `request_*` / `apply_remote_*` transitions. The remaining seconds ride in each snapshot
 (`turn_seconds_left`) and show in the bottom bar; viewers tick locally between snapshots for a
@@ -163,7 +173,8 @@ smooth countdown. Single-player leaves `turn_time_limit` at 0 (untimed).
 - The remote opponent's interaction covers spawn / equip / special / end-play / attack / direct /
   skip. Niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure) and an interactive mulligan are
   **not** wired for the remote client yet (both sides auto-keep their opening hand in MP).
-- Snapshots are full board states; the optional incremental `log` (combat-text events) is sent
-  empty for now — viewers re-render the whole board each update instead of animating deltas.
+- Snapshots are full board states; the `log` field now carries combat **damage tracers** (replayed
+  as flash arrows on viewers), but board state itself is still re-rendered wholesale each update
+  rather than animating per-creature deltas.
 - Late-join still requires the joiner to already be in the battle scene; the lobby→battle
   transition for a spectator that connects mid-match is a separate flow.
