@@ -594,6 +594,8 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	if result.get("dodged", false):
 		_combat_log.add_event("DODGE: %s evaded %s's attack!" % [target.definition.card_name, attacker.definition.card_name], "keywords")
 		_log_keyword_events(result)
+		if target != null:
+			_spawn_dodge_text(_game_board.get_card_global_center(target))
 		_refresh_all()
 		return
 	# Handle immunity (ROTBORN)
@@ -752,6 +754,9 @@ func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstan
 		if t != null:
 			_combat_log.add_event("Momentum: %s chains to %s!" % [
 				attacker.definition.card_name, t.definition.card_name], "combat")
+		# Light-gray DODGE text when a chain hop is evaded instead of taking damage.
+		if cr.get("type", "") == "dodged" and t != null:
+			_spawn_dodge_text(_game_board.get_card_global_center(t))
 		# Flash arrow for each chain hop using the attacker's element
 		if _attack_arrows_overlay != null:
 			var hop_target_pos: Vector2
@@ -784,6 +789,7 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	if result.get("dodged", false):
 		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target.definition.card_name, attacker.definition.card_name], "keywords")
 		_log_keyword_events(result)
+		_spawn_dodge_text(to_pos)
 		_refresh_all()
 		return
 
@@ -923,6 +929,16 @@ func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.Crea
 # ---------------------------------------------------------------------------
 # Floating text helpers
 # ---------------------------------------------------------------------------
+
+## Light-gray color used for the "DODGE" floating text. The FloatingCombatText
+## overlay automatically gives light colors a black outline.
+const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
+
+## Floats a light-gray "DODGE" indicator at a creature's position whenever it
+## evades an attack instead of taking damage.
+func _spawn_dodge_text(global_pos: Vector2) -> void:
+	if _floating_combat_text != null and global_pos != Vector2.ZERO:
+		_floating_combat_text.spawn_text(global_pos, "DODGE", DODGE_TEXT_COLOR, 1.0)
 
 func _get_floating_text_color(element: Constants.ElementType) -> Color:
 	match element:
