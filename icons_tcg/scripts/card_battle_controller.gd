@@ -2043,7 +2043,12 @@ func _show_quit_confirmation() -> void:
 	if _quit_confirm == null:
 		_quit_confirm = ConfirmationDialog.new()
 		_quit_confirm.title = "Quit Match"
-		_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nYour progress in this match will be lost."
+		# Quitting an in-progress Campaign match counts as a defeat and charges the same doubloon
+		# loss penalty a played-out loss would — warn the player so the cost isn't a surprise.
+		if is_campaign_mode:
+			_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nQuitting counts as a defeat — you'll lose doubloons as a loss penalty."
+		else:
+			_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nYour progress in this match will be lost."
 		_quit_confirm.get_ok_button().text = "Quit"
 		_quit_confirm.get_cancel_button().text = "Keep Playing"
 		# Stay interactive even if a parent layer pauses the scene tree.

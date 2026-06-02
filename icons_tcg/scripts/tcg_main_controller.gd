@@ -52,6 +52,18 @@ var _reward_multiplier: float = 1.0
 ## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
 var _campaign_tier_id: String = ""
 
+## Campaign loss penalty. Losing a Campaign match (any tier) deducts doubloons so players
+## can't bail out of a losing match for free. The penalty is LOSS_PENALTY_FRACTION (40%) of
+## the win-reward range, rolled randomly across that scaled range and then multiplied by the
+## same tier multiplier a win would have used. Quickplay/Sandbox losses are never penalized.
+const LOSS_PENALTY_FRACTION: float = 0.4
+
+## The full doubloon win-reward range before the tier multiplier — the floor of the lowest
+## HP band and the full-health ceiling produced by _compute_base_reward (an HP-scaled 15–50).
+## The loss penalty draws a random value across 40% of this same range.
+const WIN_REWARD_MIN: int = 15
+const WIN_REWARD_MAX: int = 50
+
 @onready var _icons_word: Label = $Frame/Row/ContentColumn/TitleRow/IconsWord
 @onready var _amp_word: Label = $Frame/Row/ContentColumn/TitleRow/AmpWord
 @onready var _minions_word: Label = $Frame/Row/ContentColumn/TitleRow/MinionsWord
@@ -545,6 +557,14 @@ func _on_battle_finished(result: String, action: String) -> void:
 		_stats().record_match_result(false)
 		if _campaign_mode and _campaign_tier_id != "":
 			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+			# Quitting a Campaign match mid-game is still a loss, so it pays the same defeat penalty
+			# (40% of the win range, scaled by tier) — otherwise forfeiting would be a free way to
+			# dodge the cost of losing, which is exactly what this penalty discourages. The player
+			# was warned of the cost on the quit-confirmation dialog. Clamped to their balance so it
+			# can never push doubloons negative.
+			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_doubloons_raw())
+			if penalty > 0:
+				CurrencyMgr.spend_doubloons(penalty)
 
 	# Exiting a gamemode after a win or loss is a checkpoint for new achievements: by now the
 	# match's wins/losses, damage, and elemental tallies have all been folded into StatsMgr.
@@ -644,7 +664,27 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:
+		# Not a win. A Campaign defeat is charged a loss penalty (40% of the win range); every
+		# other non-win (Quickplay loss, draw, sandbox) costs nothing. The penalty is clamped to
+		# the player's current balance so it can never push doubloons negative, and the signed,
+		# negative amount actually deducted is returned so the defeat screen can display it.
+		if _campaign_mode and match_manager != null \
+				and match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
+			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_doubloons_raw())
+			if penalty > 0:
+				CurrencyMgr.spend_doubloons(penalty)
+				return -penalty
 		return 0
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
 	CurrencyMgr.add_doubloons(reward)
 	return reward
+
+## Rolls the doubloon penalty for a lost Campaign match: a random value across 40% of the
+## win-reward range, scaled by the active tier multiplier (the same multiplier a win would
+## have used). Returns a positive amount to deduct. Penalizing losses discourages players
+## from quitting or throwing matches to dodge the cost of a defeat.
+func _compute_loss_penalty() -> int:
+	var penalty_min: int = int(round(WIN_REWARD_MIN * LOSS_PENALTY_FRACTION))
+	var penalty_max: int = int(round(WIN_REWARD_MAX * LOSS_PENALTY_FRACTION))
+	var base: int = randi_range(penalty_min, penalty_max)
+	return maxi(int(round(base * _reward_multiplier)), 0)

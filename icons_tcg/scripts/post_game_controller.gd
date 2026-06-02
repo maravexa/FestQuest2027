@@ -86,8 +86,9 @@ func _build_ui() -> void:
 	_subtitle_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	vbox.add_child(_subtitle_label)
 
-	# Doubloon reward earned this match (Quickplay wins only). Hidden by default;
-	# show_results() reveals it when a positive reward was just paid out.
+	# Doubloon delta for this match — a reward earned (gold) or a Campaign loss penalty
+	# charged (red). Hidden by default; show_results() reveals it when the match settled
+	# a non-zero doubloon change.
 	_reward_label = Label.new()
 	_reward_label.add_theme_font_size_override("font_size", 16)
 	_reward_label.add_theme_color_override("font_color", Color("#FFD24A"))
@@ -224,9 +225,17 @@ func show_results(
 	var o_name: String = Constants.GUILD_DISPLAY_NAMES.get(opponent_guild, "?")
 	_subtitle_label.text = "%s vs %s — %d turns" % [p_name, o_name, turn_count]
 
-	# Doubloon reward (Quickplay wins pay out the moment the match concludes).
+	# Doubloon delta for this match, settled the moment the match concluded. A positive value
+	# is a reward paid out (Quickplay win, or a Campaign win before the slot machine takes over
+	# the readout below); a negative value is a Campaign loss penalty deducted from the player's
+	# purse. Zero hides the line entirely.
 	if doubloons_won > 0:
 		_reward_label.text = "+%d Doubloons" % doubloons_won
+		_reward_label.add_theme_color_override("font_color", Color("#FFD24A"))
+		_reward_label.visible = true
+	elif doubloons_won < 0:
+		_reward_label.text = "-%d Doubloons" % absi(doubloons_won)
+		_reward_label.add_theme_color_override("font_color", Color("#FF6B6B"))
 		_reward_label.visible = true
 	else:
 		_reward_label.visible = false
