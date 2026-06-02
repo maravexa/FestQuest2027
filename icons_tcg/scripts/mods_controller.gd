@@ -1,8 +1,8 @@
 ## ModsController — the Mods submenu, reached from the Icons & Minions splash via the MODS
 ## button. It clones the main menu's format (a "MODS" title above a column of equal,
 ## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
-## top bar. Its buttons launch the three modding/free-play tools — Sandbox Mode, Deck
-## Editor, Card Editor — by emitting signals the host (TCGMainController) acts on, so the
+## top bar. Its buttons launch the four modding/free-play tools — Sandbox Mode, Deck
+## Editor, Card Editor, Developer Console — by emitting signals the host (TCGMainController) acts on, so the
 ## actual launch/return flow stays in one place. Hosted as a child of TCGMainController,
 ## which shows/hides its menu and listens for back_requested; it never frees itself or
 ## touches the parent layer directly.
@@ -13,6 +13,7 @@ signal back_requested
 signal sandbox_requested
 signal deck_editor_requested
 signal card_editor_requested
+signal console_requested
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -67,15 +68,9 @@ func _build_ui() -> void:
 	editor_btn.pressed.connect(func() -> void: card_editor_requested.emit())
 	column.add_child(editor_btn)
 
-	# A blank, invisible button between Card Editor and Back. It occupies an equal slot in the
-	# column so the four real buttons keep the same height/spacing as the five-button main menu
-	# and Back sits at the bottom — but it draws nothing and ignores input.
-	var spacer_btn: Button = _make_button("")
-	spacer_btn.disabled = true
-	spacer_btn.focus_mode = Control.FOCUS_NONE
-	spacer_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer_btn.modulate = Color(1, 1, 1, 0)
-	column.add_child(spacer_btn)
+	var console_btn: Button = _make_button("DEVELOPER CONSOLE")
+	console_btn.pressed.connect(func() -> void: console_requested.emit())
+	column.add_child(console_btn)
 
 	var back_btn: Button = _make_button("BACK")
 	# BACK reads as the leave action: grey fill, red border + text.
@@ -84,7 +79,7 @@ func _build_ui() -> void:
 	column.add_child(back_btn)
 
 	# One large, responsive font size shared by every button.
-	MenuStyle.normalize_button_fonts([sandbox_btn, deck_btn, editor_btn, back_btn], 120, 16)
+	MenuStyle.normalize_button_fonts([sandbox_btn, deck_btn, editor_btn, console_btn, back_btn], 120, 16)
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of the menu.
 	add_child(ProfileBar.new())

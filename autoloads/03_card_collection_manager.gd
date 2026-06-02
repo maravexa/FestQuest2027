@@ -63,6 +63,24 @@ func grant_starter_collection(deck_path: String) -> void:
 # Card ownership
 # ---------------------------------------------------------------------------
 
+## Dev/cheat: grants `copies` of every card in the database, unlocking the full collection.
+## Routes through add_card (invariant #4) but suspends per-card disk writes so the whole grant
+## is a single save instead of one write per copy. Returns the number of distinct cards granted.
+func grant_all_cards(copies: int, source: String) -> int:
+	if copies <= 0:
+		return 0
+	var granted: int = 0
+	_suspend_autosave = true
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if card.id == &"":
+			continue
+		for _i: int in range(copies):
+			add_card(card.id, source)
+		granted += 1
+	_suspend_autosave = false
+	_save_to_disk()
+	return granted
+
 ## Adds one copy of a card to the collection. Emits card_added.
 func add_card(id: StringName, source: String) -> void:
 	if owned_cards.has(id):

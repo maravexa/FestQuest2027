@@ -447,6 +447,29 @@ func is_tier_unlocked(tier_id: String) -> bool:
 	var req: Dictionary = TIER_PREREQS[tier_id]
 	return get_campaign_wins(req["tier"]) >= int(req["wins"])
 
+## Dev/cheat: force-unlocks a Campaign tier (and every tier beneath it) by satisfying the
+## win prerequisites along the unlock chain. Walks Common → Odd → Rare → Exotic → Tournament up
+## to the target and, for each tier that has a prereq, tops up the prerequisite tier's win count
+## to the required threshold so is_tier_unlocked() reports true for the whole chain. Existing
+## wins above a threshold are left untouched. Used by the developer console; unknown tier_ids
+## are ignored. Persists once and emits stats_changed.
+func unlock_campaign_tier(tier_id: String) -> void:
+	const ORDER: Array[String] = ["common", "odd", "rare", "exotic", "tournament"]
+	var target_index: int = ORDER.find(tier_id)
+	if target_index < 0:
+		return
+	for i: int in range(target_index + 1):
+		var t: String = ORDER[i]
+		if not TIER_PREREQS.has(t):
+			continue
+		var req: Dictionary = TIER_PREREQS[t]
+		var prereq_tier: String = str(req["tier"])
+		var need: int = int(req["wins"])
+		if get_campaign_wins(prereq_tier) < need:
+			_campaign_wins[prereq_tier] = need
+	_save_to_disk()
+	stats_changed.emit()
+
 ## Human-readable prerequisite for a locked tier, with current progress
 ## (e.g. "Win 5 Odd matches (2/5)"). Returns "" for always-unlocked tiers.
 func get_unlock_requirement_text(tier_id: String) -> String:
