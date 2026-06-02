@@ -783,12 +783,21 @@ static func _resurrect_from_graveyard(
 
 
 ## Steal gear from target in random order: 1st piece always, 2nd 50%, 3rd 10%.
+## Stolen gear is stripped from the target (reversing its stat bonuses), re-homed to the
+## thief (owner + controller flipped so it lives in the thief's hand and later routes to the
+## thief's graveyard), and appended to the thief's hand. The target creature and the list of
+## stolen gear names are recorded on `results` so the UI can log each theft and float a
+## "STEAL" indicator over the victim.
 static func _steal_gear(
 	target: TCGCardInstance,
 	is_player: bool,
 	board_state: TCGBoardState,
 	results: Dictionary
 ) -> void:
+	results["special_effect"] = "steal"
+	results["steal_target"] = target
+	results["stolen_gear_names"] = [] as Array[String]
+
 	var all_gear: Array[TCGCardInstance] = []
 	if target.equipped_weapon:
 		all_gear.append(target.equipped_weapon)
@@ -801,7 +810,6 @@ static func _steal_gear(
 	all_gear.shuffle()
 
 	if all_gear.is_empty():
-		results["special_effect"] = "steal"
 		return
 
 	var steal_chances: Array[float] = [1.0, 0.5, 0.1]
@@ -811,9 +819,13 @@ static func _steal_gear(
 		if randf() < steal_chances[i]:
 			var gear_card: TCGCardInstance = all_gear[i]
 			if target.strip_gear(gear_card):
+				# The gear now belongs to the thief — flip ownership so it sits in the thief's
+				# hand and later graveyards to the thief's side rather than the victim's.
+				gear_card.owner_is_player = is_player
+				gear_card.controller_is_player = is_player
 				hand.append(gear_card)
+				results["stolen_gear_names"].append(gear_card.definition.card_name)
 				results["targets_hit"].append({
 					"creature": target,
 					"stolen_gear": gear_card.definition.card_name,
 				})
-	results["special_effect"] = "steal"

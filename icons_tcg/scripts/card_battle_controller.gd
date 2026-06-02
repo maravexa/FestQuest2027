@@ -545,11 +545,31 @@ func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void
 		_game_board.flash_opponent_card(gear)
 	_refresh_all()
 
-func _on_special_played(card: TCGCardInstance, _result: Dictionary) -> void:
+func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
+	if result.get("special_effect", "") == "steal":
+		_log_steal_result(card, result)
 	_refresh_all()
+
+## Logs the outcome of a Steal special — which gear was taken from which creature — and
+## floats a "STEAL" indicator over the victim for each piece taken. Mirrors the DODGE/RESIST
+## floating text. When the target carried no gear, a single "nothing to steal" line is logged.
+func _log_steal_result(card: TCGCardInstance, result: Dictionary) -> void:
+	var target: TCGCardInstance = result.get("steal_target")
+	var stolen: Array = result.get("stolen_gear_names", [])
+	var thief: String = "You" if card.owner_is_player else "Opponent"
+	var target_name: String = target.definition.card_name if target != null else "the target"
+	if stolen.is_empty():
+		_combat_log.add_event("STEAL: %s had no gear for %s to take" % [
+			target_name, thief], "specials")
+		return
+	for gear_name: String in stolen:
+		_combat_log.add_event("STEAL: %s stole %s from %s" % [
+			thief, gear_name, target_name], "specials")
+	if target != null:
+		_spawn_steal_text(_game_board.get_card_global_center(target))
 
 func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
 	var hits: Array = result.get("targets_hit", [])
@@ -939,6 +959,16 @@ const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
 func _spawn_dodge_text(global_pos: Vector2) -> void:
 	if _floating_combat_text != null and global_pos != Vector2.ZERO:
 		_floating_combat_text.spawn_text(global_pos, "DODGE", DODGE_TEXT_COLOR, 1.0)
+
+## Pure-black color for the "STEAL" floating text. The FloatingCombatText overlay gives
+## dark colors a white outline automatically, yielding black text with a white border.
+const STEAL_TEXT_COLOR: Color = Color("#000000")
+
+## Floats a black "STEAL" indicator (white outline) over a creature whenever the Steal
+## special strips gear from it. Mirrors the DODGE/RESIST floating text.
+func _spawn_steal_text(global_pos: Vector2) -> void:
+	if _floating_combat_text != null and global_pos != Vector2.ZERO:
+		_floating_combat_text.spawn_text(global_pos, "STEAL", STEAL_TEXT_COLOR, 1.0)
 
 func _get_floating_text_color(element: Constants.ElementType) -> Color:
 	match element:
