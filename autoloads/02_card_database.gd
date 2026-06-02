@@ -3,6 +3,10 @@
 extends Node
 
 const CARD_ART_BASE_PATH := "res://assets/card_art/"
+const CARD_DIR := "res://shared/data/cards/"
+# Injected into the PCK at export time by addons/card_manifest. Keep in sync with
+# manifest_export_plugin.gd (CARD_DIR + MANIFEST_PATH).
+const MANIFEST_PATH := "res://shared/data/cards/card_manifest.json"
 const _DEBUG := false  # Set true to print startup diagnostics to the Output panel
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
@@ -31,7 +35,16 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _load_all_cards() -> void:
-	_scan_directory("res://shared/data/cards/")
+	# Editor: live directory scan (no .tres.remap on disk → instant auto-discovery
+	# of new cards). Export: the directory scan returns *.tres.remap entries and
+	# matches nothing, so load from the injected path manifest instead.
+	if OS.has_feature("editor"):
+		_load_from_directory(CARD_DIR)
+	else:
+		_load_from_manifest()
+
+func _load_from_directory(path: String) -> void:
+	_scan_directory(path)
 
 func _scan_directory(path: String) -> void:
 	var dir: DirAccess = DirAccess.open(path)
@@ -49,14 +62,45 @@ func _scan_directory(path: String) -> void:
 			_scan_directory(full_path)
 		elif entry.ends_with(".tres"):
 			var res: Resource = ResourceLoader.load(full_path)
-			if res is CardDefinition:
-				var card: CardDefinition = res as CardDefinition
-				if card.id == &"":
-					push_warning("CardDatabase: card at '%s' has no id, skipping" % full_path)
-				else:
-					_cards[card.id] = card
+			_register_card(res, full_path)
 		entry = dir.get_next()
 	dir.list_dir_end()
+
+# Export path: load by explicit res:// path. ResourceLoader.load() follows the
+# .tres.remap, so this works in the packed build where the dir scan cannot.
+func _load_from_manifest() -> void:
+	if not FileAccess.file_exists(MANIFEST_PATH):
+		push_error("CardDatabase: FATAL: manifest missing at %s — exported build will have ZERO cards. Was the Card Manifest plugin enabled at export time?" % MANIFEST_PATH)
+		return
+	var f: FileAccess = FileAccess.open(MANIFEST_PATH, FileAccess.READ)
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or not data.has("paths"):
+		push_error("CardDatabase: FATAL: manifest malformed at %s" % MANIFEST_PATH)
+		return
+	var loaded: int = 0
+	for p in data["paths"]:
+		var res: Resource = ResourceLoader.load(p)
+		if res == null:
+			push_warning("CardDatabase: manifest path failed to load: %s" % p)
+			continue
+		if _register_card(res, p):
+			loaded += 1
+	print("CardDatabase: Loaded %d/%d cards from manifest." % [loaded, data["paths"].size()])
+	if loaded == 0:
+		push_error("CardDatabase: FATAL: manifest had paths but ZERO loaded — likely a CardDefinition script/sub-resource binding failure in export.")
+
+# Shared registration — identical for the editor scan and the manifest loader.
+# Returns true when a card was registered. Behavior preserved byte-for-byte from
+# the original inline scan logic (type check + empty-id guard + keyed by card.id).
+func _register_card(res: Resource, source_path: String) -> bool:
+	if res is CardDefinition:
+		var card: CardDefinition = res as CardDefinition
+		if card.id == &"":
+			push_warning("CardDatabase: card at '%s' has no id, skipping" % source_path)
+			return false
+		_cards[card.id] = card
+		return true
+	return false
 
 # ---------------------------------------------------------------------------
 # Public API
