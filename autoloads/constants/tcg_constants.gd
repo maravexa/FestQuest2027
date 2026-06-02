@@ -123,6 +123,9 @@ const KEYWORDS: Array[StringName] = [
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+	# Graveyard recycle — like GRAVE_ROB but returns a card from a graveyard to hand instead of
+	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
+	&"RECYCLE", &"REUSE",
 	# S26 — Crimson Cove
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
@@ -169,6 +172,8 @@ const ALL_KEYWORDS: Array[StringName] = [
 	# Special effect keywords
 	&"MASS_DISPEL", &"CHAIN_DAMAGE", &"AOE_MAX_HP", &"AOE_CLEANSE_HEAL",
 	&"STUN_AND_HEAL", &"EXECUTE", &"GRAVE_ROB", &"SACRIFICE_DAMAGE",
+	# Graveyard recycle (GEAR-only RECYCLE; GEAR + SPECIAL REUSE)
+	&"RECYCLE", &"REUSE",
 	# Code-only keywords (not in KEYWORDS but checked in combat logic)
 	&"RANGED", &"REFLECT_MELEE",
 	# Deprecated aliases — migrated to parameterized DODGE (dodge_chance), kept for mod validation

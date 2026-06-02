@@ -12,9 +12,9 @@ damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Fury"
-description = "+1 SPD"
-keyword = &"FURY"
+ability_name = "Recycle"
+description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -31,7 +31,7 @@ id = &"tf_recycler_angie"
 card_name = "Recycler Angie"
 rarity = 3
 card_class = 0
-subclass = "Fury"
+subclass = "Recycler"
 faction = 2
 hp = 4
 attack = 2
