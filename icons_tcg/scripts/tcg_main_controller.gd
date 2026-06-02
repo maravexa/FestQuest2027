@@ -28,6 +28,9 @@ const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
 const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
+const MULTIPLAYER_BROWSER_PATH: String = "res://icons_tcg/scenes/multiplayer_browser.tscn"
+const MULTIPLAYER_LOBBY_PATH: String = "res://icons_tcg/scenes/multiplayer_lobby.tscn"
+const MULTIPLAYER_BATTLE_VIEW_PATH: String = "res://icons_tcg/scenes/multiplayer_battle_view.tscn"
 
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
@@ -95,6 +98,14 @@ var _campaign_instance: Control = null
 var _mods_instance: Control = null
 var _dev_console_instance: Control = null
 
+## Multiplayer (LAN) flow. The session node is reparented to /root (fixed name) so RPC paths
+## match across peers; it persists across the browser → lobby → battle transitions and is torn
+## down when the player backs out of the multiplayer flow entirely.
+var _mp_session: MultiplayerSession = null
+var _mp_browser_instance: Control = null
+var _mp_lobby_instance: Control = null
+var _mp_battle_instance: Control = null
+
 func _ready() -> void:
 	_setup_tcg_menu_styling()
 	_profile_bar = ProfileBar.new()
@@ -110,6 +121,7 @@ func _ready() -> void:
 	_achievements().check_all()
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
+	_multiplayer_btn.pressed.connect(_on_multiplayer_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 
@@ -145,33 +157,9 @@ func _setup_tcg_menu_styling() -> void:
 	# EXIT reads as the destructive/leave action: red fill, white border + text.
 	MenuStyle.style_exit_button(_exit_btn)
 
-	# MULTIPLAYER is a disabled stub: greyed out with a small gold "Under Development"
-	# subtitle parked at the button's lower-left.
-	MenuStyle.style_disabled_button(_multiplayer_btn)
-	_add_under_development_subtitle(_multiplayer_btn)
-
 	# Normalize the text to one responsive size shared by every button, scaled to 85%
 	# (15% smaller than the previous full-size fit).
 	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
-
-## Overlays a small gold "Under Development" caption at the lower-left of a stub button,
-## marking it as a placeholder for a feature that isn't wired up yet.
-func _add_under_development_subtitle(button: Button) -> void:
-	var subtitle: Label = Label.new()
-	subtitle.text = "Under Development"
-	subtitle.add_theme_font_size_override("font_size", 24)
-	subtitle.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
-	subtitle.add_theme_constant_override("outline_size", 3)
-	subtitle.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Stretch across the button but draw the caption at the lower-left, inset to match the
-	# menu-button content margins so it tucks under the "MULTIPLAYER" label.
-	subtitle.set_anchors_preset(Control.PRESET_FULL_RECT)
-	subtitle.offset_left = 20
-	subtitle.offset_bottom = -6
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	button.add_child(subtitle)
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:
@@ -201,6 +189,9 @@ func _on_quickplay_pressed() -> void:
 	_reward_multiplier = 1.0
 	_show_guild_select()
 
+func _on_multiplayer_pressed() -> void:
+	_show_multiplayer_browser()
+
 func _on_mods_pressed() -> void:
 	_show_mods()
 
@@ -222,6 +213,16 @@ func _on_back_pressed() -> void:
 ## running this reports the event consumed without navigating away.
 func handle_back() -> bool:
 	if _battle_instance != null:
+		return true
+	# Multiplayer flow, deepest first: battle view → lobby → browser.
+	if _mp_battle_instance != null:
+		_on_mp_battle_exit()
+		return true
+	if _mp_lobby_instance != null:
+		_on_mp_lobby_back()
+		return true
+	if _mp_browser_instance != null:
+		_on_mp_browser_back()
 		return true
 	if _guild_select_instance != null:
 		_on_guild_select_back()
@@ -311,6 +312,103 @@ func _on_dev_console_back() -> void:
 	if _dev_console_instance:
 		_dev_console_instance.queue_free()
 		_dev_console_instance = null
+	_restore_after_submenu()
+
+# ---------------------------------------------------------------------------
+# Multiplayer (LAN) flow: server browser → lobby → networked battle view
+#
+# The MultiplayerSession owns the ENet peer + LAN advertising for the whole flow. It is
+# reparented to /root under a fixed name so every peer resolves the same RPC node path, and so
+# it keeps running even while a parent layer is process-disabled. It is created lazily when the
+# browser opens and torn down when the player leaves the flow entirely (browser/battle Back),
+# but survives the browser → lobby → battle transitions in between.
+# ---------------------------------------------------------------------------
+
+func _ensure_mp_session() -> void:
+	if _mp_session != null and is_instance_valid(_mp_session):
+		return
+	_mp_session = MultiplayerSession.new()
+	_mp_session.name = String(MultiplayerSession.SESSION_NODE_NAME)
+	get_tree().root.call_deferred("add_child", _mp_session)
+
+func _teardown_mp_session() -> void:
+	if _mp_session != null and is_instance_valid(_mp_session):
+		_mp_session.leave()
+		_mp_session.queue_free()
+	_mp_session = null
+
+func _show_multiplayer_browser() -> void:
+	_hide_current_menu()
+	_ensure_mp_session()
+
+	var scene: PackedScene = load(MULTIPLAYER_BROWSER_PATH)
+	if scene == null:
+		push_warning("TCGMainController: could not load multiplayer_browser.tscn")
+		_teardown_mp_session()
+		_restore_after_submenu()
+		return
+
+	_mp_browser_instance = scene.instantiate()
+	_mp_browser_instance.session = _mp_session
+	add_child(_mp_browser_instance)
+	_mp_browser_instance.back_requested.connect(_on_mp_browser_back)
+	_mp_browser_instance.lobby_entered.connect(_show_multiplayer_lobby)
+
+func _on_mp_browser_back() -> void:
+	if _mp_browser_instance:
+		_mp_browser_instance.queue_free()
+		_mp_browser_instance = null
+	_teardown_mp_session()
+	_restore_after_submenu()
+
+func _show_multiplayer_lobby() -> void:
+	if _mp_browser_instance:
+		_mp_browser_instance.queue_free()
+		_mp_browser_instance = null
+
+	var scene: PackedScene = load(MULTIPLAYER_LOBBY_PATH)
+	if scene == null:
+		push_warning("TCGMainController: could not load multiplayer_lobby.tscn")
+		_on_mp_browser_back()
+		return
+
+	_mp_lobby_instance = scene.instantiate()
+	_mp_lobby_instance.session = _mp_session
+	add_child(_mp_lobby_instance)
+	_mp_lobby_instance.back_requested.connect(_on_mp_lobby_back)
+	_mp_lobby_instance.match_started.connect(_on_mp_match_started)
+
+func _on_mp_lobby_back() -> void:
+	if _mp_lobby_instance:
+		_mp_lobby_instance.queue_free()
+		_mp_lobby_instance = null
+	# Leaving the lobby disconnects but stays in the multiplayer flow — return to the browser.
+	if _mp_session != null and is_instance_valid(_mp_session):
+		_mp_session.leave()
+	_show_multiplayer_browser()
+
+func _on_mp_match_started(config: Dictionary) -> void:
+	if _mp_lobby_instance:
+		_mp_lobby_instance.queue_free()
+		_mp_lobby_instance = null
+
+	var scene: PackedScene = load(MULTIPLAYER_BATTLE_VIEW_PATH)
+	if scene == null:
+		push_warning("TCGMainController: could not load multiplayer_battle_view.tscn")
+		_on_mp_browser_back()
+		return
+
+	_mp_battle_instance = scene.instantiate()
+	_mp_battle_instance.session = _mp_session
+	_mp_battle_instance.config = config
+	add_child(_mp_battle_instance)
+	_mp_battle_instance.exit_requested.connect(_on_mp_battle_exit)
+
+func _on_mp_battle_exit() -> void:
+	if _mp_battle_instance:
+		_mp_battle_instance.queue_free()
+		_mp_battle_instance = null
+	_teardown_mp_session()
 	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------
