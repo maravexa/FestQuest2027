@@ -198,7 +198,7 @@ func _on_host_pressed() -> void:
 		return
 	var player_name: String = _player_name()
 	var srv_name: String = "%s's Game" % player_name
-	var err: int = session.host_game(srv_name, player_name, _deck_ids(deck), _deck_guild(deck))
+	var err: int = session.host_game(srv_name, player_name, _deck_ids(deck), _deck_guild(deck), _player_pic())
 	if err != OK:
 		_status.text = "Could not start a server (port %d may be busy)." % MultiplayerSession.GAME_PORT
 		return
@@ -228,7 +228,7 @@ func _attempt_join(as_spectator: bool) -> void:
 	var address: String = String(server.get("address", ""))
 	_status.text = "Connecting to %s…" % String(server.get("name", address))
 	_set_actions_enabled(false)
-	var err: int = session.join_game(address, as_spectator, _player_name(), deck_ids, guild)
+	var err: int = session.join_game(address, as_spectator, _player_name(), deck_ids, guild, _player_pic())
 	if err != OK:
 		_status.text = "Could not connect to %s." % address
 		_set_actions_enabled(true)
@@ -317,3 +317,12 @@ func _player_name() -> String:
 		if uname != "":
 			return uname
 	return "Player"
+
+## The local account's profile-picture card id (as a String for the wire), or "" if none. Sent in
+## the handshake so the opponent and spectators can paint this player's identity square with the
+## account avatar instead of the deck's faction face.
+func _player_pic() -> String:
+	var profile: Node = get_node_or_null("/root/ProfileMgr")
+	if profile != null and profile.has_method("get_profile_picture"):
+		return String(profile.get_profile_picture())
+	return ""

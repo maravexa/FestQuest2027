@@ -94,6 +94,15 @@ var awaiting_remote_play: bool = false
 ## attacks. Gates apply_remote_attack/direct_attack/skip_combat.
 var awaiting_remote_combat: bool = false
 
+## LAN multiplayer turn clock: the maximum seconds a single turn's decision phases (PLAY + COMBAT)
+## may take before the engine force-ends the turn. 0 disables it entirely, so single-player /
+## campaign / sandbox turns are untimed. Set by the host's battle view for MP matches only.
+var turn_time_limit: float = 0.0
+## Seconds left on the current turn's clock (only meaningful while turn_time_limit > 0).
+var _turn_time_left: float = 0.0
+## True while the clock is actively counting down (reset each turn, cleared once it forces an end).
+var _turn_timing_active: bool = false
+
 ## Match statistics for post-game display.
 var match_stats: Dictionary = {
 	"player_damage_dealt": 0,
@@ -318,9 +327,53 @@ func _begin_turn() -> void:
 		is_player_turn = (current_turn % 2 == 0)
 	active_spawn_points = 0
 	active_specials_played = 0
+	# (Re)arm the multiplayer turn clock for the side about to play.
+	_turn_time_left = turn_time_limit
+	_turn_timing_active = turn_time_limit > 0.0
 	turn_started.emit(current_turn, is_player_turn)
 
 	_execute_draw_phase()
+
+# ---------------------------------------------------------------------------
+# Turn clock (LAN multiplayer only — turn_time_limit > 0)
+# ---------------------------------------------------------------------------
+
+## Seconds left on the current turn (always 0 when the clock is disabled). Read by the battle view
+## to render the countdown, and streamed to viewers in each board snapshot.
+func get_turn_time_left() -> float:
+	return _turn_time_left if turn_time_limit > 0.0 else -1.0
+
+func _process(delta: float) -> void:
+	if turn_time_limit <= 0.0 or not _turn_timing_active:
+		return
+	if match_state != MatchState.IN_PROGRESS:
+		return
+	# Only the interactive phases (PLAY / COMBAT) burn the clock — DRAW and END are automatic and
+	# resolve in the same frame, so they shouldn't eat a player's thinking time.
+	if current_phase != Constants.TurnPhase.PLAY and current_phase != Constants.TurnPhase.COMBAT:
+		return
+	_turn_time_left -= delta
+	if _turn_time_left <= 0.0:
+		_turn_time_left = 0.0
+		_turn_timing_active = false
+		force_end_turn()
+
+## Force-ends the current turn when its clock runs out, reusing the already-guarded phase
+## transitions so the same path runs whether it's the local player's turn or the remote opponent's.
+## A timeout mid-PLAY skips straight through combat to the end phase.
+func force_end_turn() -> void:
+	if match_state != MatchState.IN_PROGRESS:
+		return
+	if is_player_turn:
+		if current_phase == Constants.TurnPhase.PLAY:
+			request_end_play_phase()
+		if current_phase == Constants.TurnPhase.COMBAT:
+			request_skip_combat()
+	else:
+		if current_phase == Constants.TurnPhase.PLAY:
+			apply_remote_end_play()
+		if current_phase == Constants.TurnPhase.COMBAT:
+			apply_remote_skip_combat()
 
 # ---------------------------------------------------------------------------
 # DRAW phase — automatic, no player decisions

@@ -9,6 +9,7 @@ var _info_label: Label = null
 var _hand_label: Label = null
 var _end_phase_btn: Button = null
 var _hand_toggle_btn: Button = null
+var _timer_label: Label = null
 
 func _ready() -> void:
 	_build_ui()
@@ -48,6 +49,16 @@ func _build_ui() -> void:
 	_info_label.add_theme_font_size_override("font_size", 12)
 	_info_label.add_theme_color_override("font_color", Color.WHITE)
 	hbox.add_child(_info_label)
+
+	# Turn timer — sits just right of the centered turn label. Hidden until set_timer_text is given
+	# a non-empty value (multiplayer only; single-player turns are untimed).
+	_timer_label = Label.new()
+	_timer_label.text = ""
+	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_label.add_theme_font_size_override("font_size", 13)
+	_timer_label.add_theme_color_override("font_color", Color("#FFD24A"))
+	_timer_label.visible = false
+	hbox.add_child(_timer_label)
 
 	# Right spacer — pushes end button to right
 	var right_spacer: Control = Control.new()
@@ -104,3 +115,15 @@ func set_end_phase_label(text: String) -> void:
 
 func update_hand_toggle_text(is_expanded: bool) -> void:
 	_hand_toggle_btn.text = "▼ Hand" if is_expanded else "▲ Hand"
+
+## Multiplayer turn-clock readout. Pass "" to hide it (single-player turns are untimed).
+func set_timer_text(text: String) -> void:
+	if _timer_label == null:
+		return
+	_timer_label.text = text
+	_timer_label.visible = text != ""
+
+## Spectators have no hand, so the hand-toggle button is hidden for them.
+func set_hand_toggle_visible(p_visible: bool) -> void:
+	if _hand_toggle_btn != null:
+		_hand_toggle_btn.visible = p_visible

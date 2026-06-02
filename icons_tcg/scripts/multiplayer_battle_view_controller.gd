@@ -1,22 +1,28 @@
 ## MultiplayerBattleViewController — the destination screen a LAN match transitions into once the
-## host presses START. It now runs the live, server-authoritative match.
+## host presses START. It runs the live, server-authoritative match.
 ##
-## Role-driven (see docs/MULTIPLAYER_LAN.md):
+## Role-driven (see docs/MULTIPLAYER_LAN.md). Every role renders the SAME battle scene
+## (CardBattleController) so the view is identical to single-player / quickplay:
 ##   - HOST: stands up a real CardBattleController/TCGMatchManager. Player 1 plays on the normal
 ##     local UI; the opponent (the engine's `false` side) is driven NOT by the AI but by the
 ##     remote player's relayed, validated actions (TCGMatchManager.apply_remote_*). After every
 ##     state-changing engine signal the host streams a per-recipient board snapshot through the
-##     NetMatchBridge — each PLAYER sees only their own hand, spectators see neither.
-##   - PLAYER: a read-only board rebuilt from snapshots, PLUS their own hand and a minimal
-##     interaction layer (spawn / equip / special / end-play / attack / direct / skip) whose inputs
-##     are routed up to the host through NetMatchBridge.submit_action. Nothing is simulated
-##     locally — the board only changes when the host's next snapshot arrives.
-##   - SPECTATOR: the same read-only board with both hands hidden and all input disabled.
+##     NetMatchBridge — each PLAYER sees only their own hand, spectators see neither. The host also
+##     paints both identity squares with the two accounts' usernames + avatars, and arms the
+##     30-second multiplayer turn clock.
+##   - PLAYER (guest): a CardBattleController in viewer mode — the same board/hand/chrome rebuilt
+##     from snapshots, with a minimal interaction layer that relays spawn / equip / special /
+##     end-play / attack / direct / skip up to the host. Nothing is simulated locally.
+##   - SPECTATOR: the same viewer with both hands hidden and all input disabled, but it still sees
+##     a card-flash preview of BOTH players' plays so the watcher can follow the match.
 class_name MultiplayerBattleViewController
 extends PanelContainer
 
 ## Leave the match and tear the session down (return to the Icons & Minions menu).
 signal exit_requested
+
+## Multiplayer turn clock: the maximum seconds a single turn may take before the host force-ends it.
+const MP_TURN_SECONDS: float = 30.0
 
 var session: MultiplayerSession = null
 var config: Dictionary = {}
@@ -32,34 +38,15 @@ var _net_by_id: Dictionary = {}
 var _net_counter: int = 0
 ## Coalesces multiple engine signals fired within one frame into a single snapshot broadcast.
 var _snap_pending: bool = false
+## The most recent play to flash on viewers' boards: { "card_id": String, "owner_is_player": bool }.
+## Set by the play signals, attached per-recipient in _build_snapshot_for_peer, cleared after each
+## broadcast. Empty means no new play to flash.
+var _pending_flash: Dictionary = {}
 
 # --- Viewer state -------------------------------------------------------------
-var _viewer_root: Control = null
-var _board: GameBoardController = null
-var _status_label: Label = null
-var _hand_bar: HBoxContainer = null
-var _action_bar: HBoxContainer = null
+## The reused battle scene, in viewer mode (guest / spectator). Snapshots are fed straight in.
+var _viewer_battle: CardBattleController = null
 var _result_overlay: Control = null
-
-## Display-only hand instances rebuilt from the latest snapshot (index == host hand index).
-var _hand_cards: Array[TCGCardInstance] = []
-var _your_turn: bool = false
-var _phase: int = Constants.TurnPhase.DRAW
-var _turn: int = 0
-
-enum Sel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER }
-var _sel_mode: Sel = Sel.NONE
-var _sel_hand_index: int = -1
-var _sel_attacker_inst: int = 0
-var _sel_stance: Constants.Stance = Constants.Stance.ATTACK
-
-# Action buttons (player only).
-var _btn_end_play: Button = null
-var _btn_end_combat: Button = null
-var _btn_direct: Button = null
-var _btn_no_target: Button = null
-var _btn_stance: Button = null
-var _btn_cancel: Button = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -127,6 +114,9 @@ func _build_deck(ids: Array, deck_name: String) -> DeckDefinition:
 func _guild(key: String) -> Constants.GuildFaction:
 	return config.get(key, 0)
 
+func _is_player() -> bool:
+	return session != null and session.role == MultiplayerSession.Role.PLAYER
+
 # ---------------------------------------------------------------------------
 # HOST — run the authoritative match, stream snapshots, apply relayed actions
 # ---------------------------------------------------------------------------
@@ -150,16 +140,28 @@ func _setup_host() -> void:
 		board_theme, &"", true, seed_value
 	)
 
+	# Both identity squares show the two accounts' usernames + avatars (not faction names).
+	_host_battle.set_identity_profiles(
+		String(config.get("host_name", "Host")), StringName(String(config.get("host_pic", ""))),
+		String(config.get("client_name", "Opponent")), StringName(String(config.get("client_pic", "")))
+	)
+
 	# setup_match defers _start_match, so the match manager exists now and we can wire it before
 	# the first turn begins.
 	var mm: TCGMatchManager = _host_battle.match_manager
 	if mm != null:
+		# Multiplayer-only: cap each turn at 30s so games can't stall (single-player stays untimed).
+		mm.turn_time_limit = MP_TURN_SECONDS
 		for sig: StringName in [
 			&"turn_started", &"phase_changed", &"creature_spawned", &"creature_killed",
 			&"attack_resolved", &"special_played", &"gear_equipped", &"direct_damage_dealt",
 			&"element_stack_applied", &"conjure_resolved",
 		]:
 			mm.connect(sig, Callable(self, "_on_host_state_changed"))
+		# Capture the played card for the viewers' flash preview (both sides for spectators).
+		mm.creature_spawned.connect(func(card: TCGCardInstance, _r: Variant, _s: Variant) -> void: _record_flash(card))
+		mm.gear_equipped.connect(func(_c: TCGCardInstance, gear: TCGCardInstance) -> void: _record_flash(gear))
+		mm.special_played.connect(func(card: TCGCardInstance, _res: Variant) -> void: _record_flash(card))
 		mm.match_ended.connect(_on_host_match_ended)
 	_host_battle.match_finished.connect(_on_host_battle_finished)
 
@@ -176,6 +178,13 @@ func _flush_snapshots() -> void:
 	_snap_pending = false
 	if bridge != null and is_instance_valid(bridge):
 		bridge.broadcast_snapshots()
+	# The flash is one-shot: it rode along in the snapshots just sent, so clear it.
+	_pending_flash = {}
+
+## Records the card a side just played so the next snapshot flashes it on the viewers' boards.
+func _record_flash(card: TCGCardInstance) -> void:
+	if card != null and card.definition != null:
+		_pending_flash = {"card_id": String(card.definition.id), "owner_is_player": card.owner_is_player}
 
 func _on_host_match_ended(result: String) -> void:
 	if bridge != null and is_instance_valid(bridge):
@@ -216,6 +225,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		"v": NetMatchBridge.SNAPSHOT_VERSION,
 		"turn": mm.current_turn,
 		"phase": int(mm.current_phase),
+		"turn_seconds_left": mm.get_turn_time_left(),
 		"log": [],
 	}
 	if role == MultiplayerSession.Role.PLAYER:
@@ -223,6 +233,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		# revealed) and the host is "them" (hand hidden). It is their turn when the engine is on
 		# the opponent's turn.
 		snapshot["your_turn"] = (not mm.is_player_turn)
+		snapshot["spawn_points"] = mm.active_spawn_points
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
@@ -230,6 +241,18 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["your_turn"] = false
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
+
+	# Attach the just-played card to flash, mapped to this recipient's seat.
+	if not _pending_flash.is_empty():
+		var owner_is_p: bool = bool(_pending_flash.get("owner_is_player", true))
+		var card_id: String = String(_pending_flash.get("card_id", ""))
+		if role == MultiplayerSession.Role.PLAYER:
+			# Mirror single-player: don't flash the player's OWN play, only the host's (top side).
+			if owner_is_p:
+				snapshot["flash"] = {"card_id": card_id, "is_player": false}
+		else:
+			# Spectator: host = bottom ("you" = is_player true), client = top (false).
+			snapshot["flash"] = {"card_id": card_id, "is_player": owner_is_p}
 	return snapshot
 
 ## A relayed action arrived from the PLAYER — resolve its inst ids and apply it to the engine.
@@ -263,284 +286,56 @@ func _on_remote_action(action: Dictionary) -> void:
 	_on_host_state_changed()
 
 # ---------------------------------------------------------------------------
-# VIEWER (player / spectator) — render snapshots, route player input to the host
+# VIEWER (player / spectator) — reuse CardBattleController in viewer mode
 # ---------------------------------------------------------------------------
 
-func _is_player() -> bool:
-	return session != null and session.role == MultiplayerSession.Role.PLAYER
-
 func _setup_viewer() -> void:
-	_viewer_root = VBoxContainer.new()
-	_viewer_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_viewer_root.add_theme_constant_override("separation", 4)
-	add_child(_viewer_root)
+	var board_theme: String = String(config.get("board_theme", "parchment"))
+	var spectator: bool = not _is_player()
 
-	# Status / toolbar row.
-	var top: HBoxContainer = HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	_viewer_root.add_child(top)
-
-	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 20)
-	_status_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
-	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_status_label)
-
-	var leave_btn: Button = Button.new()
-	leave_btn.text = "LEAVE"
-	MenuStyle.style_menu_button(leave_btn, 18, 140, 40)
-	MenuStyle.style_back_button(leave_btn)
-	leave_btn.pressed.connect(func() -> void: exit_requested.emit())
-	top.add_child(leave_btn)
-
-	# Board — fills the remaining space. Built (slots created) the moment it enters the tree.
-	_board = GameBoardController.new()
-	_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_viewer_root.add_child(_board)
-	_board.board_slot_clicked.connect(_on_board_slot_clicked)
-
+	# Seat mapping: the guest sits as themselves (the client, on the bottom); a spectator views the
+	# host on the bottom. The "opponent" square is whoever sits on top.
 	var player_guild: Constants.GuildFaction
 	var opp_guild: Constants.GuildFaction
+	var player_name: String
+	var player_pic: String
+	var opp_name: String
+	var opp_pic: String
 	if _is_player():
 		player_guild = _guild("client_guild")
 		opp_guild = _guild("host_guild")
+		player_name = String(config.get("client_name", "You"))
+		player_pic = String(config.get("client_pic", ""))
+		opp_name = String(config.get("host_name", "Host"))
+		opp_pic = String(config.get("host_pic", ""))
 	else:
 		player_guild = _guild("host_guild")
 		opp_guild = _guild("client_guild")
-	_board.setup(TCGBoardState.new(), player_guild, opp_guild)
+		player_name = String(config.get("host_name", "Host"))
+		player_pic = String(config.get("host_pic", ""))
+		opp_name = String(config.get("client_name", "Opponent"))
+		opp_pic = String(config.get("client_pic", ""))
 
-	# Player-only action bar + hand strip.
+	_viewer_battle = CardBattleController.new()
+	_viewer_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Guest input is relayed up to the host; spectators leave this unset (no input).
 	if _is_player():
-		_build_action_bar()
-		_hand_bar = HBoxContainer.new()
-		_hand_bar.add_theme_constant_override("separation", 4)
-		_hand_bar.custom_minimum_size = Vector2(0, 120)
-		_viewer_root.add_child(_hand_bar)
+		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action") if bridge != null else Callable()
+	_viewer_battle.match_finished.connect(func(_r: String, _a: String) -> void: exit_requested.emit())
+	add_child(_viewer_battle)
+	_viewer_battle.setup_viewer(
+		player_guild, opp_guild, board_theme, spectator,
+		player_name, StringName(player_pic), opp_name, StringName(opp_pic)
+	)
 
-	_update_status()
-
-func _build_action_bar() -> void:
-	_action_bar = HBoxContainer.new()
-	_action_bar.add_theme_constant_override("separation", 8)
-	_viewer_root.add_child(_action_bar)
-
-	_btn_end_play = _make_action_button("END PLAY → COMBAT", _on_end_play_pressed)
-	_btn_stance = _make_action_button("STANCE: ATTACK", _on_stance_toggle)
-	_btn_direct = _make_action_button("DIRECT ATTACK", _on_direct_pressed)
-	_btn_no_target = _make_action_button("USE (NO TARGET)", _on_no_target_pressed)
-	_btn_end_combat = _make_action_button("END COMBAT", _on_end_combat_pressed)
-	_btn_cancel = _make_action_button("CANCEL", _on_cancel_pressed)
-	_update_action_buttons()
-
-func _make_action_button(text: String, handler: Callable) -> Button:
-	var btn: Button = Button.new()
-	btn.text = text
-	MenuStyle.style_menu_button(btn, 16, 200, 40)
-	btn.pressed.connect(handler)
-	_action_bar.add_child(btn)
-	return btn
-
-# --- Snapshot consumption -----------------------------------------------------
-
+## A fresh authoritative snapshot arrived — render it on the reused battle scene.
 func _on_snapshot(snapshot: Dictionary) -> void:
-	if _board == null:
-		return
-	var you: Dictionary = snapshot.get("you", {})
-	var them: Dictionary = snapshot.get("them", {})
-	var bs: TCGBoardState = TCGBoardState.new()
-	bs.apply_display_side(true, you)
-	bs.apply_display_side(false, them)
-	_board.board_state = bs
-	_board.refresh_full_board()
-
-	_phase = int(snapshot.get("phase", Constants.TurnPhase.DRAW))
-	_your_turn = bool(snapshot.get("your_turn", false))
-	_turn = int(snapshot.get("turn", _turn))
-
-	if _is_player():
-		_rebuild_hand(you.get("hand", []))
-	# A fresh authoritative state invalidates any in-progress selection.
-	_clear_selection()
-	_update_status()
-	_update_action_buttons()
-
-func _rebuild_hand(hand_views: Array) -> void:
-	_hand_cards.clear()
-	for child: Node in _hand_bar.get_children():
-		child.queue_free()
-	for i: int in range(hand_views.size()):
-		var inst: TCGCardInstance = TCGCardInstance.from_net_view(hand_views[i] as Dictionary, false)
-		if inst == null:
-			continue
-		_hand_cards.append(inst)
-		var idx: int = _hand_cards.size() - 1
-		_hand_bar.add_child(_make_hand_button(inst, idx))
-
-func _make_hand_button(inst: TCGCardInstance, index: int) -> Button:
-	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(86, 116)
-	btn.clip_text = true
-	btn.icon = CardDatabase.get_card_texture(inst.definition.id)
-	btn.expand_icon = true
-	btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	var cost_suffix: String = ""
-	if inst.definition.card_class == Constants.CardClass.ICON or inst.definition.card_class == Constants.CardClass.MINION:
-		cost_suffix = "  (%d)" % inst.get_spawn_cost()
-	btn.text = inst.definition.card_name + cost_suffix
-	btn.add_theme_font_size_override("font_size", 11)
-	btn.pressed.connect(func() -> void: _on_hand_card_clicked(index))
-	return btn
-
-# --- Player interaction -------------------------------------------------------
-
-func _on_hand_card_clicked(index: int) -> void:
-	if not _is_player() or not _your_turn or _phase != Constants.TurnPhase.PLAY:
-		return
-	if index < 0 or index >= _hand_cards.size():
-		return
-	_sel_hand_index = index
-	var cls: int = _hand_cards[index].definition.card_class
-	match cls:
-		Constants.CardClass.ICON, Constants.CardClass.MINION:
-			_sel_mode = Sel.HAND_CREATURE
-		Constants.CardClass.GEAR:
-			_sel_mode = Sel.HAND_GEAR
-		Constants.CardClass.SPECIAL:
-			_sel_mode = Sel.HAND_SPECIAL
-		_:
-			_sel_mode = Sel.NONE
-	_update_status()
-	_update_action_buttons()
-
-func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	if not _is_player() or not _your_turn:
-		return
-	if _phase == Constants.TurnPhase.PLAY:
-		_play_phase_slot_click(slot_index, is_front_row, is_player_side)
-	elif _phase == Constants.TurnPhase.COMBAT:
-		_combat_phase_slot_click(slot_index, is_front_row, is_player_side)
-
-func _play_phase_slot_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	match _sel_mode:
-		Sel.HAND_CREATURE:
-			# Summon into one of your own slots. The host enforces the row by card class and
-			# validates the slot, so we just forward the clicked slot index of an own slot.
-			if is_player_side and _creature_at(true, is_front_row, slot_index) == null:
-				_submit({"type": "spawn", "hand_index": _sel_hand_index, "slot": slot_index})
-		Sel.HAND_GEAR:
-			var target: TCGCardInstance = _creature_at(is_player_side, is_front_row, slot_index)
-			if target != null:
-				_submit({"type": "equip", "hand_index": _sel_hand_index, "target_inst": target.net_id})
-		Sel.HAND_SPECIAL:
-			var starget: TCGCardInstance = _creature_at(is_player_side, is_front_row, slot_index)
-			if starget != null:
-				_submit({"type": "special", "hand_index": _sel_hand_index, "target_inst": starget.net_id})
-
-func _combat_phase_slot_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	if _sel_mode == Sel.ATTACKER:
-		# Clicking an enemy creature commits the attack.
-		if not is_player_side:
-			var tgt: TCGCardInstance = _creature_at(false, is_front_row, slot_index)
-			if tgt != null:
-				_submit({
-					"type": "attack", "attacker_inst": _sel_attacker_inst,
-					"stance": int(_sel_stance), "target_inst": tgt.net_id,
-				})
-		return
-	# Selecting one of your own creatures that can still attack.
-	if is_player_side:
-		var atk: TCGCardInstance = _creature_at(true, is_front_row, slot_index)
-		if atk != null and atk.can_attack():
-			_sel_attacker_inst = atk.net_id
-			_sel_mode = Sel.ATTACKER
-			_update_status()
-			_update_action_buttons()
-
-func _creature_at(is_player_side: bool, is_front_row: bool, slot: int) -> TCGCardInstance:
-	if _board == null or _board.board_state == null:
-		return null
-	var row: Array = _board.board_state.get_front_row(is_player_side) if is_front_row else _board.board_state.get_back_row(is_player_side)
-	if slot >= 0 and slot < row.size():
-		return row[slot] as TCGCardInstance
-	return null
-
-func _on_end_play_pressed() -> void:
-	if _your_turn and _phase == Constants.TurnPhase.PLAY:
-		_submit({"type": "end_play"})
-
-func _on_end_combat_pressed() -> void:
-	if _your_turn and _phase == Constants.TurnPhase.COMBAT:
-		_submit({"type": "skip_combat"})
-
-func _on_direct_pressed() -> void:
-	if _sel_mode == Sel.ATTACKER:
-		_submit({"type": "direct", "attacker_inst": _sel_attacker_inst})
-
-func _on_no_target_pressed() -> void:
-	if _sel_mode == Sel.HAND_SPECIAL:
-		_submit({"type": "special", "hand_index": _sel_hand_index, "target_inst": -1})
-
-func _on_stance_toggle() -> void:
-	_sel_stance = Constants.Stance.DEFENSE if _sel_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
-	_update_action_buttons()
-
-func _on_cancel_pressed() -> void:
-	_clear_selection()
-	_update_status()
-	_update_action_buttons()
-
-## Sends an action to the host and clears local selection. The board only updates when the host's
-## next snapshot arrives — we never simulate locally.
-func _submit(action: Dictionary) -> void:
-	if bridge != null and is_instance_valid(bridge):
-		bridge.submit_action(action)
-	_clear_selection()
-	_update_action_buttons()
-
-func _clear_selection() -> void:
-	_sel_mode = Sel.NONE
-	_sel_hand_index = -1
-	_sel_attacker_inst = 0
-
-# --- Viewer UI state ----------------------------------------------------------
-
-func _update_status() -> void:
-	if _status_label == null:
-		return
-	if not _is_player():
-		_status_label.text = "SPECTATING — %s vs %s   (turn %d)" % [
-			String(config.get("host_name", "Host")),
-			String(config.get("client_name", "Opponent")),
-			_turn,
-		]
-		return
-	var phase_name: String = Constants.TurnPhase.keys()[_phase] if _phase >= 0 and _phase < Constants.TurnPhase.size() else "?"
-	var whose: String = "YOUR TURN" if _your_turn else "OPPONENT'S TURN"
-	var hint: String = ""
-	match _sel_mode:
-		Sel.HAND_CREATURE:
-			hint = " — pick a slot to summon"
-		Sel.HAND_GEAR:
-			hint = " — pick a creature to equip"
-		Sel.HAND_SPECIAL:
-			hint = " — pick a target, or USE (NO TARGET)"
-		Sel.ATTACKER:
-			hint = " — pick an enemy, or DIRECT ATTACK"
-	_status_label.text = "%s — %s%s" % [whose, phase_name, hint]
-
-func _update_action_buttons() -> void:
-	if not _is_player() or _action_bar == null:
-		return
-	var play: bool = _your_turn and _phase == Constants.TurnPhase.PLAY
-	var combat: bool = _your_turn and _phase == Constants.TurnPhase.COMBAT
-	_btn_end_play.visible = play
-	_btn_end_combat.visible = combat
-	_btn_stance.visible = combat
-	_btn_stance.text = "STANCE: %s" % Constants.Stance.keys()[_sel_stance]
-	_btn_direct.visible = combat and _sel_mode == Sel.ATTACKER
-	_btn_no_target.visible = play and _sel_mode == Sel.HAND_SPECIAL
-	_btn_cancel.visible = _sel_mode != Sel.NONE
+	# The guest's submitter is bound here (rather than in _setup_viewer) because the bridge is
+	# reparented deferred and may not have existed when the battle was built.
+	if _is_player() and _viewer_battle != null and not _viewer_battle.viewer_action_submitter.is_valid() and bridge != null:
+		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action")
+	if _viewer_battle != null:
+		_viewer_battle.apply_snapshot(snapshot)
 
 # ---------------------------------------------------------------------------
 # Match end
