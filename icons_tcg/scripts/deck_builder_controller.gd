@@ -89,6 +89,9 @@ var _preview_card_id: StringName = &""
 
 # State
 var _active_tab: Tab = Tab.DECK_BUILDER
+# Deck Builder tab: which of the two grids the selection cursor (glow + arrow keys) drives.
+# Inventory by default; TAB swaps to the deck grid and back. The Shop tab has only one grid.
+var _active_grid_is_deck: bool = false
 var _selected_card_def: CardDefinition = null
 var _deck_card_ids: Array[StringName] = []
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
@@ -100,6 +103,62 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
 	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
+
+# ---------------------------------------------------------------------------
+# Keyboard navigation — arrow keys move the selection cursor, TAB swaps grids
+# ---------------------------------------------------------------------------
+
+## Drives the selection cursor with the keyboard: arrow keys move the highlight within the active
+## grid, TAB swaps which grid is active on the Deck Builder tab. Handled in _input (ahead of the
+## default focus traversal) so a focused tab button can't swallow the arrows — but skipped while a
+## text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key: InputEventKey = event as InputEventKey
+	if not key.pressed:
+		return
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton:
+		return
+	# TAB: swap the active grid (Deck Builder tab only — the Shop has a single grid).
+	if key.keycode == KEY_TAB and not key.echo:
+		if _active_tab == Tab.DECK_BUILDER:
+			_set_active_grid(not _active_grid_is_deck)
+			get_viewport().set_input_as_handled()
+		return
+	# Arrow keys: walk the active grid's selection cursor (echo allowed so holding repeats).
+	var browser: CardBrowserController = _active_selection_browser()
+	if browser == null:
+		return
+	match key.keycode:
+		KEY_LEFT:
+			browser.move_selection_by(-1, 0)
+		KEY_RIGHT:
+			browser.move_selection_by(1, 0)
+		KEY_UP:
+			browser.move_selection_by(0, -1)
+		KEY_DOWN:
+			browser.move_selection_by(0, 1)
+		_:
+			return
+	get_viewport().set_input_as_handled()
+
+## The grid the keyboard currently drives: the catalogue on the Shop tab, or the inventory / deck
+## grid on the Deck Builder tab depending on the TAB toggle.
+func _active_selection_browser() -> CardBrowserController:
+	if _active_tab == Tab.SHOP:
+		return _inventory_browser
+	return _deck_grid_browser if _active_grid_is_deck else _inventory_browser
+
+## Switches which Deck Builder grid owns the selection cursor (glow + arrow keys), moving the
+## highlight to the newly active grid and clearing it on the other.
+func _set_active_grid(use_deck: bool) -> void:
+	_active_grid_is_deck = use_deck
+	if _inventory_browser != null:
+		_inventory_browser.set_selection_active(not use_deck)
+	if _deck_grid_browser != null:
+		_deck_grid_browser.set_selection_active(use_deck)
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -363,6 +422,8 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.set_owns_hover_preview(false)
 	_deck_grid_browser.card_double_clicked.connect(_on_deck_card_double_clicked)
 	_deck_grid_browser.card_right_clicked.connect(_on_card_right_clicked)
+	# Clicking a deck card makes the deck grid the active selection grid (mouse mirrors TAB).
+	_deck_grid_browser.card_selected.connect(_on_deck_grid_card_selected)
 	_deck_section.add_child(_deck_grid_browser)
 	_deck_grid_browser.set_filter_bar_visible(false)
 	_deck_grid_browser.set_count_label_visible(false)
@@ -635,7 +696,19 @@ func _set_active_tab(tab: Tab) -> void:
 	if _inventory_hint_label != null:
 		_inventory_hint_label.text = "Double-click a card to add it." if is_deck \
 			else "Click a card to buy or sell it."
+	# Selection cursor: the inventory/catalogue grid is the active (glowing, arrow-driven) grid by
+	# default on both tabs. On the Deck Builder tab, TAB swaps it to the deck grid. Activating a
+	# grid auto-selects its first card so the highlight — and the Shop preview — is never blank.
+	_active_grid_is_deck = false
+	if _inventory_browser != null:
+		_inventory_browser.set_selection_active(true)
+	if _deck_grid_browser != null:
+		_deck_grid_browser.set_selection_active(false)
 	if not is_deck:
+		# Pull the catalogue's current selection straight into the Buy/Sell readout (a live
+		# selection arrives later via card_selected once the catalogue finishes loading).
+		if _inventory_browser != null:
+			_selected_card_def = _inventory_browser.get_selected_card_def()
 		_refresh_shop_info()
 
 # ---------------------------------------------------------------------------
@@ -646,7 +719,17 @@ func _set_active_tab(tab: Tab) -> void:
 ## themselves appear in the browser's floating hover preview.
 func _on_browser_card_selected(card_def: CardDefinition) -> void:
 	_selected_card_def = card_def
+	# Selecting an inventory card (click or arrow) returns the selection cursor to the inventory
+	# grid when the deck grid had it (mouse mirrors TAB). No-op when inventory is already active.
+	if _active_tab == Tab.DECK_BUILDER and _active_grid_is_deck:
+		_set_active_grid(false)
 	_refresh_shop_info()
+
+## Clicking a deck card (Deck Builder tab) makes the deck grid the active selection grid, so TAB
+## and the arrow keys then drive it. No-op when it's already active.
+func _on_deck_grid_card_selected(_card_def: CardDefinition) -> void:
+	if _active_tab == Tab.DECK_BUILDER and not _active_grid_is_deck:
+		_set_active_grid(true)
 
 ## Right-clicking a card (Deck Builder tab only) toggles a floating detail preview of it: the
 ## first right-click pops the preview up at the cursor; right-clicking the same card again — or

@@ -43,6 +43,17 @@ var _loaded_count: int = 0
 var _load_generation: int = 0           # incremented on reset to cancel in-flight _load_batch coroutines
 var _own_preview_enabled: bool = true   # when false, parent provides its own static preview
 
+# Selection cursor — a single highlighted "cursor" card so the grid is never blank and can be
+# driven by arrow keys as well as the mouse. The glow (HandCard.set_selected) is only painted
+# while this browser is the active selection grid; the deck builder toggles which of its two
+# grids is active with TAB, the shop keeps its single grid active.
+var _visible_entries: Array[Dictionary] = []   # currently visible pool entries, in display order
+var _selected_index: int = -1                  # index into _visible_entries, or -1 when none
+var _selected_card_id: StringName = &""        # selected card's id, to re-find it after re-sort/filter
+var _selection_active: bool = false            # when true the selection glows and accepts arrow keys
+var _pending_select_first: bool = false        # select the first card once the grid has any (deferred)
+var _last_emitted_selection_id: StringName = &""  # de-dupes card_selected emits during progressive load
+
 const BATCH_SIZE: int = 15
 
 ## Accent color for the non-stat sort buttons (Name/Guild/Rarity/Subclass). The stat sort
@@ -125,6 +136,7 @@ func _on_mods_reloaded() -> void:
 	_load_generation += 1  # Cancel any in-flight _load_batch coroutines
 	_card_pool.clear()
 	_pool_ready = false
+	_reset_selection_state()
 	# Clear existing card instances from the grid
 	for child in _card_grid.get_children():
 		child.queue_free()
@@ -145,6 +157,7 @@ func set_card_source(cards: Array) -> void:
 	_pool_initialized = false
 	_pool_ready = false
 	_card_pool.clear()
+	_reset_selection_state()
 	if _card_grid != null:
 		for child in _card_grid.get_children():
 			_card_grid.remove_child(child)
@@ -877,6 +890,9 @@ func _refresh_card_grid() -> void:
 	for i: int in range(visible_cards.size()):
 		_card_grid.move_child(visible_cards[i].instance, i)
 
+	_visible_entries = visible_cards
+	# Re-anchor the selection cursor to the new visible/sorted set before announcing the refresh.
+	_reconcile_selection()
 	_count_label.text = "%d cards" % visible_cards.size()
 	grid_refreshed.emit(visible_cards.size())
 
@@ -956,10 +972,144 @@ func _on_card_hover_exited() -> void:
 	_card_preview.hide_preview()
 
 func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
-	card_selected.emit(card_def)
+	# Route mouse clicks through the same selection cursor the arrow keys drive, so clicking and
+	# arrow-navigating share one highlighted card. Falls back to a plain emit if the clicked card
+	# somehow isn't in the current visible set.
+	var idx: int = _visible_index_of(card_def.id)
+	if idx >= 0:
+		_select_visible_index(idx)
+	else:
+		card_selected.emit(card_def)
 
 func _on_card_double_clicked(_index: int, card_def: CardDefinition) -> void:
 	card_double_clicked.emit(card_def)
 
 func _on_card_right_clicked(_index: int, card_def: CardDefinition) -> void:
 	card_right_clicked.emit(card_def)
+
+# ---------------------------------------------------------------------------
+# Selection cursor — a highlighted card driven by the mouse or arrow keys
+# ---------------------------------------------------------------------------
+
+## Marks this browser as the active selection grid: its selected card glows and it responds to
+## arrow-key navigation (driven by the parent). When activated with nothing selected yet it picks
+## the first card, so the highlight — and any preview that follows card_selected — is never blank.
+## The deck builder toggles this between its inventory and deck grids with TAB; the shop's single
+## grid keeps it on.
+func set_selection_active(active: bool) -> void:
+	_selection_active = active
+	if active and _selected_index < 0:
+		select_first_card()
+	_apply_selection_visual()
+
+## Whether this browser is currently the active selection grid.
+func is_selection_active() -> bool:
+	return _selection_active
+
+## Selects the first visible card. Defers until cards are loaded/filtered if the grid is empty
+## right now (e.g. called on open before the pool has streamed in) — resolved in _reconcile_selection.
+func select_first_card() -> void:
+	if _visible_entries.is_empty():
+		_pending_select_first = true
+		return
+	_pending_select_first = false
+	_select_visible_index(0)
+
+## Moves the selection cursor by (dx, dy) grid steps: dx walks left/right within a row, dy walks
+## up/down by whole rows. Clamped to the grid; no-op when the grid is empty.
+func move_selection_by(dx: int, dy: int) -> void:
+	if _visible_entries.is_empty():
+		return
+	var base: int = _selected_index if _selected_index >= 0 else 0
+	var delta: int = dx + dy * get_selection_columns()
+	_select_visible_index(clampi(base + delta, 0, _visible_entries.size() - 1))
+
+## Number of columns the grid lays cards out in, used for up/down arrow stepping. Uses the explicit
+## target-columns count when set (deck builder/shop both use 4), else estimates from the laid-out
+## width and current card size.
+func get_selection_columns() -> int:
+	if _target_columns > 0:
+		return _target_columns
+	if _card_grid != null and _card_size.x > 1.0:
+		var per_row: int = int(floorf(_card_grid.size.x / (_card_size.x + 8.0)))
+		return maxi(per_row, 1)
+	return 1
+
+## The currently selected card definition, or null when nothing is selected.
+func get_selected_card_def() -> CardDefinition:
+	if _selected_index >= 0 and _selected_index < _visible_entries.size():
+		return _visible_entries[_selected_index].card_def
+	return null
+
+## Index of card_id within the current visible set, or -1 if it isn't visible.
+func _visible_index_of(card_id: StringName) -> int:
+	for i: int in range(_visible_entries.size()):
+		if _visible_entries[i].card_def.id == card_id:
+			return i
+	return -1
+
+## Selects the visible card at `index`: updates the glow, scrolls it into view, and emits
+## card_selected. This is the explicit (user-driven) path, so it always emits.
+func _select_visible_index(index: int) -> void:
+	if index < 0 or index >= _visible_entries.size():
+		return
+	_selected_index = index
+	var card_def: CardDefinition = _visible_entries[index].card_def
+	_selected_card_id = card_def.id
+	_apply_selection_visual()
+	if _card_grid_scroll != null:
+		_card_grid_scroll.ensure_control_visible(_visible_entries[index].instance)
+	_last_emitted_selection_id = card_def.id
+	card_selected.emit(card_def)
+
+## Repaints the selection glow: only the active grid's selected card shows the highlighted border;
+## every other pooled card is cleared.
+func _apply_selection_visual() -> void:
+	for entry: Dictionary in _card_pool:
+		entry.instance.set_selected(false)
+	if _selection_active and _selected_index >= 0 and _selected_index < _visible_entries.size():
+		_visible_entries[_selected_index].instance.set_selected(true)
+
+## Re-anchors the selection after the visible set changes (filter/sort/progressive load): keeps the
+## same card selected if it's still visible, otherwise falls back to the first card when this grid
+## should always show a highlight (it's active, or a deferred select-first is pending). An inactive
+## grid keeps its index in sync silently — no glow, no emit — so it restores cleanly when re-activated.
+func _reconcile_selection() -> void:
+	if _visible_entries.is_empty():
+		_selected_index = -1
+		_apply_selection_visual()
+		return
+	var new_index: int = -1
+	if _selected_card_id != &"":
+		new_index = _visible_index_of(_selected_card_id)
+	if new_index < 0:
+		if _selection_active or _pending_select_first:
+			new_index = 0
+		else:
+			_selected_index = -1
+			_apply_selection_visual()
+			return
+	# Emit only for grids that own a visible highlight, and only when the card actually changes —
+	# so progressive-load refreshes that re-pick the same first card don't spam listeners.
+	var should_emit: bool = _selection_active or _pending_select_first
+	_pending_select_first = false
+	_selected_index = new_index
+	_selected_card_id = _visible_entries[new_index].card_def.id
+	_apply_selection_visual()
+	if should_emit:
+		_emit_selection(_visible_entries[new_index].card_def)
+
+## Emits card_selected for the passive (reconcile) path, de-duped against the last emit so a stable
+## auto-selected first card doesn't re-fire every load frame.
+func _emit_selection(card_def: CardDefinition) -> void:
+	if card_def.id == _last_emitted_selection_id:
+		return
+	_last_emitted_selection_id = card_def.id
+	card_selected.emit(card_def)
+
+## Clears the per-instance selection bookkeeping when the pool is torn down/rebuilt (mods reload,
+## new deck source). Keeps _selected_card_id / _pending_select_first / _selection_active so the
+## cursor re-anchors to the same card — or re-picks a first card — once the new pool refreshes.
+func _reset_selection_state() -> void:
+	_visible_entries = []
+	_selected_index = -1
