@@ -12,6 +12,10 @@ signal card_selected(card_def: CardDefinition)
 signal card_double_clicked(card_def: CardDefinition)
 signal card_right_clicked(card_def: CardDefinition)
 signal grid_refreshed(card_count: int)
+## Emitted on hover regardless of whether this browser owns its floating preview, so an embedder
+## (e.g. the conjure/graveyard popup) can route the preview through a full-viewport controller.
+signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
+signal card_hover_exited
 
 var _filter_source: String = "all"  # "all", "core", "modded"
 var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
@@ -962,11 +966,13 @@ func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
 	return result if _sort_ascending else !result
 
 func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
+	card_hovered.emit(card_instance, hand_card)
 	if _card_preview == null:
 		return
 	_card_preview.queue_preview(card_instance, hand_card.global_position, true)
 
 func _on_card_hover_exited() -> void:
+	card_hover_exited.emit()
 	if _card_preview == null:
 		return
 	_card_preview.hide_preview()

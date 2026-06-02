@@ -119,7 +119,20 @@ func _setup_conjure_menu() -> void:
 	_conjure_menu.visible = false
 	_conjure_menu.creature_chosen.connect(_on_conjure_card_chosen)
 	_conjure_menu.back_pressed.connect(_close_conjure_menu)
+	# Route the menu's card hovers through the battle's full-viewport _card_preview (the same
+	# proven overlay the board uses) instead of a preview nested inside the centered menu, so the
+	# floating detail panel is positioned in viewport space and never clipped off-screen.
+	_conjure_menu.card_hovered.connect(_on_conjure_card_hovered)
+	_conjure_menu.card_hover_exited.connect(_on_conjure_card_hover_exited)
 	add_child(_conjure_menu)
+
+func _on_conjure_card_hovered(card_instance: TCGCardInstance, hand_card: HandCard) -> void:
+	if _card_preview != null:
+		_card_preview.queue_preview(card_instance, hand_card.global_position, true)
+
+func _on_conjure_card_hover_exited() -> void:
+	if _card_preview != null:
+		_card_preview.hide_preview()
 
 func _build_layout() -> void:
 	anchor_right = 1.0
@@ -1839,7 +1852,8 @@ func _on_deck_or_graveyard_clicked(_is_player: bool) -> void:
 
 ## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
 ## (the player's own or the opponent's) opens the Conjure Minion select menu for whichever
-## graveyard was clicked. Otherwise behaves like a deck click.
+## graveyard was clicked. Otherwise it opens the same popup in read-only VIEW mode so the player
+## can inspect that graveyard's contents at any time.
 func _on_graveyard_clicked(is_player: bool) -> void:
 	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
 			and selected_attacker != null
@@ -1854,9 +1868,11 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 			return
 		_open_conjure_select_menu(is_player)
 		return
-	# Not a conjure — defer to the shared deck/graveyard handler (subclasses like the sandbox
-	# controller override it for Ctrl+Click debug tooling).
-	_on_deck_or_graveyard_clicked(is_player)
+	# Not a conjure attack — open the clicked graveyard in read-only VIEW mode so the player can
+	# inspect what's been destroyed (clicking cards there does nothing). Cancel any pending
+	# selection first, matching the old deck/graveyard click behaviour.
+	_cancel_current_selection()
+	_open_graveyard_view_menu(is_player)
 
 ## Opens the modal Conjure Minion menu, populated with only the minions in the clicked graveyard.
 func _open_conjure_select_menu(source_is_player: bool) -> void:
@@ -1868,8 +1884,25 @@ func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
 
+## Opens the graveyard popup in read-only VIEW mode, showing every card in the clicked graveyard.
+## Clicking a card does nothing here — it's purely an inspection view. Does nothing if the
+## graveyard is empty.
+func _open_graveyard_view_menu(is_player: bool) -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var card_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(is_player):
+		card_defs.append(card.definition)
+	if card_defs.is_empty():
+		return
+	_conjure_source_is_player = is_player
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_view(card_defs, is_player)
+
 func _close_conjure_menu() -> void:
 	_conjure_bg_catcher.visible = false
+	if _card_preview != null:
+		_card_preview.hide_preview()
 	if _conjure_menu != null:
 		_conjure_menu.visible = false
 
@@ -2184,20 +2217,30 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 # Inner class: Conjure Minion select menu
 # ---------------------------------------------------------------------------
 
-## Modal popup that lists the minions in a chosen graveyard so the player can pick exactly which
-## one a GRAVE_ROB attacker (e.g. Conjurer Michael) resurrects. Reuses CardBrowserController for
-## the card grid, seeded with only the graveyard's minions via set_card_source — so it never
-## instantiates the full 400+ card catalogue. A Back button closes the menu without spending the
-## attack, letting Michael switch and attack normally instead.
+## Modal popup that lists the cards in a chosen graveyard. It has two modes:
+##   • RESURRECT — opened when a GRAVE_ROB attacker (e.g. Conjurer Michael) "attacks" a graveyard;
+##     lists only the conjurable minions and picking one resurrects it.
+##   • VIEW — opened by simply clicking a graveyard at any other time; lists every card in it as a
+##     read-only inspection view where clicking a card does nothing.
+## Reuses CardBrowserController for the card grid, seeded via set_card_source — so it never
+## instantiates the full 400+ card catalogue. A Back button closes the menu (in RESURRECT mode
+## without spending the attack, letting Michael switch and attack normally instead).
 class _ConjureSelectMenu extends PanelContainer:
 	signal creature_chosen(card_def: CardDefinition)
 	signal back_pressed
+	## Re-emitted from the embedded browser so the parent controller can drive a full-viewport
+	## preview overlay (positioned in viewport space, never clipped) instead of one nested here.
+	signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
+	signal card_hover_exited
 
 	var _card_browser: CardBrowserController = null
 	var _vbox: VBoxContainer = null
 	var _back_btn: Button = null
 	var _empty_label: Label = null
+	var _title_label: Label = null
 	var _pending_defs: Array[CardDefinition] = []
+	## When true the popup is a read-only graveyard view: clicking a card does nothing.
+	var _view_only: bool = false
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2225,14 +2268,14 @@ class _ConjureSelectMenu extends PanelContainer:
 		_vbox.add_theme_constant_override("separation", 6)
 		add_child(_vbox)
 
-		var title := Label.new()
-		title.text = "Conjure Minion — choose a creature to raise"
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.add_theme_font_size_override("font_size", 15)
-		title.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
-		_vbox.add_child(title)
+		_title_label = Label.new()
+		_title_label.text = "Conjure Minion — choose a creature to raise"
+		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_title_label.add_theme_font_size_override("font_size", 15)
+		_title_label.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
+		_vbox.add_child(_title_label)
 
-		# Shown when the graveyard somehow has no minions (defensive — the menu is normally only
+		# Shown when the graveyard somehow has no cards (defensive — the menu is normally only
 		# opened when at least one exists).
 		_empty_label = Label.new()
 		_empty_label.text = "No minions to raise."
@@ -2248,9 +2291,26 @@ class _ConjureSelectMenu extends PanelContainer:
 		_back_btn.pressed.connect(func() -> void: back_pressed.emit())
 		_vbox.add_child(_back_btn)
 
-	## (Re)builds the browser seeded with the current graveyard's minions, then shows the menu
-	## centered over the viewport. defs holds the CardDefinitions of every minion in the graveyard.
+	## RESURRECT mode: (re)builds the browser seeded with the graveyard's conjurable minions, then
+	## shows the menu centered. defs holds the CardDefinitions of every minion in the graveyard.
 	func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
+		_view_only = false
+		_title_label.text = "Conjure Minion — choose a creature to raise"
+		_empty_label.text = "No minions to raise."
+		_back_btn.text = "← Back (keep attack)"
+		_show_with_defs(defs)
+
+	## VIEW mode: (re)builds the browser with every card in the graveyard for read-only inspection,
+	## then shows the menu centered. Clicking a card does nothing in this mode.
+	func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void:
+		_view_only = true
+		_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
+		_empty_label.text = "Graveyard is empty."
+		_back_btn.text = "← Close"
+		_show_with_defs(defs)
+
+	## Shared open path: seeds the browser with defs and centers the menu over the viewport.
+	func _show_with_defs(defs: Array[CardDefinition]) -> void:
 		_pending_defs = defs
 		_empty_label.visible = defs.is_empty()
 		if _card_browser == null:
@@ -2272,15 +2332,23 @@ class _ConjureSelectMenu extends PanelContainer:
 		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 		_card_browser = browser_scene.instantiate()
 		# Seed the source BEFORE the browser enters the tree so its pool builds from just these
-		# minions instead of the full catalogue.
+		# cards instead of the full catalogue.
 		_card_browser.set_card_source(_pending_defs)
+		# Suppress the browser's own nested floating preview (it would be positioned relative to
+		# this centered menu and clip off-screen). The hover is re-emitted instead so the parent
+		# controller drives a full-viewport preview. Must be set before the browser enters the tree.
+		_card_browser.set_owns_hover_preview(false)
 		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_card_browser.card_selected.connect(_on_browser_card_selected)
+		_card_browser.card_hovered.connect(func(ci: TCGCardInstance, hc: HandCard) -> void: card_hovered.emit(ci, hc))
+		_card_browser.card_hover_exited.connect(func() -> void: card_hover_exited.emit())
 		_vbox.add_child(_card_browser)
 		_vbox.move_child(_card_browser, _back_btn.get_index())  # keep Back button last
 		_card_browser.set_compact_mode(true)
-		_card_browser.set_filter_bar_visible(false)  # filtering a handful of minions is pointless
+		_card_browser.set_filter_bar_visible(false)  # filtering a handful of cards is pointless
 
 	func _on_browser_card_selected(card_def: CardDefinition) -> void:
+		if _view_only:
+			return  # read-only inspection view — clicking a card does nothing
 		creature_chosen.emit(card_def)
