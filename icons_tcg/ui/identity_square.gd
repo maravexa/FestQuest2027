@@ -31,6 +31,11 @@ var _fill_style: StyleBoxFlat = null
 var _base_style: StyleBoxFlat = null
 var _resize_timer: Timer = null
 
+# Profile-picture source + authored crop. The atlas is rebuilt to the profile area's current aspect
+# so a null focus reproduces the old cover-crop exactly while authored framing is honored.
+var _profile_source: Texture2D = null
+var _profile_focus: ArtFocus = null
+
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -150,10 +155,13 @@ func _build_ui() -> void:
 	_profile_pic = TextureRect.new()
 	_profile_pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# The atlas region is pre-shaped to the profile area's aspect, so STRETCH_SCALE fills it without
+	# distortion. Rebuild the atlas whenever the area resizes so the aspect stays correct.
+	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_pic.visible = false
+	_profile_pic.resized.connect(_rebuild_profile_atlas)
 	_guild_panel.add_child(_profile_pic)
 
 	# Name Bar Area — 25% of identity square height
@@ -211,13 +219,29 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	update_hp(max_hp, max_hp)
 	_update_text_sizes()
 
-## Sets the central profile picture (the landscape card art for the player or AI deck).
-## Passing null reveals the guild-color fallback again.
-func set_profile_texture(tex: Texture2D) -> void:
+## Sets the central profile picture (the landscape card art for the player or AI deck), framed by
+## the card's authored crop. Passing null reveals the guild-color fallback again. A null focus
+## reproduces the previous centered cover-crop exactly.
+func set_profile_texture(tex: Texture2D, focus: ArtFocus = null) -> void:
 	if _profile_pic == null:
 		return
-	_profile_pic.texture = tex
-	_profile_pic.visible = tex != null
+	_profile_source = tex
+	_profile_focus = focus
+	_rebuild_profile_atlas()
+
+## Rebuilds the profile atlas through the shared resolver, shaping the sampled region to the profile
+## area's current aspect (square or otherwise) so STRETCH_SCALE fills it without distortion.
+func _rebuild_profile_atlas() -> void:
+	if _profile_pic == null:
+		return
+	if _profile_source == null:
+		_profile_pic.texture = null
+		_profile_pic.visible = false
+		return
+	var s: Vector2 = _profile_pic.size
+	var aspect: float = (s.x / s.y) if (s.x > 0.0 and s.y > 0.0) else 1.0
+	_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, aspect)
+	_profile_pic.visible = true
 
 ## Overrides the bottom-bar label text (used to show the player's name in place of the
 ## faction). The text stays responsive — it re-fits to fill the bar.

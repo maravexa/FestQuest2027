@@ -264,7 +264,21 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 
 	card.creature_tag = StringName("mod_%s_%s" % [mod_id, raw_id])
 
+	# Authored crop framing — only build an ArtFocus when the block is present.
+	# Omitted/null leaves card.art_focus null (centered identity crop).
+	if json_data.has("art_focus") and json_data["art_focus"] is Dictionary:
+		card.art_focus = _convert_art_focus(json_data["art_focus"])
+
 	return card
+
+
+func _convert_art_focus(json_focus: Dictionary) -> ArtFocus:
+	var focus := ArtFocus.new()
+	var fp: Variant = json_focus.get("focal_point", [0.5, 0.5])
+	if fp is Array and fp.size() >= 2:
+		focus.focal_point = Vector2(float(fp[0]), float(fp[1]))
+	focus.zoom = float(json_focus.get("zoom", 1.0))
+	return focus
 
 
 func _convert_ability(json_ability: Dictionary) -> CardAbility:

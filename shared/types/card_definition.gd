@@ -49,6 +49,9 @@ extends Resource
 @export_group("Art")
 @export var art_battle: Texture2D
 @export var art_thumbnail: Texture2D
+## Authored crop (focal point + zoom) for squared portraits. Optional; null ==
+## centered identity crop (today's behavior). Resolved via ArtFocus.make_atlas().
+@export var art_focus: ArtFocus
 
 @export_group("Meta")
 @export var flavor_text: String
