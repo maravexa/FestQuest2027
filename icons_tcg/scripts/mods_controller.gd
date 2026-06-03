@@ -102,14 +102,14 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	column.add_child(back_btn)
 
-	# One large, responsive font size shared across the buttons. The plain-text buttons (Sandbox /
-	# Back) normalize as buttons; the toggle buttons render their text through a child label (so the
-	# label and the ON/OFF indicator never overlap), so those labels normalize together. The two
-	# passes share the same max/min, and the toggle labels lose only the indicator's narrow width,
-	# so all the buttons end up at near-identical sizes.
-	MenuStyle.normalize_button_fonts([sandbox_btn, back_btn], 120, 16)
-	var toggle_labels: Array = [deck_label, card_label, console_label]
-	MenuStyle.normalize_label_fonts(toggle_labels, 120, 16)
+	# One responsive font size shared across EVERY button. The plain-text buttons (Sandbox / Back)
+	# are measured by their box; the toggle buttons render their text through a child label (so the
+	# label and the ON/OFF indicator never overlap), so those labels are measured too. A single fit
+	# over all of them — constrained by both width and height — picks the size that fits the most
+	# cramped element and applies it uniformly, so the toggle text matches the Sandbox Mode button
+	# rather than out-growing it (the toggle labels were previously fit by width only).
+	MenuStyle.normalize_button_and_label_fonts(
+		[sandbox_btn, back_btn], [deck_label, card_label, console_label], 120, 16)
 	# Lock each ON/OFF indicator to its label's font size. Connected AFTER normalize so, on every
 	# resize, the label is sized first and the indicator reads the freshly-set size (no lag).
 	for pair: Array in [[deck_label, _deck_editor_indicator], [card_label, _card_editor_indicator],
