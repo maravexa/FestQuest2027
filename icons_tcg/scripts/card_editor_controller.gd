@@ -141,6 +141,10 @@ var _flavor_input: TextEdit
 ## and _apply_responsive_fonts scales it linearly with the current width so all form text stays
 ## "twice as large" at the design resolution and proportional as the window resizes.
 const REFERENCE_FORM_WIDTH: float = 740.0
+## A flat shrink applied on top of the width scale so the form text reads a notch smaller and the
+## rows (dropdowns, stat spinners, labels) fit inside the 40% form column without clipping off its
+## right edge. Tuned down from the original full-size fit, which overflowed the column.
+const FORM_FONT_SCALE: float = 0.82
 var _font_registry: Array[Dictionary] = []
 var _last_font_scale: float = -1.0
 
@@ -837,7 +841,7 @@ func _make_stat_spin(label_text: String, color: Color, min_val: int, max_val: in
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
-	spin.custom_minimum_size.x = 90
+	spin.custom_minimum_size.x = 74
 	# The value text reads in the stat's color too (not just the label).
 	spin.add_theme_color_override("font_color", color)
 	_reg_font(spin, 24)
@@ -1390,7 +1394,7 @@ func _apply_responsive_fonts() -> void:
 	var w: float = _editor_form.size.x
 	if w <= 0.0:
 		return
-	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0)
+	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0) * FORM_FONT_SCALE
 	if is_equal_approx(scale, _last_font_scale):
 		return
 	_last_font_scale = scale
@@ -1421,7 +1425,8 @@ func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
 	var label := Label.new()
 	label.text = label_text
 	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	label.custom_minimum_size.x = 110
+	label.custom_minimum_size.x = 88
+	label.clip_text = true
 	_reg_font(label, 26)
 	row.add_child(label)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1440,7 +1445,7 @@ func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: i
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
-	spin.custom_minimum_size.x = 78
+	spin.custom_minimum_size.x = 64
 	# The value text reads in the stat's color too (not just the label).
 	spin.add_theme_color_override("font_color", color)
 	_reg_font(spin, 22)
