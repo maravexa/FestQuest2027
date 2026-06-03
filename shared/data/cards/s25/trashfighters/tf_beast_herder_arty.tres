@@ -1,7 +1,13 @@
 [gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_cbo7y"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_e6272"]
+script = ExtResource("1_cbo7y")
+focal_point = Vector2(0.39561236, 0.2755703)
+zoom = 1.3
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -37,4 +43,5 @@ attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_beast_herder_arty"
+art_focus = SubResource("Resource_e6272")
 flavor_text = "The scrapyard strays answer only to Arty."
