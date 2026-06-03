@@ -451,7 +451,7 @@ func is_tier_unlocked(tier_id: String) -> bool:
 ## win prerequisites along the unlock chain. Walks Common → Odd → Rare → Exotic → Tournament up
 ## to the target and, for each tier that has a prereq, tops up the prerequisite tier's win count
 ## to the required threshold so is_tier_unlocked() reports true for the whole chain. Existing
-## wins above a threshold are left untouched. Used by the developer console; unknown tier_ids
+## wins above a threshold are left untouched. Used by the dev console; unknown tier_ids
 ## are ignored. Persists once and emits stats_changed.
 func unlock_campaign_tier(tier_id: String) -> void:
 	const ORDER: Array[String] = ["common", "odd", "rare", "exotic", "tournament"]

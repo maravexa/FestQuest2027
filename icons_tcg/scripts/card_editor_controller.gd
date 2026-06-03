@@ -123,6 +123,15 @@ var _creature_tag_input: LineEdit = null
 
 var _flavor_input: TextEdit
 
+# -- Responsive fonts --
+## Form-column controls whose font scales with the column's live width. Each entry is
+## {node, base}: base is the font size at REFERENCE_FORM_WIDTH (the form's width at 1920×1080),
+## and _apply_responsive_fonts scales it linearly with the current width so all form text stays
+## "twice as large" at the design resolution and proportional as the window resizes.
+const REFERENCE_FORM_WIDTH: float = 740.0
+var _font_registry: Array[Dictionary] = []
+var _last_font_scale: float = -1.0
+
 func _ready() -> void:
 	_build_layout()
 	_save_btn.pressed.connect(_on_save_pressed)
@@ -140,6 +149,8 @@ func _ready() -> void:
 	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
+	# Size the form text to the column's first laid-out width (resized keeps it proportional after).
+	_apply_responsive_fonts.call_deferred()
 
 # ===========================================================================
 # Layout construction
@@ -342,6 +353,9 @@ func _setup_form_column() -> void:
 
 	_editor_form = VBoxContainer.new()
 	_editor_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Re-fit every registered form font whenever the column's width changes, so the text stays
+	# proportional across resolutions.
+	_editor_form.resized.connect(_apply_responsive_fonts)
 	_editor_scroll.add_child(_editor_form)
 
 ## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
@@ -433,6 +447,10 @@ func _refresh_all_previews() -> void:
 	# The big center card-detail preview.
 	_update_detail_preview()
 
+	# Keep the color-coded dropdowns (guild / rarity / element) in sync with the current values —
+	# covers both live edits and programmatic loads.
+	_refresh_dynamic_colors()
+
 func _update_detail_preview() -> void:
 	if _card_preview == null:
 		return
@@ -464,11 +482,29 @@ func _build_identity_section() -> VBoxContainer:
 
 	# Name lives in the top controls row (mirroring the Deck Editor's deck-name field), not here.
 
-	# Guild
+	# Two columns to use the space to the right of a single column: Guild / Type / Rarity / Living on
+	# the left, Season / Subclass / Tag on the right.
+	var cols := HBoxContainer.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 16)
+	section.add_child(cols)
+
+	var left_col := VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.add_theme_constant_override("separation", 8)
+	cols.add_child(left_col)
+
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 8)
+	cols.add_child(right_col)
+
+	# --- Left column ---
+	# Guild — value text reads in the guild's primary faction color (see _refresh_dynamic_colors).
 	_guild_dropdown = OptionButton.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
-	_guild_dropdown.add_theme_font_size_override("font_size", 13)
+	_reg_font(_guild_dropdown, 26)
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -482,7 +518,7 @@ func _build_identity_section() -> VBoxContainer:
 					break
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Guild:", _guild_dropdown))
+	left_col.add_child(_make_labeled_row("Guild:", _guild_dropdown))
 
 	# Card type
 	_type_dropdown = OptionButton.new()
@@ -490,25 +526,25 @@ func _build_identity_section() -> VBoxContainer:
 	_type_dropdown.add_item("Icon", Constants.CardClass.ICON)
 	_type_dropdown.add_item("Gear", Constants.CardClass.GEAR)
 	_type_dropdown.add_item("Special", Constants.CardClass.SPECIAL)
-	_type_dropdown.add_theme_font_size_override("font_size", 13)
+	_reg_font(_type_dropdown, 26)
 	_type_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.card_class = _type_dropdown.get_item_id(idx)
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Type:", _type_dropdown))
+	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
 
-	# Rarity
+	# Rarity — value text reads in the rarity color (see _refresh_dynamic_colors).
 	_rarity_dropdown = OptionButton.new()
 	_rarity_dropdown.add_item("Common", Constants.Rarity.COMMON)
 	_rarity_dropdown.add_item("Odd", Constants.Rarity.ODD)
 	_rarity_dropdown.add_item("Rare", Constants.Rarity.RARE)
 	_rarity_dropdown.add_item("Exotic", Constants.Rarity.EXOTIC)
-	_rarity_dropdown.add_theme_font_size_override("font_size", 13)
+	_reg_font(_rarity_dropdown, 26)
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Rarity:", _rarity_dropdown))
+	left_col.add_child(_make_labeled_row("Rarity:", _rarity_dropdown))
 
 	# Living type
 	_living_dropdown = OptionButton.new()
@@ -516,18 +552,19 @@ func _build_identity_section() -> VBoxContainer:
 	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
 	_living_dropdown.add_item("Mech", Constants.LivingType.MECH)
-	_living_dropdown.add_theme_font_size_override("font_size", 13)
+	_reg_font(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Living:", _living_dropdown))
+	left_col.add_child(_make_labeled_row("Living:", _living_dropdown))
 
+	# --- Right column ---
 	# Season — custom cards are MOD; other values usable for specialized mods
 	_season_dropdown = OptionButton.new()
 	for s: int in Constants.Season.values():
 		_season_dropdown.add_item(Constants.Season.keys()[s], s)
-	_season_dropdown.add_theme_font_size_override("font_size", 13)
+	_reg_font(_season_dropdown, 26)
 	# Default to MOD
 	for i: int in range(_season_dropdown.get_item_count()):
 		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
@@ -537,27 +574,27 @@ func _build_identity_section() -> VBoxContainer:
 		_preview_definition.season = _season_dropdown.get_selected_id()
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Season:", _season_dropdown))
+	right_col.add_child(_make_labeled_row("Season:", _season_dropdown))
 
 	# Subclass — display label tied to class ability (e.g. "Arch Mage", "Pit Fighter")
 	_subclass_input = LineEdit.new()
 	_subclass_input.placeholder_text = "e.g. Arch Mage"
-	_subclass_input.add_theme_font_size_override("font_size", 13)
+	_reg_font(_subclass_input, 26)
 	_subclass_input.text_changed.connect(func(t: String):
 		_preview_definition.subclass = t
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Subclass:", _subclass_input))
+	right_col.add_child(_make_labeled_row("Subclass:", _subclass_input))
 
 	# Creature tag — StringName used for loot table matching
 	_creature_tag_input = LineEdit.new()
 	_creature_tag_input.placeholder_text = "e.g. scraphopper"
-	_creature_tag_input.add_theme_font_size_override("font_size", 13)
+	_reg_font(_creature_tag_input, 26)
 	_creature_tag_input.text_changed.connect(func(t: String):
 		_preview_definition.creature_tag = StringName(t)
 		_refresh_all_previews()
 	)
-	section.add_child(_make_labeled_row("Tag:", _creature_tag_input))
+	right_col.add_child(_make_labeled_row("Tag:", _creature_tag_input))
 
 	return section
 
@@ -594,16 +631,18 @@ func _make_stat_spin(label_text: String, color: Color, min_val: int, max_val: in
 
 	var label := Label.new()
 	label.text = label_text + ":"
-	label.add_theme_font_size_override("font_size", 13)
 	label.add_theme_color_override("font_color", color)
+	_reg_font(label, 26)
 	container.add_child(label)
 
 	var spin := SpinBox.new()
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
-	spin.custom_minimum_size.x = 65
-	spin.add_theme_font_size_override("font_size", 12)
+	spin.custom_minimum_size.x = 90
+	# The value text reads in the stat's color too (not just the label).
+	spin.add_theme_color_override("font_color", color)
+	_reg_font(spin, 24)
 	spin.value_changed.connect(func(_val: float):
 		_apply_stats()
 		_refresh_all_previews()
@@ -628,9 +667,9 @@ func _build_keywords_display_section() -> VBoxContainer:
 	section.add_child(_make_section_header("Keywords"))
 	_keywords_display = Label.new()
 	_keywords_display.text = "(none)"
-	_keywords_display.add_theme_font_size_override("font_size", 11)
-	_keywords_display.add_theme_color_override("font_color", Color(0.55, 0.55, 0.65))
+	_keywords_display.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reg_font(_keywords_display, 22)
 	section.add_child(_keywords_display)
 	return section
 
@@ -641,10 +680,10 @@ func _build_keywords_display_section() -> VBoxContainer:
 func _build_ability_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var atk := _build_ability_section("Attack", true)
+	var atk := _build_ability_section(true)
 	atk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(atk)
-	var def := _build_ability_section("Defense", false)
+	var def := _build_ability_section(false)
 	def.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(def)
 	return row
@@ -653,10 +692,24 @@ func _build_ability_row() -> HBoxContainer:
 # Stance Ability sections
 # ---------------------------------------------------------------------------
 
-func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
+func _build_ability_section(is_attack: bool) -> Control:
+	# A thick red (ATK) / blue (DEF) border wraps the whole stance section.
+	var border_color := Color("#CC2222") if is_attack else Color("#4488FF")
+	var panel := PanelContainer.new()
+	var box_style := StyleBoxFlat.new()
+	box_style.bg_color = Color(0.08, 0.08, 0.11, 0.5)
+	box_style.border_color = border_color
+	box_style.set_border_width_all(4)
+	box_style.set_corner_radius_all(6)
+	box_style.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", box_style)
+
 	var section := VBoxContainer.new()
+	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	section.add_theme_constant_override("separation", 6)
-	section.add_child(_make_section_header("%s Stance" % title))
+	panel.add_child(section)
+	# Renamed: "Attack Stance"/"Defense Stance" → "ATK"/"DEF", tinted to match the border.
+	section.add_child(_make_section_header("ATK" if is_attack else "DEF", border_color))
 
 	var data := {}
 
@@ -664,7 +717,7 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	data.ability_name_input = LineEdit.new()
 	data.ability_name_input.placeholder_text = "Basic Attack" if is_attack else "Basic Defense"
 	data.ability_name_input.text = "Basic Attack" if is_attack else "Basic Defense"
-	data.ability_name_input.add_theme_font_size_override("font_size", 12)
+	_reg_font(data.ability_name_input, 24)
 	data.ability_name_input.text_changed.connect(func(_t: String): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Name:", data.ability_name_input))
 
@@ -672,24 +725,34 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	data.description_input = TextEdit.new()
 	data.description_input.placeholder_text = "Ability description..."
 	data.description_input.text = "A standard attack." if is_attack else "A standard defense."
-	data.description_input.custom_minimum_size.y = 36
-	data.description_input.add_theme_font_size_override("font_size", 11)
+	data.description_input.custom_minimum_size.y = 56
+	_reg_font(data.description_input, 22)
 	data.description_input.text_changed.connect(func(): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(data.description_input)
 
-	# Element
+	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
 	data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
-	data.element.add_theme_font_size_override("font_size", 12)
+	_reg_font(data.element, 24)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", data.element))
+
+	# Elemental chance — sits directly below the element line.
+	data.ele_chance = SpinBox.new()
+	data.ele_chance.min_value = 0
+	data.ele_chance.max_value = 100
+	data.ele_chance.suffix = "%"
+	data.ele_chance.custom_minimum_size.x = 110
+	_reg_font(data.ele_chance, 24)
+	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
 
 	# Attack type
 	data.atk_type = OptionButton.new()
 	data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	data.atk_type.add_theme_font_size_override("font_size", 12)
+	_reg_font(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
@@ -709,30 +772,20 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	for spin_data: Dictionary in [data.dmg_mod, data.shd_mod, data.spd_mod]:
 		spin_data.spin.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 
-	# Elemental chance
-	data.ele_chance = SpinBox.new()
-	data.ele_chance.min_value = 0
-	data.ele_chance.max_value = 100
-	data.ele_chance.suffix = "%"
-	data.ele_chance.custom_minimum_size.x = 80
-	data.ele_chance.add_theme_font_size_override("font_size", 12)
-	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
-
 	# Keyword
 	data.keyword = OptionButton.new()
 	data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	data.keyword.add_theme_font_size_override("font_size", 12)
+	_reg_font(data.keyword, 24)
 	data.keyword.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
-	# Elemental resistances — one CheckBox per ElementType
+	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
 	var resist_label := Label.new()
 	resist_label.text = "Resistances:"
-	resist_label.add_theme_font_size_override("font_size", 11)
 	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	_reg_font(resist_label, 22)
 	section.add_child(resist_label)
 
 	var resist_flow := FlowContainer.new()
@@ -742,7 +795,8 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	for elem: int in Constants.ElementType.values():
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
-		cb.add_theme_font_size_override("font_size", 10)
+		cb.add_theme_color_override("font_color", Constants.ELEMENT_COLORS.get(elem, Color("#947A66")))
+		_reg_font(cb, 22)
 		cb.toggled.connect(func(_on: bool): _apply_ability(is_attack, data); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		data.resist_checks.append(cb)
@@ -753,7 +807,7 @@ func _build_ability_section(title: String, is_attack: bool) -> VBoxContainer:
 	else:
 		_def_data = data
 
-	return section
+	return panel
 
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	var existing: CardAbility = _preview_definition.attack_ability if is_attack else _preview_definition.defense_ability
@@ -785,7 +839,8 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 func _build_class_ability_section() -> VBoxContainer:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 6)
-	section.add_child(_make_section_header("Class Ability"))
+	# Renamed: "Class Ability" → "CLASS".
+	section.add_child(_make_section_header("Class"))
 
 	# All same fields as attack/defense, stored in _class_data
 	_class_data = {}
@@ -794,7 +849,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.ability_name_input = LineEdit.new()
 	_class_data.ability_name_input.placeholder_text = "Class Ability"
 	_class_data.ability_name_input.text = "Class Ability"
-	_class_data.ability_name_input.add_theme_font_size_override("font_size", 12)
+	_reg_font(_class_data.ability_name_input, 24)
 	_class_data.ability_name_input.text_changed.connect(func(_t: String): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Name:", _class_data.ability_name_input))
 
@@ -802,24 +857,34 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.description_input = TextEdit.new()
 	_class_data.description_input.placeholder_text = "Ability description..."
 	_class_data.description_input.text = "A passive ability unique to this creature."
-	_class_data.description_input.custom_minimum_size.y = 36
-	_class_data.description_input.add_theme_font_size_override("font_size", 11)
+	_class_data.description_input.custom_minimum_size.y = 56
+	_reg_font(_class_data.description_input, 22)
 	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_class_data.description_input)
 
-	# Element
+	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
 	_class_data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
-	_class_data.element.add_theme_font_size_override("font_size", 12)
+	_reg_font(_class_data.element, 24)
 	_class_data.element.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", _class_data.element))
+
+	# Elemental chance — sits directly below the element line.
+	_class_data.ele_chance = SpinBox.new()
+	_class_data.ele_chance.min_value = 0
+	_class_data.ele_chance.max_value = 100
+	_class_data.ele_chance.suffix = "%"
+	_class_data.ele_chance.custom_minimum_size.x = 110
+	_reg_font(_class_data.ele_chance, 24)
+	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
 
 	# Attack type
 	_class_data.atk_type = OptionButton.new()
 	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_class_data.atk_type.add_theme_font_size_override("font_size", 12)
+	_reg_font(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
 
@@ -836,30 +901,20 @@ func _build_class_ability_section() -> VBoxContainer:
 	for spin_data: Dictionary in [_class_data.dmg_mod, _class_data.shd_mod, _class_data.spd_mod]:
 		spin_data.spin.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
 
-	# Elemental chance
-	_class_data.ele_chance = SpinBox.new()
-	_class_data.ele_chance.min_value = 0
-	_class_data.ele_chance.max_value = 100
-	_class_data.ele_chance.suffix = "%"
-	_class_data.ele_chance.custom_minimum_size.x = 80
-	_class_data.ele_chance.add_theme_font_size_override("font_size", 12)
-	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
-
 	# Keyword
 	_class_data.keyword = OptionButton.new()
 	_class_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_class_data.keyword.add_theme_font_size_override("font_size", 12)
+	_reg_font(_class_data.keyword, 24)
 	_class_data.keyword.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
 
-	# Elemental resistances
+	# Elemental resistances — each CheckBox labelled in its element's color.
 	var resist_label := Label.new()
 	resist_label.text = "Resistances:"
-	resist_label.add_theme_font_size_override("font_size", 11)
 	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	_reg_font(resist_label, 22)
 	section.add_child(resist_label)
 
 	var resist_flow := FlowContainer.new()
@@ -869,7 +924,8 @@ func _build_class_ability_section() -> VBoxContainer:
 	for elem: int in Constants.ElementType.values():
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
-		cb.add_theme_font_size_override("font_size", 10)
+		cb.add_theme_color_override("font_color", Constants.ELEMENT_COLORS.get(elem, Color("#947A66")))
+		_reg_font(cb, 22)
 		cb.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		_class_data.resist_checks.append(cb)
@@ -908,8 +964,8 @@ func _build_flavor_section() -> VBoxContainer:
 
 	_flavor_input = TextEdit.new()
 	_flavor_input.placeholder_text = "Enter flavor text..."
-	_flavor_input.custom_minimum_size.y = 50
-	_flavor_input.add_theme_font_size_override("font_size", 11)
+	_flavor_input.custom_minimum_size.y = 70
+	_reg_font(_flavor_input, 22)
 	_flavor_input.text_changed.connect(func():
 		_preview_definition.flavor_text = _flavor_input.text
 		_refresh_all_previews()
@@ -1104,22 +1160,70 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 # Shared UI builder helpers
 # ===========================================================================
 
-func _make_section_header(text: String) -> Label:
+## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
+## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
+func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
 	var label := Label.new()
-	label.text = "── %s ──" % text
-	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	label.text = text.to_upper()
+	label.add_theme_color_override("font_color", color)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reg_font(label, 28)
 	return label
+
+# ---------------------------------------------------------------------------
+# Responsive fonts + dynamic color coding
+# ---------------------------------------------------------------------------
+
+## Registers a form control so its font scales with the form column's width, and applies the base
+## size right away. Returns the node so calls can be chained. base_size is the size at
+## REFERENCE_FORM_WIDTH (the form's width at 1920×1080).
+func _reg_font(node: Control, base_size: int) -> Control:
+	_font_registry.append({"node": node, "base": base_size})
+	node.add_theme_font_size_override("font_size", base_size)
+	return node
+
+## Re-scales every registered control's font to the form column's current width, so all form text
+## stays proportional as the window resizes. Guarded on the scale so the relayout it triggers (taller
+## text → resized) settles instead of looping.
+func _apply_responsive_fonts() -> void:
+	if _editor_form == null:
+		return
+	var w: float = _editor_form.size.x
+	if w <= 0.0:
+		return
+	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0)
+	if is_equal_approx(scale, _last_font_scale):
+		return
+	_last_font_scale = scale
+	for entry: Dictionary in _font_registry:
+		var node: Control = entry["node"]
+		if is_instance_valid(node):
+			node.add_theme_font_size_override("font_size", maxi(8, int(round(float(entry["base"]) * scale))))
+
+## Re-paints the color-coded dropdowns to their value's signature color: guild → primary faction
+## fill, rarity → rarity color, each stance/class element → its element color. Called from
+## _refresh_all_previews so it tracks both live edits and programmatic loads.
+func _refresh_dynamic_colors() -> void:
+	if _guild_dropdown != null:
+		_guild_dropdown.add_theme_color_override("font_color",
+			Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE))
+	if _rarity_dropdown != null:
+		_rarity_dropdown.add_theme_color_override("font_color",
+			Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE))
+	for d: Dictionary in [_atk_data, _def_data, _class_data]:
+		if d.has("element") and d["element"] != null:
+			var ob: OptionButton = d["element"]
+			ob.add_theme_color_override("font_color",
+				Constants.ELEMENT_COLORS.get(ob.get_selected_id(), Color("#947A66")))
 
 func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	var label := Label.new()
 	label.text = label_text
-	label.add_theme_font_size_override("font_size", 13)
 	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	label.custom_minimum_size.x = 70
+	label.custom_minimum_size.x = 110
+	_reg_font(label, 26)
 	row.add_child(label)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(control)
@@ -1130,15 +1234,17 @@ func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: i
 	container.add_theme_constant_override("separation", 2)
 	var label := Label.new()
 	label.text = label_text
-	label.add_theme_font_size_override("font_size", 11)
 	label.add_theme_color_override("font_color", color)
+	_reg_font(label, 22)
 	container.add_child(label)
 	var spin := SpinBox.new()
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
-	spin.custom_minimum_size.x = 55
-	spin.add_theme_font_size_override("font_size", 11)
+	spin.custom_minimum_size.x = 78
+	# The value text reads in the stat's color too (not just the label).
+	spin.add_theme_color_override("font_color", color)
+	_reg_font(spin, 22)
 	container.add_child(spin)
 	return {container = container, spin = spin}
 

@@ -1,5 +1,7 @@
-## DeckBuilderController — the Icons & Minions deck builder + shop, sharing one card grid.
-## Launched from the Mods menu (Deck Builder tab) or the ProfileBar's Shop button (Shop tab).
+## DeckBuilderController — the Icons & Minions deck builder, shop, and (developer) deck editor,
+## all three tabs sharing one card catalogue grid so switching between them never reloads it.
+## Reached via the ProfileBar's Shop button (Shop tab) and the shared EditorNavBar at the bottom,
+## which also hops to/from the separate Card Editor scene.
 ##
 ## Chrome:
 ##   Top: the shared ProfileBar overlay (username + doubloon counter / Shop button).
@@ -18,18 +20,30 @@
 ##   then a Buy / Sell panel (30%) with an embedded card-detail preview, an "Owned: N" readout,
 ##   and the cost-labelled Buy / Sell buttons.
 ##
+## Deck Editor tab layout (developer tool, shown only while its Mods toggle is on):
+##   Mirrors the Deck Builder (20/40/40), but the catalogue shows EVERY card across every season
+##   (no ownership or campaign-unlock gating) and the controls row swaps to a shipped-deck picker
+##   plus Save-to-.tres / Reload / Clear. Edits the hand-authored DeckDefinition .tres files in
+##   place — no composition caps. Its working deck is independent of the Deck Builder tab's.
+##
 ## Defaults to the S25 season filter on open; the user can broaden via the filter bar.
 class_name DeckBuilderController
 extends PanelContainer
 
 signal back_requested
-## Requests navigation to another EditorNavBar view (Deck Editor / Card Editor). The Shop and
-## Deck Builder tabs are handled in place; only cross-scene targets bubble up to the host.
+## Requests navigation to the Card Editor (the only EditorNavBar view that lives in another scene).
+## The Shop, Deck Builder, and Deck Editor tabs are all handled in place; only that cross-scene
+## target bubbles up to the host.
 signal nav_requested(view: int)
 
-## When true, the builder opens on the Shop tab instead of the Deck Builder tab. Set by the
-## launcher (e.g. the ProfileBar's Shop button) before add_child() so _ready() honours it.
-var start_on_shop_tab: bool = false
+## The three in-scene tabs, all sharing the left-hand card catalogue grid. Deck Builder edits the
+## player's custom deck (owned cards); Shop buys/sells cards (full catalogue); Deck Editor is a
+## developer tool that edits the shipped DeckDefinition .tres files against the full catalogue.
+enum Tab { DECK_BUILDER, SHOP, DECK_EDITOR }
+
+## Which tab the builder opens on (a Tab value). Set by the launcher (e.g. the ProfileBar's Shop
+## button, or a Deck Editor nav request) before add_child() so _ready() honours it.
+var start_tab: int = Tab.DECK_BUILDER
 
 ## Deck composition limits enforced by the builder. A legal deck is exactly
 ## DECK_SIZE cards with at most MAX_ICONS Icons and MAX_MINIONS Minions.
@@ -37,12 +51,21 @@ const DECK_SIZE: int = 40
 const MAX_ICONS: int = 6
 const MAX_MINIONS: int = 20
 
-## The two tabs. Deck Builder edits the player's custom deck (owned cards); Shop buys/sells
-## cards (full catalogue). Both share the left-hand card grid.
-enum Tab { DECK_BUILDER, SHOP }
-
 ## Buying costs 100% of a card's cost; selling refunds SHOP_SELL_RATIO of it.
 const SHOP_SELL_RATIO: float = 0.3
+
+## Deck Editor tab: the shipped DeckDefinition .tres directories it browses and writes back to,
+## each paired with the label heading its group in the deck picker. Order drives grouping (season
+## starter sets, then the rarity pools, then the Exotic/Tournament reward decks).
+const DECK_DIRS: Array = [
+	{"path": "res://shared/data/decks/s25_starter_decks/", "label": "S25 Starter Decks"},
+	{"path": "res://shared/data/decks/s26_starter_decks/", "label": "S26 Starter Decks"},
+	{"path": "res://shared/data/decks/common/", "label": "COMMON"},
+	{"path": "res://shared/data/decks/odd/", "label": "ODD"},
+	{"path": "res://shared/data/decks/rare/", "label": "RARE"},
+	{"path": "res://shared/data/decks/exotic/", "label": "EXOTIC"},
+	{"path": "res://shared/data/decks/tournament/", "label": "TOURNAMENT"},
+]
 
 ## Top margin that clears the ProfileBar overlay (matches the Mods / Campaign screens).
 const TOP_BAR_CLEARANCE: float = 150.0
@@ -62,9 +85,16 @@ var _deck_grid_browser: CardBrowserController = null
 var _inventory_title_label: Label = null
 var _inventory_count_label: Label = null
 var _inventory_hint_label: Label = null
-# Lower-right swappable sections: deck grid (Deck Builder tab) vs Buy/Sell (Shop tab)
+# Lower-right swappable sections: deck grid (Deck Builder tab) vs Buy/Sell (Shop tab) vs the
+# developer deck editor's own deck grid (Deck Editor tab).
 var _deck_section: VBoxContainer = null
 var _shop_section: VBoxContainer = null
+var _editor_section: VBoxContainer = null
+# Deck Editor tab: its own small deck grid (a working deck independent of the Deck Builder tab's),
+# its count readout, and a transient status line.
+var _editor_grid_browser: CardBrowserController = null
+var _editor_count_label: Label = null
+var _editor_status_label: Label = null
 # Shop tab: an embedded static card-detail preview, an Owned readout, and the Buy/Sell actions.
 var _shop_preview: CardDetailCreaturePanel = null
 var _shop_owned_label: Label = null
@@ -80,6 +110,14 @@ var _saved_decks_dropdown: OptionButton = null
 var _set_active_button: Button = null
 var _save_button: Button = null
 var _status_label: Label = null
+# Deck Editor tab's controls row (in the top panel, mutually exclusive with the Deck Builder
+# controls row): a shipped-deck picker, a deck-name field, and Save-to-.tres / Reload / Clear.
+var _editor_controls_row: HBoxContainer = null
+var _deck_picker: OptionButton = null
+var _editor_deck_name_edit: LineEdit = null
+var _editor_save_button: Button = null
+var _editor_reload_button: Button = null
+var _editor_clear_button: Button = null
 # Bottom bar: the shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR
 # + BACK). SHOP and DECK BUILDER switch tabs here; the editors bubble up via nav_requested.
 var _nav_bar: EditorNavBar = null
@@ -99,6 +137,13 @@ var _deck_card_ids: Array[StringName] = []
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
 ## is the "Load saved deck…" placeholder, so item N maps to _saved_deck_names[N - 1]).
 var _saved_deck_names: Array[StringName] = []
+
+# Deck Editor tab state: its working deck (independent of the Deck Builder's _deck_card_ids), the
+# path of the shipped .tres currently loaded for editing (&"" when none), and the picker entries
+# parallel to the deck-picker's items (the placeholder and per-group separators carry an empty path).
+var _editor_deck_card_ids: Array[StringName] = []
+var _editor_deck_path: String = ""
+var _editor_picker_entries: Array[Dictionary] = []
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -123,9 +168,10 @@ func _input(event: InputEvent) -> void:
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton:
 		return
-	# TAB: swap the active grid (Deck Builder tab only — the Shop has a single grid).
+	# TAB: swap the active grid on the editing tabs (Deck Builder / Deck Editor each have a
+	# catalogue grid and a deck grid). The Shop has a single grid, so TAB does nothing there.
 	if key.keycode == KEY_TAB and not key.echo:
-		if _active_tab == Tab.DECK_BUILDER:
+		if _active_tab != Tab.SHOP:
 			_set_active_grid(not _active_grid_is_deck)
 			get_viewport().set_input_as_handled()
 		return
@@ -151,16 +197,28 @@ func _input(event: InputEvent) -> void:
 func _active_selection_browser() -> CardBrowserController:
 	if _active_tab == Tab.SHOP:
 		return _inventory_browser
-	return _deck_grid_browser if _active_grid_is_deck else _inventory_browser
+	return _active_deck_grid() if _active_grid_is_deck else _inventory_browser
 
-## Switches which Deck Builder grid owns the selection cursor (glow + arrow keys), moving the
-## highlight to the newly active grid and clearing it on the other.
+## The deck grid belonging to the current editing tab (the Deck Builder's or the Deck Editor's),
+## or null on the Shop tab which has no second grid.
+func _active_deck_grid() -> CardBrowserController:
+	match _active_tab:
+		Tab.DECK_BUILDER:
+			return _deck_grid_browser
+		Tab.DECK_EDITOR:
+			return _editor_grid_browser
+		_:
+			return null
+
+## Switches which grid owns the selection cursor (glow + arrow keys) on an editing tab, moving the
+## highlight to the catalogue or the active tab's deck grid and clearing it on the other.
 func _set_active_grid(use_deck: bool) -> void:
 	_active_grid_is_deck = use_deck
 	if _inventory_browser != null:
 		_inventory_browser.set_selection_active(not use_deck)
-	if _deck_grid_browser != null:
-		_deck_grid_browser.set_selection_active(use_deck)
+	var deck_grid: CardBrowserController = _active_deck_grid()
+	if deck_grid != null:
+		deck_grid.set_selection_active(use_deck)
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -199,22 +257,25 @@ func _build_ui() -> void:
 	_detail_preview = CardPreviewController.new()
 	add_child(_detail_preview)
 
-	# Start on the Shop tab when launched from the Shop button, otherwise Deck Builder.
-	_set_active_tab(Tab.SHOP if start_on_shop_tab else Tab.DECK_BUILDER)
+	# Open on whichever tab the launcher requested (Shop button → Shop, Deck Editor nav → Deck
+	# Editor, otherwise Deck Builder).
+	_set_active_tab(start_tab)
 
-## Full-width strip above the grids holding the deck-controls row (Deck Builder tab only). The
-## card filter bar lives in the right-hand filter column, not here.
+## Full-width strip above the grids holding the two mutually-exclusive deck-controls rows (the Deck
+## Builder's and the Deck Editor's; one is shown per tab, neither on Shop). The card filter bar
+## lives in the right-hand filter column, not here.
 func _setup_top_panel(parent: VBoxContainer) -> void:
 	_top_controls = VBoxContainer.new()
 	_top_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_controls.add_theme_constant_override("separation", 6)
 
 	_setup_deck_controls_row(_top_controls)
+	_setup_editor_controls_row(_top_controls)
 
 	parent.add_child(_top_controls)
 
 ## The deck-name field, saved-deck dropdown, Save, Set Active, and Clear All controls — all
-## the deck-management actions, kept in the top panel. Hidden on the Shop tab.
+## the deck-management actions, kept in the top panel. Shown only on the Deck Builder tab.
 func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_deck_controls_row = HBoxContainer.new()
 	_deck_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -340,6 +401,7 @@ func _setup_right_column() -> void:
 
 	_setup_deck_section(_right_col)
 	_setup_shop_section(_right_col)
+	_setup_editor_section(_right_col)
 
 ## Far-left 20% column: a bordered panel hosting the card filter bar (reparented in by
 ## _relocate_filter_bar). The bar wraps its rows to fit this narrow column and scrolls
@@ -601,21 +663,34 @@ func _relocate_filter_bar() -> void:
 ## BACK closes the whole card-tooling flow.
 func _setup_bottom_bar(parent: VBoxContainer) -> void:
 	_nav_bar = EditorNavBar.new()
-	_nav_bar.set_current_view(EditorNavBar.View.SHOP if start_on_shop_tab else EditorNavBar.View.DECK_BUILDER)
+	_nav_bar.set_current_view(_tab_to_view(start_tab))
 	_nav_bar.nav_requested.connect(_on_nav_requested)
 	_nav_bar.back_requested.connect(_on_back_pressed)
 	parent.add_child(_nav_bar)
 
-## Routes an EditorNavBar request: SHOP / DECK BUILDER switch the tab in place (no reload); the
-## editor views are bubbled up to the host ProfileBar to load their scene.
+## Routes an EditorNavBar request: SHOP / DECK BUILDER / DECK EDITOR switch the tab in place (no
+## reload — they share this scene's catalogue); CARD EDITOR is bubbled up to the host ProfileBar
+## to load its own scene.
 func _on_nav_requested(view: int) -> void:
 	match view:
 		EditorNavBar.View.SHOP:
 			_set_active_tab(Tab.SHOP)
 		EditorNavBar.View.DECK_BUILDER:
 			_set_active_tab(Tab.DECK_BUILDER)
+		EditorNavBar.View.DECK_EDITOR:
+			_set_active_tab(Tab.DECK_EDITOR)
 		_:
 			nav_requested.emit(view)
+
+## Maps a Tab to the EditorNavBar view it highlights.
+func _tab_to_view(tab: int) -> int:
+	match tab:
+		Tab.SHOP:
+			return EditorNavBar.View.SHOP
+		Tab.DECK_EDITOR:
+			return EditorNavBar.View.DECK_EDITOR
+		_:
+			return EditorNavBar.View.DECK_BUILDER
 
 ## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
 func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
@@ -640,50 +715,63 @@ func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, 
 	button.add_theme_color_override("font_pressed_color", Color.WHITE)
 	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
-## Switches the active tab: swaps the right panel (deck grid vs Buy/Sell), shows/hides the
-## deck controls, repartitions the three columns (filter/inventory/deck = 20/40/40 for the deck
-## builder; filter/catalogue/buy-sell = 20/50/30 for the shop), and points the shared grid at
-## owned cards (deck) or the full catalogue (shop).
+## Switches the active tab: swaps the right panel (Deck Builder deck grid / Buy-Sell / Deck Editor
+## deck grid), shows/hides the matching controls row, repartitions the three columns (20/40/40 for
+## the two editing tabs, 20/50/30 for the shop), and re-scopes the shared catalogue grid — owned
+## cards (Deck Builder) or the full catalogue (Shop / Deck Editor, the latter across all seasons).
 func _set_active_tab(tab: Tab) -> void:
 	_active_tab = tab
-	var is_deck: bool = tab == Tab.DECK_BUILDER
-	# The right-click detail preview is a Deck Builder affordance — dismiss it when leaving.
+	var is_builder: bool = tab == Tab.DECK_BUILDER
+	var is_shop: bool = tab == Tab.SHOP
+	var is_editor: bool = tab == Tab.DECK_EDITOR
+	# The right-click detail preview is a deck-editing affordance — dismiss it on every switch.
 	_hide_detail_preview()
+	# Swap the right-hand panel: the Deck Builder's deck grid, the Buy/Sell panel, or the Deck
+	# Editor's deck grid.
 	if _deck_section != null:
-		_deck_section.visible = is_deck
+		_deck_section.visible = is_builder
 	if _shop_section != null:
-		_shop_section.visible = not is_deck
+		_shop_section.visible = is_shop
+	if _editor_section != null:
+		_editor_section.visible = is_editor
+	# Swap the deck-management controls row to match the active editing tab (none on the Shop tab).
 	if _deck_controls_row != null:
-		_deck_controls_row.visible = is_deck
-	# Deck builder: 40/40/20. Shop: 50/30/20 (a wider catalogue beside the Buy/Sell panel).
-	_left_col.size_flags_stretch_ratio = 2.0 if is_deck else 5.0
-	_right_col.size_flags_stretch_ratio = 2.0 if is_deck else 3.0
+		_deck_controls_row.visible = is_builder
+	if _editor_controls_row != null:
+		_editor_controls_row.visible = is_editor
+	# Deck Builder / Deck Editor: 20/40/40. Shop: 20/50/30 (a wider catalogue beside Buy/Sell).
+	_left_col.size_flags_stretch_ratio = 5.0 if is_shop else 2.0
+	_right_col.size_flags_stretch_ratio = 3.0 if is_shop else 2.0
 	if _filter_col != null:
-		_filter_col.size_flags_stretch_ratio = 1.0 if is_deck else 2.0
+		_filter_col.size_flags_stretch_ratio = 2.0 if is_shop else 1.0
 	# Keep the nav bar's active-view highlight in sync with the current tab.
 	if _nav_bar != null:
-		_nav_bar.set_current_view(EditorNavBar.View.DECK_BUILDER if is_deck else EditorNavBar.View.SHOP)
-	# Deck Builder shows only owned cards; Shop shows the full catalogue. Both size cards to
-	# fit 4 across their panel.
+		_nav_bar.set_current_view(_tab_to_view(tab))
+	# Catalogue scope: Deck Builder shows only owned cards; Shop and Deck Editor show the full
+	# catalogue. The Deck Editor is a developer view, so it also drops the season filter to reveal
+	# every season at once. All three size cards to fit 4 across their panel.
 	if _inventory_browser != null:
-		_inventory_browser.set_owned_only(is_deck)
+		_inventory_browser.set_owned_only(is_builder)
 		_inventory_browser.set_target_columns(4)
-	# Retitle the left panel for its current role: the owned-card Inventory (deck builder) or the
-	# buyable catalogue (shop), with a matching double-click / click hint.
+		if is_editor:
+			_inventory_browser.set_season_filter(-1)
+	# Retitle the left panel for its current role, with a matching click / double-click hint.
 	if _inventory_title_label != null:
-		_inventory_title_label.text = "Inventory" if is_deck else "Shop"
+		_inventory_title_label.text = "Inventory" if is_builder else ("Shop" if is_shop else "All Cards")
 	if _inventory_hint_label != null:
-		_inventory_hint_label.text = "Double-click a card to add it." if is_deck \
-			else "Click a card to buy or sell it."
-	# Selection cursor: the inventory/catalogue grid is the active (glowing, arrow-driven) grid by
-	# default on both tabs. On the Deck Builder tab, TAB swaps it to the deck grid. Activating a
-	# grid auto-selects its first card so the highlight — and the Shop preview — is never blank.
+		_inventory_hint_label.text = "Click a card to buy or sell it." if is_shop \
+			else "Double-click a card to add it."
+	# Selection cursor: the catalogue grid is the active (glowing, arrow-driven) grid by default on
+	# every tab. On the editing tabs, TAB swaps it to that tab's deck grid. Activating a grid
+	# auto-selects its first card so the highlight — and the Shop preview — is never blank.
 	_active_grid_is_deck = false
 	if _inventory_browser != null:
 		_inventory_browser.set_selection_active(true)
 	if _deck_grid_browser != null:
 		_deck_grid_browser.set_selection_active(false)
-	if not is_deck:
+	if _editor_grid_browser != null:
+		_editor_grid_browser.set_selection_active(false)
+	if is_shop:
 		# Pull the catalogue's current selection straight into the Buy/Sell readout (a live
 		# selection arrives later via card_selected once the catalogue finishes loading).
 		if _inventory_browser != null:
@@ -698,23 +786,26 @@ func _set_active_tab(tab: Tab) -> void:
 ## themselves appear in the browser's floating hover preview.
 func _on_browser_card_selected(card_def: CardDefinition) -> void:
 	_selected_card_def = card_def
-	# Selecting an inventory card (click or arrow) returns the selection cursor to the inventory
-	# grid when the deck grid had it (mouse mirrors TAB). No-op when inventory is already active.
-	if _active_tab == Tab.DECK_BUILDER and _active_grid_is_deck:
-		_set_active_grid(false)
+	# On an editing tab, selecting a catalogue card (click or arrow) returns the selection cursor to
+	# the catalogue grid when that tab's deck grid had it (mouse mirrors TAB). On the Shop tab the
+	# selection feeds the Buy/Sell readout instead.
+	if _active_tab != Tab.SHOP:
+		if _active_grid_is_deck:
+			_set_active_grid(false)
+		return
 	_refresh_shop_info()
 
-## Clicking a deck card (Deck Builder tab) makes the deck grid the active selection grid, so TAB
-## and the arrow keys then drive it. No-op when it's already active.
+## Clicking a deck card (Deck Builder or Deck Editor tab) makes that tab's deck grid the active
+## selection grid, so TAB and the arrow keys then drive it. No-op when it's already active.
 func _on_deck_grid_card_selected(_card_def: CardDefinition) -> void:
-	if _active_tab == Tab.DECK_BUILDER and not _active_grid_is_deck:
+	if _active_tab != Tab.SHOP and not _active_grid_is_deck:
 		_set_active_grid(true)
 
-## Right-clicking a card (Deck Builder tab only) toggles a floating detail preview of it: the
+## Right-clicking a card (on either editing tab) toggles a floating detail preview of it: the
 ## first right-click pops the preview up at the cursor; right-clicking the same card again — or
 ## switching tabs — dismisses it. Right-clicking a different card swaps the preview to that card.
 func _on_card_right_clicked(card_def: CardDefinition) -> void:
-	if _active_tab != Tab.DECK_BUILDER or card_def == null:
+	if _active_tab == Tab.SHOP or card_def == null:
 		return
 	if _detail_preview == null:
 		return
@@ -735,12 +826,15 @@ func _hide_detail_preview() -> void:
 # Deck editing (double-click to add / remove)
 # ---------------------------------------------------------------------------
 
-## Double-clicking an inventory card adds a copy to the deck (subject to the deck's caps).
-## Only meaningful on the Deck Builder tab — the shared grid serves the Shop tab too.
+## Double-clicking a catalogue card adds a copy to the active editing tab's deck — the Deck
+## Builder's (subject to the deck's caps) or the Deck Editor's (no caps). A no-op on the Shop tab,
+## whose single grid is for buying/selling.
 func _on_inventory_card_double_clicked(card_def: CardDefinition) -> void:
-	if _active_tab != Tab.DECK_BUILDER:
-		return
-	_add_card_to_deck(card_def)
+	match _active_tab:
+		Tab.DECK_BUILDER:
+			_add_card_to_deck(card_def)
+		Tab.DECK_EDITOR:
+			_add_card_to_editor_deck(card_def)
 
 ## Double-clicking a deck card removes one copy of it.
 func _on_deck_card_double_clicked(card_def: CardDefinition) -> void:
@@ -802,10 +896,14 @@ func _count_in_deck(card_id: StringName) -> int:
 			n += 1
 	return n
 
-## Returns how many cards of the given class are in the working deck.
+## Returns how many cards of the given class are in the Deck Builder's working deck.
 func _count_class_in_deck(card_class: Constants.CardClass) -> int:
+	return _count_class_in(_deck_card_ids, card_class)
+
+## Returns how many cards of the given class are in an arbitrary card-id list.
+func _count_class_in(ids: Array[StringName], card_class: Constants.CardClass) -> int:
 	var n: int = 0
-	for cid: StringName in _deck_card_ids:
+	for cid: StringName in ids:
 		var card: CardDefinition = CardDatabase.get_card(cid)
 		if card != null and card.card_class == card_class:
 			n += 1
@@ -1033,3 +1131,300 @@ func _show_shop_status(message: String, ok: bool) -> void:
 
 func _on_back_pressed() -> void:
 	back_requested.emit()
+
+# ---------------------------------------------------------------------------
+# Deck Editor tab — edit shipped DeckDefinition .tres files (developer tool)
+#
+# A third tab sharing this scene's catalogue grid (so opening it never reloads the ~10s catalogue).
+# Where the Deck Builder edits the player's owned-card custom deck, the Deck Editor edits the hand-
+# authored decks that ship with the game and writes each change straight back to its .tres — with no
+# ownership, copy, or composition caps, and the full cross-season catalogue on the left.
+# ---------------------------------------------------------------------------
+
+## Deck Editor tab's controls (in the top panel, shown only while this tab is active): a deck picker
+## grouped by source directory, a deck-name field, and the Save-to-.tres / Reload / Clear actions.
+func _setup_editor_controls_row(parent: VBoxContainer) -> void:
+	_editor_controls_row = HBoxContainer.new()
+	_editor_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_controls_row.add_theme_constant_override("separation", 8)
+
+	# Deck picker: choosing an entry loads that shipped deck's .tres into the editor.
+	_deck_picker = OptionButton.new()
+	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_picker.add_theme_font_size_override("font_size", 14)
+	_deck_picker.item_selected.connect(_on_editor_deck_chosen)
+	_editor_controls_row.add_child(_deck_picker)
+
+	_editor_deck_name_edit = LineEdit.new()
+	_editor_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_deck_name_edit.placeholder_text = "Deck name"
+	_editor_deck_name_edit.select_all_on_focus = true
+	_editor_deck_name_edit.add_theme_font_size_override("font_size", 16)
+	_editor_controls_row.add_child(_editor_deck_name_edit)
+
+	_editor_save_button = Button.new()
+	_editor_save_button.text = "Save to .tres"
+	MenuStyle.style_menu_button(_editor_save_button, 15, 0, 40)
+	# Saving writes to disk — color it green so it reads as the commit action.
+	_apply_button_palette(_editor_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	_editor_save_button.disabled = true
+	_editor_save_button.pressed.connect(_on_editor_save_pressed)
+	_editor_controls_row.add_child(_editor_save_button)
+
+	_editor_reload_button = Button.new()
+	_editor_reload_button.text = "Reload"
+	_editor_reload_button.tooltip_text = "Reload this deck from disk, discarding unsaved edits."
+	MenuStyle.style_menu_button(_editor_reload_button, 15, 0, 40)
+	_editor_reload_button.disabled = true
+	_editor_reload_button.pressed.connect(_on_editor_reload_pressed)
+	_editor_controls_row.add_child(_editor_reload_button)
+
+	_editor_clear_button = Button.new()
+	_editor_clear_button.text = "Clear All"
+	MenuStyle.style_menu_button(_editor_clear_button, 15, 0, 40)
+	# Clear All wipes the whole deck — color it red so it reads as destructive.
+	_apply_button_palette(_editor_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	_editor_clear_button.disabled = true
+	_editor_clear_button.pressed.connect(_on_editor_clear_pressed)
+	_editor_controls_row.add_child(_editor_clear_button)
+
+	parent.add_child(_editor_controls_row)
+
+	# Populate the picker with every shipped deck; nothing loads until the developer picks one.
+	_refresh_editor_deck_picker()
+
+## Deck Editor tab's right panel: a live grid of the cards in the shipped deck being edited.
+## Double-click a card here to remove a copy. Separate from the Deck Builder's deck grid so each
+## tab keeps its own working deck.
+func _setup_editor_section(parent: VBoxContainer) -> void:
+	_editor_section = VBoxContainer.new()
+	_editor_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_editor_section.add_theme_constant_override("separation", 4)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var title: Label = Label.new()
+	title.text = "Current Deck"
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+
+	_editor_count_label = Label.new()
+	_editor_count_label.text = "(0 cards)"
+	_editor_count_label.add_theme_font_size_override("font_size", 14)
+	_editor_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	_editor_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(_editor_count_label)
+
+	_editor_section.add_child(header)
+
+	var hint: Label = Label.new()
+	hint.text = "Double-click a card to remove it. Right-click to preview."
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	_editor_section.add_child(hint)
+
+	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree
+	# so it never instantiates the full catalogue). No filter bar — a deck is small.
+	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+	_editor_grid_browser = browser_scene.instantiate()
+	_editor_grid_browser.set_card_source([])
+	_editor_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_grid_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# No floating hover preview — the deck grid is a plain editing surface.
+	_editor_grid_browser.set_owns_hover_preview(false)
+	_editor_grid_browser.card_double_clicked.connect(_on_editor_deck_card_double_clicked)
+	_editor_grid_browser.card_right_clicked.connect(_on_card_right_clicked)
+	# Clicking a deck card makes the deck grid the active selection grid (mouse mirrors TAB).
+	_editor_grid_browser.card_selected.connect(_on_deck_grid_card_selected)
+	_editor_section.add_child(_editor_grid_browser)
+	_editor_grid_browser.set_filter_bar_visible(false)
+	_editor_grid_browser.set_count_label_visible(false)
+	# Size deck cards to fit 4 across this 40%-wide panel.
+	_editor_grid_browser.set_target_columns(4)
+
+	_editor_status_label = Label.new()
+	_editor_status_label.add_theme_font_size_override("font_size", 12)
+	_editor_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_editor_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_editor_status_label.custom_minimum_size.y = 26
+	_editor_section.add_child(_editor_status_label)
+
+	parent.add_child(_editor_section)
+
+	_refresh_editor_deck_grid()
+
+## Double-clicking a catalogue card adds a copy to the deck being edited. No ownership, copy, or
+## composition caps — this is a developer tool, so any card may be added freely.
+func _add_card_to_editor_deck(card_def: CardDefinition) -> void:
+	if card_def == null:
+		return
+	if _editor_deck_path.is_empty():
+		_show_editor_status("Pick a deck to edit first.", false)
+		return
+	_editor_deck_card_ids.append(card_def.id)
+	_refresh_editor_deck_grid()
+
+## Double-clicking a card in the editor's deck grid removes one copy of it.
+func _on_editor_deck_card_double_clicked(card_def: CardDefinition) -> void:
+	var index: int = _editor_deck_card_ids.find(card_def.id)
+	if index < 0:
+		return
+	_editor_deck_card_ids.remove_at(index)
+	_refresh_editor_deck_grid()
+
+func _on_editor_clear_pressed() -> void:
+	if _editor_deck_card_ids.is_empty():
+		return
+	_editor_deck_card_ids.clear()
+	_refresh_editor_deck_grid()
+	_show_editor_status("Cleared the deck — save to write the empty deck, or reload to undo.", true)
+
+## Rebuilds the editor's deck grid from _editor_deck_card_ids and refreshes its count readout. Card
+## IDs not in the database (e.g. stale test decks) can't be shown but stay in the working list and
+## are preserved on save; the header flags how many are hidden so they aren't a mystery.
+func _refresh_editor_deck_grid() -> void:
+	var defs: Array = []
+	for cid: StringName in _editor_deck_card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card != null:
+			defs.append(card)
+	if _editor_grid_browser != null:
+		_editor_grid_browser.set_card_source(defs)
+
+	var total: int = _editor_deck_card_ids.size()
+	var missing: int = total - defs.size()
+	var text: String = "(%d cards · %dI %dM)" % [
+		total,
+		_count_class_in(_editor_deck_card_ids, Constants.CardClass.ICON),
+		_count_class_in(_editor_deck_card_ids, Constants.CardClass.MINION)]
+	if missing > 0:
+		text += "  +%d unknown" % missing
+	if _editor_count_label != null:
+		_editor_count_label.text = text
+		_editor_count_label.add_theme_color_override(
+			"font_color", Color("#CCAA33") if missing > 0 else Color(0.7, 0.7, 0.8))
+
+	var has_deck: bool = not _editor_deck_path.is_empty()
+	if _editor_clear_button != null:
+		_editor_clear_button.disabled = _editor_deck_card_ids.is_empty()
+	if _editor_save_button != null:
+		_editor_save_button.disabled = not has_deck
+	if _editor_reload_button != null:
+		_editor_reload_button.disabled = not has_deck
+
+## Rebuilds the deck picker from the shipped deck directories, grouped by source with a separator
+## per group. Pass a path to re-select that deck after the rebuild (e.g. after a rename-and-save);
+## otherwise the leading "Select a deck…" placeholder is selected.
+func _refresh_editor_deck_picker(select_path: String = "") -> void:
+	_deck_picker.clear()
+	_editor_picker_entries.clear()
+	# Index 0: a non-deck placeholder so the picker opens on no selection.
+	_deck_picker.add_item("Select a deck to edit…")
+	_editor_picker_entries.append({"path": ""})
+
+	var select_index: int = -1
+	for dir_info: Dictionary in DECK_DIRS:
+		var dir_path: String = dir_info["path"]
+		var files: PackedStringArray = _list_tres(dir_path)
+		if files.is_empty():
+			continue
+		# A separator heads each group. Separators are non-selectable but still occupy an index, so
+		# _editor_picker_entries gets a matching empty-path entry to stay parallel with the items.
+		_deck_picker.add_separator(dir_info["label"])
+		_editor_picker_entries.append({"path": ""})
+		for fname: String in files:
+			var full: String = dir_path + fname
+			var deck: DeckDefinition = load(full) as DeckDefinition
+			var dname: String = deck.deck_name if deck != null and not deck.deck_name.is_empty() else fname
+			_deck_picker.add_item("   %s" % dname)
+			_editor_picker_entries.append({"path": full})
+			if full == select_path:
+				select_index = _deck_picker.item_count - 1
+
+	if select_index >= 0:
+		_deck_picker.select(select_index)
+	else:
+		_deck_picker.select(0)
+
+## Returns the sorted .tres file names in a directory. Exported builds expose resources as ".remap"
+## stubs, so a "<name>.tres.remap" is normalized back to "<name>.tres" and de-duplicated.
+func _list_tres(dir_path: String) -> PackedStringArray:
+	var names: Dictionary = {}
+	for fname: String in DirAccess.get_files_at(dir_path):
+		if fname.ends_with(".tres"):
+			names[fname] = true
+		elif fname.ends_with(".tres.remap"):
+			names[fname.trim_suffix(".remap")] = true
+	var out: PackedStringArray = PackedStringArray(names.keys())
+	out.sort()
+	return out
+
+## Loads the deck chosen in the picker into the editor (placeholder / separators are no-ops).
+func _on_editor_deck_chosen(index: int) -> void:
+	if index < 0 or index >= _editor_picker_entries.size():
+		return
+	var path: String = _editor_picker_entries[index].get("path", "")
+	if path.is_empty():
+		return
+	_load_editor_deck_from_path(path)
+
+## Loads a deck's .tres into the editor. force_disk re-reads the file past the resource cache
+## (used by Reload to drop unsaved edits even if another system holds the cached resource).
+func _load_editor_deck_from_path(path: String, force_disk: bool = false) -> void:
+	var deck: DeckDefinition
+	if force_disk:
+		deck = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE) as DeckDefinition
+	else:
+		deck = load(path) as DeckDefinition
+	if deck == null:
+		_show_editor_status("Could not load %s." % path.get_file(), false)
+		return
+	_editor_deck_path = path
+	_editor_deck_card_ids = deck.card_ids.duplicate()
+	_editor_deck_name_edit.text = deck.deck_name
+	_hide_detail_preview()
+	_refresh_editor_deck_grid()
+	_show_editor_status("Editing '%s' (%s)." % [deck.deck_name, path.get_file()], true)
+
+func _on_editor_save_pressed() -> void:
+	if _editor_deck_path.is_empty():
+		_show_editor_status("Pick a deck to edit before saving.", false)
+		return
+	var deck_name: String = _editor_deck_name_edit.text.strip_edges()
+	if deck_name.is_empty():
+		_show_editor_status("Enter a deck name before saving.", false)
+		return
+	# Mutate the loaded resource in place so the cached copy the rest of the game reads stays in
+	# sync with what we write to disk — no project reload needed to see the edit take effect.
+	var deck: DeckDefinition = load(_editor_deck_path) as DeckDefinition
+	if deck == null:
+		deck = DeckDefinition.new()
+	deck.deck_name = deck_name
+	deck.card_ids = _editor_deck_card_ids.duplicate()
+	var err: int = ResourceSaver.save(deck, _editor_deck_path)
+	if err != OK:
+		_show_editor_status("Save failed (error %d). The project files may be read-only." % err, false)
+		return
+	_show_editor_status("Saved '%s' (%d cards) to %s." % [
+		deck_name, deck.card_ids.size(), _editor_deck_path.get_file()], true)
+	# Re-list so a renamed deck shows its new name in the picker, keeping it selected.
+	_refresh_editor_deck_picker(_editor_deck_path)
+
+func _on_editor_reload_pressed() -> void:
+	if _editor_deck_path.is_empty():
+		_show_editor_status("Pick a deck to edit first.", false)
+		return
+	_load_editor_deck_from_path(_editor_deck_path, true)
+	_show_editor_status("Reloaded '%s' from disk." % _editor_deck_path.get_file(), true)
+
+## Shows a transient Deck Editor status message. ok=true renders green, ok=false renders amber.
+func _show_editor_status(message: String, ok: bool) -> void:
+	if _editor_status_label == null:
+		return
+	_editor_status_label.text = message
+	_editor_status_label.add_theme_color_override(
+		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))

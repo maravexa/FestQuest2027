@@ -4,7 +4,7 @@ extends Node
 ##
 ##   1. The ProfileBar dev-console button toggle. The Mods submenu flips this on/off; every
 ##      ProfileBar across the title screens reads `is_button_visible()` and listens for
-##      `button_visible_changed` to show or hide its ">" Developer Console button. Hidden by
+##      `button_visible_changed` to show or hide its ">_" Dev Console button. Hidden by
 ##      default so the button only appears once a developer opts in from the Mods menu.
 ##
 ##   2. The Deck Editor / Card Editor mod toggles. The Mods submenu flips these on/off; the
@@ -15,7 +15,7 @@ extends Node
 ##      only once opted in from the Mods menu.
 ##
 ##   3. A live in-memory game log. It subscribes to the platform SignalBus and records a
-##      timestamped line for each notable event, capped to MAX_LINES. The Developer Console's
+##      timestamped line for each notable event, capped to MAX_LINES. The Dev Console's
 ##      Log Viewer panel seeds itself from `get_log_text()` and appends every `line_logged`
 ##      so a developer can watch what the game is doing while playing.
 ##
@@ -37,7 +37,7 @@ signal line_logged(line: String)
 ## Cap on the retained log: older lines are dropped so the buffer never grows unbounded.
 const MAX_LINES: int = 500
 
-## Whether the ProfileBar should show its Developer Console button. Hidden by default.
+## Whether the ProfileBar should show its Dev Console button. Hidden by default.
 var _button_visible: bool = false
 
 ## Whether the shared EditorNavBar should show its DECK EDITOR / CARD EDITOR buttons. Both

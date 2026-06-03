@@ -2,10 +2,10 @@
 ## button. It clones the main menu's format (a "MODS" title above a column of equal,
 ## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
 ## top bar. The Sandbox Mode button launches its tool by emitting a signal the host
-## (TCGMainController) acts on, so that launch/return flow stays in one place. The Developer
-## Console, Deck Editor, and Card Editor buttons are toggles (not launchers): each flips a
+## (TCGMainController) acts on, so that launch/return flow stays in one place. The Dev Console,
+## Deck Editor, and Card Editor buttons are toggles (not launchers): each flips a
 ## global DevTools state and shows a coloured ON/OFF indicator pinned inside its own right edge.
-##   - Developer Console gates the ">" dev-console button on every ProfileBar.
+##   - Dev Console gates the ">_" dev-console button on every ProfileBar.
 ##   - Deck Editor / Card Editor gate the DECK EDITOR / CARD EDITOR buttons on the shared
 ##     EditorNavBar (the bottom bar on the Shop / Deck Builder / Deck Editor / Card Editor
 ##     screens), so those tools are reachable from the deck builder only once toggled on here.
@@ -88,8 +88,8 @@ func _build_ui() -> void:
 	card_btn.pressed.connect(func() -> void: DevTools.toggle_card_editor_enabled())
 	column.add_child(card_btn)
 
-	# Developer Console: a toggle for whether the ">" dev-console button appears on the ProfileBar.
-	var console: Array = _make_toggle_button("DEVELOPER CONSOLE")
+	# Dev Console: a toggle for whether the ">_" dev-console button appears on the ProfileBar.
+	var console: Array = _make_toggle_button("DEV CONSOLE")
 	var console_btn: Button = console[0]
 	var console_label: Label = console[1]
 	_console_indicator = console[2]
