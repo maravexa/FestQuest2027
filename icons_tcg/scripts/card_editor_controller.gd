@@ -284,18 +284,35 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content.add_theme_constant_override("separation", 8)
 	parent.add_child(_main_content)
 
-	# Left → art selector (20%), center → big preview (40%), right → editor form (40%).
-	_setup_art_column()
-	_setup_preview_column()
-	_setup_form_column()
+	# Strict 20 / 40 / 40 split: each column lives inside a plain Control wrapper. A plain Control
+	# reports its own custom_minimum_size (zero here) as its minimum, ignoring its descendants — so
+	# the HBoxContainer never sees a column's content minimum width and can only split the row by the
+	# 1 : 2 : 2 stretch ratios. The wrappers clip, and each column's content is anchored to fill its
+	# wrapper, so content is forced into its share and scales/clips to fit rather than pushing the
+	# ratios around. Left → art selector (20%), center → big preview (40%), right → editor form (40%).
+	_setup_art_column(_make_column_wrapper(1.0))
+	_setup_preview_column(_make_column_wrapper(2.0))
+	_setup_form_column(_make_column_wrapper(2.0))
+
+## Builds one strict-ratio column slot: a plain Control (not a Container) so its minimum size is
+## just its own custom_minimum_size (zero), keeping the HBoxContainer's split governed purely by the
+## stretch ratio regardless of how wide the column's content wants to be. clip_contents keeps any
+## overflow inside the slot. The column's root is anchored full-rect inside this wrapper by its setup.
+func _make_column_wrapper(ratio: float) -> Control:
+	var wrapper := Control.new()
+	wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wrapper.size_flags_stretch_ratio = ratio
+	wrapper.custom_minimum_size = Vector2.ZERO
+	wrapper.clip_contents = true
+	_main_content.add_child(wrapper)
+	return wrapper
 
 ## Far-left 20% column: a bordered panel hosting the card-art selector (Core / My Art tabs, the
 ## art grid, and the import button). Mirrors the Deck Editor's filter column shape.
-func _setup_art_column() -> void:
+func _setup_art_column(parent: Control) -> void:
 	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = 1.0
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
 	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
@@ -303,7 +320,7 @@ func _setup_art_column() -> void:
 	style.set_corner_radius_all(6)
 	style.set_content_margin_all(6)
 	panel.add_theme_stylebox_override("panel", style)
-	_main_content.add_child(panel)
+	parent.add_child(panel)
 
 	_art_column = VBoxContainer.new()
 	_art_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -518,21 +535,19 @@ func _art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
 
 ## Center 40% column: the big card-detail preview filling the whole panel, wrapped in an
 ## AspectRatioContainer so it keeps the 5:7 portrait shape while growing as large as it can.
-func _setup_preview_column() -> void:
+func _setup_preview_column(parent: Control) -> void:
 	_preview_column = VBoxContainer.new()
-	_preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_preview_column.size_flags_stretch_ratio = 2.0
-	_main_content.add_child(_preview_column)
+	_preview_column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(_preview_column)
 
 ## Right 40% column: the editor form (every stat / identity / ability input) in a vertical scroll.
-func _setup_form_column() -> void:
+## Horizontal scrolling stays disabled so the form is forced to the column's width and its responsive
+## fonts scale the text down to fit, rather than overflowing into a horizontal scrollbar.
+func _setup_form_column(parent: Control) -> void:
 	_editor_scroll = ScrollContainer.new()
-	_editor_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_editor_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_editor_scroll.size_flags_stretch_ratio = 2.0
+	_editor_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_editor_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_main_content.add_child(_editor_scroll)
+	parent.add_child(_editor_scroll)
 
 	_editor_form = VBoxContainer.new()
 	_editor_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL

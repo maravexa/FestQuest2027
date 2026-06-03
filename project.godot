@@ -48,6 +48,11 @@ InventoryManager="*res://ff27/scripts/inventory_manager.gd"
 FF27SaveManager="*res://ff27/scripts/ff27_save_manager.gd"
 IconsSaveManager="*res://icons_tcg/scripts/icons_save_manager.gd"
 
+[debug]
+
+file_logging/enable_file_logging=true
+file_logging/enable_file_logging.pc=true
+
 [display]
 
 window/size/viewport_width=1920
