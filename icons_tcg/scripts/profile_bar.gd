@@ -25,6 +25,9 @@ const COMMON_DECK_DIR: String = "res://shared/data/decks/common/"
 ## The deck builder scene the Shop button opens (on its Shop tab).
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
 
+## The Developer Console scene the ">" dev button opens (a full-screen overlay above the menu).
+const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
+
 ## The Player Profile scene the profile row (username + picture) opens as a full-screen
 ## overlay — a tabbed Profile / Stats / Settings menu.
 const PLAYER_PROFILE_PATH: String = "res://icons_tcg/scenes/player_profile.tscn"
@@ -35,6 +38,9 @@ const USERNAME_COLOR: Color = Color(0.8, 0.8, 0.82)
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 ## Brighter gold used for the lit/hover state of the Shop button and profile row.
 const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
+## Green used for the ">" Developer Console button (border + text), brighter on hover.
+const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
+const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
 ## Profile picture frame border colour at rest (gold on hover).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
 
@@ -62,6 +68,11 @@ var _shop_button: PanelContainer = null
 var _shop_label: Label = null
 ## The doubloon count, shown in its own gold-bordered panel centered across the bar.
 var _doubloon_count_label: Label = null
+## The ">" Developer Console button (left of the Shop button). Black fill, green border + text.
+## Shown only when the Mods submenu has toggled the dev console on (via DevTools) AND this bar
+## allows it (show_dev_console_button) — hidden by default.
+var _dev_console_button: PanelContainer = null
+var _dev_console_label: Label = null
 
 ## When false, clicking the profile row does NOT open the Player Profile screen. Set false on
 ## the ProfileBar that lives INSIDE the Player Profile screen so it can't reopen itself.
@@ -72,12 +83,19 @@ var navigation_enabled: bool = true
 ## it would otherwise spawn a second deck builder and reload the whole card catalogue (~10s).
 var shop_navigation_enabled: bool = true
 
+## When false, the ">" Developer Console button is never shown on this bar, regardless of the
+## DevTools toggle. Set false on the ProfileBar that lives INSIDE the Developer Console so it
+## can't recursively reopen itself.
+var show_dev_console_button: bool = true
+
 ## Modal overlays (built on demand).
 var _first_run_overlay: Control = null
 ## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
 var _player_profile_overlay: Control = null
 ## The deck builder opened by the Shop button (full-screen overlay above the menu).
 var _shop_overlay: Control = null
+## The Developer Console opened by the ">" dev button (full-screen overlay above the menu).
+var _dev_console_overlay: Control = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -88,6 +106,11 @@ func _ready() -> void:
 	_profile().profile_created.connect(_on_profile_changed)
 	_profile().profile_deleted.connect(_on_profile_deleted)
 	_profile().profile_picture_changed.connect(_on_profile_picture_changed)
+
+	# The dev-console button mirrors the global DevTools toggle (set from the Mods submenu),
+	# so flipping it there shows/hides the button on every live ProfileBar at once.
+	DevTools.button_visible_changed.connect(_on_dev_console_visible_changed)
+	_update_dev_console_button_visibility()
 
 	_refresh_top_bar()
 
@@ -172,6 +195,23 @@ func _build_bar() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
+
+	# --- Right edge, left of the Shop button: the ">" Developer Console button (black fill,
+	# green border + text). Hidden unless the Mods submenu has toggled the dev console on. ---
+	_dev_console_button = PanelContainer.new()
+	_dev_console_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dev_console_button.tooltip_text = "Open the Developer Console"
+	_dev_console_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(DEV_CONSOLE_GREEN))
+	# A click opens the Developer Console; hovering lifts the border to the brighter green.
+	_dev_console_button.gui_input.connect(_on_dev_console_button_input)
+	_dev_console_button.mouse_entered.connect(_on_dev_console_hover.bind(true))
+	_dev_console_button.mouse_exited.connect(_on_dev_console_hover.bind(false))
+	bar.add_child(_dev_console_button)
+
+	# The ">" glyph reads in green with a black text border, at the full Shop title size.
+	_dev_console_label = _make_shop_text(">", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
+	_dev_console_button.add_child(_dev_console_label)
 
 	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
 	# Opens the deck builder on its Shop tab. ---
@@ -280,6 +320,20 @@ func _shop_button_style(border: Color) -> StyleBoxFlat:
 	style.content_margin_bottom = 8
 	return style
 
+## Black-filled, green-bordered stylebox for the ">" Developer Console button (border colour
+## varies by state). Matches the Shop button's shape, but black fill and a green border.
+func _dev_console_button_style(border: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color.BLACK
+	style.border_color = border
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 22
+	style.content_margin_right = 22
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
 ## The avatar frame's stylebox, parameterised by border colour (grey at rest, gold on hover).
 func _pic_frame_style(border: Color) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -304,6 +358,49 @@ func _on_shop_hover(hovering: bool) -> void:
 	var color: Color = HIGHLIGHT_GOLD_BRIGHT if hovering else HIGHLIGHT_GOLD
 	if _shop_button != null:
 		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
+
+## Lifts the dev-console button's panel border to the brighter green on hover. The ">" stays
+## green in every state.
+func _on_dev_console_hover(hovering: bool) -> void:
+	var color: Color = DEV_CONSOLE_GREEN_BRIGHT if hovering else DEV_CONSOLE_GREEN
+	if _dev_console_button != null:
+		_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(color))
+
+# ---------------------------------------------------------------------------
+# Developer Console (">" button — visibility gated by the Mods submenu toggle)
+# ---------------------------------------------------------------------------
+
+func _on_dev_console_visible_changed(_button_visible: bool) -> void:
+	_update_dev_console_button_visibility()
+
+## Shows the ">" button only when this bar allows it AND the global DevTools toggle is on.
+func _update_dev_console_button_visibility() -> void:
+	if _dev_console_button != null:
+		_dev_console_button.visible = show_dev_console_button and DevTools.is_button_visible()
+
+## Opens the Developer Console on a left click of the ">" button.
+func _on_dev_console_button_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_open_dev_console()
+
+## Opens the Developer Console as a full-screen overlay above the current menu (the same pattern
+## the Shop button uses for the deck builder). Closing it returns to whatever screen was showing.
+func _open_dev_console() -> void:
+	if _dev_console_overlay != null:
+		return
+	var scene: PackedScene = load(DEV_CONSOLE_PATH)
+	if scene == null:
+		push_warning("ProfileBar: could not load dev_console.tscn")
+		return
+	var console: Control = scene.instantiate()
+	add_child(console)
+	_dev_console_overlay = console
+	console.back_requested.connect(_close_dev_console)
+
+func _close_dev_console() -> void:
+	if _dev_console_overlay != null:
+		_dev_console_overlay.queue_free()
+		_dev_console_overlay = null
 
 # ---------------------------------------------------------------------------
 # Shop (deck builder opened on its Shop tab)
