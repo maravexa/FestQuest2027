@@ -277,22 +277,29 @@ static func _fit_text_box(font: Font, text: String, avail_w: float, avail_h: flo
 ## the elements should use clip_text = true so an over-long line clips rather than shrinking the whole
 ## set. Re-fits whenever any button or label is resized so the fill stays proportional across
 ## resolutions. Used by the Mods menu, whose tall buttons should read as large vertically-filled text.
-static func normalize_button_and_label_fonts_to_height(buttons: Array, labels: Array, max_size: int, min_size: int = 12) -> void:
+## `fill_ratio` lets the text grow past a pure line-height fit so uppercase glyphs visually fill the
+## button rather than floating in the middle: the measured line height is allowed to reach
+## fill_ratio × the available height (1.0 = strict line-height fit). The extra room a font reserves
+## for descenders (which uppercase menu labels barely use) is what gets reclaimed, and clip_text
+## guards against any overshoot, so the caps read large top-to-bottom without distorting the layout.
+static func normalize_button_and_label_fonts_to_height(buttons: Array, labels: Array, max_size: int, min_size: int = 12, fill_ratio: float = 1.0) -> void:
 	for b: Variant in buttons:
 		var btn: Button = b as Button
 		if btn != null:
-			btn.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size))
+			btn.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size, fill_ratio))
 	for l: Variant in labels:
 		var lbl: Label = l as Label
 		if lbl != null:
-			lbl.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size))
-	_normalize_height_now.bind(buttons, labels, max_size, min_size).call_deferred()
+			lbl.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size, fill_ratio))
+	_normalize_height_now.bind(buttons, labels, max_size, min_size, fill_ratio).call_deferred()
 
 
 ## Picks the common font size that fills every button's content height and every label's height, then
 ## applies it to all of them. The binding constraint is whichever element has the least vertical room
-## for its text. Only writes the override when the size changes, so the relayout it triggers settles.
-static func _normalize_height_now(buttons: Array, labels: Array, max_size: int, min_size: int) -> void:
+## for its text. `fill_ratio` scales the available height the fit is measured against, so the glyphs
+## can grow to fill the buttons (see normalize_button_and_label_fonts_to_height). Only writes the
+## override when the size changes, so the relayout it triggers settles.
+static func _normalize_height_now(buttons: Array, labels: Array, max_size: int, min_size: int, fill_ratio: float = 1.0) -> void:
 	var common: int = max_size
 	for b: Variant in buttons:
 		if not is_instance_valid(b):
@@ -307,7 +314,7 @@ static func _normalize_height_now(buttons: Array, labels: Array, max_size: int, 
 		var sb: StyleBoxFlat = btn.get_theme_stylebox("normal") as StyleBoxFlat
 		if sb != null:
 			avail_h -= sb.content_margin_top + sb.content_margin_bottom
-		common = mini(common, _fit_text_height(font, btn.text, avail_h, max_size, min_size))
+		common = mini(common, _fit_text_height(font, btn.text, avail_h * fill_ratio, max_size, min_size))
 	for l: Variant in labels:
 		if not is_instance_valid(l):
 			continue
@@ -317,7 +324,7 @@ static func _normalize_height_now(buttons: Array, labels: Array, max_size: int, 
 		var font: Font = lbl.get_theme_font("font")
 		if font == null:
 			continue
-		common = mini(common, _fit_text_height(font, lbl.text, lbl.size.y, max_size, min_size))
+		common = mini(common, _fit_text_height(font, lbl.text, lbl.size.y * fill_ratio, max_size, min_size))
 	for b: Variant in buttons:
 		if not is_instance_valid(b):
 			continue

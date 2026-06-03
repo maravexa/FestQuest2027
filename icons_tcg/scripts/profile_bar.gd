@@ -65,6 +65,10 @@ var _profile_row: HBoxContainer = null
 ## left 40% of the bar, sitting behind the profile picture + username. Its colours come from the
 ## active profile's selected banner (ProfileMgr.get_banner).
 var _banner_panel: Panel = null
+## A transparent click-catcher sized to the banner, sitting ON TOP of the bar's left region so a
+## click anywhere across the banner (not just on the picture/username) opens the Player Profile.
+## Drawn nothing — the banner fill and the picture/username render beneath it.
+var _banner_click: Control = null
 var _profile_pic: TextureRect = null
 var _profile_pic_frame: PanelContainer = null
 var _profile_name_label: Label = null
@@ -257,6 +261,27 @@ func _build_bar() -> void:
 	# the full label size.
 	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
 	_shop_button.add_child(_shop_label)
+
+	# --- Transparent click-catcher over the banner's left region. Added after the bar HBox so it
+	# sits ON TOP of the profile row, the picture, and the username: a click anywhere across the
+	# banner (the tinted left 33%) opens the Player Profile, not just the picture/username. It draws
+	# nothing, so the banner fill and the row underneath stay visible, and it forwards hover to the
+	# row so the username/avatar still light up gold. ---
+	_banner_click = Control.new()
+	_banner_click.anchor_left = 0.0
+	_banner_click.anchor_right = 0.33
+	_banner_click.anchor_top = 0.0
+	_banner_click.anchor_bottom = 0.0
+	_banner_click.offset_left = 16.0
+	_banner_click.offset_right = 0.0
+	_banner_click.offset_top = 14.0
+	_banner_click.offset_bottom = BAR_BOTTOM
+	_banner_click.mouse_filter = Control.MOUSE_FILTER_STOP
+	_banner_click.tooltip_text = "Profile options"
+	_banner_click.gui_input.connect(_on_profile_row_input)
+	_banner_click.mouse_entered.connect(_on_profile_row_hover.bind(true))
+	_banner_click.mouse_exited.connect(_on_profile_row_hover.bind(false))
+	add_child(_banner_click)
 
 	# --- Center: the doubloon counter in its own gold-bordered grey panel, centered across the
 	# bar independent of the profile-row / Shop-button widths. ---
