@@ -481,6 +481,7 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		"stunned": card.is_stunned,
 		"lost_turns": card.lost_turn_count,
 		"frozen": card.is_frozen,
+		"untargetable": card.is_untargetable(),
 		"weapon": card.equipped_weapon,
 		"stacks": card.element_stacks.duplicate(),
 	}
@@ -825,6 +826,13 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_bg.color = Color(0.1, 0.2, 0.3, 0.5)
 		_overlay_label.text = "FROZEN"
 		_overlay_label.add_theme_color_override("font_color", FROZEN_COLOR)
+	elif card_instance.is_untargetable():
+		# UNTARGETABLE (e.g. Burrow): same translucent grey treatment as the stun overlay,
+		# signalling nothing can be aimed at this creature while the keyword is active.
+		_overlay_container.visible = true
+		_overlay_bg.color = STUN_OVERLAY
+		_overlay_label.text = "UNTARGETABLE"
+		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 
 func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 	if _tween != null and _tween.is_running():

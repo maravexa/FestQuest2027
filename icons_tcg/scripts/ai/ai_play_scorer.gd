@@ -132,6 +132,8 @@ static func _score_gear(
 			continue
 		if creature.creature_state == Constants.CreatureState.PORTAL:
 			continue  # Don't gear portal creatures
+		if creature.is_untargetable():
+			continue  # UNTARGETABLE (e.g. Burrow) — gear can't be equipped on it
 
 		var score: float = 3.0  # Base gear value
 		# Awake creatures benefit more from gear
@@ -186,6 +188,8 @@ static func _score_offensive_potion(
 			continue
 		if enemy.creature_state == Constants.CreatureState.PORTAL:
 			continue
+		if enemy.is_untargetable():
+			continue  # UNTARGETABLE (e.g. Burrow) — the potion can't be attached to it
 		if enemy.has_keyword(&"ROTBORN") or enemy.has_keyword(&"ANTIDOTE"):
 			continue  # immune to / blocks poison — no value
 
@@ -258,6 +262,13 @@ static func _score_special(
 			# AI is not player, so enemy side = player side (true)
 			var is_enemy: bool = SpecialResolver.targets_enemy_side(target_type)
 			candidates = board_state.get_all_creatures(is_enemy)
+		# UNTARGETABLE (e.g. Burrow): a single-target special can't be aimed at it, so drop
+		# untargetable creatures from the candidate pool before scoring/picking.
+		var targetable: Array[TCGCardInstance] = []
+		for c: TCGCardInstance in candidates:
+			if not c.is_untargetable():
+				targetable.append(c)
+		candidates = targetable
 		if candidates.is_empty():
 			score -= 10.0  # No valid targets, don't play
 		else:
@@ -266,6 +277,8 @@ static func _score_special(
 			if SpecialResolver.targets_both_sides(target_type):
 				var best_threat: float = -1.0
 				for candidate: TCGCardInstance in board_state.get_all_creatures(true):
+					if candidate.is_untargetable():
+						continue
 					var threat: float = float(candidate.get_effective_attack()) * 2.0 + float(candidate.current_hp)
 					if threat > best_threat:
 						best_threat = threat

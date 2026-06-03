@@ -596,6 +596,11 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
 
+	# UNTARGETABLE (e.g. Scraphopper's Burrow): no gear may be equipped onto an untargetable
+	# creature, friend or foe, while the keyword is active.
+	if target_creature.is_untargetable():
+		return false
+
 	# Capture any existing potion before it is overwritten — potions can be re-equipped
 	# once per turn, so the displaced one must be moved to the graveyard.
 	var displaced_potion: TCGCardInstance = null
@@ -656,6 +661,10 @@ func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -
 	if consumable_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
 
+	# UNTARGETABLE (e.g. Burrow): consumables are gear too — none may be used on it.
+	if target_creature.is_untargetable():
+		return false
+
 	if not target_creature.use_consumable(consumable_card):
 		return false
 
@@ -679,6 +688,12 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 
 	var special_card: TCGCardInstance = hand[hand_index]
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
+		return false
+
+	# UNTARGETABLE (e.g. Scraphopper's Burrow): a single-target special cannot be aimed at an
+	# untargetable creature. AoE / face specials pass target=null and are unaffected.
+	var special_inst: TCGCardInstance = target as TCGCardInstance
+	if special_inst != null and special_inst.is_untargetable():
 		return false
 
 	# Resolve through the special resolver
@@ -779,6 +794,9 @@ func _run_ai_play_phase() -> void:
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
 					continue
+				# UNTARGETABLE: mirror request_equip_gear — no gear onto an untargetable creature.
+				if target_creature.is_untargetable():
+					continue
 				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
@@ -803,6 +821,10 @@ func _run_ai_play_phase() -> void:
 				if idx < 0:
 					continue
 				var special_target: TCGCardInstance = action.get("target") as TCGCardInstance
+				# UNTARGETABLE: mirror request_play_special — skip single-target specials aimed
+				# at an untargetable creature (AoE / face specials carry a null target).
+				if special_target != null and special_target.is_untargetable():
+					continue
 				var special_results: Dictionary = SpecialResolver.resolve_special(
 					card, special_target, board_state, false
 				)

@@ -1728,6 +1728,10 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			or (not is_player and SpecialResolver.highlights_enemy_creatures(tt))
 		if not side_ok:
 			return  # Wrong side clicked — let the player try again
+		# UNTARGETABLE (e.g. Burrow): a single-target special can't be aimed here — let the
+		# player pick another square. AoE specials ignore the specific creature, so allow them.
+		if not SpecialResolver.is_aoe(tt) and clicked.is_untargetable():
+			return
 		# AoE specials hit a whole side — the specific creature is irrelevant, so resolve with no
 		# explicit target (the resolver iterates the side). Single / splash pass the clicked creature.
 		var special_target: TCGCardInstance = null if SpecialResolver.is_aoe(tt) else clicked
@@ -1751,6 +1755,8 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			var enemy_row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
 			if slot_index >= 0 and slot_index < enemy_row.size():
 				var enemy_target: TCGCardInstance = enemy_row[slot_index] as TCGCardInstance
+				if enemy_target != null and enemy_target.is_untargetable():
+					return  # UNTARGETABLE (e.g. Burrow) — let the player pick another square
 				if enemy_target != null:
 					var ok: bool = match_manager.request_equip_gear(selected_hand_index, enemy_target)
 					if ok:
@@ -1772,6 +1778,9 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 	var creature: TCGCardInstance = row[slot_index] as TCGCardInstance
 	if creature == null:
 		_cancel_current_selection()
+		return
+	# UNTARGETABLE (e.g. Burrow): can't equip gear onto it — let the player pick another square.
+	if creature.is_untargetable():
 		return
 
 	if _selected_card.definition.card_class == Constants.CardClass.GEAR:
@@ -1815,6 +1824,8 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	for c: TCGCardInstance in creatures:
 		if c.gear_equipped_this_turn:
 			continue
+		if c.is_untargetable():
+			continue  # UNTARGETABLE (e.g. Burrow) — can't equip gear onto it
 		valid.append(c)
 	_game_board.highlight_valid_targets(valid, "gear_valid")
 
@@ -1822,14 +1833,30 @@ func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Con
 	# Enemy-targeting specials paint the foes red; ally / heal / buff specials paint friendlies
 	# green; SINGLE_ANY lights both. Face specials (SELF_PLAYER / ENEMY_PLAYER) light the matching
 	# identity square instead, since they have no board creature to pick.
+	# UNTARGETABLE creatures (e.g. Burrow) can't be picked by single-target / splash specials, so
+	# drop them from the highlight set for those. Whole-side AoE specials hit every creature on the
+	# side (they aren't aimed at a specific card), so they keep highlighting everyone — matching how
+	# the resolver iterates the side.
+	var aoe: bool = SpecialResolver.is_aoe(target_type)
 	if SpecialResolver.highlights_enemy_creatures(target_type):
-		_game_board.highlight_valid_targets(match_manager.board_state.get_all_creatures(false), "valid_target")
+		var foes: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
+		_game_board.highlight_valid_targets(foes if aoe else _targetable(foes), "valid_target")
 	if SpecialResolver.highlights_ally_creatures(target_type):
-		_game_board.highlight_valid_targets(match_manager.board_state.get_all_creatures(true), "heal_living")
+		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+		_game_board.highlight_valid_targets(allies if aoe else _targetable(allies), "heal_living")
 	if SpecialResolver.targets_self_face(target_type):
 		_game_board.highlight_identity(true, "valid_target")
 	if SpecialResolver.targets_enemy_face(target_type):
 		_game_board.highlight_identity(false, "valid_target")
+
+## Filters a creature list down to those that may currently be targeted by single-target
+## specials, dropping UNTARGETABLE creatures (e.g. Burrow).
+func _targetable(creatures: Array[TCGCardInstance]) -> Array[TCGCardInstance]:
+	var out: Array[TCGCardInstance] = []
+	for c: TCGCardInstance in creatures:
+		if not c.is_untargetable():
+			out.append(c)
+	return out
 
 # ---------------------------------------------------------------------------
 # COMBAT phase player interactions
