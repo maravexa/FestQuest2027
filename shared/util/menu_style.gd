@@ -270,6 +270,80 @@ static func _fit_text_box(font: Font, text: String, avail_w: float, avail_h: flo
 	return min_size
 
 
+## Normalizes a mixed set of menu buttons and inner labels to ONE shared font sized to fill their
+## HEIGHT: the largest size in [min_size, max_size] whose rendered text height fits inside *every*
+## button (after content margins) and *every* label, so the text grows to fill the buttons vertically
+## and stays uniform across them. Unlike normalize_button_and_label_fonts, width is NOT a constraint —
+## the elements should use clip_text = true so an over-long line clips rather than shrinking the whole
+## set. Re-fits whenever any button or label is resized so the fill stays proportional across
+## resolutions. Used by the Mods menu, whose tall buttons should read as large vertically-filled text.
+static func normalize_button_and_label_fonts_to_height(buttons: Array, labels: Array, max_size: int, min_size: int = 12) -> void:
+	for b: Variant in buttons:
+		var btn: Button = b as Button
+		if btn != null:
+			btn.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size))
+	for l: Variant in labels:
+		var lbl: Label = l as Label
+		if lbl != null:
+			lbl.resized.connect(_normalize_height_now.bind(buttons, labels, max_size, min_size))
+	_normalize_height_now.bind(buttons, labels, max_size, min_size).call_deferred()
+
+
+## Picks the common font size that fills every button's content height and every label's height, then
+## applies it to all of them. The binding constraint is whichever element has the least vertical room
+## for its text. Only writes the override when the size changes, so the relayout it triggers settles.
+static func _normalize_height_now(buttons: Array, labels: Array, max_size: int, min_size: int) -> void:
+	var common: int = max_size
+	for b: Variant in buttons:
+		if not is_instance_valid(b):
+			continue
+		var btn: Button = b as Button
+		if btn == null or btn.text.is_empty():
+			continue
+		var font: Font = btn.get_theme_font("font")
+		if font == null:
+			continue
+		var avail_h: float = btn.size.y
+		var sb: StyleBoxFlat = btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if sb != null:
+			avail_h -= sb.content_margin_top + sb.content_margin_bottom
+		common = mini(common, _fit_text_height(font, btn.text, avail_h, max_size, min_size))
+	for l: Variant in labels:
+		if not is_instance_valid(l):
+			continue
+		var lbl: Label = l as Label
+		if lbl == null or lbl.text.is_empty():
+			continue
+		var font: Font = lbl.get_theme_font("font")
+		if font == null:
+			continue
+		common = mini(common, _fit_text_height(font, lbl.text, lbl.size.y, max_size, min_size))
+	for b: Variant in buttons:
+		if not is_instance_valid(b):
+			continue
+		var btn: Button = b as Button
+		if btn != null and btn.get_theme_font_size("font_size") != common:
+			btn.add_theme_font_size_override("font_size", common)
+	for l: Variant in labels:
+		if not is_instance_valid(l):
+			continue
+		var lbl: Label = l as Label
+		if lbl != null and lbl.get_theme_font_size("font_size") != common:
+			lbl.add_theme_font_size_override("font_size", common)
+
+
+## Largest font size in [min_size, max_size] whose rendered `text` height fits within `avail_h`, with
+## width unconstrained. Returns max_size when the box has no height yet (not laid out), so it never
+## over-constrains the shared fit before a real measurement is available.
+static func _fit_text_height(font: Font, text: String, avail_h: float, max_size: int, min_size: int) -> int:
+	if avail_h <= 0.0:
+		return max_size
+	for size: int in range(max_size, min_size - 1, -1):
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).y <= avail_h:
+			return size
+	return min_size
+
+
 ## Normalizes a set of RichTextLabels to share one responsive font size, the BBCode counterpart
 ## of normalize_label_fonts (e.g. the Campaign posters' spins lines, which differ in length from
 ## tier to tier). `entries` is an Array of { "rich": RichTextLabel, "plain": String }: the

@@ -78,6 +78,19 @@ var _profile_pic_preview: TextureRect = null
 ## selected banner's highlight tracks the active choice.
 var _banner_row: HBoxContainer = null
 
+## The Profile tab's bottom sub-tabs (Picture / Banners / Deck Color). The Profile page is split
+## into these stacked sub-pages; only the active one shows.
+const PROFILE_SUBTABS: Array[String] = ["Picture", "Banners", "Deck Color"]
+
+## Index of the active Profile sub-tab.
+var _profile_subtab: int = 0
+
+## The three stacked Profile sub-pages, parallel to PROFILE_SUBTABS.
+var _profile_subpages: Array[Control] = []
+
+## The clickable Profile sub-tab headers, parallel to PROFILE_SUBTABS, recoloured to mark the active.
+var _profile_subtab_buttons: Array[Button] = []
+
 ## Far-left label on the shared bottom bar showing achievement completion. Only visible while
 ## the Achievements tab is active; refreshed by _refresh_tab_buttons on every tab change.
 var _achievement_progress: Label = null
@@ -304,23 +317,87 @@ func _change_tab(target: int, dir: float) -> void:
 # Profile tab — full-res picture (left) + picture picker grid (right)
 # ---------------------------------------------------------------------------
 
+## The Profile tab is split into three bottom sub-tabs — Picture, Banners and Deck Color — each a
+## stacked sub-page in a shared content area, paged by the sub-tab bar pinned at the bottom.
 func _build_profile_page() -> Control:
 	var page: Control = Control.new()
 
-	# The page stacks the banner selector above the picture preview + picker so banner and picture
-	# customization live together on the one Profile tab.
 	var column: VBoxContainer = VBoxContainer.new()
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
 	column.add_theme_constant_override("separation", 18)
 	page.add_child(column)
 
-	column.add_child(_build_banner_section())
+	# Content area holds all three sub-pages stacked; only the active one is visible.
+	var content: Control = Control.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(content)
 
+	_profile_subpages.clear()
+	_profile_subpages.append(_build_picture_subpage())
+	_profile_subpages.append(_build_banner_section())
+	_profile_subpages.append(_build_deck_color_subpage())
+	for sub: Control in _profile_subpages:
+		sub.set_anchors_preset(Control.PRESET_FULL_RECT)
+		content.add_child(sub)
+
+	column.add_child(_build_profile_subtab_bar())
+	_select_profile_subtab(_profile_subtab)
+	return page
+
+## Builds the bottom sub-tab bar (Picture / Banners / Deck Color) used to page the Profile tab.
+func _build_profile_subtab_bar() -> Control:
+	var bar: HBoxContainer = HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 28)
+	_profile_subtab_buttons.clear()
+	for i: int in PROFILE_SUBTABS.size():
+		var btn: Button = Button.new()
+		btn.text = PROFILE_SUBTABS[i]
+		btn.flat = true
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 26)
+		btn.add_theme_constant_override("outline_size", 3)
+		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		var idx: int = i
+		btn.pressed.connect(func() -> void: _select_profile_subtab(idx))
+		_profile_subtab_buttons.append(btn)
+		bar.add_child(btn)
+	return bar
+
+## Shows the sub-page at `index` (hiding the rest) and recolours the sub-tab headers so the active
+## one reads gold and the rest dim grey, matching the top tab bar.
+func _select_profile_subtab(index: int) -> void:
+	_profile_subtab = index
+	for i: int in _profile_subpages.size():
+		_profile_subpages[i].visible = (i == index)
+	for i: int in _profile_subtab_buttons.size():
+		var active: bool = (i == index)
+		var color: Color = HIGHLIGHT_GOLD if active else Color(0.6, 0.6, 0.68)
+		_profile_subtab_buttons[i].add_theme_color_override("font_color", color)
+		_profile_subtab_buttons[i].add_theme_color_override("font_hover_color",
+			HIGHLIGHT_GOLD if active else Color(0.85, 0.85, 0.9))
+		_profile_subtab_buttons[i].add_theme_color_override("font_pressed_color", color)
+
+## Deck Color sub-page: a disabled stub button until the feature lands.
+func _build_deck_color_subpage() -> Control:
+	var center: CenterContainer = CenterContainer.new()
+	var btn: Button = Button.new()
+	btn.text = "Under Development"
+	btn.disabled = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 28)
+	btn.add_theme_color_override("font_disabled_color", HIGHLIGHT_GOLD)
+	center.add_child(btn)
+	return center
+
+## Picture sub-page: the current profile picture at full resolution (left) beside a grid of the
+## player's unlocked cards to pick a new picture from (right).
+func _build_picture_subpage() -> Control:
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hbox.add_theme_constant_override("separation", 24)
-	column.add_child(hbox)
 
 	# Left: the current profile picture at full resolution, framed.
 	var frame: PanelContainer = PanelContainer.new()
@@ -397,7 +474,7 @@ func _build_profile_page() -> Control:
 		empty.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		grid.add_child(empty)
 
-	return page
+	return hbox
 
 ## Points the full-res preview at the current profile picture (blank when none is set).
 func _refresh_pic_preview() -> void:
@@ -791,25 +868,60 @@ func _build_donut_charts(rows: Array) -> Control:
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 24)
 		for spec: Dictionary in row_specs:
-			row.add_child(_build_titled_donut(spec["title"], spec["total"], spec["segments"], spec["accent"]))
+			row.add_child(_build_donut_panel(spec["title"], spec["total"], spec["segments"], spec["accent"]))
 		col.add_child(row)
 	return col
 
-## A titled donut: a count-bearing title row (label left, total right) above a squished donut
-## filled from `segments`. The title and count are tinted with `accent`.
-func _build_titled_donut(title: String, total: int, segments: Array, accent: Color) -> Control:
-	var box: VBoxContainer = VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 4)
-	box.add_child(_build_panel_title_row(title, total, accent, 22))
+## A single-donut panel matching the WINS / LOSSES panels: an accent-bordered card holding one
+## donut under a count-bearing title. The title is wrapped in a matching accent-coloured border so
+## win charts read green-bordered and loss charts red-bordered.
+func _build_donut_panel(title: String, total: int, segments: Array, accent: Color) -> Control:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.08, 0.12)
+	style.border_color = accent
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 20
+	style.content_margin_right = 20
+	style.content_margin_top = 16
+	style.content_margin_bottom = 16
+	panel.add_theme_stylebox_override("panel", style)
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(content)
+
+	content.add_child(_build_bordered_title(title, total, accent))
+
 	var donut: DonutChart = DonutChart.new()
 	donut.custom_minimum_size = Vector2(0, DONUT_MIN_HEIGHT)
 	donut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	donut.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	donut.set_segments(segments, "", Color.WHITE)
-	box.add_child(donut)
-	return box
+	content.add_child(donut)
+	return panel
+
+## A panel-title row (label + total, both tinted `accent`) wrapped in a slim accent-coloured border,
+## so green (win) titles get a green border and red (loss) titles a red border.
+func _build_bordered_title(text: String, total: int, accent: Color) -> Control:
+	var frame: PanelContainer = PanelContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = accent
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	frame.add_theme_stylebox_override("panel", style)
+	frame.add_child(_build_panel_title_row(text, total, accent, 32))
+	return frame
 
 ## A title row carrying its grand total to the right of the label, both tinted with `accent`.
 func _build_panel_title_row(text: String, total: int, accent: Color, font_size: int) -> Control:
