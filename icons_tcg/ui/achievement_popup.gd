@@ -1,11 +1,15 @@
-## AchievementPopup — the in-game "achievement unlocked" notification, shared across every
-## Icons & Minions screen. Mounted once (as a CanvasLayer) at the Icons TCG root so it floats
-## above whatever screen is showing — the main menu, the Campaign board, a card battle, the
-## deck builder / shop, or the Player Profile — and listens to AchievementMgr for unlocks.
+## AchievementPopup — the in-game "unlocked!" notification, shared across every Icons & Minions
+## screen. Mounted once (as a CanvasLayer) at the Icons TCG root so it floats above whatever screen
+## is showing — the main menu, the Campaign board, a card battle, the deck builder / shop, or the
+## Player Profile — and listens for three kinds of unlock:
+##   • Achievements   — AchievementMgr.achievement_unlocked → the placeholder-icon title/description row.
+##   • Profile banners — ProfileMgr.banner_unlocked → a swatch painted in the banner's own colours.
+##   • Profile pictures — CardCollectionMgr.card_first_acquired → a row using the card's art + name
+##                        (every freshly owned card unlocks it as a selectable profile picture).
 ##
-## On an unlock it slides a single achievement row up from the bottom bar, holds it for a few
-## seconds, then fades it away. The row spans the centre 50% of the screen — narrower than the
-## full-width rows on the Achievements tab. Multiple unlocks queue and show one at a time.
+## On an unlock it slides a single row up from the bottom bar, holds it for a few seconds, then
+## fades it away. The row spans the centre 50% of the screen — narrower than the full-width rows on
+## the Achievements tab. Multiple unlocks queue and show one at a time.
 class_name AchievementPopup
 extends CanvasLayer
 
@@ -22,7 +26,8 @@ const FADE_TIME: float = 0.6
 ## Gap between the row and the bottom edge of the screen, clearing the bottom bar.
 const BOTTOM_MARGIN: float = 28.0
 
-## Pending unlocks not yet shown — {title, description} dictionaries, shown oldest-first.
+## Pending unlocks not yet shown — entry dictionaries (see _build_row for the per-kind shape),
+## shown oldest-first.
 var _queue: Array[Dictionary] = []
 ## True while a row is on screen (or animating), so further unlocks queue behind it.
 var _showing: bool = false
@@ -30,9 +35,28 @@ var _showing: bool = false
 func _ready() -> void:
 	layer = POPUP_LAYER
 	get_node("/root/AchievementMgr").achievement_unlocked.connect(_on_achievement_unlocked)
+	get_node("/root/ProfileMgr").banner_unlocked.connect(_on_banner_unlocked)
+	get_node("/root/CardCollectionMgr").card_first_acquired.connect(_on_card_first_acquired)
 
 func _on_achievement_unlocked(_id: StringName, title: String, description: String) -> void:
-	_queue.append({"title": title, "description": description})
+	_enqueue({"kind": "achievement", "title": title, "description": description})
+
+func _on_banner_unlocked(_id: StringName, label: String, color: Color) -> void:
+	_enqueue({"kind": "banner", "title": label, "color": color})
+
+## A freshly owned card unlocks it as a profile picture. Show the card's art + name; skip cards
+## with no art (which the picture picker can't show as a selectable picture anyway).
+func _on_card_first_acquired(card_id: StringName) -> void:
+	var tex: Texture2D = CardDatabase.get_card_texture(card_id)
+	if tex == null:
+		return
+	var card: CardDefinition = CardDatabase.get_card(card_id)
+	var card_name: String = card.card_name if card != null else str(card_id)
+	_enqueue({"kind": "picture", "title": card_name, "texture": tex})
+
+## Queues an unlock entry and kicks off the presenter if it is idle.
+func _enqueue(entry: Dictionary) -> void:
+	_queue.append(entry)
 	if not _showing:
 		_show_next()
 
@@ -42,12 +66,22 @@ func _show_next() -> void:
 		_showing = false
 		return
 	_showing = true
-	var entry: Dictionary = _queue.pop_front()
-	_present(entry["title"], entry["description"])
+	_present(_queue.pop_front())
+
+## Builds the row content for one queued unlock, branching on its "kind".
+func _build_row(entry: Dictionary) -> Button:
+	match entry["kind"]:
+		"banner":
+			return AchievementButton.build_banner(str(entry["title"]), entry["color"] as Color)
+		"picture":
+			return AchievementButton.build(str(entry["title"]), "Profile Picture Unlocked", true, \
+				AchievementButton.ROW_HEIGHT, entry["texture"] as Texture2D)
+		_:
+			return AchievementButton.build(str(entry["title"]), str(entry["description"]), true)
 
 ## Builds, animates, and tears down one notification row: slide up from the bottom while
 ## fading in, hold, fade out, free, then show whatever queued behind it.
-func _present(title: String, description: String) -> void:
+func _present(entry: Dictionary) -> void:
 	# A bottom-anchored wrapper spanning the centre 50% of the screen, parked one row tall just
 	# above the bottom edge. The row inside it slides up from below and fades in/out.
 	var wrapper: Control = Control.new()
@@ -61,7 +95,7 @@ func _present(title: String, description: String) -> void:
 	wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrapper)
 
-	var row: Button = AchievementButton.build(title, description, true)
+	var row: Button = _build_row(entry)
 	# Span the wrapper's full width at one row tall, top-anchored so its `position:y` is free to
 	# animate (anchoring the bottom too would stretch it instead of moving it).
 	row.anchor_left = 0.0

@@ -23,6 +23,9 @@ signal profile_created(username: String)
 signal profile_deleted
 signal profile_picture_changed(card_id: StringName)
 signal banner_changed(banner_id: StringName)
+## Emitted once per banner the moment it newly satisfies its unlock condition (see
+## check_banner_unlocks). The in-game unlock popup listens for this to showcase the new banner.
+signal banner_unlocked(banner_id: StringName, label: String, color: Color)
 
 const PROFILES_ROOT: String = "user://profiles/"
 const ACTIVE_FILE: String = "user://profiles/_active.json"
@@ -57,6 +60,15 @@ var _profile_picture: StringName = &""
 ## The selected profile banner id (one of BANNERS' ids). Defaults to the always-unlocked bronze
 ## "common" banner so a fresh profile already wears one.
 var _banner: StringName = DEFAULT_BANNER
+
+## Banner ids already announced via banner_unlocked this run, stored as a set { id_string: true }.
+## In-memory only: each launch the first check_banner_unlocks seeds it from the already-unlocked
+## banners silently, so earned banners announce exactly once — in the session they unlock — and
+## never replay on relaunch.
+var _announced_banners: Dictionary = {}
+## False until the first check_banner_unlocks adopts the current unlock state silently (so neither
+## a fresh profile's default banner nor a returning profile's earned banners replay as popups).
+var _banner_announce_seeded: bool = false
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -135,6 +147,35 @@ func _faction_banner_unlocked(banner_id: StringName) -> bool:
 			return int(wins.get(int(banner["faction"]), 0)) >= int(banner["wins"])
 	return false
 
+## Announces banners that have newly met their unlock condition since the last check, emitting
+## banner_unlocked (and so an unlock popup) for each. Mirrors AchievementMgr.check_all()'s call
+## sites — invoked at every checkpoint where progress may have advanced (gamemode load / exit,
+## buying cards). The FIRST call on a given run adopts whatever is already unlocked silently, so a
+## fresh profile's default banner and a returning profile's previously-earned banners never replay
+## as popups; only banners that cross their threshold afterwards are showcased. No-op without a
+## profile.
+func check_banner_unlocks() -> void:
+	if not has_profile():
+		return
+	var newly: Array[Dictionary] = []
+	for banner: Dictionary in get_banners():
+		var id_str: String = str(banner["id"])
+		if not is_banner_unlocked(banner["id"]):
+			continue
+		if _announced_banners.has(id_str):
+			continue
+		_announced_banners[id_str] = true
+		newly.append(banner)
+	if newly.is_empty():
+		return
+	# The first check just adopts the current state; later checks announce anything new.
+	var seed_only: bool = not _banner_announce_seeded
+	_banner_announce_seeded = true
+	if seed_only:
+		return
+	for banner: Dictionary in newly:
+		banner_unlocked.emit(banner["id"], str(banner["label"]), banner["color"] as Color)
+
 ## Absolute directory for the active profile's saved data. Only meaningful while a
 ## profile is active; callers should gate on has_profile().
 func get_profile_dir() -> String:
@@ -164,6 +205,8 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 		_username = "Player"
 	_profile_picture = &""
 	_banner = DEFAULT_BANNER
+	_announced_banners.clear()
+	_banner_announce_seeded = false
 	DirAccess.make_dir_recursive_absolute(get_profile_dir())
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
@@ -204,6 +247,8 @@ func delete_active_profile() -> void:
 	_username = ""
 	_profile_picture = &""
 	_banner = DEFAULT_BANNER
+	_announced_banners.clear()
+	_banner_announce_seeded = false
 	_save_active()
 
 	# Drop all in-memory progress so the next first run starts clean.

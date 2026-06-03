@@ -5,6 +5,11 @@ extends Node
 
 signal card_added(card_id: StringName, source: String)
 signal card_removed(card_id: StringName)
+## Emitted the first time a card is owned (count goes 0 → 1), and never for duplicate copies.
+## Owning a card unlocks it as a selectable profile picture, so the in-game unlock popup listens
+## for this to showcase the new picture. Suppressed during bulk grants (_suspend_autosave) so
+## seeding a starter deck or the dev "unlock all" cheat doesn't flood the popup.
+signal card_first_acquired(card_id: StringName)
 
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
@@ -86,6 +91,7 @@ func grant_all_cards(copies: int, source: String) -> int:
 
 ## Adds one copy of a card to the collection. Emits card_added.
 func add_card(id: StringName, source: String) -> void:
+	var is_first_copy: bool = not owned_cards.has(id)
 	if owned_cards.has(id):
 		owned_cards[id]["count"] += 1
 	else:
@@ -96,6 +102,10 @@ func add_card(id: StringName, source: String) -> void:
 		}
 	_save_to_disk()
 	card_added.emit(id, source)
+	# A brand-new card unlocks it as a profile picture — announce it, but not while a bulk grant
+	# (starter seed / dev unlock-all) is suspending writes, so those never flood the unlock popup.
+	if is_first_copy and not _suspend_autosave:
+		card_first_acquired.emit(id)
 
 ## Removes one copy of a card. Removes the entry when count reaches 0. Emits card_removed.
 func remove_card(id: StringName) -> void:
