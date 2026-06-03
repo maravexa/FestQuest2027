@@ -21,10 +21,16 @@ signal sandbox_requested
 const TOGGLE_ON_COLOR: Color = Color("#5CE65C")
 const TOGGLE_OFF_COLOR: Color = Color("#C0392B")
 
-## Width reserved on a toggle button's right edge for its ON/OFF badge. The button's own text is sized
-## (by normalize_button_fonts) to fit the width LEFT of this margin, so the badge — pinned as an overlay
-## inside this strip — never overlaps the label.
+## Minimum width reserved on a toggle button's right edge for its ON/OFF badge, and the initial
+## reservation used at build time. _sync_indicator_font widens it at runtime to whatever the badge
+## needs at the button's font size. The button's own text is sized (by normalize_button_fonts) to fit
+## the width LEFT of this margin, so the badge — pinned as an overlay inside this strip — never
+## overlaps the label.
 const TOGGLE_INDICATOR_MARGIN: int = 80
+
+## Padding added around the badge text inside its reserved strip, so "ON"/"OFF" never touches the
+## button's right edge or the label to its left.
+const TOGGLE_INDICATOR_PADDING: int = 24
 
 ## The ON/OFF indicators pinned inside each toggle button, kept in sync with the DevTools state.
 var _console_indicator: Label = null
@@ -115,8 +121,9 @@ func _build_ui() -> void:
 	# lockstep with the plain buttons.
 	MenuStyle.normalize_button_fonts(
 		[sandbox_btn, deck_btn, card_btn, console_btn, back_btn], 120, 16, 0.85)
-	# Keep each ON/OFF badge sized as a compact tag beside its button's (much larger) label. Connected
-	# AFTER normalize so the button's font is set first and the badge reads the fresh size on every resize.
+	# Match each ON/OFF badge to its button's own label size, widening the reserved right-edge strip
+	# to fit. Connected AFTER normalize so the button's font is set first and the badge reads the fresh
+	# size on every resize.
 	for pair: Array in [[deck_btn, _deck_editor_indicator], [card_btn, _card_editor_indicator],
 			[console_btn, _console_indicator]]:
 		var b: Button = pair[0]
@@ -188,8 +195,8 @@ func _make_toggle_button(text: String) -> Array:
 			sb.content_margin_right = TOGGLE_INDICATOR_MARGIN
 
 	# The badge: pinned to the reserved strip on the right edge, mouse-transparent so clicks reach the
-	# button. Its font is kept small (see _sync_indicator_font) so it fits the strip and reads as a
-	# status tag beside the large label. clip_text keeps it from inflating anything.
+	# button. Its font is matched to the button's own label and the strip widened to fit it (see
+	# _sync_indicator_font). clip_text keeps it from inflating anything.
 	var indicator: Label = Label.new()
 	indicator.anchor_left = 1.0
 	indicator.anchor_right = 1.0
@@ -209,15 +216,40 @@ func _make_toggle_button(text: String) -> Array:
 
 	return [btn, indicator]
 
-## Sizes a toggle's ON/OFF badge to a compact fraction of its button's current font, clamped so it
-## always fits the reserved strip on the button's right edge. Driven off the button's FONT (which the
-## stable width+height fit set), the badge never feeds back into the layout, so it can't oscillate.
+## Matches a toggle's ON/OFF badge to its button's current font size, then widens the reserved
+## right-edge strip just enough to hold the badge at that size (so the button's left-aligned label
+## stays fitted clear of it). The strip is a HORIZONTAL margin, and this menu's shared font fit is
+## bound by button HEIGHT (the tall buttons fill vertically long before their wide text fills
+## horizontally), so widening it never changes the fitted size — the badge never feeds back into
+## normalize_button_fonts, and the layout can't oscillate.
 func _sync_indicator_font(button: Button, indicator: Label) -> void:
 	if not is_instance_valid(button) or not is_instance_valid(indicator):
 		return
 	var fs: int = button.get_theme_font_size("font_size")
 	if fs <= 0:
 		return
-	var target: int = clampi(int(round(fs * 0.4)), 14, 30)
-	if indicator.get_theme_font_size("font_size") != target:
-		indicator.add_theme_font_size_override("font_size", target)
+	# The badge reads at the SAME size as the button's own label.
+	if indicator.get_theme_font_size("font_size") != fs:
+		indicator.add_theme_font_size_override("font_size", fs)
+
+	# Reserve a right-edge strip wide enough for the badge at this size. Both states are measured so
+	# the wider one ("OFF") sets the width, keeping the strip stable as the badge flips ON/OFF.
+	var font: Font = indicator.get_theme_font("font")
+	if font == null:
+		return
+	var badge_w: float = maxf(
+		font.get_string_size("ON", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x,
+		font.get_string_size("OFF", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var strip: int = maxi(TOGGLE_INDICATOR_MARGIN, int(ceil(badge_w)) + TOGGLE_INDICATOR_PADDING)
+
+	# Push the button's own text clear of the strip. content_margin_right feeds the width side of
+	# normalize's fit only; since height binds here, this never disturbs the chosen font size.
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var sb: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
+		if sb != null and sb.content_margin_right != float(strip):
+			sb.content_margin_right = strip
+
+	# Pin the badge inside the strip on the button's right edge (6px from the strip's left, 12px in
+	# from the button's right edge), centred in the room that leaves.
+	indicator.offset_left = -(strip - 6)
+	indicator.offset_right = -12
