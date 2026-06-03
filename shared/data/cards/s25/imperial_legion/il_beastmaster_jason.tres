@@ -13,7 +13,7 @@ zoom = 1.25
 script = ExtResource("2_ability")
 ability_name = "Beast Whip"
 description = "50% chance to stun"
-damage_modifier = 3
+damage_modifier = 2
 stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
