@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cev7l6jrkjcay"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_xk4hb"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_uh2lu"]
+script = ExtResource("1_xk4hb")
+focal_point = Vector2(0.5631955, 0.44579682)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -33,10 +38,12 @@ faction = 4
 hp = 7
 attack = 2
 defense = 2
+keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"gg_grilldaddy_seth"
 creature_tag = &"gg_grilldaddy_seth"
+art_focus = SubResource("Resource_uh2lu")
 flavor_text = "If you can't handle the heat get off the grill"
 original_csv_id = "91"

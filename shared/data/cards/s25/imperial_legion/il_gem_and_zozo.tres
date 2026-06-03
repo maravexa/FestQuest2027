@@ -4,10 +4,9 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="Resource_ol4ev"]
+[sub_resource type="Resource" id="Resource_8q74i"]
 script = ExtResource("1_8q74i")
-focal_point = Vector2(0.55932826, 0.32779893)
-zoom = 1.2
+focal_point = Vector2(0.49745136, 0.46707517)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -47,6 +46,6 @@ defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"il_gem_and_zozo"
 creature_tag = &"il_gem_and_zozo"
-art_focus = SubResource("Resource_ol4ev")
+art_focus = SubResource("Resource_8q74i")
 flavor_text = "Lucy Furr's two daughters"
 original_csv_id = "3"
