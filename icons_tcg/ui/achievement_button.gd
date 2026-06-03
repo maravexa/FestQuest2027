@@ -24,7 +24,9 @@ const ROW_HEIGHT: int = 110
 
 ## Builds one achievement row button. `unlocked` selects the locked vs unlocked styling above.
 ## `row_height` lets callers (e.g. the popup) size the row; it defaults to the list row height.
-static func build(title: String, description: String, unlocked: bool, row_height: int = ROW_HEIGHT) -> Button:
+## `icon_texture` overrides the placeholder sword on the left — the unlock popup passes a card's
+## art so a "profile picture unlocked" row showcases the actual picture; null keeps the sword.
+static func build(title: String, description: String, unlocked: bool, row_height: int = ROW_HEIGHT, icon_texture: Texture2D = null) -> Button:
 	var btn: Button = Button.new()
 	MenuStyle.style_menu_button(btn, 22, 0, row_height)
 	# style_menu_button shrink-centres the button; the rows fill the column width instead.
@@ -49,9 +51,10 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	row.add_theme_constant_override("separation", 18)
 	pad.add_child(row)
 
-	# Square placeholder icon, kept as a fixed-width column on the left.
+	# Square icon on the left — the caller's texture (e.g. a card's art) when given, else the
+	# placeholder sword. Kept as a fixed-width column.
 	var icon: TextureRect = TextureRect.new()
-	icon.texture = load(ICON_PATH)
+	icon.texture = icon_texture if icon_texture != null else load(ICON_PATH)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.custom_minimum_size = Vector2(row_height - 20, 0)
@@ -92,6 +95,34 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_col.add_child(desc_lbl)
 
+	return btn
+
+## Builds a notification swatch for a freshly unlocked profile banner: a textless button painted
+## with the banner's own colours (the same tinted-fill + thick-coloured-border look as the banner
+## selector swatches) with the banner name laid over it in the gold, black-bordered title style.
+## Used only by the unlock popup to showcase a newly earned banner as the actual banner shape.
+static func build_banner(label: String, color: Color, row_height: int = ROW_HEIGHT) -> Button:
+	var btn: Button = Button.new()
+	btn.custom_minimum_size = Vector2(0, row_height)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_NONE
+	# Mirror the lit/selected banner swatch in the profile selector: dark tinted fill, bright border.
+	var fill: Color = color.darkened(0.55)
+	var border: Color = color.lightened(0.3)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		btn.add_theme_stylebox_override(state, MenuStyle.banner_stylebox(fill, border))
+
+	var name_lbl: Label = Label.new()
+	name_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	name_lbl.text = label.to_upper()
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_font_size_override("font_size", 30)
+	name_lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	name_lbl.add_theme_constant_override("outline_size", 4)
+	name_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(name_lbl)
 	return btn
 
 ## Recolours every state's border to gold so an unlocked row's whole border reads gold, while

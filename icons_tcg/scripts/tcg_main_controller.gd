@@ -19,6 +19,9 @@ func _stats() -> Node:
 func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
 
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
+
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
@@ -111,8 +114,10 @@ func _ready() -> void:
 	add_child(AchievementPopup.new())
 
 	# Opening the game is a chance to catch up any achievements already earned (e.g. on a
-	# profile that progressed before this update shipped).
+	# profile that progressed before this update shipped). The banner check here also seeds the
+	# already-unlocked banners silently so they don't replay as popups on launch.
 	_achievements().check_all()
+	_profile().check_banner_unlocks()
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_multiplayer_btn.pressed.connect(_on_multiplayer_pressed)
@@ -583,6 +588,7 @@ func _on_guild_select_start(config: Dictionary) -> void:
 func _start_battle(config: Dictionary) -> void:
 	# Loading a new gamemode is one of the checkpoints where new achievements can surface.
 	_achievements().check_all()
+	_profile().check_banner_unlocks()
 	_hide_current_menu()
 	# The profile/doubloon top bar belongs on the title and Campaign screens, not in the
 	# game view — hide it for the duration of the match (restored in _on_battle_finished).
@@ -661,9 +667,11 @@ func _on_battle_finished(result: String, action: String) -> void:
 			if penalty > 0:
 				CurrencyMgr.spend_doubloons(penalty)
 
-	# Exiting a gamemode after a win or loss is a checkpoint for new achievements: by now the
-	# match's wins/losses, damage, and elemental tallies have all been folded into StatsMgr.
+	# Exiting a gamemode after a win or loss is a checkpoint for new achievements and banners: by
+	# now the match's wins/losses (including the per-faction win tally that unlocks faction
+	# banners), damage, and elemental tallies have all been folded into StatsMgr.
 	_achievements().check_all()
+	_profile().check_banner_unlocks()
 
 	if _battle_instance:
 		_battle_instance.queue_free()

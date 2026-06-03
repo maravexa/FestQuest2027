@@ -62,7 +62,17 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
 	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
+	{"id": &"faction_beat_imperial_legion", "title": "FactionBeat Imperial Legion", "description": "Win 10 Campaign matches against the Imperial Legion"},
+	{"id": &"faction_beat_mages_guild", "title": "FactionBeat Mages Guild", "description": "Win 10 Campaign matches against the Mages Guild"},
+	{"id": &"faction_beat_trashfighters", "title": "FactionBeat Trashfighters", "description": "Win 10 Campaign matches against the Trashfighters"},
+	{"id": &"faction_beat_bards_college", "title": "FactionBeat Bard's College", "description": "Win 10 Campaign matches against the Bard's College"},
+	{"id": &"faction_beat_gourmet_guild", "title": "FactionBeat Gourmet Guild", "description": "Win 10 Campaign matches against the Gourmet Guild"},
+	{"id": &"faction_beat_shadow_legion", "title": "FactionBeat ShadowLegion", "description": "Win 10 Campaign matches against the Shadow Legion"},
 ]
+
+## Campaign wins required against a single faction to earn that faction's "FactionBeat" achievement.
+## Mirrors ProfileMgr.FACTION_BANNER_WINS so the achievement and the faction banner unlock together.
+const FACTION_BEAT_WINS: int = 10
 
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
 var _unlocked: Dictionary = {}
@@ -222,7 +232,24 @@ func _is_condition_met(id: StringName) -> bool:
 			return _all_s25_collected([Constants.Rarity.RARE])
 		&"collector_exotica":
 			return _all_s25_collected([Constants.Rarity.EXOTIC])
+		&"faction_beat_imperial_legion":
+			return _faction_wins(Constants.GuildFaction.IMPERIAL_LEGION) >= FACTION_BEAT_WINS
+		&"faction_beat_mages_guild":
+			return _faction_wins(Constants.GuildFaction.MAGES_GUILD) >= FACTION_BEAT_WINS
+		&"faction_beat_trashfighters":
+			return _faction_wins(Constants.GuildFaction.TRASHFIGHTERS) >= FACTION_BEAT_WINS
+		&"faction_beat_bards_college":
+			return _faction_wins(Constants.GuildFaction.BARDS_COLLEGE) >= FACTION_BEAT_WINS
+		&"faction_beat_gourmet_guild":
+			return _faction_wins(Constants.GuildFaction.GOURMET_GUILD) >= FACTION_BEAT_WINS
+		&"faction_beat_shadow_legion":
+			return _faction_wins(Constants.GuildFaction.SHADOW_LEGION) >= FACTION_BEAT_WINS
 	return false
+
+## Campaign wins the player has tallied against one faction this profile (GuildFaction enum int →
+## count, keyed by StatsMgr.record_campaign_win's opponent_faction). Unknown factions report 0.
+func _faction_wins(faction: int) -> int:
+	return int(_stats().get_wins_by_faction().get(faction, 0))
 
 ## Total elemental effects of one ElementType the player has inflicted on enemies this profile.
 func _element_inflicted(element: int) -> int:
