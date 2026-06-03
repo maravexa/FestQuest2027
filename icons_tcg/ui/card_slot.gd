@@ -827,11 +827,12 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_label.text = "FROZEN"
 		_overlay_label.add_theme_color_override("font_color", FROZEN_COLOR)
 	elif card_instance.is_untargetable():
-		# UNTARGETABLE (e.g. Burrow): same translucent grey treatment as the stun overlay,
-		# signalling nothing can be aimed at this creature while the keyword is active.
+		# UNTARGETABLE / BURROW: same translucent grey treatment as the stun overlay, signalling
+		# nothing can be aimed at this creature while the keyword is active. BURROW also blocks the
+		# creature's own attacks, so it reads "BURROWED" to explain why it can't act.
 		_overlay_container.visible = true
 		_overlay_bg.color = STUN_OVERLAY
-		_overlay_label.text = "UNTARGETABLE"
+		_overlay_label.text = "BURROWED" if card_instance.has_active_stance_keyword(&"BURROW") else "UNTARGETABLE"
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 
 func _animate_stance_switch(new_stance: Constants.Stance) -> void:

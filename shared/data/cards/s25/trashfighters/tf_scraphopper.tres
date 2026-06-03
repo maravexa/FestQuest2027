@@ -22,9 +22,8 @@ keyword = &"HASTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Burrow"
-description = "untargetable while defending — no attacks, specials, or gear can be used on it"
-keyword = &"UNTARGETABLE"
-speed_modifier = -1
+description = "burrows while defending — untargetable and cannot attack (no attacks, specials, or gear can be used on it). Switch to attack stance to surface."
+keyword = &"BURROW"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -34,7 +33,7 @@ subclass = "Beast"
 faction = 2
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"UNTARGETABLE", &"HASTE"])
+keywords = Array[StringName]([&"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
