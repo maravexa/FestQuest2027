@@ -17,7 +17,8 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Scavenger"
-description = "Heal 1 HP per turn"
+description = "Can use 1 turn to recycle gear cards from the graveyards"
+keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -36,7 +37,7 @@ faction = 2
 hp = 3
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"DODGE"])
+keywords = Array[StringName]([&"DODGE", &"RECYCLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
