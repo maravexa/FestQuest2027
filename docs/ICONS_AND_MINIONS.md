@@ -69,6 +69,7 @@ inst (or `-1` for AoE / face) to the host, which validates and resolves it like 
 2. DODGE check (DODGE_50 or dodge_buff)
 3. Calculate effective_damage = get_effective_attack()
 4. UNDEAD_BANE: ×1.5 if target undead
+4b. BEAST_WHISPERER: ×1.5 if target subclass is Beast
 5. BOUNTY_HUNTER: +1 if target is Icon
 6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
 7. ROTBORN: immune if target has ROTBORN and element is POISON

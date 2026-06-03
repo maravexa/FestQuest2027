@@ -1514,6 +1514,8 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	# Steps 4-5: attacker offensive modifiers
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
 		raw = int(ceil(float(raw) * 1.5))
+	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
+		raw = int(ceil(float(raw) * 1.5))
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
 		raw += 1
 
@@ -1592,6 +1594,11 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
 		effective_damage = int(ceil(float(effective_damage) * 1.5))
 		keyword_events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
+
+	# Step 4b: BEAST_WHISPERER — +50% damage to Beasts
+	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
+		effective_damage = int(ceil(float(effective_damage) * 1.5))
+		keyword_events.append({"keyword": "BEAST_WHISPERER", "text": "BEAST_WHISPERER: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
 
 	# Step 5: BOUNTY_HUNTER — +1 damage to Icons
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
