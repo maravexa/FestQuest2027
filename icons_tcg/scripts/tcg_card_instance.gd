@@ -137,6 +137,7 @@ var net_attack: int = 0      ## Authoritative effective attack (display mode)
 var net_shield: int = 0      ## Authoritative effective shield (display mode)
 var net_speed: int = 0       ## Authoritative effective speed (display mode)
 var net_can_attack: bool = false  ## Authoritative can_attack() (display mode)
+var net_can_surface: bool = false  ## Authoritative can_surface_to_attack() (display mode)
 
 # ---------------------------------------------------------------------------
 # Factory
@@ -594,11 +595,37 @@ func can_attack() -> bool:
 	# stance-gated keyword and lets it surface and strike again.
 	if has_active_stance_keyword(&"BURROW"):
 		return false
+	return _is_combat_ready()
+
+## True when the creature meets every attack precondition EXCEPT for any stance-gated keyword:
+## it is awake, still has combat sub-turns, and is not stunned/frozen/turn-skipped. Shared by
+## can_attack() and can_surface_to_attack() so the two never drift.
+func _is_combat_ready() -> bool:
 	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0
 		and not is_stunned
 		and not is_frozen
 		and lost_turn_count <= 0)
+
+## True when an active stance-gated BURROW is the ONLY thing keeping this creature from attacking,
+## so toggling to ATTACK stance would surface it and let it strike this sub-turn (e.g. a Scraphopper
+## burrowed in DEFENSE stance). Used so combat isn't skipped — and the creature stays highlighted as
+## selectable — when the player can still release a burrow and re-engage.
+func can_surface_to_attack() -> bool:
+	if net_display:
+		return net_can_surface
+	if can_attack():
+		return false
+	if not has_active_stance_keyword(&"BURROW"):
+		return false
+	return _is_combat_ready()
+
+## True when the creature has a combat action available this sub-turn: it can attack outright, or it
+## can shed a stance-gated BURROW to surface and attack. This is the gate combat-phase entry,
+## highlighting, and end-of-combat checks use so a board of only burrowed creatures still gets a
+## combat phase (the player can surface them) instead of being skipped.
+func can_act_in_combat() -> bool:
+	return can_attack() or can_surface_to_attack()
 
 ## Returns true if this creature can be targeted by attacks, specials, or gear.
 func can_be_targeted() -> bool:
@@ -909,6 +936,7 @@ func to_net_view(inst_id: int) -> Dictionary:
 		"stance": int(stance),
 		"state": int(creature_state),
 		"can_act": can_attack(),
+		"can_surface": can_surface_to_attack(),
 		"elements": elements,
 		"gear": gear_ids,
 	}
@@ -939,6 +967,7 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 	inst.stance = view.get("stance", Constants.Stance.DEFENSE)
 	inst.creature_state = view.get("state", Constants.CreatureState.AWAKE)
 	inst.net_can_attack = bool(view.get("can_act", false))
+	inst.net_can_surface = bool(view.get("can_surface", false))
 	inst.owner_is_player = owner_is_player_side
 	inst.controller_is_player = owner_is_player_side
 	inst.current_living_type = card_def.living_type

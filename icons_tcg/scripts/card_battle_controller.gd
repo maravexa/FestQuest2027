@@ -1949,7 +1949,9 @@ func _get_player_attackers() -> Array[TCGCardInstance]:
 	if match_manager == null or match_manager.board_state == null:
 		return result
 	for creature: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
-		if creature.can_attack():
+		# can_act_in_combat() so a burrowed creature (can_attack() == false in DEFENSE stance) is still
+		# painted yellow as selectable — the player right-clicks it to surface and re-engage.
+		if creature.can_act_in_combat():
 			result.append(creature)
 	return result
 
@@ -2252,7 +2254,9 @@ func _get_remaining_attackers() -> Array[TCGCardInstance]:
 	if match_manager == null or match_manager.board_state == null:
 		return result
 	for creature: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
-		if creature.can_attack():
+		# can_act_in_combat() keeps surfaceable burrowed creatures in the running so combat doesn't
+		# auto-skip and they stay highlighted; the player can still End Combat to forfeit them.
+		if creature.can_act_in_combat():
 			result.append(creature)
 	return result
 
@@ -2344,11 +2348,13 @@ func _check_arrow_preview_transition() -> void:
 		return
 
 	# No enemy creature targets remain. Some creatures still have meaningful combat actions
-	# that don't need an enemy: a HEAL caster can mend an injured ally, and a GRAVE_ROB
-	# creature can "attack the graveyard" to conjure. If any remaining attacker has such an
-	# action, keep everyone in COMBAT_IDLE so the player can select and direct them.
+	# that don't need an enemy: a HEAL caster can mend an injured ally, a GRAVE_ROB creature can
+	# "attack the graveyard" to conjure, and a burrowed creature can surface (toggle to ATTACK
+	# stance) and then strike the opponent directly. If any remaining attacker has such an action,
+	# keep everyone in COMBAT_IDLE so the player can select and direct them rather than auto-resolving
+	# direct face damage (which would never fire for a still-burrowed creature).
 	for attacker: TCGCardInstance in remaining_attackers:
-		if _attacker_has_ally_or_graveyard_action(attacker):
+		if _attacker_has_ally_or_graveyard_action(attacker) or attacker.can_surface_to_attack():
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
 			for creature: TCGCardInstance in remaining_attackers:
