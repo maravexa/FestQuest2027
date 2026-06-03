@@ -2780,7 +2780,13 @@ func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
 	if tt in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.SINGLE_ALLY,
 			Constants.SpecialTarget.SPLASH_ALLY, Constants.SpecialTarget.SELF_PLAYER]:
 		return Constants.ElementType.HEAL
-	return card.get_active_element()
+	# A SPECIAL card's element lives on its special_ability — NOT attack_ability — so reading it
+	# via get_active_element() (which resolves through attack/defense abilities) always fell back
+	# to PHYSICAL/tan. Read the special's own ability element so the tracer matches the card data.
+	var special_ability: CardAbility = card.definition.get_special_ability()
+	if special_ability != null:
+		return special_ability.element
+	return Constants.ElementType.PHYSICAL
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if is_viewer:
