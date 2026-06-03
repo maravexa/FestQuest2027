@@ -42,6 +42,9 @@ const BANNERS: Array[Dictionary] = [
 	{"id": &"tournament", "label": "Tournament", "color": Color("#C0392B")},  # red
 ]
 
+## Campaign wins (against a given Season 25 faction) required to unlock that faction's banner.
+const FACTION_BANNER_WINS: int = 5
+
 ## Doubloons granted to a brand-new profile. Kept at 0 so currency functions can be
 ## tested from a true clean slate (the dev doubloon editor on the splash screen tops
 ## this up); match wins and selling cards are the in-game income sources.
@@ -85,17 +88,50 @@ func get_banner() -> StringName:
 	return _banner
 
 ## The banner roster, in display order. Copy, safe to iterate. Each entry carries an `id`
-## (StringName), a `label`, and the `color` copied from the matching Campaign bounty.
+## (StringName), a `label`, and the `color` (rarity banners copy the matching Campaign bounty;
+## faction banners use the guild's vibrant colour). The Season 25 faction banners follow the
+## five rarity banners.
 func get_banners() -> Array[Dictionary]:
-	return BANNERS.duplicate(true)
+	var all: Array[Dictionary] = BANNERS.duplicate(true)
+	all.append_array(_faction_banners())
+	return all
 
-## True when the banner with the given id is unlocked on this profile. The bronze "common"
-## banner is always unlocked; the rest unlock with their matching Campaign bounty rarity, so the
-## answer is read straight off StatsMgr's tier-unlock gating (banner ids == bounty tier ids).
+## The Season 25 faction banners, built from the Constants guild palette. Each mirrors a rarity
+## banner's shape ({id, label, color}) plus the unlock data ({faction, wins}) consumed by
+## is_banner_unlocked. Built at runtime because the guild colours live on the Constants autoload
+## (not available in a const initialiser). The id encodes the GuildFaction enum int ("faction_<n>").
+func _faction_banners() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for faction: int in Constants.GuildFaction.values():
+		if Constants.GUILD_SEASON_MAP.get(faction, -1) != Constants.Season.S25:
+			continue
+		out.append({
+			"id": StringName("faction_%d" % faction),
+			"label": Constants.GUILD_DISPLAY_NAMES.get(faction, "Faction"),
+			"color": Constants.GUILD_FILL_COLORS.get(faction, Color("#CD7F32")),
+			"faction": faction,
+			"wins": FACTION_BANNER_WINS,
+		})
+	return out
+
+## True when the banner with the given id is unlocked on this profile. The bronze "common" banner is
+## always unlocked; the rarity banners unlock with their matching Campaign bounty rarity (banner ids ==
+## bounty tier ids); the faction banners unlock by Campaign wins against that faction.
 func is_banner_unlocked(banner_id: StringName) -> bool:
 	if banner_id == DEFAULT_BANNER:
 		return true
+	if str(banner_id).begins_with("faction_"):
+		return _faction_banner_unlocked(banner_id)
 	return _sibling("StatsMgr").is_tier_unlocked(str(banner_id))
+
+## True when a faction banner ("faction_<enum int>") has met its Campaign-win requirement against
+## that faction (StatsMgr.get_wins_by_faction). Unknown ids report locked.
+func _faction_banner_unlocked(banner_id: StringName) -> bool:
+	for banner: Dictionary in _faction_banners():
+		if banner["id"] == banner_id:
+			var wins: Dictionary = _sibling("StatsMgr").get_wins_by_faction()
+			return int(wins.get(int(banner["faction"]), 0)) >= int(banner["wins"])
+	return false
 
 ## Absolute directory for the active profile's saved data. Only meaningful while a
 ## profile is active; callers should gate on has_profile().

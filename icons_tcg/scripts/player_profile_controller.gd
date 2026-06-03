@@ -74,9 +74,10 @@ var _tab_sliding: bool = false
 ## The full-resolution preview of the current profile picture on the Profile tab.
 var _profile_pic_preview: TextureRect = null
 
-## The row of selectable banner buttons on the Profile tab. Rebuilt on banner_changed so the
-## selected banner's highlight tracks the active choice.
-var _banner_row: HBoxContainer = null
+## The grid of selectable banner buttons on the Profile tab (a FlowContainer so the fixed-ratio
+## banner buttons wrap onto further rows). Rebuilt on banner_changed so the selected banner's
+## highlight tracks the active choice and newly unlocked banners appear.
+var _banner_row: FlowContainer = null
 
 ## The Profile tab's bottom sub-tabs (Picture / Banners / Colors). The Profile page is split
 ## into these stacked sub-pages; only the active one shows.
@@ -520,30 +521,34 @@ func _on_picture_changed(_card_id: StringName) -> void:
 # Profile tab — banner selector (above the picture preview + picker)
 # ---------------------------------------------------------------------------
 
-## Height of each banner button in the selector row.
+## Height of each banner button in the selector grid; its width matches the ProfileBar banner's
+## 5.14:1 aspect ratio so the swatches read as the actual banner shape.
 const BANNER_BUTTON_HEIGHT: int = 64
+const BANNER_RATIO: float = 5.14
 
-## Builds the banner selector: a hint above a row of one button per banner, each painted like its
-## Campaign bounty (tinted fill + thick tier-coloured border). Locked banners are dimmed and carry
-## their unlock requirement as a tooltip; the selected banner reads lit with a "✓" marker.
+## Builds the banner selector: a title above a wrapping grid of one fixed-ratio swatch per UNLOCKED
+## banner, each painted like its Campaign bounty / faction (tinted fill + thick coloured border).
+## Locked banners are hidden entirely; the selected banner reads lit with a brighter fill + border.
 func _build_banner_section() -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 
 	var hint: Label = Label.new()
-	hint.text = "Profile banner (unlocked by unlocking Campaign bounties)"
+	hint.text = "Profile Banner"
 	hint.add_theme_font_size_override("font_size", 22)
 	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	box.add_child(hint)
 
-	_banner_row = HBoxContainer.new()
+	_banner_row = FlowContainer.new()
 	_banner_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_banner_row.add_theme_constant_override("separation", 12)
+	_banner_row.add_theme_constant_override("h_separation", 12)
+	_banner_row.add_theme_constant_override("v_separation", 12)
 	box.add_child(_banner_row)
 	_refresh_banner_row()
 	return box
 
-## Rebuilds the banner buttons so the selected highlight and unlock states stay current.
+## Rebuilds the banner swatches so the selected highlight stays current and any newly unlocked
+## banners appear. Locked banners are skipped entirely (only unlocked banners are shown).
 func _refresh_banner_row() -> void:
 	if _banner_row == null:
 		return
@@ -551,39 +556,23 @@ func _refresh_banner_row() -> void:
 		_banner_row.remove_child(child)
 		child.queue_free()
 	for banner: Dictionary in _profile().get_banners():
+		if not _profile().is_banner_unlocked(banner["id"]):
+			continue
 		_banner_row.add_child(_build_banner_button(banner))
 
-## One banner button: lit + clickable when unlocked (the selected one is brighter and marked
-## with a "✓"), or dimmed + disabled with its unlock requirement as a tooltip while locked.
+## One banner swatch: a textless 5.14:1 button painted with the banner's colours (tinted fill + thick
+## coloured border). The selected banner reads brighter (lit fill + lightened border); clicking any
+## other selects it. Only called for unlocked banners.
 func _build_banner_button(banner: Dictionary) -> Button:
 	var id: StringName = banner["id"]
 	var color: Color = banner["color"]
-	var unlocked: bool = _profile().is_banner_unlocked(id)
 	var selected: bool = _profile().get_banner() == id
 
 	var btn: Button = Button.new()
-	btn.text = ("✓ " + str(banner["label"])) if selected else str(banner["label"])
-	btn.custom_minimum_size = Vector2(0, BANNER_BUTTON_HEIGHT)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Textless swatch at the ProfileBar banner's aspect ratio — colours alone read the banner.
+	btn.custom_minimum_size = Vector2(roundf(BANNER_BUTTON_HEIGHT * BANNER_RATIO), BANNER_BUTTON_HEIGHT)
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.clip_text = true
-	btn.add_theme_font_size_override("font_size", 24)
-	btn.add_theme_color_override("font_color", Color.WHITE)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
-	btn.add_theme_color_override("font_disabled_color", Color(0.7, 0.7, 0.75))
-	btn.add_theme_constant_override("outline_size", 3)
-	btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 
-	if not unlocked:
-		# Dimmed fill, themed border kept — matching the locked Campaign bounty poster.
-		btn.disabled = true
-		btn.add_theme_stylebox_override("disabled", MenuStyle.banner_stylebox(Color(0.13, 0.13, 0.16), color))
-		btn.tooltip_text = _stats().get_unlock_requirement_text(str(id))
-		return btn
-
-	# Selected banners read brighter (lit fill + lightened border); the rest use the bounty's
-	# darkened fill. Clicking an unlocked banner selects it.
 	var fill: Color = color.darkened(0.55) if selected else color.darkened(0.7)
 	var border: Color = color.lightened(0.3) if selected else color
 	for state: String in ["normal", "pressed", "focus"]:
