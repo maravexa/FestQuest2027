@@ -61,13 +61,23 @@ func _load_all_brackets() -> Array[TournamentBracket]:
 	if dir == null:
 		push_warning("BracketSelector: cannot open '%s'" % BRACKETS_DIR)
 		return result
+	# Exported builds expose resources as ".tres.remap" stubs, so a directory scan
+	# for plain ".tres" matches nothing. Normalize "<name>.tres.remap" back to
+	# "<name>.tres" (load() follows the remap) and de-duplicate against any plain
+	# ".tres" the editor would also list.
+	var names: Dictionary = {}
 	dir.list_dir_begin()
 	var fname: String = dir.get_next()
 	while fname != "":
-		if fname.ends_with(".tres") and not dir.current_is_dir():
-			var res: Resource = load(BRACKETS_DIR + fname)
-			if res is TournamentBracket:
-				result.append(res as TournamentBracket)
+		if not dir.current_is_dir():
+			if fname.ends_with(".tres"):
+				names[fname] = true
+			elif fname.ends_with(".tres.remap"):
+				names[fname.trim_suffix(".remap")] = true
 		fname = dir.get_next()
 	dir.list_dir_end()
+	for name: String in names:
+		var res: Resource = load(BRACKETS_DIR + name)
+		if res is TournamentBracket:
+			result.append(res as TournamentBracket)
 	return result

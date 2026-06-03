@@ -948,15 +948,25 @@ func _load_tier_decks(tier_id: String) -> Array[DeckDefinition]:
 	if dir == null:
 		push_warning("CampaignMain: cannot open '%s'" % dir_path)
 		return decks
+	# Exported builds expose resources as ".tres.remap" stubs, so a directory scan
+	# for plain ".tres" matches nothing. Normalize "<name>.tres.remap" back to
+	# "<name>.tres" (load() follows the remap) and de-duplicate against any plain
+	# ".tres" the editor would also list.
+	var names: Dictionary = {}
 	dir.list_dir_begin()
 	var fname: String = dir.get_next()
 	while fname != "":
-		if fname.ends_with(".tres") and not dir.current_is_dir():
-			var deck: DeckDefinition = load(dir_path + fname) as DeckDefinition
-			if deck != null:
-				decks.append(deck)
+		if not dir.current_is_dir():
+			if fname.ends_with(".tres"):
+				names[fname] = true
+			elif fname.ends_with(".tres.remap"):
+				names[fname.trim_suffix(".remap")] = true
 		fname = dir.get_next()
 	dir.list_dir_end()
+	for name: String in names:
+		var deck: DeckDefinition = load(dir_path + name) as DeckDefinition
+		if deck != null:
+			decks.append(deck)
 	return decks
 
 ## Picks the card whose art represents a deck on the poster this roll. Rather than always showing
