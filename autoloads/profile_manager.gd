@@ -43,7 +43,9 @@ const BANNERS: Array[Dictionary] = [
 ]
 
 ## Campaign wins (against a given Season 25 faction) required to unlock that faction's banner.
-const FACTION_BANNER_WINS: int = 5
+## Mirrored by AchievementMgr.FACTION_BEAT_WINS — the "FactionBeat" achievements unlock on the
+## same threshold, so the banner and its achievement light up together.
+const FACTION_BANNER_WINS: int = 10
 
 ## Doubloons granted to a brand-new profile. Kept at 0 so currency functions can be
 ## tested from a true clean slate (the dev doubloon editor on the splash screen tops
