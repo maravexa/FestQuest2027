@@ -7,6 +7,9 @@ class_name CardEditorController
 extends PanelContainer
 
 signal back_requested
+## Requests navigation to another EditorNavBar view; bubbled up to the host ProfileBar, which
+## frees this editor and loads the target screen.
+signal nav_requested(view: int)
 
 ## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
 ## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
@@ -28,7 +31,6 @@ var _title_label: Label
 var _load_core_dropdown: OptionButton
 var _save_core_btn: Button
 var _save_btn: Button
-var _back_btn: Button
 var _save_status_label: Label
 
 var _main_content: HBoxContainer
@@ -41,6 +43,10 @@ var _bottom_bar: HBoxContainer
 var _my_cards_container: HBoxContainer
 var _delete_btn: Button
 var _new_btn: Button
+
+## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
+## pinned below the My Cards row so it matches the other card-tooling screens.
+var _nav_bar: EditorNavBar
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -196,12 +202,6 @@ func _build_layout() -> void:
 	MenuStyle.style_menu_button(_save_btn, 14, 90, 32)
 	_top_bar.add_child(_save_btn)
 
-	_back_btn = Button.new()
-	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 14, 80, 32)
-	_back_btn.pressed.connect(func(): back_requested.emit())
-	_top_bar.add_child(_back_btn)
-
 	# -- Main content (three columns) --
 	_main_content = HBoxContainer.new()
 	_main_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -293,6 +293,15 @@ func _build_layout() -> void:
 	_new_btn.text = "+ New"
 	MenuStyle.style_menu_button(_new_btn, 14, 80, 32)
 	_bottom_bar.add_child(_new_btn)
+
+	# -- Shared navigation bar (Shop / Deck Builder / Deck Editor / Card Editor + Back) --
+	# Pinned at the very bottom so it matches the other card-tooling screens. BACK replaces the
+	# old top-bar Back button; the editor views bubble up via nav_requested to the host ProfileBar.
+	_nav_bar = EditorNavBar.new()
+	_nav_bar.set_current_view(EditorNavBar.View.CARD_EDITOR)
+	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
+	_nav_bar.back_requested.connect(func() -> void: back_requested.emit())
+	root_vbox.add_child(_nav_bar)
 
 # ===========================================================================
 # Preview setup

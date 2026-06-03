@@ -21,6 +21,9 @@ class_name DeckEditorController
 extends PanelContainer
 
 signal back_requested
+## Requests navigation to another EditorNavBar view; bubbled up to the host ProfileBar, which
+## frees this editor and loads the target screen.
+signal nav_requested(view: int)
 
 ## The directories of pre-authored DeckDefinition .tres files this editor browses and writes back
 ## to, each paired with the label that heads its group in the deck picker. Order drives grouping.
@@ -61,8 +64,9 @@ var _reload_button: Button = null
 var _clear_button: Button = null
 var _deck_count_label: Label = null
 var _status_label: Label = null
-# Bottom bar.
-var _back_button: Button = null
+# Bottom bar: the shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD
+# EDITOR + BACK), identical to the one on the deck builder and card editor.
+var _nav_bar: EditorNavBar = null
 
 # Right-click detail preview: a floating hover-style card panel toggled on/off by right-clicking a
 # card. _preview_card_id tracks which card it is currently showing.
@@ -432,35 +436,14 @@ func _relocate_filter_bar() -> void:
 	if scroll != null:
 		scroll.add_child(bar)
 
-## Bottom bar: a "DECK EDITOR" caption on the left and a red Back button on the right.
+## Bottom bar: the shared EditorNavBar, marking DECK EDITOR as the active view. Navigation to
+## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
 func _setup_bottom_bar(parent: VBoxContainer) -> void:
-	var bar: HBoxContainer = HBoxContainer.new()
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.custom_minimum_size.y = 60
-	bar.add_theme_constant_override("separation", 12)
-
-	var caption: Label = Label.new()
-	caption.text = "DECK EDITOR — DEVELOPER MODE"
-	caption.add_theme_font_size_override("font_size", 18)
-	caption.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	bar.add_child(caption)
-
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(spacer)
-
-	_back_button = Button.new()
-	_back_button.text = "BACK"
-	MenuStyle.style_menu_button(_back_button, 20, 0, 0)
-	_back_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_back_button.custom_minimum_size = Vector2(180, 0)
-	# BACK reads as the leave action: grey fill, red border + red text.
-	MenuStyle.style_back_button(_back_button)
-	_back_button.pressed.connect(_on_back_pressed)
-	bar.add_child(_back_button)
-
-	parent.add_child(bar)
+	_nav_bar = EditorNavBar.new()
+	_nav_bar.set_current_view(EditorNavBar.View.DECK_EDITOR)
+	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
+	_nav_bar.back_requested.connect(_on_back_pressed)
+	parent.add_child(_nav_bar)
 
 ## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
 func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
