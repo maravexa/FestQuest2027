@@ -22,9 +22,25 @@ extends Node
 signal profile_created(username: String)
 signal profile_deleted
 signal profile_picture_changed(card_id: StringName)
+signal banner_changed(banner_id: StringName)
 
 const PROFILES_ROOT: String = "user://profiles/"
 const ACTIVE_FILE: String = "user://profiles/_active.json"
+
+## Profile banners — a button-style frame behind the profile row in the ProfileBar (a thick
+## coloured border over a tinted fill). Each banner mirrors a Campaign bounty rarity: its id
+## matches the bounty tier id, its colour is copied from the bounty poster (see
+## CampaignMainController.TIERS), and it is unlocked exactly when that bounty rarity unlocks
+## (StatsMgr.is_tier_unlocked). The bronze "common" banner is the always-unlocked default a
+## fresh profile starts with.
+const DEFAULT_BANNER: StringName = &"common"
+const BANNERS: Array[Dictionary] = [
+	{"id": &"common", "label": "Common", "color": Color("#CD7F32")},      # bronze
+	{"id": &"odd", "label": "Odd", "color": Color("#AAB2BD")},            # silver
+	{"id": &"rare", "label": "Rare", "color": Color("#E8B923")},          # gold
+	{"id": &"exotic", "label": "Exotic", "color": Color("#8E44AD")},      # purple
+	{"id": &"tournament", "label": "Tournament", "color": Color("#C0392B")},  # red
+]
 
 ## Doubloons granted to a brand-new profile. Kept at 0 so currency functions can be
 ## tested from a true clean slate (the dev doubloon editor on the splash screen tops
@@ -33,6 +49,9 @@ const STARTER_DOUBLOONS: int = 0
 
 var _username: String = ""
 var _profile_picture: StringName = &""
+## The selected profile banner id (one of BANNERS' ids). Defaults to the always-unlocked bronze
+## "common" banner so a fresh profile already wears one.
+var _banner: StringName = DEFAULT_BANNER
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -60,6 +79,23 @@ func get_username() -> String:
 ## The card_id used as the profile picture, or &"" when none has been chosen.
 func get_profile_picture() -> StringName:
 	return _profile_picture
+
+## The selected profile banner id (one of BANNERS' ids).
+func get_banner() -> StringName:
+	return _banner
+
+## The banner roster, in display order. Copy, safe to iterate. Each entry carries an `id`
+## (StringName), a `label`, and the `color` copied from the matching Campaign bounty.
+func get_banners() -> Array[Dictionary]:
+	return BANNERS.duplicate(true)
+
+## True when the banner with the given id is unlocked on this profile. The bronze "common"
+## banner is always unlocked; the rest unlock with their matching Campaign bounty rarity, so the
+## answer is read straight off StatsMgr's tier-unlock gating (banner ids == bounty tier ids).
+func is_banner_unlocked(banner_id: StringName) -> bool:
+	if banner_id == DEFAULT_BANNER:
+		return true
+	return _sibling("StatsMgr").is_tier_unlocked(str(banner_id))
 
 ## Absolute directory for the active profile's saved data. Only meaningful while a
 ## profile is active; callers should gate on has_profile().
@@ -89,6 +125,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	if _username == "":
 		_username = "Player"
 	_profile_picture = &""
+	_banner = DEFAULT_BANNER
 	DirAccess.make_dir_recursive_absolute(get_profile_dir())
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
@@ -128,6 +165,7 @@ func delete_active_profile() -> void:
 	_remove_dir_recursive(get_profile_dir())
 	_username = ""
 	_profile_picture = &""
+	_banner = DEFAULT_BANNER
 	_save_active()
 
 	# Drop all in-memory progress so the next first run starts clean.
@@ -149,6 +187,17 @@ func set_profile_picture(card_id: StringName) -> void:
 	_profile_picture = card_id
 	_save_active()
 	profile_picture_changed.emit(card_id)
+
+## Selects a profile banner. Ignored when no profile is active or the banner has not been
+## unlocked yet (its Campaign bounty rarity is still locked). Persists it.
+func set_banner(banner_id: StringName) -> void:
+	if not has_profile():
+		return
+	if not is_banner_unlocked(banner_id):
+		return
+	_banner = banner_id
+	_save_active()
+	banner_changed.emit(banner_id)
 
 # ---------------------------------------------------------------------------
 # _active.json persistence
@@ -172,6 +221,8 @@ func _load_active() -> void:
 		var data: Dictionary = parsed as Dictionary
 		_username = str(data.get("active", ""))
 		_profile_picture = StringName(str(data.get("picture", "")))
+		# Older profiles predate banners — fall back to the default bronze banner.
+		_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
 		# [PERSIST-DIAG] The decisive check: does the profile dir resolve as existing?
 		var pdir: String = get_profile_dir()
 		var dir_ok: bool = DirAccess.dir_exists_absolute(pdir)
@@ -183,6 +234,7 @@ func _load_active() -> void:
 			print("[PERSIST-DIAG] ProfileMgr._load_active — STALE-MARKER GUARD FIRED: clearing username (profile_dir reported missing)")
 			_username = ""
 			_profile_picture = &""
+			_banner = DEFAULT_BANNER
 
 func _save_active() -> void:
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
@@ -193,6 +245,7 @@ func _save_active() -> void:
 	file.store_string(JSON.stringify({
 		"active": _username,
 		"picture": str(_profile_picture),
+		"banner": str(_banner),
 	}, "\t"))
 	file.close()
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.

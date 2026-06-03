@@ -74,6 +74,10 @@ var _tab_sliding: bool = false
 ## The full-resolution preview of the current profile picture on the Profile tab.
 var _profile_pic_preview: TextureRect = null
 
+## The row of selectable banner buttons on the Profile tab. Rebuilt on banner_changed so the
+## selected banner's highlight tracks the active choice.
+var _banner_row: HBoxContainer = null
+
 ## Far-left label on the shared bottom bar showing achievement completion. Only visible while
 ## the Achievements tab is active; refreshed by _refresh_tab_buttons on every tab change.
 var _achievement_progress: Label = null
@@ -90,6 +94,7 @@ func _ready() -> void:
 	# back to its first-run prompt. Picking a new picture refreshes the full-res preview.
 	_profile().profile_deleted.connect(func() -> void: back_requested.emit())
 	_profile().profile_picture_changed.connect(_on_picture_changed)
+	_profile().banner_changed.connect(_on_banner_changed)
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -301,10 +306,21 @@ func _change_tab(target: int, dir: float) -> void:
 
 func _build_profile_page() -> Control:
 	var page: Control = Control.new()
+
+	# The page stacks the banner selector above the picture preview + picker so banner and picture
+	# customization live together on the one Profile tab.
+	var column: VBoxContainer = VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.add_theme_constant_override("separation", 18)
+	page.add_child(column)
+
+	column.add_child(_build_banner_section())
+
 	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hbox.add_theme_constant_override("separation", 24)
-	page.add_child(hbox)
+	column.add_child(hbox)
 
 	# Left: the current profile picture at full resolution, framed.
 	var frame: PanelContainer = PanelContainer.new()
@@ -392,6 +408,87 @@ func _refresh_pic_preview() -> void:
 
 func _on_picture_changed(_card_id: StringName) -> void:
 	_refresh_pic_preview()
+
+# ---------------------------------------------------------------------------
+# Profile tab — banner selector (above the picture preview + picker)
+# ---------------------------------------------------------------------------
+
+## Height of each banner button in the selector row.
+const BANNER_BUTTON_HEIGHT: int = 64
+
+## Builds the banner selector: a hint above a row of one button per banner, each painted like its
+## Campaign bounty (tinted fill + thick tier-coloured border). Locked banners are dimmed and carry
+## their unlock requirement as a tooltip; the selected banner reads lit with a "✓" marker.
+func _build_banner_section() -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+
+	var hint: Label = Label.new()
+	hint.text = "Profile banner (unlocked by unlocking Campaign bounties)"
+	hint.add_theme_font_size_override("font_size", 22)
+	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	box.add_child(hint)
+
+	_banner_row = HBoxContainer.new()
+	_banner_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_row.add_theme_constant_override("separation", 12)
+	box.add_child(_banner_row)
+	_refresh_banner_row()
+	return box
+
+## Rebuilds the banner buttons so the selected highlight and unlock states stay current.
+func _refresh_banner_row() -> void:
+	if _banner_row == null:
+		return
+	for child: Node in _banner_row.get_children():
+		_banner_row.remove_child(child)
+		child.queue_free()
+	for banner: Dictionary in _profile().get_banners():
+		_banner_row.add_child(_build_banner_button(banner))
+
+## One banner button: lit + clickable when unlocked (the selected one is brighter and marked
+## with a "✓"), or dimmed + disabled with its unlock requirement as a tooltip while locked.
+func _build_banner_button(banner: Dictionary) -> Button:
+	var id: StringName = banner["id"]
+	var color: Color = banner["color"]
+	var unlocked: bool = _profile().is_banner_unlocked(id)
+	var selected: bool = _profile().get_banner() == id
+
+	var btn: Button = Button.new()
+	btn.text = ("✓ " + str(banner["label"])) if selected else str(banner["label"])
+	btn.custom_minimum_size = Vector2(0, BANNER_BUTTON_HEIGHT)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.clip_text = true
+	btn.add_theme_font_size_override("font_size", 24)
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	btn.add_theme_color_override("font_disabled_color", Color(0.7, 0.7, 0.75))
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+
+	if not unlocked:
+		# Dimmed fill, themed border kept — matching the locked Campaign bounty poster.
+		btn.disabled = true
+		btn.add_theme_stylebox_override("disabled", MenuStyle.banner_stylebox(Color(0.13, 0.13, 0.16), color))
+		btn.tooltip_text = _stats().get_unlock_requirement_text(str(id))
+		return btn
+
+	# Selected banners read brighter (lit fill + lightened border); the rest use the bounty's
+	# darkened fill. Clicking an unlocked banner selects it.
+	var fill: Color = color.darkened(0.55) if selected else color.darkened(0.7)
+	var border: Color = color.lightened(0.3) if selected else color
+	for state: String in ["normal", "pressed", "focus"]:
+		btn.add_theme_stylebox_override(state, MenuStyle.banner_stylebox(fill, border))
+	btn.add_theme_stylebox_override("hover", MenuStyle.banner_stylebox(color.darkened(0.55), color.lightened(0.1)))
+	btn.tooltip_text = "Current banner" if selected else "Use this banner"
+	var bid: StringName = id
+	btn.pressed.connect(func() -> void: _profile().set_banner(bid))
+	return btn
+
+func _on_banner_changed(_banner_id: StringName) -> void:
+	_refresh_banner_row()
 
 # ---------------------------------------------------------------------------
 # Stats tab — a left "Stats" panel (60%) with the summary + campaign table, beside a right
