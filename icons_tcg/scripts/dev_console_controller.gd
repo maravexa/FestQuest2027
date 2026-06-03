@@ -5,9 +5,11 @@
 ##   - Left panel — DEV CONSOLE (green): a diegetic terminal, a scrolling output log above a
 ##     command line. Typed cheat commands manipulate the live autoloads (currency, Campaign tier
 ##     unlocks, the card collection) so a fresh profile can exercise gated features without grinding.
-##   - Right panel — LOG VIEWER (orange): a read-only terminal with no command line. It seeds from
-##     DevTools' retained game log and appends every new line live, so a developer can watch what
-##     the game is doing while playing for faster troubleshooting.
+##   - Right panel — LOG VIEWER (orange): a read-only terminal with no command line. It tails
+##     Godot's on-disk log file (user://logs/godot.log by default), so it mirrors the exact
+##     stdout/stderr stream a developer sees when launching the executable from a terminal —
+##     every print(), push_warning(), push_error(), and engine message. It seeds from the file's
+##     current contents, then polls on a Timer and appends each newly written line live.
 ##
 ## Commands (case-insensitive):
 ##   ilovemoney <amount>   — add <amount> doubloons (copper units) to the purse
@@ -62,9 +64,24 @@ const HINT_SLOT_WIDTH: float = 150.0
 ## Red used for the Back button's text and border (matches the Campaign back button).
 const BACK_BUTTON_COLOR: Color = Color("#C0392B")
 
+## Project-setting key for Godot's log-file path, and the engine default it falls back to. The
+## Log Viewer tails whatever file the engine is actually writing.
+const LOG_PATH_SETTING: String = "debug/file_logging/log_path"
+const DEFAULT_LOG_PATH: String = "user://logs/godot.log"
+
+## How often the Log Viewer re-reads the log file for newly appended lines.
+const LOG_POLL_INTERVAL: float = 0.5
+
 var _output: RichTextLabel = null
 var _input: LineEdit = null
 var _log_output: RichTextLabel = null
+
+## Resolved path of the log file being tailed, and the byte offset up to which it has been
+## consumed. A poll appends only the bytes past this offset, advancing it line-by-line.
+var _log_path: String = ""
+var _log_read_offset: int = 0
+## The Timer that drives the live tail.
+var _log_poll_timer: Timer = null
 
 ## The clip viewport that holds the two panels and crops the slide-in.
 var _page_area: Control = null
@@ -208,7 +225,8 @@ func _build_console_page() -> Control:
 	return page
 
 ## Builds the Log Viewer panel: an orange title above a read-only terminal (no command line) that
-## seeds from DevTools' retained game log and appends every new line live.
+## tails Godot's on-disk log file — seeding from its current contents, then polling on a Timer to
+## append newly written lines live.
 func _build_log_page() -> Control:
 	var page: VBoxContainer = VBoxContainer.new()
 	page.add_theme_constant_override("separation", 16)
@@ -232,18 +250,67 @@ func _build_log_page() -> Control:
 	_log_output.add_theme_font_size_override("normal_font_size", 20)
 	screen.add_child(_log_output)
 
-	# Seed from the retained log, then follow it live.
-	var existing: String = DevTools.get_log_text()
-	if not existing.is_empty():
-		_log_output.add_text(existing + "\n")
-	DevTools.line_logged.connect(_on_log_line)
+	# Resolve the file the engine is actually logging to, seed from its current contents, then
+	# poll it on a Timer to follow new lines live.
+	_log_path = String(ProjectSettings.get_setting(LOG_PATH_SETTING, DEFAULT_LOG_PATH))
+	_seed_log()
+
+	_log_poll_timer = Timer.new()
+	_log_poll_timer.wait_time = LOG_POLL_INTERVAL
+	_log_poll_timer.timeout.connect(_poll_log)
+	add_child(_log_poll_timer)
+	_log_poll_timer.start()
 
 	return page
 
-## Appends one live log line to the Log Viewer terminal.
-func _on_log_line(line: String) -> void:
-	if _log_output != null:
-		_log_output.add_text(line + "\n")
+## Reads the log file's current contents into the viewer and parks the read offset at the end, so
+## subsequent polls only append what is written afterwards. Shows a hint if file logging is off or
+## the file does not exist yet (a poll will pick it up once it appears).
+func _seed_log() -> void:
+	var file: FileAccess = FileAccess.open(_log_path, FileAccess.READ)
+	if file == null:
+		_log_output.add_text("(waiting for log file: %s — is file logging enabled?)\n" % _log_path)
+		_log_read_offset = 0
+		return
+	var length: int = file.get_length()
+	var bytes: PackedByteArray = file.get_buffer(length)
+	file.close()
+	_log_read_offset = length
+	if bytes.is_empty():
+		_log_output.add_text("(log file is empty: %s)\n" % _log_path)
+	else:
+		_log_output.add_text(bytes.get_string_from_utf8())
+
+## Appends any bytes written to the log file since the last poll, consuming only up to the final
+## newline so a half-written line (or a multi-byte character split across the boundary) is left
+## intact for the next poll. Restarts from the top if the file shrinks (rotation/truncation).
+func _poll_log() -> void:
+	if _log_output == null:
+		return
+	var file: FileAccess = FileAccess.open(_log_path, FileAccess.READ)
+	if file == null:
+		return
+	var length: int = file.get_length()
+	if length < _log_read_offset:
+		_log_read_offset = 0
+	if length > _log_read_offset:
+		file.seek(_log_read_offset)
+		var bytes: PackedByteArray = file.get_buffer(length - _log_read_offset)
+		var cut: int = _last_newline_index(bytes)
+		if cut >= 0:
+			var consumed: PackedByteArray = bytes.slice(0, cut + 1)
+			_log_read_offset += consumed.size()
+			_log_output.add_text(consumed.get_string_from_utf8())
+	file.close()
+
+## Index of the last newline (0x0A) byte in `bytes`, or -1 if there is none. A newline is always a
+## single byte and never appears inside a UTF-8 multi-byte sequence, so cutting here keeps both
+## lines and characters whole.
+func _last_newline_index(bytes: PackedByteArray) -> int:
+	for i: int in range(bytes.size() - 1, -1, -1):
+		if bytes[i] == 10:
+			return i
+	return -1
 
 ## Builds a panel's heading line: a centred coloured title framed by "◄ Q" / "E ►" paging hints
 ## at the far ends (the left hint is hidden on the first panel, the right hint on the last).
