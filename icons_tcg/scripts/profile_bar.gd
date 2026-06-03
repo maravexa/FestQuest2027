@@ -61,6 +61,10 @@ const SHOP_FONT_SIZE: int = 48
 
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
+## The profile banner: a button-style frame (thick coloured border + tinted fill) that fills the
+## left 40% of the bar, sitting behind the profile picture + username. Its colours come from the
+## active profile's selected banner (ProfileMgr.get_banner).
+var _banner_panel: Panel = null
 var _profile_pic: TextureRect = null
 var _profile_pic_frame: PanelContainer = null
 var _profile_name_label: Label = null
@@ -112,6 +116,7 @@ func _ready() -> void:
 	_profile().profile_created.connect(_on_profile_changed)
 	_profile().profile_deleted.connect(_on_profile_deleted)
 	_profile().profile_picture_changed.connect(_on_profile_picture_changed)
+	_profile().banner_changed.connect(_on_banner_changed)
 
 	# The dev-console button mirrors the global DevTools toggle (set from the Mods submenu),
 	# so flipping it there shows/hides the button on every live ProfileBar at once.
@@ -148,6 +153,21 @@ func _build_bar() -> void:
 	border_style.border_width_bottom = 2
 	border_line.add_theme_stylebox_override("panel", border_style)
 	add_child(border_line)
+
+	# The profile banner sits behind the bar widgets, filling the left 40% of the bar so the
+	# profile picture + username read on top of it. Mouse-transparent so clicks pass through to
+	# the profile row. Added before the bar HBox so it draws underneath.
+	_banner_panel = Panel.new()
+	_banner_panel.anchor_left = 0.0
+	_banner_panel.anchor_right = 0.4
+	_banner_panel.anchor_top = 0.0
+	_banner_panel.anchor_bottom = 0.0
+	_banner_panel.offset_left = 16.0
+	_banner_panel.offset_right = 0.0
+	_banner_panel.offset_top = 14.0
+	_banner_panel.offset_bottom = BAR_BOTTOM
+	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_banner_panel)
 
 	var bar: HBoxContainer = HBoxContainer.new()
 	bar.anchor_left = 0.0
@@ -291,6 +311,7 @@ func _build_doubloon_counter() -> void:
 func _refresh_top_bar() -> void:
 	_refresh_doubloon_display()
 	_refresh_profile_display()
+	_refresh_banner()
 
 func _on_doubloons_changed(_new_amount: int) -> void:
 	_refresh_doubloon_display()
@@ -501,6 +522,29 @@ func _on_profile_deleted() -> void:
 
 func _on_profile_picture_changed(_card_id: StringName) -> void:
 	_refresh_profile_display()
+
+func _on_banner_changed(_banner_id: StringName) -> void:
+	_refresh_banner()
+
+## Repaints the banner panel from the active profile's selected banner, mirroring the Campaign
+## bounty poster (tinted fill + thick tier-coloured border). Hidden until a profile exists.
+func _refresh_banner() -> void:
+	if _banner_panel == null:
+		return
+	if not _profile().has_profile():
+		_banner_panel.visible = false
+		return
+	_banner_panel.visible = true
+	var color: Color = _banner_color(_profile().get_banner())
+	_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(color.darkened(0.7), color))
+
+## The display colour for a banner id, looked up in ProfileMgr's banner roster (falls back to the
+## bronze "common" colour if the id is somehow unknown).
+func _banner_color(banner_id: StringName) -> Color:
+	for banner: Dictionary in _profile().get_banners():
+		if banner["id"] == banner_id:
+			return banner["color"]
+	return Color("#CD7F32")
 
 # ---------------------------------------------------------------------------
 # First-run prompt: username + starter deck

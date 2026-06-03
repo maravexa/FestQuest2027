@@ -341,6 +341,24 @@ static func make_coin(diameter: int, border_color: Color = Color.BLACK, border_s
 	return coin
 
 
+## Builds a profile-banner stylebox copying the Campaign bounty poster: a tinted `fill` framed
+## by a thick border in `border` (see CampaignMainController._poster_style — same darkened fill
+## and tier-coloured border, with a thicker rule so the banner reads as a bold button frame).
+## Callers pass the exact fill/border so the same builder serves the lit, selected, and dimmed
+## (locked) states.
+static func banner_stylebox(fill: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(5)
+	style.set_corner_radius_all(8)
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	return style
+
+
 ## Applies a black background to a PanelContainer root.
 static func apply_black_background(panel: PanelContainer) -> void:
 	var bg_style := StyleBoxFlat.new()

@@ -28,13 +28,13 @@ const ACHIEVEMENTS_FILE: String = "achievements.json"
 ## (the persistence + unlock key), the bold all-caps `title`, and the `description` of how
 ## to unlock it. The `id` also selects the unlock condition in _is_condition_met().
 const ROSTER: Array[Dictionary] = [
+	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
+	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode"},
 	{"id": &"rare_bird", "title": "Rare Bird", "description": "Unlock Season 25 Rare Bounties in Campaign mode"},
 	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode"},
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
 	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
-	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
-	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
 	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
