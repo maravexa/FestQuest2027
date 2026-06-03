@@ -11,7 +11,7 @@ focal_point = Vector2(0.3930342, 0.49995974)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mow Em Down"
-description = "Deals Momentum DMG"
+description = "MOMENTUM"
 keyword = &"MOMENTUM"
 damage_modifier = 4
 

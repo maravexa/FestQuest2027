@@ -11,7 +11,7 @@ focal_point = Vector2(0.40592518, 0.72434926)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Power Slide"
-description = "Deals momentum DMG"
+description = "MOMENTUM"
 keyword = &"MOMENTUM"
 damage_modifier = 5
 
@@ -24,6 +24,8 @@ keyword = &"AURA_FARM"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Cannonball"
+description = "MOMENTUM"
+keyword = &"MOMENTUM"
 shield_modifier = 2
 
 [resource]

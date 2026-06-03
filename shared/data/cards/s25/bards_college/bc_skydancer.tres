@@ -11,6 +11,8 @@ focal_point = Vector2(0.4458873, 0.49802536)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Spin Kick"
+description = "MOMENTUM"
+keyword = &"MOMENTUM"
 damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -33,7 +35,7 @@ subclass = "Acrobat"
 faction = 3
 hp = 3
 attack = 2
-keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"MOMENTUM", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
