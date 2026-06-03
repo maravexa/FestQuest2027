@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Chop"
-damage_modifier = 1
+damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
