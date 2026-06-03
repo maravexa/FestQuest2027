@@ -1273,7 +1273,14 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 				target_pos = _game_board.get_card_global_center(target)
 		else:
 			target_pos = _game_board.get_identity_global_center(false)
+		# The tracer number/width reflects the attack's full post-resist punch including
+		# wasted overkill (matching the hover preview and the SPLASH tracer), so a small
+		# number reads as resistance rather than the target merely being low on HP. MOMENTUM
+		# is the exception: its overkill isn't wasted — it chains onward as its own hop
+		# arrows (see _on_momentum_chain) — so the primary stays capped to what landed here.
 		var flash_damage: int = total_dmg
+		if not (attacker.has_keyword(&"MOMENTUM") and result.get("overkill", 0) > 0):
+			flash_damage = result.get("total_damage", total_dmg)
 		var element: Constants.ElementType = attacker.get_active_element()
 		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
 
@@ -2686,9 +2693,9 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	var element: Constants.ElementType = preview["element"]
 	var arrows: Array[Dictionary] = []
 
-	# Primary tracer. Heals use the green HEAL color; immune hits draw a 0-damage
-	# line (the overlay omits the number) so the player still sees "no effect".
-	# The tracer shows the capped damage actually landed (matches the committed arrow).
+	# Heals use the green HEAL color and show the capped (over-heal-trimmed) amount;
+	# immune hits draw a 0-damage line (the overlay omits the number) so the player
+	# still sees "no effect".
 	if preview.get("is_heal", false):
 		arrows.append({
 			"from_global": attacker_pos, "to_global": target_pos,
@@ -2697,9 +2704,25 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		_attack_arrows_overlay.set_preview_arrows(arrows)
 		return
 
+	# MOMENTUM redistributes a killing blow's overkill onto the next creature(s) instead
+	# of wasting it, so resolve the chain first. When it carries the overkill onward we
+	# keep the primary tracer capped to the killing amount (the hops below show where the
+	# rest lands); without a chain the overkill is simply wasted.
+	var momentum_chain: Array[Dictionary] = []
+	if attacker.has_keyword(&"MOMENTUM") and preview.get("kills", false) and preview.get("overkill", 0) > 0:
+		var killed_pos: Dictionary = match_manager.board_state.find_card_position(target)
+		momentum_chain = EffectMomentum.preview_chain(
+			attacker, target, preview["overkill"], match_manager.board_state, killed_pos
+		)
+
+	# Primary tracer. Show the full post-resist damage including wasted overkill so a low
+	# number reads as resistance (a real reduction) rather than the target merely being low
+	# on HP — an attack of 6 into a 2-HP creature shows 6, not 2. The exception is a MOMENTUM
+	# chain, which consumes the overkill onward, so its primary stays capped to what lands here.
+	var primary_damage: int = preview["dealt"] if not momentum_chain.is_empty() else preview["damage"]
 	arrows.append({
 		"from_global": attacker_pos, "to_global": target_pos,
-		"damage": preview["dealt"], "element": element,
+		"damage": primary_damage, "element": element,
 	})
 
 	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
@@ -2716,25 +2739,20 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 						"damage": splash_damage, "element": element,
 					})
 
-	# MOMENTUM preview — chain hops when the hit would kill the target with overkill.
-	if attacker.has_keyword(&"MOMENTUM") and preview.get("kills", false) and preview.get("overkill", 0) > 0:
-		var killed_pos: Dictionary = match_manager.board_state.find_card_position(target)
-		var chain: Array[Dictionary] = EffectMomentum.preview_chain(
-			attacker, target, preview["overkill"], match_manager.board_state, killed_pos
-		)
-		var hop_from: Vector2 = target_pos
-		for hop: Dictionary in chain:
-			var hop_target: TCGCardInstance = hop.get("target")
-			if hop_target == null:
-				continue
-			var hop_to: Vector2 = _game_board.get_card_global_center(hop_target)
-			if hop_to == Vector2.ZERO:
-				continue
-			arrows.append({
-				"from_global": hop_from, "to_global": hop_to,
-				"damage": hop.get("damage", 0), "element": element,
-			})
-			hop_from = hop_to
+	# MOMENTUM preview — draw the chain hops resolved above.
+	var hop_from: Vector2 = target_pos
+	for hop: Dictionary in momentum_chain:
+		var hop_target: TCGCardInstance = hop.get("target")
+		if hop_target == null:
+			continue
+		var hop_to: Vector2 = _game_board.get_card_global_center(hop_target)
+		if hop_to == Vector2.ZERO:
+			continue
+		arrows.append({
+			"from_global": hop_from, "to_global": hop_to,
+			"damage": hop.get("damage", 0), "element": element,
+		})
+		hop_from = hop_to
 
 	_attack_arrows_overlay.set_preview_arrows(arrows)
 
