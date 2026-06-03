@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://qx8rfw5thy0c"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_2cwfr"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_n5d12"]
+script = ExtResource("1_2cwfr")
+focal_point = Vector2(0.73077863, 0.24462003)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -24,4 +29,5 @@ defense = 0
 speed = 0
 special_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_special_blizzard"
+art_focus = SubResource("Resource_n5d12")
 flavor_text = "The temperature drops. Joints stiffen. Movement stops."

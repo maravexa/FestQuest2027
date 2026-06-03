@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cqtq8puk20gww"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_x75qi"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_wqqlx"]
+script = ExtResource("1_x75qi")
+focal_point = Vector2(0.56964105, 0.08599993)
+zoom = 1.7
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -33,9 +39,11 @@ faction = 2
 hp = 5
 attack = 2
 defense = 2
+keywords = Array[StringName]([&"FORAGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_ranger_matt"
+art_focus = SubResource("Resource_wqqlx")
 flavor_text = "A new hand touches the beacon"
 original_csv_id = "67"

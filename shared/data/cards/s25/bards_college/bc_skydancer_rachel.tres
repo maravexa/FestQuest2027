@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://bpwxvn0k0rbxo"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_8fqo8"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_okbyt"]
+script = ExtResource("1_8fqo8")
+focal_point = Vector2(0.4201053, 0.550254)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -29,11 +34,12 @@ subclass = "Acrobat"
 faction = 3
 hp = 5
 attack = 3
-defense = 1
+keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"bc_skydancer_rachel"
 creature_tag = &"bc_skydancer_rachel"
+art_focus = SubResource("Resource_okbyt")
 flavor_text = "She spins right round baby right round"
 original_csv_id = "121"

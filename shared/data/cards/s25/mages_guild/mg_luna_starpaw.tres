@@ -1,21 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://c5pprd5kly6tr"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_jm717"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
-script = ExtResource("2_ability")
-ability_name = "Fetch"
-description = "50% chance to steal a piece of gear from the attacker"
-keyword = &"PICKPOCKET"
-damage_modifier = 3
-element = 4
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Companion"
-description = "+2 DMG with Spellweaver Jess or Grilldaddy Seth"
-keyword = &"COMPANION"
+[sub_resource type="Resource" id="Resource_70dt3"]
+script = ExtResource("1_jm717")
+focal_point = Vector2(0.5167879, 0.5076974)
+zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -24,6 +16,20 @@ description = "100% chance to inflict 2 hex pips per attack"
 element = 8
 elemental_chance = 100
 stack_count = 2
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Companion"
+description = "+2 DMG with Spellweaver Jess or Grilldaddy Seth"
+keyword = &"COMPANION"
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fetch"
+description = "50% chance to steal a piece of gear from the attacker"
+keyword = &"PICKPOCKET"
+damage_modifier = 3
+element = 4
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,11 +42,13 @@ faction = 1
 hp = 4
 attack = 3
 defense = 2
+keywords = Array[StringName]([&"PICKPOCKET", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"mg_spellweaver_jess", &"gg_grilldaddy_seth"])
 attack_ability = SubResource("CardAbility_2")
 defense_ability = SubResource("CardAbility_1")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_luna_starpaw"
 creature_tag = &"mg_luna_starpaw"
+art_focus = SubResource("Resource_70dt3")
 flavor_text = "Loyal & loving companion to Spellweaver Jess and Grilldaddy Seth"
 original_csv_id = "34"

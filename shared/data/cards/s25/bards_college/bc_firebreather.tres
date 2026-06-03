@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://62vg5njoylt5"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_y0gcq"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_oqexy"]
+script = ExtResource("1_y0gcq")
+focal_point = Vector2(0.53870255, 0.5347788)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -31,9 +36,10 @@ subclass = "Firebreather"
 faction = 3
 hp = 2
 attack = 2
-defense = 1
+keywords = Array[StringName]([&"ELEMENTAL_PARRY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_firebreather"
+art_focus = SubResource("Resource_oqexy")
 original_csv_id = "137"

@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dunbsu2u630hc"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_2eof6"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_m82s5"]
+script = ExtResource("1_2eof6")
+focal_point = Vector2(0.55030453, 0.46514067)
+zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -28,8 +34,10 @@ card_name = "Huntress"
 subclass = "Merc"
 hp = 2
 attack = 2
+keywords = Array[StringName]([&"BOUNTY_HUNTER"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 creature_tag = &"il_huntress"
+art_focus = SubResource("Resource_m82s5")
 original_csv_id = "16"

@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://2dm2and1ymk8"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_gvicj"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_8o00m"]
+script = ExtResource("1_gvicj")
+focal_point = Vector2(0.27056956, 0.5212381)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -27,4 +32,5 @@ creature_tag = &"mg_special_chain_lightning"
 special_target_type = 4
 splash_radius = 1
 splash_decay = 2
+art_focus = SubResource("Resource_8o00m")
 flavor_text = "Lightning never strikes once when Mara is casting."

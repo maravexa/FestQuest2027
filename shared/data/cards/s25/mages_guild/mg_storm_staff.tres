@@ -1,42 +1,34 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_15esl"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_ae455"]
+script = ExtResource("1_15esl")
+focal_point = Vector2(0.36338484, 0.28330785)
+zoom = 1.15
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffStorm"
 description = "+3 spell DMG, Attacks now deal storm damage"
-keyword = &""
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
 element = 1
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_storm_staff"
 card_name = "Storm Staff"
-season = 0
 rarity = 1
 card_class = 2
 subclass = "Weapon"
 faction = 1
-living_type = 0
 hp = 0
 attack = 3
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"mg_storm_staff"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
+art_focus = SubResource("Resource_ae455")
 original_csv_id = "54"

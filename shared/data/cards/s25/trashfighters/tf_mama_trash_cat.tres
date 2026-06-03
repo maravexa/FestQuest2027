@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://n28b185s5ljv"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_f8ln2"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_7l3bp"]
+script = ExtResource("1_f8ln2")
+focal_point = Vector2(0.50260776, 0.44386244)
+zoom = 1.2
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -30,8 +36,10 @@ subclass = "Trashcat"
 faction = 2
 hp = 3
 defense = 2
+keywords = Array[StringName]([&"DODGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_mama_trash_cat"
+art_focus = SubResource("Resource_7l3bp")
 original_csv_id = "71"

@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dlaksxv22odgp"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_cs4no"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_cs4no"]
+script = ExtResource("1_cs4no")
+focal_point = Vector2(0.41237068, 0.30845496)
+zoom = 1.45
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -30,11 +36,12 @@ subclass = "General"
 hp = 6
 attack = 4
 defense = 3
-keywords = Array[StringName]([&"MOMENTUM"])
+keywords = Array[StringName]([&"PARRY", &"VALOR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"il_royal_general_daniel"
 creature_tag = &"il_royal_general_daniel"
+art_focus = SubResource("Resource_cs4no")
 flavor_text = "Fiercely loyal old friend to the Empress"
 original_csv_id = "4"

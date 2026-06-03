@@ -1,42 +1,30 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_gptlp"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_ynm76"]
+script = ExtResource("1_gptlp")
+focal_point = Vector2(0.41237068, 0.50963175)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionHeal"
 description = "+2 HP on one target"
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_health_potion"
 card_name = "Health Potion"
-season = 0
-rarity = 0
 card_class = 2
 subclass = "Potion"
-faction = 0
-living_type = 0
 hp = 2
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"il_health_potion"
-art_battle = null
-art_thumbnail = null
+art_focus = SubResource("Resource_ynm76")
 flavor_text = "Promise it works better than it tastes"
 original_csv_id = "21"

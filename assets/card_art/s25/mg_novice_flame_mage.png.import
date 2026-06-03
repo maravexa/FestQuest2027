@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://tq4inioymj21"
-path="res://.godot/imported/mg_novice_flame_mage.png-299e8a3e46fff866a57b1d1439c7207e.ctex"
+path="res://.godot/imported/mg_novice_flame_mage.png-cb5a0158038302331b28cacd4507a58f.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s25/mg_novice_flame_mage.png"
-dest_files=["res://.godot/imported/mg_novice_flame_mage.png-299e8a3e46fff866a57b1d1439c7207e.ctex"]
+dest_files=["res://.godot/imported/mg_novice_flame_mage.png-cb5a0158038302331b28cacd4507a58f.ctex"]
 
 [params]
 

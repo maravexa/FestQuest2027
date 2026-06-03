@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dcicwjcf3de5p"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://c2puqb3j3o8t2" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_875iw"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_c2awk"]
+script = ExtResource("1_875iw")
+focal_point = Vector2(0.60315764, 0.49995974)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -23,4 +28,5 @@ defense = 0
 speed = 0
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_maras_amulet"
+art_focus = SubResource("Resource_c2awk")
 original_csv_id = "57"

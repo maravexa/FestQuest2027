@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dx2d6hcghqa0n"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_fn27k"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_s6cy6"]
+script = ExtResource("1_fn27k")
+focal_point = Vector2(0.33502463, 0.41678092)
+zoom = 1.25
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -21,4 +27,5 @@ defense = 0
 speed = 0
 special_ability = SubResource("CardAbility_1")
 creature_tag = &"il_special_arrow_volley"
+art_focus = SubResource("Resource_s6cy6")
 flavor_text = "The sky darkens with arrows. Take cover."

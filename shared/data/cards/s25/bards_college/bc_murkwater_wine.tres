@@ -1,42 +1,33 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_g6104"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_fswjf"]
+script = ExtResource("1_g6104")
+focal_point = Vector2(0.1958017, 0.6643831)
+zoom = 1.15
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionWine"
 description = "+2 ATK for the turn"
-keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"bc_murkwater_wine"
 card_name = "Murkwater Wine"
-season = 0
-rarity = 0
 card_class = 2
 subclass = "Potion"
 faction = 3
-living_type = 0
 hp = 0
 attack = 2
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"bc_murkwater_wine"
-art_battle = null
-art_thumbnail = null
+art_focus = SubResource("Resource_fswjf")
 flavor_text = "The finest wine ever brewed in a bathtub"
 original_csv_id = "141"

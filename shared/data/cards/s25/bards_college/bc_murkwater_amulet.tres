@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_fr03f"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_1e16x"]
+script = ExtResource("1_fr03f")
+focal_point = Vector2(0.6444089, 0.5676635)
+zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -13,22 +19,15 @@ damage_modifier = 2
 script = ExtResource("1_carddef")
 id = &"bc_murkwater_amulet"
 card_name = "Murkwater Amulet"
-season = 0
 rarity = 2
 card_class = 2
 subclass = "Amulet"
 faction = 3
-living_type = 0
 hp = 0
 attack = 2
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
-defense_ability = null
-class_ability = null
-unlock_source = &""
 creature_tag = &"bc_murkwater_amulet"
-art_battle = null
-art_thumbnail = null
+art_focus = SubResource("Resource_1e16x")
 flavor_text = "Brewed under a bog moon, sharp as the chorus."

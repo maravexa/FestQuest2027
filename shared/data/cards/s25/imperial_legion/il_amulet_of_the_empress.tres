@@ -1,7 +1,12 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cjfagu01ymhh4"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_1dps1"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_ndcs3"]
+script = ExtResource("1_1dps1")
+focal_point = Vector2(0.4961623, 0.47287834)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -19,4 +24,5 @@ subclass = "Amulet"
 speed = 0
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"il_amulet_of_the_empress"
+art_focus = SubResource("Resource_ndcs3")
 original_csv_id = "22"

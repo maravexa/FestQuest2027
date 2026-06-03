@@ -1,7 +1,13 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cvhyhg7anlct2"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_w6mae"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_xu38w"]
+script = ExtResource("1_w6mae")
+focal_point = Vector2(0.5683519, 0.49609098)
+zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -23,4 +29,5 @@ speed = 0
 special_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_special_mana_surge"
 special_target_type = 3
+art_focus = SubResource("Resource_xu38w")
 flavor_text = "The ley lines overflow. Every spell hits harder."

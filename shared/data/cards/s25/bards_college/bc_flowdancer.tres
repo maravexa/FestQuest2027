@@ -1,68 +1,44 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_islgw"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_fef0x"]
+script = ExtResource("1_islgw")
+focal_point = Vector2(0.5863994, 0.48641902)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Light Whip"
-description = ""
-keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Mesmerize"
-description = "target is taunted on successful attacks"
-keyword = &"TAUNT"
-damage_modifier = 0
-shield_modifier = 2
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto switch to DEF stance at end of turn"
 keyword = &"GRACEFUL_TRANSITIONS"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Mesmerize"
+description = "target is taunted on successful attacks"
+keyword = &"TAUNT"
+shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"bc_flowdancer"
 card_name = "Flowdancer"
-season = 0
 rarity = 1
-card_class = 1
 subclass = "Acrobat"
 faction = 3
-living_type = 0
 hp = 3
 attack = 2
-defense = 1
-speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"TAUNT", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"bc_flowdancer"
-art_battle = null
-art_thumbnail = null
-flavor_text = ""
+art_focus = SubResource("Resource_fef0x")
 original_csv_id = "132"
