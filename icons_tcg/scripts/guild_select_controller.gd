@@ -50,6 +50,13 @@ func _ready() -> void:
 	_set_player_selection(first)
 	_set_ai_selection(RANDOM_GUILD)
 
+	# Normalize every guild/random button (both sides) to one responsive font size so the labels
+	# scale up with the now-expanding buttons and stay uniform across the two panels.
+	var deck_buttons: Array = []
+	deck_buttons.append_array(_player_buttons.values())
+	deck_buttons.append_array(_ai_buttons.values())
+	MenuStyle.normalize_button_fonts(deck_buttons, 36, 10)
+
 ## Called by TCGMainController. season_filter must be set before add_child() for the UI
 ## to reflect the filter correctly; this method is kept for API compatibility but is
 ## a no-op once the node is in the tree.
@@ -98,15 +105,21 @@ func _build_ui() -> void:
 	ai_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split_vbox.add_child(ai_panel)
 
-	# ── Bottom bar: warning + Start / Back ─────────────────────────────────
+	# ── Bottom bar: warning + Start (green, centered) / Back (red, bottom-right) ──
 	var bottom_panel := _make_bar_panel(Color(0.04, 0.04, 0.04))
-	bottom_panel.custom_minimum_size.y = 76
+	bottom_panel.custom_minimum_size.y = 96
 	root_vbox.add_child(bottom_panel)
+
+	var bottom_margin := MarginContainer.new()
+	bottom_margin.add_theme_constant_override("margin_left", 16)
+	bottom_margin.add_theme_constant_override("margin_right", 16)
+	bottom_margin.add_theme_constant_override("margin_top", 8)
+	bottom_margin.add_theme_constant_override("margin_bottom", 8)
+	bottom_panel.add_child(bottom_margin)
 
 	var bottom_vbox := VBoxContainer.new()
 	bottom_vbox.add_theme_constant_override("separation", 6)
-	bottom_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	bottom_panel.add_child(bottom_vbox)
+	bottom_margin.add_child(bottom_vbox)
 
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -115,22 +128,45 @@ func _build_ui() -> void:
 	_warning_label.visible = false
 	bottom_vbox.add_child(_warning_label)
 
+	# Action row: a left spacer and a right region of equal stretch keep START centered,
+	# while BACK is packed to the far (bottom-)right of that right region.
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 20)
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 12)
+	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bottom_vbox.add_child(btn_row)
 
+	var left_spacer := Control.new()
+	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_child(left_spacer)
+
 	_start_btn = Button.new()
-	_start_btn.text = "Start Match"
-	MenuStyle.style_menu_button(_start_btn, 20, 180, 44)
+	_start_btn.text = "START MATCH"
+	_start_btn.clip_text = true
+	_start_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	MenuStyle.style_menu_button(_start_btn, 28, 240, 52)
+	MenuStyle.style_start_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
 	btn_row.add_child(_start_btn)
 
+	var right_box := HBoxContainer.new()
+	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_box.alignment = BoxContainer.ALIGNMENT_END
+	btn_row.add_child(right_box)
+
 	_back_btn = Button.new()
-	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 20, 180, 44)
+	_back_btn.text = "BACK"
+	_back_btn.clip_text = true
+	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_END
+	MenuStyle.style_menu_button(_back_btn, 22, 160, 48)
+	MenuStyle.style_back_button(_back_btn)
 	_back_btn.pressed.connect(func() -> void: back_requested.emit())
-	btn_row.add_child(_back_btn)
+	right_box.add_child(_back_btn)
+
+	# One responsive, shared font size for the two action buttons so their caps scale with the
+	# bar across resolutions instead of clipping at a fixed size.
+	MenuStyle.normalize_button_fonts([_start_btn, _back_btn], 30, 12)
 
 
 ## Builds one half of the screen (player deck or AI deck selector).
@@ -142,14 +178,31 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	outer_style.bg_color = bg_color
 	outer.add_theme_stylebox_override("panel", outer_style)
 
+	# The scroll guards against overflow when many seasons are shown at once (Sandbox); the
+	# resized hook below keeps the content at least as tall as the viewport so — when it fits —
+	# its rows stretch to fill the panel instead of clustering at the top, but it still grows
+	# past the viewport and scrolls when the content genuinely doesn't fit.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
 
+	# A margin holds the content off the panel edges; the inner VBox fills it so its selection
+	# rows can expand to span the panel rather than clustering at fixed sizes.
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
+	scroll.resized.connect(func() -> void:
+		margin.custom_minimum_size.y = scroll.size.y)
+
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(vbox)
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(vbox)
 
 	# Section heading
 	var heading_lbl := Label.new()
@@ -189,11 +242,12 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 		season_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
 		vbox.add_child(season_lbl)
 
-		# Guild buttons in a wrapping flow row
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", 8)
-		flow.add_theme_constant_override("v_separation", 6)
-		flow.alignment = FlowContainer.ALIGNMENT_CENTER
+		# Guild buttons in a row that expands to span the panel; each button shares the width
+		# evenly and grows with the panel so they fill the space at any resolution.
+		var flow := HBoxContainer.new()
+		flow.add_theme_constant_override("separation", 8)
+		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		flow.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vbox.add_child(flow)
 
 		for guild_val in guilds_in_season:
@@ -205,16 +259,15 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 			else:
 				_ai_buttons[guild_val] = btn
 
-	# Random option at the end
-	var spacer := Control.new()
-	spacer.custom_minimum_size.y = 4
-	vbox.add_child(spacer)
-
+	# Random option — a full-width button row that expands like the guild rows.
 	var random_row := HBoxContainer.new()
-	random_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	random_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	random_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(random_row)
 
 	var random_wrapper := PanelContainer.new()
+	random_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	random_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_apply_wrapper_border(random_wrapper, false)
 	random_row.add_child(random_wrapper)
 
@@ -231,10 +284,6 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	# ── Custom section: load a player-built deck for this side ──────────────
 	_build_custom_section(vbox, is_player)
 
-	var bottom_pad := Control.new()
-	bottom_pad.custom_minimum_size.y = 8
-	vbox.add_child(bottom_pad)
-
 	return outer
 
 
@@ -247,13 +296,13 @@ func _build_custom_section(vbox: VBoxContainer, is_player: bool) -> void:
 	custom_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
 	vbox.add_child(custom_lbl)
 
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_child(row)
-
 	var dropdown := OptionButton.new()
-	dropdown.custom_minimum_size = Vector2(220, 36)
-	dropdown.add_theme_font_size_override("font_size", 12)
+	# Span the panel width and use a comfortable fixed height so the dropdown matches the
+	# responsive selection buttons above it instead of sitting small and centered.
+	dropdown.custom_minimum_size = Vector2(0, 40)
+	dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dropdown.add_theme_font_size_override("font_size", 14)
+	dropdown.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var saved_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
 	var names: Array[StringName] = []
@@ -269,7 +318,7 @@ func _build_custom_section(vbox: VBoxContainer, is_player: bool) -> void:
 	var cap_player := is_player
 	dropdown.item_selected.connect(func(index: int) -> void:
 		_on_custom_deck_selected(index, cap_player))
-	row.add_child(dropdown)
+	vbox.add_child(dropdown)
 
 	if is_player:
 		_player_custom_dropdown = dropdown
@@ -284,7 +333,10 @@ func _build_guild_button(guild: Constants.GuildFaction, is_player: bool) -> Butt
 	var btn := Button.new()
 	btn.text = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 	btn.add_theme_font_size_override("font_size", 13)
-	btn.custom_minimum_size = Vector2(132, 44)
+	btn.clip_text = true
+	btn.custom_minimum_size = Vector2(48, 44)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var alt: Color  = Constants.GUILD_ALT_COLORS.get(guild, fill)
@@ -312,7 +364,10 @@ func _build_random_button(is_player: bool) -> Button:
 	var btn := Button.new()
 	btn.text = "Random"
 	btn.add_theme_font_size_override("font_size", 13)
-	btn.custom_minimum_size = Vector2(148, 44)
+	btn.clip_text = true
+	btn.custom_minimum_size = Vector2(48, 44)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var style := _rainbow_stylebox()
 	btn.add_theme_stylebox_override("normal",  style)
