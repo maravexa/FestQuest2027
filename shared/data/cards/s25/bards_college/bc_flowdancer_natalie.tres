@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Ring Toss"
 description = "50% chance to stun target"
 keyword = &"STUN"
-damage_modifier = 2
+damage_modifier = 3
 stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -38,7 +38,7 @@ rarity = 2
 card_class = 0
 subclass = "Acrobat"
 faction = 3
-hp = 6
+hp = 5
 attack = 2
 keywords = Array[StringName]([&"STUN", &"TAUNT", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")

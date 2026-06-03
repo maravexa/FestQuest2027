@@ -13,6 +13,7 @@ zoom = 1.1
 script = ExtResource("2_ability")
 ability_name = "Hex Bite"
 description = "100% chance to inflict 2 hex pips per attack"
+damage_modifier = 2
 element = 8
 elemental_chance = 100
 stack_count = 2
@@ -28,7 +29,7 @@ script = ExtResource("2_ability")
 ability_name = "Fetch"
 description = "50% chance to steal a piece of gear from the attacker"
 keyword = &"PICKPOCKET"
-damage_modifier = 3
+shield_modifier = 2
 element = 4
 
 [resource]

@@ -11,7 +11,6 @@ focal_point = Vector2(0.4252617, 0.6256953)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Fury"
-damage_modifier = 3
 speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -23,7 +22,7 @@ keyword = &"HASTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Burrow"
-shield_modifier = 2
+speed_modifier = -1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -31,9 +30,8 @@ id = &"tf_scraphopper"
 card_name = "Scraphopper"
 subclass = "Forager"
 faction = 2
-attack = 0
-defense = 0
-speed = 0
+attack = 2
+defense = 2
 keywords = Array[StringName]([&"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

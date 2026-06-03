@@ -12,7 +12,6 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Snake Arms"
-damage_modifier = 2
 speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -36,8 +35,8 @@ rarity = 2
 card_class = 0
 subclass = "Acrobat"
 faction = 3
-hp = 5
-attack = 2
+hp = 4
+attack = 3
 keywords = Array[StringName]([&"TAUNT", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

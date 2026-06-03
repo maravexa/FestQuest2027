@@ -12,7 +12,6 @@ zoom = 1.05
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Frenzy"
-damage_modifier = 1
 speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -38,7 +37,7 @@ rarity = 1
 subclass = "Wolf"
 faction = 2
 hp = 3
-attack = 2
+attack = 3
 defense = 3
 keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"BLOODLUST"])
 attack_ability = SubResource("CardAbility_1")
