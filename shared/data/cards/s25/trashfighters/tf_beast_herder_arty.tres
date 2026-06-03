@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Beast Whip"
+description = "50% chance to stun"
+damage_modifier = 2
+stun_chance = 0.5
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Beast Whisperer"
+description = "Deal 50% more damage to Beasts"
+keyword = &"BEAST_WHISPERER"
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Trained Stance"
+shield_modifier = 2
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_beast_herder_arty"
+card_name = "Beast Herder Arty"
+rarity = 2
+card_class = 0
+subclass = "Beast"
+faction = 2
+hp = 4
+attack = 2
+defense = 2
+keywords = Array[StringName]([&"BEAST_WHISPERER"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+creature_tag = &"tf_beast_herder_arty"
+flavor_text = "The scrapyard strays answer only to Arty."
