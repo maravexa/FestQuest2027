@@ -17,7 +17,8 @@
 ##   cardcollector         — add 5 copies of every card to the collection (unlocks all cards)
 ##   achieve <all|name>    — unlock every achievement, or the one with the given id (e.g. first_blood)
 ##   opensesame            — unlock everything: all Season 25 bounty tiers, 5 copies of every
-##                           card, 1,000,000 doubloons, and the default decks added to your decks
+##                           card, 1,000,000 doubloons, the default decks added to your decks, every
+##                           achievement, and every profile banner
 ##   help                  — list the available commands
 ##   clear                 — clear the output log
 ##
@@ -103,6 +104,12 @@ func _stats() -> Node:
 ## registered by the time this console is on screen. Used by the `achieve` command.
 func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
+
+## Reaches ProfileMgr through the scene tree, like _stats() — resolved at runtime, always
+## registered by the time this console is on screen. Used by the `opensesame` command to unlock
+## every banner.
+func _profile() -> Node:
+	return get_node("/root/ProfileMgr")
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -529,17 +536,23 @@ func _cmd_achieve(args: PackedStringArray) -> void:
 		_error("'%s' is not a known achievement id (e.g. first_blood). Type 'help' for usage." % target)
 
 ## opensesame — unlock everything: every Season 25 Campaign bounty tier, 5 copies of every card,
-## 1,000,000 doubloons, and the default decks added to the player's saved decks. A one-shot
-## "give me the whole game" cheat.
+## 1,000,000 doubloons, the default decks added to the player's saved decks, every achievement, and
+## every profile banner. A one-shot "give me the whole game" cheat. Tiers are unlocked first so the
+## rarity banners and shop-card unlocks ride along; the achievement, banner, and shop-card unlocks
+## each slide up their own notification popups.
 func _cmd_opensesame() -> void:
 	for tier: String in UNLOCKABLE_TIERS:
 		_stats().unlock_campaign_tier(tier)
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
 	var decks_added: int = _grant_default_decks()
+	var achievements_unlocked: int = _achievements().unlock_all()
+	var banners_unlocked: int = _profile().unlock_all_banners()
+	# Announce the shop cards the just-unlocked rarities opened for purchase.
+	_stats().check_shop_card_unlocks()
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	_success("unlocked everything: all Campaign tiers, %d copies each of %d cards, %d default decks, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
-		CARD_COLLECTOR_COPIES, granted, decks_added, OPENSESAME_DOUBLOONS,
+	_success("unlocked everything: all Campaign tiers, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
+		CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
 		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]
 	])
 
@@ -568,7 +581,7 @@ func _cmd_help() -> void:
 	_echo("  [color=#FFD24A]unlock[/color] <tier>         unlock a Campaign tier: odd | rare | exotic | tournament")
 	_echo("  [color=#FFD24A]cardcollector[/color]         add 5 copies of every card (unlock all cards)")
 	_echo("  [color=#FFD24A]achieve[/color] <all | name>  unlock all achievements, or one by id (e.g. first_blood)")
-	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (all tiers, all cards, doubloons, default decks)")
+	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (tiers, cards, doubloons, decks, achievements, banners)")
 	_echo("  [color=#FFD24A]help[/color]                  show this list")
 	_echo("  [color=#FFD24A]clear[/color]                 clear the console")
 

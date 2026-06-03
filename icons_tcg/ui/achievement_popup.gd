@@ -3,9 +3,11 @@
 ## is showing — the main menu, the Campaign board, a card battle, the deck builder / shop, or the
 ## Player Profile — and listens for three kinds of unlock:
 ##   • Achievements   — AchievementMgr.achievement_unlocked → the placeholder-icon title/description row.
-##   • Profile banners — ProfileMgr.banner_unlocked → a swatch painted in the banner's own colours.
-##   • Profile pictures — CardCollectionMgr.card_first_acquired → a row using the card's art + name
-##                        (every freshly owned card unlocks it as a selectable profile picture).
+##   • Profile banners — ProfileMgr.banner_unlocked → a "New Banner Unlocked" row over the banner's
+##                        name, with a square swatch of the banner's colour as the picture.
+##   • Profile pictures — CardCollectionMgr.card_first_acquired → a "New Profile Picture Unlocked" row
+##                        over the card's name, with the card's authored focus-point square crop as
+##                        the picture (every freshly owned card unlocks it as a selectable picture).
 ##   • Shop cards      — StatsMgr.shop_cards_unlocked → a title/description row announcing the count
 ##                        of cards a newly-unlocked Campaign bounty rarity opened for purchase.
 ##
@@ -20,7 +22,12 @@ extends CanvasLayer
 const POPUP_LAYER: int = 100
 
 ## How long the row holds fully visible before it fades away.
-const HOLD_TIME: float = 5.0
+const HOLD_TIME: float = 3.0
+
+## Side length (px) of the generated square colour swatch used as a banner unlock's picture, and
+## the width of its lighter border ring.
+const SWATCH_SIZE: int = 72
+const SWATCH_BORDER: int = 4
 ## Slide-in (up from the bottom) duration.
 const SLIDE_TIME: float = 0.4
 ## Fade-out duration after the hold.
@@ -56,15 +63,18 @@ func _on_shop_cards_unlocked(count: int) -> void:
 		"description": "Now available to purchase in the Shop",
 	})
 
-## A freshly owned card unlocks it as a profile picture. Show the card's art + name; skip cards
-## with no art (which the picture picker can't show as a selectable picture anyway).
+## A freshly owned card unlocks it as a profile picture. Show the card's name and its authored
+## focus-point square crop (the same framing the profile picker / battle portrait use — not the
+## full landscape art); skip cards with no art (which the picker can't show as a picture anyway).
 func _on_card_first_acquired(card_id: StringName) -> void:
 	var tex: Texture2D = CardDatabase.get_card_texture(card_id)
 	if tex == null:
 		return
 	var card: CardDefinition = CardDatabase.get_card(card_id)
 	var card_name: String = card.card_name if card != null else str(card_id)
-	_enqueue({"kind": "picture", "title": card_name, "texture": tex})
+	var focus: ArtFocus = card.art_focus if card != null else null
+	var cropped: Texture2D = ArtFocus.make_atlas(tex, focus)
+	_enqueue({"kind": "picture", "title": card_name, "texture": cropped})
 
 ## Queues an unlock entry and kicks off the presenter if it is idle.
 func _enqueue(entry: Dictionary) -> void:
@@ -84,12 +94,28 @@ func _show_next() -> void:
 func _build_row(entry: Dictionary) -> Button:
 	match entry["kind"]:
 		"banner":
-			return AchievementButton.build_banner(str(entry["title"]), entry["color"] as Color)
+			# Title is the fixed "New Banner Unlocked"; the banner's name is the subtitle; the
+			# picture is a square swatch in the banner's own colour.
+			return AchievementButton.build("New Banner Unlocked", str(entry["title"]), true, \
+				AchievementButton.ROW_HEIGHT, _banner_swatch(entry["color"] as Color))
 		"picture":
-			return AchievementButton.build(str(entry["title"]), "Profile Picture Unlocked", true, \
+			# Title is the fixed "New Profile Picture Unlocked"; the card's name is the subtitle;
+			# the picture is the card's focus-point square crop (set in _on_card_first_acquired).
+			return AchievementButton.build("New Profile Picture Unlocked", str(entry["title"]), true, \
 				AchievementButton.ROW_HEIGHT, entry["texture"] as Texture2D)
 		_:
 			return AchievementButton.build(str(entry["title"]), str(entry["description"]), true)
+
+## A square texture for a banner unlock's picture: a bright border ring over a darker tinted fill,
+## mirroring the lit swatch the profile banner selector paints, so the notification reads as the
+## banner itself rather than a generic icon.
+func _banner_swatch(color: Color) -> Texture2D:
+	var img: Image = Image.create(SWATCH_SIZE, SWATCH_SIZE, false, Image.FORMAT_RGBA8)
+	img.fill(color.lightened(0.3))
+	img.fill_rect(
+		Rect2i(SWATCH_BORDER, SWATCH_BORDER, SWATCH_SIZE - SWATCH_BORDER * 2, SWATCH_SIZE - SWATCH_BORDER * 2),
+		color.darkened(0.45))
+	return ImageTexture.create_from_image(img)
 
 ## Builds, animates, and tears down one notification row: slide up from the bottom while
 ## fading in, hold, fade out, free, then show whatever queued behind it.

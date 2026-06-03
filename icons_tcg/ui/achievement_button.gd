@@ -97,34 +97,6 @@ static func build(title: String, description: String, unlocked: bool, row_height
 
 	return btn
 
-## Builds a notification swatch for a freshly unlocked profile banner: a textless button painted
-## with the banner's own colours (the same tinted-fill + thick-coloured-border look as the banner
-## selector swatches) with the banner name laid over it in the gold, black-bordered title style.
-## Used only by the unlock popup to showcase a newly earned banner as the actual banner shape.
-static func build_banner(label: String, color: Color, row_height: int = ROW_HEIGHT) -> Button:
-	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(0, row_height)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.focus_mode = Control.FOCUS_NONE
-	# Mirror the lit/selected banner swatch in the profile selector: dark tinted fill, bright border.
-	var fill: Color = color.darkened(0.55)
-	var border: Color = color.lightened(0.3)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		btn.add_theme_stylebox_override(state, MenuStyle.banner_stylebox(fill, border))
-
-	var name_lbl: Label = Label.new()
-	name_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	name_lbl.text = label.to_upper()
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_font_size_override("font_size", 30)
-	name_lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	name_lbl.add_theme_constant_override("outline_size", 4)
-	name_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(name_lbl)
-	return btn
-
 ## Recolours every state's border to gold so an unlocked row's whole border reads gold, while
 ## keeping the shared menu-button fill/hover behaviour underneath.
 static func _apply_unlocked_border(btn: Button) -> void:
