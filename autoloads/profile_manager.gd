@@ -70,6 +70,12 @@ var _announced_banners: Dictionary = {}
 ## a fresh profile's default banner nor a returning profile's earned banners replay as popups).
 var _banner_announce_seeded: bool = false
 
+## Banner ids force-unlocked by a cheat (the Dev Console's opensesame), stored as a set
+## { id_string: true }. These bypass the normal stat-based unlock conditions in is_banner_unlocked
+## and persist in _active.json, so cheated faction banners (which have no stat shortcut) stay
+## available across relaunches.
+var _forced_banners: Dictionary = {}
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -134,6 +140,8 @@ func _faction_banners() -> Array[Dictionary]:
 func is_banner_unlocked(banner_id: StringName) -> bool:
 	if banner_id == DEFAULT_BANNER:
 		return true
+	if _forced_banners.has(str(banner_id)):
+		return true
 	if str(banner_id).begins_with("faction_"):
 		return _faction_banner_unlocked(banner_id)
 	return _sibling("StatsMgr").is_tier_unlocked(str(banner_id))
@@ -176,6 +184,66 @@ func check_banner_unlocks() -> void:
 	for banner: Dictionary in newly:
 		banner_unlocked.emit(banner["id"], str(banner["label"]), banner["color"] as Color)
 
+## Seeds the banner announce state from whatever banners are already unlocked, WITHOUT announcing
+## them, and marks the announcer seeded. Called when a profile is created so the baseline is set up
+## front: the first banner a player later unlocks — or a cheat unlocks — is then detected as
+## genuinely new and fires its popup, instead of being silently swallowed as the first-ever seed.
+## (Returning profiles seed the same way via the first check_banner_unlocks at the title screen.)
+func _seed_banner_unlocks() -> void:
+	if not has_profile():
+		return
+	for banner: Dictionary in get_banners():
+		if is_banner_unlocked(banner["id"]):
+			_announced_banners[str(banner["id"])] = true
+	_banner_announce_seeded = true
+
+## Cheat: force-unlocks every banner (used by the Dev Console's opensesame), announcing each one
+## not already announced via banner_unlocked so it slides up an unlock popup — exactly as
+## AchievementMgr.unlock_all does for achievements. The always-unlocked default banner is never
+## announced. Each banner is recorded in the persisted force-unlock set so cheated faction banners
+## (which have no stat shortcut) stay available. Returns the number newly announced. No-op without a
+## profile.
+func unlock_all_banners() -> int:
+	if not has_profile():
+		return 0
+	var newly: Array[Dictionary] = []
+	for banner: Dictionary in get_banners():
+		var id_str: String = str(banner["id"])
+		_forced_banners[id_str] = true
+		if banner["id"] == DEFAULT_BANNER:
+			continue
+		if _announced_banners.has(id_str):
+			continue
+		_announced_banners[id_str] = true
+		newly.append(banner)
+	# Anything announced here is now adopted, so the normal check never replays it.
+	_banner_announce_seeded = true
+	_save_active()
+	for banner: Dictionary in newly:
+		banner_unlocked.emit(banner["id"], str(banner["label"]), banner["color"] as Color)
+	return newly.size()
+
+## Auto-selects a random profile picture from the cards the active profile owns (on a fresh profile,
+## its starter deck), so a new profile shows a portrait immediately instead of an empty slot. Only
+## cards with art are eligible (matching the picture picker). No-op when nothing qualifies; the
+## caller persists. Does not emit profile_picture_changed (no profile screen is open yet at creation).
+func _auto_pick_profile_picture() -> void:
+	var collection: Node = _sibling("CardCollectionMgr")
+	var card_db: Node = get_node("/root/CardDatabase")
+	# Untyped Array: the call goes through an untyped /root node, so the typed return can't be
+	# assigned straight into an Array[CardDefinition] without a conversion error.
+	var all_cards: Array = card_db.get_all_cards()
+	var candidates: Array[StringName] = []
+	for card: CardDefinition in all_cards:
+		if not collection.has_card(card.id):
+			continue
+		if card_db.get_card_texture(card.id) == null:
+			continue
+		candidates.append(card.id)
+	if candidates.is_empty():
+		return
+	_profile_picture = candidates[randi() % candidates.size()]
+
 ## Absolute directory for the active profile's saved data. Only meaningful while a
 ## profile is active; callers should gate on has_profile().
 func get_profile_dir() -> String:
@@ -207,6 +275,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_banner = DEFAULT_BANNER
 	_announced_banners.clear()
 	_banner_announce_seeded = false
+	_forced_banners.clear()
 	DirAccess.make_dir_recursive_absolute(get_profile_dir())
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
@@ -219,6 +288,13 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_sibling("AchievementMgr").reset_for_new_profile()
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("CardCollectionMgr").reset_for_new_profile(starter_deck_path)
+
+	# The collection now holds the starter deck, so give the new profile a portrait straight away
+	# (a random owned card) rather than an empty slot, then persist it. Seed the banner announcer
+	# from the fresh profile's default-only unlocks so the first banner earned later pops correctly.
+	_auto_pick_profile_picture()
+	_seed_banner_unlocks()
+	_save_active()
 
 	# Also save the chosen starter as a ready-to-play deck in the Deck Builder, and
 	# mark it the active deck so Campaign matches have a deck to play with until the
@@ -249,6 +325,7 @@ func delete_active_profile() -> void:
 	_banner = DEFAULT_BANNER
 	_announced_banners.clear()
 	_banner_announce_seeded = false
+	_forced_banners.clear()
 	_save_active()
 
 	# Drop all in-memory progress so the next first run starts clean.
@@ -306,6 +383,10 @@ func _load_active() -> void:
 		_profile_picture = StringName(str(data.get("picture", "")))
 		# Older profiles predate banners — fall back to the default bronze banner.
 		_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
+		# Restore any cheat-forced banners (absent on profiles that never used the cheat).
+		_forced_banners.clear()
+		for fid: Variant in data.get("forced_banners", []):
+			_forced_banners[str(fid)] = true
 		# [PERSIST-DIAG] The decisive check: does the profile dir resolve as existing?
 		var pdir: String = get_profile_dir()
 		var dir_ok: bool = DirAccess.dir_exists_absolute(pdir)
@@ -318,6 +399,7 @@ func _load_active() -> void:
 			_username = ""
 			_profile_picture = &""
 			_banner = DEFAULT_BANNER
+			_forced_banners.clear()
 
 func _save_active() -> void:
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
@@ -329,6 +411,7 @@ func _save_active() -> void:
 		"active": _username,
 		"picture": str(_profile_picture),
 		"banner": str(_banner),
+		"forced_banners": _forced_banners.keys(),
 	}, "\t"))
 	file.close()
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.

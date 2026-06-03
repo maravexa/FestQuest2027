@@ -172,10 +172,14 @@ func reset_for_new_profile() -> void:
 	_stuns_enemy = 0
 	_steals_self = 0
 	_steals_enemy = 0
-	# Re-seed the shop-card unlock announcer for the fresh (empty) profile: the next check adopts
-	# its state silently so a new profile's always-unlocked Common cards never pop a notification.
+	# Re-seed the shop-card unlock announcer for the fresh (empty) profile up front: adopt the
+	# always-unlocked Common rarity as the silent baseline (so it never pops a notification) while
+	# leaving the announcer SEEDED. That way the first rarity the player later unlocks — or a cheat
+	# such as opensesame unlocks — is detected as genuinely new and fires its popup, instead of being
+	# silently swallowed as a first-ever seed (which is why shop unlocks never used to notify).
 	_announced_shop_tiers.clear()
 	_shop_unlock_seeded = false
+	_seed_shop_unlocks()
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -523,6 +527,16 @@ func check_shop_card_unlocks() -> void:
 		var count: int = _shop_unlock_card_count(tier_id)
 		if count > 0:
 			shop_cards_unlocked.emit(count)
+
+## Seeds the shop-card announce state from whatever rarities are currently unlocked, WITHOUT
+## announcing them, and marks the announcer seeded. Establishing the baseline at profile activation
+## means the first rarity unlocked afterwards (in play or via a cheat) is detected as genuinely new
+## and fires its popup, rather than being adopted as the first-ever silent seed.
+func _seed_shop_unlocks() -> void:
+	for tier_id: String in SHOP_CARD_TIERS:
+		if is_tier_unlocked(tier_id):
+			_announced_shop_tiers[tier_id] = true
+	_shop_unlock_seeded = true
 
 ## Number of Icons TCG shop cards a tier's unlock newly makes purchasable — the Season 25 cards of
 ## the rarity that tier gates. Exotic Icons are excluded: they unlock per-card by ownership (won, not
