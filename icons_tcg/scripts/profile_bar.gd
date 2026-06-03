@@ -562,12 +562,15 @@ func _refresh_banner() -> void:
 		_banner_panel.visible = false
 		return
 	_banner_panel.visible = true
-	var color: Color = _banner_color(_profile().get_banner())
-	_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(color.darkened(0.7), color))
-	# The avatar frame border inherits the banner's border colour (its full-strength colour), so the
-	# picture frame always matches the banner. Hover still lifts it to gold (see _on_profile_row_hover).
+	# Fill is tinted from the banner's "color"; the frame uses its border colour (gold for the
+	# premium Exotic/Tournament banners, otherwise the same colour) so the fill keeps its rarity tint.
+	var fill: Color = _banner_color(_profile().get_banner()).darkened(0.7)
+	var border: Color = _pic_border_color()
+	_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(fill, border))
+	# The avatar frame border inherits the banner's border colour, so the picture frame always matches
+	# the banner frame. Hover still lifts it to gold (see _on_profile_row_hover).
 	if _profile_pic_frame != null:
-		_profile_pic_frame.add_theme_stylebox_override("panel", _pic_frame_style(color))
+		_profile_pic_frame.add_theme_stylebox_override("panel", _pic_frame_style(border))
 
 ## The display colour for a banner id, looked up in ProfileMgr's banner roster (falls back to the
 ## bronze "common" colour if the id is somehow unknown).
@@ -577,12 +580,13 @@ func _banner_color(banner_id: StringName) -> Color:
 			return banner["color"]
 	return Color("#CD7F32")
 
-## The avatar frame's rest-state border colour: the active banner's colour once a profile exists,
-## else the neutral grey used before first run. Hover overrides this with gold.
+## The avatar frame's rest-state border colour: the active banner's frame colour once a profile
+## exists (gold for the premium banners), else the neutral grey used before first run. Hover
+## overrides this with gold.
 func _pic_border_color() -> Color:
 	if not _profile().has_profile():
 		return PIC_FRAME_BORDER
-	return _banner_color(_profile().get_banner())
+	return _profile().get_banner_border(_profile().get_banner())
 
 # ---------------------------------------------------------------------------
 # First-run prompt: username + starter deck

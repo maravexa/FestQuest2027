@@ -573,11 +573,14 @@ func _build_banner_button(banner: Dictionary) -> Button:
 	btn.custom_minimum_size = Vector2(roundf(BANNER_BUTTON_HEIGHT * BANNER_RATIO), BANNER_BUTTON_HEIGHT)
 	btn.focus_mode = Control.FOCUS_NONE
 
+	# Fill keeps the banner's rarity tint ("color"); the frame uses the "border" override when present
+	# (gold for the premium Exotic/Tournament banners), otherwise the same colour as the fill.
+	var frame: Color = banner.get("border", color)
 	var fill: Color = color.darkened(0.55) if selected else color.darkened(0.7)
-	var border: Color = color.lightened(0.3) if selected else color
+	var border: Color = frame.lightened(0.3) if selected else frame
 	for state: String in ["normal", "pressed", "focus"]:
 		btn.add_theme_stylebox_override(state, MenuStyle.banner_stylebox(fill, border))
-	btn.add_theme_stylebox_override("hover", MenuStyle.banner_stylebox(color.darkened(0.55), color.lightened(0.1)))
+	btn.add_theme_stylebox_override("hover", MenuStyle.banner_stylebox(color.darkened(0.55), frame.lightened(0.1)))
 	btn.tooltip_text = "Current banner" if selected else "Use this banner"
 	var bid: StringName = id
 	btn.pressed.connect(func() -> void: _profile().set_banner(bid))
