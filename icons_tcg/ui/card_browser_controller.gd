@@ -26,6 +26,9 @@ var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
+# Optional caller-supplied gate (the shop hides cards not yet unlocked for purchase). When valid, a
+# card is shown only if this predicate returns true for its CardDefinition. Invalid by default.
+var _visibility_predicate: Callable = Callable()
 # When > 0, cards are sized so this many fit across the grid's current width (recomputed on
 # resize) instead of using the fixed _card_size. Lets the deck builder fit N cards per panel.
 var _target_columns: int = 0
@@ -132,6 +135,15 @@ func set_owned_only(enabled: bool) -> void:
 	if _owned_only == enabled:
 		return
 	_owned_only = enabled
+	if _pool_ready:
+		_refresh_card_grid()
+
+## An optional caller-supplied gate: when valid, a card is shown only if the predicate returns true
+## for its CardDefinition. The shop sets this to its rarity-unlock test so cards that aren't yet
+## purchasable never appear in the shop grid (locked cards are hidden, not merely un-buyable). Pass
+## an invalid Callable (the default) to clear the gate and show every card again.
+func set_visibility_predicate(predicate: Callable) -> void:
+	_visibility_predicate = predicate
 	if _pool_ready:
 		_refresh_card_grid()
 
@@ -901,6 +913,9 @@ func _refresh_card_grid() -> void:
 	grid_refreshed.emit(visible_cards.size())
 
 func _passes_filter(card_def: CardDefinition) -> bool:
+	# Caller-supplied gate (the shop hides cards not yet unlocked for purchase).
+	if _visibility_predicate.is_valid() and not _visibility_predicate.call(card_def):
+		return false
 	# Ownership filter (deck builder shows only owned cards; shop shows all)
 	if _owned_only and CardCollectionMgr.get_owned_count(card_def.id) <= 0:
 		return false

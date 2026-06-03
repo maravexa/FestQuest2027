@@ -15,6 +15,7 @@
 ##   ilovemoney <amount>   — add <amount> doubloons (copper units) to the purse
 ##   unlock <tier>         — unlock a Campaign bounty tier: odd | rare | exotic | tournament
 ##   cardcollector         — add 5 copies of every card to the collection (unlocks all cards)
+##   achieve <all|name>    — unlock every achievement, or the one with the given id (e.g. first_blood)
 ##   opensesame            — unlock everything: all Season 25 bounty tiers, 5 copies of every
 ##                           card, 1,000,000 doubloons, and the default decks added to your decks
 ##   help                  — list the available commands
@@ -97,6 +98,11 @@ var _page_sliding: bool = false
 ## runtime; StatsMgr is always registered by the time this console is on screen.
 func _stats() -> Node:
 	return get_node("/root/StatsMgr")
+
+## Reaches AchievementMgr through the scene tree, like _stats() — resolved at runtime, always
+## registered by the time this console is on screen. Used by the `achieve` command.
+func _achievements() -> Node:
+	return get_node("/root/AchievementMgr")
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -455,6 +461,8 @@ func _run_command(line: String) -> void:
 			_cmd_unlock(args)
 		"cardcollector":
 			_cmd_cardcollector()
+		"achieve":
+			_cmd_achieve(args)
 		"opensesame":
 			_cmd_opensesame()
 		"help":
@@ -496,6 +504,30 @@ func _cmd_cardcollector() -> void:
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	_success("unlocked all cards: granted %d copies each of %d cards." % [CARD_COLLECTOR_COPIES, granted])
 
+## achieve <all | name> — unlock every achievement, or the single achievement with the given id
+## (e.g. `achieve first_blood`). Force-unlocks regardless of whether the condition is met, sliding
+## up the same unlock popup the earned-in-play achievements do.
+func _cmd_achieve(args: PackedStringArray) -> void:
+	if args.is_empty():
+		_error("usage: achieve <all | achievement_name>")
+		return
+	var mgr: Node = _achievements()
+	var target: String = args[0].to_lower()
+	if target == "all":
+		var count: int = mgr.unlock_all()
+		if count > 0:
+			_success("unlocked %d achievement%s." % [count, "" if count == 1 else "s"])
+		else:
+			_success("every achievement was already unlocked.")
+		return
+	var id: StringName = StringName(target)
+	if mgr.force_unlock(id):
+		_success("unlocked the '%s' achievement." % target)
+	elif mgr.has_achievement(id):
+		_error("the '%s' achievement is already unlocked." % target)
+	else:
+		_error("'%s' is not a known achievement id (e.g. first_blood). Type 'help' for usage." % target)
+
 ## opensesame — unlock everything: every Season 25 Campaign bounty tier, 5 copies of every card,
 ## 1,000,000 doubloons, and the default decks added to the player's saved decks. A one-shot
 ## "give me the whole game" cheat.
@@ -535,6 +567,7 @@ func _cmd_help() -> void:
 	_echo("  [color=#FFD24A]ilovemoney[/color] <amount>   add <amount> doubloons to the purse")
 	_echo("  [color=#FFD24A]unlock[/color] <tier>         unlock a Campaign tier: odd | rare | exotic | tournament")
 	_echo("  [color=#FFD24A]cardcollector[/color]         add 5 copies of every card (unlock all cards)")
+	_echo("  [color=#FFD24A]achieve[/color] <all | name>  unlock all achievements, or one by id (e.g. first_blood)")
 	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (all tiers, all cards, doubloons, default decks)")
 	_echo("  [color=#FFD24A]help[/color]                  show this list")
 	_echo("  [color=#FFD24A]clear[/color]                 clear the console")

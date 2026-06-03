@@ -6,6 +6,8 @@
 ##   • Profile banners — ProfileMgr.banner_unlocked → a swatch painted in the banner's own colours.
 ##   • Profile pictures — CardCollectionMgr.card_first_acquired → a row using the card's art + name
 ##                        (every freshly owned card unlocks it as a selectable profile picture).
+##   • Shop cards      — StatsMgr.shop_cards_unlocked → a title/description row announcing the count
+##                        of cards a newly-unlocked Campaign bounty rarity opened for purchase.
 ##
 ## On an unlock it slides a single row up from the bottom bar, holds it for a few seconds, then
 ## fades it away. The row spans the centre 50% of the screen — narrower than the full-width rows on
@@ -37,12 +39,22 @@ func _ready() -> void:
 	get_node("/root/AchievementMgr").achievement_unlocked.connect(_on_achievement_unlocked)
 	get_node("/root/ProfileMgr").banner_unlocked.connect(_on_banner_unlocked)
 	get_node("/root/CardCollectionMgr").card_first_acquired.connect(_on_card_first_acquired)
+	get_node("/root/StatsMgr").shop_cards_unlocked.connect(_on_shop_cards_unlocked)
 
 func _on_achievement_unlocked(_id: StringName, title: String, description: String) -> void:
 	_enqueue({"kind": "achievement", "title": title, "description": description})
 
 func _on_banner_unlocked(_id: StringName, label: String, color: Color) -> void:
 	_enqueue({"kind": "banner", "title": label, "color": color})
+
+## A newly-unlocked Campaign bounty rarity opened a batch of cards for purchase in the shop. Announce
+## how many, in the same title/description row as an achievement unlock.
+func _on_shop_cards_unlocked(count: int) -> void:
+	_enqueue({
+		"kind": "shop",
+		"title": "%d New Cards Unlocked in Shop" % count,
+		"description": "Now available to purchase in the Shop",
+	})
 
 ## A freshly owned card unlocks it as a profile picture. Show the card's art + name; skip cards
 ## with no art (which the picture picker can't show as a selectable picture anyway).

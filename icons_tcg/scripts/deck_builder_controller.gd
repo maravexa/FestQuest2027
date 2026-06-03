@@ -753,6 +753,9 @@ func _set_active_tab(tab: Tab) -> void:
 	if _inventory_browser != null:
 		_inventory_browser.set_owned_only(is_builder)
 		_inventory_browser.set_target_columns(4)
+		# Shop: hide cards whose rarity isn't unlocked for purchase yet so locked cards never appear
+		# in the grid (the Buy/Sell gate still applies to what remains). Cleared on the other tabs.
+		_inventory_browser.set_visibility_predicate(Callable(self, "_is_card_unlocked") if is_shop else Callable())
 		if is_editor:
 			_inventory_browser.set_season_filter(-1)
 	# Retitle the left panel for its current role, with a matching click / double-click hint.

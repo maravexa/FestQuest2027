@@ -10,8 +10,28 @@ extends Node
 
 signal stats_changed
 
+## Emitted when a newly-unlocked Campaign bounty rarity opens a batch of cards for purchase in the
+## Icons TCG shop, carrying the count of cards it added. The in-game unlock popup listens for this to
+## announce "[N] New Cards Unlocked in Shop". See check_shop_card_unlocks.
+signal shop_cards_unlocked(count: int)
+
 ## Standalone per-profile persistence file name (resolved against the active profile dir).
 const STATS_FILE: String = "stats.json"
+
+## Campaign bounty tiers whose unlock opens a rarity of cards for purchase in the Icons TCG shop, in
+## unlock order. "common" is always unlocked: it never adds cards (its count maps to no announceable
+## rarity), but it is listed first so the always-present entry consumes the announce seed on the very
+## first check — exactly as the always-unlocked "common" banner does in ProfileMgr.check_banner_unlocks.
+## "tournament" is not a card rarity, so it is omitted. Used by check_shop_card_unlocks.
+const SHOP_CARD_TIERS: Array[String] = ["common", "odd", "rare", "exotic"]
+
+## Shop-card tiers already announced via shop_cards_unlocked this run, stored as a set
+## { tier_id: true }. In-memory only: each launch the first check_shop_card_unlocks seeds it from the
+## already-unlocked rarities silently, so a returning profile's shop never replays a flurry of popups.
+var _announced_shop_tiers: Dictionary = {}
+## False until the first check_shop_card_unlocks adopts the current unlock state silently (mirrors
+## ProfileMgr's banner announce seed), so previously-earned rarities never replay as popups on launch.
+var _shop_unlock_seeded: bool = false
 
 ## Campaign tier-unlock prerequisites: tier_id → {tier: prerequisite_tier_id, wins: count}.
 ## "common" has no entry — it is always unlocked.
@@ -152,6 +172,10 @@ func reset_for_new_profile() -> void:
 	_stuns_enemy = 0
 	_steals_self = 0
 	_steals_enemy = 0
+	# Re-seed the shop-card unlock announcer for the fresh (empty) profile: the next check adopts
+	# its state silently so a new profile's always-unlocked Common cards never pop a notification.
+	_announced_shop_tiers.clear()
+	_shop_unlock_seeded = false
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -469,6 +493,67 @@ func unlock_campaign_tier(tier_id: String) -> void:
 			_campaign_wins[prereq_tier] = need
 	_save_to_disk()
 	stats_changed.emit()
+
+## Announces the Icons TCG shop cards that a newly-unlocked Campaign bounty rarity opens for
+## purchase, emitting shop_cards_unlocked (and so an unlock popup) once per rarity with the count of
+## cards it added to the shop. Mirrors ProfileMgr.check_banner_unlocks — invoked at the same
+## checkpoints (gamemode load / exit) where tier progress may have advanced. The FIRST call on a run
+## adopts the already-unlocked rarities silently, so a returning profile's shop never replays as a
+## flurry of popups; only rarities that cross their threshold afterwards are announced. No-op without
+## a profile.
+func check_shop_card_unlocks() -> void:
+	if not _profile().has_profile():
+		return
+	var newly: Array[String] = []
+	for tier_id: String in SHOP_CARD_TIERS:
+		if not is_tier_unlocked(tier_id):
+			continue
+		if _announced_shop_tiers.has(tier_id):
+			continue
+		_announced_shop_tiers[tier_id] = true
+		newly.append(tier_id)
+	if newly.is_empty():
+		return
+	# The first check just adopts the current state; later checks announce newly-opened rarities.
+	var seed_only: bool = not _shop_unlock_seeded
+	_shop_unlock_seeded = true
+	if seed_only:
+		return
+	for tier_id: String in newly:
+		var count: int = _shop_unlock_card_count(tier_id)
+		if count > 0:
+			shop_cards_unlocked.emit(count)
+
+## Number of Icons TCG shop cards a tier's unlock newly makes purchasable — the Season 25 cards of
+## the rarity that tier gates. Exotic Icons are excluded: they unlock per-card by ownership (won, not
+## bought), never via the bounty track, so the exotic tier only opens the non-Icon exotics for
+## purchase. Mirrors DeckBuilderController._is_card_unlocked's gate. Returns 0 for tiers that gate no
+## purchasable rarity.
+func _shop_unlock_card_count(tier_id: String) -> int:
+	var rarity: int = _shop_tier_rarity(tier_id)
+	if rarity < 0:
+		return 0
+	# Untyped Array: the call goes through an untyped /root node, so the typed return can't be
+	# assigned straight into an Array[CardDefinition] without a conversion error.
+	var cards: Array = get_node("/root/CardDatabase").query([Constants.Season.S25], [rarity])
+	var count: int = 0
+	for card: CardDefinition in cards:
+		if rarity == Constants.Rarity.EXOTIC and card.card_class == Constants.CardClass.ICON:
+			continue
+		count += 1
+	return count
+
+## The card Rarity a Campaign bounty tier's unlock makes purchasable in the Icons TCG shop, or -1 for
+## tiers that open no purchasable rarity (Common is always available; Tournament is not a card rarity).
+func _shop_tier_rarity(tier_id: String) -> int:
+	match tier_id:
+		"odd":
+			return Constants.Rarity.ODD
+		"rare":
+			return Constants.Rarity.RARE
+		"exotic":
+			return Constants.Rarity.EXOTIC
+	return -1
 
 ## Human-readable prerequisite for a locked tier, with current progress
 ## (e.g. "Win 5 Odd matches (2/5)"). Returns "" for always-unlocked tiers.
