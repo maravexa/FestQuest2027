@@ -22,8 +22,11 @@ func _profile() -> Node:
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
 const COMMON_DECK_DIR: String = "res://shared/data/decks/common/"
 
-## The deck builder scene the Shop button opens (on its Shop tab).
+## The deck builder scene the Shop button opens (on its Shop tab). The Deck Builder tab of the
+## same scene, the Deck Editor, and the Card Editor are the other three EditorNavBar destinations.
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
+const DECK_EDITOR_PATH: String = "res://icons_tcg/scenes/deck_editor.tscn"
+const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 
 ## The Developer Console scene the ">" dev button opens (a full-screen overlay above the menu).
 const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
@@ -78,9 +81,10 @@ var _dev_console_label: Label = null
 ## the ProfileBar that lives INSIDE the Player Profile screen so it can't reopen itself.
 var navigation_enabled: bool = true
 
-## When false, clicking the Shop button does NOTHING. Set false on the ProfileBar that lives
-## INSIDE the deck builder (which already IS the Shop) so the button is a no-op there — clicking
-## it would otherwise spawn a second deck builder and reload the whole card catalogue (~10s).
+## When false, the Shop button and open_editor() do NOTHING. Set false on the ProfileBar that
+## lives INSIDE one of the card-tooling screens (deck builder / deck editor / card editor) so the
+## bar's own Shop button is a no-op there — those screens navigate through their EditorNavBar, and
+## opening a fresh overlay from a nested bar would stack duplicates (and reload the ~10s catalogue).
 var shop_navigation_enabled: bool = true
 
 ## When false, the ">" Developer Console button is never shown on this bar, regardless of the
@@ -92,8 +96,10 @@ var show_dev_console_button: bool = true
 var _first_run_overlay: Control = null
 ## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
 var _player_profile_overlay: Control = null
-## The deck builder opened by the Shop button (full-screen overlay above the menu).
-var _shop_overlay: Control = null
+## The card-tooling screen opened by the Shop button / EditorNavBar (full-screen overlay above the
+## menu). One of the four views — Shop, Deck Builder, Deck Editor, Card Editor — swapped in place
+## as the nav bar requests another. This ProfileBar is the host that owns and swaps it.
+var _editor_overlay: Control = null
 ## The Developer Console opened by the ">" dev button (full-screen overlay above the menu).
 var _dev_console_overlay: Control = null
 
@@ -403,38 +409,63 @@ func _close_dev_console() -> void:
 		_dev_console_overlay = null
 
 # ---------------------------------------------------------------------------
-# Shop (deck builder opened on its Shop tab)
+# Card tooling overlay (Shop / Deck Builder / Deck Editor / Card Editor)
+#
+# The Shop button opens the deck builder on its Shop tab; from there the shared EditorNavBar can
+# request any of the four views. This ProfileBar is the host: it owns a single overlay and swaps
+# it in place whenever a view's controller re-emits nav_requested. Shop <-> Deck Builder is a tab
+# switch handled inside the deck builder (so the ~10s card catalogue isn't reloaded); the other
+# transitions free the current overlay and load the target scene.
 # ---------------------------------------------------------------------------
 
 ## Opens the Shop on a left click of the Shop button.
 func _on_shop_button_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_on_shop_button_pressed()
+		open_editor(EditorNavBar.View.SHOP)
 
-func _on_shop_button_pressed() -> void:
-	# No-op inside the deck builder itself — it already is the Shop.
+## Opens one of the four card-tooling views as a full-screen overlay above the current menu,
+## freeing whichever view is currently open first. Suppressed on the ProfileBar that lives inside
+## one of these screens (shop_navigation_enabled = false) so the bar's own Shop button can't
+## reopen the flow — navigation from within a view goes through the EditorNavBar, whose
+## nav_requested reaches this host ProfileBar instead.
+func open_editor(view: int) -> void:
 	if not shop_navigation_enabled:
 		return
 	if not _profile().has_profile():
 		_show_first_run()
 		return
-	if _shop_overlay != null:
-		return
-	var scene: PackedScene = load(DECK_BUILDER_PATH)
-	if scene == null:
-		push_warning("ProfileBar: could not load deck_builder.tscn")
-		return
-	var builder: Control = scene.instantiate()
-	# Set before add_child() so the builder's _ready() opens on the Shop tab.
-	builder.start_on_shop_tab = true
-	add_child(builder)
-	_shop_overlay = builder
-	builder.back_requested.connect(_close_shop)
+	_close_editor()
 
-func _close_shop() -> void:
-	if _shop_overlay != null:
-		_shop_overlay.queue_free()
-		_shop_overlay = null
+	var path: String = _editor_scene_path(view)
+	var scene: PackedScene = load(path)
+	if scene == null:
+		push_warning("ProfileBar: could not load %s" % path)
+		return
+	var screen: Control = scene.instantiate()
+	# The deck builder hosts both the Shop and Deck Builder tabs — pick the tab to open on (set
+	# before add_child() so the builder's _ready() opens on the right tab).
+	if screen is DeckBuilderController:
+		(screen as DeckBuilderController).start_on_shop_tab = (view == EditorNavBar.View.SHOP)
+	add_child(screen)
+	_editor_overlay = screen
+	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
+	screen.nav_requested.connect(open_editor)
+	screen.back_requested.connect(_close_editor)
+
+## Maps an EditorNavBar view to the scene that hosts it (Shop and Deck Builder share one scene).
+func _editor_scene_path(view: int) -> String:
+	match view:
+		EditorNavBar.View.DECK_EDITOR:
+			return DECK_EDITOR_PATH
+		EditorNavBar.View.CARD_EDITOR:
+			return CARD_EDITOR_PATH
+		_:
+			return DECK_BUILDER_PATH
+
+func _close_editor() -> void:
+	if _editor_overlay != null:
+		_editor_overlay.queue_free()
+		_editor_overlay = null
 
 func _refresh_profile_display() -> void:
 	if _profile_name_label == null:

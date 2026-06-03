@@ -1,13 +1,20 @@
 # autoloads/dev_tools.gd
 extends Node
-## DevTools — the developer-tooling singleton. It owns two things:
+## DevTools — the developer-tooling singleton. It owns three things:
 ##
 ##   1. The ProfileBar dev-console button toggle. The Mods submenu flips this on/off; every
 ##      ProfileBar across the title screens reads `is_button_visible()` and listens for
 ##      `button_visible_changed` to show or hide its ">" Developer Console button. Hidden by
 ##      default so the button only appears once a developer opts in from the Mods menu.
 ##
-##   2. A live in-memory game log. It subscribes to the platform SignalBus and records a
+##   2. The Deck Editor / Card Editor mod toggles. The Mods submenu flips these on/off; the
+##      shared EditorNavBar (mounted on the Shop, Deck Builder, Deck Editor, and Card Editor
+##      screens) reads `is_deck_editor_enabled()` / `is_card_editor_enabled()` and listens for
+##      the matching `*_enabled_changed` signal to show or hide its DECK EDITOR / CARD EDITOR
+##      navigation buttons. Both hidden by default — the editors are developer tools surfaced
+##      only once opted in from the Mods menu.
+##
+##   3. A live in-memory game log. It subscribes to the platform SignalBus and records a
 ##      timestamped line for each notable event, capped to MAX_LINES. The Developer Console's
 ##      Log Viewer panel seeds itself from `get_log_text()` and appends every `line_logged`
 ##      so a developer can watch what the game is doing while playing.
@@ -18,6 +25,12 @@ extends Node
 ## Emitted when the ProfileBar dev-console button is toggled on/off from the Mods submenu.
 signal button_visible_changed(button_visible: bool)
 
+## Emitted when the Deck Editor mod toggle is flipped on/off from the Mods submenu.
+signal deck_editor_enabled_changed(enabled: bool)
+
+## Emitted when the Card Editor mod toggle is flipped on/off from the Mods submenu.
+signal card_editor_enabled_changed(enabled: bool)
+
 ## Emitted for every line appended to the game log, so the Log Viewer can append it live.
 signal line_logged(line: String)
 
@@ -26,6 +39,11 @@ const MAX_LINES: int = 500
 
 ## Whether the ProfileBar should show its Developer Console button. Hidden by default.
 var _button_visible: bool = false
+
+## Whether the shared EditorNavBar should show its DECK EDITOR / CARD EDITOR buttons. Both
+## hidden by default until enabled from the Mods submenu.
+var _deck_editor_enabled: bool = false
+var _card_editor_enabled: bool = false
 
 ## The retained game-log lines, oldest first.
 var _lines: Array[String] = []
@@ -53,6 +71,42 @@ func set_button_visible(value: bool) -> void:
 func toggle_button_visible() -> bool:
 	set_button_visible(not _button_visible)
 	return _button_visible
+
+# ---------------------------------------------------------------------------
+# Deck Editor / Card Editor mod toggles (EditorNavBar button visibility)
+# ---------------------------------------------------------------------------
+
+func is_deck_editor_enabled() -> bool:
+	return _deck_editor_enabled
+
+## Sets whether the EditorNavBar shows its DECK EDITOR button, broadcasting the change so every
+## live nav bar (and the Mods toggle's ON/OFF indicator) updates. No-op when unchanged.
+func set_deck_editor_enabled(value: bool) -> void:
+	if _deck_editor_enabled == value:
+		return
+	_deck_editor_enabled = value
+	deck_editor_enabled_changed.emit(_deck_editor_enabled)
+
+## Flips the Deck Editor toggle and returns the new state.
+func toggle_deck_editor_enabled() -> bool:
+	set_deck_editor_enabled(not _deck_editor_enabled)
+	return _deck_editor_enabled
+
+func is_card_editor_enabled() -> bool:
+	return _card_editor_enabled
+
+## Sets whether the EditorNavBar shows its CARD EDITOR button, broadcasting the change so every
+## live nav bar (and the Mods toggle's ON/OFF indicator) updates. No-op when unchanged.
+func set_card_editor_enabled(value: bool) -> void:
+	if _card_editor_enabled == value:
+		return
+	_card_editor_enabled = value
+	card_editor_enabled_changed.emit(_card_editor_enabled)
+
+## Flips the Card Editor toggle and returns the new state.
+func toggle_card_editor_enabled() -> bool:
+	set_card_editor_enabled(not _card_editor_enabled)
+	return _card_editor_enabled
 
 # ---------------------------------------------------------------------------
 # Game log

@@ -1,12 +1,20 @@
 ## CardEditorController — card creation/editing tool launched from the Icons TCG menu.
 ## Attached to icons_tcg/scenes/card_editor.tscn.
 ##
-## Three-column layout: preview (left), editor form (middle), art selector (right).
-## All form changes update four live preview instances in real time.
+## Built on the Deck Editor's scaffold so the two developer tools share a chrome: the ProfileBar
+## overlay on top, a controls row (card picker + name + the save / reload / clear / new / delete
+## actions), three columns, and the shared EditorNavBar at the bottom. The columns map to:
+##   - Left  (~20%): the card-art selector (Core / My Art tabs, art grid, import).
+##   - Center (~40%): the big card-detail preview, filling the whole panel.
+##   - Right (~40%): the editor form — every stat / identity / ability input.
+## All form changes update the live preview in real time.
 class_name CardEditorController
 extends PanelContainer
 
 signal back_requested
+## Requests navigation to another EditorNavBar view; bubbled up to the host ProfileBar, which
+## frees this editor and loads the target screen.
+signal nav_requested(view: int)
 
 ## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
 ## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
@@ -15,32 +23,34 @@ signal back_requested
 func _profile() -> Node:
 	return get_node("/root/ProfileMgr")
 
-const CARD_SLOT_SCENE: String = "res://icons_tcg/ui/card_slot.tscn"
-const HAND_CARD_SCENE: String = "res://icons_tcg/ui/hand_card.tscn"
+## Top margin that clears the ProfileBar overlay (matches the Deck Editor / Deck Builder screens).
+const TOP_BAR_CLEARANCE: float = 150.0
 
 # -- Preview state --
 var _preview_definition: CardDefinition
 var _preview_instance: TCGCardInstance
 
-# -- Node references (built in _ready) --
-var _top_bar: HBoxContainer
-var _title_label: Label
-var _load_core_dropdown: OptionButton
+# -- Top controls row (card picker + name + actions) --
+var _top_controls: VBoxContainer
+var _card_picker: OptionButton
 var _save_core_btn: Button
 var _save_btn: Button
-var _back_btn: Button
+var _reload_button: Button
+var _clear_button: Button
+var _new_btn: Button
+var _delete_btn: Button
 var _save_status_label: Label
 
+# -- Main content columns --
 var _main_content: HBoxContainer
-var _preview_column: VBoxContainer
-var _editor_scroll: ScrollContainer
+var _art_column: VBoxContainer        # left — art selector
+var _preview_column: VBoxContainer    # center — big card-detail preview
+var _editor_scroll: ScrollContainer   # right — editor form (scrollable)
 var _editor_form: VBoxContainer
-var _art_column: VBoxContainer
 
-var _bottom_bar: HBoxContainer
-var _my_cards_container: HBoxContainer
-var _delete_btn: Button
-var _new_btn: Button
+## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
+## pinned at the bottom so it matches the other card-tooling screens.
+var _nav_bar: EditorNavBar
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -70,9 +80,10 @@ var _editing_card_id: String = ""
 var _loaded_core_path: String = ""
 var _loaded_core_id: StringName = &""
 
-## Card ids backing the Load Core dropdown, parallel to its items (index 0 is the placeholder and
-## the per-group separators carry an empty id, so selecting them is a no-op).
-var _core_card_ids: Array[StringName] = []
+## Entries backing the card picker, parallel to its popup items. The placeholder and the per-group
+## separators carry {"kind": "none"}; selectable entries carry either {"kind": "core", "id": …} for
+## a shipped card or {"kind": "mod", "data": …} for a custom card loaded from cards.json.
+var _picker_entries: Array[Dictionary] = []
 
 # -- Art selector nodes --
 var _core_art_tab: Button
@@ -81,13 +92,7 @@ var _art_grid_scroll: ScrollContainer
 var _art_grid: FlowContainer
 var _import_button: Button
 
-# -- Mini preview strip (top ~20% of left pane) --
-var _mini_strip: PanelContainer = null
-var _mini_hand_preview: Control = null
-var _mini_attack_preview: Control = null
-var _mini_defense_preview: Control = null
-
-# -- Detail view (bottom ~80% of left pane) — creature-only detail (no gear column) --
+# -- Detail view (center column) — creature-only detail (no gear column) --
 var _card_preview: CardDetailCreaturePanel = null
 
 # -- Form inputs --
@@ -122,7 +127,9 @@ func _ready() -> void:
 	_build_layout()
 	_save_btn.pressed.connect(_on_save_pressed)
 	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
-	_load_core_dropdown.item_selected.connect(_on_core_card_chosen)
+	_reload_button.pressed.connect(_on_reload_pressed)
+	_clear_button.pressed.connect(_on_clear_pressed)
+	_card_picker.item_selected.connect(_on_card_chosen)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
@@ -130,10 +137,9 @@ func _ready() -> void:
 	_setup_previews()
 	_setup_art_tabs()
 	_populate_core_art()
-	_populate_core_card_dropdown()
+	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
-	_refresh_my_cards_bar()
 
 # ===========================================================================
 # Layout construction
@@ -142,103 +148,150 @@ func _ready() -> void:
 func _build_layout() -> void:
 	MenuStyle.apply_black_background(self)
 
+	# Outer margins frame the screen; the top margin clears the ProfileBar overlay (matches the
+	# Deck Editor / Deck Builder screens).
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_constant_override("margin_left", 16)
+	frame.add_theme_constant_override("margin_right", 16)
+	frame.add_theme_constant_override("margin_top", int(TOP_BAR_CLEARANCE))
+	frame.add_theme_constant_override("margin_bottom", 12)
+	add_child(frame)
+
 	var root_vbox := VBoxContainer.new()
-	root_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(root_vbox)
+	root_vbox.add_theme_constant_override("separation", 8)
+	frame.add_child(root_vbox)
 
-	# -- Top bar --
-	_top_bar = HBoxContainer.new()
-	_top_bar.custom_minimum_size.y = 40
-	_top_bar.add_theme_constant_override("separation", 8)
-	root_vbox.add_child(_top_bar)
+	_setup_top_panel(root_vbox)
+	_setup_main_content(root_vbox)
+	_setup_bottom_bar(root_vbox)
 
-	_title_label = Label.new()
-	_title_label.text = "Card Editor"
-	_title_label.add_theme_font_size_override("font_size", 20)
-	_title_label.add_theme_color_override("font_color", Color.WHITE)
-	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_top_bar.add_child(_title_label)
+	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
+	# button is a no-op here — this is the developer card editor; navigation goes through the nav bar.
+	var profile_bar := ProfileBar.new()
+	profile_bar.shop_navigation_enabled = false
+	add_child(profile_bar)
 
-	# Load Core dropdown — pick any shipped (non-mod) card to populate the whole editor with its
-	# values for editing. Populated in _ready once CardDatabase is up.
-	var load_label := Label.new()
-	load_label.text = "Load Core:"
-	load_label.add_theme_font_size_override("font_size", 13)
-	load_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	load_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_top_bar.add_child(load_label)
+## Full-width strip above the columns: the card-controls row (picker + name + actions) and a
+## transient save-status line beneath it.
+func _setup_top_panel(parent: VBoxContainer) -> void:
+	_top_controls = VBoxContainer.new()
+	_top_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_controls.add_theme_constant_override("separation", 6)
 
-	_load_core_dropdown = OptionButton.new()
-	_load_core_dropdown.custom_minimum_size.x = 220
-	_load_core_dropdown.add_theme_font_size_override("font_size", 12)
-	_top_bar.add_child(_load_core_dropdown)
+	# The card picker, name field, and all the load/save actions live in one row — mirroring the
+	# Deck Editor's deck-controls row, mapped to cards.
+	var controls_row := HBoxContainer.new()
+	controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls_row.add_theme_constant_override("separation", 8)
 
-	# Transient save feedback, centered between the loader and the action buttons.
+	# Card picker: choosing an entry loads that card (custom or shipped) into the editor.
+	_card_picker = OptionButton.new()
+	_card_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_picker.add_theme_font_size_override("font_size", 14)
+	controls_row.add_child(_card_picker)
+
+	_name_input = LineEdit.new()
+	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_input.placeholder_text = "Card name"
+	_name_input.text = "New Card"
+	_name_input.select_all_on_focus = true
+	_name_input.add_theme_font_size_override("font_size", 14)
+	_name_input.text_changed.connect(func(text: String) -> void:
+		_preview_definition.card_name = text
+		_refresh_all_previews())
+	controls_row.add_child(_name_input)
+
+	# Save to Core writes the card back to the shipped .tres (the "save to .tres" action, mapped to
+	# cards) — green = commits to disk. Save Mod saves a per-profile custom card.
+	_save_core_btn = Button.new()
+	_save_core_btn.text = "Save to Core"
+	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
+	_apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	controls_row.add_child(_save_core_btn)
+
+	_save_btn = Button.new()
+	_save_btn.text = "Save Mod"
+	MenuStyle.style_menu_button(_save_btn, 15, 0, 40)
+	controls_row.add_child(_save_btn)
+
+	_reload_button = Button.new()
+	_reload_button.text = "Reload"
+	_reload_button.tooltip_text = "Reload the loaded card from disk, discarding unsaved edits."
+	MenuStyle.style_menu_button(_reload_button, 15, 0, 40)
+	controls_row.add_child(_reload_button)
+
+	_clear_button = Button.new()
+	_clear_button.text = "Clear All"
+	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
+	# Clear All blanks every field — color it red so it reads as destructive.
+	_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	controls_row.add_child(_clear_button)
+
+	_new_btn = Button.new()
+	_new_btn.text = "+ New"
+	MenuStyle.style_menu_button(_new_btn, 15, 0, 40)
+	controls_row.add_child(_new_btn)
+
+	_delete_btn = Button.new()
+	_delete_btn.text = "Delete"
+	MenuStyle.style_menu_button(_delete_btn, 15, 0, 40)
+	# Delete removes the custom card — color it red so it reads as destructive.
+	_apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	controls_row.add_child(_delete_btn)
+
+	_top_controls.add_child(controls_row)
+
+	# Transient save feedback below the row.
 	_save_status_label = Label.new()
 	_save_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_save_status_label.add_theme_font_size_override("font_size", 12)
 	_save_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_save_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_save_status_label.clip_text = true
-	_top_bar.add_child(_save_status_label)
+	_top_controls.add_child(_save_status_label)
 
-	# "Save to Core" writes the card back to the shipped .tres files (green = commits to disk);
-	# "Save Mod" keeps the original behaviour of saving a per-profile custom mod card.
-	_save_core_btn = Button.new()
-	_save_core_btn.text = "Save to Core"
-	MenuStyle.style_menu_button(_save_core_btn, 14, 110, 32)
-	_top_bar.add_child(_save_core_btn)
+	parent.add_child(_top_controls)
 
-	_save_btn = Button.new()
-	_save_btn.text = "Save Mod"
-	MenuStyle.style_menu_button(_save_btn, 14, 90, 32)
-	_top_bar.add_child(_save_btn)
-
-	_back_btn = Button.new()
-	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 14, 80, 32)
-	_back_btn.pressed.connect(func(): back_requested.emit())
-	_top_bar.add_child(_back_btn)
-
-	# -- Main content (three columns) --
+func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
+	_main_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_main_content.add_theme_constant_override("separation", 8)
-	root_vbox.add_child(_main_content)
+	parent.add_child(_main_content)
 
-	# Preview column — 33%
-	_preview_column = VBoxContainer.new()
-	_preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview_column.size_flags_stretch_ratio = 1
-	_preview_column.add_theme_constant_override("separation", 8)
-	_main_content.add_child(_preview_column)
+	# Left → art selector (20%), center → big preview (40%), right → editor form (40%).
+	_setup_art_column()
+	_setup_preview_column()
+	_setup_form_column()
 
-	# Editor column — 33%
-	_editor_scroll = ScrollContainer.new()
-	_editor_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_editor_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_editor_scroll.size_flags_stretch_ratio = 1
-	_editor_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_main_content.add_child(_editor_scroll)
+## Far-left 20% column: a bordered panel hosting the card-art selector (Core / My Art tabs, the
+## art grid, and the import button). Mirrors the Deck Editor's filter column shape.
+func _setup_art_column() -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_stretch_ratio = 1.0
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", style)
+	_main_content.add_child(panel)
 
-	_editor_form = VBoxContainer.new()
-	_editor_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_editor_scroll.add_child(_editor_form)
-
-	# Art column — 33%
 	_art_column = VBoxContainer.new()
 	_art_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_art_column.size_flags_stretch_ratio = 1
+	_art_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_column.add_theme_constant_override("separation", 8)
-	_main_content.add_child(_art_column)
+	panel.add_child(_art_column)
 
 	var art_label := Label.new()
 	art_label.text = "Card Art"
-	art_label.add_theme_font_size_override("font_size", 14)
-	art_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	art_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	art_label.add_theme_font_size_override("font_size", 16)
+	art_label.add_theme_color_override("font_color", Color.WHITE)
 	_art_column.add_child(art_label)
 
 	var art_tab_bar := HBoxContainer.new()
@@ -269,30 +322,60 @@ func _build_layout() -> void:
 	_import_button = Button.new()
 	_art_column.add_child(_import_button)
 
-	# -- Bottom bar --
-	_bottom_bar = HBoxContainer.new()
-	_bottom_bar.custom_minimum_size.y = 40
-	_bottom_bar.add_theme_constant_override("separation", 8)
-	root_vbox.add_child(_bottom_bar)
+## Center 40% column: the big card-detail preview filling the whole panel, wrapped in an
+## AspectRatioContainer so it keeps the 5:7 portrait shape while growing as large as it can.
+func _setup_preview_column() -> void:
+	_preview_column = VBoxContainer.new()
+	_preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview_column.size_flags_stretch_ratio = 2.0
+	_main_content.add_child(_preview_column)
 
-	_my_cards_container = HBoxContainer.new()
-	_my_cards_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_my_cards_container.add_theme_constant_override("separation", 4)
-	_bottom_bar.add_child(_my_cards_container)
+## Right 40% column: the editor form (every stat / identity / ability input) in a vertical scroll.
+func _setup_form_column() -> void:
+	_editor_scroll = ScrollContainer.new()
+	_editor_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_editor_scroll.size_flags_stretch_ratio = 2.0
+	_editor_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_main_content.add_child(_editor_scroll)
 
-	var bottom_spacer := Control.new()
-	bottom_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bottom_bar.add_child(bottom_spacer)
+	_editor_form = VBoxContainer.new()
+	_editor_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_scroll.add_child(_editor_form)
 
-	_delete_btn = Button.new()
-	_delete_btn.text = "Delete"
-	MenuStyle.style_menu_button(_delete_btn, 14, 80, 32)
-	_bottom_bar.add_child(_delete_btn)
+## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
+## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
+func _setup_bottom_bar(parent: VBoxContainer) -> void:
+	_nav_bar = EditorNavBar.new()
+	_nav_bar.set_current_view(EditorNavBar.View.CARD_EDITOR)
+	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
+	_nav_bar.back_requested.connect(func() -> void: back_requested.emit())
+	parent.add_child(_nav_bar)
 
-	_new_btn = Button.new()
-	_new_btn.text = "+ New"
-	MenuStyle.style_menu_button(_new_btn, 14, 80, 32)
-	_bottom_bar.add_child(_new_btn)
+## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
+## Ported from the Deck Editor so the save/clear/delete actions read as commit / destructive.
+func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
+	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
+		var s := StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_color = bg.lightened(0.25)
+		s.set_border_width_all(1)
+		s.set_corner_radius_all(6)
+		s.content_margin_left = 12
+		s.content_margin_right = 12
+		s.content_margin_top = 6
+		s.content_margin_bottom = 6
+		return s
+	button.add_theme_stylebox_override("normal", make_style.call(normal_col))
+	button.add_theme_stylebox_override("hover", make_style.call(hover_col))
+	button.add_theme_stylebox_override("pressed", make_style.call(pressed_col))
+	button.add_theme_stylebox_override("focus", make_style.call(hover_col))
+	button.add_theme_stylebox_override("disabled", make_style.call(disabled_col))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 # ===========================================================================
 # Preview setup
@@ -315,15 +398,11 @@ func _init_preview_data() -> void:
 	# Abilities will be populated by _apply_all_fields() after the form is built.
 
 func _setup_previews() -> void:
-	_setup_mini_preview_strip()
-	# Use CardDetailCreaturePanel directly — no gear column needed in the editor.
-	# The creature detail fills the full left-pane width (no wasted right column).
+	# The big card-detail preview occupies the entire center column. Use CardDetailCreaturePanel
+	# directly — no gear column needed in the editor — wrapped in an AspectRatioContainer so it
+	# keeps the standard 5:7 portrait shape (STRETCH_FIT: as large as fits the panel).
 	_card_preview = CardDetailCreaturePanel.new()
-	# No vertical size flag on _card_preview — AspectRatioContainer sizes the child.
 
-	# Wrap in AspectRatioContainer to maintain the standard 5:7 portrait ratio.
-	# STRETCH_FIT: card is as large as possible while fitting within the allocated bounds.
-	# The AspectRatioContainer fills remaining vertical space after the compact mini strip.
 	var detail_aspect := AspectRatioContainer.new()
 	detail_aspect.ratio = 5.0 / 7.0  # standard card portrait ratio (width / height)
 	detail_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
@@ -331,125 +410,6 @@ func _setup_previews() -> void:
 	detail_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail_aspect.add_child(_card_preview)
 	_preview_column.add_child(detail_aspect)
-
-# ---------------------------------------------------------------------------
-# Mini Preview Strip — three card instances (Hand, ATK, DEF) in a horizontal row
-# ---------------------------------------------------------------------------
-
-func _setup_mini_preview_strip() -> void:
-	var colors: CyberDeckColorScheme = CyberDeckThemeMgr.active_colors
-
-	_mini_strip = PanelContainer.new()
-	_mini_strip.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var strip_style := StyleBoxFlat.new()
-	strip_style.bg_color = Color(0.08, 0.08, 0.1, 0.9)
-	strip_style.border_color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.3)
-	strip_style.border_width_bottom = 1
-	strip_style.set_corner_radius_all(4)
-	strip_style.set_content_margin_all(10)
-	strip_style.content_margin_top = 6
-	_mini_strip.add_theme_stylebox_override("panel", strip_style)
-	_preview_column.add_child(_mini_strip)
-
-	var strip_vbox := VBoxContainer.new()
-	strip_vbox.add_theme_constant_override("separation", 4)
-	_mini_strip.add_child(strip_vbox)
-
-	var strip_label := Label.new()
-	strip_label.text = "CARD INSTANCES"
-	strip_label.add_theme_font_size_override("font_size", 9)
-	strip_label.add_theme_color_override("font_color", colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6))
-	strip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	strip_label.uppercase = true
-	strip_vbox.add_child(strip_label)
-
-	var card_row := HBoxContainer.new()
-	card_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	card_row.add_theme_constant_override("separation", 8)
-	card_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	strip_vbox.add_child(card_row)
-
-	var faint_color: Color = colors.faint if colors else Color(0.0, 0.4, 0.4, 0.6)
-
-	# Hand preview
-	var hand_slot := VBoxContainer.new()
-	hand_slot.alignment = BoxContainer.ALIGNMENT_CENTER
-	hand_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_row.add_child(hand_slot)
-
-	var hand_scene: PackedScene = load(HAND_CARD_SCENE)
-	if hand_scene:
-		_mini_hand_preview = hand_scene.instantiate()
-		hand_slot.add_child(_mini_hand_preview)
-		# Set after add_child so these override HandCard._build_ui() which runs on _ready().
-		_mini_hand_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_mini_hand_preview.custom_minimum_size = Vector2(0, 90)
-
-	var hand_label := Label.new()
-	hand_label.text = "HAND"
-	hand_label.add_theme_font_size_override("font_size", 8)
-	hand_label.add_theme_color_override("font_color", faint_color)
-	hand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hand_label.uppercase = true
-	hand_slot.add_child(hand_label)
-
-	# ATK preview (portrait — attack stance)
-	var atk_slot := VBoxContainer.new()
-	atk_slot.alignment = BoxContainer.ALIGNMENT_CENTER
-	atk_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_row.add_child(atk_slot)
-
-	var atk_scene: PackedScene = load(CARD_SLOT_SCENE)
-	if atk_scene:
-		_mini_attack_preview = atk_scene.instantiate()
-		atk_slot.add_child(_mini_attack_preview)
-		# Set after add_child — CardSlot._build_ui() does not set custom_minimum_size,
-		# so this persists. slot_size = 70 anchors _update_card_frame_for_stance().
-		_mini_attack_preview.custom_minimum_size = Vector2(0, 70)
-
-	var atk_label := Label.new()
-	atk_label.text = "ATK"
-	atk_label.add_theme_font_size_override("font_size", 8)
-	atk_label.add_theme_color_override("font_color", faint_color)
-	atk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	atk_label.uppercase = true
-	atk_slot.add_child(atk_label)
-
-	# Stance indicator bar under ATK
-	var atk_bar := ColorRect.new()
-	atk_bar.custom_minimum_size = Vector2(0, 2)
-	atk_bar.color = Color("#ff6644")
-	atk_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	atk_slot.add_child(atk_bar)
-
-	# DEF preview (landscape — defense stance)
-	var def_slot := VBoxContainer.new()
-	def_slot.alignment = BoxContainer.ALIGNMENT_CENTER
-	def_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_row.add_child(def_slot)
-
-	var def_scene: PackedScene = load(CARD_SLOT_SCENE)
-	if def_scene:
-		_mini_defense_preview = def_scene.instantiate()
-		def_slot.add_child(_mini_defense_preview)
-		# Same as ATK — set after add_child so custom_minimum_size.y = 70 persists.
-		_mini_defense_preview.custom_minimum_size = Vector2(0, 70)
-
-	var def_label := Label.new()
-	def_label.text = "DEF"
-	def_label.add_theme_font_size_override("font_size", 8)
-	def_label.add_theme_color_override("font_color", faint_color)
-	def_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	def_label.uppercase = true
-	def_slot.add_child(def_label)
-
-	# Stance indicator bar under DEF
-	var def_bar := ColorRect.new()
-	def_bar.custom_minimum_size = Vector2(0, 2)
-	def_bar.color = Color("#4488ff")
-	def_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	def_slot.add_child(def_bar)
-
 
 # ===========================================================================
 # Preview refresh
@@ -470,35 +430,8 @@ func _refresh_all_previews() -> void:
 	else:
 		CardDatabase._texture_cache.erase(_preview_definition.id)
 
-	# Mini preview: attack stance (portrait)
-	if _mini_attack_preview:
-		_preview_instance.stance = Constants.Stance.ATTACK
-		_mini_attack_preview.update_display(_preview_instance)
-		call_deferred("_deferred_update_mini_attack")
-
-	# Mini preview: defense stance (landscape)
-	if _mini_defense_preview:
-		_preview_instance.stance = Constants.Stance.DEFENSE
-		_mini_defense_preview.update_display(_preview_instance)
-		call_deferred("_deferred_update_mini_defense")
-
-	# Mini preview: hand card
-	if _mini_hand_preview:
-		_preview_instance.stance = Constants.Stance.ATTACK
-		_mini_hand_preview.setup(_preview_instance, 0)
-
-	# Detail view
+	# The big center card-detail preview.
 	_update_detail_preview()
-
-func _deferred_update_mini_attack() -> void:
-	if _mini_attack_preview and _preview_instance:
-		_preview_instance.stance = Constants.Stance.ATTACK
-		_mini_attack_preview.update_display(_preview_instance)
-
-func _deferred_update_mini_defense() -> void:
-	if _mini_defense_preview and _preview_instance:
-		_preview_instance.stance = Constants.Stance.DEFENSE
-		_mini_defense_preview.update_display(_preview_instance)
 
 func _update_detail_preview() -> void:
 	if _card_preview == null:
@@ -529,16 +462,7 @@ func _build_identity_section() -> VBoxContainer:
 	section.add_theme_constant_override("separation", 8)
 	section.add_child(_make_section_header("Card Identity"))
 
-	# Name
-	_name_input = LineEdit.new()
-	_name_input.placeholder_text = "Card Name"
-	_name_input.text = "New Card"
-	_name_input.add_theme_font_size_override("font_size", 14)
-	_name_input.text_changed.connect(func(text: String):
-		_preview_definition.card_name = text
-		_refresh_all_previews()
-	)
-	section.add_child(_make_labeled_row("Name:", _name_input))
+	# Name lives in the top controls row (mirroring the Deck Editor's deck-name field), not here.
 
 	# Guild
 	_guild_dropdown = OptionButton.new()
@@ -1296,7 +1220,8 @@ func _on_save_pressed() -> void:
 		mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_editing_card_id = card_id
-	_refresh_my_cards_bar()
+	# Refresh the picker so the MY CARDS group reflects the new/updated custom card.
+	_populate_card_picker()
 
 	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
@@ -1383,38 +1308,8 @@ func _save_json_file(path: String, data: Variant) -> void:
 	file.close()
 
 # ===========================================================================
-# Bottom bar — My Cards list
+# Loading a custom (mod) card into the editor
 # ===========================================================================
-
-func _refresh_my_cards_bar() -> void:
-	for child: Node in _my_cards_container.get_children():
-		_my_cards_container.remove_child(child)
-		child.queue_free()
-
-	var mod_loader: Node = get_node_or_null("/root/ModLoader")
-	var cards := _load_existing_custom_cards()
-	for card_data: Dictionary in cards:
-		var card_name: String = card_data.get("name", card_data.get("id", "?"))
-		var card_id: String = card_data.get("id", "")
-		var guild_str: String = card_data.get("guild", "IMPERIAL_LEGION")
-
-		var guild_color := Color.GRAY
-		if mod_loader and ModLoader.GUILD_MAP.has(guild_str):
-			guild_color = Constants.GUILD_FILL_COLORS.get(ModLoader.GUILD_MAP[guild_str], Color.GRAY)
-
-		var button := Button.new()
-		button.text = card_name
-		button.add_theme_font_size_override("font_size", 12)
-
-		if card_id == _editing_card_id:
-			button.add_theme_color_override("font_color", Color.WHITE)
-		else:
-			button.add_theme_color_override("font_color", guild_color)
-
-		var data := card_data
-		button.pressed.connect(func(): _load_card_for_editing(data))
-		_my_cards_container.add_child(button)
-
 
 func _load_card_for_editing(card_data: Dictionary) -> void:
 	# Loading a custom (mod) card clears any loaded-core state, so a subsequent "Save to Core"
@@ -1490,7 +1385,6 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 	_apply_all_fields()
 	_refresh_all_previews()
-	_refresh_my_cards_bar()
 
 
 func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
@@ -1552,12 +1446,76 @@ func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) ->
 	dropdown.selected = 0
 
 # ===========================================================================
+# Reload / Clear All  (the Deck Editor's buttons, mapped to cards)
+# ===========================================================================
+
+## Reloads the currently-loaded card from disk, discarding unsaved edits. Works for a loaded core
+## card (re-read past the resource cache) or a loaded custom card (re-read from cards.json).
+func _on_reload_pressed() -> void:
+	if _loaded_core_path != "":
+		var card: CardDefinition = ResourceLoader.load(
+			_loaded_core_path, "", ResourceLoader.CACHE_MODE_REPLACE) as CardDefinition
+		if card == null:
+			_set_save_status("Could not reload '%s'." % _loaded_core_path.get_file(), false)
+			return
+		# Keep CardDatabase in sync with the freshly-read resource, then reload the form from it.
+		CardDatabase._cards[card.id] = card
+		_load_core_card_for_editing(card)
+		_set_save_status("Reloaded core card '%s' from disk." % card.card_name, true)
+		return
+	if _editing_card_id != "":
+		for c: Dictionary in _load_existing_custom_cards():
+			if c.get("id", "") == _editing_card_id:
+				_load_card_for_editing(c)
+				_set_save_status("Reloaded mod card '%s' from disk." % c.get("name", _editing_card_id), true)
+				return
+		_set_save_status("That card is no longer on disk.", false)
+		return
+	_set_save_status("Load a card before reloading.", false)
+
+## Blanks every field — empty name, zero stats, empty abilities, no art — without saving, so the
+## editor becomes a clean slate. Unlike New (which seeds a Basic Attack/Defense template), Clear All
+## wipes the ability blocks entirely.
+func _on_clear_pressed() -> void:
+	_clear_core_loaded()
+	_editing_card_id = ""
+	_card_picker.select(0)
+
+	_name_input.text = ""
+	_guild_dropdown.selected = 0
+	_type_dropdown.selected = 0
+	_rarity_dropdown.selected = 0
+	_living_dropdown.selected = 0
+	_select_dropdown_by_id(_season_dropdown, Constants.Season.MOD)
+	_subclass_input.text = ""
+	_creature_tag_input.text = ""
+
+	_hp_spin.spin.value = 0
+	_dmg_spin.spin.value = 0
+	_shd_spin.spin.value = 0
+	_spd_spin.spin.value = 0
+
+	# Empty out all three ability blocks (null clears each UI block to blank).
+	_load_ability_from_resource(null, _atk_data)
+	_load_ability_from_resource(null, _def_data)
+	_load_ability_from_resource(null, _class_data)
+
+	_flavor_input.text = ""
+	_selected_art_id = &""
+	_selected_art_texture = null
+
+	_apply_all_fields()
+	_refresh_all_previews()
+	_set_save_status("Cleared the form.", true)
+
+# ===========================================================================
 # New card / Delete card
 # ===========================================================================
 
 func _on_new_pressed() -> void:
 	_clear_core_loaded()
 	_editing_card_id = ""
+	_card_picker.select(0)
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
 	_type_dropdown.selected = 0
@@ -1620,9 +1578,11 @@ func _on_new_pressed() -> void:
 	_selected_art_id = &""
 	_selected_art_texture = null
 
+	# No card is loaded now — return the picker to its placeholder.
+	_card_picker.select(0)
+
 	_apply_all_fields()
 	_refresh_all_previews()
-	_refresh_my_cards_bar()
 
 
 func _on_delete_pressed() -> void:
@@ -1658,22 +1618,35 @@ func _on_delete_pressed() -> void:
 			mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_on_new_pressed()
-	_refresh_my_cards_bar()
+	# The MY CARDS group changed — rebuild the picker.
+	_populate_card_picker()
 
 # ===========================================================================
-# Load Core card dropdown — populate the editor from a shipped (non-mod) card
+# Card picker — load any card (custom or shipped) into the editor
 # ===========================================================================
 
-## Fills the Load Core dropdown with every shipped (non-mod) card, grouped by "Season · Guild"
-## under non-selectable separators. _core_card_ids is kept index-parallel to the popup items
-## (placeholder + separators carry an empty id). Pass select_id to re-select a card after a rebuild
-## (e.g. after a Save to Core that may have renamed it); otherwise the placeholder is selected.
-func _populate_core_card_dropdown(select_id: StringName = &"") -> void:
-	_load_core_dropdown.clear()
-	_core_card_ids.clear()
-	_load_core_dropdown.add_item("Load a core card…")
-	_core_card_ids.append(&"")
+## Fills the card picker with the player's custom cards (a "MY CARDS" group) followed by every
+## shipped card grouped by "Season · Guild", each group under a non-selectable separator.
+## _picker_entries is kept index-parallel to the popup items (placeholder + separators carry
+## {"kind": "none"}). Pass select_core_id to re-select a shipped card after a rebuild (e.g. after a
+## Save to Core that may have renamed it); otherwise the placeholder is selected.
+func _populate_card_picker(select_core_id: StringName = &"") -> void:
+	_card_picker.clear()
+	_picker_entries.clear()
+	_card_picker.add_item("Select a card to edit…")
+	_picker_entries.append({"kind": "none"})
 
+	# MY CARDS group — the player's custom (mod) cards from cards.json.
+	var custom_cards: Array = _load_existing_custom_cards()
+	if not custom_cards.is_empty():
+		_card_picker.add_separator("MY CARDS")
+		_picker_entries.append({"kind": "none"})
+		for card_data: Dictionary in custom_cards:
+			var cname: String = card_data.get("name", card_data.get("id", "?"))
+			_card_picker.add_item("   " + cname)
+			_picker_entries.append({"kind": "mod", "data": card_data})
+
+	# Shipped cards, grouped by Season · Guild.
 	var cards: Array[CardDefinition] = []
 	for c: CardDefinition in CardDatabase.get_all_cards():
 		if c.season == Constants.Season.MOD:
@@ -1688,18 +1661,18 @@ func _populate_core_card_dropdown(select_id: StringName = &"") -> void:
 			Constants.Season.keys()[c.season],
 			Constants.GUILD_DISPLAY_NAMES.get(c.faction, "Unknown")]
 		if group != last_group:
-			_load_core_dropdown.add_separator(group)
-			_core_card_ids.append(&"")
+			_card_picker.add_separator(group)
+			_picker_entries.append({"kind": "none"})
 			last_group = group
 		var label: String = c.card_name if not c.card_name.is_empty() else str(c.id)
-		_load_core_dropdown.add_item("   " + label)
-		_core_card_ids.append(c.id)
-		if select_id != &"" and c.id == select_id:
-			select_index = _load_core_dropdown.item_count - 1
+		_card_picker.add_item("   " + label)
+		_picker_entries.append({"kind": "core", "id": c.id})
+		if select_core_id != &"" and c.id == select_core_id:
+			select_index = _card_picker.item_count - 1
 
-	_load_core_dropdown.select(select_index if select_index >= 0 else 0)
+	_card_picker.select(select_index if select_index >= 0 else 0)
 
-## Sort comparator for the Load Core dropdown: season, then guild, then card name (natural order).
+## Sort comparator for the card picker: season, then guild, then card name (natural order).
 func _compare_core_cards(a: CardDefinition, b: CardDefinition) -> bool:
 	if a.season != b.season:
 		return a.season < b.season
@@ -1707,18 +1680,23 @@ func _compare_core_cards(a: CardDefinition, b: CardDefinition) -> bool:
 		return a.faction < b.faction
 	return a.card_name.naturalnocasecmp_to(b.card_name) < 0
 
-## Loads the card chosen in the Load Core dropdown into the editor (placeholder / separators no-op).
-func _on_core_card_chosen(index: int) -> void:
-	if index < 0 or index >= _core_card_ids.size():
+## Loads the card chosen in the picker into the editor (placeholder / separators no-op). Custom
+## entries load from their cards.json data; shipped entries load from the CardDatabase resource.
+func _on_card_chosen(index: int) -> void:
+	if index < 0 or index >= _picker_entries.size():
 		return
-	var id: StringName = _core_card_ids[index]
-	if id == &"":
-		return
-	var card: CardDefinition = CardDatabase.get_card(id)
-	if card == null:
-		_set_save_status("Could not load card '%s'." % id, false)
-		return
-	_load_core_card_for_editing(card)
+	var entry: Dictionary = _picker_entries[index]
+	match entry.get("kind", "none"):
+		"mod":
+			_load_card_for_editing(entry["data"])
+		"core":
+			var card: CardDefinition = CardDatabase.get_card(entry["id"])
+			if card == null:
+				_set_save_status("Could not load card '%s'." % entry["id"], false)
+				return
+			_load_core_card_for_editing(card)
+		_:
+			pass
 
 ## Populates every editor field from a CardDefinition resource and remembers it as the loaded core
 ## card so "Save to Core" writes back to its .tres in place.
@@ -1760,7 +1738,6 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	_apply_all_fields()
 	_refresh_all_previews()
-	_refresh_my_cards_bar()
 	_set_save_status("Editing core card '%s'." % card_def.card_name, true)
 
 ## Populates a stance/class ability UI block from a CardAbility resource (or clears it when null).
@@ -1866,7 +1843,7 @@ func _on_save_to_core_pressed() -> void:
 	_loaded_core_path = path
 	_loaded_core_id = card.id
 	_editing_card_id = ""
-	_populate_core_card_dropdown(card.id)
+	_populate_card_picker(card.id)
 	_set_save_status("Saved core card '%s' → %s" % [card.card_name, path.get_file()], true)
 	push_warning("Card Editor: saved core card '%s' → %s" % [card.card_name, path])
 
@@ -1945,13 +1922,12 @@ func _select_living_by_key(life_str: String) -> void:
 			return
 	_living_dropdown.selected = 0
 
-## Clears the loaded-core-card state and resets the Load Core dropdown to its placeholder, so a
-## subsequent Save to Core treats the current card as new. select(0) does not emit item_selected.
+## Clears the loaded-core-card state so a subsequent Save to Core treats the current card as new.
+## Does not touch the picker selection — callers that need the picker reset (New / Clear All) do so
+## explicitly, while loading a custom card leaves the picker on its freshly-chosen entry.
 func _clear_core_loaded() -> void:
 	_loaded_core_path = ""
 	_loaded_core_id = &""
-	if _load_core_dropdown != null:
-		_load_core_dropdown.select(0)
 
 ## Shows a transient save-status message in the top bar. ok=true renders green, ok=false amber.
 func _set_save_status(message: String, ok: bool) -> void:

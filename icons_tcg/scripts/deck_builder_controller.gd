@@ -23,6 +23,9 @@ class_name DeckBuilderController
 extends PanelContainer
 
 signal back_requested
+## Requests navigation to another EditorNavBar view (Deck Editor / Card Editor). The Shop and
+## Deck Builder tabs are handled in place; only cross-scene targets bubble up to the host.
+signal nav_requested(view: int)
 
 ## When true, the builder opens on the Shop tab instead of the Deck Builder tab. Set by the
 ## launcher (e.g. the ProfileBar's Shop button) before add_child() so _ready() honours it.
@@ -77,10 +80,9 @@ var _saved_decks_dropdown: OptionButton = null
 var _set_active_button: Button = null
 var _save_button: Button = null
 var _status_label: Label = null
-# Bottom bar
-var _deck_tab_button: Button = null
-var _shop_tab_button: Button = null
-var _back_button: Button = null
+# Bottom bar: the shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR
+# + BACK). SHOP and DECK BUILDER switch tabs here; the editors bubble up via nav_requested.
+var _nav_bar: EditorNavBar = null
 
 # Right-click detail preview (Deck Builder tab only): a floating hover-style card panel toggled
 # on/off by right-clicking a card. _preview_card_id tracks which card it is currently showing.
@@ -594,50 +596,26 @@ func _relocate_filter_bar() -> void:
 	if scroll != null:
 		scroll.add_child(bar)
 
-## Bottom bar: the Deck Builder / Shop tab buttons on the left (equal width, responsive) and a
-## red Back button on the right.
+## Bottom bar: the shared EditorNavBar. SHOP and DECK BUILDER swap the tab in place here; DECK
+## EDITOR / CARD EDITOR (shown only when their mod toggle is on) bubble up via nav_requested, and
+## BACK closes the whole card-tooling flow.
 func _setup_bottom_bar(parent: VBoxContainer) -> void:
-	var bar: HBoxContainer = HBoxContainer.new()
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.custom_minimum_size.y = 60
-	bar.add_theme_constant_override("separation", 12)
+	_nav_bar = EditorNavBar.new()
+	_nav_bar.set_current_view(EditorNavBar.View.SHOP if start_on_shop_tab else EditorNavBar.View.DECK_BUILDER)
+	_nav_bar.nav_requested.connect(_on_nav_requested)
+	_nav_bar.back_requested.connect(_on_back_pressed)
+	parent.add_child(_nav_bar)
 
-	_deck_tab_button = _make_bottom_button("DECK BUILDER")
-	_deck_tab_button.pressed.connect(_set_active_tab.bind(Tab.DECK_BUILDER))
-	bar.add_child(_deck_tab_button)
-
-	_shop_tab_button = _make_bottom_button("SHOP")
-	_shop_tab_button.pressed.connect(_set_active_tab.bind(Tab.SHOP))
-	bar.add_child(_shop_tab_button)
-
-	# A wider gap pushes Back to the right while the tab buttons stay bottom-left.
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.size_flags_stretch_ratio = 2.0
-	bar.add_child(spacer)
-
-	_back_button = _make_bottom_button("BACK")
-	# BACK reads as the leave action: grey fill, red border + red text.
-	MenuStyle.style_back_button(_back_button)
-	_back_button.pressed.connect(_on_back_pressed)
-	bar.add_child(_back_button)
-
-	parent.add_child(bar)
-
-	# One shared, responsive font size so each button's text fills it as much as it can.
-	MenuStyle.normalize_button_fonts([_deck_tab_button, _shop_tab_button, _back_button], 28, 14)
-
-## A bottom-bar button: equal-width (expands to share the bar), full-height, clipped text.
-func _make_bottom_button(text: String) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	MenuStyle.style_menu_button(button, 20, 0, 0)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	button.size_flags_stretch_ratio = 1.0
-	button.custom_minimum_size = Vector2.ZERO
-	button.clip_text = true
-	return button
+## Routes an EditorNavBar request: SHOP / DECK BUILDER switch the tab in place (no reload); the
+## editor views are bubbled up to the host ProfileBar to load their scene.
+func _on_nav_requested(view: int) -> void:
+	match view:
+		EditorNavBar.View.SHOP:
+			_set_active_tab(Tab.SHOP)
+		EditorNavBar.View.DECK_BUILDER:
+			_set_active_tab(Tab.DECK_BUILDER)
+		_:
+			nav_requested.emit(view)
 
 ## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
 func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
@@ -682,8 +660,9 @@ func _set_active_tab(tab: Tab) -> void:
 	_right_col.size_flags_stretch_ratio = 2.0 if is_deck else 3.0
 	if _filter_col != null:
 		_filter_col.size_flags_stretch_ratio = 1.0 if is_deck else 2.0
-	_deck_tab_button.modulate = Color.WHITE if is_deck else Color(0.5, 0.5, 0.55)
-	_shop_tab_button.modulate = Color.WHITE if not is_deck else Color(0.5, 0.5, 0.55)
+	# Keep the nav bar's active-view highlight in sync with the current tab.
+	if _nav_bar != null:
+		_nav_bar.set_current_view(EditorNavBar.View.DECK_BUILDER if is_deck else EditorNavBar.View.SHOP)
 	# Deck Builder shows only owned cards; Shop shows the full catalogue. Both size cards to
 	# fit 4 across their panel.
 	if _inventory_browser != null:
