@@ -76,6 +76,21 @@ static func style_exit_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", Color.WHITE)
 
 
+## Styles a primary "start" button: keeps the dark menu-button fill but recolours the border
+## and text green. Builds on the shared menu-button shape (call style_menu_button first), then
+## recolours every state — hover brightens the green so the button still reacts to the cursor.
+static func style_start_button(button: Button) -> void:
+	var green: Color = Color("#2ECC71")
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		style.border_color = green.lightened(0.25) if state == "hover" else green
+		style.set_border_width_all(2)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", green)
+	button.add_theme_color_override("font_hover_color", green.lightened(0.3))
+	button.add_theme_color_override("font_pressed_color", green.darkened(0.1))
+
+
 ## Styles a secondary "back" button: grey background, red border, red text. Builds on the
 ## shared menu-button shape (call style_menu_button first), then recolours every state.
 static func style_back_button(button: Button) -> void:

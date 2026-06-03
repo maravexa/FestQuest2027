@@ -108,6 +108,12 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
+	# Re-fit the card frame whenever the slot's own geometry changes. The board re-squares the
+	# slots (rewriting custom_minimum_size.y) on every relayout/window resize, but the card
+	# frame is otherwise only re-sized when a card's display signature changes — so on a pure
+	# resize the frame keeps its stale size and drifts off-center inside its square until the
+	# next change. Reacting to `resized` keeps the frame matched to the slot at all times.
+	resized.connect(_on_slot_resized)
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
@@ -154,6 +160,17 @@ func _update_card_frame_for_stance(stance: Constants.Stance) -> void:
 
 func _deferred_update_card_frame() -> void:
 	if _card == null:
+		return
+	_update_card_frame_for_stance(_current_stance)
+
+
+## Re-fits the card frame to the slot's current square after a resize. No-op when the slot is
+## empty. Skipped while a stance-switch tween is animating the frame so it doesn't fight the
+## tween — the tween already settles on the correct size for the current slot.
+func _on_slot_resized() -> void:
+	if _card == null:
+		return
+	if _tween != null and _tween.is_running():
 		return
 	_update_card_frame_for_stance(_current_stance)
 
