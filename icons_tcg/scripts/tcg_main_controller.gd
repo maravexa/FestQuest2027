@@ -114,10 +114,11 @@ func _ready() -> void:
 	add_child(AchievementPopup.new())
 
 	# Opening the game is a chance to catch up any achievements already earned (e.g. on a
-	# profile that progressed before this update shipped). The banner check here also seeds the
-	# already-unlocked banners silently so they don't replay as popups on launch.
+	# profile that progressed before this update shipped). The banner and shop-card checks here also
+	# seed their already-unlocked state silently so neither replays as popups on launch.
 	_achievements().check_all()
 	_profile().check_banner_unlocks()
+	_stats().check_shop_card_unlocks()
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_multiplayer_btn.pressed.connect(_on_multiplayer_pressed)
@@ -589,6 +590,7 @@ func _start_battle(config: Dictionary) -> void:
 	# Loading a new gamemode is one of the checkpoints where new achievements can surface.
 	_achievements().check_all()
 	_profile().check_banner_unlocks()
+	_stats().check_shop_card_unlocks()
 	_hide_current_menu()
 	# The profile/doubloon top bar belongs on the title and Campaign screens, not in the
 	# game view — hide it for the duration of the match (restored in _on_battle_finished).
@@ -669,9 +671,11 @@ func _on_battle_finished(result: String, action: String) -> void:
 
 	# Exiting a gamemode after a win or loss is a checkpoint for new achievements and banners: by
 	# now the match's wins/losses (including the per-faction win tally that unlocks faction
-	# banners), damage, and elemental tallies have all been folded into StatsMgr.
+	# banners), damage, and elemental tallies have all been folded into StatsMgr. A Campaign win that
+	# crossed a rarity threshold also opens that rarity's cards for purchase in the shop.
 	_achievements().check_all()
 	_profile().check_banner_unlocks()
+	_stats().check_shop_card_unlocks()
 
 	if _battle_instance:
 		_battle_instance.queue_free()

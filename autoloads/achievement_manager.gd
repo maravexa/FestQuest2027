@@ -129,6 +129,55 @@ func get_unlocked_count() -> int:
 func get_total_count() -> int:
 	return ROSTER.size()
 
+## True when an achievement with the given id exists in the roster.
+func has_achievement(id: StringName) -> bool:
+	return not _roster_entry(id).is_empty()
+
+## The roster entry with the given id, or an empty dictionary when no such achievement exists.
+func _roster_entry(id: StringName) -> Dictionary:
+	for entry: Dictionary in ROSTER:
+		if entry["id"] == id:
+			return entry
+	return {}
+
+# ---------------------------------------------------------------------------
+# Dev/cheat unlocks (used by the Dev Console's `achieve` command)
+# ---------------------------------------------------------------------------
+
+## Force-unlocks the achievement with the given id regardless of whether its condition is met.
+## Returns true if it was newly unlocked; false if the id is unknown or it was already unlocked.
+## Emits achievement_unlocked (and so an unlock popup) and achievements_changed, and persists, only
+## when it newly unlocks.
+func force_unlock(id: StringName) -> bool:
+	var entry: Dictionary = _roster_entry(id)
+	if entry.is_empty():
+		return false
+	if bool(_unlocked.get(str(id), false)):
+		return false
+	_unlocked[str(id)] = true
+	_save_to_disk()
+	achievements_changed.emit()
+	achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
+	return true
+
+## Force-unlocks every still-locked achievement. Returns the number newly unlocked. Emits
+## achievement_unlocked for each (so each slides up an unlock popup) and a single achievements_changed,
+## persisting once for the whole batch.
+func unlock_all() -> int:
+	var newly: Array[Dictionary] = []
+	for entry: Dictionary in ROSTER:
+		if bool(_unlocked.get(str(entry["id"]), false)):
+			continue
+		_unlocked[str(entry["id"])] = true
+		newly.append(entry)
+	if newly.is_empty():
+		return 0
+	_save_to_disk()
+	achievements_changed.emit()
+	for entry: Dictionary in newly:
+		achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
+	return newly.size()
+
 # ---------------------------------------------------------------------------
 # Unlock checking
 # ---------------------------------------------------------------------------
