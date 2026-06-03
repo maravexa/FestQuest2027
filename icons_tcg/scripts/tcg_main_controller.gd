@@ -249,7 +249,7 @@ func _restore_after_submenu() -> void:
 		_menu_container.visible = true
 
 # ---------------------------------------------------------------------------
-# Mods submenu flow (sandbox launch; the Deck/Card Editor and Developer Console buttons are
+# Mods submenu flow (sandbox launch; the Deck/Card Editor and Dev Console buttons are
 # self-contained toggles handled inside ModsController via DevTools)
 # ---------------------------------------------------------------------------
 

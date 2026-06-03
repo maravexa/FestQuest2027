@@ -1,8 +1,8 @@
-## DevConsoleController — the Developer Console, opened from the ">" button the Mods submenu adds
+## DevConsoleController — the Dev Console, opened from the ">_" button the Mods submenu adds
 ## to the ProfileBar. It uses the same triptych layout as the Campaign screen: two panels paged
 ## left/right with Q/E (cybergirl_tab_left/right), with the Back button pinned to the bottom-right.
 ##
-##   - Left panel — DEVELOPER CONSOLE (green): a diegetic terminal, a scrolling output log above a
+##   - Left panel — DEV CONSOLE (green): a diegetic terminal, a scrolling output log above a
 ##     command line. Typed cheat commands manipulate the live autoloads (currency, Campaign tier
 ##     unlocks, the card collection) so a fresh profile can exercise gated features without grinding.
 ##   - Right panel — LOG VIEWER (orange): a read-only terminal with no command line. It seeds from
@@ -42,7 +42,7 @@ const UNLOCKABLE_TIERS: PackedStringArray = ["odd", "rare", "exotic", "tournamen
 ## grants every unique default deck exactly once.
 const DEFAULT_DECKS_DIR: String = "res://shared/data/decks/exotic/"
 
-## Panel accent colours: the Developer Console reads green, the Log Viewer orange.
+## Panel accent colours: the Dev Console reads green, the Log Viewer orange.
 const DEV_GREEN: Color = Color("#5CE65C")
 const LOG_ORANGE: Color = Color("#FF9A3C")
 
@@ -149,8 +149,8 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	bottom_bar.add_child(back_btn)
 
-	# The same top bar carried by every title screen — but this one suppresses its own ">"
-	# Developer Console button so the console can't recursively reopen itself.
+	# The same top bar carried by every title screen — but this one suppresses its own ">_"
+	# Dev Console button so the console can't recursively reopen itself.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.show_dev_console_button = false
 	add_child(profile_bar)
@@ -159,12 +159,12 @@ func _build_ui() -> void:
 	_page_area.resized.connect(_layout_pages)
 	_layout_pages.call_deferred()
 
-## Builds the Developer Console panel: a green title, the scrolling output terminal, and the
+## Builds the Dev Console panel: a green title, the scrolling output terminal, and the
 ## green command line beneath it.
 func _build_console_page() -> Control:
 	var page: VBoxContainer = VBoxContainer.new()
 	page.add_theme_constant_override("separation", 16)
-	page.add_child(_build_heading_line("DEVELOPER CONSOLE", DEV_GREEN, PAGE_CONSOLE))
+	page.add_child(_build_heading_line("DEV CONSOLE", DEV_GREEN, PAGE_CONSOLE))
 
 	# The scrolling output log sits in a bordered dark panel so it reads as a terminal screen.
 	var screen: PanelContainer = PanelContainer.new()
@@ -289,7 +289,7 @@ func _mono_font() -> Font:
 	return font
 
 ## Dark, coloured-border panel behind a terminal's output log. The border and fill are passed in
-## so the green Developer Console and the orange Log Viewer share one builder.
+## so the green Dev Console and the orange Log Viewer share one builder.
 func _make_screen_style(border: Color, bg: Color) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = bg
@@ -477,7 +477,7 @@ func _cmd_help() -> void:
 # ---------------------------------------------------------------------------
 
 func _print_welcome() -> void:
-	_echo("[color=#5CE65C]FestQuest 2027 — Developer Console[/color]")
+	_echo("[color=#5CE65C]FestQuest 2027 — Dev Console[/color]")
 	_echo("Type [color=#FFD24A]help[/color] for the command list. Press [color=#FFD24A]E[/color] for the Log Viewer.")
 	_echo("")
 

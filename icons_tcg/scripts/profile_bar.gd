@@ -22,13 +22,13 @@ func _profile() -> Node:
 ## resolved by convention, so there is no hand-maintained name/path table to drift.
 const COMMON_DECK_DIR: String = "res://shared/data/decks/common/"
 
-## The deck builder scene the Shop button opens (on its Shop tab). The Deck Builder tab of the
-## same scene, the Deck Editor, and the Card Editor are the other three EditorNavBar destinations.
+## The deck builder scene the Shop button opens. It hosts three of the four EditorNavBar views as
+## in-scene tabs — Shop, Deck Builder, and Deck Editor — so switching between them never reloads
+## the card catalogue. The Card Editor is the only other view, and it lives in its own scene.
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
-const DECK_EDITOR_PATH: String = "res://icons_tcg/scenes/deck_editor.tscn"
 const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 
-## The Developer Console scene the ">" dev button opens (a full-screen overlay above the menu).
+## The Dev Console scene the ">_" dev button opens (a full-screen overlay above the menu).
 const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
 
 ## The Player Profile scene the profile row (username + picture) opens as a full-screen
@@ -41,7 +41,7 @@ const USERNAME_COLOR: Color = Color(0.8, 0.8, 0.82)
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 ## Brighter gold used for the lit/hover state of the Shop button and profile row.
 const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
-## Green used for the ">" Developer Console button (border + text), brighter on hover.
+## Green used for the ">_" Dev Console button (border + text), brighter on hover.
 const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
 const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
 ## Profile picture frame border colour at rest (gold on hover).
@@ -71,7 +71,7 @@ var _shop_button: PanelContainer = null
 var _shop_label: Label = null
 ## The doubloon count, shown in its own gold-bordered panel centered across the bar.
 var _doubloon_count_label: Label = null
-## The ">" Developer Console button (left of the Shop button). Black fill, green border + text.
+## The ">_" Dev Console button (left of the Shop button). Black fill, green border + text.
 ## Shown only when the Mods submenu has toggled the dev console on (via DevTools) AND this bar
 ## allows it (show_dev_console_button) — hidden by default.
 var _dev_console_button: PanelContainer = null
@@ -87,8 +87,8 @@ var navigation_enabled: bool = true
 ## opening a fresh overlay from a nested bar would stack duplicates (and reload the ~10s catalogue).
 var shop_navigation_enabled: bool = true
 
-## When false, the ">" Developer Console button is never shown on this bar, regardless of the
-## DevTools toggle. Set false on the ProfileBar that lives INSIDE the Developer Console so it
+## When false, the ">_" Dev Console button is never shown on this bar, regardless of the
+## DevTools toggle. Set false on the ProfileBar that lives INSIDE the Dev Console so it
 ## can't recursively reopen itself.
 var show_dev_console_button: bool = true
 
@@ -100,7 +100,7 @@ var _player_profile_overlay: Control = null
 ## menu). One of the four views — Shop, Deck Builder, Deck Editor, Card Editor — swapped in place
 ## as the nav bar requests another. This ProfileBar is the host that owns and swaps it.
 var _editor_overlay: Control = null
-## The Developer Console opened by the ">" dev button (full-screen overlay above the menu).
+## The Dev Console opened by the ">_" dev button (full-screen overlay above the menu).
 var _dev_console_overlay: Control = null
 
 func _ready() -> void:
@@ -202,21 +202,21 @@ func _build_bar() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
 
-	# --- Right edge, left of the Shop button: the ">" Developer Console button (black fill,
+	# --- Right edge, left of the Shop button: the ">_" Dev Console button (black fill,
 	# green border + text). Hidden unless the Mods submenu has toggled the dev console on. ---
 	_dev_console_button = PanelContainer.new()
 	_dev_console_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_dev_console_button.tooltip_text = "Open the Developer Console"
+	_dev_console_button.tooltip_text = "Open the Dev Console"
 	_dev_console_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(DEV_CONSOLE_GREEN))
-	# A click opens the Developer Console; hovering lifts the border to the brighter green.
+	# A click opens the Dev Console; hovering lifts the border to the brighter green.
 	_dev_console_button.gui_input.connect(_on_dev_console_button_input)
 	_dev_console_button.mouse_entered.connect(_on_dev_console_hover.bind(true))
 	_dev_console_button.mouse_exited.connect(_on_dev_console_hover.bind(false))
 	bar.add_child(_dev_console_button)
 
-	# The ">" glyph reads in green with a black text border, at the full Shop title size.
-	_dev_console_label = _make_shop_text(">", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
+	# The ">_" glyph reads in green with a black text border, at the full Shop title size.
+	_dev_console_label = _make_shop_text(">_", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
 	_dev_console_button.add_child(_dev_console_label)
 
 	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
@@ -326,7 +326,7 @@ func _shop_button_style(border: Color) -> StyleBoxFlat:
 	style.content_margin_bottom = 8
 	return style
 
-## Black-filled, green-bordered stylebox for the ">" Developer Console button (border colour
+## Black-filled, green-bordered stylebox for the ">_" Dev Console button (border colour
 ## varies by state). Matches the Shop button's shape, but black fill and a green border.
 func _dev_console_button_style(border: Color) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -365,7 +365,7 @@ func _on_shop_hover(hovering: bool) -> void:
 	if _shop_button != null:
 		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
 
-## Lifts the dev-console button's panel border to the brighter green on hover. The ">" stays
+## Lifts the dev-console button's panel border to the brighter green on hover. The ">_" stays
 ## green in every state.
 func _on_dev_console_hover(hovering: bool) -> void:
 	var color: Color = DEV_CONSOLE_GREEN_BRIGHT if hovering else DEV_CONSOLE_GREEN
@@ -373,23 +373,23 @@ func _on_dev_console_hover(hovering: bool) -> void:
 		_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(color))
 
 # ---------------------------------------------------------------------------
-# Developer Console (">" button — visibility gated by the Mods submenu toggle)
+# Dev Console (">_" button — visibility gated by the Mods submenu toggle)
 # ---------------------------------------------------------------------------
 
 func _on_dev_console_visible_changed(_button_visible: bool) -> void:
 	_update_dev_console_button_visibility()
 
-## Shows the ">" button only when this bar allows it AND the global DevTools toggle is on.
+## Shows the ">_" button only when this bar allows it AND the global DevTools toggle is on.
 func _update_dev_console_button_visibility() -> void:
 	if _dev_console_button != null:
 		_dev_console_button.visible = show_dev_console_button and DevTools.is_button_visible()
 
-## Opens the Developer Console on a left click of the ">" button.
+## Opens the Dev Console on a left click of the ">_" button.
 func _on_dev_console_button_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_open_dev_console()
 
-## Opens the Developer Console as a full-screen overlay above the current menu (the same pattern
+## Opens the Dev Console as a full-screen overlay above the current menu (the same pattern
 ## the Shop button uses for the deck builder). Closing it returns to whatever screen was showing.
 func _open_dev_console() -> void:
 	if _dev_console_overlay != null:
@@ -413,9 +413,10 @@ func _close_dev_console() -> void:
 #
 # The Shop button opens the deck builder on its Shop tab; from there the shared EditorNavBar can
 # request any of the four views. This ProfileBar is the host: it owns a single overlay and swaps
-# it in place whenever a view's controller re-emits nav_requested. Shop <-> Deck Builder is a tab
-# switch handled inside the deck builder (so the ~10s card catalogue isn't reloaded); the other
-# transitions free the current overlay and load the target scene.
+# it in place whenever a view's controller re-emits nav_requested. Shop, Deck Builder, and Deck
+# Editor are three tabs of the one deck builder scene, so switching between them is an in-place tab
+# swap that never reloads the ~10s card catalogue; only the Card Editor (its own scene) frees the
+# current overlay and loads a new one.
 # ---------------------------------------------------------------------------
 
 ## Opens the Shop on a left click of the Shop button.
@@ -442,25 +443,35 @@ func open_editor(view: int) -> void:
 		push_warning("ProfileBar: could not load %s" % path)
 		return
 	var screen: Control = scene.instantiate()
-	# The deck builder hosts both the Shop and Deck Builder tabs — pick the tab to open on (set
-	# before add_child() so the builder's _ready() opens on the right tab).
+	# The deck builder hosts the Shop, Deck Builder, and Deck Editor tabs — pick the tab to open on
+	# (set before add_child() so the builder's _ready() opens on the right tab).
 	if screen is DeckBuilderController:
-		(screen as DeckBuilderController).start_on_shop_tab = (view == EditorNavBar.View.SHOP)
+		(screen as DeckBuilderController).start_tab = _view_to_builder_tab(view)
 	add_child(screen)
 	_editor_overlay = screen
 	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
 	screen.nav_requested.connect(open_editor)
 	screen.back_requested.connect(_close_editor)
 
-## Maps an EditorNavBar view to the scene that hosts it (Shop and Deck Builder share one scene).
+## Maps an EditorNavBar view to the scene that hosts it. Shop, Deck Builder, and Deck Editor are
+## all tabs of the one deck builder scene; only the Card Editor is a scene of its own.
 func _editor_scene_path(view: int) -> String:
 	match view:
-		EditorNavBar.View.DECK_EDITOR:
-			return DECK_EDITOR_PATH
 		EditorNavBar.View.CARD_EDITOR:
 			return CARD_EDITOR_PATH
 		_:
 			return DECK_BUILDER_PATH
+
+## Maps an EditorNavBar view to the DeckBuilderController tab it opens on (Shop / Deck Builder /
+## Deck Editor all live in that one scene).
+func _view_to_builder_tab(view: int) -> int:
+	match view:
+		EditorNavBar.View.SHOP:
+			return DeckBuilderController.Tab.SHOP
+		EditorNavBar.View.DECK_EDITOR:
+			return DeckBuilderController.Tab.DECK_EDITOR
+		_:
+			return DeckBuilderController.Tab.DECK_BUILDER
 
 func _close_editor() -> void:
 	if _editor_overlay != null:
