@@ -22,6 +22,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 SignalBus="*res://autoloads/signal_bus.gd"
+DevTools="*res://autoloads/dev_tools.gd"
 PluginLoader="*res://core/plugin_loader.gd"
 SaveOrchestrator="*res://core/save_orchestrator.gd"
 ModRegistry="*res://core/mod_registry.gd"
