@@ -93,18 +93,22 @@ var _art_grid: FlowContainer
 var _import_button: Button
 
 # -- Focus editor (authored crop) nodes --
-## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the live
-## square preview is built through ArtFocus.make_atlas() — the exact path runtime portraits use.
-## _focus_subpanel is the bordered, scrollable top sub-panel that hosts _focus_editor; its
-## visibility (not the editor's) is toggled so the whole panel collapses when there is no art.
+## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the crop box drawn
+## on the source art is the WYSIWYG (the redundant square preview was removed). Edits are STAGED in
+## _focus_pending and only written to the card on Apply, so framing never commits until the user asks.
+## _focus_subpanel is the bordered top sub-panel that hosts _focus_editor; its visibility (not the
+## editor's) is toggled so the whole panel collapses when there is no art.
 var _focus_subpanel: PanelContainer
 var _focus_editor: VBoxContainer
 var _focus_source_frame: AspectRatioContainer
 var _focus_source_rect: TextureRect
 var _focus_overlay: FocusFramingOverlay
-var _focus_result_rect: TextureRect
 var _focus_zoom_slider: HSlider
 var _focus_zoom_value: Label
+var _focus_apply_btn: Button
+## The staged framing being edited. Mirrors the card's committed art_focus until the user drags / zooms;
+## _on_focus_apply writes it back to _preview_definition.art_focus (or null when it equals identity).
+var _focus_pending: ArtFocus
 var _focus_dragging: bool = false
 
 # -- Detail view (center column) — creature-only detail (no gear column) --
@@ -147,7 +151,7 @@ const REFERENCE_FORM_WIDTH: float = 740.0
 ## A flat shrink applied on top of the width scale so the form text reads a notch smaller and the
 ## rows (dropdowns, stat spinners, labels) fit inside the 40% form column without clipping off its
 ## right edge. Tuned down from the original full-size fit, which overflowed the column.
-const FORM_FONT_SCALE: float = 0.82
+const FORM_FONT_SCALE: float = 0.74
 var _font_registry: Array[Dictionary] = []
 var _last_font_scale: float = -1.0
 
@@ -361,8 +365,9 @@ func _setup_art_grid_panel() -> void:
 
 	var art_label := Label.new()
 	art_label.text = "Card Art"
-	art_label.add_theme_font_size_override("font_size", 16)
+	art_label.add_theme_font_size_override("font_size", 15)
 	art_label.add_theme_color_override("font_color", Color.WHITE)
+	art_label.clip_text = true
 	col.add_child(art_label)
 
 	var art_tab_bar := HBoxContainer.new()
@@ -371,10 +376,12 @@ func _setup_art_grid_panel() -> void:
 
 	_core_art_tab = Button.new()
 	_core_art_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_core_art_tab.clip_text = true
 	art_tab_bar.add_child(_core_art_tab)
 
 	_my_art_tab = Button.new()
 	_my_art_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_my_art_tab.clip_text = true
 	art_tab_bar.add_child(_my_art_tab)
 
 	_art_grid_scroll = ScrollContainer.new()
@@ -382,6 +389,9 @@ func _setup_art_grid_panel() -> void:
 	_art_grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_art_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	# Re-fit the thumbnails to the panel's width whenever it changes, so the grid stays responsive to
+	# resolution changes and a row of thumbnails never spills past the panel's right edge.
+	_art_grid_scroll.resized.connect(_resize_art_thumbs)
 	col.add_child(_art_grid_scroll)
 
 	_art_grid = FlowContainer.new()
@@ -398,48 +408,48 @@ func _setup_art_grid_panel() -> void:
 # ===========================================================================
 
 ## Builds the FocusEditor block at the top of the art column: the full-art source with a draggable
-## focal overlay, a live square preview, a zoom slider, and a reset button. Hidden until a card with
-## art is selected. Every change flows through ArtFocus.make_atlas() so the preview is WYSIWYG.
+## focal overlay, a zoom slider, and Reset / Apply buttons. Hidden until a card with art is selected.
+## The crop box drawn over the source art is the WYSIWYG; the source art fills the panel responsively
+## (no fixed pixel sizes), so the whole block scales with the resolution and always fits without
+## clipping. Framing edits are STAGED — only Apply writes them onto the card definition.
 func _setup_focus_editor() -> void:
-	# Top sub-panel: a bordered, scrollable region holding the crop-framing editor. The
-	# ScrollContainer means a tall framing editor never clips inside the column — it scrolls. The
-	# whole sub-panel is hidden until a card with art is selected, so the art grid below takes the
-	# full column height until then (and the focus editor can never overlay the grid).
+	# Top sub-panel: a bordered region holding the crop-framing editor, hidden until a card with art is
+	# selected (so the art grid below takes the full column height until then, and the focus editor can
+	# never overlay the grid). The editor fills this panel directly — its dominant element (the source
+	# art) is an AspectRatioContainer that fits inside whatever space it is given, so the block adapts to
+	# the panel's height instead of overflowing it; no ScrollContainer is needed.
 	_focus_subpanel = PanelContainer.new()
 	_focus_subpanel.add_theme_stylebox_override("panel", _art_subpanel_style())
 	_focus_subpanel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_subpanel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_focus_subpanel.size_flags_stretch_ratio = 1.0
+	_focus_subpanel.clip_contents = true
 	_focus_subpanel.visible = false
 	_art_column.add_child(_focus_subpanel)
 
-	var focus_scroll := ScrollContainer.new()
-	focus_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	focus_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	focus_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	focus_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_focus_subpanel.add_child(focus_scroll)
-
 	_focus_editor = VBoxContainer.new()
 	_focus_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_focus_editor.add_theme_constant_override("separation", 6)
-	focus_scroll.add_child(_focus_editor)
+	_focus_subpanel.add_child(_focus_editor)
 
 	var header := Label.new()
 	header.text = "Crop Framing"
-	header.add_theme_font_size_override("font_size", 16)
+	header.add_theme_font_size_override("font_size", 15)
 	header.add_theme_color_override("font_color", Color.WHITE)
+	header.clip_text = true
 	_focus_editor.add_child(header)
 
-	# Source art with the draggable focal overlay. AspectRatioContainer keeps the art's native shape
-	# so overlay coordinates map straight to source-normalized space (no per-axis distortion).
+	# Source art with the draggable focal overlay. AspectRatioContainer (STRETCH_FIT) keeps the art's
+	# native shape AND always fits inside its box, so the art can never clip; SIZE_EXPAND_FILL lets it
+	# absorb whatever height the panel has left after the small rows below. A small minimum height keeps
+	# it from collapsing entirely when the panel is very short.
 	_focus_source_frame = AspectRatioContainer.new()
 	_focus_source_frame.ratio = 1.0  # replaced with sw/sh on card load
 	_focus_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	_focus_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# A fixed height so the source art always shows at a usable size inside the scroll (a bare
-	# AspectRatioContainer would collapse to zero height there).
-	_focus_source_frame.custom_minimum_size = Vector2(0, 200)
+	_focus_source_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_source_frame.custom_minimum_size = Vector2(0, 80)
 	_focus_editor.add_child(_focus_source_frame)
 
 	_focus_source_rect = TextureRect.new()
@@ -453,33 +463,13 @@ func _setup_focus_editor() -> void:
 	_focus_overlay.focus_changed.connect(_on_focus_point_changed)
 	_focus_source_rect.add_child(_focus_overlay)
 
-	var result_label := Label.new()
-	result_label.text = "Square preview"
-	result_label.add_theme_font_size_override("font_size", 12)
-	result_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	_focus_editor.add_child(result_label)
-
-	# Live square result — the same atlas the runtime portraits will display.
-	var result_frame := AspectRatioContainer.new()
-	result_frame.ratio = 1.0
-	result_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	result_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# A fixed height too, for the same reason as the source frame (no collapse inside the scroll).
-	result_frame.custom_minimum_size = Vector2(0, 140)
-	_focus_editor.add_child(result_frame)
-
-	_focus_result_rect = TextureRect.new()
-	_focus_result_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	_focus_result_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_focus_result_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	result_frame.add_child(_focus_result_rect)
-
 	var zoom_row := HBoxContainer.new()
 	zoom_row.add_theme_constant_override("separation", 6)
 	_focus_editor.add_child(zoom_row)
 
 	var zoom_label := Label.new()
 	zoom_label.text = "Zoom"
+	zoom_label.add_theme_font_size_override("font_size", 13)
 	zoom_label.add_theme_color_override("font_color", Color.WHITE)
 	zoom_row.add_child(zoom_label)
 
@@ -489,21 +479,43 @@ func _setup_focus_editor() -> void:
 	_focus_zoom_slider.step = 0.05
 	_focus_zoom_slider.value = 1.0
 	_focus_zoom_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_zoom_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_focus_zoom_slider.value_changed.connect(_on_focus_zoom_changed)
 	zoom_row.add_child(_focus_zoom_slider)
 
 	_focus_zoom_value = Label.new()
 	_focus_zoom_value.text = "1.00"
+	_focus_zoom_value.add_theme_font_size_override("font_size", 13)
 	_focus_zoom_value.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	zoom_row.add_child(_focus_zoom_value)
 
-	var reset_btn := Button.new()
-	reset_btn.text = "Reset framing"
-	reset_btn.pressed.connect(_on_focus_reset)
-	_focus_editor.add_child(reset_btn)
+	# Reset / Apply share a row; both expand to fill the width and clip their text so neither ever spills
+	# past the narrow column. Apply is the only thing that commits the framing to the card definition.
+	var button_row := HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 6)
+	_focus_editor.add_child(button_row)
 
-## Points the focus editor at the currently selected art and the preview card's ArtFocus. Hides the
-## whole block when there is no art to frame.
+	var reset_btn := Button.new()
+	reset_btn.text = "Reset"
+	reset_btn.add_theme_font_size_override("font_size", 13)
+	reset_btn.clip_text = true
+	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_btn.pressed.connect(_on_focus_reset)
+	button_row.add_child(reset_btn)
+
+	_focus_apply_btn = Button.new()
+	_focus_apply_btn.text = "Apply"
+	_focus_apply_btn.add_theme_font_size_override("font_size", 13)
+	_focus_apply_btn.clip_text = true
+	_focus_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_palette(_focus_apply_btn,
+		Color(0.18, 0.42, 0.22), Color(0.24, 0.54, 0.28), Color(0.13, 0.32, 0.16), Color(0.16, 0.18, 0.16))
+	_focus_apply_btn.pressed.connect(_on_focus_apply)
+	button_row.add_child(_focus_apply_btn)
+
+## Points the focus editor at the currently selected art and the card's committed ArtFocus. Seeds the
+## staged _focus_pending from the committed framing so dragging starts where the saved crop left off,
+## and hides the whole block when there is no art to frame.
 func _refresh_focus_editor() -> void:
 	if _focus_editor == null or _focus_subpanel == null:
 		return
@@ -519,52 +531,77 @@ func _refresh_focus_editor() -> void:
 	_focus_source_frame.ratio = (sw / sh) if sh > 0.0 else 1.0
 	_focus_source_rect.texture = _selected_art_texture
 
-	var fp := Vector2(0.5, 0.5)
-	var z := 1.0
+	# Seed the staged framing from whatever is committed on the card (identity when unset).
+	_focus_pending = _committed_focus_copy()
+
+	_focus_zoom_slider.set_value_no_signal(_focus_pending.zoom)
+	_focus_zoom_value.text = "%.2f" % _focus_pending.zoom
+	_focus_overlay.set_framing(Vector2(sw, sh), _focus_pending.focal_point, _focus_pending.zoom)
+	_update_focus_apply_enabled()
+
+## A fresh ArtFocus copying the card's currently committed framing (identity defaults when none is set).
+## Used to seed the staged edit and to compare against it so Apply only lights up on real changes.
+func _committed_focus_copy() -> ArtFocus:
+	var copy := ArtFocus.new()
 	if _preview_definition.art_focus != null:
-		fp = _preview_definition.art_focus.focal_point
-		z = _preview_definition.art_focus.zoom
+		copy.focal_point = _preview_definition.art_focus.focal_point
+		copy.zoom = _preview_definition.art_focus.zoom
+	return copy
 
-	_focus_zoom_slider.set_value_no_signal(z)
-	_focus_zoom_value.text = "%.2f" % z
-	_focus_overlay.set_framing(Vector2(sw, sh), fp, z)
-	_rebuild_focus_result()
+## True when a framing equals the identity crop (centered, no zoom) — i.e. nothing worth persisting.
+func _focus_is_identity(focus: ArtFocus) -> bool:
+	return focus == null or (focus.focal_point == Vector2(0.5, 0.5) and is_equal_approx(focus.zoom, 1.0))
 
-## Rebuilds the live square preview through the shared resolver (WYSIWYG with runtime portraits).
-func _rebuild_focus_result() -> void:
-	if _focus_result_rect == null:
+## Enables Apply only when the staged framing differs from what is committed on the card, so the button
+## visibly signals "you have unsaved framing changes" and reads as a no-op otherwise.
+func _update_focus_apply_enabled() -> void:
+	if _focus_apply_btn == null:
 		return
-	_focus_result_rect.texture = ArtFocus.make_atlas(_selected_art_texture, _preview_definition.art_focus)
-
-## Instantiates _preview_definition.art_focus on first authored edit (kept null until then so unset
-## cards stay clean and resolve to the centered identity crop).
-func _ensure_art_focus() -> void:
-	if _preview_definition.art_focus == null:
-		_preview_definition.art_focus = ArtFocus.new()
+	var committed := _committed_focus_copy()
+	var changed := _focus_pending == null or _focus_pending.focal_point != committed.focal_point \
+		or not is_equal_approx(_focus_pending.zoom, committed.zoom)
+	_focus_apply_btn.disabled = not changed
 
 func _on_focus_point_changed(focal_point: Vector2) -> void:
-	_ensure_art_focus()
-	_preview_definition.art_focus.focal_point = focal_point
-	_rebuild_focus_result()
+	if _focus_pending == null:
+		_focus_pending = _committed_focus_copy()
+	_focus_pending.focal_point = focal_point
+	_update_focus_apply_enabled()
 
 func _on_focus_zoom_changed(value: float) -> void:
-	_ensure_art_focus()
-	_preview_definition.art_focus.zoom = value
+	if _focus_pending == null:
+		_focus_pending = _committed_focus_copy()
+	_focus_pending.zoom = value
 	_focus_zoom_value.text = "%.2f" % value
 	if _selected_art_texture != null:
 		var src := Vector2(float(_selected_art_texture.get_width()), float(_selected_art_texture.get_height()))
-		_focus_overlay.set_framing(src, _preview_definition.art_focus.focal_point, value)
-	_rebuild_focus_result()
+		_focus_overlay.set_framing(src, _focus_pending.focal_point, value)
+	_update_focus_apply_enabled()
 
-## Resets framing to identity. art_focus is nulled so the saved .tres / cards.json stay clean.
+## Stages a reset to the identity crop (centered, no zoom). Like every other edit here, it does not
+## touch the card until Apply is pressed — it only updates the staged framing and the overlay.
 func _on_focus_reset() -> void:
-	_preview_definition.art_focus = null
+	_focus_pending = ArtFocus.new()  # identity defaults: focal (0.5, 0.5), zoom 1.0
 	_focus_zoom_slider.set_value_no_signal(1.0)
 	_focus_zoom_value.text = "1.00"
 	if _selected_art_texture != null:
 		var src := Vector2(float(_selected_art_texture.get_width()), float(_selected_art_texture.get_height()))
 		_focus_overlay.set_framing(src, Vector2(0.5, 0.5), 1.0)
-	_rebuild_focus_result()
+	_update_focus_apply_enabled()
+
+## Commits the staged framing onto the card definition. Identity framing is stored as null so the saved
+## .tres / cards.json stay clean. This is the only path that writes the focal point / zoom to the card,
+## so framing never persists until the user clicks Apply.
+func _on_focus_apply() -> void:
+	if _focus_pending == null or _focus_is_identity(_focus_pending):
+		_preview_definition.art_focus = null
+	else:
+		var committed := ArtFocus.new()
+		committed.focal_point = _focus_pending.focal_point
+		committed.zoom = _focus_pending.zoom
+		_preview_definition.art_focus = committed
+	_refresh_all_previews()
+	_update_focus_apply_enabled()
 
 ## Nulls art_focus when it equals the exact identity defaults, keeping persisted data clean.
 func _normalize_art_focus() -> void:
@@ -750,7 +787,7 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown = OptionButton.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
-	_reg_font(_guild_dropdown, 26)
+	_reg_option(_guild_dropdown, 26)
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -772,7 +809,7 @@ func _build_identity_section() -> VBoxContainer:
 	_type_dropdown.add_item("Icon", Constants.CardClass.ICON)
 	_type_dropdown.add_item("Gear", Constants.CardClass.GEAR)
 	_type_dropdown.add_item("Special", Constants.CardClass.SPECIAL)
-	_reg_font(_type_dropdown, 26)
+	_reg_option(_type_dropdown, 26)
 	_type_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.card_class = _type_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -785,7 +822,7 @@ func _build_identity_section() -> VBoxContainer:
 	_rarity_dropdown.add_item("Odd", Constants.Rarity.ODD)
 	_rarity_dropdown.add_item("Rare", Constants.Rarity.RARE)
 	_rarity_dropdown.add_item("Exotic", Constants.Rarity.EXOTIC)
-	_reg_font(_rarity_dropdown, 26)
+	_reg_option(_rarity_dropdown, 26)
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -798,7 +835,7 @@ func _build_identity_section() -> VBoxContainer:
 	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
 	_living_dropdown.add_item("Mech", Constants.LivingType.MECH)
-	_reg_font(_living_dropdown, 26)
+	_reg_option(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -810,7 +847,7 @@ func _build_identity_section() -> VBoxContainer:
 	_season_dropdown = OptionButton.new()
 	for s: int in Constants.Season.values():
 		_season_dropdown.add_item(Constants.Season.keys()[s], s)
-	_reg_font(_season_dropdown, 26)
+	_reg_option(_season_dropdown, 26)
 	# Default to MOD
 	for i: int in range(_season_dropdown.get_item_count()):
 		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
@@ -976,6 +1013,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.description_input.placeholder_text = "Ability description..."
 	data.description_input.text = "A standard attack." if is_attack else "A standard defense."
 	data.description_input.custom_minimum_size.y = 56
+	# Wrap at the field's edge so a long description stays inside the narrow stance panel rather than
+	# scrolling sideways or clipping off its right edge.
+	data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(data.description_input, 22)
 	data.description_input.text_changed.connect(func(): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(data.description_input)
@@ -984,7 +1024,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_font(data.element, 24)
+	_reg_option(data.element, 24)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", data.element))
 
@@ -993,7 +1033,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ele_chance.min_value = 0
 	data.ele_chance.max_value = 100
 	data.ele_chance.suffix = "%"
-	data.ele_chance.custom_minimum_size.x = 110
+	data.ele_chance.custom_minimum_size.x = 78
 	_reg_font(data.ele_chance, 24)
 	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
@@ -1002,7 +1042,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type = OptionButton.new()
 	data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_reg_font(data.atk_type, 24)
+	_reg_option(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
@@ -1030,7 +1070,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_font(data.keyword, 24)
+	_reg_option(data.keyword, 24)
 	data.keyword.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
@@ -1112,6 +1152,8 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.description_input.placeholder_text = "Ability description..."
 	_class_data.description_input.text = "A passive ability unique to this creature."
 	_class_data.description_input.custom_minimum_size.y = 56
+	# Wrap at the field's edge so a long description stays inside the form column.
+	_class_data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(_class_data.description_input, 22)
 	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_class_data.description_input)
@@ -1120,7 +1162,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_font(_class_data.element, 24)
+	_reg_option(_class_data.element, 24)
 	_class_data.element.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", _class_data.element))
 
@@ -1129,7 +1171,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.ele_chance.min_value = 0
 	_class_data.ele_chance.max_value = 100
 	_class_data.ele_chance.suffix = "%"
-	_class_data.ele_chance.custom_minimum_size.x = 110
+	_class_data.ele_chance.custom_minimum_size.x = 78
 	_reg_font(_class_data.ele_chance, 24)
 	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
@@ -1138,7 +1180,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.atk_type = OptionButton.new()
 	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_reg_font(_class_data.atk_type, 24)
+	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
 
@@ -1163,7 +1205,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_font(_class_data.keyword, 24)
+	_reg_option(_class_data.keyword, 24)
 	_class_data.keyword.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
 
@@ -1223,6 +1265,8 @@ func _build_flavor_section() -> VBoxContainer:
 	_flavor_input = TextEdit.new()
 	_flavor_input.placeholder_text = "Enter flavor text..."
 	_flavor_input.custom_minimum_size.y = 70
+	# Wrap at the field's edge so long flavor text stays inside the form column.
+	_flavor_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(_flavor_input, 22)
 	_flavor_input.text_changed.connect(func():
 		_preview_definition.flavor_text = _flavor_input.text
@@ -1267,6 +1311,8 @@ func _setup_art_tabs() -> void:
 
 	_import_button.text = "Import Image"
 	_import_button.add_theme_font_size_override("font_size", 13)
+	_import_button.clip_text = true
+	_import_button.size_flags_horizontal = Control.SIZE_FILL
 	_import_button.disabled = false
 	_import_button.pressed.connect(_on_import_pressed)
 
@@ -1296,7 +1342,7 @@ func _populate_core_art() -> void:
 
 		var thumb := TextureRect.new()
 		thumb.texture = texture
-		thumb.custom_minimum_size = Vector2(80, 54)
+		thumb.custom_minimum_size = Vector2(96, 65)  # fallback; _resize_art_thumbs fits it to the panel
 		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		thumb.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1313,6 +1359,9 @@ func _populate_core_art() -> void:
 		thumb.mouse_exited.connect(func(): thumb.modulate = Color.WHITE)
 
 		_art_grid.add_child(thumb)
+
+	# Fit the freshly added thumbnails to the panel once it has laid out.
+	_resize_art_thumbs.call_deferred()
 
 func _populate_custom_art() -> void:
 	for child: Node in _art_grid.get_children():
@@ -1346,7 +1395,7 @@ func _populate_custom_art() -> void:
 
 				var thumb := TextureRect.new()
 				thumb.texture = texture
-				thumb.custom_minimum_size = Vector2(80, 54)
+				thumb.custom_minimum_size = Vector2(96, 65)  # fallback; _resize_art_thumbs fits it to the panel
 				thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 				thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				thumb.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1373,6 +1422,31 @@ func _populate_custom_art() -> void:
 		placeholder.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
 		placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_art_grid.add_child(placeholder)
+
+	# Fit the freshly added thumbnails to the panel once it has laid out.
+	_resize_art_thumbs.call_deferred()
+
+## Sizes every art thumbnail to a fraction of the grid's current width so the grid always shows a tidy
+## set of columns that scale with the resolution and never spill past the panel's right edge (horizontal
+## scrolling is disabled, so any overflow would clip). The card-art aspect (756×512) is preserved so the
+## thumbnails read as little card crops. Re-run on every panel resize and after each (re)populate.
+func _resize_art_thumbs() -> void:
+	if _art_grid == null or _art_grid_scroll == null:
+		return
+	# Reserve room for the vertical scrollbar so a full row never gets pushed under it and clipped.
+	var avail: float = _art_grid_scroll.size.x - 16.0
+	if avail <= 0.0:
+		return
+	var hsep: float = float(_art_grid.get_theme_constant("h_separation"))
+	var cols: int = clampi(int(avail / 120.0), 2, 4)
+	var thumb_w: float = floorf((avail - hsep * float(cols - 1)) / float(cols))
+	if thumb_w < 1.0:
+		return
+	var thumb_h: float = floorf(thumb_w * (512.0 / 756.0))
+	var target := Vector2(thumb_w, thumb_h)
+	for child: Node in _art_grid.get_children():
+		if child is TextureRect:
+			(child as TextureRect).custom_minimum_size = target
 
 func _on_import_pressed() -> void:
 	var dialog := FileDialog.new()
@@ -1442,6 +1516,20 @@ func _reg_font(node: Control, base_size: int) -> Control:
 	_font_registry.append({"node": node, "base": base_size})
 	node.add_theme_font_size_override("font_size", base_size)
 	return node
+
+## Registers a form OptionButton for responsive sizing AND makes it shrink to its column instead of
+## reserving the width of its longest item. By default an OptionButton sizes itself to fit_to_longest_item,
+## so a dropdown of long guild / element / keyword names forces the whole form wider than the 40% column;
+## with horizontal scrolling disabled that overflow is simply clipped off the panel's right edge. Turning
+## that off and clipping the button text lets the dropdown fill the width it is given and shrink with the
+## column, so the selected value stays inside the panel rather than pushing content past its edge.
+func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
+	ob.fit_to_longest_item = false
+	ob.clip_text = true
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob.custom_minimum_size.x = 0
+	_reg_font(ob, base_size)
+	return ob
 
 ## Re-scales every registered control's font to the form column's current width, so all form text
 ## stays proportional as the window resizes. Guarded on the scale so the relayout it triggers (taller
