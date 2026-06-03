@@ -595,9 +595,13 @@ func can_attack() -> bool:
 		and not is_frozen
 		and lost_turn_count <= 0)
 
-## Returns true if this creature can be targeted by attacks.
+## Returns true if this creature can be targeted by attacks, specials, or gear.
 func can_be_targeted() -> bool:
 	if creature_state == Constants.CreatureState.PORTAL:
+		return false
+	# UNTARGETABLE: nothing may be aimed at this creature while the keyword is active
+	# (e.g. Scraphopper's Burrow, granted in DEFENSE stance).
+	if is_untargetable():
 		return false
 	# STEALTH_100: untargetable on first turn after spawning
 	if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
@@ -606,6 +610,20 @@ func can_be_targeted() -> bool:
 	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
 		return false
 	return true
+
+## Returns true while this creature cannot be targeted by attacks, specials, or gear.
+## Two sources:
+##  - the UNTARGETABLE keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability,
+##    so it only applies in DEFENSE stance — a top-level or class UNTARGETABLE always applies); and
+##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (it spends a turn
+##    in PORTAL then a turn SLEEPING before waking), so opponents can't snipe it while it sleeps.
+##    Minions stay targetable while sleeping.
+func is_untargetable() -> bool:
+	if has_active_stance_keyword(&"UNTARGETABLE"):
+		return true
+	if definition.card_class == Constants.CardClass.ICON and creature_state != Constants.CreatureState.AWAKE:
+		return true
+	return false
 
 ## Returns true if the card still has positive HP.
 func is_alive() -> bool:

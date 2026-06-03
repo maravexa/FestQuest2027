@@ -22,6 +22,8 @@ keyword = &"HASTE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Burrow"
+description = "untargetable while defending — no attacks, specials, or gear can be used on it"
+keyword = &"UNTARGETABLE"
 speed_modifier = -1
 
 [resource]

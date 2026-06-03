@@ -20,8 +20,8 @@ enum Stance {
 }
 
 enum CreatureState {
-	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet.
-	SLEEPING = 1,  # Summoning sickness; face-up, can be targeted but cannot target.
+	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet (Icons only).
+	SLEEPING = 1,  # Summoning sickness; face-up, cannot target. Minions are targetable; sleeping Icons are NOT (untargetable until AWAKE — see TCGCardInstance.is_untargetable()).
 	AWAKE    = 2,  # Fully active; can target and be targeted.
 }
 
@@ -103,7 +103,7 @@ const DECK_RULES: Dictionary = {
 const KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM", &"UNTARGETABLE",
 	# Imperial Legion
 	&"COMPANION", &"PACK_LEADER", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
@@ -152,7 +152,7 @@ const KEYWORDS: Array[StringName] = [
 const ALL_KEYWORDS: Array[StringName] = [
 	# Spec keywords
 	&"FURY", &"ACROBAT", &"RALLY", &"LOOT", &"BODY_DOUBLE", &"DIRECT",
-	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM",
+	&"BURN_ON_HIT", &"DODGE", &"TAUNT", &"MOMENTUM", &"UNTARGETABLE",
 	# Imperial Legion
 	&"COMPANION", &"PACK_LEADER", &"FORMATION", &"BOUNTY_HUNTER",
 	&"LAUNCHER", &"LAUNCHABLE", &"UNDEAD_BANE", &"COMMAND", &"INSPIRE", &"VALOR", &"PARRY",
