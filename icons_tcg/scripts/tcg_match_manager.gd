@@ -1309,7 +1309,10 @@ func _resume_free_order_combat(last_attacker: TCGCardInstance) -> void:
 func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
 	for creature: TCGCardInstance in board_state.get_all_creatures(true):
-		if creature.can_attack():
+		# can_act_in_combat() (not can_attack()) so a board of only burrowed creatures still gets a
+		# combat phase — the player can surface them to ATTACK stance and strike. Without this the
+		# phase is skipped because a burrowed creature returns false from can_attack().
+		if creature.can_act_in_combat():
 			result.append(creature)
 	return result
 

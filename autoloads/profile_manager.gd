@@ -36,13 +36,19 @@ const ACTIVE_FILE: String = "user://profiles/_active.json"
 ## CampaignMainController.TIERS), and it is unlocked exactly when that bounty rarity unlocks
 ## (StatsMgr.is_tier_unlocked). The bronze "common" banner is the always-unlocked default a
 ## fresh profile starts with.
+##
+## "color" tints the fill (and is the default border colour). An optional "border" overrides just
+## the frame colour while keeping the fill tint — the two premium banners (Exotic, Tournament) wear
+## a gold frame (MenuStyle.COIN_GOLD #FFD24A) over their purple/red fill. Use get_banner_border() to
+## resolve the effective frame colour (falls back to "color" when no override is set).
 const DEFAULT_BANNER: StringName = &"common"
+const BANNER_GOLD_BORDER: Color = Color("#FFD24A")  # premium gold frame (matches MenuStyle.COIN_GOLD)
 const BANNERS: Array[Dictionary] = [
 	{"id": &"common", "label": "Common", "color": Color("#CD7F32")},      # bronze
 	{"id": &"odd", "label": "Odd", "color": Color("#AAB2BD")},            # silver
 	{"id": &"rare", "label": "Rare", "color": Color("#E8B923")},          # gold
-	{"id": &"exotic", "label": "Exotic", "color": Color("#8E44AD")},      # purple
-	{"id": &"tournament", "label": "Tournament", "color": Color("#C0392B")},  # red
+	{"id": &"exotic", "label": "Exotic", "color": Color("#8E44AD"), "border": BANNER_GOLD_BORDER},      # purple fill, gold frame
+	{"id": &"tournament", "label": "Tournament", "color": Color("#C0392B"), "border": BANNER_GOLD_BORDER},  # red fill, gold frame
 ]
 
 ## Campaign wins (against a given Season 25 faction) required to unlock that faction's banner.
@@ -115,6 +121,14 @@ func get_banners() -> Array[Dictionary]:
 	var all: Array[Dictionary] = BANNERS.duplicate(true)
 	all.append_array(_faction_banners())
 	return all
+
+## The effective frame colour for a banner: its "border" override when present (Exotic and
+## Tournament wear a gold frame), otherwise its fill "color". Falls back to bronze for an unknown id.
+func get_banner_border(banner_id: StringName) -> Color:
+	for banner: Dictionary in get_banners():
+		if banner["id"] == banner_id:
+			return banner.get("border", banner["color"]) as Color
+	return Color("#CD7F32")
 
 ## The Season 25 faction banners, built from the Constants guild palette. Each mirrors a rarity
 ## banner's shape ({id, label, color}) plus the unlock data ({faction, wins}) consumed by
