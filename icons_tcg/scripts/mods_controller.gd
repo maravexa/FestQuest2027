@@ -102,14 +102,16 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	column.add_child(back_btn)
 
-	# One responsive font size shared across EVERY button, sized to FILL the buttons vertically. The
-	# plain-text buttons (Sandbox / Back) are measured by their box; the toggle buttons render their
-	# text through a child label (so the label and the ON/OFF indicator never overlap), so those
-	# labels are measured too. A single height fit over all of them picks the size that fills the
-	# shortest button and applies it uniformly, so the text grows to fill each tall menu button rather
-	# than reading small. Width is not a constraint — every button/label clips its text instead.
+	# One responsive font size shared across EVERY button, sized to FILL the buttons vertically — the
+	# same large, button-filling read the main menu's buttons have. The plain-text buttons (Sandbox /
+	# Back) are measured by their box; the toggle buttons render their text through a child label (so
+	# the label and the ON/OFF indicator never overlap), so those labels are measured too. A single
+	# height fit over all of them picks the size that fills the shortest button and applies it
+	# uniformly. The 1.18 fill ratio lets the uppercase glyphs grow to actually span the button height
+	# (reclaiming the descender room they don't use) instead of floating mid-button; width is not a
+	# constraint — every button/label clips its text instead.
 	MenuStyle.normalize_button_and_label_fonts_to_height(
-		[sandbox_btn, back_btn], [deck_label, card_label, console_label], 160, 16)
+		[sandbox_btn, back_btn], [deck_label, card_label, console_label], 200, 16, 1.18)
 	# Lock each ON/OFF indicator to its label's font size. Connected AFTER normalize so, on every
 	# resize, the label is sized first and the indicator reads the freshly-set size (no lag).
 	for pair: Array in [[deck_label, _deck_editor_indicator], [card_label, _card_editor_indicator],

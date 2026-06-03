@@ -78,9 +78,9 @@ var _profile_pic_preview: TextureRect = null
 ## selected banner's highlight tracks the active choice.
 var _banner_row: HBoxContainer = null
 
-## The Profile tab's bottom sub-tabs (Picture / Banners / Deck Color). The Profile page is split
+## The Profile tab's bottom sub-tabs (Picture / Banners / Colors). The Profile page is split
 ## into these stacked sub-pages; only the active one shows.
-const PROFILE_SUBTABS: Array[String] = ["Picture", "Banners", "Deck Color"]
+const PROFILE_SUBTABS: Array[String] = ["Picture", "Banners", "Colors"]
 
 ## Index of the active Profile sub-tab.
 var _profile_subtab: int = 0
@@ -90,6 +90,11 @@ var _profile_subpages: Array[Control] = []
 
 ## The clickable Profile sub-tab headers, parallel to PROFILE_SUBTABS, recoloured to mark the active.
 var _profile_subtab_buttons: Array[Button] = []
+
+## The Profile sub-tab button row. It lives on the shared bottom bar (beside the Back button),
+## anchored to the left, and is shown only while the Profile tab is active — mirroring how the
+## achievement-progress readout shows only on the Achievements tab.
+var _profile_subtab_bar: Control = null
 
 ## Far-left label on the shared bottom bar showing achievement completion. Only visible while
 ## the Achievements tab is active; refreshed by _refresh_tab_buttons on every tab change.
@@ -163,15 +168,22 @@ func _build_ui() -> void:
 		_tab_area.add_child(page)
 		_tab_pages.append(page)
 
-	# Bottom bar shared by every tab: an achievement-progress readout pinned far left (shown only
-	# on the Achievements tab) and the Campaign-style Back button far right.
+	# Bottom bar shared by every tab: a far-left cluster (the achievement-progress readout, shown
+	# only on the Achievements tab, and the Profile sub-tab buttons, shown only on the Profile tab)
+	# and the Campaign-style Back button far right.
 	var bottom_bar: HBoxContainer = HBoxContainer.new()
+	bottom_bar.add_theme_constant_override("separation", 16)
 	column.add_child(bottom_bar)
 	_achievement_progress = Label.new()
 	_achievement_progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_achievement_progress.add_theme_font_size_override("font_size", 22)
 	_achievement_progress.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	bottom_bar.add_child(_achievement_progress)
+	# The Profile sub-tabs (Picture / Banners / Colors) sit on the bottom bar, anchored left beside
+	# the Back button, exactly like the achievement-progress readout. Built here (not on the Profile
+	# page) so they share the bottom bar; visibility is gated to the Profile tab by _refresh_tab_buttons.
+	_profile_subtab_bar = _build_profile_subtab_bar()
+	bottom_bar.add_child(_profile_subtab_bar)
 	var pusher: Control = Control.new()
 	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_bar.add_child(pusher)
@@ -182,6 +194,8 @@ func _build_ui() -> void:
 	bar.navigation_enabled = false
 	add_child(bar)
 
+	# Sync the Profile sub-tab selection now that its buttons exist, then colour the top tab bar.
+	_select_profile_subtab(_profile_subtab)
 	_refresh_tab_buttons()
 
 ## Builds the tab header: a centred row of the three tab labels framed by "◄ Q" / "E ►"
@@ -245,6 +259,9 @@ func _refresh_tab_buttons() -> void:
 		_tab_buttons[i].add_theme_color_override("font_hover_color",
 			HIGHLIGHT_GOLD if active else Color(0.85, 0.85, 0.9))
 		_tab_buttons[i].add_theme_color_override("font_pressed_color", color)
+	# The Profile sub-tab buttons live on the bottom bar; show them only while the Profile tab is up.
+	if _profile_subtab_bar != null:
+		_profile_subtab_bar.visible = (_active_tab == 0)
 	_refresh_achievement_progress()
 
 ## Updates the far-left bottom-bar readout with the share of achievements unlocked, and shows it
@@ -317,8 +334,9 @@ func _change_tab(target: int, dir: float) -> void:
 # Profile tab — full-res picture (left) + picture picker grid (right)
 # ---------------------------------------------------------------------------
 
-## The Profile tab is split into three bottom sub-tabs — Picture, Banners and Deck Color — each a
-## stacked sub-page in a shared content area, paged by the sub-tab bar pinned at the bottom.
+## The Profile tab is split into three sub-tabs — Picture, Banners and Colors — each a stacked
+## sub-page in a shared content area, paged by the sub-tab buttons that live on the shared bottom
+## bar (built in _build_ui, not here).
 func _build_profile_page() -> Control:
 	var page: Control = Control.new()
 
@@ -341,22 +359,22 @@ func _build_profile_page() -> Control:
 		sub.set_anchors_preset(Control.PRESET_FULL_RECT)
 		content.add_child(sub)
 
-	column.add_child(_build_profile_subtab_bar())
-	_select_profile_subtab(_profile_subtab)
 	return page
 
-## Builds the bottom sub-tab bar (Picture / Banners / Deck Color) used to page the Profile tab.
+## Builds the Profile sub-tab buttons (Picture / Banners / Colors). They are styled like menu
+## buttons — dark-grey fill, grey border, light-grey text — to read like the Back button beside
+## them, with the active sub-tab lit gold. The row lives on the shared bottom bar, anchored left.
 func _build_profile_subtab_bar() -> Control:
 	var bar: HBoxContainer = HBoxContainer.new()
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_theme_constant_override("separation", 28)
+	bar.add_theme_constant_override("separation", 12)
 	_profile_subtab_buttons.clear()
 	for i: int in PROFILE_SUBTABS.size():
 		var btn: Button = Button.new()
 		btn.text = PROFILE_SUBTABS[i]
-		btn.flat = true
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 26)
+		# Shared menu-button shape (grey fill + grey border), sized to match the Back button height.
+		MenuStyle.style_menu_button(btn, 22, 150, 50)
+		btn.clip_text = true
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 		var idx: int = i
@@ -365,21 +383,21 @@ func _build_profile_subtab_bar() -> Control:
 		bar.add_child(btn)
 	return bar
 
-## Shows the sub-page at `index` (hiding the rest) and recolours the sub-tab headers so the active
-## one reads gold and the rest dim grey, matching the top tab bar.
+## Shows the sub-page at `index` (hiding the rest) and recolours the sub-tab buttons so the active
+## one reads gold and the rest light grey, matching the top tab bar.
 func _select_profile_subtab(index: int) -> void:
 	_profile_subtab = index
 	for i: int in _profile_subpages.size():
 		_profile_subpages[i].visible = (i == index)
 	for i: int in _profile_subtab_buttons.size():
 		var active: bool = (i == index)
-		var color: Color = HIGHLIGHT_GOLD if active else Color(0.6, 0.6, 0.68)
+		var color: Color = HIGHLIGHT_GOLD if active else Color(0.78, 0.78, 0.82)
 		_profile_subtab_buttons[i].add_theme_color_override("font_color", color)
 		_profile_subtab_buttons[i].add_theme_color_override("font_hover_color",
-			HIGHLIGHT_GOLD if active else Color(0.85, 0.85, 0.9))
+			HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
 		_profile_subtab_buttons[i].add_theme_color_override("font_pressed_color", color)
 
-## Deck Color sub-page: a disabled stub button until the feature lands.
+## Colors sub-page: a disabled stub button until the feature lands.
 func _build_deck_color_subpage() -> Control:
 	var center: CenterContainer = CenterContainer.new()
 	var btn: Button = Button.new()

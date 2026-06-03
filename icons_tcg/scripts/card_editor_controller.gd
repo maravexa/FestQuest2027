@@ -95,6 +95,9 @@ var _import_button: Button
 # -- Focus editor (authored crop) nodes --
 ## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the live
 ## square preview is built through ArtFocus.make_atlas() — the exact path runtime portraits use.
+## _focus_subpanel is the bordered, scrollable top sub-panel that hosts _focus_editor; its
+## visibility (not the editor's) is toggled so the whole panel collapses when there is no art.
+var _focus_subpanel: PanelContainer
 var _focus_editor: VBoxContainer
 var _focus_source_frame: AspectRatioContainer
 var _focus_source_rect: TextureRect
@@ -288,14 +291,16 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content.add_theme_constant_override("separation", 8)
 	parent.add_child(_main_content)
 
-	# Strict 20 / 40 / 40 split: each column lives inside a plain Control wrapper. A plain Control
-	# reports its own custom_minimum_size (zero here) as its minimum, ignoring its descendants — so
-	# the HBoxContainer never sees a column's content minimum width and can only split the row by the
-	# 1 : 2 : 2 stretch ratios. The wrappers clip, and each column's content is anchored to fill its
-	# wrapper, so content is forced into its share and scales/clips to fit rather than pushing the
-	# ratios around. Left → art selector (20%), center → big preview (40%), right → editor form (40%).
-	_setup_art_column(_make_column_wrapper(1.0))
-	_setup_preview_column(_make_column_wrapper(2.0))
+	# Strict split: each column lives inside a plain Control wrapper. A plain Control reports its own
+	# custom_minimum_size (zero here) as its minimum, ignoring its descendants — so the HBoxContainer
+	# never sees a column's content minimum width and can only split the row by the stretch ratios.
+	# The wrappers clip, and each column's content is anchored to fill its wrapper, so content is
+	# forced into its share and scales/clips to fit rather than pushing the ratios around.
+	# Ratios 1.3 : 1.7 : 2.0 ≈ 26 / 34 / 40: the art column is widened a touch and the centre preview
+	# narrowed to match — the centre card detail keeps a fixed 5:7 portrait, so a wider centre column
+	# only added black bars beside it; trimming it closes the gap and feeds the extra width to the art.
+	_setup_art_column(_make_column_wrapper(1.3))
+	_setup_preview_column(_make_column_wrapper(1.7))
 	_setup_form_column(_make_column_wrapper(2.0))
 
 ## Builds one strict-ratio column slot: a plain Control (not a Container) so its minimum size is
@@ -312,38 +317,57 @@ func _make_column_wrapper(ratio: float) -> Control:
 	_main_content.add_child(wrapper)
 	return wrapper
 
-## Far-left 20% column: a bordered panel hosting the card-art selector (Core / My Art tabs, the
-## art grid, and the import button). Mirrors the Deck Editor's filter column shape.
+## Far-left column: the card-art tools, split into two stacked, bordered sub-panels — the Crop
+## Framing editor (focal point + zoom) on top and the card-art selection grid below. Keeping them
+## in separate panels stops the focus editor from overlaying (and being clipped against) the art
+## grid when a card is picked: each sub-panel owns a bounded region and scrolls its own overflow.
 func _setup_art_column(parent: Control) -> void:
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_art_column = VBoxContainer.new()
+	_art_column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_art_column.add_theme_constant_override("separation", 8)
+	parent.add_child(_art_column)
+
+	# Top sub-panel: the focus (crop framing) editor. Hidden until a card with art is selected.
+	_setup_focus_editor()
+
+	# Bottom sub-panel: the card-art selector (Core / My Art tabs, the art grid, the import button).
+	_setup_art_grid_panel()
+
+## A bordered sub-panel stylebox for the two halves of the art column (matches the old single panel).
+func _art_subpanel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
 	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
 	style.set_content_margin_all(6)
-	panel.add_theme_stylebox_override("panel", style)
-	parent.add_child(panel)
+	return style
 
-	_art_column = VBoxContainer.new()
-	_art_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_art_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_art_column.add_theme_constant_override("separation", 8)
-	panel.add_child(_art_column)
+## Bottom sub-panel of the art column: the card-art selector (Core / My Art tabs, art grid, import).
+func _setup_art_grid_panel() -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _art_subpanel_style())
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Give the grid the lion's share of the column height; the focus editor above shares the rest.
+	panel.size_flags_stretch_ratio = 1.4
+	_art_column.add_child(panel)
 
-	# Authored-crop panel pinned to the top; the card-art grid below it takes the remaining space.
-	_setup_focus_editor()
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	panel.add_child(col)
 
 	var art_label := Label.new()
 	art_label.text = "Card Art"
 	art_label.add_theme_font_size_override("font_size", 16)
 	art_label.add_theme_color_override("font_color", Color.WHITE)
-	_art_column.add_child(art_label)
+	col.add_child(art_label)
 
 	var art_tab_bar := HBoxContainer.new()
 	art_tab_bar.add_theme_constant_override("separation", 4)
-	_art_column.add_child(art_tab_bar)
+	col.add_child(art_tab_bar)
 
 	_core_art_tab = Button.new()
 	_core_art_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -358,7 +382,7 @@ func _setup_art_column(parent: Control) -> void:
 	_art_grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_art_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_art_column.add_child(_art_grid_scroll)
+	col.add_child(_art_grid_scroll)
 
 	_art_grid = FlowContainer.new()
 	_art_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -367,7 +391,7 @@ func _setup_art_column(parent: Control) -> void:
 	_art_grid_scroll.add_child(_art_grid)
 
 	_import_button = Button.new()
-	_art_column.add_child(_import_button)
+	col.add_child(_import_button)
 
 # ===========================================================================
 # Focus editor (authored crop) — top of the art column
@@ -377,14 +401,29 @@ func _setup_art_column(parent: Control) -> void:
 ## focal overlay, a live square preview, a zoom slider, and a reset button. Hidden until a card with
 ## art is selected. Every change flows through ArtFocus.make_atlas() so the preview is WYSIWYG.
 func _setup_focus_editor() -> void:
+	# Top sub-panel: a bordered, scrollable region holding the crop-framing editor. The
+	# ScrollContainer means a tall framing editor never clips inside the column — it scrolls. The
+	# whole sub-panel is hidden until a card with art is selected, so the art grid below takes the
+	# full column height until then (and the focus editor can never overlay the grid).
+	_focus_subpanel = PanelContainer.new()
+	_focus_subpanel.add_theme_stylebox_override("panel", _art_subpanel_style())
+	_focus_subpanel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_subpanel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_subpanel.size_flags_stretch_ratio = 1.0
+	_focus_subpanel.visible = false
+	_art_column.add_child(_focus_subpanel)
+
+	var focus_scroll := ScrollContainer.new()
+	focus_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	focus_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	focus_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	focus_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_focus_subpanel.add_child(focus_scroll)
+
 	_focus_editor = VBoxContainer.new()
 	_focus_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Modest vertical share so the source/result frames have room; the art grid below keeps the rest.
-	_focus_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_focus_editor.size_flags_stretch_ratio = 2.0
 	_focus_editor.add_theme_constant_override("separation", 6)
-	_focus_editor.visible = false
-	_art_column.add_child(_focus_editor)
+	focus_scroll.add_child(_focus_editor)
 
 	var header := Label.new()
 	header.text = "Crop Framing"
@@ -398,7 +437,9 @@ func _setup_focus_editor() -> void:
 	_focus_source_frame.ratio = 1.0  # replaced with sw/sh on card load
 	_focus_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	_focus_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_focus_source_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# A fixed height so the source art always shows at a usable size inside the scroll (a bare
+	# AspectRatioContainer would collapse to zero height there).
+	_focus_source_frame.custom_minimum_size = Vector2(0, 200)
 	_focus_editor.add_child(_focus_source_frame)
 
 	_focus_source_rect = TextureRect.new()
@@ -423,7 +464,8 @@ func _setup_focus_editor() -> void:
 	result_frame.ratio = 1.0
 	result_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	result_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	result_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# A fixed height too, for the same reason as the source frame (no collapse inside the scroll).
+	result_frame.custom_minimum_size = Vector2(0, 140)
 	_focus_editor.add_child(result_frame)
 
 	_focus_result_rect = TextureRect.new()
@@ -463,12 +505,14 @@ func _setup_focus_editor() -> void:
 ## Points the focus editor at the currently selected art and the preview card's ArtFocus. Hides the
 ## whole block when there is no art to frame.
 func _refresh_focus_editor() -> void:
-	if _focus_editor == null:
+	if _focus_editor == null or _focus_subpanel == null:
 		return
+	# Toggle the whole top sub-panel (not just the inner editor) so it collapses out of the column
+	# when there is no art, handing the full height back to the art grid below.
 	if _selected_art_texture == null:
-		_focus_editor.visible = false
+		_focus_subpanel.visible = false
 		return
-	_focus_editor.visible = true
+	_focus_subpanel.visible = true
 
 	var sw := float(_selected_art_texture.get_width())
 	var sh := float(_selected_art_texture.get_height())
@@ -809,8 +853,12 @@ func _build_stats_section() -> VBoxContainer:
 	section.add_theme_constant_override("separation", 8)
 	section.add_child(_make_section_header("Base Stats"))
 
-	var stats_row := HBoxContainer.new()
-	stats_row.add_theme_constant_override("separation", 16)
+	# A FlowContainer (not an HBox) so the four stat spinners wrap onto a second line when the form
+	# column is too narrow to hold them all, rather than overflowing and clipping off the right edge.
+	var stats_row := FlowContainer.new()
+	stats_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_row.add_theme_constant_override("h_separation", 16)
+	stats_row.add_theme_constant_override("v_separation", 8)
 
 	# Minimums are 0 (not 1) so loading GEAR/SPECIAL core cards — which carry hp=0 / speed=0 — and
 	# re-saving them doesn't clamp those stats up to 1. Maxima sit above the highest shipped values.
@@ -958,9 +1006,12 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
-	# Modifier row
-	var mod_row := HBoxContainer.new()
-	mod_row.add_theme_constant_override("separation", 12)
+	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
+	# narrow half-width stance panel and clipping off its right edge.
+	var mod_row := FlowContainer.new()
+	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mod_row.add_theme_constant_override("h_separation", 12)
+	mod_row.add_theme_constant_override("v_separation", 6)
 
 	data.dmg_mod = _make_small_spin("DMG", Color("#CC2222"), -5, 10, 2 if is_attack else 0)
 	data.shd_mod = _make_small_spin("SHD", Color("#4488FF"), -5, 10, 0 if is_attack else 1)
@@ -987,6 +1038,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	var resist_label := Label.new()
 	resist_label.text = "Resistances:"
 	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	resist_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reg_font(resist_label, 22)
 	section.add_child(resist_label)
 
@@ -1090,9 +1142,12 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
 
-	# Modifier row
-	var mod_row := HBoxContainer.new()
-	mod_row.add_theme_constant_override("separation", 12)
+	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
+	# narrow half-width stance panel and clipping off its right edge.
+	var mod_row := FlowContainer.new()
+	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mod_row.add_theme_constant_override("h_separation", 12)
+	mod_row.add_theme_constant_override("v_separation", 6)
 	_class_data.dmg_mod = _make_small_spin("DMG", Color("#CC2222"), -5, 10, 0)
 	_class_data.shd_mod = _make_small_spin("SHD", Color("#4488FF"), -5, 10, 0)
 	_class_data.spd_mod = _make_small_spin("SPD", Color("#AA44FF"), -3, 3, 0)
@@ -1116,6 +1171,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	var resist_label := Label.new()
 	resist_label.text = "Resistances:"
 	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	resist_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reg_font(resist_label, 22)
 	section.add_child(resist_label)
 
@@ -1370,6 +1426,8 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 	label.text = text.to_upper()
 	label.add_theme_color_override("font_color", color)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Wrap (never clip) so a header always reads in full inside the narrow form column.
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reg_font(label, 28)
 	return label
 
@@ -1426,7 +1484,10 @@ func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
 	label.text = label_text
 	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	label.custom_minimum_size.x = 88
-	label.clip_text = true
+	# Wrap within the label's column (never clip) so a long field name reads in full; the row grows
+	# taller rather than cutting the text off on the right.
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_reg_font(label, 26)
 	row.add_child(label)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
