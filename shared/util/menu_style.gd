@@ -282,6 +282,12 @@ static func _fit_text_box(font: Font, text: String, avail_w: float, avail_h: flo
 ## fill_ratio × the available height (1.0 = strict line-height fit). The extra room a font reserves
 ## for descenders (which uppercase menu labels barely use) is what gets reclaimed, and clip_text
 ## guards against any overshoot, so the caps read large top-to-bottom without distorting the layout.
+## WARNING: keep fill_ratio <= 1.0 whenever any element in `buttons` renders its OWN text. A ratio
+## above 1.0 picks a font whose line height exceeds that button's content box, so the button's layout
+## minimum height exceeds the share its container gives it; it overflows and steals space from its
+## siblings, their measured height shrinks, the next fit drops, and the size oscillates forever — a
+## hard UI freeze. Ratios > 1.0 are only safe when every measured element is a label that does not
+## contribute a font-driven minimum size (e.g. a child label in an anchored, non-container parent).
 static func normalize_button_and_label_fonts_to_height(buttons: Array, labels: Array, max_size: int, min_size: int = 12, fill_ratio: float = 1.0) -> void:
 	for b: Variant in buttons:
 		var btn: Button = b as Button
