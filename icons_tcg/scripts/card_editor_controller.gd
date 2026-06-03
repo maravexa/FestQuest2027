@@ -168,7 +168,7 @@ func _ready() -> void:
 	_build_editor_form()
 	_setup_previews()
 	_setup_art_tabs()
-	_populate_core_art()
+	_populate_core_art(true)  # auto-select the first art so the crop-framing panel starts visible
 	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
@@ -353,8 +353,9 @@ func _setup_art_grid_panel() -> void:
 	panel.add_theme_stylebox_override("panel", _art_subpanel_style())
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Give the grid the lion's share of the column height; the focus editor above shares the rest.
-	panel.size_flags_stretch_ratio = 1.4
+	# Equal stretch ratio with the focus sub-panel above (also 1.0), so the crop-framing editor and the
+	# art grid each take 50% of the column height.
+	panel.size_flags_stretch_ratio = 1.0
 	_art_column.add_child(panel)
 
 	var col := VBoxContainer.new()
@@ -442,18 +443,21 @@ func _setup_focus_editor() -> void:
 
 	# Source art with the draggable focal overlay. AspectRatioContainer (STRETCH_FIT) keeps the art's
 	# native shape AND always fits inside its box, so the art can never clip; SIZE_EXPAND_FILL lets it
-	# absorb whatever height the panel has left after the small rows below. A small minimum height keeps
-	# it from collapsing entirely when the panel is very short.
+	# absorb whatever height the panel has left after the small rows below. No fixed pixel size — the
+	# frame takes the leftover column space and shrinks to fit so nothing overflows the panel.
 	_focus_source_frame = AspectRatioContainer.new()
 	_focus_source_frame.ratio = 1.0  # replaced with sw/sh on card load
 	_focus_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	_focus_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_source_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_focus_source_frame.custom_minimum_size = Vector2(0, 80)
 	_focus_editor.add_child(_focus_source_frame)
 
 	_focus_source_rect = TextureRect.new()
 	_focus_source_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	# EXPAND_IGNORE_SIZE zeroes the TextureRect's minimum size; without it the rect reports the full
+	# 756×512 texture as its minimum, which forces the AspectRatioContainer wider than the narrow art
+	# column and clips the framing editor off the right edge. Ignoring it lets the frame shrink to fit.
+	_focus_source_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_focus_source_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_focus_source_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_focus_source_frame.add_child(_focus_source_rect)
@@ -1328,10 +1332,14 @@ func _switch_to_custom_art() -> void:
 	_core_art_tab.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
 	_populate_custom_art()
 
-func _populate_core_art() -> void:
+func _populate_core_art(auto_select_first: bool = false) -> void:
 	for child: Node in _art_grid.get_children():
 		_art_grid.remove_child(child)
 		child.queue_free()
+
+	# Track the first art added so we can auto-select it (keeps the crop-framing panel visible on entry).
+	var first_id: StringName = &""
+	var first_tex: Texture2D = null
 
 	for card_def: CardDefinition in CardDatabase.get_all_cards():
 		if card_def.season == Constants.Season.MOD:
@@ -1339,6 +1347,9 @@ func _populate_core_art() -> void:
 		var texture: Texture2D = CardDatabase.get_card_texture(card_def.id)
 		if texture == null:
 			continue
+		if first_tex == null:
+			first_id = card_def.id
+			first_tex = texture
 
 		var thumb := TextureRect.new()
 		thumb.texture = texture
@@ -1362,6 +1373,12 @@ func _populate_core_art() -> void:
 
 	# Fit the freshly added thumbnails to the panel once it has laid out.
 	_resize_art_thumbs.call_deferred()
+
+	# On first load, select the first art so the crop-framing editor is visible immediately (it stays
+	# hidden until something is selected). Only acts when nothing is selected yet, so re-populates from
+	# tab switches never stomp the user's current selection.
+	if auto_select_first and _selected_art_texture == null and first_tex != null:
+		_select_art(first_id, first_tex)
 
 func _populate_custom_art() -> void:
 	for child: Node in _art_grid.get_children():

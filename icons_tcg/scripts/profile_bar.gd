@@ -44,7 +44,8 @@ const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
 ## Green used for the ">_" Dev Console button (border + text), brighter on hover.
 const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
 const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
-## Profile picture frame border colour at rest (gold on hover).
+## Profile picture frame border colour before a profile exists (gold on hover). Once a profile is
+## active the frame border is inherited from the selected banner's colour (see _pic_border_color).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
 
 ## Grey used for the bar's bottom border, matching the other grey UI borders (menu
@@ -215,7 +216,8 @@ func _build_bar() -> void:
 	_profile_name_label = Label.new()
 	_profile_name_label.add_theme_font_size_override("font_size", 60)
 	_profile_name_label.add_theme_color_override("font_color", USERNAME_COLOR)
-	_profile_name_label.add_theme_constant_override("outline_size", 6)
+	# Thick black text border, matching the Shop button title's outline (see _make_shop_text, 12px).
+	_profile_name_label.add_theme_constant_override("outline_size", 12)
 	_profile_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_profile_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -403,7 +405,7 @@ func _on_profile_row_hover(hovering: bool) -> void:
 			"font_color", HIGHLIGHT_GOLD if hovering else USERNAME_COLOR)
 	if _profile_pic_frame != null:
 		_profile_pic_frame.add_theme_stylebox_override(
-			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else PIC_FRAME_BORDER))
+			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else _pic_border_color()))
 
 ## Lifts the Shop button's panel border to the brighter gold on hover. The SHOP title stays
 ## gold in every state.
@@ -562,6 +564,10 @@ func _refresh_banner() -> void:
 	_banner_panel.visible = true
 	var color: Color = _banner_color(_profile().get_banner())
 	_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(color.darkened(0.7), color))
+	# The avatar frame border inherits the banner's border colour (its full-strength colour), so the
+	# picture frame always matches the banner. Hover still lifts it to gold (see _on_profile_row_hover).
+	if _profile_pic_frame != null:
+		_profile_pic_frame.add_theme_stylebox_override("panel", _pic_frame_style(color))
 
 ## The display colour for a banner id, looked up in ProfileMgr's banner roster (falls back to the
 ## bronze "common" colour if the id is somehow unknown).
@@ -570,6 +576,13 @@ func _banner_color(banner_id: StringName) -> Color:
 		if banner["id"] == banner_id:
 			return banner["color"]
 	return Color("#CD7F32")
+
+## The avatar frame's rest-state border colour: the active banner's colour once a profile exists,
+## else the neutral grey used before first run. Hover overrides this with gold.
+func _pic_border_color() -> Color:
+	if not _profile().has_profile():
+		return PIC_FRAME_BORDER
+	return _banner_color(_profile().get_banner())
 
 # ---------------------------------------------------------------------------
 # First-run prompt: username + starter deck
