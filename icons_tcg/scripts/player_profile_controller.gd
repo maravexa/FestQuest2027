@@ -1059,6 +1059,11 @@ func _build_settings_page() -> Control:
 	_add_under_development(video_btn)
 	column.add_child(video_btn)
 
+	# About: opens the About overlay (build details + credits) on top of this screen.
+	var about_btn: Button = _make_setting_button("ABOUT")
+	about_btn.pressed.connect(_open_about)
+	column.add_child(about_btn)
+
 	# Delete Profile: a red button with thick black text and a confirmation prompt.
 	var delete_btn: Button = _make_setting_button("DELETE PROFILE")
 	MenuStyle.style_exit_button(delete_btn)
@@ -1101,6 +1106,13 @@ func _add_under_development(button: Button) -> void:
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	button.add_child(subtitle)
+
+## Opens the About overlay (build details + credits) as a full-screen panel on top of this screen.
+## Its Back button / Escape emit back_requested, which frees the overlay and returns to Settings.
+func _open_about() -> void:
+	var about: AboutScreen = AboutScreen.new()
+	about.back_requested.connect(about.queue_free)
+	add_child(about)
 
 ## Confirms (with a second prompt) and then permanently deletes the active profile.
 func _confirm_delete_profile() -> void:
