@@ -154,12 +154,12 @@ func _build_bar() -> void:
 	border_line.add_theme_stylebox_override("panel", border_style)
 	add_child(border_line)
 
-	# The profile banner sits behind the bar widgets, filling the left 40% of the bar so the
+	# The profile banner sits behind the bar widgets, filling the left 33% of the bar so the
 	# profile picture + username read on top of it. Mouse-transparent so clicks pass through to
 	# the profile row. Added before the bar HBox so it draws underneath.
 	_banner_panel = Panel.new()
 	_banner_panel.anchor_left = 0.0
-	_banner_panel.anchor_right = 0.4
+	_banner_panel.anchor_right = 0.33
 	_banner_panel.anchor_top = 0.0
 	_banner_panel.anchor_bottom = 0.0
 	_banner_panel.offset_left = 16.0
