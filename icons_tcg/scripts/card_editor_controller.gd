@@ -92,6 +92,18 @@ var _art_grid_scroll: ScrollContainer
 var _art_grid: FlowContainer
 var _import_button: Button
 
+# -- Focus editor (authored crop) nodes --
+## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the live
+## square preview is built through ArtFocus.make_atlas() — the exact path runtime portraits use.
+var _focus_editor: VBoxContainer
+var _focus_source_frame: AspectRatioContainer
+var _focus_source_rect: TextureRect
+var _focus_overlay: FocusFramingOverlay
+var _focus_result_rect: TextureRect
+var _focus_zoom_slider: HSlider
+var _focus_zoom_value: Label
+var _focus_dragging: bool = false
+
 # -- Detail view (center column) — creature-only detail (no gear column) --
 var _card_preview: CardDetailCreaturePanel = null
 
@@ -299,6 +311,9 @@ func _setup_art_column() -> void:
 	_art_column.add_theme_constant_override("separation", 8)
 	panel.add_child(_art_column)
 
+	# Authored-crop panel pinned to the top; the card-art grid below it takes the remaining space.
+	_setup_focus_editor()
+
 	var art_label := Label.new()
 	art_label.text = "Card Art"
 	art_label.add_theme_font_size_override("font_size", 16)
@@ -332,6 +347,174 @@ func _setup_art_column() -> void:
 
 	_import_button = Button.new()
 	_art_column.add_child(_import_button)
+
+# ===========================================================================
+# Focus editor (authored crop) — top of the art column
+# ===========================================================================
+
+## Builds the FocusEditor block at the top of the art column: the full-art source with a draggable
+## focal overlay, a live square preview, a zoom slider, and a reset button. Hidden until a card with
+## art is selected. Every change flows through ArtFocus.make_atlas() so the preview is WYSIWYG.
+func _setup_focus_editor() -> void:
+	_focus_editor = VBoxContainer.new()
+	_focus_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Modest vertical share so the source/result frames have room; the art grid below keeps the rest.
+	_focus_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_editor.size_flags_stretch_ratio = 2.0
+	_focus_editor.add_theme_constant_override("separation", 6)
+	_focus_editor.visible = false
+	_art_column.add_child(_focus_editor)
+
+	var header := Label.new()
+	header.text = "Crop Framing"
+	header.add_theme_font_size_override("font_size", 16)
+	header.add_theme_color_override("font_color", Color.WHITE)
+	_focus_editor.add_child(header)
+
+	# Source art with the draggable focal overlay. AspectRatioContainer keeps the art's native shape
+	# so overlay coordinates map straight to source-normalized space (no per-axis distortion).
+	_focus_source_frame = AspectRatioContainer.new()
+	_focus_source_frame.ratio = 1.0  # replaced with sw/sh on card load
+	_focus_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_focus_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_source_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_editor.add_child(_focus_source_frame)
+
+	_focus_source_rect = TextureRect.new()
+	_focus_source_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_focus_source_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_source_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_source_frame.add_child(_focus_source_rect)
+
+	_focus_overlay = FocusFramingOverlay.new()
+	_focus_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_focus_overlay.focus_changed.connect(_on_focus_point_changed)
+	_focus_source_rect.add_child(_focus_overlay)
+
+	var result_label := Label.new()
+	result_label.text = "Square preview"
+	result_label.add_theme_font_size_override("font_size", 12)
+	result_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	_focus_editor.add_child(result_label)
+
+	# Live square result — the same atlas the runtime portraits will display.
+	var result_frame := AspectRatioContainer.new()
+	result_frame.ratio = 1.0
+	result_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	result_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_focus_editor.add_child(result_frame)
+
+	_focus_result_rect = TextureRect.new()
+	_focus_result_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_focus_result_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_result_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	result_frame.add_child(_focus_result_rect)
+
+	var zoom_row := HBoxContainer.new()
+	zoom_row.add_theme_constant_override("separation", 6)
+	_focus_editor.add_child(zoom_row)
+
+	var zoom_label := Label.new()
+	zoom_label.text = "Zoom"
+	zoom_label.add_theme_color_override("font_color", Color.WHITE)
+	zoom_row.add_child(zoom_label)
+
+	_focus_zoom_slider = HSlider.new()
+	_focus_zoom_slider.min_value = 1.0
+	_focus_zoom_slider.max_value = 3.0
+	_focus_zoom_slider.step = 0.05
+	_focus_zoom_slider.value = 1.0
+	_focus_zoom_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_focus_zoom_slider.value_changed.connect(_on_focus_zoom_changed)
+	zoom_row.add_child(_focus_zoom_slider)
+
+	_focus_zoom_value = Label.new()
+	_focus_zoom_value.text = "1.00"
+	_focus_zoom_value.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	zoom_row.add_child(_focus_zoom_value)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "Reset framing"
+	reset_btn.pressed.connect(_on_focus_reset)
+	_focus_editor.add_child(reset_btn)
+
+## Points the focus editor at the currently selected art and the preview card's ArtFocus. Hides the
+## whole block when there is no art to frame.
+func _refresh_focus_editor() -> void:
+	if _focus_editor == null:
+		return
+	if _selected_art_texture == null:
+		_focus_editor.visible = false
+		return
+	_focus_editor.visible = true
+
+	var sw := float(_selected_art_texture.get_width())
+	var sh := float(_selected_art_texture.get_height())
+	_focus_source_frame.ratio = (sw / sh) if sh > 0.0 else 1.0
+	_focus_source_rect.texture = _selected_art_texture
+
+	var fp := Vector2(0.5, 0.5)
+	var z := 1.0
+	if _preview_definition.art_focus != null:
+		fp = _preview_definition.art_focus.focal_point
+		z = _preview_definition.art_focus.zoom
+
+	_focus_zoom_slider.set_value_no_signal(z)
+	_focus_zoom_value.text = "%.2f" % z
+	_focus_overlay.set_framing(Vector2(sw, sh), fp, z)
+	_rebuild_focus_result()
+
+## Rebuilds the live square preview through the shared resolver (WYSIWYG with runtime portraits).
+func _rebuild_focus_result() -> void:
+	if _focus_result_rect == null:
+		return
+	_focus_result_rect.texture = ArtFocus.make_atlas(_selected_art_texture, _preview_definition.art_focus)
+
+## Instantiates _preview_definition.art_focus on first authored edit (kept null until then so unset
+## cards stay clean and resolve to the centered identity crop).
+func _ensure_art_focus() -> void:
+	if _preview_definition.art_focus == null:
+		_preview_definition.art_focus = ArtFocus.new()
+
+func _on_focus_point_changed(focal_point: Vector2) -> void:
+	_ensure_art_focus()
+	_preview_definition.art_focus.focal_point = focal_point
+	_rebuild_focus_result()
+
+func _on_focus_zoom_changed(value: float) -> void:
+	_ensure_art_focus()
+	_preview_definition.art_focus.zoom = value
+	_focus_zoom_value.text = "%.2f" % value
+	if _selected_art_texture != null:
+		var src := Vector2(float(_selected_art_texture.get_width()), float(_selected_art_texture.get_height()))
+		_focus_overlay.set_framing(src, _preview_definition.art_focus.focal_point, value)
+	_rebuild_focus_result()
+
+## Resets framing to identity. art_focus is nulled so the saved .tres / cards.json stay clean.
+func _on_focus_reset() -> void:
+	_preview_definition.art_focus = null
+	_focus_zoom_slider.set_value_no_signal(1.0)
+	_focus_zoom_value.text = "1.00"
+	if _selected_art_texture != null:
+		var src := Vector2(float(_selected_art_texture.get_width()), float(_selected_art_texture.get_height()))
+		_focus_overlay.set_framing(src, Vector2(0.5, 0.5), 1.0)
+	_rebuild_focus_result()
+
+## Nulls art_focus when it equals the exact identity defaults, keeping persisted data clean.
+func _normalize_art_focus() -> void:
+	var f: ArtFocus = _preview_definition.art_focus
+	if f != null and f.focal_point == Vector2(0.5, 0.5) and is_equal_approx(f.zoom, 1.0):
+		_preview_definition.art_focus = null
+
+## Builds an ArtFocus from a cards.json "art_focus" block (mirrors ModLoader's loader).
+func _art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
+	var focus := ArtFocus.new()
+	var fp: Variant = json_focus.get("focal_point", [0.5, 0.5])
+	if fp is Array and fp.size() >= 2:
+		focus.focal_point = Vector2(float(fp[0]), float(fp[1]))
+	focus.zoom = float(json_focus.get("zoom", 1.0))
+	return focus
 
 ## Center 40% column: the big card-detail preview filling the whole panel, wrapped in an
 ## AspectRatioContainer so it keeps the 5:7 portrait shape while growing as large as it can.
@@ -1155,6 +1338,7 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 	_selected_art_texture = texture
 	CardDatabase._texture_cache[_preview_definition.id] = texture
 	_refresh_all_previews()
+	_refresh_focus_editor()
 
 # ===========================================================================
 # Shared UI builder helpers
@@ -1301,6 +1485,7 @@ func _on_save_pressed() -> void:
 			image.save_png(_custom_mod_path() + "art/" + card_id + ".png")
 
 	# Build card JSON and upsert into cards.json
+	_normalize_art_focus()
 	var card_json := _definition_to_json(card_id)
 	var all_cards: Array = _load_existing_custom_cards()
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
@@ -1358,6 +1543,15 @@ func _definition_to_json(card_id: String) -> Dictionary:
 		json["defense_ability"] = _ability_to_json(_preview_definition.defense_ability)
 	if _preview_definition.class_ability:
 		json["class_ability"] = _ability_to_json(_preview_definition.class_ability)
+
+	# Authored crop framing — write the block only when one exists, keeping
+	# unframed cards' JSON clean (omitted == centered identity crop).
+	if _preview_definition.art_focus != null:
+		var focus: ArtFocus = _preview_definition.art_focus
+		json["art_focus"] = {
+			"focal_point": [focus.focal_point.x, focus.focal_point.y],
+			"zoom": focus.zoom,
+		}
 
 	# Collect keywords from all abilities
 	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
@@ -1478,6 +1672,12 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
 
+	# Authored crop framing (omitted/null -> centered identity crop).
+	if card_data.has("art_focus") and card_data["art_focus"] is Dictionary:
+		_preview_definition.art_focus = _art_focus_from_json(card_data["art_focus"])
+	else:
+		_preview_definition.art_focus = null
+
 	# Load saved art
 	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
@@ -1491,6 +1691,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 	_apply_all_fields()
 	_refresh_all_previews()
+	_refresh_focus_editor()
 
 
 func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
@@ -1831,6 +2032,9 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	_flavor_input.text = card_def.flavor_text
 
+	# Authored crop framing carried from the .tres (null -> centered identity crop).
+	_preview_definition.art_focus = card_def.art_focus
+
 	# Art: pull the card's existing texture into the preview, or clear the selection when art-less.
 	var tex: Texture2D = CardDatabase.get_card_texture(card_def.id)
 	if tex != null:
@@ -1844,6 +2048,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	_apply_all_fields()
 	_refresh_all_previews()
+	_refresh_focus_editor()
 	_set_save_status("Editing core card '%s'." % card_def.card_name, true)
 
 ## Populates a stance/class ability UI block from a CardAbility resource (or clears it when null).
@@ -1884,6 +2089,7 @@ func _on_save_to_core_pressed() -> void:
 		return
 	# Sync the preview definition with the form before reading scalar fields from it.
 	_apply_all_fields()
+	_normalize_art_focus()
 
 	var season_id: int = _preview_definition.season
 	if season_id == Constants.Season.MOD:
@@ -1919,6 +2125,8 @@ func _on_save_to_core_pressed() -> void:
 	card.speed = _preview_definition.speed
 	card.flavor_text = _preview_definition.flavor_text
 	card.creature_tag = _preview_definition.creature_tag
+	# Authored crop framing (null == centered identity; ResourceSaver inlines the sub-resource).
+	card.art_focus = _preview_definition.art_focus
 
 	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
 	# editor-omitted fields), or null them out when the editor left the section blank.

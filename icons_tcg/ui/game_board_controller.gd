@@ -299,14 +299,14 @@ func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: D
 		_player_identity.set_bottom_label(_profile().get_username())
 		var pic_id: StringName = _profile().get_profile_picture()
 		if pic_id != &"":
-			_player_identity.set_profile_texture(CardDatabase.get_card_texture(pic_id))
+			_player_identity.set_profile_texture(CardDatabase.get_card_texture(pic_id), _profile_focus_for(pic_id))
 
 	# AI: the bounty's chosen card art when one was handed in, else the deck's own profile card.
 	var opp_pic_id: StringName = opponent_profile_card_id
 	if opp_pic_id == &"" and opponent_deck != null:
 		opp_pic_id = opponent_deck.get_profile_card_id(CardDatabase)
 	if opp_pic_id != &"":
-		_opp_identity.set_profile_texture(CardDatabase.get_card_texture(opp_pic_id))
+		_opp_identity.set_profile_texture(CardDatabase.get_card_texture(opp_pic_id), _profile_focus_for(opp_pic_id))
 
 ## Overrides one side's identity square with an explicit display name and profile-picture card id.
 ## Used by multiplayer so both squares show the two accounts' usernames + avatars instead of the
@@ -318,7 +318,13 @@ func set_side_identity(is_player: bool, display_name: String, picture_card_id: S
 	if display_name != "":
 		identity.set_bottom_label(display_name)
 	if picture_card_id != &"":
-		identity.set_profile_texture(CardDatabase.get_card_texture(picture_card_id))
+		identity.set_profile_texture(CardDatabase.get_card_texture(picture_card_id), _profile_focus_for(picture_card_id))
+
+## The authored crop for a profile-picture card id, or null (centered identity crop) when the card
+## isn't found or has no authored framing.
+func _profile_focus_for(card_id: StringName) -> ArtFocus:
+	var card: CardDefinition = CardDatabase.get_card(card_id)
+	return card.art_focus if card != null else null
 
 func refresh_full_board() -> void:
 	if board_state == null:
@@ -415,10 +421,10 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
 	if texture != null:
 		var art: TextureRect = TextureRect.new()
-		art.texture = texture
-		# KEEP_ASPECT_COVERED fills the square and clips the 756x512 art down to its
-		# centered square region — no manual region math needed.
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		# Square region framed by the card's authored crop (null == centered identity crop), built by
+		# the shared resolver; STRETCH_SCALE fills the square frame without distortion.
+		art.texture = ArtFocus.make_atlas(texture, card.definition.art_focus)
+		art.stretch_mode = TextureRect.STRETCH_SCALE
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.clip_contents = true
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE

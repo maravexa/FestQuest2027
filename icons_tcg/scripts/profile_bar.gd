@@ -182,7 +182,8 @@ func _build_bar() -> void:
 
 	_profile_pic = TextureRect.new()
 	_profile_pic.custom_minimum_size = Vector2(108, 108)
-	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# Square atlas (built by the shared resolver) into a square rect — STRETCH_SCALE, no distortion.
+	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_pic_frame.add_child(_profile_pic)
@@ -483,8 +484,12 @@ func _refresh_profile_display() -> void:
 		return
 	_profile_name_label.text = _profile().get_username() if _profile().has_profile() else "—"
 	var pic_id: StringName = _profile().get_profile_picture()
-	var tex: Texture2D = CardDatabase.get_card_texture(pic_id) if pic_id != &"" else null
-	_profile_pic.texture = tex
+	if pic_id != &"":
+		var card: CardDefinition = CardDatabase.get_card(pic_id)
+		var focus: ArtFocus = card.art_focus if card != null else null
+		_profile_pic.texture = ArtFocus.make_atlas(CardDatabase.get_card_texture(pic_id), focus)
+	else:
+		_profile_pic.texture = null
 
 func _on_profile_changed(_username: String) -> void:
 	_refresh_top_bar()
