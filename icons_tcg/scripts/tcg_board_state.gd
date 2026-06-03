@@ -258,7 +258,8 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
 ## DIRECT attackers can target any creature on the field (bypasses front-row-first rule).
-## SLEEPING and STEALTH_100 (first turn) creatures are invisible to targeting.
+## PORTAL creatures, sleeping Icons (untargetable until AWAKE), UNTARGETABLE creatures, and
+## STEALTH_100 (first turn) creatures are invisible to targeting (see can_be_targeted()).
 ## TAUNT creatures must be targeted first if present.
 ## Board awareness (BODY_DOUBLE etc.) is refreshed here so game logic and AI see correct state.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:

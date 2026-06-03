@@ -611,11 +611,19 @@ func can_be_targeted() -> bool:
 		return false
 	return true
 
-## Returns true while the UNTARGETABLE keyword is active. Carried on the defense_ability
-## (Burrow) so it only applies in DEFENSE stance; a top-level or class UNTARGETABLE always
-## applies. While active, no attacks, specials, or gear may target this creature.
+## Returns true while this creature cannot be targeted by attacks, specials, or gear.
+## Two sources:
+##  - the UNTARGETABLE keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability,
+##    so it only applies in DEFENSE stance — a top-level or class UNTARGETABLE always applies); and
+##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (it spends a turn
+##    in PORTAL then a turn SLEEPING before waking), so opponents can't snipe it while it sleeps.
+##    Minions stay targetable while sleeping.
 func is_untargetable() -> bool:
-	return has_active_stance_keyword(&"UNTARGETABLE")
+	if has_active_stance_keyword(&"UNTARGETABLE"):
+		return true
+	if definition.card_class == Constants.CardClass.ICON and creature_state != Constants.CreatureState.AWAKE:
+		return true
+	return false
 
 ## Returns true if the card still has positive HP.
 func is_alive() -> bool:

@@ -20,8 +20,8 @@ enum Stance {
 }
 
 enum CreatureState {
-	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet.
-	SLEEPING = 1,  # Summoning sickness; face-up, can be targeted but cannot target.
+	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet (Icons only).
+	SLEEPING = 1,  # Summoning sickness; face-up, cannot target. Minions are targetable; sleeping Icons are NOT (untargetable until AWAKE — see TCGCardInstance.is_untargetable()).
 	AWAKE    = 2,  # Fully active; can target and be targeted.
 }
 

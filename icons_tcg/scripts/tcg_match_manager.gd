@@ -1438,6 +1438,8 @@ func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 	for ally: TCGCardInstance in board_state.get_all_creatures(false):
 		if ally == attacker or not ally.is_alive():
 			continue
+		if ally.is_untargetable():
+			continue  # sleeping Icons / UNTARGETABLE allies can't receive a heal-attack
 		if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
 			continue
 		var missing: int = ally.max_hp - ally.current_hp
