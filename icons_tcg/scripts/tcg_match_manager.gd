@@ -1475,7 +1475,10 @@ func _choose_heal_element_target(
 ##     immune: bool,                    # true = fully negated (ROTBORN/FIRE_IMMUNE/MECH heal)
 ##     damage: int,                     # full post-resist damage (drives SPLASH math)
 ##     dealt: int,                      # damage actually landed on the target (capped at shield+HP,
-##                                      #   or the capped heal amount) — matches the committed tracer
+##                                      #   or the capped heal amount); used for the heal tracer and
+##                                      #   as the primary attack tracer only when MOMENTUM carries the
+##                                      #   overkill onward. Otherwise the tracer shows `damage` (the
+##                                      #   full post-resist punch, including wasted overkill).
 ##     resisted: int,                   # damage prevented by resistances (0 if none)
 ##     kills: bool,                     # true if damage would drop the target to 0 HP
 ##     overkill: int,                   # leftover damage past the target's shield+HP (for momentum)
