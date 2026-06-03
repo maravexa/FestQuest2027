@@ -6,7 +6,8 @@
 ##
 ## Layout (60/40 vertical split):
 ##   TOP 60%  — base stats filling above, card art anchored to bottom
-##   BOTTOM 40% — title (10%), ATK/DEF abilities (40%), class ability (40%), type/rarity (10%)
+##   BOTTOM 40% — title (10%), ATK/DEF abilities (40%), class ability (40%),
+##               footer (10%): guild (left) · card type (center) · subclass (right)
 ##
 ## All text auto-scales proportionally to card height via _scale_fonts().
 ##
@@ -41,6 +42,8 @@ var _class_ability_cell: PanelContainer = null
 var _class_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
 var _type_label: Label = null
+var _guild_label: Label = null
+var _subclass_label: Label = null
 var _rarity_label: Label = null
 var _name_panel: PanelContainer = null
 var _aura_section: VBoxContainer = null
@@ -333,7 +336,8 @@ func _build_detail_vbox() -> VBoxContainer:
 	class_inner_vbox.add_child(_flavor_text_label)
 
 	# Type/rarity footer — 10% of bottom half.
-	# Guild dark bg, card type centered in rarity color (enlarged). _rarity_label left null.
+	# Guild dark bg. Three equal-width columns: guild name (left), card type centered
+	# in rarity color (enlarged), and subclass (right). _rarity_label left null.
 	var rarity_wrapper: PanelContainer = PanelContainer.new()
 	rarity_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rarity_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -352,17 +356,25 @@ func _build_detail_vbox() -> VBoxContainer:
 	rarity_wrapper.add_theme_stylebox_override("panel", _rarity_panel_style)
 	bottom_half.add_child(rarity_wrapper)
 
-	_type_label = Label.new()
-	_type_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_type_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_type_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_type_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_type_label.add_theme_font_size_override("font_size", 13)
+	# Three equal-width columns keep the card type centered while flanking it with the
+	# guild (left) and subclass (right). clip_text on each stops a long name from pushing
+	# the centered type off-axis.
+	var footer_row: HBoxContainer = HBoxContainer.new()
+	footer_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	footer_row.add_theme_constant_override("separation", 4)
+	footer_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rarity_wrapper.add_child(footer_row)
+
+	_guild_label = _make_footer_label(HORIZONTAL_ALIGNMENT_LEFT)
+	footer_row.add_child(_guild_label)
+
+	_type_label = _make_footer_label(HORIZONTAL_ALIGNMENT_CENTER)
 	_type_label.add_theme_color_override("font_color", Color.WHITE)
-	_type_label.add_theme_constant_override("outline_size", 2)
-	_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_type_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rarity_wrapper.add_child(_type_label)
+	footer_row.add_child(_type_label)
+
+	_subclass_label = _make_footer_label(HORIZONTAL_ALIGNMENT_RIGHT)
+	footer_row.add_child(_subclass_label)
 	# _rarity_label stays null — card type in rarity color replaces the separate rarity badge
 
 	return main_vbox
@@ -438,6 +450,12 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 	# Card type label fills the footer cell vertically (~double the old badge size)
 	if _type_label:
 		_type_label.add_theme_font_size_override("font_size", int(card_height * 0.040))
+	# Guild / subclass flank the type at a smaller size so the centered type stays dominant.
+	var footer_flank_size: int = int(card_height * 0.026)
+	if _guild_label:
+		_guild_label.add_theme_font_size_override("font_size", footer_flank_size)
+	if _subclass_label:
+		_subclass_label.add_theme_font_size_override("font_size", footer_flank_size)
 	if _rarity_label:
 		_rarity_label.add_theme_font_size_override("font_size", int(card_height * 0.020))
 
@@ -508,9 +526,18 @@ func _update_type_rarity(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
 	var rarity_color: Color = Constants.RARITY_COLORS.get(card.definition.rarity, Color("#835220"))
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
+	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(card.definition.faction, guild_fill)
 
 	_type_label.text = type_str
 	_type_label.add_theme_color_override("font_color", rarity_color)
+
+	# Guild on the left in its bright accent; subclass on the right in a soft off-white.
+	if _guild_label != null:
+		_guild_label.text = Constants.GUILD_DISPLAY_NAMES.get(card.definition.faction, "")
+		_guild_label.add_theme_color_override("font_color", guild_accent)
+	if _subclass_label != null:
+		_subclass_label.text = card.definition.subclass
+		_subclass_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.88))
 
 	if _rarity_panel_style != null:
 		var rarity_bg: Color = guild_fill
@@ -543,6 +570,23 @@ func _make_sub_label(text: String) -> Label:
 	lbl.add_theme_color_override("font_color", Color("#666666"))
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return lbl
+
+## Footer label (guild / type / subclass). Equal-width expanding columns with
+## clip_text so the centered type stays put regardless of the flanking text length.
+func _make_footer_label(alignment: int) -> Label:
+	var lbl: Label = Label.new()
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lbl.size_flags_stretch_ratio = 1.0
+	lbl.horizontal_alignment = alignment
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.clip_text = true
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_constant_override("outline_size", 2)
+	lbl.add_theme_color_override("font_outline_color", Color.BLACK)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lbl
 

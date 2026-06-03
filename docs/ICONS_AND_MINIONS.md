@@ -32,7 +32,7 @@ Rarity-colored type row on hand cards: bronze=Common, silver(#999999)=Odd, gold(
 
 Floating hover panel. Background: guild color darkened 80% at 88% opacity. Border: 3px vibrant guild color. Max: 40% viewport width, 55% height. mouse_filter = IGNORE.
 
-Layout: Stats → sub-labels → Full Art → Card Name (same size/weight as ATK/DEF/CLASS) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → Type label (centered, rarity-colored).
+Layout: Stats → sub-labels → Full Art → Card Name (same size/weight as ATK/DEF/CLASS) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
 ## Attack Arrows
 
