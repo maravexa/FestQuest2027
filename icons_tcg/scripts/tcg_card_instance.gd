@@ -589,6 +589,11 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 func can_attack() -> bool:
 	if net_display:
 		return net_can_attack
+	# BURROW (e.g. Scraphopper's Burrow on the defense_ability): a burrowed creature cannot
+	# attack while it stays in DEFENSE stance. Switching to ATTACK stance deactivates the
+	# stance-gated keyword and lets it surface and strike again.
+	if has_active_stance_keyword(&"BURROW"):
+		return false
 	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0
 		and not is_stunned
@@ -599,8 +604,8 @@ func can_attack() -> bool:
 func can_be_targeted() -> bool:
 	if creature_state == Constants.CreatureState.PORTAL:
 		return false
-	# UNTARGETABLE: nothing may be aimed at this creature while the keyword is active
-	# (e.g. Scraphopper's Burrow, granted in DEFENSE stance).
+	# UNTARGETABLE / BURROW / sleeping Icons: nothing may be aimed at this creature while it is
+	# untargetable (e.g. a Scraphopper burrowed in DEFENSE stance). See is_untargetable().
 	if is_untargetable():
 		return false
 	# STEALTH_100: untargetable on first turn after spawning
@@ -612,14 +617,21 @@ func can_be_targeted() -> bool:
 	return true
 
 ## Returns true while this creature cannot be targeted by attacks, specials, or gear.
-## Two sources:
-##  - the UNTARGETABLE keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability,
-##    so it only applies in DEFENSE stance — a top-level or class UNTARGETABLE always applies); and
+## Three sources:
+##  - the UNTARGETABLE keyword (stance-aware; a top-level or class UNTARGETABLE always applies,
+##    an attack/defense-ability one only applies in its stance);
+##  - the BURROW keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability, so it
+##    only applies in DEFENSE stance — BURROW also blocks attacking, see can_attack()); and
 ##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (it spends a turn
 ##    in PORTAL then a turn SLEEPING before waking), so opponents can't snipe it while it sleeps.
 ##    Minions stay targetable while sleeping.
 func is_untargetable() -> bool:
 	if has_active_stance_keyword(&"UNTARGETABLE"):
+		return true
+	# BURROW grants untargetability on top of blocking attacks (Scraphopper's Burrow). Like
+	# UNTARGETABLE it is stance-aware: a creature burrowed via its defense_ability is only
+	# untargetable while in DEFENSE stance.
+	if has_active_stance_keyword(&"BURROW"):
 		return true
 	if definition.card_class == Constants.CardClass.ICON and creature_state != Constants.CreatureState.AWAKE:
 		return true

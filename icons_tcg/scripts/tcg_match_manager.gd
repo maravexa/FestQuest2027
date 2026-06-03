@@ -1873,6 +1873,10 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
+		# UNTARGETABLE / BURROW (and STEALTH, BODY_DOUBLE, sleeping Icons): a protected adjacent
+		# creature isn't caught by splash even though the primary target beside it was hit.
+		if not adj.can_be_targeted():
+			continue
 		# DODGE check for each adjacent target
 		var dodge_chance: float = adj.get_dodge_chance()
 		if dodge_chance > 0.0 and randf() < dodge_chance:
@@ -1916,6 +1920,10 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
+		# UNTARGETABLE / BURROW (and STEALTH, BODY_DOUBLE, sleeping Icons): a protected adjacent
+		# creature isn't caught by splash, healing or otherwise.
+		if not adj.can_be_targeted():
+			continue
 		# Mech is immune to healing
 		if adj.definition.living_type == Constants.LivingType.MECH:
 			continue

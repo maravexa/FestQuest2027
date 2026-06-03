@@ -14,8 +14,12 @@ static func resolve_special(
 	is_player: bool
 ) -> Dictionary:
 	var card_def := card.definition
-	var friendly: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
-	var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player)
+	# UNTARGETABLE / BURROW (and STEALTH, BODY_DOUBLE, sleeping Icons, PORTAL) protect a creature
+	# from being aimed at — that includes AoE specials and auto-targeted picks, not just single
+	# targets. Filter both sides to targetable creatures so no whole-side effect (damage, buff,
+	# heal, dispel, stun, auto-pick) ever reaches a creature the player couldn't aim at directly.
+	var friendly: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player))
+	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player))
 
 	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
@@ -87,7 +91,7 @@ static func resolve_special(
 				_single_damage(target, Constants.ElementType.STORM, 4, 1, results)
 				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
 				for adj: TCGCardInstance in adjacent:
-					if not adj.is_alive():
+					if not adj.is_alive() or not adj.can_be_targeted():
 						continue
 					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.STORM, 2)
 					if not adj_dr["immune"]:
@@ -569,8 +573,10 @@ static func get_targeting_preview(
 	is_player: bool
 ) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
-	var enemies: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player)
+	# Mirror resolve_special: untargetable creatures are not part of any whole-side or splash set,
+	# so their tracers never draw.
+	var allies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player))
+	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player))
 	match card_def.special_target_type:
 		Constants.SpecialTarget.ALL_ENEMIES:
 			for c: TCGCardInstance in enemies:
@@ -593,13 +599,13 @@ static func get_targeting_preview(
 			if hovered != null and hovered.is_alive() and enemies.has(hovered):
 				out.append({"creature": hovered})
 				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, not is_player):
-					if adj.is_alive():
+					if adj.is_alive() and adj.can_be_targeted():
 						out.append({"creature": adj})
 		Constants.SpecialTarget.SPLASH_ALLY:
 			if hovered != null and hovered.is_alive() and allies.has(hovered):
 				out.append({"creature": hovered})
 				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, is_player):
-					if adj.is_alive():
+					if adj.is_alive() and adj.can_be_targeted():
 						out.append({"creature": adj})
 		Constants.SpecialTarget.SELF_PLAYER:
 			out.append({"face": true, "is_player": is_player})
@@ -828,6 +834,18 @@ static func _get_adjacent_in_row(
 	if center_slot + 1 < row.size() and row[center_slot + 1] != null:
 		adjacent.append(row[center_slot + 1] as TCGCardInstance)
 	return adjacent
+
+
+## Filters a creature list down to those that may currently be aimed at, dropping any that are
+## untargetable (UNTARGETABLE / BURROW, STEALTH_100, BODY_DOUBLE, sleeping Icons, PORTAL). Used to
+## keep AoE specials and auto-targeted picks from reaching protected creatures — the same rule the
+## single-target and gear flows already enforce via can_be_targeted().
+static func _targetable_only(creatures: Array[TCGCardInstance]) -> Array[TCGCardInstance]:
+	var out: Array[TCGCardInstance] = []
+	for c: TCGCardInstance in creatures:
+		if c != null and c.can_be_targeted():
+			out.append(c)
+	return out
 
 
 ## Recall: return a creature to its owner's hand and wipe all transient combat state.
