@@ -409,8 +409,8 @@ func _build_deck_color_subpage() -> Control:
 	center.add_child(btn)
 	return center
 
-## Picture sub-page: the current profile picture at full resolution (left) beside a grid of the
-## player's unlocked cards to pick a new picture from (right).
+## Picture sub-page: the current profile picture as its focus-point square crop (left) beside a grid of
+## the player's unlocked cards — also shown as square crops — to pick a new picture from (right).
 func _build_picture_subpage() -> Control:
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -478,7 +478,9 @@ func _build_picture_subpage() -> Control:
 		var btn: Button = Button.new()
 		btn.custom_minimum_size = Vector2(PICKER_CELL, PICKER_CELL)
 		btn.tooltip_text = card.card_name
-		btn.icon = tex
+		# Show the authored focus-point square crop (identity = centered square when art_focus is null),
+		# matching how the picture renders elsewhere, rather than the full landscape card art.
+		btn.icon = ArtFocus.make_atlas(tex, card.art_focus)
 		btn.expand_icon = true
 		var cid: StringName = card.id
 		btn.pressed.connect(func() -> void: _profile().set_profile_picture(cid))
@@ -494,12 +496,22 @@ func _build_picture_subpage() -> Control:
 
 	return hbox
 
-## Points the full-res preview at the current profile picture (blank when none is set).
+## Points the preview at the current profile picture's focus-point square crop (blank when none is set),
+## so the large preview matches the cropped square the picker grid and the rest of the game render.
 func _refresh_pic_preview() -> void:
 	if _profile_pic_preview == null:
 		return
 	var pic_id: StringName = _profile().get_profile_picture()
-	_profile_pic_preview.texture = CardDatabase.get_card_texture(pic_id) if pic_id != &"" else null
+	if pic_id == &"":
+		_profile_pic_preview.texture = null
+		return
+	var source: Texture2D = CardDatabase.get_card_texture(pic_id)
+	if source == null:
+		_profile_pic_preview.texture = null
+		return
+	var card: CardDefinition = CardDatabase.get_card(pic_id)
+	var focus: ArtFocus = card.art_focus if card != null else null
+	_profile_pic_preview.texture = ArtFocus.make_atlas(source, focus)
 
 func _on_picture_changed(_card_id: StringName) -> void:
 	_refresh_pic_preview()
