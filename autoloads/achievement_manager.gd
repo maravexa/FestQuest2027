@@ -35,6 +35,12 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode"},
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
 	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
+	{"id": &"faction_beat_imperial_legion", "title": "Decimator", "description": "Win 10 Campaign matches against the Imperial Legion"},
+	{"id": &"faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild"},
+	{"id": &"faction_beat_trashfighters", "title": "Dumpster Diver", "description": "Win 10 Campaign matches against the Trashfighters"},
+	{"id": &"faction_beat_bards_college", "title": "Mic Drop", "description": "Win 10 Campaign matches against the Bard's College"},
+	{"id": &"faction_beat_gourmet_guild", "title": "Served Cold", "description": "Win 10 Campaign matches against the Gourmet Guild"},
+	{"id": &"faction_beat_shadow_legion", "title": "Darkness, My Old Friend", "description": "Win 10 Campaign matches against the Shadow Legion"},
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
 	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
@@ -62,12 +68,6 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
 	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
-	{"id": &"faction_beat_imperial_legion", "title": "FactionBeat Imperial Legion", "description": "Win 10 Campaign matches against the Imperial Legion"},
-	{"id": &"faction_beat_mages_guild", "title": "FactionBeat Mages Guild", "description": "Win 10 Campaign matches against the Mages Guild"},
-	{"id": &"faction_beat_trashfighters", "title": "FactionBeat Trashfighters", "description": "Win 10 Campaign matches against the Trashfighters"},
-	{"id": &"faction_beat_bards_college", "title": "FactionBeat Bard's College", "description": "Win 10 Campaign matches against the Bard's College"},
-	{"id": &"faction_beat_gourmet_guild", "title": "FactionBeat Gourmet Guild", "description": "Win 10 Campaign matches against the Gourmet Guild"},
-	{"id": &"faction_beat_shadow_legion", "title": "FactionBeat ShadowLegion", "description": "Win 10 Campaign matches against the Shadow Legion"},
 ]
 
 ## Campaign wins required against a single faction to earn that faction's "FactionBeat" achievement.
