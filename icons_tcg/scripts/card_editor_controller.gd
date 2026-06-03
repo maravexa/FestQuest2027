@@ -147,7 +147,7 @@ const REFERENCE_FORM_WIDTH: float = 740.0
 ## A flat shrink applied on top of the width scale so the form text reads a notch smaller and the
 ## rows (dropdowns, stat spinners, labels) fit inside the 40% form column without clipping off its
 ## right edge. Tuned down from the original full-size fit, which overflowed the column.
-const FORM_FONT_SCALE: float = 0.82
+const FORM_FONT_SCALE: float = 0.74
 var _font_registry: Array[Dictionary] = []
 var _last_font_scale: float = -1.0
 
@@ -750,7 +750,7 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown = OptionButton.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
-	_reg_font(_guild_dropdown, 26)
+	_reg_option(_guild_dropdown, 26)
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -772,7 +772,7 @@ func _build_identity_section() -> VBoxContainer:
 	_type_dropdown.add_item("Icon", Constants.CardClass.ICON)
 	_type_dropdown.add_item("Gear", Constants.CardClass.GEAR)
 	_type_dropdown.add_item("Special", Constants.CardClass.SPECIAL)
-	_reg_font(_type_dropdown, 26)
+	_reg_option(_type_dropdown, 26)
 	_type_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.card_class = _type_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -785,7 +785,7 @@ func _build_identity_section() -> VBoxContainer:
 	_rarity_dropdown.add_item("Odd", Constants.Rarity.ODD)
 	_rarity_dropdown.add_item("Rare", Constants.Rarity.RARE)
 	_rarity_dropdown.add_item("Exotic", Constants.Rarity.EXOTIC)
-	_reg_font(_rarity_dropdown, 26)
+	_reg_option(_rarity_dropdown, 26)
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -798,7 +798,7 @@ func _build_identity_section() -> VBoxContainer:
 	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
 	_living_dropdown.add_item("Mech", Constants.LivingType.MECH)
-	_reg_font(_living_dropdown, 26)
+	_reg_option(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -810,7 +810,7 @@ func _build_identity_section() -> VBoxContainer:
 	_season_dropdown = OptionButton.new()
 	for s: int in Constants.Season.values():
 		_season_dropdown.add_item(Constants.Season.keys()[s], s)
-	_reg_font(_season_dropdown, 26)
+	_reg_option(_season_dropdown, 26)
 	# Default to MOD
 	for i: int in range(_season_dropdown.get_item_count()):
 		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
@@ -976,6 +976,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.description_input.placeholder_text = "Ability description..."
 	data.description_input.text = "A standard attack." if is_attack else "A standard defense."
 	data.description_input.custom_minimum_size.y = 56
+	# Wrap at the field's edge so a long description stays inside the narrow stance panel rather than
+	# scrolling sideways or clipping off its right edge.
+	data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(data.description_input, 22)
 	data.description_input.text_changed.connect(func(): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(data.description_input)
@@ -984,7 +987,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_font(data.element, 24)
+	_reg_option(data.element, 24)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", data.element))
 
@@ -993,7 +996,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ele_chance.min_value = 0
 	data.ele_chance.max_value = 100
 	data.ele_chance.suffix = "%"
-	data.ele_chance.custom_minimum_size.x = 110
+	data.ele_chance.custom_minimum_size.x = 78
 	_reg_font(data.ele_chance, 24)
 	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
@@ -1002,7 +1005,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type = OptionButton.new()
 	data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_reg_font(data.atk_type, 24)
+	_reg_option(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
@@ -1030,7 +1033,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_font(data.keyword, 24)
+	_reg_option(data.keyword, 24)
 	data.keyword.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
@@ -1112,6 +1115,8 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.description_input.placeholder_text = "Ability description..."
 	_class_data.description_input.text = "A passive ability unique to this creature."
 	_class_data.description_input.custom_minimum_size.y = 56
+	# Wrap at the field's edge so a long description stays inside the form column.
+	_class_data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(_class_data.description_input, 22)
 	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_class_data.description_input)
@@ -1120,7 +1125,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.element = OptionButton.new()
 	for element: int in Constants.ElementType.values():
 		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_font(_class_data.element, 24)
+	_reg_option(_class_data.element, 24)
 	_class_data.element.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", _class_data.element))
 
@@ -1129,7 +1134,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.ele_chance.min_value = 0
 	_class_data.ele_chance.max_value = 100
 	_class_data.ele_chance.suffix = "%"
-	_class_data.ele_chance.custom_minimum_size.x = 110
+	_class_data.ele_chance.custom_minimum_size.x = 78
 	_reg_font(_class_data.ele_chance, 24)
 	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
@@ -1138,7 +1143,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.atk_type = OptionButton.new()
 	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_reg_font(_class_data.atk_type, 24)
+	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
 
@@ -1163,7 +1168,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_font(_class_data.keyword, 24)
+	_reg_option(_class_data.keyword, 24)
 	_class_data.keyword.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
 
@@ -1223,6 +1228,8 @@ func _build_flavor_section() -> VBoxContainer:
 	_flavor_input = TextEdit.new()
 	_flavor_input.placeholder_text = "Enter flavor text..."
 	_flavor_input.custom_minimum_size.y = 70
+	# Wrap at the field's edge so long flavor text stays inside the form column.
+	_flavor_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_reg_font(_flavor_input, 22)
 	_flavor_input.text_changed.connect(func():
 		_preview_definition.flavor_text = _flavor_input.text
@@ -1442,6 +1449,20 @@ func _reg_font(node: Control, base_size: int) -> Control:
 	_font_registry.append({"node": node, "base": base_size})
 	node.add_theme_font_size_override("font_size", base_size)
 	return node
+
+## Registers a form OptionButton for responsive sizing AND makes it shrink to its column instead of
+## reserving the width of its longest item. By default an OptionButton sizes itself to fit_to_longest_item,
+## so a dropdown of long guild / element / keyword names forces the whole form wider than the 40% column;
+## with horizontal scrolling disabled that overflow is simply clipped off the panel's right edge. Turning
+## that off and clipping the button text lets the dropdown fill the width it is given and shrink with the
+## column, so the selected value stays inside the panel rather than pushing content past its edge.
+func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
+	ob.fit_to_longest_item = false
+	ob.clip_text = true
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob.custom_minimum_size.x = 0
+	_reg_font(ob, base_size)
+	return ob
 
 ## Re-scales every registered control's font to the form column's current width, so all form text
 ## stays proportional as the window resizes. Guarded on the scale so the relayout it triggers (taller

@@ -21,6 +21,11 @@ signal sandbox_requested
 const TOGGLE_ON_COLOR: Color = Color("#5CE65C")
 const TOGGLE_OFF_COLOR: Color = Color("#C0392B")
 
+## Width reserved on a toggle button's right edge for its ON/OFF badge. The button's own text is sized
+## (by normalize_button_fonts) to fit the width LEFT of this margin, so the badge — pinned as an overlay
+## inside this strip — never overlaps the label.
+const TOGGLE_INDICATOR_MARGIN: int = 80
+
 ## The ON/OFF indicators pinned inside each toggle button, kept in sync with the DevTools state.
 var _console_indicator: Label = null
 var _deck_editor_indicator: Label = null
@@ -76,23 +81,20 @@ func _build_ui() -> void:
 	# EditorNavBar. Flipping them here shows/hides those buttons on the deck builder bottom bar.
 	var deck: Array = _make_toggle_button("DECK EDITOR")
 	var deck_btn: Button = deck[0]
-	var deck_label: Label = deck[1]
-	_deck_editor_indicator = deck[2]
+	_deck_editor_indicator = deck[1]
 	deck_btn.pressed.connect(func() -> void: DevTools.toggle_deck_editor_enabled())
 	column.add_child(deck_btn)
 
 	var card: Array = _make_toggle_button("CARD EDITOR")
 	var card_btn: Button = card[0]
-	var card_label: Label = card[1]
-	_card_editor_indicator = card[2]
+	_card_editor_indicator = card[1]
 	card_btn.pressed.connect(func() -> void: DevTools.toggle_card_editor_enabled())
 	column.add_child(card_btn)
 
 	# Dev Console: a toggle for whether the ">_" dev-console button appears on the ProfileBar.
 	var console: Array = _make_toggle_button("DEV CONSOLE")
 	var console_btn: Button = console[0]
-	var console_label: Label = console[1]
-	_console_indicator = console[2]
+	_console_indicator = console[1]
 	console_btn.pressed.connect(func() -> void: DevTools.toggle_button_visible())
 	column.add_child(console_btn)
 
@@ -102,27 +104,25 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	column.add_child(back_btn)
 
-	# One responsive font size shared across EVERY button, sized to FILL the buttons vertically. The
-	# plain-text buttons (Sandbox / Back) are measured by their box; the toggle buttons render their
-	# text through a child label (so the label and the ON/OFF indicator never overlap), so those
-	# labels are measured too. A single height fit over all of them picks the size that fills the
-	# shortest button and applies it uniformly, so the text grows to fill each tall menu button rather
-	# than reading small. Width is not a constraint — every button/label clips its text instead.
-	# NOTE: fill_ratio is left at its 1.0 default on purpose. A ratio > 1.0 sizes the font so its line
-	# height exceeds the plain buttons' content box, which makes their layout minimum height exceed the
-	# equal share the column hands them; they then overflow and squeeze the toggle buttons, whose
-	# labels are the binding fit constraint, so the size oscillates every layout pass and the screen
-	# relayouts forever (a hard UI freeze). Keep fill_ratio <= 1.0 here.
-	MenuStyle.normalize_button_and_label_fonts_to_height(
-		[sandbox_btn, back_btn], [deck_label, card_label, console_label], 200, 16)
-	# Lock each ON/OFF indicator to its label's font size. Connected AFTER normalize so, on every
-	# resize, the label is sized first and the indicator reads the freshly-set size (no lag).
-	for pair: Array in [[deck_label, _deck_editor_indicator], [card_label, _card_editor_indicator],
-			[console_label, _console_indicator]]:
-		var lbl: Label = pair[0]
+	# One responsive font size shared by EVERY button, using the exact same width+height fit the main
+	# menu uses (MenuStyle.normalize_button_fonts, same 120 / 16 / 0.85 parameters): the largest size
+	# that fits inside every button's box, scaled to 85%, so the Mods column reads identically to the
+	# main menu. This fit is stable by construction — the chosen size never makes a button's text taller
+	# than the equal share the column gives it, so a button's minimum height never exceeds its share and
+	# the layout can't oscillate. That is what the two earlier attempts got wrong: they grew the font
+	# past a line-height fit, which is what froze the screen. Toggle buttons render their own text too
+	# (their ON/OFF badge is a separate right-edge overlay that never feeds the fit), so they size in
+	# lockstep with the plain buttons.
+	MenuStyle.normalize_button_fonts(
+		[sandbox_btn, deck_btn, card_btn, console_btn, back_btn], 120, 16, 0.85)
+	# Keep each ON/OFF badge sized as a compact tag beside its button's (much larger) label. Connected
+	# AFTER normalize so the button's font is set first and the badge reads the fresh size on every resize.
+	for pair: Array in [[deck_btn, _deck_editor_indicator], [card_btn, _card_editor_indicator],
+			[console_btn, _console_indicator]]:
+		var b: Button = pair[0]
 		var ind: Label = pair[1]
-		lbl.resized.connect(func() -> void: _sync_indicator_font(lbl, ind))
-		_sync_indicator_font.call_deferred(lbl, ind)
+		b.resized.connect(func() -> void: _sync_indicator_font(b, ind))
+		_sync_indicator_font.call_deferred(b, ind)
 
 	# Reflect the current toggle states, and keep the indicators in sync if they change elsewhere.
 	DevTools.button_visible_changed.connect(func(_v: bool) -> void: _refresh_states())
@@ -146,9 +146,10 @@ func _apply_indicator(indicator: Label, on: bool) -> void:
 	indicator.text = "ON" if on else "OFF"
 	indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR if on else TOGGLE_OFF_COLOR)
 
-## Builds a menu button that fills the column width (set by the title) and shares the
-## remaining vertical space equally with its siblings. clip_text keeps the button's own
-## text from inflating its layout width so the column stays as wide as the title.
+## Builds a plain menu button that fills the column width (set by the title) and shares the remaining
+## vertical space equally with its siblings, rendering its OWN text exactly like the main menu's
+## buttons. clip_text keeps the text from inflating the layout width; the shared responsive size is
+## applied later by MenuStyle.normalize_button_fonts (the same width+height fit the main menu uses).
 func _make_button(text: String) -> Button:
 	var btn: Button = Button.new()
 	btn.text = text
@@ -157,55 +158,66 @@ func _make_button(text: String) -> Button:
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size = Vector2.ZERO
 	btn.clip_text = true
+	# Menu button text reads from the left edge, matching the main menu.
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	return btn
 
-## Builds a full-width toggle button (the same width as the other menu buttons). Its text and a
-## coloured ON/OFF indicator live in a child row that fills the button: the label expands to take
-## the left, the indicator takes only its own width on the right, so the two can never overlap and
-## the whole thing reads as one bordered button rather than a button with a label floating beside
-## it. Returns [button, label, indicator] so the caller can wire the press, normalize the label,
-## and keep the indicator in sync.
+## Builds a full-width toggle button that renders its OWN text (left-aligned, exactly like the plain
+## buttons and the main menu) with a coloured ON/OFF badge pinned as an overlay inside a reserved strip
+## on its right edge. Rendering the text on the button itself — rather than a child label — lets the
+## toggle be sized by the same width+height fit as every other button (MenuStyle.normalize_button_fonts),
+## which is the proven-stable path. The badge is an anchored overlay whose size never feeds back into the
+## layout, so it can't reintroduce the oscillation. The button's right content margin is widened to the
+## badge's strip so the button's own text is fitted clear of it. Returns [button, indicator].
 func _make_toggle_button(text: String) -> Array:
-	# A plain styled button with no text of its own — the row below renders the text.
 	var btn: Button = Button.new()
+	btn.text = text
 	MenuStyle.style_menu_button(btn)
 	btn.size_flags_horizontal = Control.SIZE_FILL
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size = Vector2.ZERO
+	btn.clip_text = true
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	# Fill the button's content area (inset by its content margins), mouse-transparent so clicks
-	# pass through to the button beneath.
-	var row: HBoxContainer = HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 20
-	row.offset_right = -20
-	row.add_theme_constant_override("separation", 16)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(row)
+	# Reserve room on the right for the badge so the button's own text is fitted clear of it. Widening
+	# the content margin shrinks the text's available width (which is what normalize_button_fonts
+	# measures), keeping the label out of the strip the badge occupies.
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var sb: StyleBoxFlat = btn.get_theme_stylebox(state) as StyleBoxFlat
+		if sb != null:
+			sb.content_margin_right = TOGGLE_INDICATOR_MARGIN
 
-	var label: Label = Label.new()
-	label.text = text
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.clip_text = true
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(label)
-
+	# The badge: pinned to the reserved strip on the right edge, mouse-transparent so clicks reach the
+	# button. Its font is kept small (see _sync_indicator_font) so it fits the strip and reads as a
+	# status tag beside the large label. clip_text keeps it from inflating anything.
 	var indicator: Label = Label.new()
+	indicator.anchor_left = 1.0
+	indicator.anchor_right = 1.0
+	indicator.anchor_top = 0.0
+	indicator.anchor_bottom = 1.0
+	indicator.offset_left = -(TOGGLE_INDICATOR_MARGIN - 6)
+	indicator.offset_right = -12
+	indicator.offset_top = 0
+	indicator.offset_bottom = 0
+	indicator.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	indicator.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	indicator.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	indicator.clip_text = true
 	indicator.add_theme_constant_override("outline_size", 4)
 	indicator.add_theme_color_override("font_outline_color", Color.BLACK)
 	indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(indicator)
+	btn.add_child(indicator)
 
-	return [btn, label, indicator]
+	return [btn, indicator]
 
-## Matches an indicator label's font size to its sibling text label's current font size.
-func _sync_indicator_font(label: Label, indicator: Label) -> void:
-	if not is_instance_valid(label) or not is_instance_valid(indicator):
+## Sizes a toggle's ON/OFF badge to a compact fraction of its button's current font, clamped so it
+## always fits the reserved strip on the button's right edge. Driven off the button's FONT (which the
+## stable width+height fit set), the badge never feeds back into the layout, so it can't oscillate.
+func _sync_indicator_font(button: Button, indicator: Label) -> void:
+	if not is_instance_valid(button) or not is_instance_valid(indicator):
 		return
-	var fs: int = label.get_theme_font_size("font_size")
-	if fs > 0 and indicator.get_theme_font_size("font_size") != fs:
-		indicator.add_theme_font_size_override("font_size", fs)
+	var fs: int = button.get_theme_font_size("font_size")
+	if fs <= 0:
+		return
+	var target: int = clampi(int(round(fs * 0.4)), 14, 30)
+	if indicator.get_theme_font_size("font_size") != target:
+		indicator.add_theme_font_size_override("font_size", target)
