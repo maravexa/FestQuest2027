@@ -41,6 +41,25 @@ jobs:
       - name: Setup export directories
         run: mkdir -p build/${{ matrix.platform }}
 
+      - name: Install export templates
+        run: |
+          # The barichello/godot-ci image ships the export templates under
+          # /root/.local/share/godot, but in a GitHub Actions container $HOME
+          # is /github/home, so Godot can't find them. Relocate them to $HOME.
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$(dirname "$TEMPLATE_DIR")"
+          if [ ! -d "$TEMPLATE_DIR" ]; then
+            SRC="/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+            if [ -d "$SRC" ]; then
+              cp -r "$SRC" "$TEMPLATE_DIR"
+            else
+              echo "Export templates not found at $SRC" >&2
+              ls -la /root/.local/share/godot/export_templates/ || true
+              exit 1
+            fi
+          fi
+          ls -la "$TEMPLATE_DIR"
+
       - name: Import project assets
         run: |
           godot --headless --import 2>&1 || true
