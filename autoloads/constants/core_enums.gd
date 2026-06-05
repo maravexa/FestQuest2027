@@ -69,15 +69,17 @@ enum ElementType {
 enum AttackType {
 	MELEE  = 0,
 	RANGED = 1,
+	SPELL  = 2,
 }
 
 # ---------------------------------------------------------------------------
 # Attack type → icon texture path (shown on attack/defense cells so players can
-# tell melee from ranged abilities at a glance)
+# tell melee from ranged from spell abilities at a glance)
 # ---------------------------------------------------------------------------
 const ATTACK_TYPE_ICON: Dictionary = {
 	AttackType.MELEE:  "res://assets/icons/icon_sword_melee.png",
 	AttackType.RANGED: "res://assets/icons/icon_bow_ranged.png",
+	AttackType.SPELL:  "res://assets/icons/icon_pentagram_spell.png",
 }
 
 # ---------------------------------------------------------------------------

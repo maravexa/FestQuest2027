@@ -3264,7 +3264,15 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 			segments.append({"text": "-%d" % stacks, "color": _get_floating_text_color(Constants.ElementType.POISON)})
 	else:
 		# Stat buffs come straight off the gear's Stats section (+ any gear-ability health_modifier).
-		segments = _buff_preview_segments(_gear_buff_list(gear_def))
+		var buff_list: Array = _gear_buff_list(gear_def)
+		# A spell-damage potion grants its damage_modifier only while the holder attacks with the
+		# SPELL type — mirror that gate (see TCGCardInstance.get_effective_attack) so the preview
+		# only promises the +N when the target is actually a spell attacker.
+		if ga != null and ga.attack_type == Constants.AttackType.SPELL and ga.damage_modifier > 0 \
+				and creature.definition != null and creature.definition.attack_ability != null \
+				and creature.definition.attack_ability.attack_type == Constants.AttackType.SPELL:
+			buff_list.append({"stat": "attack", "amount": ga.damage_modifier})
+		segments = _buff_preview_segments(buff_list)
 		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".
 		if ga != null and ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
 			var heal_amt: int = ga.damage_modifier
@@ -4548,6 +4556,7 @@ class _DebugCreatureEditor extends PanelContainer:
 			dropdown.clear()
 			dropdown.add_item("MELEE", Constants.AttackType.MELEE)
 			dropdown.add_item("RANGED", Constants.AttackType.RANGED)
+			dropdown.add_item("SPELL", Constants.AttackType.SPELL)
 
 	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 		var lbl := Label.new()

@@ -238,6 +238,20 @@ func get_effective_attack() -> int:
 	if stance == Constants.Stance.ATTACK:
 		if definition != null and definition.attack_ability != null:
 			total += definition.attack_ability.damage_modifier
+	# Spell-damage potion (e.g. Magic Potion): grants its gear ability's damage_modifier as bonus
+	# attack, but ONLY while the holder attacks with the SPELL type in ATTACK stance. Unlike a flat
+	# potion stat boost (baked into current_attack at equip time), this bonus is conditional on the
+	# attack type, so it is recomputed here every time effective attack is read. Melee/ranged
+	# attackers holding the same potion get nothing.
+	if stance == Constants.Stance.ATTACK and equipped_consumable != null \
+			and get_active_attack_type() == Constants.AttackType.SPELL:
+		var consumable_def: CardDefinition = equipped_consumable.definition
+		if consumable_def != null:
+			var consumable_ability: CardAbility = consumable_def.get_gear_ability()
+			if consumable_ability != null \
+					and consumable_ability.attack_type == Constants.AttackType.SPELL \
+					and consumable_ability.damage_modifier > 0:
+				total += consumable_ability.damage_modifier
 	# Hex stacks reduce attack
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
 	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, MAGIC_CIRCLE, ENERGY_SIPHON).

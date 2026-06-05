@@ -225,6 +225,21 @@ environment. ⚠ It must be kept in sync with the dispatch until Phase C folds t
 15. Kill check → LOOT → graveyard → MOMENTUM chain
 16. Decrement combat_turns_remaining
 
+## Attack Types
+
+`AttackType { MELEE, RANGED, SPELL }` (`CardAbility.attack_type`) tags how an ability strikes and
+drives the attack/defense-cell glyph (`Constants.ATTACK_TYPE_ICON` → sword / bow / pentagram, loaded
+via `Constants.get_attack_type_icon`). A creature's live attack type is `get_active_attack_type()`
+(the active stance ability's type). Beyond the glyph and the melee-only pipeline hooks (PARRY /
+ELEMENTAL_PARRY / RESIST_MELEE), the type also gates **spell-damage potions**:
+
+- **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
+  `damage_modifier` (+3). Unlike an ordinary potion stat boost (baked into `current_attack` at equip
+  via `_apply_gear_stat_bonuses`), this bonus is **conditional**: `get_effective_attack()` adds it only
+  while the holder is in ATTACK stance AND `get_active_attack_type() == SPELL`. A melee/ranged holder
+  gets nothing. The gear card carries `attack = 0` (no flat bake) so the bonus lives entirely in the
+  conditional path; the equip hover preview mirrors the same SPELL gate.
+
 ## Keyword Reference
 
 See docs/AI_LOGIC.md for the full keyword list with synergy groups.
