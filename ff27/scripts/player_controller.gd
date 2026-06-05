@@ -34,6 +34,7 @@ const FLOOR_MAX_ANGLE: float = 50.0       # degrees
 const FLOOR_SNAP_LENGTH: float = 0.5
 
 var _input_enabled: bool = true
+var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _mouse_cooldown: float = 0.0
 var _steady_move_timer: float = 0.0
@@ -126,6 +127,13 @@ func _build_humanoid_mesh() -> void:
 	player_model.add_child(right_arm)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Build mode owns the mouse: the cursor is free for placement, so we suppress
+	# camera-look, scroll-zoom, click-recapture, and Esc-toggle entirely. WASD
+	# movement (driven from _physics_process) keeps working so the player can
+	# reposition while building.
+	if _build_mode:
+		return
+
 	# Recapture mouse on left-click when it has escaped (e.g. after alt-tab back in).
 	# Guard: only when the menu is closed (_input_enabled) so clicking menu buttons
 	# doesn't steal the cursor back into captured mode.
@@ -280,3 +288,10 @@ func set_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled
 	if not enabled:
 		velocity = Vector3.ZERO
+
+
+## Called by BuildModeController when the in-world editor is toggled. While active
+## the mouse is freed for placement and camera-look is suspended (see
+## _unhandled_input); movement stays enabled so the player can walk around.
+func set_build_mode_active(enabled: bool) -> void:
+	_build_mode = enabled

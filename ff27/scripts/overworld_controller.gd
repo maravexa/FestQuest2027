@@ -8,6 +8,7 @@ extends Node
 @onready var player: CharacterBody3D = $"../Player"
 @onready var zone_manager: ZoneManager = $"../ZoneManager"
 @onready var zone_hud: ZoneHUD = $"../ZoneHUD"
+@onready var build_mode: BuildModeController = $"../BuildModeController"
 
 var _cyber_girl_open: bool = false
 
@@ -84,6 +85,10 @@ func _on_trade_requested(shop_id: String, shop_name: String, shop_items: Array) 
 
 func _process(_delta: float) -> void:
 	if _cyber_girl_open:
+		return
+
+	# Build mode owns mouse + input while engaged — let B exit it before I works.
+	if build_mode and build_mode.active:
 		return
 
 	# I key opens CyberGIRL from anywhere in the overworld.
