@@ -465,11 +465,22 @@ func _execute_draw_phase() -> void:
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
 
-## Processes per-turn healing keywords (REGENERATE, FORAGE, SCAVENGER, MAX_HEAL).
+## Processes per-turn healing keywords (TRANSMUTATION_WARD, REGENERATE, FORAGE, SCAVENGER, MAX_HEAL).
 func _process_healing_keywords(is_player: bool) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.PORTAL:
 			continue
+
+		# TRANSMUTATION_WARD: +1 HP per turn. If already at full HP → raise max HP by 1 (and fill
+		# the new point). A class ability (always active, not stance-gated), so it stacks with the
+		# witch's own MAX_HEAL defense ability below rather than short-circuiting the loop.
+		if card.has_active_stance_keyword(&"TRANSMUTATION_WARD"):
+			if card.current_hp >= card.max_hp:
+				card.max_hp += 1
+				card.current_hp = card.max_hp
+			else:
+				card.current_hp += 1
+				_record_healing(card, 1)
 
 		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
 		if card.has_active_stance_keyword(&"MAX_HEAL"):
@@ -887,13 +898,6 @@ func _execute_combat_phase() -> void:
 	# 1. Prepare all current player's creatures for combat
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.prepare_for_combat()
-
-	# 2. Reset per-combat-phase keyword flags for all creatures
-	var all_combat_creatures: Array[TCGCardInstance] = []
-	all_combat_creatures.append_array(board_state.get_all_creatures(true))
-	all_combat_creatures.append_array(board_state.get_all_creatures(false))
-	for card: TCGCardInstance in all_combat_creatures:
-		card.ward_triggered_this_combat = false
 
 	# 2. Get attackers in slot order: front row L→R, then back row L→R
 	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(is_player_turn)
@@ -1637,7 +1641,7 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 ## Resolves a single attack from attacker to target following the keyword pipeline.
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
-##   TRANSMUTATION_WARD → REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
+##   REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
@@ -1776,6 +1780,20 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		resisted_total += effective_damage - reduced
 		effective_damage = reduced
 
+	# Step 8d-ter: RESIST_ALL — flat all-element damage reduction (e.g. Enchanted Earth Corset's "50%
+	# damage resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY
+	# element by resist_percent. Works for RESIST_ALL from creature abilities and equipped gear.
+	var resist_all_ability: CardAbility = _find_keyword_ability(target, &"RESIST_ALL")
+	if resist_all_ability != null and effective_damage > 0:
+		var ra_reduced: int = int(effective_damage * (1.0 - resist_all_ability.resist_percent))
+		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
+			target.definition.card_name,
+			resist_all_ability.resist_percent * 100.0,
+			effective_damage, ra_reduced,
+		]})
+		resisted_total += effective_damage - ra_reduced
+		effective_damage = ra_reduced
+
 	# Step 8d-bis: RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved") — halve melee attacks of
 	# ANY element, and only melee: ranged/spell hits and specials pass through. This is the fix for the
 	# old conflation where the melee-halve was modelled as a physical-ELEMENT RESIST and so wrongly
@@ -1872,13 +1890,6 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_record_healing(attacker, mini(1, attacker.max_hp - attacker.current_hp))
 		attacker.current_hp = mini(attacker.current_hp + 1, attacker.max_hp)
 		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains 1 HP!" % attacker.definition.card_name})
-
-	# Step 12: TRANSMUTATION_WARD — survive HP damage → +1 max HP, +1 current HP (once per combat)
-	if target.has_keyword(&"TRANSMUTATION_WARD") and target.is_alive() and damage_result["hp_lost"] > 0 and not target.ward_triggered_this_combat:
-		target.max_hp += 1
-		target.current_hp += 1
-		target.ward_triggered_this_combat = true
-		keyword_events.append({"keyword": "TRANSMUTATION_WARD", "text": "TRANSMUTATION_WARD: %s grows stronger! (max HP now %d)" % [target.definition.card_name, target.max_hp]})
 
 	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
 	# DODGE applies normally. 50% chance to apply 1 element stack to each adjacent target.

@@ -13,7 +13,7 @@ script = ExtResource("2_ability")
 ability_name = "Arcane Bolt"
 keyword = &"BLOODLUST"
 damage_modifier = 4
-attack_type = 1
+attack_type = 2
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_class"]
@@ -25,6 +25,7 @@ element = 4
 
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Conjure Minion"
 description = "Resurrect a random minion from either graveyard (yours or the opponent's)"
 keyword = &"GRAVE_ROB"

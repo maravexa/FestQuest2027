@@ -48,7 +48,7 @@ Fields: ability_name, description, keyword (StringName), element, attack_type, d
 
 ## TCGCardInstance
 
-Runtime instance of a card on the board. Created from CardDefinition. Has: current_hp, max_hp, current_attack, current_defense, current_speed, current_shield, stance, creature_state, element_stacks (Dictionary), equipped gear slots (weapon, shield_gear, armor, amulet), combat_turns_remaining, ward_triggered_this_combat, turns_on_board, _cached_aura_bonuses, _has_friendly_allies.
+Runtime instance of a card on the board. Created from CardDefinition. Has: current_hp, max_hp, current_attack, current_defense, current_speed, current_shield, stance, creature_state, element_stacks (Dictionary), equipped gear slots (weapon, shield_gear, armor, amulet), combat_turns_remaining, turns_on_board, _cached_aura_bonuses, _has_friendly_allies.
 
 Key methods:
 - has_keyword(keyword: StringName) — checks definition.keywords AND all ability keywords

@@ -12,7 +12,7 @@ focal_point = Vector2(0.49100584, 0.4612719)
 script = ExtResource("2_ability")
 ability_name = "Hex"
 damage_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 8
 elemental_chance = 100
 
@@ -25,6 +25,7 @@ stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Cleanse"
 description = "Remove 2 tokens from target"
 keyword = &"CLEANSE"

@@ -10,6 +10,7 @@ focal_point = Vector2(0.49745136, 0.4786815)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Murkwater Mist"
 description = "30% chance to dodge"
 keyword = &"DODGE"
@@ -25,6 +26,7 @@ keyword = &"ANTIDOTE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Briarnap"
 description = "Deal 1 poison DMG to attacker"
 keyword = &"ELEMENTAL_PARRY"

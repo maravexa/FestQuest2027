@@ -67,7 +67,6 @@ var consumable_used_this_turn: bool = false   ## 1 consumable per creature per t
 var combat_turns_remaining: int = 0  ## Set from speed stat at start of COMBAT phase
 var _combat_turns_set: bool = false  ## True after stance is committed on first attack
 var turns_on_board: int = 0  ## Incremented each draw phase for STEALTH_100 tracking
-var ward_triggered_this_combat: bool = false  ## TRANSMUTATION_WARD: once per combat phase
 
 # ---------------------------------------------------------------------------
 # Dodge buff (from special cards granting temporary dodge)
@@ -239,11 +238,12 @@ func get_effective_attack() -> int:
 		if definition != null and definition.attack_ability != null:
 			total += definition.attack_ability.damage_modifier
 	# Spell-damage potion (e.g. Magic Potion): grants its gear ability's damage_modifier as bonus
-	# attack, but ONLY while the holder attacks with the SPELL type in ATTACK stance. Unlike a flat
-	# potion stat boost (baked into current_attack at equip time), this bonus is conditional on the
-	# attack type, so it is recomputed here every time effective attack is read. Melee/ranged
+	# attack while the holder attacks with the SPELL type in EITHER stance. Unlike a flat potion
+	# stat boost (baked into current_attack at equip time), this bonus is conditional on the active
+	# attack type, so it is recomputed here every time effective attack is read. get_active_attack_type()
+	# already resolves the active stance's ability, so a SPELL defense ability qualifies too. Melee/ranged
 	# attackers holding the same potion get nothing.
-	if stance == Constants.Stance.ATTACK and equipped_consumable != null \
+	if equipped_consumable != null \
 			and get_active_attack_type() == Constants.AttackType.SPELL:
 		var consumable_def: CardDefinition = equipped_consumable.definition
 		if consumable_def != null:
@@ -441,6 +441,11 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	var resist_ability: CardAbility = find_ability_with_keyword(&"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element:
 		dmg = int(dmg * (1.0 - resist_ability.resist_percent))
+	# RESIST_ALL keyword — flat all-element reduction (e.g. Enchanted Earth Corset). Reduces any
+	# element, including specials/splash that route through this helper. Mirrors the main pipeline.
+	var resist_all_ability: CardAbility = find_ability_with_keyword(&"RESIST_ALL")
+	if resist_all_ability != null:
+		dmg = int(dmg * (1.0 - resist_all_ability.resist_percent))
 	# RESIST_MELEE keyword (Tall Stage / DJ Booth — "Melee DMG halved") — reduce melee attacks of ANY
 	# element. Gated on is_melee, so ranged/spell hits and specials/splash (is_melee=false) are never
 	# touched. This is distinct from a physical-ELEMENT RESIST (e.g. "50% Physical Resistance"), which

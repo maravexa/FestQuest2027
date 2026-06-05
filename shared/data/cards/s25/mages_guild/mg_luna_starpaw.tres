@@ -11,6 +11,7 @@ zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Hex Bite"
 description = "100% chance to inflict 2 hex pips per attack"
 damage_modifier = 2
@@ -26,6 +27,7 @@ keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Fetch"
 description = "50% chance to steal a piece of gear from the attacker"
 keyword = &"PICKPOCKET"

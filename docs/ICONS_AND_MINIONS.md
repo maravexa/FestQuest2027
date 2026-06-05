@@ -4,7 +4,7 @@
 
 4-phase turns: DRAW → PLAY → COMBAT → END
 
-- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger REGENERATE/FORAGE. Increment turns_on_board.
+- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (TRANSMUTATION_WARD, REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
 - PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
 - COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
 - END: Element stacks proc (fire damage, poison true damage, frost → lost turns, storm → stun check, sanguine → max HP drain) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
@@ -214,11 +214,12 @@ environment. ⚠ It must be kept in sync with the dispatch until Phase C folds t
 8b. HEAL vs living = healing (CHEF_MASTERY doubles)
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
 8d. RESIST (elemental): ×(1−resist_percent) when the attack element matches the resist ability's element (e.g. "Resist Storm"; a default-element "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged).
+8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
 9. take_damage() — shields absorb first, then HP
 10. Element stack application
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
-12. TRANSMUTATION_WARD: +1 max/current HP if target survived HP damage (once/combat)
+12. (TRANSMUTATION_WARD is no longer a combat-pipeline step — it is now a per-turn DRAW-phase heal: +1 HP per turn, raising max HP when already at full health. See the DRAW phase / `_process_healing_keywords`.)
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
 14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
 14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
@@ -235,10 +236,12 @@ ELEMENTAL_PARRY / RESIST_MELEE), the type also gates **spell-damage potions**:
 
 - **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
   `damage_modifier` (+3). Unlike an ordinary potion stat boost (baked into `current_attack` at equip
-  via `_apply_gear_stat_bonuses`), this bonus is **conditional**: `get_effective_attack()` adds it only
-  while the holder is in ATTACK stance AND `get_active_attack_type() == SPELL`. A melee/ranged holder
-  gets nothing. The gear card carries `attack = 0` (no flat bake) so the bonus lives entirely in the
-  conditional path; the equip hover preview mirrors the same SPELL gate.
+  via `_apply_gear_stat_bonuses`), this bonus is **conditional**: `get_effective_attack()` adds it
+  whenever `get_active_attack_type() == SPELL`, in **either** stance — `get_active_attack_type()`
+  resolves the active stance's ability, so a SPELL-typed defense ability qualifies just as a SPELL
+  attack ability does. A melee/ranged holder gets nothing. The gear card carries `attack = 0` (no flat
+  bake) so the bonus lives entirely in the conditional path; the equip hover preview mirrors the same
+  SPELL gate via `get_active_attack_type()`.
 
 ## Keyword Reference
 

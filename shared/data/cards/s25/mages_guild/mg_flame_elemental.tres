@@ -13,7 +13,7 @@ script = ExtResource("2_ability")
 ability_name = "Firebolt"
 keyword = &"STUN"
 damage_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 0
 stun_chance = 0.5
 
@@ -32,7 +32,7 @@ ability_name = "Flames"
 description = "Parry melee attacks"
 keyword = &"ELEMENTAL_PARRY"
 shield_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 0
 elemental_chance = 100
 
@@ -43,7 +43,7 @@ card_name = "Flame Elemental"
 rarity = 1
 subclass = "Elemental"
 faction = 1
-hp = 3
+hp = 4
 attack = 3
 keywords = Array[StringName]([&"STUN", &"ELEMENTAL_PARRY", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")

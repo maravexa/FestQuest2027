@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Grand Healing"
 description = "Deals splash DMG"
 damage_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -29,7 +29,7 @@ ability_name = "Barrier"
 description = "Resist magic damage 50%"
 keyword = &"RESIST"
 shield_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 4
 resist_percent = 0.5
 
