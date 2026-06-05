@@ -10,6 +10,13 @@ const EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
 ## origins sit at the base (y=0), so scaling grows them upward from the ground.
 const BUILDING_SCALE: float = 3.0
 
+## Hero landmarks (the Castle / Imperial Palace and the Mages Tower / Mages Spire)
+## stand twice as large as the other guild buildings.
+const LANDMARK_SCALE_MULT: float = 2.0
+
+## Gates stand three times larger than their authored size.
+const GATE_SCALE: float = 3.0
+
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator
 
@@ -44,17 +51,80 @@ func _get_terrain_height(world_pos: Vector3) -> float:
 	return world_pos.y  # fallback to original if ray misses
 
 
+# ── Ground Anchoring ─────────────────────────────────────────────────────────────
+
+## Drops any scene object so the bottom edge of its visual bounds rests exactly on
+## the ground plane. This is the single chokepoint every placement routes through:
+## it replaces the fragile assumption that an object's origin sits precisely at its
+## base — the thing that left objects floating above (or sunk into) the terrain.
+##
+##   1. Find the bottom edge — the minimum Y of the merged AABB of every mesh under
+##      the object, in the object's local space and scaled by the object's scale.
+##   2. Find the ground plane coordinate at the object's X/Z via a downward ray.
+##   3. Anchor the object so bottom_edge == ground by lifting its origin by the
+##      bottom-edge offset.
+##
+## The object's scale (and any rotation) must be set before calling this.
+func _anchor_to_ground(node: Node3D, world_pos: Vector3) -> void:
+	var ground_y: float = _get_terrain_height(world_pos)
+	# AABB is in the object's local space; node.scale.y converts the bottom edge
+	# into world units. (Yaw-only rotation, used everywhere here, preserves Y.)
+	var bottom_edge: float = _get_visual_bounds(node).position.y * node.scale.y
+	node.position = Vector3(world_pos.x, ground_y - bottom_edge, world_pos.z)
+
+
+## Merged AABB of all MeshInstance3D descendants, expressed in `root`'s local space
+## (relative to root's origin, excluding root's own transform). Returns an empty
+## AABB when the object has no meshes, which anchors it by its origin.
+func _get_visual_bounds(root: Node3D) -> AABB:
+	var bounds: AABB
+	var have_bounds: bool = false
+	for mesh: MeshInstance3D in _collect_meshes(root):
+		if mesh.mesh == null:
+			continue
+		var mesh_aabb: AABB = _relative_transform(root, mesh) * mesh.get_aabb()
+		if have_bounds:
+			bounds = bounds.merge(mesh_aabb)
+		else:
+			bounds = mesh_aabb
+			have_bounds = true
+	return bounds
+
+
+## Collects every MeshInstance3D at or below `node`.
+func _collect_meshes(node: Node) -> Array[MeshInstance3D]:
+	var meshes: Array[MeshInstance3D] = []
+	if node is MeshInstance3D:
+		meshes.append(node)
+	for child: Node in node.get_children():
+		meshes.append_array(_collect_meshes(child))
+	return meshes
+
+
+## Transform mapping `descendant`'s local space into `root`'s local space, by
+## accumulating every transform from the descendant up to (but not including) root.
+func _relative_transform(root: Node3D, descendant: Node3D) -> Transform3D:
+	var xform: Transform3D = Transform3D.IDENTITY
+	var current: Node3D = descendant
+	while current != null and current != root:
+		xform = current.transform * xform
+		current = current.get_parent() as Node3D
+	return xform
+
+
 # ── Landmarks ──────────────────────────────────────────────────────────────────
 
 func _build_landmarks() -> void:
-	_place_building("res://ff27/scenes/buildings/imperial_palace.tscn", 2, Vector3(5.0, 0.0, 5.0))
+	# The Castle (Imperial Palace) and the Mages Tower (Mages Spire) are the two
+	# hero landmarks — scaled twice as large as the other guild buildings.
+	_place_building("res://ff27/scenes/buildings/imperial_palace.tscn", 2, Vector3(5.0, 0.0, 5.0), 0.0, LANDMARK_SCALE_MULT)
 	_place_building("res://ff27/scenes/buildings/gourmet_hall.tscn", 5, Vector3(-5.0, 0.0, -3.0))
 	_place_building("res://ff27/scenes/buildings/bards_amphitheater.tscn", 8, Vector3.ZERO)
 	_place_building("res://ff27/scenes/buildings/trashfighter_outpost.tscn", 7, Vector3.ZERO)
-	_place_building("res://ff27/scenes/buildings/mages_spire.tscn", 1, Vector3.ZERO)
+	_place_building("res://ff27/scenes/buildings/mages_spire.tscn", 1, Vector3.ZERO, 0.0, LANDMARK_SCALE_MULT)
 
 
-func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: float = 0.0) -> void:
+func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: float = 0.0, scale_mult: float = 1.0) -> void:
 	var scene: PackedScene = load(scene_path)
 	if not scene:
 		push_warning("WorldBuilder: could not load " + scene_path)
@@ -64,10 +134,9 @@ func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: f
 	# Cell-relative offsets scale with the world so objects keep their relative
 	# placement as the ground plane expands (object size is left unchanged).
 	var world_pos: Vector3 = center + offset * ZoneData.WORLD_SCALE
-	world_pos.y = _get_terrain_height(world_pos)
-	instance.position = world_pos
 	instance.rotation.y = rot_y
-	instance.scale = Vector3.ONE * BUILDING_SCALE
+	instance.scale = Vector3.ONE * BUILDING_SCALE * scale_mult
+	_anchor_to_ground(instance, world_pos)
 	add_child(instance)
 
 
@@ -110,8 +179,8 @@ func _build_guild_offices() -> void:
 	for i in range(guilds.size()):
 		var office: Node3D = office_scene.instantiate()
 		var office_xz: Vector3 = Vector3(base_x + float(i) * office_spacing, 0.0, base_z)
-		office.position = Vector3(office_xz.x, _get_terrain_height(office_xz), office_xz.z)
 		office.scale = Vector3.ONE * BUILDING_SCALE
+		_anchor_to_ground(office, office_xz)
 
 		add_child(office)
 
@@ -163,12 +232,14 @@ func _build_gates() -> void:
 		var pos_b: Vector3 = ZoneData.get_cell_center(to_cell)
 		var midpoint: Vector3 = (pos_a + pos_b) / 2.0
 
-		gate.position = midpoint
-		gate.position.y = _get_terrain_height(midpoint)
-
 		# Rotate gate perpendicular to the path
 		var direction: Vector3 = (pos_b - pos_a).normalized()
 		gate.rotation.y = atan2(direction.x, direction.z)
+
+		# Gates stand three times larger than their authored size; anchor after
+		# scaling so the enlarged posts still rest on the ground.
+		gate.scale = Vector3.ONE * GATE_SCALE
+		_anchor_to_ground(gate, midpoint)
 
 		gate.from_cell = from_cell
 		gate.to_cell = to_cell
@@ -266,10 +337,10 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, tree_count, 8.0, 16.0)
 			for pos: Vector3 in positions:
 				var tree: Node3D = tree_scenes[tree_type].instantiate()
-				tree.position = pos
 				tree.rotation.y = _rng.randf() * TAU
 				var s: float = _rng.randf_range(0.8, 1.2)
 				tree.scale = Vector3(s, s, s)
+				_anchor_to_ground(tree, pos)
 				add_child(tree)
 
 		# Rocks
@@ -277,12 +348,12 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, rock_count, 6.0, 17.0)
 			for pos: Vector3 in positions:
 				var rock: Node3D = rock_scene.instantiate()
-				rock.position = pos
 				rock.rotation.y = _rng.randf() * TAU
 				var sx: float = _rng.randf_range(0.7, 1.4)
 				var sy: float = _rng.randf_range(0.6, 1.2)
 				var sz: float = _rng.randf_range(0.7, 1.4)
 				rock.scale = Vector3(sx, sy, sz)
+				_anchor_to_ground(rock, pos)
 				add_child(rock)
 
 		# Barrels — near center
@@ -290,9 +361,9 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, barrel_count, 4.0, 10.0)
 			for pos: Vector3 in positions:
 				var barrel: Node3D = barrel_scene.instantiate()
-				barrel.position = pos
 				barrel.rotation.y = _rng.randf() * TAU
 				barrel.scale = Vector3.ONE * 1.5
+				_anchor_to_ground(barrel, pos)
 				add_child(barrel)
 
 		# Benches — near center
@@ -300,8 +371,8 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, bench_count, 5.0, 12.0)
 			for pos: Vector3 in positions:
 				var bench: Node3D = bench_scene.instantiate()
-				bench.position = pos
 				bench.rotation.y = _rng.randf() * TAU
+				_anchor_to_ground(bench, pos)
 				add_child(bench)
 
 		# Stalls — only in capitol cells
@@ -309,8 +380,8 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, stall_count, 7.0, 14.0)
 			for pos: Vector3 in positions:
 				var stall_inst: Node3D = stall_scene.instantiate()
-				stall_inst.position = pos
 				stall_inst.rotation.y = _rng.randf() * TAU
+				_anchor_to_ground(stall_inst, pos)
 				add_child(stall_inst)
 
 		# Lanterns — along paths and near buildings
@@ -318,7 +389,7 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _place_lanterns(cell_id, lantern_count)
 			for pos: Vector3 in positions:
 				var lantern: Node3D = lantern_scene.instantiate()
-				lantern.position = pos
+				_anchor_to_ground(lantern, pos)
 				add_child(lantern)
 				# Set lantern color to match zone guild
 				_tint_lantern(lantern, cell_id)
@@ -329,7 +400,7 @@ func _build_props() -> void:
 			var positions: Array[Vector3] = _scatter_positions(cell_id, sign_count, 4.0, 14.0)
 			for pos: Vector3 in positions:
 				var sign_inst: Node3D = sign_scene.instantiate()
-				sign_inst.position = pos
+				_anchor_to_ground(sign_inst, pos)
 				add_child(sign_inst)
 				_tint_sign(sign_inst, cell_id)
 
@@ -565,8 +636,7 @@ func _build_npcs() -> void:
 			npc = npc_scene.instantiate()
 		var cell_center: Vector3 = ZoneData.get_cell_center(npc_def.cell)
 		var world_pos: Vector3 = cell_center + npc_def.position_offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		npc.position = world_pos
+		_anchor_to_ground(npc, world_pos)
 
 		# Face toward cell center from offset position
 		var to_center: Vector3 = (cell_center - world_pos)
@@ -594,8 +664,7 @@ func _build_shopkeepers() -> void:
 
 		var cell_center: Vector3 = ZoneData.get_cell_center(shop_def.cell)
 		var world_pos: Vector3 = cell_center + shop_def.position_offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		shopkeeper.position = world_pos
+		_anchor_to_ground(shopkeeper, world_pos)
 
 		var to_center: Vector3 = (cell_center - world_pos)
 		to_center.y = 0.0
@@ -638,8 +707,7 @@ func _build_card_tables() -> void:
 		var inst: Node3D = scene.instantiate()
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		inst.position = world_pos
+		_anchor_to_ground(inst, world_pos)
 		inst.guild_affiliation = def.guild
 		_apply_card_table_materials(inst, def.guild)
 		add_child(inst)
@@ -673,8 +741,7 @@ func _build_crafting_benches() -> void:
 		var inst: Node3D = scene.instantiate()
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		inst.position = world_pos
+		_anchor_to_ground(inst, world_pos)
 		_apply_crafting_bench_materials(inst)
 		add_child(inst)
 
@@ -707,9 +774,8 @@ func _build_chests() -> void:
 		var inst: NormalChest = scene.instantiate() as NormalChest
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		inst.position = world_pos
 		inst.scale = Vector3.ONE * 1.5
+		_anchor_to_ground(inst, world_pos)
 		inst.loot_table.assign(def.loot)
 		inst.save_id = "chest_cell%d" % def.cell
 		_apply_chest_materials(inst, def.cell)
@@ -755,8 +821,7 @@ func _build_access_points() -> void:
 		var inst: AccessPoint = scene.instantiate() as AccessPoint
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		world_pos.y = _get_terrain_height(world_pos)
-		inst.position = world_pos
+		_anchor_to_ground(inst, world_pos)
 		inst.reward_type = def.reward_type
 		inst.gate_target_from = def.gate_from
 		inst.gate_target_to = def.gate_to
