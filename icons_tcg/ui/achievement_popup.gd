@@ -48,8 +48,10 @@ func _ready() -> void:
 	get_node("/root/CardCollectionMgr").card_first_acquired.connect(_on_card_first_acquired)
 	get_node("/root/StatsMgr").shop_cards_unlocked.connect(_on_shop_cards_unlocked)
 
-func _on_achievement_unlocked(_id: StringName, title: String, description: String) -> void:
-	_enqueue({"kind": "achievement", "title": title, "description": description})
+func _on_achievement_unlocked(id: StringName, title: String, description: String) -> void:
+	# Showcase the achievement's bespoke photo when it has one (null falls back to the sword icon).
+	var tex: Texture2D = get_node("/root/AchievementMgr").get_icon_texture(id)
+	_enqueue({"kind": "achievement", "title": title, "description": description, "texture": tex})
 
 func _on_banner_unlocked(_id: StringName, label: String, color: Color) -> void:
 	_enqueue({"kind": "banner", "title": label, "color": color})
@@ -104,7 +106,10 @@ func _build_row(entry: Dictionary) -> Button:
 			return AchievementButton.build("New Profile Picture Unlocked", str(entry["title"]), true, \
 				AchievementButton.ROW_HEIGHT, entry["texture"] as Texture2D)
 		_:
-			return AchievementButton.build(str(entry["title"]), str(entry["description"]), true)
+			# Achievement rows carry the achievement's photo when one exists (else null → sword);
+			# shop rows have no "texture" key, so they keep the placeholder icon.
+			return AchievementButton.build(str(entry["title"]), str(entry["description"]), true, \
+				AchievementButton.ROW_HEIGHT, entry.get("texture") as Texture2D)
 
 ## A square texture for a banner unlock's picture: a bright border ring over a darker tinted fill,
 ## mirroring the lit swatch the profile banner selector paints, so the notification reads as the
