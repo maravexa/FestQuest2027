@@ -29,8 +29,13 @@ const GAME_PORT: int = 9510
 ## Bumped when the lobby/handshake wire format changes; mismatched peers are rejected.
 const PROTOCOL_VERSION: int = 1
 
-## 1 host + 1 player + spectators.
-const MAX_PEERS: int = 16
+## Capacity. A 1v1 match needs only host + player + a few spectators, but a LAN TOURNAMENT seats
+## the leader (host) plus up to 32 contestants, so the cap is sized for the larger field.
+const MAX_PEERS: int = 33
+
+## True when this session is running a tournament (leader + many contestants) rather than a
+## single 1v1 match. Set by the host before/at start; carried so UIs branch on it.
+var tournament_mode: bool = false
 
 ## Fixed name this node takes when reparented to /root, so RPC paths match across peers.
 const SESSION_NODE_NAME: StringName = &"MpSession"
@@ -56,6 +61,10 @@ signal match_starting(config: Dictionary)
 
 ## Host-only convenience: whether the single PLAYER slot is currently filled (gates "Start").
 signal player_slot_changed(filled: bool)
+
+## A LAN TOURNAMENT is beginning. Fires on every peer so all transition to the tournament screen
+## (leader on the host, contestant/spectator elsewhere). Carries a small config dict.
+signal tournament_starting(config: Dictionary)
 
 var role: int = Role.NONE
 var local_player_name: String = "Player"
@@ -203,6 +212,29 @@ func start_match() -> void:
 	_rpc_start_match.rpc(config)
 	match_starting.emit(config)
 
+## Host-only: begins a LAN TOURNAMENT. Unlike start_match (which needs a single PLAYER seated),
+## a tournament seats contestants dynamically per match — so it only needs at least one contestant
+## connected. Flags the session as a tournament, advertises "in progress", and broadcasts the
+## start to every peer (which mounts the leader/contestant tournament screens).
+func start_tournament() -> void:
+	if role != Role.HOST:
+		push_warning("MultiplayerSession: only the host can start a tournament")
+		return
+	if get_contestant_ids().is_empty():
+		push_warning("MultiplayerSession: cannot start tournament — no contestants connected")
+		return
+	tournament_mode = true
+	var config: Dictionary = {"protocol": PROTOCOL_VERSION, "seed": randi()}
+	_start_advertising(true)
+	_rpc_start_tournament.rpc(config)
+	tournament_starting.emit(config)
+
+## Host -> Clients. A tournament is starting; everyone transitions to the tournament screen.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_start_tournament(config: Dictionary) -> void:
+	tournament_mode = true
+	tournament_starting.emit(config)
+
 ## Host-side: the peer ids of every connected viewer (PLAYER + SPECTATORs), i.e. everyone the
 ## authoritative host must stream board snapshots to. Excludes the host itself (peer 1).
 ## Empty for non-hosts. Used by NetMatchBridge.broadcast_snapshots().
@@ -298,6 +330,13 @@ func _rpc_set_ready(ready: bool) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_lobby(roster: Array) -> void:
 	lobby_roster = _localize_roster(roster)
+	# Keep our own role in sync with the host's view. In a tournament the leader promotes a
+	# contestant SPECTATOR -> PLAYER for their match (and back), and the roster is the channel
+	# that change rides — so a client reads its current role straight off its own entry.
+	for entry: Dictionary in lobby_roster:
+		if bool(entry.get("is_local", false)):
+			role = int(entry.get("role", role))
+			break
 	lobby_changed.emit(lobby_roster)
 
 ## Host -> one Client. The host changed our requested role (e.g. PLAYER -> SPECTATOR).
@@ -418,6 +457,54 @@ func _find_player_peer() -> Dictionary:
 		if int(p.get("role", Role.NONE)) == Role.PLAYER:
 			return p
 	return {}
+
+# ---------------------------------------------------------------------------
+# Tournament leader helpers (host authority)
+# ---------------------------------------------------------------------------
+
+## Host-only: every connected contestant (all non-host peers, whatever their current role). The
+## leader seeds the bracket from these, then assigns two of them to play each match.
+func get_contestant_ids() -> Array:
+	var ids: Array = []
+	if role != Role.HOST:
+		return ids
+	for id: int in _peers:
+		if id != 1:
+			ids.append(id)
+	ids.sort()
+	return ids
+
+## Host-only: a connected peer's handshake fields by id (for building bracket entrants / match
+## configs). Empty/defaults when unknown.
+func peer_name(id: int) -> String:
+	return String((_peers.get(id, {}) as Dictionary).get("name", "Contestant"))
+
+func peer_deck_ids(id: int) -> Array:
+	return ((_peers.get(id, {}) as Dictionary).get("deck_ids", []) as Array).duplicate()
+
+func peer_guild(id: int) -> int:
+	return int((_peers.get(id, {}) as Dictionary).get("guild", 0))
+
+func peer_pic(id: int) -> String:
+	return String((_peers.get(id, {}) as Dictionary).get("pic", ""))
+
+## Host-only: seats exactly two contestants as the active PLAYERs for the current match and
+## returns everyone else to SPECTATOR. Broadcasting the roster carries the role change to each
+## client (see _rpc_lobby), lighting up the play UI for the two seated peers and spectator mode
+## for the rest. Pass (0, 0) to clear the active pairing (all contestants back to spectator).
+func assign_match_players(id_a: int, id_b: int) -> void:
+	if role != Role.HOST:
+		return
+	for id: int in _peers:
+		if id == 1:
+			continue
+		var seated: bool = id == id_a or id == id_b
+		(_peers[id] as Dictionary)["role"] = Role.PLAYER if seated else Role.SPECTATOR
+	_broadcast_lobby()
+
+## Host-only: clears the active pairing — every contestant back to spectator.
+func clear_active_players() -> void:
+	assign_match_players(0, 0)
 
 # ---------------------------------------------------------------------------
 # Static helpers

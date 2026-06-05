@@ -60,6 +60,17 @@ const TOURNAMENT_MATCH_COUNT: int = 5
 var _tournament_active: bool = false
 var _tournament_round: int = 0
 
+## Double-elimination tournament run (the "Tournament" Campaign tier). The run is an 8-entrant
+## bracket: the player plays their own matches as real battles while every other match is
+## auto-resolved. The bracket view is shown between matches; the run reports each player result
+## back through the reward provider. Null outside a tournament.
+var _tournament_run: TournamentRun = null
+var _tournament_view: TournamentBracketView = null
+var _tournament_current_match_id: StringName = &""
+## Guards against folding the same match's result into the bracket twice (the reward provider
+## can be reached once per match, but be defensive).
+var _tournament_reported: bool = false
+
 ## Campaign loss penalty. Losing a Campaign match (any tier) deducts doubloons so players
 ## can't bail out of a losing match for free. The penalty is LOSS_PENALTY_FRACTION (40%) of
 ## the win-reward range, rolled randomly across that scaled range and then multiplied by the
@@ -98,6 +109,10 @@ var _mp_session: MultiplayerSession = null
 var _mp_browser_instance: Control = null
 var _mp_lobby_instance: Control = null
 var _mp_battle_instance: Control = null
+## LAN tournament: the orchestration bridge (reparented to /root) + the active leader/contestant
+## screen. Mounted when the host presses "Start Tournament" in the lobby.
+var _mp_tournament_bridge: NetTournamentBridge = null
+var _mp_tournament_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
@@ -202,7 +217,10 @@ func _on_back_pressed() -> void:
 func handle_back() -> bool:
 	if _battle_instance != null:
 		return true
-	# Multiplayer flow, deepest first: battle view → lobby → browser.
+	# Multiplayer flow, deepest first: tournament / battle view → lobby → browser.
+	if _mp_tournament_instance != null:
+		_on_mp_tournament_exit()
+		return true
 	if _mp_battle_instance != null:
 		_on_mp_battle_exit()
 		return true
@@ -214,6 +232,11 @@ func handle_back() -> bool:
 		return true
 	if _guild_select_instance != null:
 		_on_guild_select_back()
+		return true
+	# The tournament bracket overview sits on top of the (hidden) Campaign screen; backing out of
+	# it leaves the tournament and returns to the Campaign board.
+	if _tournament_view != null and _tournament_view.visible:
+		_exit_tournament()
 		return true
 	if _campaign_instance != null:
 		_on_campaign_back()
@@ -282,6 +305,8 @@ func _ensure_mp_session() -> void:
 	_mp_session = MultiplayerSession.new()
 	_mp_session.name = String(MultiplayerSession.SESSION_NODE_NAME)
 	get_tree().root.call_deferred("add_child", _mp_session)
+	# Fires on every peer when the host starts a tournament (parallel to match_starting for 1v1).
+	_mp_session.tournament_starting.connect(_on_mp_tournament_starting)
 
 func _teardown_mp_session() -> void:
 	if _mp_session != null and is_instance_valid(_mp_session):
@@ -364,6 +389,63 @@ func _on_mp_battle_exit() -> void:
 	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------
+# LAN tournament flow (leader = host referee; everyone else = contestant/spectator)
+# ---------------------------------------------------------------------------
+
+func _ensure_mp_tournament_bridge() -> void:
+	if _mp_tournament_bridge != null and is_instance_valid(_mp_tournament_bridge):
+		return
+	_mp_tournament_bridge = NetTournamentBridge.new()
+	_mp_tournament_bridge.name = String(NetTournamentBridge.BRIDGE_NODE_NAME)
+	_mp_tournament_bridge.session = _mp_session
+	# Anchored at /root (fixed name) so the RPC path matches across peers and survives a parent
+	# layer being process-disabled — same pattern as the session and match bridge.
+	get_tree().root.add_child(_mp_tournament_bridge)
+
+func _teardown_mp_tournament_bridge() -> void:
+	if _mp_tournament_bridge != null and is_instance_valid(_mp_tournament_bridge):
+		_mp_tournament_bridge.queue_free()
+	_mp_tournament_bridge = null
+
+## Fires on every peer when the host starts a tournament. The host mounts the leader (referee)
+## screen; everyone else mounts the contestant/spectator screen. Both follow the same bridge.
+func _on_mp_tournament_starting(_config: Dictionary) -> void:
+	if _mp_tournament_instance != null:
+		return  # already in a tournament screen
+	if _mp_lobby_instance:
+		_mp_lobby_instance.queue_free()
+		_mp_lobby_instance = null
+	_hide_current_menu()
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	_ensure_mp_tournament_bridge()
+
+	if _mp_session != null and _mp_session.role == MultiplayerSession.Role.HOST:
+		var leader: TournamentLeaderController = TournamentLeaderController.new()
+		leader.session = _mp_session
+		leader.bridge = _mp_tournament_bridge
+		_mp_tournament_instance = leader
+		add_child(leader)
+		leader.exit_requested.connect(_on_mp_tournament_exit)
+	else:
+		var client: TournamentClientController = TournamentClientController.new()
+		client.session = _mp_session
+		client.bridge = _mp_tournament_bridge
+		_mp_tournament_instance = client
+		add_child(client)
+		client.exit_requested.connect(_on_mp_tournament_exit)
+
+func _on_mp_tournament_exit() -> void:
+	if _mp_tournament_instance:
+		_mp_tournament_instance.queue_free()
+		_mp_tournament_instance = null
+	_teardown_mp_tournament_bridge()
+	_teardown_mp_session()
+	if _profile_bar != null:
+		_profile_bar.visible = true
+	_restore_after_submenu()
+
+# ---------------------------------------------------------------------------
 # Campaign flow
 # ---------------------------------------------------------------------------
 
@@ -403,9 +485,15 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 	_campaign_mode = true
 	_campaign_tier_id = tier_id
 	_reward_multiplier = multiplier
-	# The Tournament tier launches a five-match gauntlet; every other tier is a single match.
-	_tournament_active = (tier_id == "tournament")
-	_tournament_round = 1 if _tournament_active else 0
+
+	# The Tournament tier opens a double-elimination bracket instead of launching straight into a
+	# match: the player picks their way through their own matches from the bracket overview.
+	if tier_id == "tournament":
+		_begin_tournament(player_deck, opponent_deck, profile_card_id)
+		return
+
+	_tournament_active = false
+	_tournament_round = 0
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
 
@@ -423,38 +511,185 @@ func _return_to_campaign() -> void:
 	else:
 		_menu_container.visible = true
 
-## Launches the next leg of the Tournament gauntlet after a non-final win. Rolls a fresh Exotic
-## opponent (each leg is a new Exotic matchup) and starts the battle. Falls back to ending the
-## run cleanly if no player or opponent deck can be resolved.
-func _advance_tournament() -> void:
-	_tournament_round += 1
+# ---------------------------------------------------------------------------
+# Tournament (double-elimination) flow
+# ---------------------------------------------------------------------------
+
+## Seeds an 8-entrant double-elimination run (the human player + 7 rolled Exotic rivals) and
+## shows the bracket. The single opponent the Campaign screen already rolled for the Tournament
+## tier becomes the first rival; the rest are rolled from the same Tournament deck group.
+func _begin_tournament(player_deck: DeckDefinition, first_opp_deck: DeckDefinition, first_profile_id: StringName) -> void:
+	_tournament_active = true
+	_tournament_round = 0
+	_tournament_current_match_id = &""
+	_tournament_reported = false
+	if _campaign_instance != null:
+		_campaign_instance.visible = false
+
+	_tournament_run = TournamentRun.new()
+	_tournament_run.seed(_build_tournament_entrants(player_deck, first_opp_deck, first_profile_id))
+	_show_tournament_bracket()
+
+## Builds the 8 bracket entrants: the player at seed 0, then 7 AI rivals (the pre-rolled first
+## opponent followed by fresh rolls from the Tournament deck group). Every entrant is guaranteed
+## a non-null deck so any of the player's matchups can actually be played.
+func _build_tournament_entrants(player_deck: DeckDefinition, first_opp_deck: DeckDefinition, first_profile_id: StringName) -> Array:
+	var entrants: Array = []
+	entrants.append({
+		"name": "You",
+		"deck": player_deck,
+		"profile_card_id": player_deck.get_profile_card_id(CardDatabase),
+		"is_player": true,
+		"eliminated": false,
+	})
+
+	var ai_decks: Array = []
+	var ai_pics: Array = []
+	if first_opp_deck != null:
+		ai_decks.append(first_opp_deck)
+		ai_pics.append(first_profile_id)
+	var roll_guard: int = 0
+	while ai_decks.size() < 7 and roll_guard < 40:
+		roll_guard += 1
+		var rolled: Dictionary = {}
+		if _campaign_instance != null and _campaign_instance.has_method("roll_tournament_opponent"):
+			rolled = _campaign_instance.roll_tournament_opponent()
+		var deck: DeckDefinition = rolled.get("deck", null)
+		if deck == null:
+			continue
+		ai_decks.append(deck)
+		ai_pics.append(rolled.get("card_id", &""))
+	# Pad defensively so the bracket always has 7 rivals, even if the Tournament deck group is
+	# thin — reuse the rolled decks (or the player's, as a last resort).
+	while ai_decks.size() < 7:
+		var fallback: DeckDefinition = ai_decks[0] if not ai_decks.is_empty() else player_deck
+		ai_decks.append(fallback)
+		ai_pics.append(ai_pics[0] if not ai_pics.is_empty() else &"")
+
+	for i: int in range(7):
+		var rival_deck: DeckDefinition = ai_decks[i]
+		entrants.append({
+			"name": _tournament_rival_name(rival_deck, i),
+			"deck": rival_deck,
+			"profile_card_id": ai_pics[i],
+			"is_player": false,
+			"eliminated": false,
+		})
+	return entrants
+
+## A short display name for a rival, derived from its deck name (stripping any "TIER -- " prefix
+## the tiered deck files carry), falling back to a numbered "Rival".
+func _tournament_rival_name(deck: DeckDefinition, index: int) -> String:
+	if deck != null and not deck.deck_name.strip_edges().is_empty():
+		var clean: String = deck.deck_name.strip_edges()
+		var sep: int = clean.rfind(" -- ")
+		if sep >= 0:
+			clean = clean.substr(sep + 4).strip_edges()
+		if not clean.is_empty():
+			return clean
+	return "Rival %d" % (index + 1)
+
+## (Re)shows the bracket overview. Created lazily and reused across the run; setup() refreshes
+## it to the run's current state every time (after each match, after auto-resolution).
+func _show_tournament_bracket() -> void:
+	if _battle_instance != null:
+		_battle_instance.queue_free()
+		_battle_instance = null
+	if _tournament_view == null:
+		_tournament_view = TournamentBracketView.new()
+		add_child(_tournament_view)
+		_tournament_view.next_match_requested.connect(_on_tournament_next_match)
+		_tournament_view.back_requested.connect(_on_tournament_back)
+	_tournament_view.visible = true
+	if _profile_bar != null:
+		_profile_bar.visible = true
+	_tournament_view.setup(_tournament_run)
+
+## "Next Match" from the bracket overview (or the post-game screen) — launches the player's next
+## pending match as a real battle.
+func _on_tournament_next_match() -> void:
+	_begin_tournament_match()
+
+## Back / Done from the bracket overview — leaves the tournament and returns to the Campaign.
+func _on_tournament_back() -> void:
+	_exit_tournament()
+
+## Starts the player's next pending double-elim match. If none remain (champion or eliminated),
+## the run is over — fall back to leaving the tournament.
+func _begin_tournament_match() -> void:
+	if _tournament_run == null:
+		_exit_tournament()
+		return
+	var m: Dictionary = _tournament_run.next_player_match()
+	if m.is_empty():
+		_exit_tournament()
+		return
 	var player_deck: DeckDefinition = _resolve_player_deck()
 	if player_deck == null:
-		push_warning("TCGMainController: no player deck for next Tournament match")
-		_end_tournament()
+		push_warning("TCGMainController: no player deck for Tournament match")
+		_exit_tournament()
 		return
-	var opponent: Dictionary = {}
-	if _campaign_instance != null and _campaign_instance.has_method("roll_tournament_opponent"):
-		opponent = _campaign_instance.roll_tournament_opponent()
-	var opponent_deck: DeckDefinition = opponent.get("deck", null)
-	if opponent_deck == null:
-		# Fall back to the previous leg's opponent rather than aborting the gauntlet.
-		opponent_deck = _last_match_config.get("opponent_deck", null)
-	if opponent_deck == null:
-		push_warning("TCGMainController: no opponent deck for next Tournament match")
-		_end_tournament()
+	var opp_index: int = _tournament_run.opponent_index(m["id"])
+	if opp_index < 0 or opp_index >= _tournament_run.entrants.size():
+		push_warning("TCGMainController: Tournament match has no resolved opponent")
+		_exit_tournament()
 		return
-	var profile_card_id: StringName = opponent.get("card_id", &"")
-	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck, profile_card_id)
+	var opp: Dictionary = _tournament_run.entrants[opp_index]
+	_tournament_current_match_id = m["id"]
+	_tournament_reported = false
+	_tournament_round = _tournament_run.player_matches_played() + 1
+
+	var config: Dictionary = _build_campaign_config(player_deck, opp["deck"], opp.get("profile_card_id", &""))
 	_last_match_config = config
+	if _tournament_view != null:
+		_tournament_view.visible = false
 	_start_battle(config)
 
-## Ends the Tournament gauntlet — after the final win, an elimination, or a forfeit — and returns
-## to the bounty board. Clears the gauntlet state so the next tier launches a normal single match.
-func _end_tournament() -> void:
+## Leaves the tournament entirely — after the run concludes, an elimination, a forfeit, or the
+## player backing out — clearing all run state and returning to the Campaign bounty board.
+func _exit_tournament() -> void:
 	_tournament_active = false
 	_tournament_round = 0
+	_tournament_current_match_id = &""
+	_tournament_reported = false
+	_tournament_run = null
+	if _tournament_view != null:
+		_tournament_view.queue_free()
+		_tournament_view = null
 	_return_to_campaign()
+
+## Builds the post-game tournament context for the bracket-driven run. Called by the battle
+## AFTER the reward provider has folded this match's result into the bracket, so champion /
+## elimination / "dropped to losers" all read correctly.
+func _tournament_postgame_info(result: String) -> Dictionary:
+	var won: bool = result == "victory"
+	var info: Dictionary = {
+		"active": true,
+		"won": won,
+		"match_number": _tournament_round,
+		"total": 8,
+	}
+	if _tournament_run == null:
+		info["is_final"] = true
+		return info
+
+	var champion: bool = _tournament_run.player_won_tournament()
+	var eliminated: bool = _tournament_run.player_eliminated()
+	info["is_final"] = champion or eliminated
+	info["champion"] = champion
+	if champion:
+		info["status_text"] = "TOURNAMENT CHAMPION!"
+		info["status_color"] = Color("#22CC22")
+	elif eliminated:
+		info["status_text"] = "Eliminated from the tournament."
+		info["status_color"] = Color("#FF6B6B")
+	elif _tournament_run.player_just_dropped_to_losers():
+		info["status_text"] = "Defeated — dropped to the Losers Bracket. Fight on!"
+		info["status_color"] = Color("#7E8A9A")
+	elif won:
+		info["status_text"] = "Victory — advancing in the bracket."
+		info["status_color"] = Color("#FFD24A")
+	return info
 
 ## Maps a campaign tier id ("common"/"odd"/"rare"/"exotic"/"tournament") to the key the
 ## post-game slot machine uses to scale its spins and reward odds. Tournament maps onto
@@ -621,6 +856,10 @@ func _start_battle(config: Dictionary) -> void:
 	battle.tournament_active = _tournament_active
 	battle.tournament_match_number = _tournament_round
 	battle.tournament_total = TOURNAMENT_MATCH_COUNT
+	# The double-elim run, not a linear count, decides when the player is finished — supply the
+	# provider so the post-game screen reads champion / elimination / "dropped to losers".
+	if _tournament_active and _tournament_run != null:
+		battle.tournament_info_provider = _tournament_postgame_info
 
 func _on_battle_finished(result: String, action: String) -> void:
 	# Doubloons for a won match are awarded at match-end via the battle's
@@ -636,9 +875,13 @@ func _on_battle_finished(result: String, action: String) -> void:
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
 		_stats().record_match_result(false)
 		if _tournament_active:
-			# Quitting mid-gauntlet is elimination: it's recorded as a Tournament loss but, unlike
-			# a rarity-tier Campaign match, charges no doubloon loss penalty — the cost of losing a
-			# Tournament is forfeiting its all-or-nothing reward, nothing more.
+			# Quitting mid-tournament ends the run: record the forfeited match as a player loss in
+			# the bracket, then score a Tournament loss. Unlike a rarity-tier Campaign match it
+			# charges no doubloon penalty — the cost of losing a Tournament is forfeiting its
+			# all-or-nothing reward, nothing more.
+			if _tournament_run != null and not _tournament_reported and _tournament_current_match_id != &"":
+				_tournament_run.report_player_result(_tournament_current_match_id, false)
+				_tournament_reported = true
 			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
 		elif _campaign_mode and _campaign_tier_id != "":
 			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
@@ -668,14 +911,20 @@ func _on_battle_finished(result: String, action: String) -> void:
 	if _profile_bar != null:
 		_profile_bar.visible = true
 
-	# Tournament gauntlet: a "Proceed to Next Match" launches the next leg; anything else
-	# (the final-win Close, an elimination Close, or a forfeit) ends the run and returns to the
-	# bounty board. Handled before the generic Campaign branch since both set _campaign_mode.
+	# Tournament (double-elim): a forfeit leaves the run entirely. Otherwise, once the player is
+	# finished (champion or eliminated) we return to the bracket to show the final standings; while
+	# the run continues, "Next Match" launches the next battle directly and anything else steps back
+	# to the bracket overview. Handled before the generic Campaign branch since both set
+	# _campaign_mode.
 	if _tournament_active:
-		if action == "proceed":
-			_advance_tournament()
+		if result == "forfeit":
+			_exit_tournament()
+		elif _tournament_run != null and _tournament_run.is_player_finished():
+			_show_tournament_bracket()
+		elif action == "proceed":
+			_begin_tournament_match()
 		else:
-			_end_tournament()
+			_show_tournament_bracket()
 		return
 
 	# Campaign matches return to the Campaign menu rather than the deck-select flow.
@@ -782,13 +1031,17 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 	CurrencyMgr.add_doubloons(reward)
 	return reward
 
-## Settles one leg of the Tournament gauntlet, enforcing the all-or-nothing reward rule. Every
-## leg feeds the lifetime detail stats and the win streak (the matches really happened), but
-## doubloons are paid out only when the FINAL match is won — and never on an intermediate win or
-## any loss. A loss eliminates the player: it is recorded as a Tournament loss but, unlike a
-## rarity-tier Campaign defeat, charges no doubloon penalty (the cost of losing is forfeiting the
-## reward). Winning the final leg also records the Tournament-tier Campaign win, advances the
+## Settles one double-elimination match, enforcing the all-or-nothing reward rule, and folds the
+## result into the bracket. Every match feeds the lifetime detail stats and the win streak (the
+## matches really happened), but doubloons are paid out ONLY when the player wins the whole
+## tournament (the grand final) — never on an intermediate win or a loss. A loss isn't always the
+## end: a Winners-bracket loss just drops the player to the Losers side; only a second loss
+## eliminates them, recorded as a Tournament loss with no doubloon penalty (the cost of losing is
+## forfeiting the reward). Winning it all records the Tournament-tier Campaign win, advances the
 ## tournaments-won tally, and pays the full HP-scaled reward at the Tournament multiplier.
+##
+## Runs BEFORE the post-game screen reads tournament_info_provider, so the bracket is up to date
+## by the time champion / elimination is reported.
 func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 	if match_manager == null:
 		return 0
@@ -796,18 +1049,23 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 	_stats().record_match_stats(match_manager.match_stats)
 	_stats().record_match_result(won)
 
-	if not won:
-		# Eliminated — record the loss (no penalty) and walk away with nothing.
-		if match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
-			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
+	# Fold this match's result into the bracket (once) so champion / elimination is known below.
+	if _tournament_run != null and not _tournament_reported and _tournament_current_match_id != &"":
+		_tournament_run.report_player_result(_tournament_current_match_id, won)
+		_tournament_reported = true
+
+	if _tournament_run != null and _tournament_run.player_eliminated():
+		# Out of the tournament — record the loss (no penalty) and walk away with nothing.
+		_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
 		return 0
 
-	if _tournament_round < TOURNAMENT_MATCH_COUNT:
-		# A mid-gauntlet win banks no reward — the player must clear all five.
+	if _tournament_run == null or not _tournament_run.player_won_tournament():
+		# Still in it (a win that advances, or a Winners-bracket loss that drops to Losers) — no
+		# reward banked yet. The player must win the whole bracket.
 		return 0
 
-	# Final match won — the gauntlet is cleared. Credit the Tournament-tier Campaign win, tally
-	# the tournament, and pay the full reward.
+	# Champion — the bracket is cleared. Credit the Tournament-tier Campaign win, tally the
+	# tournament, and pay the full reward.
 	_stats().record_campaign_win("tournament", _campaign_opponent_faction())
 	_stats().record_tournament_won()
 	var base: int = _compute_base_reward(match_manager)

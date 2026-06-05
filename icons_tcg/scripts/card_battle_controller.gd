@@ -117,6 +117,13 @@ var campaign_tier: int = Constants.Rarity.COMMON
 var tournament_active: bool = false
 var tournament_match_number: int = 0  # 1-based index of this match within the gauntlet
 var tournament_total: int = 0          # total matches in the gauntlet (e.g. 5)
+
+## Optional override for the post-game tournament context. A linear gauntlet derives is_final
+## from match_number/total, but a double-elimination run only knows whether the player is
+## finished (champion or eliminated) AFTER the reward provider has folded this match's result
+## into the bracket. When set, this is called as provider.call(result) -> Dictionary AFTER the
+## reward provider and supplies the full tournament_info dict (active/won/is_final/champion/…).
+var tournament_info_provider: Callable = Callable()
 var _game_board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
@@ -1088,18 +1095,25 @@ func _on_match_ended(result: String) -> void:
 	if reward_provider.is_valid():
 		doubloons_won = reward_provider.call(result, match_manager)
 
-	# Tournament context for the post-game screen: the progress line and the "Proceed to Next
-	# Match" button key off this. is_final marks the last leg of the gauntlet.
+	# Tournament context for the post-game screen: the progress line and the "Next Match" button
+	# key off this. is_final marks the point where the player can no longer continue (the last
+	# leg of a linear gauntlet, or — for a double-elimination run — the match that crowned or
+	# eliminated them). A double-elim host supplies tournament_info_provider, which is consulted
+	# AFTER the reward provider so the bracket already reflects this match's result.
 	var is_final: bool = tournament_active and tournament_match_number >= tournament_total
 	var tournament_info: Dictionary = {}
 	if tournament_active:
-		tournament_info = {
-			"active": true,
-			"match_number": tournament_match_number,
-			"total": tournament_total,
-			"won": result == "victory",
-			"is_final": is_final,
-		}
+		if tournament_info_provider.is_valid():
+			tournament_info = tournament_info_provider.call(result)
+			is_final = tournament_info.get("is_final", is_final)
+		else:
+			tournament_info = {
+				"active": true,
+				"match_number": tournament_match_number,
+				"total": tournament_total,
+				"won": result == "victory",
+				"is_final": is_final,
+			}
 
 	# Card rewards (the slot machine) follow the same all-or-nothing rule as doubloons: only the
 	# final Tournament win opens the reels. A mid-gauntlet win (or any loss) shows no rewards, so

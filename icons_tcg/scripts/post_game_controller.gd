@@ -148,11 +148,14 @@ func _build_ui() -> void:
 	_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_btn_row)
 
-## (Re)builds the post-game button row. A Tournament match mid-gauntlet (a win that is not the
-## fifth) shows a single "Proceed to Next Match" button; the final win and any elimination fall
-## through to the Campaign "Close" button. A plain Campaign match shows a single "Close" button
-## that returns to the bounty board (reusing back_requested); a Quickplay match keeps the full
-## Play Again / Change Guild / Back trio.
+## (Re)builds the post-game button row. A Tournament match never shows the Quickplay
+## Play Again / Change Guild trio. While the run continues — a win, OR a Winners-bracket loss
+## that only drops the player to the Losers side — it shows "Next Match" (advance straight to
+## the next battle) plus "Back to Bracket" (return to the bracket overview). Once the player is
+## finished (champion or eliminated), it collapses to a single "Close" that returns to the
+## bracket. A plain Campaign match shows a single "Close" button that returns to the bounty
+## board (reusing back_requested); a Quickplay match keeps the full Play Again / Change Guild /
+## Back trio.
 func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> void:
 	for child: Node in _btn_row.get_children():
 		child.queue_free()
@@ -166,15 +169,22 @@ func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> 
 		_btn_row.add_child(menu_btn)
 		return
 
-	# Tournament: a non-final win continues the gauntlet via "Proceed to Next Match"; the final
-	# win and any loss (elimination) close back to the bounty board like a normal Campaign match.
+	# Tournament: while the run continues (the player still has a match ahead), offer "Next Match"
+	# to advance directly and "Back to Bracket" to step back to the overview. Once they're finished
+	# (champion or eliminated) a single "Close" returns to the bracket / final standings.
 	if tournament_info.get("active", false):
-		if tournament_info.get("won", false) and not tournament_info.get("is_final", false):
-			var proceed_btn: Button = Button.new()
-			proceed_btn.text = "Proceed to Next Match"
-			proceed_btn.custom_minimum_size = Vector2(200, 36)
-			proceed_btn.pressed.connect(func() -> void: proceed_requested.emit())
-			_btn_row.add_child(proceed_btn)
+		if not tournament_info.get("is_final", false):
+			var next_btn: Button = Button.new()
+			next_btn.text = "Next Match"
+			next_btn.custom_minimum_size = Vector2(160, 36)
+			next_btn.pressed.connect(func() -> void: proceed_requested.emit())
+			_btn_row.add_child(next_btn)
+
+			var bracket_btn: Button = Button.new()
+			bracket_btn.text = "Back to Bracket"
+			bracket_btn.custom_minimum_size = Vector2(160, 36)
+			bracket_btn.pressed.connect(func() -> void: back_requested.emit())
+			_btn_row.add_child(bracket_btn)
 			return
 		var done_btn: Button = Button.new()
 		done_btn.text = "Close"
@@ -329,6 +339,15 @@ func show_results(
 func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
 	if not tournament_info.get("active", false):
 		_tournament_label.visible = false
+		return
+	# A double-elimination host supplies the exact line (and colour) — there's no single linear
+	# "X / Y won" tally that captures the winners/losers split, championship, or elimination.
+	var status_text: String = String(tournament_info.get("status_text", ""))
+	if not status_text.is_empty():
+		_tournament_label.text = status_text
+		_tournament_label.add_theme_color_override("font_color",
+			tournament_info.get("status_color", Color("#FFD24A")))
+		_tournament_label.visible = true
 		return
 	var match_number: int = int(tournament_info.get("match_number", 0))
 	var total: int = int(tournament_info.get("total", 0))

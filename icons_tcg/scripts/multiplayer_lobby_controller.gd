@@ -28,6 +28,7 @@ var _roster_box: VBoxContainer = null
 var _status: Label = null
 var _ready_btn: Button = null
 var _start_btn: Button = null
+var _tournament_btn: Button = null
 var _back_btn: Button = null
 
 var _is_ready: bool = false
@@ -120,6 +121,14 @@ func _build_ui() -> void:
 	_start_btn.pressed.connect(_on_start_pressed)
 	actions.add_child(_start_btn)
 
+	# Host-only: run the whole lobby as a LAN tournament instead of a single 1v1 match. Enabled as
+	# soon as at least one contestant is connected (the field is padded to 16 with Exotic bots).
+	_tournament_btn = Button.new()
+	_tournament_btn.text = "START TOURNAMENT"
+	MenuStyle.style_menu_button(_tournament_btn, 22, 300, 60)
+	_tournament_btn.pressed.connect(_on_tournament_pressed)
+	actions.add_child(_tournament_btn)
+
 	_back_btn = Button.new()
 	_back_btn.text = "LEAVE"
 	MenuStyle.style_menu_button(_back_btn, 22, 200, 60)
@@ -138,6 +147,9 @@ func _apply_role() -> void:
 	_role_label.text = "You are the %s" % MultiplayerSession.role_label(session.role)
 	# Host drives the start; everyone else readies up.
 	_start_btn.visible = is_host
+	_tournament_btn.visible = is_host
+	# A tournament can start with any contestant present; gate it on the roster having >1 peer.
+	_tournament_btn.disabled = session.lobby_roster.size() < 2
 	_ready_btn.visible = not is_host
 	if is_host:
 		_status.text = "Waiting for an opponent to join…"
@@ -153,6 +165,9 @@ func _on_lobby_changed(roster: Array) -> void:
 		child.queue_free()
 	for entry: Dictionary in roster:
 		_roster_box.add_child(_make_roster_row(entry))
+	# Keep the host's "Start Tournament" gate in sync as contestants join/leave.
+	if _tournament_btn != null and session != null and session.role == MultiplayerSession.Role.HOST:
+		_tournament_btn.disabled = roster.size() < 2
 
 func _make_roster_row(entry: Dictionary) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
@@ -208,6 +223,9 @@ func _on_ready_pressed() -> void:
 
 func _on_start_pressed() -> void:
 	session.start_match()
+
+func _on_tournament_pressed() -> void:
+	session.start_tournament()
 
 func _on_back_pressed() -> void:
 	back_requested.emit()
