@@ -2,13 +2,14 @@
 ## button. It clones the main menu's format (a "MODS" title above a column of equal,
 ## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
 ## top bar. The Sandbox Mode button launches its tool by emitting a signal the host
-## (TCGMainController) acts on, so that launch/return flow stays in one place. The Dev Console,
-## Deck Editor, and Card Editor buttons are toggles (not launchers): each flips a
-## global DevTools state and shows a coloured ON/OFF indicator pinned inside its own right edge.
+## (TCGMainController) acts on, so that launch/return flow stays in one place. The Dev Tools
+## button is a single toggle (not a launcher): it flips all three developer tools — the Dev
+## Console, Deck Editor, and Card Editor — on or off together via DevTools, and shows a
+## coloured ON/OFF indicator (on only when all three are enabled) pinned inside its right edge.
 ##   - Dev Console gates the ">_" dev-console button on every ProfileBar.
 ##   - Deck Editor / Card Editor gate the DECK EDITOR / CARD EDITOR buttons on the shared
 ##     EditorNavBar (the bottom bar on the Shop / Deck Builder / Deck Editor / Card Editor
-##     screens), so those tools are reachable from the deck builder only once toggled on here.
+##     screens), so those tools are reachable from the deck builder only once Dev Tools is on.
 ## Hosted as a child of TCGMainController, which shows/hides its menu and listens for
 ## back_requested; it never frees itself or touches the parent layer directly.
 class_name ModsController
@@ -32,10 +33,9 @@ const TOGGLE_INDICATOR_MARGIN: int = 80
 ## button's right edge or the label to its left.
 const TOGGLE_INDICATOR_PADDING: int = 24
 
-## The ON/OFF indicators pinned inside each toggle button, kept in sync with the DevTools state.
-var _console_indicator: Label = null
-var _deck_editor_indicator: Label = null
-var _card_editor_indicator: Label = null
+## The ON/OFF indicator pinned inside the DEV TOOLS toggle, kept in sync with the combined
+## DevTools state (on only when all three developer tools are enabled).
+var _dev_tools_indicator: Label = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -83,26 +83,14 @@ func _build_ui() -> void:
 	sandbox_btn.pressed.connect(func() -> void: sandbox_requested.emit())
 	column.add_child(sandbox_btn)
 
-	# Deck Editor / Card Editor: toggles for the DECK EDITOR / CARD EDITOR buttons on the shared
-	# EditorNavBar. Flipping them here shows/hides those buttons on the deck builder bottom bar.
-	var deck: Array = _make_toggle_button("DECK EDITOR")
-	var deck_btn: Button = deck[0]
-	_deck_editor_indicator = deck[1]
-	deck_btn.pressed.connect(func() -> void: DevTools.toggle_deck_editor_enabled())
-	column.add_child(deck_btn)
-
-	var card: Array = _make_toggle_button("CARD EDITOR")
-	var card_btn: Button = card[0]
-	_card_editor_indicator = card[1]
-	card_btn.pressed.connect(func() -> void: DevTools.toggle_card_editor_enabled())
-	column.add_child(card_btn)
-
-	# Dev Console: a toggle for whether the ">_" dev-console button appears on the ProfileBar.
-	var console: Array = _make_toggle_button("DEV CONSOLE")
-	var console_btn: Button = console[0]
-	_console_indicator = console[1]
-	console_btn.pressed.connect(func() -> void: DevTools.toggle_button_visible())
-	column.add_child(console_btn)
+	# Dev Tools: one toggle that enables all three developer tools at once — the ">_" dev-console
+	# button on every ProfileBar, plus the DECK EDITOR / CARD EDITOR buttons on the shared
+	# EditorNavBar (the deck builder bottom bar). Flipping it here turns the whole set on/off.
+	var dev: Array = _make_toggle_button("DEV TOOLS")
+	var dev_btn: Button = dev[0]
+	_dev_tools_indicator = dev[1]
+	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
+	column.add_child(dev_btn)
 
 	var back_btn: Button = _make_button("BACK")
 	# BACK reads as the leave action: grey fill, red border + text.
@@ -120,18 +108,15 @@ func _build_ui() -> void:
 	# (their ON/OFF badge is a separate right-edge overlay that never feeds the fit), so they size in
 	# lockstep with the plain buttons.
 	MenuStyle.normalize_button_fonts(
-		[sandbox_btn, deck_btn, card_btn, console_btn, back_btn], 120, 16, 0.85)
-	# Match each ON/OFF badge to its button's own label size, widening the reserved right-edge strip
+		[sandbox_btn, dev_btn, back_btn], 120, 16, 0.85)
+	# Match the ON/OFF badge to the button's own label size, widening the reserved right-edge strip
 	# to fit. Connected AFTER normalize so the button's font is set first and the badge reads the fresh
 	# size on every resize.
-	for pair: Array in [[deck_btn, _deck_editor_indicator], [card_btn, _card_editor_indicator],
-			[console_btn, _console_indicator]]:
-		var b: Button = pair[0]
-		var ind: Label = pair[1]
-		b.resized.connect(func() -> void: _sync_indicator_font(b, ind))
-		_sync_indicator_font.call_deferred(b, ind)
+	dev_btn.resized.connect(func() -> void: _sync_indicator_font(dev_btn, _dev_tools_indicator))
+	_sync_indicator_font.call_deferred(dev_btn, _dev_tools_indicator)
 
-	# Reflect the current toggle states, and keep the indicators in sync if they change elsewhere.
+	# Reflect the current combined state, and keep the indicator in sync if any underlying toggle
+	# changes elsewhere (each of the three still emits its own signal).
 	DevTools.button_visible_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.deck_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
@@ -140,11 +125,10 @@ func _build_ui() -> void:
 	# Identical top bar (profile left, Shop button right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
 
-## Updates every toggle's ON/OFF indicator to its current DevTools state.
+## Updates the DEV TOOLS toggle's ON/OFF indicator to the current combined DevTools state
+## (on only when all three developer tools are enabled).
 func _refresh_states() -> void:
-	_apply_indicator(_console_indicator, DevTools.is_button_visible())
-	_apply_indicator(_deck_editor_indicator, DevTools.is_deck_editor_enabled())
-	_apply_indicator(_card_editor_indicator, DevTools.is_card_editor_enabled())
+	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
 
 ## Sets one indicator to "ON" (green) or "OFF" (red).
 func _apply_indicator(indicator: Label, on: bool) -> void:
