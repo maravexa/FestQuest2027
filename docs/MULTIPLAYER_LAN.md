@@ -179,6 +179,55 @@ through the same targeting phase with the same affected-creature hover tracers (
 `docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
 `-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
 
+## LAN Tournament (scaffold)
+
+A second multiplayer mode, started from the lobby's host-only **START TOURNAMENT** button
+(`MultiplayerSession.start_tournament()` → `tournament_starting` on every peer). It reuses the same
+ENet session/roster but adds a **tournament leader** role and a many-contestant field.
+
+**Roles.** The host is the **tournament leader** — a *referee* who plays no match, authoritatively
+owns the double-elimination bracket, and is the only peer who can advance any screen. Every other
+peer is a **contestant**: they join (as `SPECTATOR`) and spectate the bracket until the leader seats
+them for their match, then drop back to spectating afterwards. `MAX_PEERS` is raised to 33 (leader +
+32 contestants). The leader seats the two active contestants per match via
+`MultiplayerSession.assign_match_players(a, b)` (everyone else → SPECTATOR); the role change rides the
+normal roster broadcast, and clients now read their own role straight off their roster entry
+(`_rpc_lobby`).
+
+**Bracket + fill.** `TournamentRun` was generalized from the hardcoded 8 to a programmatic
+double-elim generator for **8 / 16 / 32** (`_build_generic`; the Campaign 8-bracket path is
+unchanged). The leader builds entrants from the connected contestants and, if fewer than 16, pads the
+field with random **Exotic-deck AI bots** up to the next supported size
+(`TournamentRun.bracket_size_for`, floor 16). Human contestants are flagged `is_player` ("needs a
+real game") so `next_player_match()` returns the next human match while bot-vs-bot matches
+auto-resolve. The leader reports each result with the referee reporter `report_result(match_id,
+winner_idx)`.
+
+**Screen sync.** `NetTournamentBridge` (anchored at `/root/MpTournamentBridge`) carries the
+authoritative tournament state — phase (`lobby` / `bracket` / `match` / `postmatch` / `done`), the
+serialized bracket (`TournamentRun.serialize_display()`, deck-free + Variant-safe), and the active
+pairing — leader → all peers, with a `request_state()` pull for entry / late join.
+`TournamentClientController` mirrors it: read-only bracket (own entrant accented via `peer_id`),
+spectate or "your match" during a match, result on post-match, never an advance control.
+
+**Admin control bar.** `AdminControlBar` repurposes the player-hand slot: instead of a hand of cards
+it lays out card-shaped, hand-outline-styled toggle/action buttons — **End Phase**, **End Turn**,
+**Sandbox** (toggle), **End Match**, **Next** — the leader's only in-match interface
+(`TournamentLeaderController`).
+
+### Tournament scaffold — what's wired vs. the seam
+
+Wired: the leader/contestant role split, the 16/32 field with Exotic-bot fill, the generalized
+double-elim bracket + drawing, screen-state broadcast/follow, spectator↔active routing, and the full
+admin screen flow (End Match → post-match → Next → bracket → next match), with the leader declaring
+the winner on the post-match screen.
+
+**Seam (next step):** the leader-refereed *live* match needs the engine to drive **both** player
+seats from relayed client input — the existing `TCGMatchManager.remote_opponent` mode handles at most
+**one** remote seat. Until that lands, the leader's match screen is a board placeholder, the active
+contestants see a "your match" banner, and the winner is the leader's referee call. The board itself
+would then flow over `NetMatchBridge` snapshots exactly as in the 1v1 mode.
+
 ### Known limitations / next steps
 
 - **No Godot binary in this environment**, so every file was hand-reviewed for syntax, types,

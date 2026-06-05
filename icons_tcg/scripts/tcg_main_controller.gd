@@ -109,6 +109,10 @@ var _mp_session: MultiplayerSession = null
 var _mp_browser_instance: Control = null
 var _mp_lobby_instance: Control = null
 var _mp_battle_instance: Control = null
+## LAN tournament: the orchestration bridge (reparented to /root) + the active leader/contestant
+## screen. Mounted when the host presses "Start Tournament" in the lobby.
+var _mp_tournament_bridge: NetTournamentBridge = null
+var _mp_tournament_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
@@ -213,7 +217,10 @@ func _on_back_pressed() -> void:
 func handle_back() -> bool:
 	if _battle_instance != null:
 		return true
-	# Multiplayer flow, deepest first: battle view → lobby → browser.
+	# Multiplayer flow, deepest first: tournament / battle view → lobby → browser.
+	if _mp_tournament_instance != null:
+		_on_mp_tournament_exit()
+		return true
 	if _mp_battle_instance != null:
 		_on_mp_battle_exit()
 		return true
@@ -298,6 +305,8 @@ func _ensure_mp_session() -> void:
 	_mp_session = MultiplayerSession.new()
 	_mp_session.name = String(MultiplayerSession.SESSION_NODE_NAME)
 	get_tree().root.call_deferred("add_child", _mp_session)
+	# Fires on every peer when the host starts a tournament (parallel to match_starting for 1v1).
+	_mp_session.tournament_starting.connect(_on_mp_tournament_starting)
 
 func _teardown_mp_session() -> void:
 	if _mp_session != null and is_instance_valid(_mp_session):
@@ -377,6 +386,63 @@ func _on_mp_battle_exit() -> void:
 		_mp_battle_instance.queue_free()
 		_mp_battle_instance = null
 	_teardown_mp_session()
+	_restore_after_submenu()
+
+# ---------------------------------------------------------------------------
+# LAN tournament flow (leader = host referee; everyone else = contestant/spectator)
+# ---------------------------------------------------------------------------
+
+func _ensure_mp_tournament_bridge() -> void:
+	if _mp_tournament_bridge != null and is_instance_valid(_mp_tournament_bridge):
+		return
+	_mp_tournament_bridge = NetTournamentBridge.new()
+	_mp_tournament_bridge.name = String(NetTournamentBridge.BRIDGE_NODE_NAME)
+	_mp_tournament_bridge.session = _mp_session
+	# Anchored at /root (fixed name) so the RPC path matches across peers and survives a parent
+	# layer being process-disabled — same pattern as the session and match bridge.
+	get_tree().root.add_child(_mp_tournament_bridge)
+
+func _teardown_mp_tournament_bridge() -> void:
+	if _mp_tournament_bridge != null and is_instance_valid(_mp_tournament_bridge):
+		_mp_tournament_bridge.queue_free()
+	_mp_tournament_bridge = null
+
+## Fires on every peer when the host starts a tournament. The host mounts the leader (referee)
+## screen; everyone else mounts the contestant/spectator screen. Both follow the same bridge.
+func _on_mp_tournament_starting(_config: Dictionary) -> void:
+	if _mp_tournament_instance != null:
+		return  # already in a tournament screen
+	if _mp_lobby_instance:
+		_mp_lobby_instance.queue_free()
+		_mp_lobby_instance = null
+	_hide_current_menu()
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	_ensure_mp_tournament_bridge()
+
+	if _mp_session != null and _mp_session.role == MultiplayerSession.Role.HOST:
+		var leader: TournamentLeaderController = TournamentLeaderController.new()
+		leader.session = _mp_session
+		leader.bridge = _mp_tournament_bridge
+		_mp_tournament_instance = leader
+		add_child(leader)
+		leader.exit_requested.connect(_on_mp_tournament_exit)
+	else:
+		var client: TournamentClientController = TournamentClientController.new()
+		client.session = _mp_session
+		client.bridge = _mp_tournament_bridge
+		_mp_tournament_instance = client
+		add_child(client)
+		client.exit_requested.connect(_on_mp_tournament_exit)
+
+func _on_mp_tournament_exit() -> void:
+	if _mp_tournament_instance:
+		_mp_tournament_instance.queue_free()
+		_mp_tournament_instance = null
+	_teardown_mp_tournament_bridge()
+	_teardown_mp_session()
+	if _profile_bar != null:
+		_profile_bar.visible = true
 	_restore_after_submenu()
 
 # ---------------------------------------------------------------------------

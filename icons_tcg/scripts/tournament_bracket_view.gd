@@ -35,6 +35,10 @@ const COLOR_TBD: Color = Color(0.55, 0.55, 0.6)
 
 var run: TournamentRun = null
 
+## When true the Next / Back controls are hidden — used by multiplayer contestants and spectators,
+## who follow the leader's authoritative bracket and cannot advance it themselves.
+var read_only: bool = false
+
 var _built: bool = false
 var _canvas: TournamentBracketCanvas = null
 var _status_label: Label = null
@@ -138,25 +142,62 @@ func _rebuild_bracket() -> void:
 	_refresh_status()
 	_refresh_buttons()
 
-## Forward pass over MATCH_ORDER (each match only references earlier ids), computing a top-left
-## pixel position per match. Leaves are stacked at fixed rows; every other match is centred on
-## the vertical midpoint of its same-region feeders, giving the classic narrowing bracket shape.
+## Forward pass over the run's topological match_order (each match only references earlier ids),
+## computing a top-left pixel position per match. Leaves (detected from their sources, so any
+## bracket size works) are stacked at fixed rows; every other match is centred on the vertical
+## midpoint of its same-region feeders, giving the classic narrowing bracket shape. Data-driven:
+## no hardcoded 8-bracket ids, so 16 / 32 render the same way.
 func _compute_positions() -> void:
 	_pos.clear()
-	var losers_top: float = WIN_TOP + WIN_STEP * 4.0 + REGION_GAP
-	for id: StringName in TournamentRun.MATCH_ORDER:
+	# Push the Losers region below however many Winners-bracket leaf rows this bracket has.
+	var losers_top: float = WIN_TOP + WIN_STEP * float(maxi(_winners_leaf_count(), 1)) + REGION_GAP
+	for id: StringName in run.match_order:
 		var m: Dictionary = run.matches[id]
 		var x: float = MARGIN_X + float(m["col"]) * COL_DX
 		var y: float = 0.0
-		if id in TournamentRun.WINNERS_LEAVES:
+		if _is_winners_leaf(m):
 			y = WIN_TOP + float(m["row"]) * WIN_STEP
-		elif id in TournamentRun.LOSERS_LEAVES:
+		elif _is_losers_leaf(m):
 			y = losers_top + float(m["row"]) * WIN_STEP
 		elif m["bracket"] == "GF":
-			y = (_feeder_y(&"W7") + _feeder_y(&"L6")) * 0.5
+			y = _source_feeder_avg_y(m)
 		else:
 			y = _same_region_feeder_y(m)
 		_pos[id] = Vector2(x, y)
+
+## A Winners-bracket match whose two slots are both seeds — the leftmost column of the WB tree.
+func _is_winners_leaf(m: Dictionary) -> bool:
+	return m["bracket"] == "W" \
+		and String(m["src_a"].get("type", "")) == "seed" \
+		and String(m["src_b"].get("type", "")) == "seed"
+
+## A Losers-bracket match with no Losers-bracket feeder (its slots are WB drop-downs only) — the
+## leftmost column of the LB tree.
+func _is_losers_leaf(m: Dictionary) -> bool:
+	if m["bracket"] != "L":
+		return false
+	for src: Dictionary in [m["src_a"], m["src_b"]]:
+		var ref_id: StringName = src.get("match", &"")
+		if ref_id != &"" and run.matches.has(ref_id) and run.matches[ref_id]["bracket"] == "L":
+			return false
+	return true
+
+func _winners_leaf_count() -> int:
+	var n: int = 0
+	for m: Dictionary in run.matches.values():
+		if _is_winners_leaf(m):
+			n += 1
+	return n
+
+## Average y of every match this match's sources reference (any region) — used for the Grand
+## Final, which is fed by the Winners Final and the Losers Final.
+func _source_feeder_avg_y(m: Dictionary) -> float:
+	var ys: Array = []
+	for src: Dictionary in [m["src_a"], m["src_b"]]:
+		var ref_id: StringName = src.get("match", &"")
+		if _pos.has(ref_id):
+			ys.append(_pos[ref_id].y)
+	return _avg(ys) if not ys.is_empty() else WIN_TOP
 
 ## Average top-left y of the matches feeding `m` that sit in the same bracket region (so a
 ## Winners node centres among Winners feeders and a Losers node among Losers feeders). Falls
@@ -180,9 +221,6 @@ func _same_region_feeder_y(m: Dictionary) -> float:
 		return _avg(any)
 	return WIN_TOP + float(m["row"]) * WIN_STEP
 
-func _feeder_y(id: StringName) -> float:
-	return _pos.get(id, Vector2.ZERO).y
-
 func _avg(values: Array) -> float:
 	if values.is_empty():
 		return 0.0
@@ -194,7 +232,7 @@ func _avg(values: Array) -> float:
 ## Builds the orthogonal connector polylines from each match's feeders into its two input slots.
 func _build_lines() -> Array:
 	var out: Array = []
-	for id: StringName in TournamentRun.MATCH_ORDER:
+	for id: StringName in run.match_order:
 		var m: Dictionary = run.matches[id]
 		var dest: Vector2 = _pos[id]
 		var color: Color = _bracket_color(m["bracket"])
@@ -339,6 +377,14 @@ func _refresh_status() -> void:
 func _refresh_buttons() -> void:
 	if run == null:
 		return
+	# Read-only viewers (multiplayer contestants/spectators) can't drive the bracket — only the
+	# tournament leader advances. Hide both controls and show a waiting hint instead.
+	if read_only:
+		_next_btn.visible = false
+		_back_btn.visible = false
+		return
+	_next_btn.visible = true
+	_back_btn.visible = true
 	var finished: bool = run.is_player_finished()
 	_next_btn.disabled = finished or run.next_player_match().is_empty()
 	_next_btn.visible = not finished
