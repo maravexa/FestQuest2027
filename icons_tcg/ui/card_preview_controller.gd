@@ -131,6 +131,10 @@ func _build_preview_panel() -> void:
 	# offset parent (e.g. the deck builder's 50%-width grid). No-op when the parent is at
 	# the viewport origin (the full-screen battle scene).
 	_preview_panel.top_level = true
+	# top_level also detaches z ordering from the parent, so the controller's own z_index (100) no
+	# longer carries down to the panel — it would default to 0 and render BEHIND the hand panel
+	# (z 10). Stamp the intended 100 directly on the panel so the hover preview always floats on top.
+	_preview_panel.z_index = 100
 	# Outer container is invisible — all visual chrome lives on _gear_panel_container.
 	_preview_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(_preview_panel)

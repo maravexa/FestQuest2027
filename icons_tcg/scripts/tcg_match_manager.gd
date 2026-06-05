@@ -935,6 +935,12 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	# Validate the attacker is a living player creature that can still attack
 	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
 		return
+	# A null target means "attack the undefended opponent face" — the player manually directs an
+	# attacker (e.g. a healer or GRAVE_ROB creature held in COMBAT_IDLE) at the player square instead
+	# of using its non-damage action. Only legal when no creature can defend, so a stray null can't
+	# bypass blockers. This is the manual analogue of the auto direct-attack / arrow-preview path.
+	if target == null and not board_state.get_valid_targets(attacker, true).is_empty():
+		return
 
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
@@ -945,7 +951,10 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	if not attacker._combat_turns_set:
 		attacker._combat_turns_set = true
 		attacker.combat_turns_remaining = attacker.get_effective_speed()
-	_resolve_attack(attacker, target)
+	if target == null:
+		_resolve_direct_player_damage(attacker, false)
+	else:
+		_resolve_attack(attacker, target)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 	if _check_hp_death():
@@ -1546,7 +1555,9 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
-	var resolved: Dictionary = target.resolve_incoming_damage(element, raw)
+	# Pass the attacker's melee-ness so a melee-type RESIST (Tall Stage) previews exactly as it lands.
+	var is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
+	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee)
 
 	# ROTBORN transmutes incoming poison into healing instead of taking damage. Report it as a
 	# heal (capped to missing HP, matching _resolve_attack's step 7) so the hover preview paints
@@ -1704,8 +1715,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		effective_damage = int(ceil(float(base_dmg) * 1.5))
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
-	# Step 8d: RESIST — reduce incoming damage if the attack element matches the creature's resist element.
-	# Works for RESIST from creature abilities and from equipped gear.
+	# Step 8d: RESIST — elemental: reduce incoming damage if the attack element matches the creature's
+	# resist element (e.g. "Resist Storm", or "50% Physical Resistance" on a physical hit, melee or
+	# ranged). Works for RESIST from creature abilities and from equipped gear.
 	var resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element and effective_damage > 0:
 		var reduced: int = int(effective_damage * (1.0 - resist_ability.resist_percent))
@@ -1717,6 +1729,21 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		]})
 		resisted_total += effective_damage - reduced
 		effective_damage = reduced
+
+	# Step 8d-bis: RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved") — halve melee attacks of
+	# ANY element, and only melee: ranged/spell hits and specials pass through. This is the fix for the
+	# old conflation where the melee-halve was modelled as a physical-ELEMENT RESIST and so wrongly
+	# reduced ranged physical hits too.
+	var melee_resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST_MELEE")
+	if melee_resist_ability != null and _is_melee_attack(attacker) and effective_damage > 0:
+		var mr_reduced: int = int(effective_damage * (1.0 - melee_resist_ability.resist_percent))
+		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%.0f%% reduction, %d → %d)!" % [
+			target.definition.card_name,
+			melee_resist_ability.resist_percent * 100.0,
+			effective_damage, mr_reduced,
+		]})
+		resisted_total += effective_damage - mr_reduced
+		effective_damage = mr_reduced
 
 	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
 	# Stack immunity for these elements is enforced separately in apply_element_stack().

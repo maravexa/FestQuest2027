@@ -948,7 +948,7 @@ func _cancel_current_selection() -> void:
 			_launch_sacrifice = null
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+			_paint_attacker_highlights(_get_player_attackers())
 		InteractionState.COMBAT_ARROW_PREVIEW:
 			# Cancelling from attack selection returns to COMBAT_IDLE
 			_clear_attack_arrows()
@@ -957,7 +957,7 @@ func _cancel_current_selection() -> void:
 			_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+			_paint_attacker_highlights(_get_player_attackers())
 		_:
 			pass  # WAITING or COMBAT_IDLE — nothing to cancel
 
@@ -1193,10 +1193,11 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 	if _hand_expanded:
 		_toggle_hand()
 
-	# Highlight all attackable player creatures yellow
+	# Highlight all selectable player creatures — yellow for plain attackers, light-blue for those
+	# with a non-damage combat action (heal / conjure / recycle).
 	_game_board.clear_all_highlights()
 	var attackers: Array[TCGCardInstance] = _get_player_attackers()
-	_game_board.highlight_valid_targets(attackers, "attackable")
+	_paint_attacker_highlights(attackers)
 
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
@@ -2016,9 +2017,9 @@ func _deselect_attacker() -> void:
 	selected_attacker = null
 	interaction_state = InteractionState.COMBAT_IDLE
 	_clear_hover_damage_preview()
-	# Restore yellow highlights on all remaining attackers
+	# Restore selectable-attacker highlights (yellow plain / light-blue ability) on all remaining attackers
 	_game_board.clear_all_highlights()
-	_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+	_paint_attacker_highlights(_get_player_attackers())
 
 func _get_player_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
@@ -2030,6 +2031,32 @@ func _get_player_attackers() -> Array[TCGCardInstance]:
 		if creature.can_act_in_combat():
 			result.append(creature)
 	return result
+
+## True if the creature can do something in combat beyond a plain damage attack — heal an ally,
+## conjure/resurrect from a graveyard (GRAVE_ROB), or recycle a card (RECYCLE / REUSE). These are the
+## actions that hold up the auto-attack-the-face transition when no enemy creatures remain, so the
+## UI flags them light-blue ("has_ability") rather than the yellow "attackable" of a plain attacker.
+## Capability-based (reads the creature's abilities/keywords), so the colour is stable regardless of
+## whether a valid heal/conjure target currently exists.
+func _creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
+	if creature == null:
+		return false
+	return _creature_has_heal_ability(creature) \
+		or creature.has_keyword(&"GRAVE_ROB") \
+		or _attacker_has_recycle(creature)
+
+## Highlight type for a selectable player attacker: light-blue "has_ability" when it has a non-damage
+## combat action, otherwise yellow "attackable".
+func _attacker_highlight_type(creature: TCGCardInstance) -> String:
+	return "has_ability" if _creature_has_nondamage_ability(creature) else "attackable"
+
+## Paints each selectable player attacker with the right colour (light-blue for ability creatures,
+## yellow for plain attackers). Replaces the old single-colour highlight_valid_targets(..., "attackable").
+func _paint_attacker_highlights(creatures: Array[TCGCardInstance]) -> void:
+	for creature: TCGCardInstance in creatures:
+		if creature == null:
+			continue
+		_game_board.highlight_valid_targets([creature], _attacker_highlight_type(creature))
 
 func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> TCGCardInstance:
 	var row: Array
@@ -2172,6 +2199,10 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
 	var atk_element: Constants.ElementType = attacker.get_active_element()
+	# No enemy creatures to defend — light the opponent's identity square red so the player can click
+	# it to strike the face directly (the manual route for a healer/conjurer held in COMBAT_IDLE).
+	if valid_targets.is_empty():
+		_game_board.highlight_identity(false, "valid_target")
 	if not valid_targets.is_empty():
 		if atk_element == Constants.ElementType.HEAL:
 			for target: TCGCardInstance in valid_targets:
@@ -2226,7 +2257,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
-			_game_board.highlight_valid_targets([other], "attackable")
+			_game_board.highlight_valid_targets([other], _attacker_highlight_type(other))
 
 ## Enters LAUNCHER selection: highlights enemies (normal attack), red friendlies
 ## (sacrifice), and green friendlies (LAUNCHABLE) all at once. No dialog required.
@@ -2445,8 +2476,7 @@ func _check_arrow_preview_transition() -> void:
 		# Some attackers still have creature targets — stay in COMBAT_IDLE
 		interaction_state = InteractionState.COMBAT_IDLE
 		_game_board.clear_all_highlights()
-		for creature: TCGCardInstance in remaining_attackers:
-			_game_board.highlight_valid_targets([creature], "attackable")
+		_paint_attacker_highlights(remaining_attackers)
 		return
 
 	# No enemy creature targets remain. Some creatures still have meaningful combat actions
@@ -2459,8 +2489,10 @@ func _check_arrow_preview_transition() -> void:
 		if _attacker_has_ally_or_graveyard_action(attacker) or attacker.can_surface_to_attack():
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			for creature: TCGCardInstance in remaining_attackers:
-				_game_board.highlight_valid_targets([creature], "attackable")
+			_paint_attacker_highlights(remaining_attackers)
+			# The opponent's identity square becomes a valid face target once the player selects one of
+			# these held-up attackers (lit red in _highlight_attacker_and_targets) — they direct it at
+			# the face manually, which then hands the rest off to the auto direct-attack preview.
 			return
 
 	# No targets of any kind remain — show arrow preview for direct HP damage
@@ -3029,11 +3061,11 @@ func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
 			if ally == attacker or not ally.is_alive():
 				continue
 			map[ally] = "valid_target" if ally.is_undead() else "heal_living"
-	# Other ready attackers stay yellow — applied last so it wins over any heal-ally paint, exactly
-	# as the final loop in _highlight_attacker_and_targets does.
+	# Other ready attackers keep their selectable paint (yellow plain / light-blue ability) — applied
+	# last so it wins over any heal-ally paint, exactly as the final loop in _highlight_attacker_and_targets.
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
-			map[other] = "attackable"
+			map[other] = _attacker_highlight_type(other)
 	return map
 
 ## Draws translucent preview tracer(s) from the caster's identity square to every creature (or

@@ -72,6 +72,23 @@ the player always sees exactly how much they're committing. It clears on preview
 (`_clear_attack_arrows`), and hover-exit is guarded against wiping it (it shares the preview-text
 channel with the per-creature hover numbers, which are inactive in this state).
 
+## Combat Selection Highlights & Manual Face Targeting
+
+During the COMBAT phase the player's selectable creatures are painted by `_paint_attacker_highlights`:
+**yellow** (`attackable`) for a plain attacker, **light-blue** (`has_ability`) for one with a
+non-damage combat action — a HEAL ability, GRAVE_ROB conjure/resurrect, or RECYCLE/REUSE
+(`_creature_has_nondamage_ability`). The light-blue flags exactly the creatures that can hold up the
+auto-attack-the-face transition (`_check_arrow_preview_transition`) when no enemy creatures remain.
+
+When a selected attacker has **no enemy creatures to defend**, the opponent's identity square lights
+red (`highlight_identity(false, "valid_target")`) and is **manually targetable**: clicking it runs a
+direct face attack (`_execute_player_attack(null)` → `request_attack` with a null target →
+`_resolve_direct_player_damage`). This is the route for a healer/conjurer held in COMBAT_IDLE — strike
+the face with it manually, and once it's spent the remaining plain attackers hand off to the auto
+direct-attack arrow preview (End Turn to confirm). `request_attack` resolves a null target as direct
+face damage (guarded so it can't bypass live defenders); previously it fell through to `_resolve_attack`
+and dereferenced the null target.
+
 ## Hover Damage Preview (creature attacks)
 
 With an attacker selected, hovering a target previews the *whole* hit before committing
@@ -196,6 +213,8 @@ environment. ⚠ It must be kept in sync with the dispatch until Phase C folds t
 8. UNDEAD physical resistance: ×0.5 if target undead and element PHYSICAL
 8b. HEAL vs living = healing (CHEF_MASTERY doubles)
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
+8d. RESIST (elemental): ×(1−resist_percent) when the attack element matches the resist ability's element (e.g. "Resist Storm"; a default-element "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged).
+8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
 9. take_damage() — shields absorb first, then HP
 10. Element stack application
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)

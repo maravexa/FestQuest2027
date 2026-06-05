@@ -20,7 +20,7 @@ element = 4
 script = ExtResource("2_ability")
 ability_name = "DJ Booth"
 description = "Melee DMG halved"
-keyword = &"RESIST"
+keyword = &"RESIST_MELEE"
 resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -41,7 +41,7 @@ faction = 3
 hp = 5
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"RESIST"])
+keywords = Array[StringName]([&"RESIST_MELEE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

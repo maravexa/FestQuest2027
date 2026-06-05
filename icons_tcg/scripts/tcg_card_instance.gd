@@ -400,7 +400,10 @@ func take_true_damage(amount: int) -> Dictionary:
 ## poison, which is immune to the DAMAGE but returns a positive "heal" amount the
 ## caller should restore as HP instead.
 ## Reductions are applied step-wise with int truncation to match the pipeline.
-func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int) -> Dictionary:
+## is_melee tells the helper whether the incoming hit is a melee creature attack — only then does a
+## melee-type RESIST (Tall Stage, see below) reduce it. Specials / splash / ranged attacks pass the
+## default false, so a melee resist never touches them.
+func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int, is_melee: bool = false) -> Dictionary:
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}
 	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how
@@ -420,10 +423,18 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	# UNDEAD physical resistance — 50% physical damage
 	if is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		dmg = int(dmg * 0.5)
-	# RESIST keyword — reduce damage when the attack element matches the resist element
+	# RESIST keyword — elemental: reduce damage when the attack element matches the resist element.
 	var resist_ability: CardAbility = find_ability_with_keyword(&"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element:
 		dmg = int(dmg * (1.0 - resist_ability.resist_percent))
+	# RESIST_MELEE keyword (Tall Stage / DJ Booth — "Melee DMG halved") — reduce melee attacks of ANY
+	# element. Gated on is_melee, so ranged/spell hits and specials/splash (is_melee=false) are never
+	# touched. This is distinct from a physical-ELEMENT RESIST (e.g. "50% Physical Resistance"), which
+	# stays element-based above and therefore still applies to ranged physical hits.
+	if is_melee:
+		var melee_resist: CardAbility = find_ability_with_keyword(&"RESIST_MELEE")
+		if melee_resist != null:
+			dmg = int(dmg * (1.0 - melee_resist.resist_percent))
 	# ANTIDOTE — 50% reduction to Fire / Poison / Frost
 	if has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS:
 		dmg = int(dmg * 0.5)
