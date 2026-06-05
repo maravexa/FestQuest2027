@@ -16,7 +16,7 @@ class_name AchievementButton
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
 ## Placeholder icon shown on the left of every achievement row until per-achievement art exists.
-const ICON_PATH: String = "res://assets/icons/icon_sword_melee.png"
+const ICON_PATH: String = "res://assets/icons/icon_sword_weapon.png"
 
 ## Default height of one achievement row: tall enough for the big title (top third) over the
 ## wrapped "how to unlock" description (bottom two thirds).

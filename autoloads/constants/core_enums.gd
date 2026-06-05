@@ -77,7 +77,7 @@ enum AttackType {
 # tell melee from ranged from spell abilities at a glance)
 # ---------------------------------------------------------------------------
 const ATTACK_TYPE_ICON: Dictionary = {
-	AttackType.MELEE:  "res://assets/icons/icon_sword_melee.png",
+	AttackType.MELEE:  "res://assets/icons/icon_swords_melee.png",
 	AttackType.RANGED: "res://assets/icons/icon_bow_ranged.png",
 	AttackType.SPELL:  "res://assets/icons/icon_pentagram_spell.png",
 }
@@ -97,8 +97,8 @@ const LIVING_TYPE_ICON: Dictionary = {
 # glance). Keyed by the lowercased gear subclass string.
 # ---------------------------------------------------------------------------
 const GEAR_SUBCLASS_ICON: Dictionary = {
-	"weapon": "res://assets/icons/icon_swords_melee.png",
-	"sword":  "res://assets/icons/icon_sword_melee.png",
+	"weapon": "res://assets/icons/icon_sword_weapon.png",
+	"sword":  "res://assets/icons/icon_sword_weapon.png",
 	"amulet": "res://assets/icons/icon_necklace_amulet.png",
 	"shield": "res://assets/icons/icon_outline_shield.png",
 	"armor":  "res://assets/icons/icon_outline_armor.png",
