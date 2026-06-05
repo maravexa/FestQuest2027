@@ -11,13 +11,18 @@ extends RefCounted
 ##
 ## ⚠ THIS IS A PREVIEW MIRROR. The authoritative values still live in resolve_special()'s dispatch;
 ## keep each entry in sync with its arm. docs/ICONS_AND_MINIONS.md ("Special Number Migration")
-## tracks folding these into a single data-driven source. Only damage/heal specials need an entry —
-## buff / stun / dispel / recall / resurrect / dynamic (blood_ritual) specials have no previewable
+## tracks folding these into a single data-driven source. Damage / heal / buff specials carry an
+## entry; stun / dispel / recall / resurrect / dynamic (blood_ritual) specials have no previewable
 ## number and are intentionally absent (the UI simply shows no number on them).
 ##
 ## Fields (all optional): damage:int, element:ElementType, true_damage:bool (bypasses resistances),
 ## heal:int (fixed amount), heal_to_full:bool. SPLASH adjacency damage is derived as floor(damage/2)
 ## at preview time, matching creature SPLASH and chain_lightning's 2-of-4.
+##
+## Buff specials carry `buffs`: an Array of { stat:String, amount:int, is_percent:bool (optional) }
+## mirroring the apply_buff() calls in the matching arm — the UI colours each token by stat (attack
+## red, defense blue, hp green, speed purple, anything else white) and shows them as side-by-side
+## "+N" tokens. `minions_only:true` (Conscription) restricts the buff preview to MINION targets.
 const SPECIAL_PREVIEW: Dictionary = {
 	# ── AoE damage ──
 	&"il_special_arrow_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
@@ -44,6 +49,22 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"tf_special_natures_mending": {"heal": 3},
 	&"gg_special_soothing_broth": {"heal": 2},
 	&"gg_special_royal_feast": {"heal": 4},
+	# ── Buffs (ALL_ALLIES) — `buffs` mirrors the apply_buff() calls in resolve_special() ──
+	&"il_special_fortify": {"buffs": [{"stat": "defense", "amount": 3}]},
+	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true},
+	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}]},
+	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 2}]},
+	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
+	&"mg_special_mana_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
+	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
+	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
+	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}]},
+	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}]},
+	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
+	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
 	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
 	# special_target_type still defaults to ALL_ENEMIES while its resolver heals the friendly side, so
 	# its targeting preview points at the wrong side. Showing no number is safer than a misleading one;
@@ -667,12 +688,15 @@ static func get_targeting_preview(
 ## resistances/transmutes (non-destructively via resolve_incoming_damage — nothing is mutated).
 ## Returns entries:
 ##   {"creature": TCGCardInstance, "amount": int, "is_heal": bool, "element": ElementType}
-##       — a board creature with a previewable number (green when net healing, incl. ROTBORN
-##         transmuting poison; red otherwise, even when trimmed to 0)
+##       — a board creature with a previewable damage/heal number (green when net healing, incl.
+##         ROTBORN transmuting poison; red otherwise, even when trimmed to 0)
+##   {"creature": TCGCardInstance, "is_buff": true, "buffs": Array}
+##       — a board creature a buff special would buff; `buffs` is the stat list from SPECIAL_PREVIEW
+##         (the UI renders one stat-coloured "+N" token per stat)
 ##   {"face": true, "is_player": bool}  — identity square (carries no number)
-## Creatures the special touches but whose outcome isn't a previewable damage/heal number (buffs,
-## stuns, dispels, dynamic sacrifices) are omitted, so the UI shows no number on them. Amounts come
-## from SPECIAL_PREVIEW; specials absent from that table yield only face entries / nothing.
+## Creatures the special touches but whose outcome isn't a previewable number (stuns, dispels,
+## dynamic sacrifices) are omitted, so the UI shows no number on them. Amounts come from
+## SPECIAL_PREVIEW; specials absent from that table yield only face entries / nothing.
 static func get_special_preview(
 	card_def: CardDefinition,
 	hovered: TCGCardInstance,
@@ -687,12 +711,22 @@ static func get_special_preview(
 	var heals: bool = profile.has("heal") or profile.get("heal_to_full", false)
 	var base_damage: int = int(profile.get("damage", 0))
 	var element: Constants.ElementType = profile.get("element", Constants.ElementType.PHYSICAL)
+	var buffs: Array = profile.get("buffs", [])
+	var minions_only: bool = profile.get("minions_only", false)
 
 	for entry: Dictionary in affected:
 		if entry.get("face", false):
 			out.append(entry)  # identity squares carry no number
 			continue
 		var creature: TCGCardInstance = entry["creature"]
+
+		if not buffs.is_empty():
+			# Buff specials show what each affected creature gains (one or more stat-coloured "+N"
+			# tokens). Conscription only buffs MINIONS, so it skips Icons — matching its resolver arm.
+			if minions_only and creature.definition.card_class != Constants.CardClass.MINION:
+				continue
+			out.append({"creature": creature, "is_buff": true, "buffs": buffs})
+			continue
 
 		if heals:
 			# Heal specials skip non-living targets (resolver guards on can_heal()).

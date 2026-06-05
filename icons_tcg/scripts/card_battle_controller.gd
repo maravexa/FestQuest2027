@@ -948,7 +948,7 @@ func _cancel_current_selection() -> void:
 			_launch_sacrifice = null
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+			_paint_attacker_highlights(_get_player_attackers())
 		InteractionState.COMBAT_ARROW_PREVIEW:
 			# Cancelling from attack selection returns to COMBAT_IDLE
 			_clear_attack_arrows()
@@ -957,7 +957,7 @@ func _cancel_current_selection() -> void:
 			_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+			_paint_attacker_highlights(_get_player_attackers())
 		_:
 			pass  # WAITING or COMBAT_IDLE — nothing to cancel
 
@@ -1193,10 +1193,11 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 	if _hand_expanded:
 		_toggle_hand()
 
-	# Highlight all attackable player creatures yellow
+	# Highlight all selectable player creatures — yellow for plain attackers, light-blue for those
+	# with a non-damage combat action (heal / conjure / recycle).
 	_game_board.clear_all_highlights()
 	var attackers: Array[TCGCardInstance] = _get_player_attackers()
-	_game_board.highlight_valid_targets(attackers, "attackable")
+	_paint_attacker_highlights(attackers)
 
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
@@ -1625,6 +1626,36 @@ func _get_floating_text_color(element: Constants.ElementType) -> Color:
 		_:
 			return Color.WHITE
 
+## Colour for a buff-preview "+N" token, by the stat being buffed (matching the board stat bar:
+## HP green, DMG red, SHD blue, SPD purple). Anything else — dodge chance, resistances, etc. — is
+## white. Mirrors the stat names passed to TCGCardInstance.apply_buff().
+func _buff_stat_color(stat: String) -> Color:
+	match stat:
+		"attack":
+			return Constants.STAT_COLORS.dmg
+		"defense", "shield":
+			return Constants.STAT_COLORS.shd
+		"hp":
+			return Constants.STAT_COLORS.hp
+		"speed":
+			return Constants.STAT_COLORS.spd
+		_:
+			return Color.WHITE
+
+## Builds the stat-coloured "+N" tokens for a buff hover preview. `buffs` is the SPECIAL_PREVIEW /
+## gear stat list (each { stat, amount, is_percent? }); a special/gear that buffs several stats at
+## once yields several tokens, drawn side by side by FloatingCombatText. Non-positive amounts are
+## skipped. Returns [] when nothing previewable remains (caller then shows no number).
+func _buff_preview_segments(buffs: Array) -> Array[Dictionary]:
+	var segments: Array[Dictionary] = []
+	for b: Dictionary in buffs:
+		var amount: int = int(b["amount"])
+		if amount <= 0:
+			continue
+		var token: String = ("+%d%%" % amount) if b.get("is_percent", false) else ("+%d" % amount)
+		segments.append({"text": token, "color": _buff_stat_color(String(b["stat"]))})
+	return segments
+
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
 # ---------------------------------------------------------------------------
@@ -1986,9 +2017,9 @@ func _deselect_attacker() -> void:
 	selected_attacker = null
 	interaction_state = InteractionState.COMBAT_IDLE
 	_clear_hover_damage_preview()
-	# Restore yellow highlights on all remaining attackers
+	# Restore selectable-attacker highlights (yellow plain / light-blue ability) on all remaining attackers
 	_game_board.clear_all_highlights()
-	_game_board.highlight_valid_targets(_get_player_attackers(), "attackable")
+	_paint_attacker_highlights(_get_player_attackers())
 
 func _get_player_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
@@ -2000,6 +2031,32 @@ func _get_player_attackers() -> Array[TCGCardInstance]:
 		if creature.can_act_in_combat():
 			result.append(creature)
 	return result
+
+## True if the creature can do something in combat beyond a plain damage attack — heal an ally,
+## conjure/resurrect from a graveyard (GRAVE_ROB), or recycle a card (RECYCLE / REUSE). These are the
+## actions that hold up the auto-attack-the-face transition when no enemy creatures remain, so the
+## UI flags them light-blue ("has_ability") rather than the yellow "attackable" of a plain attacker.
+## Capability-based (reads the creature's abilities/keywords), so the colour is stable regardless of
+## whether a valid heal/conjure target currently exists.
+func _creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
+	if creature == null:
+		return false
+	return _creature_has_heal_ability(creature) \
+		or creature.has_keyword(&"GRAVE_ROB") \
+		or _attacker_has_recycle(creature)
+
+## Highlight type for a selectable player attacker: light-blue "has_ability" when it has a non-damage
+## combat action, otherwise yellow "attackable".
+func _attacker_highlight_type(creature: TCGCardInstance) -> String:
+	return "has_ability" if _creature_has_nondamage_ability(creature) else "attackable"
+
+## Paints each selectable player attacker with the right colour (light-blue for ability creatures,
+## yellow for plain attackers). Replaces the old single-colour highlight_valid_targets(..., "attackable").
+func _paint_attacker_highlights(creatures: Array[TCGCardInstance]) -> void:
+	for creature: TCGCardInstance in creatures:
+		if creature == null:
+			continue
+		_game_board.highlight_valid_targets([creature], _attacker_highlight_type(creature))
 
 func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> TCGCardInstance:
 	var row: Array
@@ -2142,6 +2199,10 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
 	var atk_element: Constants.ElementType = attacker.get_active_element()
+	# No enemy creatures to defend — light the opponent's identity square red so the player can click
+	# it to strike the face directly (the manual route for a healer/conjurer held in COMBAT_IDLE).
+	if valid_targets.is_empty():
+		_game_board.highlight_identity(false, "valid_target")
 	if not valid_targets.is_empty():
 		if atk_element == Constants.ElementType.HEAL:
 			for target: TCGCardInstance in valid_targets:
@@ -2196,7 +2257,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
-			_game_board.highlight_valid_targets([other], "attackable")
+			_game_board.highlight_valid_targets([other], _attacker_highlight_type(other))
 
 ## Enters LAUNCHER selection: highlights enemies (normal attack), red friendlies
 ## (sacrifice), and green friendlies (LAUNCHABLE) all at once. No dialog required.
@@ -2377,7 +2438,7 @@ func _update_face_damage_preview(face_pos: Vector2, total_damage: int) -> void:
 		return
 	var entries: Array[Dictionary] = [{
 		"global_pos": face_pos,
-		"text": str(total_damage),
+		"text": "-%d" % total_damage,
 		"color": Color.WHITE,
 		"size_multiplier": 1.5,
 	}]
@@ -2415,8 +2476,7 @@ func _check_arrow_preview_transition() -> void:
 		# Some attackers still have creature targets — stay in COMBAT_IDLE
 		interaction_state = InteractionState.COMBAT_IDLE
 		_game_board.clear_all_highlights()
-		for creature: TCGCardInstance in remaining_attackers:
-			_game_board.highlight_valid_targets([creature], "attackable")
+		_paint_attacker_highlights(remaining_attackers)
 		return
 
 	# No enemy creature targets remain. Some creatures still have meaningful combat actions
@@ -2429,8 +2489,10 @@ func _check_arrow_preview_transition() -> void:
 		if _attacker_has_ally_or_graveyard_action(attacker) or attacker.can_surface_to_attack():
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
-			for creature: TCGCardInstance in remaining_attackers:
-				_game_board.highlight_valid_targets([creature], "attackable")
+			_paint_attacker_highlights(remaining_attackers)
+			# The opponent's identity square becomes a valid face target once the player selects one of
+			# these held-up attackers (lit red in _highlight_attacker_and_targets) — they direct it at
+			# the face manually, which then hands the rest off to the auto direct-attack preview.
 			return
 
 	# No targets of any kind remain — show arrow preview for direct HP damage
@@ -2772,6 +2834,15 @@ func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> v
 		_update_special_hover_preview(creature, _selected_card, match_manager.board_state, true)
 		return
 
+	# While aiming a gear card, hovering an equip target previews the stat buffs it grants — a green
+	# tracer from the player square plus stat-coloured "+N" tokens (offensive poison potions show a
+	# poison "-N" instead), mirroring the special-targeting hover.
+	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
+			and _selected_card != null \
+			and _selected_card.definition.card_class == Constants.CardClass.GEAR:
+		_update_gear_hover_preview(creature)
+		return
+
 	# Suppress the card info preview during the other active selection states — it
 	# would distract from targeting.
 	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
@@ -2913,7 +2984,7 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) ->
 				number_entries.append({"global_pos": hit["pos"], "text": "+%d" % amount, "color": Color("#44FF44")})
 			else:
 				var hit_element: Constants.ElementType = hit["element"]
-				number_entries.append({"global_pos": hit["pos"], "text": str(amount),
+				number_entries.append({"global_pos": hit["pos"], "text": "-%d" % amount,
 					"color": _get_floating_text_color(hit_element)})
 	if _floating_combat_text != null:
 		_floating_combat_text.set_preview_text(number_entries)
@@ -2990,11 +3061,11 @@ func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
 			if ally == attacker or not ally.is_alive():
 				continue
 			map[ally] = "valid_target" if ally.is_undead() else "heal_living"
-	# Other ready attackers stay yellow — applied last so it wins over any heal-ally paint, exactly
-	# as the final loop in _highlight_attacker_and_targets does.
+	# Other ready attackers keep their selectable paint (yellow plain / light-blue ability) — applied
+	# last so it wins over any heal-ally paint, exactly as the final loop in _highlight_attacker_and_targets.
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
-			map[other] = "attackable"
+			map[other] = _attacker_highlight_type(other)
 	return map
 
 ## Draws translucent preview tracer(s) from the caster's identity square to every creature (or
@@ -3042,19 +3113,29 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 				continue
 			if preview_by_creature.has(creature):
 				var hit: Dictionary = preview_by_creature[creature]
-				var is_heal: bool = hit["is_heal"]
-				var hit_element: Constants.ElementType = hit.get("element", default_element)
-				tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
-				# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
-				# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
-				_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
-				_hover_highlight_overrides.append(creature)
-				var amount: int = hit["amount"]
-				if amount > 0:
-					if is_heal:
-						number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
-					else:
-						number_entries.append({"global_pos": to_pos, "text": str(amount), "color": _get_floating_text_color(hit_element)})
+				if hit.get("is_buff", false):
+					# Buff special: green tracer (default_element is already HEAL for ally buffs) and a
+					# green square, with one stat-coloured "+N" token per buffed stat (multiple tokens
+					# for multi-stat buffs like Iron Chef / War Drums). Untracked stats show no token.
+					_game_board.highlight_valid_targets([creature], "heal_living")
+					_hover_highlight_overrides.append(creature)
+					var buff_segments: Array[Dictionary] = _buff_preview_segments(hit["buffs"])
+					if not buff_segments.is_empty():
+						number_entries.append({"global_pos": to_pos, "segments": buff_segments})
+				else:
+					var is_heal: bool = hit["is_heal"]
+					var hit_element: Constants.ElementType = hit.get("element", default_element)
+					tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
+					# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
+					# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
+					_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
+					_hover_highlight_overrides.append(creature)
+					var amount: int = hit["amount"]
+					if amount > 0:
+						if is_heal:
+							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
+						else:
+							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": _get_floating_text_color(hit_element)})
 		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element})
 	if not arrows.is_empty():
 		_attack_arrows_overlay.set_preview_arrows(arrows)
@@ -3075,6 +3156,76 @@ func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
 	if special_ability != null:
 		return special_ability.element
 	return Constants.ElementType.PHYSICAL
+
+## Previews what equipping the selected gear onto the hovered creature would grant: a tracer from the
+## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,
+## anything else white) for every stat the gear boosts — several tokens at once for multi-stat gear.
+## A MAX_HEAL consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
+## a poison "-N" on the enemy it's thrown at. No-op (and clears) when the hovered square isn't a legal
+## equip target. Host / single-player only (the hover dispatch already excludes viewers).
+func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
+	_clear_hover_damage_preview()
+	if _attack_arrows_overlay == null or _selected_card == null or creature == null:
+		return
+	if not creature.is_alive() or creature.gear_equipped_this_turn or creature.is_untargetable():
+		return
+	var gear_def: CardDefinition = _selected_card.definition
+	var ga: CardAbility = gear_def.get_gear_ability()
+	var is_poison_potion: bool = gear_def.subclass.to_lower() == "potion" \
+		and ga != null and ga.element == Constants.ElementType.POISON
+	# Gear equips onto the player's own creatures; only an offensive poison potion may target an enemy
+	# (mirrors _highlight_equip_targets / the equip click handler).
+	if not creature.controller_is_player and not is_poison_potion:
+		return
+
+	var origin: Vector2 = _game_board.get_identity_global_center(true)
+	var to_pos: Vector2 = _game_board.get_card_global_center(creature)
+	if origin == Vector2.ZERO or to_pos == Vector2.ZERO:
+		return
+
+	var tracer_element: Constants.ElementType = Constants.ElementType.HEAL
+	var segments: Array[Dictionary] = []
+	if is_poison_potion:
+		# Offensive consumable: poison-coloured "-N" for the stacks it applies to the target.
+		tracer_element = Constants.ElementType.POISON
+		var stacks: int = ga.damage_modifier if ga != null else 0
+		if stacks > 0:
+			segments.append({"text": "-%d" % stacks, "color": _get_floating_text_color(Constants.ElementType.POISON)})
+	else:
+		# Stat buffs come straight off the gear's Stats section (+ any gear-ability health_modifier).
+		segments = _buff_preview_segments(_gear_buff_list(gear_def))
+		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".
+		if ga != null and ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
+			var heal_amt: int = ga.damage_modifier
+			if creature.has_keyword(&"CHEF_MASTERY"):
+				heal_amt *= 2
+			segments.append({"text": "+%d" % heal_amt, "color": Color("#44FF44")})
+
+	var arrows: Array[Dictionary] = [
+		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]
+	_attack_arrows_overlay.set_preview_arrows(arrows)
+	if _floating_combat_text != null and not segments.is_empty():
+		var number_entries: Array[Dictionary] = [{"global_pos": to_pos, "segments": segments}]
+		_floating_combat_text.set_preview_text(number_entries)
+
+## The stat buffs a gear card grants its holder, drawn from the gear's Stats section plus any
+## health_modifier on its gear ability (the same sources _apply_gear_stat_bonuses uses). Each entry
+## is { stat, amount } for _buff_preview_segments; only non-zero stats are listed.
+func _gear_buff_list(gear_def: CardDefinition) -> Array:
+	var list: Array = []
+	if gear_def.attack != 0:
+		list.append({"stat": "attack", "amount": gear_def.attack})
+	if gear_def.defense != 0:
+		list.append({"stat": "defense", "amount": gear_def.defense})
+	if gear_def.speed != 0:
+		list.append({"stat": "speed", "amount": gear_def.speed})
+	var hp_gain: int = gear_def.hp
+	var ga: CardAbility = gear_def.get_gear_ability()
+	if ga != null and ga.health_modifier != 0:
+		hp_gain += ga.health_modifier
+	if hp_gain != 0:
+		list.append({"stat": "hp", "amount": hp_gain})
+	return list
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if is_viewer:

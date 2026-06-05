@@ -513,6 +513,13 @@ func set_highlight(highlight_type: String) -> void:
 			style.bg_color = Color(1.0, 1.0, 0.0, 0.15)
 			style.border_color = Color(1.0, 1.0, 0.0, 0.4)
 			style.set_border_width_all(2)
+		"has_ability":
+			# Light blue — a selectable attacker that also has a non-damage combat action (heal,
+			# conjure/resurrect, recycle). Distinguishes "does more than attack" from plain "attackable"
+			# yellow, and flags the creatures that can hold up the auto-attack-the-face transition.
+			style.bg_color = Color(0.3, 0.75, 1.0, 0.18)
+			style.border_color = Color(0.3, 0.75, 1.0, 0.55)
+			style.set_border_width_all(2)
 		"selected":
 			style.bg_color = Color(1.0, 0.95, 0.7, 0.3)
 			style.border_color = Color(1.0, 0.95, 0.7, 0.7)
