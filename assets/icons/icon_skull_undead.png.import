@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://i6eijlaksaj"
-path="res://.godot/imported/icon_skull_undead.png-d13b1c4b6ffab154cc223605260a87b2.ctex"
+path="res://.godot/imported/icon_skull_undead.png-7eede492beb91d51851d5e94e4fba514.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/icon_skull_undead.png"
-dest_files=["res://.godot/imported/icon_skull_undead.png-d13b1c4b6ffab154cc223605260a87b2.ctex"]
+dest_files=["res://.godot/imported/icon_skull_undead.png-7eede492beb91d51851d5e94e4fba514.ctex"]
 
 [params]
 
