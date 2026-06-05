@@ -65,7 +65,7 @@ const ELEMENT_MAP := {
 const ATTACK_TYPE_MAP := {
 	"MELEE": Constants.AttackType.MELEE,
 	"RANGED": Constants.AttackType.RANGED,
-	"SPELL": Constants.AttackType.RANGED,  # legacy: spell type removed, folds into ranged
+	"SPELL": Constants.AttackType.SPELL,
 }
 
 # ---------------------------------------------------------------------------
