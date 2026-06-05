@@ -14,7 +14,7 @@ ability_name = "Firebolt"
 description = "Burns x2, Deals splash DMG"
 keyword = &"SPLASH"
 damage_modifier = 4
-attack_type = 1
+attack_type = 2
 element = 0
 elemental_chance = 100
 stack_count = 2
@@ -27,6 +27,7 @@ keyword = &"MAGIC_CIRCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Flame Ward"
 description = "Deal 1 fire DMG to melee attackers"
 keyword = &"ELEMENTAL_PARRY"

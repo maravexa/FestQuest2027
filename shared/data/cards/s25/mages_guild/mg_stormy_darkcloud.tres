@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Thunder Yowl"
 description = "50% chance to stun"
 damage_modifier = 5
-attack_type = 1
+attack_type = 2
 element = 1
 stun_chance = 0.5
 
@@ -26,6 +26,7 @@ keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Spark Fur"
 description = "Parry melee attackers"
 keyword = &"ELEMENTAL_PARRY"

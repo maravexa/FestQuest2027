@@ -15,7 +15,7 @@ ability_name = "Frostbolt"
 description = "Freeze x2, Deals splash DMG"
 keyword = &"SPLASH"
 damage_modifier = 4
-attack_type = 1
+attack_type = 2
 element = 2
 elemental_chance = 100
 stack_count = 2
@@ -28,6 +28,7 @@ keyword = &"MAGIC_CIRCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Frost Ward"
 description = "+4 DEF, deal 1 frost DMG to attacker, apply 1 frost stack"
 keyword = &"ELEMENTAL_PARRY"

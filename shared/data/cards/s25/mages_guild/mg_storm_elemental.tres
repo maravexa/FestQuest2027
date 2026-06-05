@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Lightning Bolt"
 keyword = &"STUN"
 damage_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 1
 elemental_chance = 50
 stun_chance = 0.5
@@ -34,7 +34,7 @@ ability_name = "Sparks"
 description = "Parry melee attacks"
 keyword = &"ELEMENTAL_PARRY"
 shield_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 1
 elemental_chance = 100
 

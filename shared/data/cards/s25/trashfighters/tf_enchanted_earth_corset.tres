@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Enchanted Earth"
+description = "Grants 50% damage resist"
+keyword = &"RESIST_ALL"
+resist_percent = 0.5
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_enchanted_earth_corset"
+card_name = "Enchanted Earth Corset"
+rarity = 1
+card_class = 2
+subclass = "Armor"
+faction = 2
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"tf_enchanted_earth_corset"
+flavor_text = "Woven from enchanted clay and stone."

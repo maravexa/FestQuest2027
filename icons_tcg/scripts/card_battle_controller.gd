@@ -3267,10 +3267,9 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 		var buff_list: Array = _gear_buff_list(gear_def)
 		# A spell-damage potion grants its damage_modifier only while the holder attacks with the
 		# SPELL type — mirror that gate (see TCGCardInstance.get_effective_attack) so the preview
-		# only promises the +N when the target is actually a spell attacker.
+		# only promises the +N when the target is actually a spell attacker in its active stance.
 		if ga != null and ga.attack_type == Constants.AttackType.SPELL and ga.damage_modifier > 0 \
-				and creature.definition != null and creature.definition.attack_ability != null \
-				and creature.definition.attack_ability.attack_type == Constants.AttackType.SPELL:
+				and creature.get_active_attack_type() == Constants.AttackType.SPELL:
 			buff_list.append({"stat": "attack", "amount": ga.damage_modifier})
 		segments = _buff_preview_segments(buff_list)
 		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".

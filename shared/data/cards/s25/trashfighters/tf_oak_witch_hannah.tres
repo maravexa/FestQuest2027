@@ -20,7 +20,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
-description = "+1 HP for each time surviving DMG"
+description = "+1 HP per turn (increases max HP if full health)"
 keyword = &"TRANSMUTATION_WARD"
 
 [sub_resource type="Resource" id="CardAbility_2"]

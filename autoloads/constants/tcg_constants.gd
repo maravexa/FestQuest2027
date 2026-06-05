@@ -113,7 +113,7 @@ const KEYWORDS: Array[StringName] = [
 	# Trashfighters
 	&"TRANSMUTATION_WARD", &"AURA_FARM", &"BLOODLUST",
 	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
-	&"ELEMENTAL_PARRY", &"VITALITY", &"BURROW",
+	&"ELEMENTAL_PARRY", &"VITALITY", &"BURROW", &"RESIST_ALL",
 	# Gourmet Guild
 	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College
@@ -162,7 +162,7 @@ const ALL_KEYWORDS: Array[StringName] = [
 	# Trashfighters
 	&"TRANSMUTATION_WARD", &"AURA_FARM", &"BLOODLUST",
 	&"HERDSTRIKE", &"SCAVENGER", &"FORAGE", &"ROTBORN", &"MAX_HEAL",
-	&"ELEMENTAL_PARRY", &"VITALITY", &"BURROW",
+	&"ELEMENTAL_PARRY", &"VITALITY", &"BURROW", &"RESIST_ALL",
 	# Gourmet Guild
 	&"HIGH_HEAT", &"REGENERATE", &"CHEF_MASTERY", &"FIRE_IMMUNE",
 	# Bards College

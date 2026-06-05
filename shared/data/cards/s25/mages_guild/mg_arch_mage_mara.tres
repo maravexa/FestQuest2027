@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Stormbolt"
 description = "Deals splash DMG"
 damage_modifier = 5
-attack_type = 1
+attack_type = 2
 element = 1
 elemental_chance = 100
 stack_count = 2
@@ -27,6 +27,7 @@ keyword = &"ENERGY_SIPHON"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
+attack_type = 2
 ability_name = "Greater Ward"
 description = "50% magic resist"
 keyword = &"RESIST"
