@@ -36,9 +36,34 @@ Layout: Stats → sub-labels → Full Art → Card Name row (name centered; a na
 
 ## Attack Arrows
 
-Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (1.5s, full arrow + damage number), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
+Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (1.5s, full arrow), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
+
+**Tracers carry no inline number.** Arrows never draw the small pill number beside the line — every
+damage/heal amount is shown as a large `FloatingCombatText` number *on the target itself*: the
+committed-hit floating number, the hover-preview number on each affected creature, and the
+end-of-combat direct-attack total on the opponent's identity square (below).
+
+**Special tracer colour.** A special card's `TCGCardInstance` reports `PHYSICAL` from
+`get_active_element()` (it has no `attack_ability`), so the committed special-damage tracer/number can
+NOT derive its element from the caster. Instead `SpecialResolver._apply_resisted_damage` stamps the
+attack `element` into each hit's result dict; `_on_attack_resolved` / `_on_splash_resolved` read
+`result.get("element", attacker.get_active_element())` so specials colour by their real element (e.g.
+Blizzard = Frost) while creature attacks fall back to the attacker's element. This keeps the committed
+tracer colour in sync with the hover-preview tracer (which already reads `SPECIAL_PREVIEW.element`).
+
+## End-of-Combat Direct-Attack Preview
+
+When the combat phase ends with no enemy creatures left to defend, all remaining attackers can strike
+the opponent directly (`COMBAT_ARROW_PREVIEW`). Persistent tracers run from each toggled-ON attacker to
+the opponent's identity square, and a single large white `FloatingCombatText` preview number on that
+square shows the **summed** damage about to land (Σ `get_effective_attack()` per remaining combat turn
+across all ON attackers). It recomputes whenever the player toggles an attacker on/off or right-clicks
+to flip a stance — both routes funnel through `_draw_attack_arrows` → `_update_face_damage_preview` — so
+the player always sees exactly how much they're committing. It clears on preview teardown
+(`_clear_attack_arrows`), and hover-exit is guarded against wiping it (it shares the preview-text
+channel with the per-creature hover numbers, which are inactive in this state).
 
 ## Hover Damage Preview (creature attacks)
 
@@ -46,8 +71,9 @@ With an attacker selected, hovering a target previews the *whole* hit before com
 (`_update_hover_damage_preview` → `_apply_hover_preview`). Three coordinated overlays, all local-only
 (never relayed to LAN viewers):
 
-- **Translucent tracers** — primary line plus SPLASH-adjacency and MOMENTUM-hop lines. Preview tracers
-  no longer draw the small inline pill number (the floating number below replaces it).
+- **Translucent tracers** — primary line plus SPLASH-adjacency and MOMENTUM-hop lines. No tracer draws
+  an inline pill number any more (the floating number below replaces it, for preview and committed hits
+  alike — see Attack Arrows).
 - **Square highlights** — every affected creature (primary + splash + momentum) is painted, overriding
   the resting attack-selection highlights. The overridden slots are tracked in
   `_hover_highlight_overrides` and restored via `_base_attack_highlight_map` when the hover moves or
