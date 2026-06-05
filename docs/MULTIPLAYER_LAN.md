@@ -179,7 +179,7 @@ through the same targeting phase with the same affected-creature hover tracers (
 `docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
 `-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
 
-## LAN Tournament (scaffold)
+## LAN Tournament
 
 A second multiplayer mode, started from the lobby's host-only **START TOURNAMENT** button
 (`MultiplayerSession.start_tournament()` → `tournament_starting` on every peer). It reuses the same
@@ -215,29 +215,59 @@ it lays out card-shaped, hand-outline-styled toggle/action buttons — **End Pha
 **Sandbox** (toggle), **End Match**, **Next** — the leader's only in-match interface
 (`TournamentLeaderController`).
 
-### Tournament scaffold — what's wired vs. the seam
+### Tournament — leader-refereed live match (wired)
 
-Wired: the leader/contestant role split, the 16/32 field with Exotic-bot fill, the generalized
-double-elim bracket + drawing, screen-state broadcast/follow, spectator↔active routing, and the full
-admin screen flow (End Match → post-match → Next → bracket → next match), with the leader declaring
-the winner on the post-match screen.
+The leader now runs a **real, authoritative match** between the two seated contestants — one match at
+a time. The seam below is closed: the engine drives **both** player seats from relayed client input.
 
-**Seam (next step):** the leader-refereed *live* match needs the engine to drive **both** player
-seats from relayed client input — the existing `TCGMatchManager.remote_opponent` mode handles at most
-**one** remote seat. Until that lands, the leader's match screen is a board placeholder, the active
-contestants see a "your match" banner, and the winner is the leader's referee call. The board itself
-would then flow over `NetMatchBridge` snapshots exactly as in the 1v1 mode.
+**Both seats remote.** `TCGMatchManager` gained a `remote_player_one` mode alongside `remote_opponent`.
+With both set, the engine plays NEITHER seat locally: on each side's turn it pauses
+(`awaiting_remote_play` / `awaiting_remote_combat`) and applies that side's relayed actions through the
+`apply_remote_*` family, which were generalised from the hardcoded `false` side to act on whichever
+side's turn it is (`_remote_turn_active()`, the PLAY/COMBAT phase entry, and `force_end_turn()` all
+branch on the active side). Single-player (AI) and 1v1 (one local + one remote) are untouched — the new
+flag defaults off.
+
+**Human vs. Exotic bot.** A bracket padded with bots can pair a human against a bot. The leader seats
+the human on **seat A** (player one, relayed) and runs the bot on **seat B** as the AI
+(`remote_player_one = true`, `remote_opponent = false`), so one seat is relayed and the other is the
+engine's existing AI path. `next_player_match()` only returns matches with at least one human, so
+seat A is always a real contestant.
+
+**Who runs what.** The leader (host) owns the engine inside a refereed `MultiplayerBattleViewController`
+(`referee = true`): the authoritative `CardBattleController` runs **hidden**, and the leader watches the
+match through a self-fed **spectator** view, driving it only via the `AdminControlBar` (End Phase / End
+Turn / Sandbox / End Match → `referee_end_phase` / `force_end_turn` / `sandbox_mode` /
+`referee_force_win`). The engine's victory/defeat verdict fires `referee_concluded`, which auto-advances
+the leader to the post-match screen with the winner pre-filled.
+
+**Seat-aware snapshots + input.** The host's snapshot builder and action relay are seat-aware: the
+match config carries `seat_a_peer` / `seat_b_peer`, each viewer is given its own seat's perspective
+("you" hand revealed, opponent hidden; spectators see neither), and a relayed action is gated by the
+sender's seat vs. whose turn it is. The two seated contestants and every other contestant/spectator
+mount the **same** `MultiplayerBattleViewController` from the leader's broadcast `match_config` (seated
+peers relay input; the rest watch).
+
+### Spectator live join + rejoin (wired, both modes)
+
+The host keeps a record of the in-progress match/tournament (`_match_in_progress` / `_active_match_config`,
+`_tournament_in_progress` / `_active_tournament_config`). When any peer **registers** mid-game, the host
+sends that one peer a targeted `start_match` / `start_tournament`, dropping them straight into the live
+battle/tournament instead of leaving them in the lobby. The transition is handled at the **session**
+level in `tcg_main_controller` (not just from the lobby), so it works whatever screen the joiner is on.
+This covers both first-time live joiners and a spectator who dropped and reconnects — the host is still
+hosting, still advertising "in progress", so they re-enter the same running match and pull a fresh
+snapshot. (Reconnection of an *active player* mid-match is still out of scope — only spectators rejoin.)
 
 ### Known limitations / next steps
 
 - **No Godot binary in this environment**, so every file was hand-reviewed for syntax, types,
   signal signatures, and tab indentation, but the live flow has **not been run**. Expect the
   client interaction layer (selection/targeting UX) to need runtime polish.
-- The remote opponent's interaction covers spawn / equip / special / end-play / attack / direct /
-  skip. Niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure) and an interactive mulligan are
-  **not** wired for the remote client yet (both sides auto-keep their opening hand in MP).
-- Snapshots are full board states; the `log` field now carries combat **damage tracers** (replayed
-  as flash arrows on viewers), but board state itself is still re-rendered wholesale each update
-  rather than animating per-creature deltas.
-- Late-join still requires the joiner to already be in the battle scene; the lobby→battle
-  transition for a spectator that connects mid-match is a separate flow.
+- Remote interaction covers spawn / equip / special / end-play / attack / direct / skip. Niche combat
+  verbs (LAUNCHER launch, GRAVE_ROB conjure) and an interactive mulligan are **not** wired for the
+  remote client yet (human seats auto-keep their opening hand in MP; a bot seat still AI-mulligans).
+- Snapshots are full board states; the `log` field carries combat **damage tracers** (replayed as
+  flash arrows on viewers), but board state itself is still re-rendered wholesale each update.
+- A dropped **active player** (not spectator) does not yet rejoin mid-match — their seat is left
+  idle until the leader's turn clock force-ends it / the referee ends the match.

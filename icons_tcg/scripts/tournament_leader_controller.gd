@@ -14,12 +14,11 @@
 ##   End Match                       -> conclude the match -> post-match popup
 ##   Next                            -> advance the screen (postmatch -> bracket -> next match)
 ##
-## SEAM (scaffold): the leader-refereed LIVE match between two contestants needs the engine to
-## drive BOTH seats from relayed client input (the existing engine drives at most one remote
-## seat). Until that lands, the match screen shows the board area as a placeholder and the
-## winner is the leader's referee call on the post-match screen. Everything else — bracket
-## authority, the 16/32 field with Exotic-bot fill, screen sync, spectator/active routing, and
-## the admin flow — is wired. See docs/MULTIPLAYER_LAN.md.
+## LIVE MATCH: the match screen mounts a refereed `MultiplayerBattleViewController` (referee = true)
+## that runs the authoritative engine with BOTH seats driven by relayed client input (or the AI for
+## an Exotic-bot seat). The leader watches it as a spectator and referees via the admin bar; the
+## engine declares the winner (`referee_concluded`), which auto-advances to the post-match screen.
+## See docs/MULTIPLAYER_LAN.md.
 class_name TournamentLeaderController
 extends Control
 
@@ -38,6 +37,18 @@ var _seed_peer: Dictionary = {}
 var _phase: String = ""
 var _active_match_id: StringName = &""
 var _declared_winner_idx: int = -1
+
+## The live refereed match view (the authoritative engine + the leader's spectator display), mounted
+## into _match_screen while a match is in progress. Null between matches.
+var _match_view: MultiplayerBattleViewController = null
+## The Variant-safe match config last broadcast (rides in the tournament state so contestants/
+## spectators mount their own battle views from it). {} between matches.
+var _match_config: Dictionary = {}
+## Bracket-entrant indices for the two seats of the active match (seat A = the engine's `true` side /
+## player one; seat B = the `false` side). Lets the engine's victory/defeat verdict map back to which
+## entrant won for report_result. -1 when no match is active.
+var _seat_a_idx: int = -1
+var _seat_b_idx: int = -1
 
 # Screens / widgets.
 var _stack: Control = null
@@ -117,7 +128,8 @@ func _build_match_screen() -> void:
 	seam.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	seam.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	seam.add_theme_color_override("font_color", Color("#7E8A9A"))
-	seam.text = "Live board sync between the two contestants is the next step. Use the admin bar to End Phase / End Turn / Sandbox, then End Match to call the result."
+	# Shown only briefly before the live refereed board mounts on top (and while a match is loading).
+	seam.text = "Loading match…"
 	vb.add_child(seam)
 
 func _build_post_screen() -> void:
@@ -238,6 +250,10 @@ func _profile_from_ids(deck_ids: Array) -> StringName:
 func _show_bracket() -> void:
 	_phase = NetTournamentBridge.PHASE_BRACKET
 	_active_match_id = &""
+	_match_config = {}
+	_seat_a_idx = -1
+	_seat_b_idx = -1
+	_teardown_match_view()
 	if session != null:
 		session.clear_active_players()  # everyone back to spectator between matches
 	_match_screen.visible = false
@@ -256,21 +272,139 @@ func _show_match(m: Dictionary) -> void:
 	_declared_winner_idx = -1
 	var a: int = int(m["a"])
 	var b: int = int(m["b"])
+
+	# Seat ordering: the engine drives player one (seat A / the `true` side) from relayed input and
+	# the other seat from relayed input OR (for an Exotic bot opponent) the AI. Put the/a human on
+	# seat A so a human-vs-bot match runs as one remote seat + one AI seat. next_player_match() only
+	# returns matches with at least one human, so seat A is always a real contestant.
+	var a_peer: int = int(_seed_peer.get(a, 0))
+	if a_peer != 0:
+		_seat_a_idx = a
+		_seat_b_idx = b
+	else:
+		_seat_a_idx = b
+		_seat_b_idx = a
+	var seat_a_peer: int = int(_seed_peer.get(_seat_a_idx, 0))
+	var seat_b_peer: int = int(_seed_peer.get(_seat_b_idx, 0))
+
 	if session != null:
-		session.assign_match_players(int(_seed_peer.get(a, 0)), int(_seed_peer.get(b, 0)))
+		# Seat the human contestant(s) as PLAYERs; a bot seat (peer 0) matches nobody, so only the
+		# real contestant(s) are seated and everyone else returns to spectating.
+		session.assign_match_players(seat_a_peer, seat_b_peer)
+
+	_match_config = _build_match_config(_seat_a_idx, _seat_b_idx, seat_a_peer, seat_b_peer)
+
 	_bracket_view.visible = false
 	_post_screen.visible = false
 	_match_screen.visible = true
-	_match_label.text = "%s   vs   %s" % [_entrant_name(a), _entrant_name(b)]
+	_match_label.text = "%s   vs   %s" % [_entrant_name(_seat_a_idx), _entrant_name(_seat_b_idx)]
 	_admin_bar.set_match_controls_enabled(true)
 	_admin_bar.set_next_enabled(false)
-	_status_label.text = "Match in progress — referee with the admin bar, then End Match."
-	# SEAM: stand up the leader-refereed live match (both seats from relayed client input) here,
-	# mounting the board into _match_screen and wiring the admin actions to its match manager.
+	_status_label.text = "Match in progress — the engine decides the winner; referee with the admin bar."
+
+	# Stand up the authoritative refereed match (both seats from relayed input, AI for a bot seat).
+	_mount_match_view(seat_b_peer == 0)
 	_broadcast()
+
+# ---------------------------------------------------------------------------
+# Live refereed match (authoritative engine + leader's spectator display)
+# ---------------------------------------------------------------------------
+
+## Mounts the refereed battle view into _match_screen. `opponent_is_bot` true → seat B is an Exotic
+## AI bot (one remote seat + one AI seat); false → both seats are remote human contestants.
+func _mount_match_view(opponent_is_bot: bool) -> void:
+	_teardown_match_view()
+	if session == null:
+		return
+	_match_view = MultiplayerBattleViewController.new()
+	_match_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_match_view.session = session
+	_match_view.config = _match_config
+	_match_view.referee = true
+	_match_view.opponent_is_bot = opponent_is_bot
+	if opponent_is_bot:
+		_match_view.bot_ai = _make_bot_ai()
+	_match_view.referee_concluded.connect(_on_referee_concluded)
+	# A referee never leaves the match on its own (no post-game button); the leader drives the flow.
+	_match_view.exit_requested.connect(func() -> void: pass)
+	_match_screen.add_child(_match_view)
+
+func _teardown_match_view() -> void:
+	if _match_view != null and is_instance_valid(_match_view):
+		_match_view.queue_free()
+	_match_view = null
+
+## The engine declared a winner. Map seat A/B → the bracket entrant that won, pre-fill it, and move
+## to the post-match screen (the referee can still override with the declare buttons before Next).
+func _on_referee_concluded(winner_is_a: bool) -> void:
+	if _phase != NetTournamentBridge.PHASE_MATCH:
+		return
+	_declared_winner_idx = _seat_a_idx if winner_is_a else _seat_b_idx
+	if _active_match_id != &"":
+		var m: Dictionary = _run.matches[_active_match_id]
+		_show_post(m)
+		_post_label.text = "Winner: %s — press Next" % _entrant_name(_declared_winner_idx)
+
+## Builds the Variant-safe match config (no Resource/object refs) for both the leader's authoritative
+## engine and the broadcast to contestants/spectators. host_* = seat A, client_* = seat B.
+func _build_match_config(seat_a_idx: int, seat_b_idx: int, seat_a_peer: int, seat_b_peer: int) -> Dictionary:
+	var ea: Dictionary = _run.entrants[seat_a_idx] if seat_a_idx >= 0 and seat_a_idx < _run.entrants.size() else {}
+	var eb: Dictionary = _run.entrants[seat_b_idx] if seat_b_idx >= 0 and seat_b_idx < _run.entrants.size() else {}
+	return {
+		"tournament": true,
+		"seed": randi(),
+		"board_theme": "parchment",
+		"seat_a_peer": seat_a_peer,
+		"seat_b_peer": seat_b_peer,
+		"host_name": String(ea.get("name", "Seat A")),
+		"host_deck_ids": _deck_ids_of(ea.get("deck", null)),
+		"host_guild": _seat_guild(ea),
+		"host_pic": String(ea.get("profile_card_id", &"")),
+		"client_name": String(eb.get("name", "Seat B")),
+		"client_deck_ids": _deck_ids_of(eb.get("deck", null)),
+		"client_guild": _seat_guild(eb),
+		"client_pic": String(eb.get("profile_card_id", &"")),
+	}
+
+## A deck's card ids as a String Array (Variant-safe for the wire / config). Empty when null.
+func _deck_ids_of(deck: Variant) -> Array:
+	var ids: Array = []
+	if deck is DeckDefinition:
+		for cid: StringName in (deck as DeckDefinition).card_ids:
+			ids.append(String(cid))
+	return ids
+
+## A seat's representative guild: a human contestant's registered guild, or a bot's deck-derived one.
+func _seat_guild(entrant: Dictionary) -> int:
+	var peer_id: int = int(entrant.get("peer_id", 0))
+	if peer_id != 0 and session != null:
+		return session.peer_guild(peer_id)
+	var deck: Variant = entrant.get("deck", null)
+	if deck is DeckDefinition:
+		for cid: StringName in (deck as DeckDefinition).card_ids:
+			var card: CardDefinition = CardDatabase.get_card(cid)
+			if card != null:
+				return int(card.faction)
+	return int(Constants.GuildFaction.IMPERIAL_LEGION)
+
+## A reasonable AI for an Exotic bot seat: a random one of the five personalities at a high tier.
+func _make_bot_ai() -> AIPersonality:
+	var ai: AIPersonality = AIPersonality.new()
+	var modes: Array = [
+		Constants.AIPersonalityMode.ALL_IN,
+		Constants.AIPersonalityMode.DEFENSIVE,
+		Constants.AIPersonalityMode.CONTROL,
+		Constants.AIPersonalityMode.ATTRITION,
+		Constants.AIPersonalityMode.COUNTERSTEAL,
+	]
+	ai.mode = modes[randi() % modes.size()]
+	ai.difficulty_tier = 3
+	return ai
 
 func _show_post(m: Dictionary) -> void:
 	_phase = NetTournamentBridge.PHASE_POSTMATCH
+	# The live match is over (engine verdict) or abandoned (manual End Match); tear the board down.
+	_teardown_match_view()
 	var a: int = int(m["a"])
 	var b: int = int(m["b"])
 	_bracket_view.visible = false
@@ -297,20 +431,26 @@ func _finish() -> void:
 func _on_admin_action(action: StringName) -> void:
 	match action:
 		&"end_phase":
-			_status_label.text = "End Phase — (drives the live match engine once bound)."
-			# SEAM: match_manager._execute_combat_phase() / equivalent on the refereed match.
+			if _match_view != null and is_instance_valid(_match_view):
+				_match_view.referee_end_phase()
+				_status_label.text = "End Phase — advanced the active side's phase."
 		&"end_turn":
-			_status_label.text = "End Turn — (force_end_turn on the live match once bound)."
-			# SEAM: match_manager.force_end_turn().
+			if _match_view != null and is_instance_valid(_match_view):
+				_match_view.referee_end_turn()
+				_status_label.text = "End Turn — passed the turn to the other seat."
 		&"end_match":
+			# Manual override: abandon the live match and let the referee declare the winner on the
+			# post-match screen (the engine normally calls it automatically via _on_referee_concluded).
 			if _phase == NetTournamentBridge.PHASE_MATCH and _active_match_id != &"":
+				_declared_winner_idx = -1
 				_show_post(_run.matches[_active_match_id])
 		&"next":
 			_on_next()
 
 func _on_sandbox_toggled(enabled: bool) -> void:
-	_status_label.text = "Sandbox %s — board editing (binds to the live match's sandbox_mode)." % ("ON" if enabled else "OFF")
-	# SEAM: card_battle_controller.sandbox_mode = enabled on the refereed match.
+	if _match_view != null and is_instance_valid(_match_view):
+		_match_view.referee_set_sandbox(enabled)
+	_status_label.text = "Sandbox %s — board editing on the authoritative match." % ("ON" if enabled else "OFF")
 
 func _on_next() -> void:
 	match _phase:
@@ -355,6 +495,9 @@ func _broadcast() -> void:
 			"b_peer": int(_seed_peer.get(int(m["b"]), 0)),
 			"a_name": _entrant_name(int(m["a"])),
 			"b_name": _entrant_name(int(m["b"])),
+			# The Variant-safe match config so each contestant/spectator mounts its own battle view
+			# (seated players relay input; everyone else watches). Only present during PHASE_MATCH.
+			"match_config": _match_config,
 		}
 	bridge.broadcast_state(NetTournamentBridge.make_state(_phase, _run.serialize_display(), active))
 

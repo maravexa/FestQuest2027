@@ -82,6 +82,15 @@ var _peers: Dictionary = {}
 ## Client-side mirror of the host's roster (Array of peer dicts).
 var lobby_roster: Array = []
 
+## Host-side late-join / rejoin state. While a match (1v1) or tournament is in progress the host
+## keeps advertising "in progress", and any peer that connects mid-match is sent STRAIGHT into the
+## live game (see _rpc_register) — they don't sit in the lobby waiting. This also covers a spectator
+## that dropped and reconnects: they re-enter the same running match. Cleared on leave().
+var _match_in_progress: bool = false
+var _active_match_config: Dictionary = {}
+var _tournament_in_progress: bool = false
+var _active_tournament_config: Dictionary = {}
+
 ## The local player's handshake payload, captured at host/join time.
 var _local_deck_ids: Array = []
 var _local_guild: int = 0
@@ -179,6 +188,10 @@ func leave() -> void:
 	lobby_roster.clear()
 	role = Role.NONE
 	server_name = ""
+	_match_in_progress = false
+	_active_match_config = {}
+	_tournament_in_progress = false
+	_active_tournament_config = {}
 
 func _exit_tree() -> void:
 	leave()
@@ -207,7 +220,11 @@ func start_match() -> void:
 		push_warning("MultiplayerSession: cannot start — no PLAYER has joined")
 		return
 	var config: Dictionary = _build_match_config()
-	# Reflect "in progress" in the beacon so late browsers see the server is busy.
+	# Remember the live match so a spectator connecting (or reconnecting) mid-match is routed
+	# straight into it from _rpc_register, and reflect "in progress" in the beacon so late browsers
+	# see the server is busy.
+	_match_in_progress = true
+	_active_match_config = config
 	_start_advertising(true)
 	_rpc_start_match.rpc(config)
 	match_starting.emit(config)
@@ -225,6 +242,11 @@ func start_tournament() -> void:
 		return
 	tournament_mode = true
 	var config: Dictionary = {"protocol": PROTOCOL_VERSION, "seed": randi()}
+	# Remember the live tournament so a peer connecting (or reconnecting) mid-tournament is routed
+	# straight into the tournament screen from _rpc_register (it then pulls the current bracket/match
+	# state, and the live match board, over the bridges).
+	_tournament_in_progress = true
+	_active_tournament_config = config
 	_start_advertising(true)
 	_rpc_start_tournament.rpc(config)
 	tournament_starting.emit(config)
@@ -315,6 +337,15 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 		_rpc_role_assigned.rpc_id(sender, final_role)
 	_broadcast_lobby()
 	_emit_player_slot()
+	# Live-join / rejoin: if a game is already running, send this peer straight into it instead of
+	# leaving them in the lobby. A 1v1 match in progress only ever admits spectators (the PLAYER seat
+	# is full, so they were demoted above); a tournament admits them as a spectator who will be seated
+	# by the leader if/when it is their turn to play. Targeted RPC so only the new peer transitions;
+	# everyone already in the game is unaffected.
+	if _tournament_in_progress:
+		_rpc_start_tournament.rpc_id(sender, _active_tournament_config)
+	elif _match_in_progress:
+		_rpc_start_match.rpc_id(sender, _active_match_config)
 
 ## Client -> Host. Updates a peer's ready flag.
 @rpc("any_peer", "call_remote", "reliable")

@@ -87,11 +87,17 @@ var ai_action_delay: float = 0.0
 ## running the synchronous AIController. Default false, so single-player / AI matches are
 ## completely unaffected. Set via setup_match(..., p_remote_opponent).
 var remote_opponent: bool = false
-## True while the engine is paused at the start of the remote opponent's PLAY phase, awaiting
-## relayed actions. Gates apply_remote_spawn/equip/special/end_play.
+## LAN TOURNAMENT: when true, player 1 (the `true` side) is ALSO a remote human, not the local
+## host. Used only by the tournament leader's refereed match, where the host plays NEITHER seat —
+## both sides pause for relayed input. Combined with remote_opponent (also true in that mode) it
+## makes the engine drive both seats from apply_remote_* instead of one local + one remote. Default
+## false, so 1v1 (one local + one remote) and single-player (one local + AI) are unaffected.
+var remote_player_one: bool = false
+## True while the engine is paused at the start of a remote side's PLAY phase, awaiting relayed
+## actions. Gates apply_remote_spawn/equip/special/end_play for whichever side is active.
 var awaiting_remote_play: bool = false
-## True while the engine is paused during the remote opponent's COMBAT phase, awaiting relayed
-## attacks. Gates apply_remote_attack/direct_attack/skip_combat.
+## True while the engine is paused during a remote side's COMBAT phase, awaiting relayed attacks.
+## Gates apply_remote_attack/direct_attack/skip_combat for whichever side is active.
 var awaiting_remote_combat: bool = false
 
 ## LAN multiplayer turn clock: the maximum seconds a single turn's decision phases (PLAY + COMBAT)
@@ -172,11 +178,13 @@ func setup_match(
 	opponent_ai: AIPersonality,
 	p_season_filter: Array,
 	p_remote_opponent: bool = false,
-	p_seed: int = 0
+	p_seed: int = 0,
+	p_remote_player_one: bool = false
 ) -> void:
 	match_state = MatchState.SETUP
 	season_filter = p_season_filter
 	remote_opponent = p_remote_opponent
+	remote_player_one = p_remote_player_one
 	awaiting_remote_play = false
 	awaiting_remote_combat = false
 	# Determinism (LAN multiplayer): seed the global RNG before the coin flip and shuffles so the
@@ -364,7 +372,10 @@ func _process(delta: float) -> void:
 func force_end_turn() -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
-	if is_player_turn:
+	# A locally-driven player-1 turn (single-player / 1v1 host) ends through the UI request_* path;
+	# every remote-driven side (the `false` opponent, or either seat in a tournament refereed match)
+	# ends through the apply_remote_* path. _remote_turn_active() distinguishes them.
+	if is_player_turn and not remote_player_one:
 		if current_phase == Constants.TurnPhase.PLAY:
 			request_end_play_phase()
 		if current_phase == Constants.TurnPhase.COMBAT:
@@ -375,7 +386,7 @@ func force_end_turn() -> void:
 		if current_phase == Constants.TurnPhase.PLAY:
 			apply_remote_end_play()
 		if current_phase == Constants.TurnPhase.COMBAT:
-			if _auto_attack_undefended_player(false):
+			if _auto_attack_undefended_player(is_player_turn):
 				return
 			apply_remote_skip_combat()
 
@@ -534,12 +545,15 @@ func _execute_play_phase() -> void:
 	current_phase = Constants.TurnPhase.PLAY
 	phase_changed.emit(current_phase)
 
-	if is_player_turn:
+	if is_player_turn and not remote_player_one:
+		# Local player 1 (single-player or 1v1 host) drives this side via the UI request_* calls.
 		player_play_phase_started.emit(active_spawn_points)
-	elif remote_opponent:
-		# Remote human opponent: pause and wait for relayed PLAY-phase actions (apply_remote_*)
-		# instead of running the AI. The phase_changed(PLAY) signal already fired above, so the
-		# host streams a snapshot and the client sees it is now their turn to act.
+	elif is_player_turn or remote_opponent:
+		# A remote human side (the `false` opponent in 1v1, or EITHER side in a tournament refereed
+		# match where remote_player_one is set): pause and wait for relayed PLAY-phase actions
+		# (apply_remote_*) instead of running the AI or a local UI. The phase_changed(PLAY) signal
+		# already fired above, so the host streams a snapshot and the active client sees it is now
+		# their turn to act.
 		awaiting_remote_play = true
 	else:
 		_run_ai_play_phase()
@@ -884,11 +898,13 @@ func _execute_combat_phase() -> void:
 	# 2. Get attackers in slot order: front row L→R, then back row L→R
 	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(is_player_turn)
 
-	if is_player_turn:
+	if is_player_turn and not remote_player_one:
+		# Local player 1 drives combat interactively via request_* calls.
 		_run_player_combat(attackers)
-	elif remote_opponent:
-		# Remote human opponent: pause and wait for relayed COMBAT actions (apply_remote_attack /
-		# direct_attack / skip_combat) instead of running the AI combat loop.
+	elif is_player_turn or remote_opponent:
+		# A remote human side (the `false` opponent in 1v1, or either side in a tournament refereed
+		# match): pause and wait for relayed COMBAT actions (apply_remote_attack / direct_attack /
+		# skip_combat) instead of running the AI combat loop or the local UI.
 		awaiting_remote_combat = true
 	else:
 		_run_ai_combat(attackers)
@@ -1102,16 +1118,22 @@ func request_advance_to_end_phase() -> void:
 # side. The host resolves inst ids to instances before calling these (see the battle controller).
 # ---------------------------------------------------------------------------
 
-## True while it is the remote opponent's turn and the match is live.
+## True while the side whose turn it is is remote-driven and the match is live. In 1v1 this is only
+## the `false` opponent's turn (remote_opponent); in a tournament refereed match either seat's turn
+## qualifies (remote_player_one covers the `true` seat). The local player-1 path (request_*) is
+## never gated by this.
 func _remote_turn_active() -> bool:
-	return remote_opponent and not is_player_turn and match_state == MatchState.IN_PROGRESS
+	if match_state != MatchState.IN_PROGRESS:
+		return false
+	return remote_player_one if is_player_turn else remote_opponent
 
 ## Remote opponent spawns a creature from its hand into the requested slot. Returns true on
 ## success. Mirrors request_spawn / the AI "spawn" action for the `false` side.
 func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
-	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	var side: bool = is_player_turn
+	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	if hand_index < 0 or hand_index >= hand.size():
 		return false
 	var card: TCGCardInstance = hand[hand_index]
@@ -1124,11 +1146,11 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
 	if card.definition.card_class == Constants.CardClass.ICON:
 		target_row = Constants.BoardRow.BACK
-	if not board_state.place_creature(card, target_row, slot, false):
+	if not board_state.place_creature(card, target_row, slot, side):
 		return false
 	hand.remove_at(hand_index)
 	active_spawn_points -= cost
-	match_stats["opponent_creatures_spawned"] += 1
+	match_stats["player_creatures_spawned" if side else "opponent_creatures_spawned"] += 1
 	creature_spawned.emit(card, target_row, slot)
 	return true
 
@@ -1139,7 +1161,7 @@ func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bo
 		return false
 	if target_creature == null or board_state.find_card_position(target_creature).is_empty():
 		return false
-	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	var hand: Array[TCGCardInstance] = board_state.get_hand(is_player_turn)
 	if hand_index < 0 or hand_index >= hand.size():
 		return false
 	var gear_card: TCGCardInstance = hand[hand_index]
@@ -1164,16 +1186,17 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance) -> bool:
 		return false
 	if active_specials_played >= 1:
 		return false
-	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	var side: bool = is_player_turn
+	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	if hand_index < 0 or hand_index >= hand.size():
 		return false
 	var special_card: TCGCardInstance = hand[hand_index]
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
 		return false
 
-	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, false)
+	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
 	_count_resurrections(results)
-	match_stats["steals_enemy"] += int(results.get("stolen_gear_names", []).size())
+	match_stats["steals_self" if side else "steals_enemy"] += int(results.get("stolen_gear_names", []).size())
 
 	# Splash/chain visuals — emit before deaths so positions stay valid (mirrors the AI path).
 	for splash: Dictionary in results.get("splash_pattern", []):
@@ -1198,7 +1221,7 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance) -> bool:
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
-	match_stats["opponent_specials_used"] += 1
+	match_stats["player_specials_used" if side else "opponent_specials_used"] += 1
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, results)
 	return true
@@ -1217,9 +1240,10 @@ func apply_remote_end_play() -> bool:
 func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
 		return false
-	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+	var side: bool = is_player_turn
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(side).has(attacker):
 		return false
-	var valid_targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
+	var valid_targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, side)
 	if target == null or not valid_targets.has(target):
 		return false
 	attacker.switch_stance(chosen_stance)
@@ -1240,7 +1264,7 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
 		return false
-	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(is_player_turn).has(attacker):
 		return false
 	attacker.switch_stance(chosen_stance)
 	return true
@@ -1251,15 +1275,16 @@ func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 func apply_remote_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.COMBAT or not awaiting_remote_combat:
 		return {"damage": 0, "dead": false}
-	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(false).has(attacker):
+	var side: bool = is_player_turn
+	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(side).has(attacker):
 		return {"damage": 0, "dead": false}
-	if not board_state.get_valid_targets(attacker, false).is_empty():
+	if not board_state.get_valid_targets(attacker, side).is_empty():
 		return {"damage": 0, "dead": false}
 	if not attacker._combat_turns_set:
 		attacker._combat_turns_set = true
 		attacker.combat_turns_remaining = attacker.get_effective_speed()
-	# The opponent attacks the player (host = the `true` side).
-	var damage: int = _resolve_direct_player_damage(attacker, true)
+	# The attacking side strikes the OTHER side's face.
+	var damage: int = _resolve_direct_player_damage(attacker, not side)
 	attacker.combat_turns_remaining -= 1
 	var dead: bool = _check_hp_death()
 	return {"damage": damage, "dead": dead}
@@ -1273,10 +1298,31 @@ func apply_remote_skip_combat() -> bool:
 	# still-able creatures spend their remaining attacks on the undefended face before the phase
 	# ends. Reuses the same authoritative resolver (and its direct_damage_dealt → snapshot/tracer
 	# relay) as the timeout path in force_end_turn. Bail early if the match concluded mid-resolution.
-	if _auto_attack_undefended_player(false):
+	if _auto_attack_undefended_player(is_player_turn):
 		return true
 	_execute_end_phase()
 	return true
+
+## LAN TOURNAMENT referee: the leader's "End Phase" admin button. Ends just the CURRENT phase of the
+## active (remote) side — PLAY advances to COMBAT, COMBAT ends the turn — without auto-attacking, so
+## the referee can step a stalled match forward. Only valid in a both-remote refereed match; in PLAY
+## it forfeits the rest of the side's plays, in COMBAT it forfeits unused attacks. "End Turn" is
+## force_end_turn(), which from PLAY runs all the way through to the end of the turn.
+func referee_end_phase() -> void:
+	if match_state != MatchState.IN_PROGRESS:
+		return
+	if current_phase == Constants.TurnPhase.PLAY:
+		apply_remote_end_play()
+	elif current_phase == Constants.TurnPhase.COMBAT:
+		apply_remote_skip_combat()
+
+## LAN TOURNAMENT referee: end the match immediately with a declared winner (the leader's "End Match"
+## with a winner pick, e.g. to resolve an abandoned match). `player_one_wins` true → the `true` side
+## (seat A) wins. Routes through _end_match so the normal match_ended → conclude path fires.
+func referee_force_win(player_one_wins: bool) -> void:
+	if match_state != MatchState.IN_PROGRESS:
+		return
+	_end_match("victory" if player_one_wins else "defeat")
 
 ## Resumes player combat after an attack resolves. No ordering is enforced.
 ## If the last attacker still has turns, it is re-offered (the player may switch freely).
