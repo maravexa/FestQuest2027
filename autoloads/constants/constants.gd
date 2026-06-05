@@ -38,6 +38,8 @@ const ElementType  = _Core.ElementType
 const AttackType   = _Core.AttackType
 const ATTACK_TYPE_ICON = _Core.ATTACK_TYPE_ICON
 const LIVING_TYPE_ICON  = _Core.LIVING_TYPE_ICON
+const GEAR_SUBCLASS_ICON = _Core.GEAR_SUBCLASS_ICON
+const SPECIAL_SCROLL_ICON = _Core.SPECIAL_SCROLL_ICON
 const LoreType          = _Core.LoreType
 const WikiArticleType   = _Core.WikiArticleType
 
@@ -160,4 +162,34 @@ func get_living_type_icon(living_type: int) -> Texture2D:
 		if tex == null:
 			push_warning("Constants.get_living_type_icon: failed to load '%s'" % path)
 	_living_type_icon_cache[living_type] = tex
+	return tex
+
+# ---------------------------------------------------------------------------
+# Card detail name-line badge (cached). Resolves the glyph shown at the far right
+# of the card name in the detail preview:
+#   GEAR    → icon by subclass (weapon/sword, amulet, shield, armor, potion)
+#   SPECIAL with the "Scroll" subclass → scroll glyph
+#   everything else (creatures, other specials) → Living/Undead glyph by living
+#     type (Mech, and any unmapped subclass, resolve to null → no badge)
+# subclass match is case-insensitive.
+# ---------------------------------------------------------------------------
+var _badge_icon_cache: Dictionary = {}
+
+func get_card_detail_badge_icon(card_class: int, subclass: String, living_type: int) -> Texture2D:
+	var key: String = subclass.strip_edges().to_lower()
+	if card_class == CardClass.GEAR:
+		return _load_badge_icon(GEAR_SUBCLASS_ICON.get(key, ""))
+	if card_class == CardClass.SPECIAL and key == "scroll":
+		return _load_badge_icon(SPECIAL_SCROLL_ICON)
+	return get_living_type_icon(living_type)
+
+func _load_badge_icon(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if _badge_icon_cache.has(path):
+		return _badge_icon_cache[path]
+	var tex: Texture2D = load(path) as Texture2D
+	if tex == null:
+		push_warning("Constants._load_badge_icon: failed to load '%s'" % path)
+	_badge_icon_cache[path] = tex
 	return tex
