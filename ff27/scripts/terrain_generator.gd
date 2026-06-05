@@ -149,11 +149,14 @@ func _grid_coords(x: float, z: float) -> Vector2:
 	return Vector2(clampf(s, 0.0, 2.0), clampf(t, 0.0, 2.0))
 
 ## Adds four invisible StaticBody3D walls at the world perimeter.
-## Each wall spans y=-5 to y=25, covering all terrain elevations plus player height.
+## Each wall spans from below the lowest cell to above the tallest peak (plus
+## player headroom), so the now HEIGHT_SCALE-exaggerated terrain stays enclosed.
 func _add_boundary_walls() -> void:
-	var h: float = 30.0       # wall height
+	var bottom: float = -5.0
+	var top: float = ZoneData.get_max_elevation() + 30.0  # tallest peak + headroom
+	var h: float = top - bottom    # wall height spanning the full elevation range
 	var half_h: float = h * 0.5
-	var cy: float = -5.0 + half_h  # center y = 10.0 (wall from y=-5 to y=25)
+	var cy: float = bottom + half_h  # center y of the wall span
 	var d: float = 5.0        # wall thickness
 	var w: float = WORLD_SIZE  # 120
 

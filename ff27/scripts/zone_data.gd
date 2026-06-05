@@ -16,6 +16,14 @@ const BASE_WORLD_SIZE: float = 120.0   # full world extent on each axis
 const BASE_CELL_SPAN: float = 40.0     # distance between adjacent cell centers
 const BASE_CELL_OFFSET: float = 20.0   # half-cell offset to the first cell center
 
+## Vertical scale factor for terrain elevation. The authored per-cell elevations
+## describe the *baseline* height field (lowest cell at y=0); multiplying by
+## HEIGHT_SCALE exaggerates the height difference between zones to match the
+## expanded horizontal footprint. The lowest cell stays at y=0, so the whole map
+## grows taller rather than floating upward. Set to 1.0 for the original gentle
+## terrain.
+const HEIGHT_SCALE: float = 10.0
+
 enum Territory {
 	PARKING_LOT,
 	THE_CAPITOL,
@@ -170,12 +178,13 @@ const GUILD_COLORS: Dictionary = {
 ## grid_col 1 → X=100, col 2 → X=60, col 3 → X=20.
 static func get_cell_center(cell_id: int) -> Vector3:
 	var cell: Dictionary = CELLS[cell_id]
-	# Horizontal coordinates are scaled by WORLD_SCALE; elevation (Y) is left
-	# unscaled so the terrain stays the same height, just stretched outward.
+	# Horizontal coordinates are scaled by WORLD_SCALE; elevation (Y) is scaled by
+	# HEIGHT_SCALE so the height difference between zones grows with the expanded
+	# footprint (the lowest cell stays at y=0).
 	var x: float = ((3 - cell.grid_col) * BASE_CELL_SPAN + BASE_CELL_OFFSET) * WORLD_SCALE
 	# Row 1 (south) is at Z=-100*scale, row 3 (north) is at Z=-20*scale.
 	var z: float = (-(3 - cell.grid_row) * BASE_CELL_SPAN - BASE_CELL_OFFSET) * WORLD_SCALE
-	return Vector3(x, cell.elevation, z)
+	return Vector3(x, cell.elevation * HEIGHT_SCALE, z)
 
 ## Returns the cell_id (1–9) for a given world position. Returns -1 if out of bounds.
 ## col is derived from X (80-120=col1, 40-80=col2, 0-40=col3).
@@ -193,3 +202,12 @@ static func get_cell_from_position(pos: Vector3) -> int:
 	# row = 3 - that value (row 3 = north, row 1 = south).
 	var row: int = clampi(3 - int(-pos.z / cell_span), 1, 3)
 	return (row - 1) * 3 + col
+
+## Returns the highest cell elevation in world-space (after HEIGHT_SCALE is
+## applied). Consumers that need to cover the full vertical extent of the
+## terrain — e.g. boundary walls — derive their height from this.
+static func get_max_elevation() -> float:
+	var max_e: float = 0.0
+	for cell_id: int in CELLS.keys():
+		max_e = maxf(max_e, CELLS[cell_id].elevation)
+	return max_e * HEIGHT_SCALE
