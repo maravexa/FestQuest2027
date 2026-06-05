@@ -6,8 +6,13 @@ class_name TerrainGenerator
 extends Node3D
 
 ## Number of quad subdivisions per axis. 48×48 = 2304 quads, smooth enough for gentle slopes.
+## The underlying surface is a bilinear blend of the 3×3 cell elevations, so it stays smooth
+## even when the world is scaled up — keeping the vert count fixed also keeps it cheap on the
+## target integrated-graphics hardware.
 const RESOLUTION: int = 48
-const WORLD_SIZE: float = 120.0
+## Full ground-plane extent on each axis, derived from ZoneData so a single WORLD_SCALE
+## controls both the terrain mesh and the cell layout placed on it.
+const WORLD_SIZE: float = ZoneData.BASE_WORLD_SIZE * ZoneData.WORLD_SCALE
 
 ## Elevation and color grids indexed [t_idx][s_idx], populated from ZoneData at startup.
 ## t_idx 0 = north (row 3), t_idx 1 = mid (row 2), t_idx 2 = south (row 1).

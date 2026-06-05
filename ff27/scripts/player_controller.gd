@@ -7,6 +7,7 @@ extends CharacterBody3D
 
 # Movement
 const MOVE_SPEED: float = 7.0
+const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
 const GRAVITY: float = 9.8
 
 # Character rotation
@@ -208,8 +209,13 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-		velocity.x = move_dir.x * MOVE_SPEED
-		velocity.z = move_dir.z * MOVE_SPEED
+		# Sprint: hold either Shift key to move at SPRINT_MULTIPLIER× speed.
+		var speed := MOVE_SPEED
+		if Input.is_key_pressed(KEY_SHIFT):
+			speed *= SPRINT_MULTIPLIER
+
+		velocity.x = move_dir.x * speed
+		velocity.z = move_dir.z * speed
 
 		# Rotate PlayerModel to face movement direction (CharacterBody3D itself never rotates)
 		var target_angle := atan2(move_dir.x, move_dir.z)
