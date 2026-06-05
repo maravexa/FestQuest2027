@@ -26,6 +26,11 @@ var _zone_fog_tint: Color = Color(1, 1, 1)
 var _target_zone_fog_tint: Color = Color(1, 1, 1)
 var _fog_tint_speed: float = 0.5  ## Lerp speed for zone fog transitions (~2-3 sec).
 
+## Zone fog density scaling — eased toward the target on territory change so the
+## fog reach shifts smoothly rather than snapping.
+var _zone_fog_density_scale: float = 1.0
+var _target_zone_fog_density_scale: float = 1.0
+
 ## DEBUG — remove before release
 var _fog_enabled: bool = true
 var _debug_time_presets: Array[float] = [0.25, 0.5, 0.75, 0.0]  # dawn, noon, dusk, midnight
@@ -97,6 +102,16 @@ const ZONE_FOG_TINTS: Dictionary = {
 	ZoneData.Territory.PINEFROST_MOUNTAIN: Color(0.6, 0.7, 0.9),
 }
 
+## Per-territory volumetric fog density multipliers, applied on top of the
+## time-of-day baseline density. Density and reach are inversely related: a
+## higher multiplier brings the fog *closer* (denser); a lower multiplier pushes
+## it *farther* away. Territories not listed keep the baseline (1.0).
+const ZONE_FOG_DENSITY_SCALE: Dictionary = {
+	ZoneData.Territory.MURKWATER_MARSH: 3.0,               # 3× closer / denser
+	ZoneData.Territory.PINEFROST_MOUNTAIN: 0.5,            # 2× farther away
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: 1.0 / 3.0,  # 3× farther away
+}
+
 
 func _ready() -> void:
 	add_to_group("day_night")
@@ -133,8 +148,11 @@ func _physics_process(delta: float) -> void:
 	_update_environment()
 	_emit_phase_if_changed()
 
-	# Smooth zone fog tint transition.
+	# Smooth zone fog tint + density transitions.
 	_zone_fog_tint = _zone_fog_tint.lerp(_target_zone_fog_tint, _fog_tint_speed * delta)
+	_zone_fog_density_scale = lerpf(
+		_zone_fog_density_scale, _target_zone_fog_density_scale, _fog_tint_speed * delta
+	)
 
 	time_changed.emit(time_of_day)
 
@@ -192,7 +210,7 @@ func _update_environment() -> void:
 			base_fog.g * _zone_fog_tint.g,
 			base_fog.b * _zone_fog_tint.b
 		)
-		env.fog_density = props["fog_density"]
+		env.fog_density = props["fog_density"] * _zone_fog_density_scale
 		env.fog_sun_scatter = 0.3
 
 	# Sky — update ProceduralSkyMaterial if available.
@@ -296,6 +314,8 @@ func _emit_phase_if_changed() -> void:
 func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
 	if new_territory in ZONE_FOG_TINTS:
 		_target_zone_fog_tint = ZONE_FOG_TINTS[new_territory]
+	# Zones without an explicit entry fall back to the baseline (1.0) density.
+	_target_zone_fog_density_scale = ZONE_FOG_DENSITY_SCALE.get(new_territory, 1.0)
 
 
 ## Recursively find a child node of a specific class.
