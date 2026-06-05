@@ -391,19 +391,26 @@ func take_true_damage(amount: int) -> Dictionary:
 	}
 
 ## Applies this creature's elemental resistances/immunities to an incoming raw
-## damage value and returns {"damage": int, "immune": bool}. Mirrors the
-## resistance steps of the direct-attack pipeline (HIGH_HEAT, undead physical,
-## RESIST keyword, ANTIDOTE) plus full immunities (ROTBORN vs poison,
+## damage value and returns {"damage": int, "immune": bool, optionally "heal": int}.
+## Mirrors the resistance steps of the direct-attack pipeline (HIGH_HEAT, undead
+## physical, RESIST keyword, ANTIDOTE) plus full immunities (UNDEAD vs poison,
 ## FIRE_IMMUNE vs fire) so that special-card and SPLASH damage honour the same
 ## reductions as a normal attack. immune=true means the element is fully negated
-## and the caller should apply NO damage, stacks, or procs.
+## and the caller should apply NO damage, stacks, or procs — except ROTBORN vs
+## poison, which is immune to the DAMAGE but returns a positive "heal" amount the
+## caller should restore as HP instead.
 ## Reductions are applied step-wise with int truncation to match the pipeline.
 func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int) -> Dictionary:
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}
+	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how
+	# much HP to restore instead); other UNDEAD are wholly immune (poison only harms the living).
+	if attack_element == Constants.ElementType.POISON:
+		if transmutes_poison():
+			return {"damage": 0, "immune": true, "heal": raw_damage}
+		if is_undead():
+			return {"damage": 0, "immune": true, "heal": 0}
 	# Full immunities
-	if has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON:
-		return {"damage": 0, "immune": true}
 	if has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE:
 		return {"damage": 0, "immune": true}
 	var dmg: int = raw_damage
@@ -438,6 +445,10 @@ func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element not in Constants.STACKING_ELEMENTS:
 		return
 	if element in Constants.ANTIDOTE_ELEMENTS and has_keyword(&"ANTIDOTE"):
+		return
+	# UNDEAD never accrue poison — they are immune (poison only affects the living). ROTBORN
+	# is excluded by is_immune_to_poison() so it keeps the stack and heals from it on tick.
+	if element == Constants.ElementType.POISON and is_immune_to_poison():
 		return
 	element_stacks[element] = element_stacks.get(element, 0) + count
 	if element == Constants.ElementType.SHRED:
@@ -686,6 +697,18 @@ func get_effective_living_type() -> Constants.LivingType:
 func can_heal() -> bool:
 	return not is_undead()
 
+## ROTBORN creatures transmute incoming poison into healing instead of taking damage.
+## Takes precedence over the undead immunity below — an undead ROTBORN heals rather than
+## ignoring poison.
+func transmutes_poison() -> bool:
+	return has_keyword(&"ROTBORN")
+
+## UNDEAD creatures are wholly immune to poison (it only harms the living). ROTBORN is
+## excluded here because it heals from poison rather than ignoring it, so it must still
+## accrue poison stacks (which heal on each tick).
+func is_immune_to_poison() -> bool:
+	return is_undead() and not has_keyword(&"ROTBORN")
+
 ## Returns true if the card's definition has the given keyword.
 ## Checks the top-level keywords array AND each ability's keyword field,
 ## since migration stored keywords on abilities rather than the flat array.
@@ -885,11 +908,11 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var ga: CardAbility = def.get_gear_ability()
 	if ga != null:
 		# POISON-element consumables (e.g. Health Poison) apply a flat stack count to the
-		# holder rather than buffing stats. ROTBORN holders are immune. This is the single
-		# application point shared by the player and AI equip paths — never apply it twice.
+		# holder rather than buffing stats. apply_element_stack() self-guards undead immunity;
+		# ROTBORN holders still accrue the stack and transmute it to healing on each tick. This
+		# is the single application point shared by the player and AI equip paths — never twice.
 		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
-			if not has_keyword(&"ROTBORN"):
-				apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
 		# MAX_HEAL consumables (e.g. Hearty Mead) "max heal" the holder on equip: always heal up
 		# to damage_modifier HP; if already at full HP, raise max HP by that amount instead.
 		# A max-heal counts as healing, so CHEF_MASTERY (Healing Mastery) doubles the amount.

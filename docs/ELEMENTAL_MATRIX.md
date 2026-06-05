@@ -5,7 +5,7 @@
 | Element | Proc Effect | Permanence | Decay |
 |---------|-------------|------------|-------|
 | **Fire** | 1 damage/stack (hits shields first) | Immediate damage | -1/turn |
-| **Poison** | 1 TRUE damage/stack (bypasses shields) | Immediate damage | -1/turn |
+| **Poison** | 1 TRUE damage/stack (bypasses shields). UNDEAD immune; ROTBORN heals +1/tick | Immediate damage | -1/turn |
 | **Frost** | Sets lost_turn_count += 1/stack, consumed in upkeep | Consumed | -1/turn |
 | **Storm** | 50%/75%/100% shock by 1/2/3+ stacks, sets stun_turns | Consumed | -1/turn |
 | **Sanguine** | Each stack permanently reduces max_health by 1 | Permanent | -1/turn |
@@ -35,7 +35,11 @@ stack_count field (CardAbility, default 1): how many stacks a successful on-hit 
 - UNDEAD + Physical: 50% damage
 - UNDEAD + Heal: 150% true damage
 - HIGH_HEAT + Fire: 50% damage (fire stacks still apply)
-- ROTBORN + Poison: immune (0 damage, no stacks, no procs)
+- UNDEAD + Poison: fully immune (0 damage, no stacks, no procs) — poison only affects the living
+- ROTBORN + Poison: transmuted to healing. Never takes poison damage; instead heals. A direct
+  poison-element hit heals by the attack's effective damage; poison stacks DO accrue and heal
+  the holder +1 HP per tick (stacks decay normally). Overrides the undead immunity, so an undead
+  ROTBORN heals rather than ignoring poison.
 - ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_PARRY, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
 
 ## Interaction with Keywords
@@ -70,7 +74,7 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 ## Proc Resolution Order (END Phase — upkeep side only)
 
 1. Fire procs (damage to each creature per fire stack)
-2. Poison procs (true damage per poison stack)
+2. Poison procs (true damage per poison stack; UNDEAD immune & stacks cleared, ROTBORN heals +1)
 3. Sanguine procs (max HP drain per stack)
 4. Frost procs (set lost_turn_count, consumed in creature's next upkeep)
 5. Storm procs (shock roll, set stun_turns, consumed)

@@ -709,13 +709,19 @@ static func _apply_resisted_damage(
 ) -> Dictionary:
 	var resisted: Dictionary = target.resolve_incoming_damage(element, raw_damage)
 	if resisted["immune"]:
+		# ROTBORN transmutes immune poison damage into healing (resolve_incoming_damage reports
+		# the would-be damage as a "heal" amount). Other immunities heal nothing.
+		var heal_amt: int = mini(resisted.get("heal", 0), maxi(0, target.max_hp - target.current_hp))
+		if heal_amt > 0:
+			target.current_hp += heal_amt
 		return {
 			"result": {
 				"shield_absorbed": 0, "hp_lost": 0, "killed": false,
-				"overkill": 0, "total_damage": 0, "immune": true,
+				"overkill": 0, "total_damage": 0, "immune": true, "healed": heal_amt,
 			},
 			"damage": 0,
 			"immune": true,
+			"healed": heal_amt,
 		}
 	var final_damage: int = resisted["damage"]
 	return {"result": target.take_damage(final_damage), "damage": final_damage, "immune": false}

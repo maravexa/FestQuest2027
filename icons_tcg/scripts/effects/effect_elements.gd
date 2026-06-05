@@ -17,8 +17,9 @@ static func apply_element_on_hit(
 	if element not in Constants.STACKING_ELEMENTS:
 		return {"applied": false, "element": element, "new_count": 0}
 
-	# ROTBORN: immune to poison stacks
-	if element == Constants.ElementType.POISON and target.has_keyword(&"ROTBORN"):
+	# UNDEAD are immune to poison stacks (poison only affects the living). ROTBORN is NOT
+	# blocked here — it accrues the stack and heals from it on each poison tick.
+	if element == Constants.ElementType.POISON and target.is_immune_to_poison():
 		return {"applied": false, "element": element, "new_count": 0}
 
 	if stacks <= 0 or proc_chance <= 0:
@@ -101,23 +102,33 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	return results
 
 ## Resolves poison tick separately because poison is true damage (bypasses shields).
-## ROTBORN creatures are immune — any poison stacks are cleared.
-## Returns {stacks: int, hp_lost: int, killed: bool}
+## ROTBORN creatures transmute the tick into +1 HP healing (stacks linger and decay normally
+## so the heal continues while poison remains); other UNDEAD are immune and any stray stacks
+## are cleared.
+## Returns {stacks: int, hp_lost: int, killed: bool, healed: int}
 static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 	var poison_stacks: int = creature.element_stacks.get(Constants.ElementType.POISON, 0)
 	if poison_stacks <= 0:
-		return {"stacks": 0, "hp_lost": 0, "killed": false}
+		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
-	# ROTBORN: immune to poison ticks — clear any stacks
-	if creature.has_keyword(&"ROTBORN"):
+	# ROTBORN: transmute poison into healing — +1 HP per tick instead of taking damage.
+	if creature.transmutes_poison():
+		var healed: int = mini(1, maxi(0, creature.max_hp - creature.current_hp))
+		if healed > 0:
+			creature.current_hp += healed
+		return {"stacks": poison_stacks, "hp_lost": 0, "killed": false, "healed": healed}
+
+	# UNDEAD: immune to poison ticks — clear any lingering stacks, take no damage.
+	if creature.is_immune_to_poison():
 		creature.element_stacks.erase(Constants.ElementType.POISON)
-		return {"stacks": 0, "hp_lost": 0, "killed": false}
+		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
 	var result: Dictionary = creature.take_true_damage(1)
 	return {
 		"stacks": poison_stacks,
 		"hp_lost": result["hp_lost"],
 		"killed": result["killed"],
+		"healed": 0,
 	}
 
 ## Decays all element stacks on a creature by 1, removing at 0.
