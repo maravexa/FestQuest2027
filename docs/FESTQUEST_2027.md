@@ -21,6 +21,15 @@ ff27/
 
 CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. move_speed=5.0, mouse_sensitivity=0.003. Direction indicator (green cone at feet). Input disable/enable via set_input_enabled().
 
+### Camera Modes (V hotkey)
+
+Two camera modes toggled with **V** (`toggle_camera_mode` input action):
+
+- **Orbit** (default): the third-person hybrid camera described above — free mouse-look with pitch clamping, scroll-zoom, and auto-center after sustained steady movement.
+- **RTS / isometric**: a fixed steep overhead angle (`RTS_PITCH = -55°`) pulled wide (`RTS_DISTANCE = 16m`), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works. Auto-center is disabled.
+
+Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` smooth the transition. Leaving RTS restores the exact orbit angle and zoom the player last had (saved on entry). The active mode persists through save/load via `get_camera_state()` / `set_camera_state()` (`"mode"` key).
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.

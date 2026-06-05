@@ -28,18 +28,30 @@ const CAMERA_DISTANCE_MIN: float = 2.0      # closest zoom — tight over-the-sh
 const CAMERA_DISTANCE_MAX: float = 16.0     # furthest zoom — wide overhead view
 const CAMERA_ZOOM_STEP: float = 1.0         # meters per scroll tick
 const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
+const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
+
+# RTS / isometric camera mode (toggled with V). A fixed steep overhead angle and a
+# wide pull-back, mouse-look suppressed — pans with the player like a strategy game.
+const RTS_PITCH: float = -55.0              # degrees, fixed isometric look-down angle
+const RTS_DISTANCE: float = 16.0            # meters, wide overhead pull-back
 
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
 const FLOOR_SNAP_LENGTH: float = 0.5
 
+enum CameraMode { ORBIT, RTS }
+
 var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
+var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
 var _steady_move_timer: float = 0.0
 var _last_model_yaw: float = 0.0
 var _auto_center_active: bool = false
+var _camera_mode: CameraMode = CameraMode.ORBIT
+var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when entering RTS
+var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when entering RTS
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -147,11 +159,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 
+	# V toggles the top-down isometric RTS camera. Works in either mode.
+	if event.is_action_pressed("toggle_camera_mode"):
+		_toggle_camera_mode()
+		return
+
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_target_camera_distance = maxf(_target_camera_distance - CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MIN)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_target_camera_distance = minf(_target_camera_distance + CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MAX)
+
+	# RTS mode holds a fixed overhead angle — mouse-look (yaw + pitch) is suppressed.
+	# Scroll-zoom above still works so the player can pull in/out of the strategy view.
+	if _camera_mode == CameraMode.RTS:
+		if event.is_action_pressed("ui_cancel"):
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
 
 	if event is InputEventMouseMotion and event.relative.length() > 2.0:
 		# Yaw: rotate gimbal left/right
@@ -163,6 +190,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			deg_to_rad(CAMERA_PITCH_MIN),
 			deg_to_rad(CAMERA_PITCH_MAX)
 		)
+		# Keep the lerp target synced so a later mode switch animates from here.
+		_target_camera_pitch = camera_arm.rotation.x
 		_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 	if event.is_action_pressed("ui_cancel"):
@@ -180,8 +209,10 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	# Zoom lerp runs even when input is disabled so in-progress transitions finish cleanly.
+	# Zoom and pitch lerps run even when input is disabled so in-progress transitions
+	# (including the orbit ⇄ RTS mode switch) finish cleanly.
 	camera.position.z = lerpf(camera.position.z, _target_camera_distance, CAMERA_ZOOM_SMOOTH * delta)
+	camera_arm.rotation.x = lerp_angle(camera_arm.rotation.x, _target_camera_pitch, CAMERA_PITCH_SMOOTH * delta)
 
 	if not _input_enabled:
 		return
@@ -232,7 +263,8 @@ func _physics_process(delta: float) -> void:
 		)
 
 		# --- Auto-center: only after sustained steady movement ---
-		if _mouse_cooldown <= 0.0:
+		# Skipped in RTS mode, where the camera orientation is intentionally fixed.
+		if _camera_mode == CameraMode.ORBIT and _mouse_cooldown <= 0.0:
 			# Check if the player's heading has been stable (not turning)
 			var yaw_rate: float = abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
 			if yaw_rate < DIRECTION_STABLE_THRESHOLD:
@@ -263,12 +295,34 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+## Toggles between the third-person orbit camera and the top-down isometric RTS
+## camera. Entering RTS snaps to a fixed steep angle and wide pull-back (mouse-look
+## suspended); exiting restores the orbit angle/zoom the player last had. Both
+## transitions are smoothed by the pitch/zoom lerps in _physics_process.
+func _toggle_camera_mode() -> void:
+	if _camera_mode == CameraMode.ORBIT:
+		# Remember where the orbit camera was so we can return to it.
+		_saved_orbit_pitch = _target_camera_pitch
+		_saved_orbit_distance = _target_camera_distance
+		_camera_mode = CameraMode.RTS
+		_target_camera_pitch = deg_to_rad(RTS_PITCH)
+		_target_camera_distance = RTS_DISTANCE
+		# Drop any pending auto-center so the view doesn't drift during the switch.
+		_auto_center_active = false
+		_steady_move_timer = 0.0
+	else:
+		_camera_mode = CameraMode.ORBIT
+		_target_camera_pitch = _saved_orbit_pitch
+		_target_camera_distance = _saved_orbit_distance
+
+
 ## Returns camera state for save/load.
 func get_camera_state() -> Dictionary:
 	return {
 		"yaw": camera_gimbal.rotation.y,
 		"pitch": camera_arm.rotation.x,
 		"zoom": _target_camera_distance,
+		"mode": int(_camera_mode),
 	}
 
 
@@ -278,9 +332,12 @@ func set_camera_state(data: Dictionary) -> void:
 		camera_gimbal.rotation.y = data.yaw
 	if "pitch" in data:
 		camera_arm.rotation.x = data.pitch
+		_target_camera_pitch = data.pitch
 	if "zoom" in data:
 		_target_camera_distance = data.zoom
 		camera.position.z = data.zoom
+	if "mode" in data:
+		_camera_mode = CameraMode.RTS if int(data.mode) == int(CameraMode.RTS) else CameraMode.ORBIT
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
