@@ -150,12 +150,16 @@ var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain REC
 # ---------------------------------------------------------------------------
 # Sandbox dev mode (toggled at runtime via the combat-log dev console)
 # ---------------------------------------------------------------------------
-# Sandbox layers manual spawn / creature-edit / AI-toggle tools on top of an ordinary match. It is
-# off by default and can only be turned on with Dev Tools enabled, and never on a multiplayer client
-# (a guest / spectator viewer). The "sandbox" dev command flips `sandbox_mode`; while it is on,
-# Ctrl+Click on the board opens the debug menus. The debug menus are built lazily the first time
-# sandbox is enabled so an ordinary match never pays their cost. Engaging sandbox neutralizes the
-# match's rewards (see _suppress_rewards_for_sandbox) so the dev tool can't farm doubloons / stats.
+# Sandbox layers manual board tools on top of an ordinary match. It is off by default and can only
+# be turned on with Dev Tools enabled, and never on a multiplayer client (a guest / spectator
+# viewer). The "sandbox" dev command flips `sandbox_mode`; while it is on, Ctrl+Click on the board
+# opens the debug menus: a creature slot spawns (empty → Icon/Minion picker) or edits the occupant;
+# your deck adds any card to hand; either graveyard opens the enriched viewer (resurrect a card as
+# Undead/Necromancy or Living/Regrowth onto that side); your identity square edits the play square
+# (name, profile picture, current & max HP); the enemy identity toggles the AI. The debug menus are
+# built lazily the first time sandbox is enabled so an ordinary match never pays their cost.
+# Engaging sandbox neutralizes the match's rewards (see _suppress_rewards_for_sandbox) so the dev
+# tool can't farm doubloons / stats.
 var sandbox_mode: bool = false
 var ai_enabled: bool = true
 var debug_menu_open: bool = false
@@ -165,6 +169,7 @@ var _debug_bg_catcher: ColorRect = null
 var _debug_spawn_menu: Control = null
 var _debug_creature_editor: Control = null
 var _debug_hand_add_menu: Control = null
+var _debug_player_editor: Control = null
 
 const AI_ACTION_DELAY: float = 0.4
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
@@ -197,6 +202,7 @@ func _setup_conjure_menu() -> void:
 	_conjure_menu.visible = false
 	_conjure_menu.creature_chosen.connect(_on_conjure_card_chosen)
 	_conjure_menu.back_pressed.connect(_close_conjure_menu)
+	_conjure_menu.resurrect_requested.connect(_on_sandbox_resurrect)
 	# Route the menu's card hovers through the battle's full-viewport _card_preview (the same
 	# proven overlay the board uses) instead of a preview nested inside the centered menu, so the
 	# floating detail panel is positioned in viewport space and never clipped off-screen.
@@ -969,6 +975,10 @@ func _cancel_current_selection() -> void:
 func _is_popup_open() -> bool:
 	if sandbox_mode and debug_menu_open:
 		return true
+	# The graveyard / conjure viewer (every game mode) is modal too — don't let SPACE/TAB/ENTER
+	# leak through to the board behind it. (Escape is handled ahead of this check so it can close it.)
+	if _conjure_bg_catcher != null and _conjure_bg_catcher.visible:
+		return true
 	return false
 
 ## Handles SPACE / TAB / ENTER / ESC hotkeys.
@@ -978,13 +988,20 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 
-	# Don't fire hotkeys when a debug/editor popup is open
-	if _is_popup_open():
-		return
-
 	# Don't fire hotkeys when a text input or spinbox has keyboard focus
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
+		return
+
+	# ESCAPE is handled first, even while an overlay menu is open, so it can close
+	# that menu (the other hotkeys stay blocked behind an open popup).
+	if event.keycode == KEY_ESCAPE:
+		if _handle_escape():
+			get_viewport().set_input_as_handled()
+		return
+
+	# Don't fire the remaining hotkeys when a debug/editor popup is open
+	if _is_popup_open():
 		return
 
 	match event.keycode:
@@ -998,12 +1015,46 @@ func _input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			_on_end_phase_pressed()
 			get_viewport().set_input_as_handled()
-		KEY_ESCAPE:
-			if is_viewer:
-				_viewer_clear_selection()
-			else:
-				_cancel_current_selection()
-			get_viewport().set_input_as_handled()
+
+## ESCAPE behaviour, in priority order. Returns true when it consumed the key.
+##   1. A native confirmation dialog (quit) is up → let it handle its own Escape.
+##   2. A sandbox debug menu is open → close it (card picker, creature/player editor, …).
+##   3. The graveyard / conjure viewer is open → close it (every game mode, not just sandbox).
+##   4. There is an in-progress selection (a card, attacker, …) → cancel it.
+##   5. Nothing else to dismiss in the normal game → same as the X button (quit confirmation).
+func _handle_escape() -> bool:
+	# Let an open confirmation dialog manage its own Escape (cancel button).
+	if _quit_confirm != null and _quit_confirm.visible:
+		return false
+	if debug_menu_open:
+		_close_debug_menus()
+		return true
+	if _conjure_bg_catcher != null and _conjure_bg_catcher.visible:
+		_close_conjure_menu()
+		return true
+	if is_viewer:
+		_viewer_clear_selection()
+		return true
+	if _has_active_selection():
+		_cancel_current_selection()
+		return true
+	# No overlay menu and no pending selection: mirror the X / exit button.
+	_on_exit_requested()
+	return true
+
+## True while the player has an in-progress selection that Escape should cancel rather than
+## treating the key as a request to leave the match.
+func _has_active_selection() -> bool:
+	match interaction_state:
+		InteractionState.PLAY_CARD_SELECTED, \
+		InteractionState.PLAY_CHOOSING_SLOT, \
+		InteractionState.PLAY_CHOOSING_TARGET, \
+		InteractionState.COMBAT_ATTACKER_SELECTED, \
+		InteractionState.COMBAT_LAUNCHER_SACRIFICE, \
+		InteractionState.COMBAT_ARROW_PREVIEW:
+			return true
+		_:
+			return false
 
 # ---------------------------------------------------------------------------
 # Match manager signal handlers
@@ -2583,9 +2634,12 @@ func _resolve_sequential_attacks() -> void:
 	match_manager.request_advance_to_end_phase()
 
 func _on_identity_clicked(p_is_player: bool) -> void:
-	# Sandbox: Ctrl+Click the opponent's identity square toggles the AI on/off.
+	# Sandbox: Ctrl+Click an identity square. The opponent's toggles the AI on/off; the player's
+	# opens an editor for the play square's name, profile picture, and current/max HP.
 	if sandbox_mode and Input.is_key_pressed(KEY_CTRL):
-		if not p_is_player:
+		if p_is_player:
+			_show_debug_player_editor()
+		else:
 			ai_enabled = not ai_enabled
 			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if ai_enabled else "OFF"), "warning")
 		return
@@ -2635,9 +2689,10 @@ func _on_deck_or_graveyard_clicked(is_player: bool) -> void:
 ## graveyard was clicked. Otherwise it opens the same popup in read-only VIEW mode so the player
 ## can inspect that graveyard's contents at any time.
 func _on_graveyard_clicked(is_player: bool) -> void:
-	# Sandbox: Ctrl+Click your own graveyard opens the add-card-to-hand browser.
-	if sandbox_mode and Input.is_key_pressed(KEY_CTRL) and is_player:
-		_show_debug_hand_add_menu()
+	# Sandbox: Ctrl+Click either graveyard opens the enriched viewer — pick a card, then resurrect it
+	# as Undead (Necromancy) or Living (Regrowth) back onto that graveyard's side of the board.
+	if sandbox_mode and Input.is_key_pressed(KEY_CTRL):
+		_show_sandbox_graveyard_menu(is_player)
 		return
 	if is_viewer:
 		return
@@ -3435,7 +3490,8 @@ func _toggle_sandbox_mode() -> void:
 		_ensure_sandbox_menus()
 		_suppress_rewards_for_sandbox()
 		_combat_log.add_event(
-			"DEBUG: Sandbox ON — Ctrl+Click a slot to spawn/edit, your deck or graveyard to add to hand, the enemy face to toggle AI",
+			"DEBUG: Sandbox ON — Ctrl+Click: a creature slot to spawn/edit, your deck to add to hand, "
+			+ "a graveyard to resurrect, your face to edit the player square, the enemy face to toggle AI",
 			"warning")
 	else:
 		_close_debug_menus()
@@ -3485,6 +3541,13 @@ func _ensure_sandbox_menus() -> void:
 	_debug_hand_add_menu.closed.connect(_close_debug_menus)
 	add_child(_debug_hand_add_menu)
 
+	_debug_player_editor = _DebugPlayerEditor.new()
+	_debug_player_editor.visible = false
+	_debug_player_editor.player_edited.connect(_on_player_edited)
+	_debug_player_editor.profile_picture_chosen.connect(_on_player_profile_chosen)
+	_debug_player_editor.closed.connect(_close_debug_menus)
+	add_child(_debug_player_editor)
+
 func _open_debug_menu_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 	if creature == null:
@@ -3508,6 +3571,30 @@ func _show_debug_hand_add_menu() -> void:
 	_debug_bg_catcher.visible = true
 	_debug_hand_add_menu.open()
 
+## Sandbox: edit the player's identity square (name, profile picture, current & max HP).
+func _show_debug_player_editor() -> void:
+	_ensure_sandbox_menus()
+	debug_menu_open = true
+	_debug_bg_catcher.visible = true
+	var current_name: String = _game_board.get_side_name(true)
+	var current_hp: int = match_manager.board_state.get_hp(true)
+	var max_hp: int = match_manager.board_state.get_max_hp(true)
+	_debug_player_editor.open_for_player(current_name, current_hp, max_hp)
+
+## Sandbox: the enriched graveyard viewer. Lists every card in the clicked graveyard and adds
+## the Necromancy / Regrowth resurrect buttons on top (which side it respawns to is remembered
+## in _conjure_source_is_player).
+func _show_sandbox_graveyard_menu(is_player: bool) -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var card_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in match_manager.board_state.get_graveyard(is_player):
+		card_defs.append(card.definition)
+	_conjure_source_is_player = is_player
+	_graveyard_action_is_recycle = false
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_sandbox(card_defs, is_player)
+
 func _on_debug_bg_catcher_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var popup: Control = null
@@ -3517,6 +3604,8 @@ func _on_debug_bg_catcher_input(event: InputEvent) -> void:
 			popup = _debug_creature_editor
 		elif _debug_hand_add_menu.visible:
 			popup = _debug_hand_add_menu
+		elif _debug_player_editor.visible:
+			popup = _debug_player_editor
 		if popup == null or not popup.get_global_rect().has_point(event.global_position):
 			_close_debug_menus()
 			accept_event()
@@ -3531,6 +3620,8 @@ func _close_debug_menus() -> void:
 		_debug_creature_editor.visible = false
 	if _debug_hand_add_menu != null:
 		_debug_hand_add_menu.visible = false
+	if _debug_player_editor != null:
+		_debug_player_editor.visible = false
 
 func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bool, is_player: bool) -> void:
 	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, is_player)
@@ -3554,6 +3645,68 @@ func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
 	_game_board.refresh_full_board()
 	_combat_log.add_event("DEBUG: Added %s to hand" % card_def.card_name, "warning")
 	_close_debug_menus()
+
+## Sandbox player editor: apply the edited name and HP to the player's identity square.
+## The profile picture is applied live as it's picked (see _on_player_profile_chosen), so the
+## menu stays open while the player tweaks the rest. The Apply button closes the menu.
+func _on_player_edited(new_name: String, current_hp: int, max_hp: int) -> void:
+	max_hp = maxi(max_hp, 1)
+	current_hp = clampi(current_hp, 0, max_hp)
+	match_manager.board_state.set_max_hp(true, max_hp)
+	match_manager.board_state.set_hp(true, current_hp)
+	if new_name.strip_edges() != "":
+		_game_board.set_side_identity(true, new_name, &"")
+	_game_board.refresh_full_board()
+	_combat_log.add_event("DEBUG: Player square updated (%d/%d HP)" % [current_hp, max_hp], "warning")
+	_close_debug_menus()
+
+## Sandbox player editor: a profile-picture card was picked — apply its art to the player square
+## immediately, leaving the editor open for further tweaks.
+func _on_player_profile_chosen(card_def: CardDefinition) -> void:
+	_game_board.set_side_identity(true, "", card_def.id)
+
+## Sandbox: resurrect the chosen graveyard card back onto its graveyard's side of the board, as
+## Undead (Necromancy) or Living (Regrowth). Removes the matching instance from that graveyard and
+## spawns a fresh, awake copy in the first empty slot of the correct row (Icons → back, Minions →
+## front). Gear / Specials can't be resurrected as creatures.
+func _on_sandbox_resurrect(card_def: CardDefinition, as_undead: bool) -> void:
+	if match_manager == null or match_manager.board_state == null:
+		return
+	var board: TCGBoardState = match_manager.board_state
+	var side_is_player: bool = _conjure_source_is_player
+	var cc: Constants.CardClass = card_def.card_class
+	if cc != Constants.CardClass.ICON and cc != Constants.CardClass.MINION:
+		_combat_log.add_event("DEBUG: Only Icons and Minions can be resurrected", "warning")
+		return
+	var row: Constants.BoardRow = Constants.BoardRow.FRONT if cc == Constants.CardClass.MINION else Constants.BoardRow.BACK
+	var slot: int = board.get_first_empty_slot(side_is_player, row)
+	if slot < 0:
+		_combat_log.add_event("DEBUG: No empty %s slot to resurrect into" % ("front" if row == Constants.BoardRow.FRONT else "back"), "warning")
+		return
+
+	# Pull the matching instance out of that graveyard (defensive: skip if it's already gone).
+	var graveyard: Array[TCGCardInstance] = board.get_graveyard(side_is_player)
+	var found: int = -1
+	for i: int in range(graveyard.size()):
+		if graveyard[i].definition.id == card_def.id:
+			found = i
+			break
+	if found >= 0:
+		graveyard.remove_at(found)
+
+	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, side_is_player)
+	inst.current_living_type = Constants.LivingType.UNDEAD if as_undead else Constants.LivingType.LIVING
+	inst.creature_state = Constants.CreatureState.AWAKE
+	inst.turns_until_active = 0
+	if not board.place_creature(inst, row, slot, side_is_player):
+		_combat_log.add_event("DEBUG: Couldn't place the resurrected creature", "warning")
+		return
+
+	var who: String = "your" if side_is_player else "the opponent's"
+	var verb: String = "Necromancy (Undead)" if as_undead else "Regrowth (Living)"
+	_combat_log.add_event("DEBUG: %s — raised %s on %s side" % [verb, card_def.card_name, who], "warning")
+	_close_conjure_menu()
+	_game_board.refresh_full_board()
 
 func _on_creature_edited() -> void:
 	_game_board.refresh_full_board()
@@ -3584,6 +3737,9 @@ class _ConjureSelectMenu extends PanelContainer:
 	## preview overlay (positioned in viewport space, never clipped) instead of one nested here.
 	signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
 	signal card_hover_exited
+	## Sandbox enriched-viewer resurrection of the selected card: as_undead=true → Necromancy,
+	## false → Regrowth (Living).
+	signal resurrect_requested(card_def: CardDefinition, as_undead: bool)
 
 	var _card_browser: CardBrowserController = null
 	var _vbox: VBoxContainer = null
@@ -3593,6 +3749,14 @@ class _ConjureSelectMenu extends PanelContainer:
 	var _pending_defs: Array[CardDefinition] = []
 	## When true the popup is a read-only graveyard view: clicking a card does nothing.
 	var _view_only: bool = false
+	## Sandbox enriched viewer: clicking a card selects it (rather than resolving) and the
+	## Necromancy / Regrowth buttons resurrect that selection.
+	var _sandbox_mode_view: bool = false
+	var _selected_def: CardDefinition = null
+	var _button_row: HBoxContainer = null
+	var _necro_btn: Button = null
+	var _regrow_btn: Button = null
+	var _selected_label: Label = null
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -3627,6 +3791,36 @@ class _ConjureSelectMenu extends PanelContainer:
 		_title_label.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
 		_vbox.add_child(_title_label)
 
+		# Sandbox enriched-viewer action row: resurrect the selected card as Undead or Living.
+		# Hidden in every non-sandbox mode (RESURRECT / RECYCLE / VIEW).
+		_button_row = HBoxContainer.new()
+		_button_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		_button_row.add_theme_constant_override("separation", 10)
+		_button_row.visible = false
+		_vbox.add_child(_button_row)
+
+		# The buttons are enabled only while a creature is selected (see _update_sandbox_buttons),
+		# so _selected_def is guaranteed non-null when either fires.
+		_necro_btn = Button.new()
+		_necro_btn.text = "↑ Necromancy (raise Undead)"
+		_necro_btn.disabled = true
+		_necro_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, true))
+		_button_row.add_child(_necro_btn)
+
+		_regrow_btn = Button.new()
+		_regrow_btn.text = "↑ Regrowth (raise Living)"
+		_regrow_btn.disabled = true
+		_regrow_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, false))
+		_button_row.add_child(_regrow_btn)
+
+		_selected_label = Label.new()
+		_selected_label.text = "Select a card to resurrect"
+		_selected_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_selected_label.add_theme_font_size_override("font_size", 12)
+		_selected_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
+		_selected_label.visible = false
+		_vbox.add_child(_selected_label)
+
 		# Shown when the graveyard somehow has no cards (defensive — the menu is normally only
 		# opened when at least one exists).
 		_empty_label = Label.new()
@@ -3647,6 +3841,7 @@ class _ConjureSelectMenu extends PanelContainer:
 	## shows the menu centered. defs holds the CardDefinitions of every minion in the graveyard.
 	func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 		_view_only = false
+		_sandbox_mode_view = false
 		_title_label.text = "Conjure Minion — choose a creature to raise"
 		_empty_label.text = "No minions to raise."
 		_back_btn.text = "← Back (keep attack)"
@@ -3657,6 +3852,7 @@ class _ConjureSelectMenu extends PanelContainer:
 	## plain Recycle (gear only) in the title text. defs holds every recyclable CardDefinition.
 	func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, include_special: bool = false) -> void:
 		_view_only = false
+		_sandbox_mode_view = false
 		var verb: String = "Re-use" if include_special else "Recycle"
 		_title_label.text = "%s — choose a card to return to hand" % verb
 		_empty_label.text = "No cards to %s." % verb.to_lower()
@@ -3667,15 +3863,31 @@ class _ConjureSelectMenu extends PanelContainer:
 	## then shows the menu centered. Clicking a card does nothing in this mode.
 	func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 		_view_only = true
+		_sandbox_mode_view = false
 		_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
 		_empty_label.text = "Graveyard is empty."
 		_back_btn.text = "← Close"
+		_show_with_defs(defs)
+
+	## SANDBOX mode: every card in the graveyard, with the Necromancy / Regrowth resurrect buttons
+	## active. Clicking a card selects it; the buttons resurrect that selection.
+	func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> void:
+		_view_only = false
+		_sandbox_mode_view = true
+		_selected_def = null
+		_title_label.text = "Graveyard (Sandbox) — pick a card, then resurrect it"
+		_empty_label.text = "Graveyard is empty."
+		_back_btn.text = "← Close"
+		_update_sandbox_buttons()
 		_show_with_defs(defs)
 
 	## Shared open path: seeds the browser with defs and centers the menu over the viewport.
 	func _show_with_defs(defs: Array[CardDefinition]) -> void:
 		_pending_defs = defs
 		_empty_label.visible = defs.is_empty()
+		# The resurrect action row + its hint label belong to the sandbox viewer only.
+		_button_row.visible = _sandbox_mode_view and not defs.is_empty()
+		_selected_label.visible = _sandbox_mode_view and not defs.is_empty()
 		if _card_browser == null:
 			_ensure_browser()  # builds from _pending_defs (set before the browser enters the tree)
 		else:
@@ -3712,9 +3924,33 @@ class _ConjureSelectMenu extends PanelContainer:
 		_card_browser.set_filter_bar_visible(false)  # filtering a handful of cards is pointless
 
 	func _on_browser_card_selected(card_def: CardDefinition) -> void:
+		if _sandbox_mode_view:
+			# Sandbox viewer: clicking selects the card for the resurrect buttons (it doesn't
+			# resolve anything by itself).
+			_selected_def = card_def
+			_update_sandbox_buttons()
+			return
 		if _view_only:
 			return  # read-only inspection view — clicking a card does nothing
 		creature_chosen.emit(card_def)
+
+	## Sandbox viewer: enable / disable the resurrect buttons and refresh the selection hint to match
+	## the currently picked card. Gear / Specials can't be raised as creatures, so the buttons stay
+	## disabled for them.
+	func _update_sandbox_buttons() -> void:
+		if _necro_btn == null or _regrow_btn == null:
+			return
+		var is_creature: bool = _selected_def != null and (
+			_selected_def.card_class == Constants.CardClass.ICON
+			or _selected_def.card_class == Constants.CardClass.MINION)
+		_necro_btn.disabled = not is_creature
+		_regrow_btn.disabled = not is_creature
+		if _selected_def == null:
+			_selected_label.text = "Select a card to resurrect"
+		elif is_creature:
+			_selected_label.text = "Selected: %s" % _selected_def.card_name
+		else:
+			_selected_label.text = "%s can't be resurrected (not a creature)" % _selected_def.card_name
 
 # ---------------------------------------------------------------------------
 # Sandbox inner class: Debug Spawn Menu
@@ -3774,18 +4010,29 @@ class _DebugSpawnMenu extends PanelContainer:
 		_vbox.add_child(_close_btn)
 
 	## Builds the card browser the first time the menu is opened. Instantiating the
-	## full card grid is expensive, so it is deferred until actually needed.
+	## full card grid is expensive, so it is deferred until actually needed. The source is
+	## restricted to creatures (Icons + Minions) — board slots can't hold Gear or Specials.
 	func _ensure_browser() -> void:
 		if _card_browser != null:
 			return
 		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 		_card_browser = browser_scene.instantiate()
+		# Seed BEFORE entering the tree so the pool builds from just the creatures.
+		_card_browser.set_card_source(_creature_card_defs())
 		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_card_browser.card_selected.connect(_on_browser_card_selected)
 		_vbox.add_child(_card_browser)
 		_vbox.move_child(_card_browser, _close_btn.get_index())  # keep Close button last
 		_card_browser.set_compact_mode(true)
+
+	## Every Icon / Minion in the catalogue — the only card classes a board slot can hold.
+	func _creature_card_defs() -> Array:
+		var out: Array[CardDefinition] = []
+		for c: CardDefinition in CardDatabase.get_all_cards():
+			if c.card_class == Constants.CardClass.ICON or c.card_class == Constants.CardClass.MINION:
+				out.append(c)
+		return out
 
 	func open_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 		_ensure_browser()
@@ -4574,3 +4821,147 @@ class _DebugHandAddMenu extends PanelContainer:
 	func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		card_to_hand_requested.emit(card_def)
 		visible = false
+
+# ---------------------------------------------------------------------------
+# Sandbox inner class: Debug Player Editor
+# ---------------------------------------------------------------------------
+
+## Edits the player's identity square: display name, profile-picture card art, and current / max HP.
+## The picture is applied live the moment a card is clicked (profile_picture_chosen); name + HP are
+## applied together on Apply (player_edited). A card browser supplies the profile-picture art, the
+## same card-id-as-avatar model the rest of the game uses.
+class _DebugPlayerEditor extends PanelContainer:
+	signal player_edited(new_name: String, current_hp: int, max_hp: int)
+	signal profile_picture_chosen(card_def: CardDefinition)
+	signal closed
+
+	var _card_browser: CardBrowserController = null
+	var _vbox: VBoxContainer = null
+	var _name_input: LineEdit = null
+	var _hp_input: SpinBox = null
+	var _max_hp_input: SpinBox = null
+	var _apply_btn: Button = null
+	var _close_btn: Button = null
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_apply_debug_style()
+		_build_layout()
+
+	func _apply_debug_style() -> void:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
+		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(6)
+		style.content_margin_top = 10
+		style.content_margin_bottom = 10
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		add_theme_stylebox_override("panel", style)
+
+	func _build_layout() -> void:
+		set_anchors_preset(Control.PRESET_CENTER)
+
+		_vbox = VBoxContainer.new()
+		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_vbox.add_theme_constant_override("separation", 6)
+		add_child(_vbox)
+
+		var title := Label.new()
+		title.text = "Edit Player Square"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 14)
+		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
+		_vbox.add_child(title)
+
+		# Name + HP fields in a 2-column grid.
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 4)
+		_vbox.add_child(grid)
+
+		var name_lbl := Label.new()
+		name_lbl.text = "Name:"
+		name_lbl.add_theme_font_size_override("font_size", 11)
+		name_lbl.add_theme_color_override("font_color", Color.WHITE)
+		grid.add_child(name_lbl)
+
+		_name_input = LineEdit.new()
+		_name_input.custom_minimum_size = Vector2(180, 0)
+		grid.add_child(_name_input)
+
+		_hp_input = _add_stat_row(grid, "Current HP:")
+		_max_hp_input = _add_stat_row(grid, "Max HP:")
+
+		var hint := Label.new()
+		hint.text = "Click a card below to use its art as the profile picture:"
+		hint.add_theme_font_size_override("font_size", 11)
+		hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
+		_vbox.add_child(hint)
+
+		# Apply / Close button row (kept last; the browser is inserted above it on first open).
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		btn_row.add_theme_constant_override("separation", 10)
+		_vbox.add_child(btn_row)
+
+		_apply_btn = Button.new()
+		_apply_btn.text = "Apply"
+		_apply_btn.pressed.connect(_on_apply_pressed)
+		btn_row.add_child(_apply_btn)
+
+		_close_btn = Button.new()
+		_close_btn.text = "Close"
+		_close_btn.pressed.connect(func() -> void: closed.emit())
+		btn_row.add_child(_close_btn)
+
+	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
+		var lbl := Label.new()
+		lbl.text = label_text
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color.WHITE)
+		grid.add_child(lbl)
+
+		var spin := SpinBox.new()
+		spin.min_value = 0
+		spin.max_value = 9999
+		spin.step = 1
+		spin.custom_minimum_size = Vector2(70, 0)
+		spin.add_theme_font_size_override("font_size", 11)
+		grid.add_child(spin)
+		return spin
+
+	## Builds the card browser (full catalogue) the first time the editor is opened — its art is
+	## the source for the profile picture. Deferred so an ordinary match never pays the cost.
+	func _ensure_browser() -> void:
+		if _card_browser != null:
+			return
+		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+		_card_browser = browser_scene.instantiate()
+		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_card_browser.card_selected.connect(_on_browser_card_selected)
+		_vbox.add_child(_card_browser)
+		_vbox.move_child(_card_browser, _close_btn.get_parent().get_index())  # keep button row last
+		_card_browser.set_compact_mode(true)
+
+	func open_for_player(current_name: String, current_hp: int, max_hp: int) -> void:
+		_ensure_browser()
+		_name_input.text = current_name
+		_max_hp_input.value = max_hp
+		_hp_input.value = current_hp
+
+		var vp_size: Vector2 = get_viewport_rect().size
+		custom_minimum_size = Vector2(vp_size.x * 0.6, vp_size.y * 0.7)
+		size = custom_minimum_size
+		position = (vp_size - size) * 0.5
+		visible = true
+
+	func _on_apply_pressed() -> void:
+		player_edited.emit(_name_input.text, int(_hp_input.value), int(_max_hp_input.value))
+
+	func _on_browser_card_selected(card_def: CardDefinition) -> void:
+		profile_picture_chosen.emit(card_def)

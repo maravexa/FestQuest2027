@@ -320,6 +320,12 @@ func set_side_identity(is_player: bool, display_name: String, picture_card_id: S
 	if picture_card_id != &"":
 		identity.set_profile_texture(CardDatabase.get_card_texture(picture_card_id), _profile_focus_for(picture_card_id))
 
+## The current bottom-strip name shown on a side's identity square (used to prefill the
+## sandbox player editor).
+func get_side_name(is_player: bool) -> String:
+	var identity: IdentitySquare = _player_identity if is_player else _opp_identity
+	return identity.get_bottom_label() if identity != null else ""
+
 ## The authored crop for a profile-picture card id, or null (centered identity crop) when the card
 ## isn't found or has no authored framing.
 func _profile_focus_for(card_id: StringName) -> ArtFocus:
@@ -361,8 +367,8 @@ func refresh_full_board() -> void:
 	_refresh_slot_array(_opp_back_slots, board_state.opponent_back_row)
 
 	# Identity squares
-	_player_identity.update_hp(board_state.player_hp, Constants.PLAYER_MAX_HP)
-	_opp_identity.update_hp(board_state.opponent_hp, Constants.PLAYER_MAX_HP)
+	_player_identity.update_hp(board_state.player_hp, board_state.player_max_hp)
+	_opp_identity.update_hp(board_state.opponent_hp, board_state.opponent_max_hp)
 
 	# Deck counts
 	_player_deck.update_count(board_state.player_deck.size())

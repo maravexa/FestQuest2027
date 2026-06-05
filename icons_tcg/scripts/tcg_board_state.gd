@@ -16,6 +16,7 @@ var player_hand: Array[TCGCardInstance] = []
 var player_graveyard: Array[TCGCardInstance] = []
 var player_deck: Array[TCGCardInstance] = []  ## Shuffled draw pile
 var player_hp: int = Constants.PLAYER_MAX_HP
+var player_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (editable in sandbox)
 var player_shield: int = 0  ## Player-level shield from gear/specials
 
 # ---------------------------------------------------------------------------
@@ -27,6 +28,7 @@ var opponent_hand: Array[TCGCardInstance] = []
 var opponent_graveyard: Array[TCGCardInstance] = []
 var opponent_deck: Array[TCGCardInstance] = []
 var opponent_hp: int = Constants.PLAYER_MAX_HP
+var opponent_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (editable in sandbox)
 var opponent_shield: int = 0
 
 # ---------------------------------------------------------------------------
@@ -68,6 +70,15 @@ func get_graveyard(is_player: bool) -> Array[TCGCardInstance]:
 
 func get_hp(is_player: bool) -> int:
 	return player_hp if is_player else opponent_hp
+
+func get_max_hp(is_player: bool) -> int:
+	return player_max_hp if is_player else opponent_max_hp
+
+func set_max_hp(is_player: bool, value: int) -> void:
+	if is_player:
+		player_max_hp = value
+	else:
+		opponent_max_hp = value
 
 func set_hp(is_player: bool, value: int) -> void:
 	if is_player:
