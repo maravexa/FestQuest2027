@@ -468,6 +468,35 @@ static func apply_black_background(panel: PanelContainer) -> void:
 	panel.add_theme_stylebox_override("panel", bg_style)
 
 
+## Gold border + translucent-black fill — the shared "framed popup" look used by the sandbox
+## Ctrl+Click menus and the styled confirmation dialogs, so every overlaid popup reads the same.
+const POPUP_BORDER_GOLD: Color = Color(0.8, 0.6, 0.0, 0.85)
+const POPUP_FILL_BLACK: Color = Color(0.05, 0.05, 0.07, 0.9)
+
+
+## Builds the shared popup-panel stylebox: a translucent near-black fill framed by a gold border,
+## with rounded corners and comfortable content margins. Pass a border colour to override the gold
+## default (e.g. the conjure viewer's undead-purple). Used by the sandbox debug menus and the
+## StyledConfirmDialog so every framed popup matches.
+static func popup_panel_stylebox(border_color: Color = POPUP_BORDER_GOLD) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = POPUP_FILL_BLACK
+	style.border_color = border_color
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	return style
+
+
+## Applies the shared popup-panel style to a Control that reads a "panel" stylebox (a PanelContainer
+## or Panel). Pass a border colour to override the default gold.
+static func apply_popup_panel(panel: Control, border_color: Color = POPUP_BORDER_GOLD) -> void:
+	panel.add_theme_stylebox_override("panel", popup_panel_stylebox(border_color))
+
+
 ## Styles a heading label (large, centered, with outline).
 static func style_heading(label: Label, text: String, font_size: int = 36) -> void:
 	label.text = text

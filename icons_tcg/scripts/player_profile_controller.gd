@@ -1347,18 +1347,16 @@ func _open_about() -> void:
 
 ## Confirms (with a second prompt) and then permanently deletes the active profile.
 func _confirm_delete_profile() -> void:
-	var dialog: ConfirmationDialog = ConfirmationDialog.new()
-	dialog.title = "Delete Profile"
-	dialog.dialog_text = ("Permanently delete '%s'?\n\nThis erases your unlocked cards, "
-		+ "custom decks, custom cards, and doubloons.\n"
-		+ "This cannot be undone.") % _profile().get_username()
-	dialog.ok_button_text = "Delete Forever"
-	dialog.get_cancel_button().text = "Cancel"
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Delete Profile",
+		("Permanently delete '%s'?\n\nThis erases your unlocked cards, custom decks, custom cards, "
+		+ "and doubloons.\nThis cannot be undone.") % _profile().get_username(),
+		"Delete Forever", "Cancel")
 	add_child(dialog)
 	dialog.confirmed.connect(_profile().delete_active_profile)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered()
+	dialog.popup()
 
 # ---------------------------------------------------------------------------
 # Back button (identical to the Campaign menu's)
