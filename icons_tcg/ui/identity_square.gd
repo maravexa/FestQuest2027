@@ -3,6 +3,8 @@ class_name IdentitySquare
 extends PanelContainer
 
 signal identity_clicked(is_player: bool)
+signal identity_hovered(is_player: bool)
+signal identity_hover_exited()
 
 var _is_player: bool = true
 var _guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
@@ -40,6 +42,10 @@ func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
+	# Hover signals drive the direct-face attack preview (tracer + damage number) the same way board
+	# slots do, so aiming a held-up healer/recycler/conjurer at the player square reads identically.
+	mouse_entered.connect(func() -> void: identity_hovered.emit(_is_player))
+	mouse_exited.connect(func() -> void: identity_hover_exited.emit())
 	resized.connect(_on_resized)
 	_resize_timer = Timer.new()
 	_resize_timer.one_shot = true

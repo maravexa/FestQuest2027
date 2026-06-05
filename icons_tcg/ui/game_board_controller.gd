@@ -21,6 +21,8 @@ signal board_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_hover_exited()
 signal board_background_clicked()
 signal identity_clicked(is_player: bool)
+signal identity_hovered(is_player: bool)
+signal identity_hover_exited()
 signal deck_clicked(is_player: bool)
 signal graveyard_clicked(is_player: bool)
 
@@ -216,6 +218,8 @@ func _build_back_row(p_is_player: bool) -> HBoxContainer:
 	identity.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	identity.size_flags_stretch_ratio = 1.0
 	identity.identity_clicked.connect(_on_identity_clicked)
+	identity.identity_hovered.connect(_on_identity_hovered)
+	identity.identity_hover_exited.connect(_on_identity_hover_exited)
 
 	var slots: Array[CardSlot] = []
 	for i: int in range(Constants.BACK_ROW_SIZE):
@@ -916,6 +920,12 @@ func _on_slot_hover_exited(_slot_index: int, _is_front_row: bool, _is_player: bo
 
 func _on_identity_clicked(p_is_player: bool) -> void:
 	identity_clicked.emit(p_is_player)
+
+func _on_identity_hovered(p_is_player: bool) -> void:
+	identity_hovered.emit(p_is_player)
+
+func _on_identity_hover_exited() -> void:
+	identity_hover_exited.emit()
 
 func _on_deck_clicked(p_is_player: bool) -> void:
 	deck_clicked.emit(p_is_player)
