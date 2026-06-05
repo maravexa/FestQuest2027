@@ -45,6 +45,13 @@ damage/heal amount is shown as a large `FloatingCombatText` number *on the targe
 committed-hit floating number, the hover-preview number on each affected creature, and the
 end-of-combat direct-attack total on the opponent's identity square (below).
 
+**Signed hover-preview numbers.** During targeting (creature attack, special, or gear equip) every
+previewed number is signed so the player reads the action's effect from the sign alone: damage shows
+`-N` (in the attack element's colour — including a green `-N` when a HEAL attack damages an undead),
+healing shows `+N` green, and a buff shows one or more stat-coloured `+N` tokens (see below). The
+end-of-combat direct-attack total is likewise shown as a white `-N`. Committed-hit numbers (the
+real, animated floating texts) are unsigned and unchanged.
+
 **Special tracer colour.** A special card's `TCGCardInstance` reports `PHYSICAL` from
 `get_active_element()` (it has no `attack_ability`), so the committed special-damage tracer/number can
 NOT derive its element from the caster. Instead `SpecialResolver._apply_resisted_damage` stamps the
@@ -58,8 +65,8 @@ tracer colour in sync with the hover-preview tracer (which already reads `SPECIA
 When the combat phase ends with no enemy creatures left to defend, all remaining attackers can strike
 the opponent directly (`COMBAT_ARROW_PREVIEW`). Persistent tracers run from each toggled-ON attacker to
 the opponent's identity square, and a single large white `FloatingCombatText` preview number on that
-square shows the **summed** damage about to land (Σ `get_effective_attack()` per remaining combat turn
-across all ON attackers). It recomputes whenever the player toggles an attacker on/off or right-clicks
+square shows the **summed** damage about to land as a `-N` (Σ `get_effective_attack()` per remaining
+combat turn across all ON attackers). It recomputes whenever the player toggles an attacker on/off or right-clicks
 to flip a stance — both routes funnel through `_draw_attack_arrows` → `_update_face_damage_preview` — so
 the player always sees exactly how much they're committing. It clears on preview teardown
 (`_clear_attack_arrows`), and hover-exit is guarded against wiping it (it shares the preview-text
@@ -81,14 +88,16 @@ With an attacker selected, hovering a target previews the *whole* hit before com
   combat log).
 - **Floating numbers** — `FloatingCombatText.set_preview_text()` draws a large, static (non-floating,
   non-fading) outlined number on each affected creature in the same style as the live damage/heal/dodge
-  numbers. This makes SPLASH spread legible at a glance.
+  numbers (damage `-N`, heal `+N`). This makes SPLASH spread legible at a glance. Each entry is either
+  a single coloured token (`text` + `color`) or a `segments` array of `{text, color}` drawn side by
+  side — the latter renders a multi-stat buff as several differently coloured `+N` tokens at once.
 
 **Healing vs. damage colour rule.** A hit is treated as *healing* whenever its net result restores HP —
 HEAL element on the living, **and ROTBORN transmuting incoming poison into healing** (`preview_attack`
 reports the transmute as `is_heal`), plus any future damage→heal interaction. Healing paints the square
 **green** (`heal_living`), the tracer green (HEAL element), and a green `+N`. Anything that applies damage
-paints the square **red** (`valid_target`) and colours the tracer/number by the attack element — even when
-resistances or shields trim the landed amount to 0.
+paints the square **red** (`valid_target`) and colours the tracer/number (`-N`) by the attack element — even
+when resistances or shields trim the landed amount to 0.
 
 ## Special Targeting
 
@@ -119,10 +128,22 @@ the same red/green square + floating-number treatment as the creature-attack hov
 affected creature with a previewable damage/heal number it: colours that creature's tracer green (net
 healing, incl. ROTBORN transmuting a poison special) or by the damage element; paints its square green
 (`heal_living`) / red (`valid_target`), tracked in `_hover_highlight_overrides` and restored via
-`_base_special_highlight_map` on hover move/clear; and draws a green `+N` / element-coloured number on
-it. Faces and non-numbered effects (buffs, stuns, dispels, dynamic sacrifices) get no number. The
-multiplayer **client keeps the simpler single-colour tracers** (no live match manager to resolve the
-square-restore against), so this path is gated to `not is_viewer`.
+`_base_special_highlight_map` on hover move/clear; and draws a green `+N` / element-coloured `-N` number
+on it. **Buff specials** (Fortify, War Drums, Iron Chef, …) keep the green tracer + green square and add
+one stat-coloured `+N` token per buffed stat (HP green, DMG red, SHD blue, SPD purple, anything else —
+dodge/resist — white); multi-stat buffs draw several tokens side by side. The buff amounts live in
+`SpecialResolver.SPECIAL_PREVIEW`'s `buffs` field (Conscription's `minions_only` skips Icons), surfaced
+by `get_special_preview()` as `{is_buff, buffs}` entries and coloured by `_buff_preview_segments()`.
+Faces and non-numbered effects (stuns, dispels, dynamic sacrifices) get no number. The multiplayer
+**client keeps the simpler single-colour tracers** (no live match manager to resolve the square-restore
+against), so this path is gated to `not is_viewer`.
+
+**Gear equip hover (host / single-player).** Aiming a gear card and hovering a legal equip target draws
+a green tracer from the player square plus the gear's stat buffs as stat-coloured `+N` tokens
+(`_update_gear_hover_preview` → `_gear_buff_list` off the gear's Stats section + any gear-ability
+`health_modifier`). A MAX_HEAL consumable adds a green `+N` heal; an offensive poison potion thrown at an
+enemy shows a poison `-N`. It reuses the same `FloatingCombatText` segments and clears through
+`_clear_hover_damage_preview`; the resting `gear_valid` highlight is left untouched (no override map).
 
 ### Special Number Migration (status + plan)
 

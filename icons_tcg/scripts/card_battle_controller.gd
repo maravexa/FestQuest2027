@@ -1625,6 +1625,36 @@ func _get_floating_text_color(element: Constants.ElementType) -> Color:
 		_:
 			return Color.WHITE
 
+## Colour for a buff-preview "+N" token, by the stat being buffed (matching the board stat bar:
+## HP green, DMG red, SHD blue, SPD purple). Anything else — dodge chance, resistances, etc. — is
+## white. Mirrors the stat names passed to TCGCardInstance.apply_buff().
+func _buff_stat_color(stat: String) -> Color:
+	match stat:
+		"attack":
+			return Constants.STAT_COLORS.dmg
+		"defense", "shield":
+			return Constants.STAT_COLORS.shd
+		"hp":
+			return Constants.STAT_COLORS.hp
+		"speed":
+			return Constants.STAT_COLORS.spd
+		_:
+			return Color.WHITE
+
+## Builds the stat-coloured "+N" tokens for a buff hover preview. `buffs` is the SPECIAL_PREVIEW /
+## gear stat list (each { stat, amount, is_percent? }); a special/gear that buffs several stats at
+## once yields several tokens, drawn side by side by FloatingCombatText. Non-positive amounts are
+## skipped. Returns [] when nothing previewable remains (caller then shows no number).
+func _buff_preview_segments(buffs: Array) -> Array[Dictionary]:
+	var segments: Array[Dictionary] = []
+	for b: Dictionary in buffs:
+		var amount: int = int(b["amount"])
+		if amount <= 0:
+			continue
+		var token: String = ("+%d%%" % amount) if b.get("is_percent", false) else ("+%d" % amount)
+		segments.append({"text": token, "color": _buff_stat_color(String(b["stat"]))})
+	return segments
+
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
 # ---------------------------------------------------------------------------
@@ -2377,7 +2407,7 @@ func _update_face_damage_preview(face_pos: Vector2, total_damage: int) -> void:
 		return
 	var entries: Array[Dictionary] = [{
 		"global_pos": face_pos,
-		"text": str(total_damage),
+		"text": "-%d" % total_damage,
 		"color": Color.WHITE,
 		"size_multiplier": 1.5,
 	}]
@@ -2772,6 +2802,15 @@ func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> v
 		_update_special_hover_preview(creature, _selected_card, match_manager.board_state, true)
 		return
 
+	# While aiming a gear card, hovering an equip target previews the stat buffs it grants — a green
+	# tracer from the player square plus stat-coloured "+N" tokens (offensive poison potions show a
+	# poison "-N" instead), mirroring the special-targeting hover.
+	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
+			and _selected_card != null \
+			and _selected_card.definition.card_class == Constants.CardClass.GEAR:
+		_update_gear_hover_preview(creature)
+		return
+
 	# Suppress the card info preview during the other active selection states — it
 	# would distract from targeting.
 	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
@@ -2913,7 +2952,7 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) ->
 				number_entries.append({"global_pos": hit["pos"], "text": "+%d" % amount, "color": Color("#44FF44")})
 			else:
 				var hit_element: Constants.ElementType = hit["element"]
-				number_entries.append({"global_pos": hit["pos"], "text": str(amount),
+				number_entries.append({"global_pos": hit["pos"], "text": "-%d" % amount,
 					"color": _get_floating_text_color(hit_element)})
 	if _floating_combat_text != null:
 		_floating_combat_text.set_preview_text(number_entries)
@@ -3042,19 +3081,29 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 				continue
 			if preview_by_creature.has(creature):
 				var hit: Dictionary = preview_by_creature[creature]
-				var is_heal: bool = hit["is_heal"]
-				var hit_element: Constants.ElementType = hit.get("element", default_element)
-				tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
-				# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
-				# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
-				_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
-				_hover_highlight_overrides.append(creature)
-				var amount: int = hit["amount"]
-				if amount > 0:
-					if is_heal:
-						number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
-					else:
-						number_entries.append({"global_pos": to_pos, "text": str(amount), "color": _get_floating_text_color(hit_element)})
+				if hit.get("is_buff", false):
+					# Buff special: green tracer (default_element is already HEAL for ally buffs) and a
+					# green square, with one stat-coloured "+N" token per buffed stat (multiple tokens
+					# for multi-stat buffs like Iron Chef / War Drums). Untracked stats show no token.
+					_game_board.highlight_valid_targets([creature], "heal_living")
+					_hover_highlight_overrides.append(creature)
+					var buff_segments: Array[Dictionary] = _buff_preview_segments(hit["buffs"])
+					if not buff_segments.is_empty():
+						number_entries.append({"global_pos": to_pos, "segments": buff_segments})
+				else:
+					var is_heal: bool = hit["is_heal"]
+					var hit_element: Constants.ElementType = hit.get("element", default_element)
+					tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
+					# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
+					# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
+					_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
+					_hover_highlight_overrides.append(creature)
+					var amount: int = hit["amount"]
+					if amount > 0:
+						if is_heal:
+							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
+						else:
+							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": _get_floating_text_color(hit_element)})
 		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element})
 	if not arrows.is_empty():
 		_attack_arrows_overlay.set_preview_arrows(arrows)
@@ -3075,6 +3124,76 @@ func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
 	if special_ability != null:
 		return special_ability.element
 	return Constants.ElementType.PHYSICAL
+
+## Previews what equipping the selected gear onto the hovered creature would grant: a tracer from the
+## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,
+## anything else white) for every stat the gear boosts — several tokens at once for multi-stat gear.
+## A MAX_HEAL consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
+## a poison "-N" on the enemy it's thrown at. No-op (and clears) when the hovered square isn't a legal
+## equip target. Host / single-player only (the hover dispatch already excludes viewers).
+func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
+	_clear_hover_damage_preview()
+	if _attack_arrows_overlay == null or _selected_card == null or creature == null:
+		return
+	if not creature.is_alive() or creature.gear_equipped_this_turn or creature.is_untargetable():
+		return
+	var gear_def: CardDefinition = _selected_card.definition
+	var ga: CardAbility = gear_def.get_gear_ability()
+	var is_poison_potion: bool = gear_def.subclass.to_lower() == "potion" \
+		and ga != null and ga.element == Constants.ElementType.POISON
+	# Gear equips onto the player's own creatures; only an offensive poison potion may target an enemy
+	# (mirrors _highlight_equip_targets / the equip click handler).
+	if not creature.controller_is_player and not is_poison_potion:
+		return
+
+	var origin: Vector2 = _game_board.get_identity_global_center(true)
+	var to_pos: Vector2 = _game_board.get_card_global_center(creature)
+	if origin == Vector2.ZERO or to_pos == Vector2.ZERO:
+		return
+
+	var tracer_element: Constants.ElementType = Constants.ElementType.HEAL
+	var segments: Array[Dictionary] = []
+	if is_poison_potion:
+		# Offensive consumable: poison-coloured "-N" for the stacks it applies to the target.
+		tracer_element = Constants.ElementType.POISON
+		var stacks: int = ga.damage_modifier if ga != null else 0
+		if stacks > 0:
+			segments.append({"text": "-%d" % stacks, "color": _get_floating_text_color(Constants.ElementType.POISON)})
+	else:
+		# Stat buffs come straight off the gear's Stats section (+ any gear-ability health_modifier).
+		segments = _buff_preview_segments(_gear_buff_list(gear_def))
+		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".
+		if ga != null and ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
+			var heal_amt: int = ga.damage_modifier
+			if creature.has_keyword(&"CHEF_MASTERY"):
+				heal_amt *= 2
+			segments.append({"text": "+%d" % heal_amt, "color": Color("#44FF44")})
+
+	var arrows: Array[Dictionary] = [
+		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]
+	_attack_arrows_overlay.set_preview_arrows(arrows)
+	if _floating_combat_text != null and not segments.is_empty():
+		var number_entries: Array[Dictionary] = [{"global_pos": to_pos, "segments": segments}]
+		_floating_combat_text.set_preview_text(number_entries)
+
+## The stat buffs a gear card grants its holder, drawn from the gear's Stats section plus any
+## health_modifier on its gear ability (the same sources _apply_gear_stat_bonuses uses). Each entry
+## is { stat, amount } for _buff_preview_segments; only non-zero stats are listed.
+func _gear_buff_list(gear_def: CardDefinition) -> Array:
+	var list: Array = []
+	if gear_def.attack != 0:
+		list.append({"stat": "attack", "amount": gear_def.attack})
+	if gear_def.defense != 0:
+		list.append({"stat": "defense", "amount": gear_def.defense})
+	if gear_def.speed != 0:
+		list.append({"stat": "speed", "amount": gear_def.speed})
+	var hp_gain: int = gear_def.hp
+	var ga: CardAbility = gear_def.get_gear_ability()
+	if ga != null and ga.health_modifier != 0:
+		hp_gain += ga.health_modifier
+	if hp_gain != 0:
+		list.append({"stat": "hp", "amount": hp_gain})
+	return list
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if is_viewer:
