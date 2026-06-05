@@ -171,8 +171,8 @@ static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
 	return ga != null and ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0
 
 ## Scores attaching an offensive poison potion to ENEMY creatures. The AI's enemies are the
-## player's creatures (side `true`). ROTBORN (poison-immune) and ANTIDOTE (blocks poison
-## stacks) targets are skipped — the potion would be wasted on them.
+## player's creatures (side `true`). ROTBORN (heals from poison), UNDEAD (poison-immune), and
+## ANTIDOTE (blocks poison stacks) targets are skipped — the potion would be wasted on them.
 static func _score_offensive_potion(
 	gear_card: TCGCardInstance,
 	hand_index: int,
@@ -190,8 +190,8 @@ static func _score_offensive_potion(
 			continue
 		if enemy.is_untargetable():
 			continue  # UNTARGETABLE (e.g. Burrow) — the potion can't be attached to it
-		if enemy.has_keyword(&"ROTBORN") or enemy.has_keyword(&"ANTIDOTE"):
-			continue  # immune to / blocks poison — no value
+		if enemy.has_keyword(&"ROTBORN") or enemy.is_immune_to_poison() or enemy.has_keyword(&"ANTIDOTE"):
+			continue  # ROTBORN heals from poison, undead are immune, ANTIDOTE blocks it — no value
 
 		# Poison is true damage that bypasses shields, so value scales with the stack count and
 		# with how much HP the target has to grind through. Already-poisoned targets are worth

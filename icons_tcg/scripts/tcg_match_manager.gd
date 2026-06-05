@@ -631,8 +631,9 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 
 ## A POISON-element potion (Health Poison) is consumed the instant it's equipped: it does not
 ## persist on the target. The poison stack was already applied a single time by
-## equip_gear() -> _apply_gear_stat_bonuses() (which also honours ROTBORN immunity), so here we
-## only surface the resulting count to the UI, clear the slot, and graveyard the spent potion.
+## equip_gear() -> _apply_gear_stat_bonuses() (which honours undead immunity; ROTBORN holders
+## accrue the stack and heal from it), so here we only surface the resulting count to the UI,
+## clear the slot, and graveyard the spent potion.
 ## Applying stacks again here would double them. No-op for all non-poison gear. Shared by the
 ## player's request_equip_gear() and the AI's equip action in _run_ai_play_phase().
 func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_card: TCGCardInstance) -> void:
@@ -1615,13 +1616,31 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		resisted_total += before_high_heat - effective_damage
 		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
-	# Step 7: ROTBORN — target immune to poison (zero damage, no stacks)
-	if target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON:
+	# Step 7: POISON — ROTBORN transmutes the hit into healing; other UNDEAD are immune (zero
+	# damage, no stacks). Poison only affects the living.
+	if attack_element == Constants.ElementType.POISON and (target.transmutes_poison() or target.is_immune_to_poison()):
+		if target.transmutes_poison():
+			var heal_amount: int = mini(effective_damage, maxi(0, target.max_hp - target.current_hp))
+			if heal_amount > 0:
+				target.current_hp += heal_amount
+				_record_healing(target, heal_amount)
+			var heal_text: String
+			if heal_amount > 0:
+				heal_text = "ROTBORN: %s transmutes poison into %d HP!" % [target.definition.card_name, heal_amount]
+			else:
+				heal_text = "ROTBORN: %s absorbs the poison (already at full HP)!" % target.definition.card_name
+			var heal_result: Dictionary = {
+				"dodged": false, "shield_absorbed": 0, "hp_lost": 0,
+				"killed": false, "overkill": 0, "total_damage": 0, "immune": true, "healed": heal_amount,
+				"keyword_events": [{"keyword": "ROTBORN", "text": heal_text}],
+			}
+			attack_resolved.emit(attacker, target, heal_result)
+			return
 		_record_resisted(target, effective_damage)
 		var immune_result: Dictionary = {
 			"dodged": false, "shield_absorbed": 0, "hp_lost": 0,
 			"killed": false, "overkill": 0, "total_damage": 0, "immune": true,
-			"keyword_events": [{"keyword": "ROTBORN", "text": "ROTBORN: %s is immune to poison!" % target.definition.card_name}],
+			"keyword_events": [{"keyword": "UNDEAD", "text": "%s is undead — immune to poison!" % target.definition.card_name}],
 		}
 		attack_resolved.emit(attacker, target, immune_result)
 		return
@@ -1727,8 +1746,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
 	var _active_ability: CardAbility = attacker.get_active_ability()
 	if _active_ability != null:
-		# ROTBORN blocks poison stack application; FIRE_IMMUNE blocks fire stack application
-		var skip_element: bool = (target.has_keyword(&"ROTBORN") and attack_element == Constants.ElementType.POISON) \
+		# UNDEAD block poison stack application (ROTBORN accrues & heals instead); FIRE_IMMUNE
+		# blocks fire stack application. (Poison attacks on undead/ROTBORN already return at
+		# Step 7, so this guards only the residual/non-attack-element cases.)
+		var skip_element: bool = (target.is_immune_to_poison() and attack_element == Constants.ElementType.POISON) \
 			or (target.has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE)
 		if not skip_element:
 			var proc_chance: int = _active_ability.elemental_chance
@@ -1751,11 +1772,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 		_emit_element_stack(target, Constants.ElementType.FIRE, fire_count)
 
-	# POISON_BLADES: apply 1 poison stack to target on hit (ROTBORN immune)
-	if _find_keyword_ability(attacker, &"POISON_BLADES") != null and not target.has_keyword(&"ROTBORN"):
+	# POISON_BLADES: apply 1 poison stack to target on hit. apply_element_stack() self-guards
+	# undead immunity (no stack accrues); ROTBORN still stacks and heals from it on tick. Only
+	# surface the pip to the UI when a stack was actually applied.
+	if _find_keyword_ability(attacker, &"POISON_BLADES") != null:
+		var poison_before: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
 		target.apply_element_stack(Constants.ElementType.POISON, 1)
 		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
-		_emit_element_stack(target, Constants.ElementType.POISON, poison_count)
+		if poison_count > poison_before:
+			_emit_element_stack(target, Constants.ElementType.POISON, poison_count)
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
@@ -2304,6 +2329,9 @@ func _execute_end_phase() -> void:
 		if not card.is_alive():
 			continue
 		var poison_result: Dictionary = EffectElements.resolve_poison_tick(card)
+		# ROTBORN transmutes the tick into healing — fold it into lifetime healing stats.
+		if poison_result.get("healed", 0) > 0:
+			_record_healing(card, poison_result["healed"])
 		if poison_result["stacks"] > 0:
 			poison_tick.emit(card, poison_result["stacks"], poison_result)
 

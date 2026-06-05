@@ -32,6 +32,7 @@ card_class = 0
 subclass = "Elemental"
 faction = 5
 hp = 5
+attack = 2
 defense = 2
 keywords = Array[StringName]([&"ROTBORN"])
 attack_ability = SubResource("CardAbility_1")

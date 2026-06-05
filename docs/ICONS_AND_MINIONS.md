@@ -32,7 +32,7 @@ Rarity-colored type row on hand cards: bronze=Common, silver(#999999)=Odd, gold(
 
 Floating hover panel. Background: guild color darkened 80% at 88% opacity. Border: 3px vibrant guild color. Max: 40% viewport width, 55% height. mouse_filter = IGNORE.
 
-Layout: Stats → sub-labels → Full Art → Card Name (same size/weight as ATK/DEF/CLASS) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
+Layout: Stats → sub-labels → Full Art → Card Name row (name centered; a Living Type badge docked at the far right — melee glyph for Living, ranged glyph for Undead, on the same light-grey background as the ATK/DEF attack-type icons; hidden for GEAR/SPECIAL and Mech) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
 ## Attack Arrows
 
@@ -72,7 +72,7 @@ inst (or `-1` for AoE / face) to the host, which validates and resolves it like 
 4b. BEAST_WHISPERER: ×1.5 if target subclass is Beast
 5. BOUNTY_HUNTER: +1 if target is Icon
 6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
-7. ROTBORN: immune if target has ROTBORN and element is POISON
+7. POISON: ROTBORN transmutes the hit into healing (heals by the effective damage); other UNDEAD are immune (0 damage). Poison only affects the living.
 8. UNDEAD physical resistance: ×0.5 if target undead and element PHYSICAL
 8b. HEAL vs living = healing (CHEF_MASTERY doubles)
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)

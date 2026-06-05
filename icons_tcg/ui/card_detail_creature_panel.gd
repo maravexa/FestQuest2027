@@ -30,6 +30,8 @@ var _dmg_sub: Label = null
 var _shd_sub: Label = null
 var _spd_sub: Label = null
 var _card_name_label: Label = null
+var _living_type_icon: TextureRect = null
+var _living_type_icon_bg: PanelContainer = null
 var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
 var _atk_ability_cell: PanelContainer = null
@@ -249,6 +251,14 @@ func _build_detail_vbox() -> VBoxContainer:
 	_name_panel.add_theme_stylebox_override("panel", name_default_style)
 	bottom_half.add_child(_name_panel)
 
+	# Name row — card name fills, with the Living Type icon docked at the far right.
+	var name_row: HBoxContainer = HBoxContainer.new()
+	name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	name_row.add_theme_constant_override("separation", 4)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_panel.add_child(name_row)
+
 	_card_name_label = Label.new()
 	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_name_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -260,7 +270,30 @@ func _build_detail_vbox() -> VBoxContainer:
 	_card_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_card_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name_panel.add_child(_card_name_label)
+	name_row.add_child(_card_name_label)
+
+	# Living Type badge: melee glyph for Living, ranged glyph for Undead. Light-grey background
+	# panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures and
+	# Mech. Square size set in _scale_fonts(). Sits flush against the right edge of the name line.
+	_living_type_icon_bg = PanelContainer.new()
+	_living_type_icon_bg.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_living_type_icon_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_living_type_icon_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lt_bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	lt_bg_style.bg_color = Color(0.82, 0.82, 0.82, 0.9)
+	lt_bg_style.set_corner_radius_all(3)
+	lt_bg_style.set_content_margin_all(2)
+	_living_type_icon_bg.add_theme_stylebox_override("panel", lt_bg_style)
+	_living_type_icon_bg.visible = false
+	name_row.add_child(_living_type_icon_bg)
+
+	_living_type_icon = TextureRect.new()
+	_living_type_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_living_type_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_living_type_icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_living_type_icon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_living_type_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_living_type_icon_bg.add_child(_living_type_icon)
 
 	# ATK/DEF ability row — 40% of bottom half, split 50/50 horizontally
 	var atk_def_row: HBoxContainer = HBoxContainer.new()
@@ -420,8 +453,14 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 			lbl.add_theme_font_size_override("font_size", sub_size)
 
 	# Card name
+	var name_size: int = int(card_height * 0.035)
 	if _card_name_label:
-		_card_name_label.add_theme_font_size_override("font_size", int(card_height * 0.035))
+		_card_name_label.add_theme_font_size_override("font_size", name_size)
+
+	# Living Type badge — a square sized to the name line, docked at its far right.
+	if _living_type_icon_bg:
+		var lt_box: float = maxf(float(name_size) * 1.4, 16.0)
+		_living_type_icon_bg.custom_minimum_size = Vector2(lt_box, lt_box)
 
 	# Ability text (RichTextLabel uses normal_font_size)
 	var ability_size: int = int(card_height * 0.022)
@@ -475,6 +514,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Card name
 	_card_name_label.text = card.definition.card_name
+	_update_living_type_icon(card)
 
 	# Art
 	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
@@ -509,6 +549,27 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	_update_flavor_text(card)
 	_update_type_rarity(card)
+
+## Sets the Living Type badge on the name line: the melee glyph for Living creatures and the
+## ranged glyph for Undead. Uses the instance's effective living type so runtime conversions
+## (Necromancy / Grave Robbing) are reflected. Hidden for non-creature cards (GEAR / SPECIAL)
+## and Mech, which have no living/undead distinction to communicate.
+func _update_living_type_icon(card: TCGCardInstance) -> void:
+	if _living_type_icon == null or _living_type_icon_bg == null:
+		return
+	var card_class: Constants.CardClass = card.definition.card_class
+	var is_creature: bool = card_class == Constants.CardClass.ICON or card_class == Constants.CardClass.MINION
+	var tex: Texture2D = null
+	if is_creature:
+		match card.get_effective_living_type():
+			Constants.LivingType.LIVING:
+				tex = Constants.get_attack_type_icon(Constants.AttackType.MELEE)
+			Constants.LivingType.UNDEAD:
+				tex = Constants.get_attack_type_icon(Constants.AttackType.RANGED)
+			_:
+				tex = null  # Mech (S27) — no living/undead glyph
+	_living_type_icon.texture = tex
+	_living_type_icon_bg.visible = tex != null
 
 func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
 	if board_state == null or _aura_section == null:

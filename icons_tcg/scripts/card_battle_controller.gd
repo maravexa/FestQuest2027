@@ -1199,9 +1199,17 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 			_spawn_dodge_text(_game_board.get_card_global_center(target))
 		_refresh_all()
 		return
-	# Handle immunity (ROTBORN)
+	# Handle immunity (UNDEAD/FIRE_IMMUNE) and ROTBORN poison transmutation (heals instead).
 	if result.get("immune", false):
 		_log_keyword_events(result)
+		var immune_heal: int = result.get("healed", 0)
+		if immune_heal > 0 and target != null and _floating_combat_text != null:
+			_floating_combat_text.spawn_text(
+				_game_board.get_card_global_center(target),
+				"+%d" % immune_heal,
+				Color("#44FF44"),
+				1.0
+			)
 		_refresh_all()
 		return
 
@@ -1487,6 +1495,15 @@ func _on_burn_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) 
 	_refresh_all()
 
 func _on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
+	# ROTBORN transmutes the poison tick into healing — show a green heal number instead.
+	var healed: int = result.get("healed", 0)
+	if healed > 0:
+		_combat_log.add_event("%s absorbs poison and heals %d HP" % [creature.definition.card_name, healed], "elements")
+		if _floating_combat_text != null:
+			var heal_pos: Vector2 = _game_board.get_card_global_center(creature)
+			_floating_combat_text.spawn_text(heal_pos, "+%d" % healed, Color("#44FF44"), 0.9)
+		_refresh_all()
+		return
 	var damage_dealt: int = result.get("hp_lost", 0)
 	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, damage_dealt], "elements")
 	if _floating_combat_text != null and damage_dealt > 0:
