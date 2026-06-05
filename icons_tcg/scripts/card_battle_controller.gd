@@ -260,6 +260,8 @@ func _build_layout() -> void:
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.board_slot_right_clicked.connect(_on_board_slot_right_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
+	_game_board.identity_hovered.connect(_on_identity_hovered_preview)
+	_game_board.identity_hover_exited.connect(_on_identity_hover_exited_preview)
 	_game_board.board_background_clicked.connect(_cancel_current_selection)
 	_game_board.deck_clicked.connect(_on_deck_or_graveyard_clicked)
 	_game_board.graveyard_clicked.connect(_on_graveyard_clicked)
@@ -2931,6 +2933,57 @@ func _on_slot_hover_exited() -> void:
 	_card_preview.hide_preview()
 	_clear_hover_damage_preview()
 
+## Hovering an identity square while an attacker is selected and the board has no defenders previews
+## the direct face hit — the same translucent tracer, red square highlight, and floating damage number
+## the board-slot hover gives, so a held-up healer / recycler / conjurer reads identically when aimed
+## at the player square. No-op unless the opponent face is a legal direct target right now.
+func _on_identity_hovered_preview(p_is_player: bool) -> void:
+	if is_viewer:
+		return
+	if interaction_state != InteractionState.COMBAT_ATTACKER_SELECTED or selected_attacker == null:
+		return
+	if match_manager == null or match_manager.board_state == null:
+		return
+	# Only the OPPONENT face can be struck directly, and only while no enemy creature stands guard.
+	if p_is_player:
+		return
+	if not match_manager.board_state.get_valid_targets(selected_attacker, true).is_empty():
+		return
+	_update_face_hover_damage_preview()
+
+func _on_identity_hover_exited_preview() -> void:
+	# The end-of-combat arrow preview owns the same channels; _clear_hover_damage_preview already
+	# no-ops in that state, so this is safe to call unconditionally.
+	_clear_hover_damage_preview()
+
+## Draws the direct-face hit preview for the currently selected attacker: one translucent tracer per
+## remaining combat turn from the attacker to the opponent's identity square, the summed damage as a
+## white floating number on the face, and the face lit red — mirroring _draw_attack_arrows' face
+## accounting so the manual (held-up) route reads like the auto direct-attack preview.
+func _update_face_hover_damage_preview() -> void:
+	_clear_hover_damage_preview()
+	if _attack_arrows_overlay == null or selected_attacker == null:
+		return
+	var attacker: TCGCardInstance = selected_attacker
+	var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
+	var face_pos: Vector2 = _game_board.get_identity_global_center(false)
+	if attacker_pos == Vector2.ZERO or face_pos == Vector2.ZERO:
+		return
+	var damage: int = attacker.get_effective_attack()
+	var element: Constants.ElementType = attacker.get_active_element()
+	var turns: int = maxi(attacker.combat_turns_remaining, 1)
+	var arrows: Array[Dictionary] = []
+	# One tracer per remaining combat turn (multi-speed creatures show multiple lines), matching
+	# _draw_attack_arrows.
+	for _i: int in range(turns):
+		arrows.append({
+			"from_global": attacker_pos, "to_global": face_pos,
+			"damage": damage, "element": element,
+		})
+	_attack_arrows_overlay.set_preview_arrows(arrows)
+	_game_board.highlight_identity(false, "valid_target")
+	_update_face_damage_preview(face_pos, damage * turns)
+
 ## Draws translucent preview tracer(s) from the selected attacker to the hovered
 ## target — including SPLASH lines onto adjacent creatures and MOMENTUM hops when
 ## the hit would kill the target. No-op (and clears) if the hovered creature is not
@@ -3661,6 +3714,10 @@ func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bo
 func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
 	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
 	match_manager.board_state.get_hand(true).append(instance)
+	# refresh_full_board() repaints slots/identity/deck counts but NOT the hand — the hand is a
+	# separate area. Without _refresh_hand() the card lands in the data but never shows on screen,
+	# so the sandbox add appears to do nothing.
+	_refresh_hand()
 	_game_board.refresh_full_board()
 	_combat_log.add_event("DEBUG: Added %s to hand" % card_def.card_name, "warning")
 	_close_debug_menus()
@@ -3714,6 +3771,10 @@ func _on_sandbox_resurrect(card_def: CardDefinition, as_undead: bool) -> void:
 		graveyard.remove_at(found)
 
 	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, side_is_player)
+	# Flag the override so is_undead() / get_effective_living_type() honor the raised state — without
+	# this, both fall back to the definition's living type and a Living creature raised via Necromancy
+	# stays Living.
+	inst._living_type_overridden = true
 	inst.current_living_type = Constants.LivingType.UNDEAD if as_undead else Constants.LivingType.LIVING
 	inst.creature_state = Constants.CreatureState.AWAKE
 	inst.turns_until_active = 0
