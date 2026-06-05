@@ -32,6 +32,7 @@ var _spd_sub: Label = null
 var _card_name_label: Label = null
 var _living_type_icon: TextureRect = null
 var _living_type_icon_bg: PanelContainer = null
+var _living_type_spacer: Control = null
 var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
 var _atk_ability_cell: PanelContainer = null
@@ -259,6 +260,16 @@ func _build_detail_vbox() -> VBoxContainer:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_panel.add_child(name_row)
 
+	# Left spacer mirrors the Living Type badge's width so the centered name stays
+	# centered in the full line rather than in the leftover space beside the icon.
+	# Width is matched to the badge in _scale_fonts(); visibility tracks the badge.
+	_living_type_spacer = Control.new()
+	_living_type_spacer.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_living_type_spacer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_living_type_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_living_type_spacer.visible = false
+	name_row.add_child(_living_type_spacer)
+
 	_card_name_label = Label.new()
 	_card_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_name_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -272,7 +283,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(_card_name_label)
 
-	# Living Type badge: melee glyph for Living, ranged glyph for Undead. Light-grey background
+	# Living Type badge: heart glyph for Living, skull glyph for Undead. Light-grey background
 	# panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures and
 	# Mech. Square size set in _scale_fonts(). Sits flush against the right edge of the name line.
 	_living_type_icon_bg = PanelContainer.new()
@@ -458,9 +469,12 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		_card_name_label.add_theme_font_size_override("font_size", name_size)
 
 	# Living Type badge — a square sized to the name line, docked at its far right.
+	# The left spacer matches the badge width so the name stays centered in the full line.
 	if _living_type_icon_bg:
 		var lt_box: float = maxf(float(name_size) * 1.4, 16.0)
 		_living_type_icon_bg.custom_minimum_size = Vector2(lt_box, lt_box)
+		if _living_type_spacer:
+			_living_type_spacer.custom_minimum_size = Vector2(lt_box, 0.0)
 
 	# Ability text (RichTextLabel uses normal_font_size)
 	var ability_size: int = int(card_height * 0.022)
@@ -550,8 +564,8 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_update_flavor_text(card)
 	_update_type_rarity(card)
 
-## Sets the Living Type badge on the name line: the melee glyph for Living creatures and the
-## ranged glyph for Undead. Uses the instance's effective living type so runtime conversions
+## Sets the Living Type badge on the name line: the heart glyph for Living creatures and the
+## skull glyph for Undead. Uses the instance's effective living type so runtime conversions
 ## (Necromancy / Grave Robbing) are reflected. Hidden for non-creature cards (GEAR / SPECIAL)
 ## and Mech, which have no living/undead distinction to communicate.
 func _update_living_type_icon(card: TCGCardInstance) -> void:
@@ -559,17 +573,12 @@ func _update_living_type_icon(card: TCGCardInstance) -> void:
 		return
 	var card_class: Constants.CardClass = card.definition.card_class
 	var is_creature: bool = card_class == Constants.CardClass.ICON or card_class == Constants.CardClass.MINION
-	var tex: Texture2D = null
-	if is_creature:
-		match card.get_effective_living_type():
-			Constants.LivingType.LIVING:
-				tex = Constants.get_attack_type_icon(Constants.AttackType.MELEE)
-			Constants.LivingType.UNDEAD:
-				tex = Constants.get_attack_type_icon(Constants.AttackType.RANGED)
-			_:
-				tex = null  # Mech (S27) — no living/undead glyph
+	# Mech (S27) returns null from get_living_type_icon, leaving the badge hidden.
+	var tex: Texture2D = Constants.get_living_type_icon(card.get_effective_living_type()) if is_creature else null
 	_living_type_icon.texture = tex
 	_living_type_icon_bg.visible = tex != null
+	if _living_type_spacer != null:
+		_living_type_spacer.visible = tex != null
 
 func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
 	if board_state == null or _aura_section == null:

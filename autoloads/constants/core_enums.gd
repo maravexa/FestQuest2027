@@ -80,6 +80,15 @@ const ATTACK_TYPE_ICON: Dictionary = {
 	AttackType.RANGED: "res://assets/icons/icon_bow_ranged.png",
 }
 
+# ---------------------------------------------------------------------------
+# Living type → icon texture path (shown on the card detail name line so players
+# can tell a creature's Living/Undead state at a glance). Mech has no glyph.
+# ---------------------------------------------------------------------------
+const LIVING_TYPE_ICON: Dictionary = {
+	LivingType.LIVING: "res://assets/icons/icon_heart_living.png",
+	LivingType.UNDEAD: "res://assets/icons/icon_skull_undead.png",
+}
+
 enum LoreType {
 	RESEARCH_JOURNAL = 0,
 	CONCEPT_ART      = 1,
