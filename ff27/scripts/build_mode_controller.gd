@@ -1,0 +1,488 @@
+## BuildModeController — a lightweight in-world editor for the FF27 overworld.
+##
+## Toggled with the B key. While active the mouse is freed so the player can:
+##   • Right-click  → open/close the asset palette (a grid of square previews)
+##   • Left-click   → spawn the selected asset on the terrain under the cursor
+## A translucent "ghost" of the selected asset follows the cursor so the exact
+## placement is always visible before committing.
+##
+## The palette thumbnails are rendered live from each prop scene through a small
+## SubViewport, so no pre-baked preview images are required.
+class_name BuildModeController
+extends Node
+
+## Catalogue of placeable assets. `scale` matches how WorldBuilder sizes the same
+## prop so hand-placed objects read at the same scale as the procedurally scattered
+## ones.
+const ASSETS: Array[Dictionary] = [
+	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
+	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0},
+	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0},
+	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0},
+	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0},
+	{"id": &"bench", "name": "Bench", "scene": "res://ff27/scenes/props/bench.tscn", "scale": 1.0},
+	{"id": &"market_stall", "name": "Market Stall", "scene": "res://ff27/scenes/props/market_stall.tscn", "scale": 1.0},
+	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
+	{"id": &"sign_post", "name": "Sign Post", "scene": "res://ff27/scenes/props/sign_post.tscn", "scale": 1.0},
+	{"id": &"chest", "name": "Treasure Chest", "scene": "res://ff27/scenes/terminals/normal_chest.tscn", "scale": 1.5},
+]
+
+## Terrain (and previously-placed props) live on physics layer 1 — the placement
+## ray only cares about that layer.
+const TERRAIN_MASK: int = 1
+const THUMB_SIZE: int = 112
+const PALETTE_COLUMNS: int = 5
+
+## Whether build mode is currently engaged. Read by OverworldController so the
+## I-key (CyberGIRL) shortcut stands down while building.
+var active: bool = false
+
+var _selected_index: int = -1
+var _ghost: Node3D = null
+
+var _player: CharacterBody3D = null
+var _camera: Camera3D = null
+var _spawn_root: Node3D = null
+
+var _ui_layer: CanvasLayer = null
+var _status_label: Label = null
+var _palette_layer: CanvasLayer = null
+var _palette_panel: Control = null
+
+var _thumb_root: Node = null
+var _thumb_textures: Array[Texture2D] = []
+
+var _ghost_material: StandardMaterial3D = null
+
+
+func _ready() -> void:
+	_build_ghost_material()
+	# Defer setup one frame so the player/terrain are present in the tree.
+	call_deferred("_setup")
+
+
+func _setup() -> void:
+	_player = get_tree().get_first_node_in_group("player") as CharacterBody3D
+	if _player:
+		_camera = _player.get_node_or_null("CameraGimbal/CameraArm/Camera3D") as Camera3D
+
+	# A dedicated container keeps hand-placed objects (and the ghost) tidy and
+	# easy to clear or, later, serialise.
+	_spawn_root = Node3D.new()
+	_spawn_root.name = "BuildModeObjects"
+	get_parent().add_child(_spawn_root)
+
+	_build_thumbnails()
+	_build_ui()
+
+
+# ── Input ─────────────────────────────────────────────────────────────────────
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Paused means CyberGIRL (or another layer) is on top — stay out of the way.
+	if get_tree().paused:
+		return
+
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B:
+		_toggle_build_mode()
+		get_viewport().set_input_as_handled()
+		return
+
+	if not active:
+		return
+
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_toggle_palette()
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			# Clicks on the palette are consumed by the palette controls before
+			# reaching here; any left-click we see is a placement intent.
+			if not _palette_layer.visible:
+				_try_place()
+				get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if not active or get_tree().paused:
+		return
+	_update_ghost()
+
+
+# ── Mode toggle ───────────────────────────────────────────────────────────────
+
+func _toggle_build_mode() -> void:
+	active = not active
+	if active:
+		_enter_build_mode()
+	else:
+		_exit_build_mode()
+
+
+func _enter_build_mode() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _player and _player.has_method("set_build_mode_active"):
+		_player.set_build_mode_active(true)
+	_ui_layer.visible = true
+	_rebuild_ghost()
+	_update_status()
+
+
+func _exit_build_mode() -> void:
+	_palette_layer.visible = false
+	_ui_layer.visible = false
+	_clear_ghost()
+	if _player and _player.has_method("set_build_mode_active"):
+		_player.set_build_mode_active(false)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _toggle_palette() -> void:
+	_palette_layer.visible = not _palette_layer.visible
+	if _palette_layer.visible and _ghost:
+		_ghost.visible = false
+	_update_status()
+
+
+# ── Ghost preview ─────────────────────────────────────────────────────────────
+
+func _rebuild_ghost() -> void:
+	_clear_ghost()
+	if _selected_index < 0:
+		return
+	var inst: Node3D = _instantiate_asset(_selected_index)
+	if inst == null:
+		return
+	_make_ghostly(inst)
+	_ghost = inst
+	_ghost.visible = false
+	_spawn_root.add_child(_ghost)
+
+
+func _clear_ghost() -> void:
+	if _ghost:
+		_ghost.queue_free()
+		_ghost = null
+
+
+func _update_ghost() -> void:
+	if _ghost == null:
+		return
+	if _palette_layer.visible:
+		_ghost.visible = false
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		_ghost.visible = false
+		return
+	_ghost.visible = true
+	_anchor_to_ground(_ghost, hit.position)
+
+
+## Strips collision and recolours every mesh so the instance reads as a
+## semi-transparent placement hint rather than a solid object.
+func _make_ghostly(root: Node3D) -> void:
+	# A ghost is decoration only — drop any gameplay script (e.g. the chest's
+	# terminal logic) so it never registers interactions or save state.
+	root.set_script(null)
+	for node: Node in _iter_descendants(root):
+		if node is CollisionObject3D:
+			(node as CollisionObject3D).collision_layer = 0
+			(node as CollisionObject3D).collision_mask = 0
+		elif node is CollisionShape3D:
+			(node as CollisionShape3D).disabled = true
+		elif node is MeshInstance3D:
+			(node as MeshInstance3D).material_override = _ghost_material
+
+
+func _build_ghost_material() -> void:
+	_ghost_material = StandardMaterial3D.new()
+	_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ghost_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ghost_material.albedo_color = Color(0.3, 0.85, 1.0, 0.45)
+
+
+# ── Placement ─────────────────────────────────────────────────────────────────
+
+func _try_place() -> void:
+	if _selected_index < 0:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	var inst: Node3D = _instantiate_asset(_selected_index)
+	if inst == null:
+		return
+	# Placed assets are decoration: drop any gameplay script (e.g. the chest's
+	# terminal/save logic) so build mode never spawns half-configured terminals.
+	# Solid collision is kept so the player can't walk through them.
+	inst.set_script(null)
+	_spawn_root.add_child(inst)
+	_anchor_to_ground(inst, hit.position)
+
+
+func _instantiate_asset(index: int) -> Node3D:
+	var entry: Dictionary = ASSETS[index]
+	var scene: PackedScene = load(entry.scene) as PackedScene
+	if scene == null:
+		push_warning("BuildModeController: could not load " + String(entry.scene))
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * float(entry.scale)
+	return inst
+
+
+## Casts from the camera through the cursor onto the terrain.
+func _raycast_terrain() -> Dictionary:
+	if _camera == null:
+		return {}
+	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
+	var from: Vector3 = _camera.project_ray_origin(mouse_pos)
+	var to: Vector3 = from + _camera.project_ray_normal(mouse_pos) * 2000.0
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
+	query.collision_mask = TERRAIN_MASK
+	if _player:
+		var exclude: Array[RID] = [_player.get_rid()]
+		query.exclude = exclude
+	return _camera.get_world_3d().direct_space_state.intersect_ray(query)
+
+
+## Drops `node` so the bottom of its visual bounds rests on `ground_pos`.
+## Mirrors WorldBuilder's anchoring so hand-placed props sit on the ground the
+## same way the scattered ones do — but reuses the ray hit we already have.
+func _anchor_to_ground(node: Node3D, ground_pos: Vector3) -> void:
+	var bottom_edge: float = _local_visual_aabb(node).position.y * node.scale.y
+	node.global_position = Vector3(ground_pos.x, ground_pos.y - bottom_edge, ground_pos.z)
+
+
+# ── Thumbnails ────────────────────────────────────────────────────────────────
+
+## Renders each asset to a small SubViewport once, exposing the live viewport
+## texture as the palette icon. UPDATE_WHEN_VISIBLE means they only cost frames
+## while the palette is actually on screen.
+func _build_thumbnails() -> void:
+	_thumb_root = Node.new()
+	_thumb_root.name = "BuildThumbnails"
+	add_child(_thumb_root)
+
+	for entry: Dictionary in ASSETS:
+		var sub: SubViewport = SubViewport.new()
+		sub.size = Vector2i(THUMB_SIZE, THUMB_SIZE)
+		sub.transparent_bg = true
+		sub.own_world_3d = true
+		sub.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		sub.msaa_3d = Viewport.MSAA_2X
+		_thumb_root.add_child(sub)
+
+		var env := WorldEnvironment.new()
+		var environment := Environment.new()
+		environment.background_mode = Environment.BG_CLEAR_COLOR
+		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		environment.ambient_light_color = Color(0.75, 0.75, 0.8)
+		environment.ambient_light_energy = 1.0
+		env.environment = environment
+		sub.add_child(env)
+
+		var light := DirectionalLight3D.new()
+		light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
+		sub.add_child(light)
+
+		var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
+		# Strip scripts before entering the tree so a scripted asset (the chest)
+		# doesn't run its _ready and register itself off-screen in this viewport.
+		inst.set_script(null)
+		inst.scale = Vector3.ONE * float(entry.scale)
+		sub.add_child(inst)
+
+		var cam := Camera3D.new()
+		sub.add_child(cam)
+		_frame_camera(cam, inst, float(entry.scale))
+
+		_thumb_textures.append(sub.get_texture())
+
+
+## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
+func _frame_camera(cam: Camera3D, inst: Node3D, asset_scale: float) -> void:
+	var local: AABB = _local_visual_aabb(inst)
+	var aabb := AABB(local.position * asset_scale, local.size * asset_scale)
+	var center: Vector3 = aabb.position + aabb.size * 0.5
+	var extent: float = maxf(maxf(aabb.size.x, aabb.size.y), aabb.size.z)
+
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = extent * 1.5 + 0.5
+	cam.near = 0.05
+	cam.far = extent * 6.0 + 50.0
+	var dir: Vector3 = Vector3(0.7, 0.55, 1.0).normalized()
+	cam.position = center + dir * (aabb.size.length() + 5.0)
+	cam.look_at(center, Vector3.UP)
+
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+func _build_ui() -> void:
+	# Status strip (always visible while building).
+	_ui_layer = CanvasLayer.new()
+	_ui_layer.name = "BuildHUD"
+	_ui_layer.visible = false
+	add_child(_ui_layer)
+
+	_status_label = Label.new()
+	_status_label.add_theme_font_size_override("font_size", 18)
+	_status_label.add_theme_color_override("font_color", Color(0.3, 0.95, 1.0))
+	_status_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_status_label.add_theme_constant_override("outline_size", 6)
+	# Full-width strip across the top; the text centres itself within it.
+	_status_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_status_label.offset_top = 16.0
+	_status_label.offset_bottom = 44.0
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ui_layer.add_child(_status_label)
+
+	# Asset palette (toggled with right-click).
+	_palette_layer = CanvasLayer.new()
+	_palette_layer.name = "BuildPalette"
+	_palette_layer.visible = false
+	add_child(_palette_layer)
+
+	# A full-rect CenterContainer gives the floating panel a real size and keeps
+	# it centred on screen (top-level Controls under a CanvasLayer are not laid
+	# out by a parent container otherwise).
+	var center_box := CenterContainer.new()
+	center_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Let clicks outside the panel fall through to _unhandled_input so right-click
+	# can still close the palette from anywhere on screen.
+	center_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_palette_layer.add_child(center_box)
+
+	_palette_panel = PanelContainer.new()
+	# The buttons (STOP) consume their own clicks; the panel itself passes the rest
+	# through so a right-click on its backdrop still toggles the palette closed.
+	_palette_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	center_box.add_child(_palette_panel)
+
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.08, 0.08, 0.12, 0.96)
+	panel_style.border_color = Color(0.3, 0.7, 0.85, 0.9)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(10)
+	panel_style.set_content_margin_all(18)
+	_palette_panel.add_theme_stylebox_override("panel", panel_style)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	_palette_panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Build Menu — choose an asset"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	var grid := GridContainer.new()
+	grid.columns = PALETTE_COLUMNS
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	vbox.add_child(grid)
+
+	for i in range(ASSETS.size()):
+		grid.add_child(_build_palette_cell(i))
+
+
+## One palette entry: a square preview button with the asset name beneath it.
+func _build_palette_cell(index: int) -> Control:
+	var entry: Dictionary = ASSETS[index]
+
+	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", 4)
+
+	var button := TextureButton.new()
+	button.custom_minimum_size = Vector2(THUMB_SIZE, THUMB_SIZE)
+	button.ignore_texture_size = true
+	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	button.texture_normal = _thumb_textures[index]
+	button.tooltip_text = entry.name
+
+	# A framed background so the transparent thumbnails read as cards.
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color(0.16, 0.16, 0.22, 1.0)
+	frame.border_color = Color(0.35, 0.35, 0.45, 1.0)
+	frame.set_border_width_all(1)
+	frame.set_corner_radius_all(6)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", frame)
+	panel.add_child(button)
+	cell.add_child(panel)
+
+	button.pressed.connect(_on_asset_selected.bind(index))
+
+	var label := Label.new()
+	label.text = entry.name
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.custom_minimum_size = Vector2(THUMB_SIZE, 0)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cell.add_child(label)
+
+	return cell
+
+
+func _on_asset_selected(index: int) -> void:
+	_selected_index = index
+	_palette_layer.visible = false
+	_rebuild_ghost()
+	_update_status()
+
+
+func _update_status() -> void:
+	if _status_label == null:
+		return
+	if _selected_index < 0:
+		_status_label.text = "BUILD MODE  •  Right-click: open palette  •  B: exit"
+	else:
+		var name_text: String = ASSETS[_selected_index].name
+		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Right-click: palette  •  B: exit" % name_text
+
+
+# ── Geometry helpers ──────────────────────────────────────────────────────────
+
+## Merged AABB of every MeshInstance3D under `root`, expressed in `root`'s local
+## space (excluding `root`'s own transform, so the asset's scale is applied by
+## the caller). Empty when the asset has no meshes.
+func _local_visual_aabb(root: Node3D) -> AABB:
+	var bounds: AABB
+	var have_bounds: bool = false
+	for node: Node in _iter_descendants(root):
+		if node is MeshInstance3D:
+			var mesh_inst: MeshInstance3D = node as MeshInstance3D
+			if mesh_inst.mesh == null:
+				continue
+			var mesh_aabb: AABB = _relative_transform(root, mesh_inst) * mesh_inst.get_aabb()
+			if have_bounds:
+				bounds = bounds.merge(mesh_aabb)
+			else:
+				bounds = mesh_aabb
+				have_bounds = true
+	return bounds
+
+
+## Transform mapping `descendant`'s local space into `root`'s local space.
+func _relative_transform(root: Node3D, descendant: Node3D) -> Transform3D:
+	var xform: Transform3D = Transform3D.IDENTITY
+	var current: Node3D = descendant
+	while current != null and current != root:
+		xform = current.transform * xform
+		current = current.get_parent() as Node3D
+	return xform
+
+
+## Depth-first list of `root` and all of its descendants.
+func _iter_descendants(root: Node) -> Array[Node]:
+	var nodes: Array[Node] = [root]
+	for child: Node in root.get_children():
+		nodes.append_array(_iter_descendants(child))
+	return nodes

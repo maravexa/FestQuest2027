@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" path="res://ff27/scenes/loot_popup.tscn" id="10_lootpopup"]
 [ext_resource type="Script" uid="uid://cfsbvhve3ibp3" path="res://ff27/scripts/map_manager.gd" id="11_mapmanager"]
 [ext_resource type="PackedScene" path="res://ff27/scenes/compass_bar.tscn" id="12_compassbar"]
+[ext_resource type="Script" path="res://ff27/scripts/build_mode_controller.gd" id="13_buildmode"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.3, 0.5, 0.9, 1)
@@ -109,6 +110,20 @@ grow_vertical = 0
 text = "Press I — CyberGIRL"
 horizontal_alignment = 1
 
+[node name="BuildPrompt" type="Label" parent="UILayer" unique_id=1488920847]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -32.0
+offset_right = 200.0
+grow_horizontal = 2
+grow_vertical = 0
+text = "Press B — Build Mode"
+horizontal_alignment = 1
+
 [node name="LootPopup" parent="." unique_id=631072375 instance=ExtResource("10_lootpopup")]
 
 [node name="MapManager" type="Node" parent="." unique_id=750368512]
@@ -119,3 +134,6 @@ script = ExtResource("11_mapmanager")
 [node name="OverworldController" type="Node" parent="." unique_id=1176884688]
 process_mode = 1
 script = ExtResource("3_controller")
+
+[node name="BuildModeController" type="Node" parent="." unique_id=1176884689]
+script = ExtResource("13_buildmode")
