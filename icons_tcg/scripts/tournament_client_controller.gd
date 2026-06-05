@@ -11,10 +11,10 @@
 ## After a contestant's match concludes they drop straight back into spectating the bracket — the
 ## leader's clear-active-players + next broadcast does that automatically.
 ##
-## SEAM (scaffold): the active contestant's LIVE play screen (relaying their seat to the leader's
-## refereed match) reuses the existing guest viewer path over NetMatchBridge — wiring it to the
-## leader's both-seats-remote match is the next step. Until then the active player sees a
-## "your match" banner. See docs/MULTIPLAYER_LAN.md.
+## LIVE MATCH: during PHASE_MATCH every non-leader peer mounts a `MultiplayerBattleViewController`
+## from the leader's broadcast match config. The two seated contestants get a playable board (input
+## relayed to the leader over NetMatchBridge); every other contestant watches the same board as a
+## spectator. The view reads its own seat from the config's seat→peer map. See docs/MULTIPLAYER_LAN.md.
 class_name TournamentClientController
 extends Control
 
@@ -28,6 +28,10 @@ var _bracket_view: TournamentBracketView = null
 var _banner: Label = null
 var _match_screen: Control = null
 var _match_label: Label = null
+
+## The live match view (this contestant's play screen when seated, or a spectator board otherwise),
+## mounted during PHASE_MATCH from the leader's broadcast match config. Null outside a match.
+var _match_view: MultiplayerBattleViewController = null
 
 func _ready() -> void:
 	_build_chrome()
@@ -102,6 +106,8 @@ func _rebuild_run(bracket: Dictionary) -> void:
 		e["is_player"] = int(e.get("peer_id", 0)) == my_id
 
 func _show_bracket(banner_text: String) -> void:
+	# Leaving the match screen (or never on it): drop any live match board and show the bracket.
+	_teardown_match_view()
 	_match_screen.visible = false
 	_bracket_view.visible = true
 	_banner.text = banner_text
@@ -109,19 +115,52 @@ func _show_bracket(banner_text: String) -> void:
 		_bracket_view.setup(_run)
 
 func _apply_match(active: Dictionary) -> void:
-	var my_id: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else -1
-	var a_peer: int = int(active.get("a_peer", 0))
-	var b_peer: int = int(active.get("b_peer", 0))
-	var am_playing: bool = my_id == a_peer or my_id == b_peer
-	if am_playing:
-		# SEAM: mount the guest play screen (CardBattleController viewer + NetMatchBridge input
-		# relay) here once the leader runs the both-seats-remote match.
+	var config: Dictionary = active.get("match_config", {})
+	if config.is_empty():
+		# No live config yet — show a brief banner until the match config arrives.
+		var my_id: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else -1
+		var a_peer: int = int(active.get("a_peer", 0))
+		var b_peer: int = int(active.get("b_peer", 0))
+		var am_playing: bool = my_id == a_peer or my_id == b_peer
+		_teardown_match_view()
 		_bracket_view.visible = false
 		_match_screen.visible = true
-		_banner.text = "YOUR MATCH"
-		_match_label.text = "Your match vs %s is starting." % _opponent_name(active, my_id)
-	else:
-		_show_bracket("Spectating: %s vs %s" % [String(active.get("a_name", "?")), String(active.get("b_name", "?"))])
+		if am_playing:
+			_banner.text = "YOUR MATCH"
+			_match_label.text = "Your match vs %s is starting." % _opponent_name(active, my_id)
+		else:
+			_banner.text = ""
+			_match_label.text = "Spectating: %s vs %s" % [String(active.get("a_name", "?")), String(active.get("b_name", "?"))]
+		return
+	# Mount the live battle view. It reads its own seat from the config's seat→peer map, so the two
+	# seated contestants get a playable board (input relayed up to the leader) while every other
+	# contestant watches the same board as a spectator.
+	_mount_match_view(config)
+
+## Stands up the live match view from the leader's broadcast config. Idempotent within a match (the
+## board itself updates over NetMatchBridge snapshots, not repeated tournament-state broadcasts).
+func _mount_match_view(config: Dictionary) -> void:
+	if _match_view != null and is_instance_valid(_match_view):
+		return
+	_bracket_view.visible = false
+	_match_screen.visible = false
+	_banner.text = ""
+	_match_view = MultiplayerBattleViewController.new()
+	_match_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_match_view.session = session
+	_match_view.config = config
+	# A contestant leaving the match board returns to spectating the bracket — the leader, not this
+	# client, ends the tournament.
+	_match_view.exit_requested.connect(_on_match_view_exit)
+	add_child(_match_view)
+
+func _on_match_view_exit() -> void:
+	_show_bracket("Spectating the bracket…")
+
+func _teardown_match_view() -> void:
+	if _match_view != null and is_instance_valid(_match_view):
+		_match_view.queue_free()
+	_match_view = null
 
 func _opponent_name(active: Dictionary, my_id: int) -> String:
 	if my_id == int(active.get("a_peer", 0)):

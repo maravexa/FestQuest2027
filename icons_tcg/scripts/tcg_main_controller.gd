@@ -305,6 +305,10 @@ func _ensure_mp_session() -> void:
 	_mp_session = MultiplayerSession.new()
 	_mp_session.name = String(MultiplayerSession.SESSION_NODE_NAME)
 	get_tree().root.call_deferred("add_child", _mp_session)
+	# Handle match/tournament start at the SESSION level (not just from the lobby) so a peer that
+	# connects mid-match — a live-joining or reconnecting spectator — is routed straight into the
+	# battle/tournament screen by the host's targeted start RPC, whatever screen they are on.
+	_mp_session.match_starting.connect(_on_mp_match_starting)
 	# Fires on every peer when the host starts a tournament (parallel to match_starting for 1v1).
 	_mp_session.tournament_starting.connect(_on_mp_tournament_starting)
 
@@ -353,7 +357,9 @@ func _show_multiplayer_lobby() -> void:
 	_mp_lobby_instance.session = _mp_session
 	add_child(_mp_lobby_instance)
 	_mp_lobby_instance.back_requested.connect(_on_mp_lobby_back)
-	_mp_lobby_instance.match_started.connect(_on_mp_match_started)
+	# The transition into the battle is driven by the session's match_starting (wired in
+	# _ensure_mp_session), so it works for a mid-match joiner too — the lobby's own match_started
+	# signal is left unconnected to avoid mounting the battle twice.
 
 func _on_mp_lobby_back() -> void:
 	if _mp_lobby_instance:
@@ -364,7 +370,15 @@ func _on_mp_lobby_back() -> void:
 		_mp_session.leave()
 	_show_multiplayer_browser()
 
-func _on_mp_match_started(config: Dictionary) -> void:
+## Fires on every peer when a 1v1 match starts — including, via a targeted RPC, a peer that joined
+## (or rejoined) mid-match. Mounts the battle view, tearing down whichever pre-match screen the peer
+## was on. Idempotent: ignored if the battle view is already up.
+func _on_mp_match_starting(config: Dictionary) -> void:
+	if _mp_battle_instance != null and is_instance_valid(_mp_battle_instance):
+		return  # already in the battle
+	if _mp_browser_instance:
+		_mp_browser_instance.queue_free()
+		_mp_browser_instance = null
 	if _mp_lobby_instance:
 		_mp_lobby_instance.queue_free()
 		_mp_lobby_instance = null
@@ -412,6 +426,11 @@ func _teardown_mp_tournament_bridge() -> void:
 func _on_mp_tournament_starting(_config: Dictionary) -> void:
 	if _mp_tournament_instance != null:
 		return  # already in a tournament screen
+	# Tear down whichever pre-tournament screen this peer was on (lobby normally; the browser too for
+	# a peer that connected mid-tournament and gets the targeted start before the lobby is built).
+	if _mp_browser_instance:
+		_mp_browser_instance.queue_free()
+		_mp_browser_instance = null
 	if _mp_lobby_instance:
 		_mp_lobby_instance.queue_free()
 		_mp_lobby_instance = null

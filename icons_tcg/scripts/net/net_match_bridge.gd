@@ -1,10 +1,10 @@
-## NetMatchBridge — the in-match networking SEAM for Icons & Minions LAN play.
+## NetMatchBridge — the in-match networking seam for Icons & Minions LAN play.
 ##
-## STATUS: SCAFFOLD. This file defines the wire contract and the integration points for the
-## server-authoritative match, but the body of each sync method is an intentional TODO. The
-## lobby/handshake (multiplayer_session.gd) and the LAN browser are complete and functional;
-## wiring the live match is the dedicated follow-up task (see docs/MULTIPLAYER_LAN.md and the
-## follow-up prompt committed alongside this file).
+## STATUS: live. This bridge transports the server-authoritative match: per-recipient board
+## snapshots host → viewers, relayed actions viewer → host, match conclusion, and a late-join /
+## rejoin snapshot pull. It serves both the 1v1 mode (one local + one remote seat) and the
+## tournament refereed mode (both seats remote — the relayed action carries its `sender_id` so the
+## host can gate it by seat). See docs/MULTIPLAYER_LAN.md.
 ##
 ## WHY A SEPARATE BRIDGE: the existing match engine (tcg_match_manager.gd) is hardwired so the
 ## LOCAL player drives one side via UI `request_*` calls while the opponent side is driven
@@ -41,8 +41,11 @@ const SNAPSHOT_VERSION: int = 1
 signal snapshot_received(snapshot: Dictionary)
 
 ## Emitted on the host when a remote player's action arrives and should be applied to the
-## authoritative match (after validation). The host's match driver consumes this.
-signal remote_action_received(action: Dictionary)
+## authoritative match (after validation). The host's match driver consumes this. `sender_id` is the
+## submitting peer — in 1v1 it is always the single PLAYER, but a tournament refereed match has TWO
+## remote seats, so the driver gates the action by which seat the sender occupies vs. whose turn it
+## is.
+signal remote_action_received(action: Dictionary, sender_id: int)
 
 ## Emitted on every peer when the match concludes (host broadcasts the result). `stats` carries the
 ## host-perspective end-of-match summary (turn count, match_stats, final HP, deck counts) so viewers
@@ -152,7 +155,7 @@ func _rpc_submit_action(action: Dictionary) -> void:
 	var sender: int = multiplayer.get_remote_sender_id()
 	if session.role_of(sender) != MultiplayerSession.Role.PLAYER:
 		return
-	remote_action_received.emit(action)
+	remote_action_received.emit(action, sender)
 
 # ---------------------------------------------------------------------------
 # Viewer side (client / spectator)

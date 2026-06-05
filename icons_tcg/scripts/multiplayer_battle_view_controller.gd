@@ -21,11 +21,45 @@ extends PanelContainer
 ## Leave the match and tear the session down (return to the Icons & Minions menu).
 signal exit_requested
 
+## LAN TOURNAMENT referee only: the authoritative engine declared a winner. `winner_is_a` is true
+## when seat A (player one / the `true` side) won. The tournament leader advances to its post-match
+## screen on this rather than waiting for a manual referee call.
+signal referee_concluded(winner_is_a: bool)
+
 ## Multiplayer turn clock: the maximum seconds a single turn may take before the host force-ends it.
 const MP_TURN_SECONDS: float = 60.0
 
+## Sentinel recipient id for the referee's own spectator self-view snapshot (never a real peer id).
+const REFEREE_SELF_ID: int = -1
+
 var session: MultiplayerSession = null
 var config: Dictionary = {}
+
+# --- Tournament / referee / seat-aware play -----------------------------------
+## True when this view is the tournament leader's REFEREE of a refereed match: it runs the
+## authoritative engine (player one is also remote — remote_player_one) but plays NEITHER seat,
+## watching the board through a self-fed spectator view and driving it only via the admin bar.
+var referee: bool = false
+## True when this view is part of a tournament match (referee, seat player, or spectator). Switches
+## the snapshot/action paths to be seat-aware (config carries seat_a_peer / seat_b_peer) instead of
+## the 1v1 role-based paths.
+var tournament_match: bool = false
+## REFEREE only: when seat B (the `false` side) is an Exotic AI bot rather than a human contestant,
+## that seat is driven by the AI instead of relayed input. Set by the tournament leader before mount.
+var opponent_is_bot: bool = false
+## REFEREE only: the AIPersonality for the bot seat (used only when opponent_is_bot). Carried as a
+## direct object reference (not through the Variant-safe broadcast config) since only the host needs
+## it and only the host simulates.
+var bot_ai: AIPersonality = null
+## Seat → peer id. seat_a_peer drives the `true` side (player one), seat_b_peer the `false` side
+## (player two). 0 = an unfilled seat (a bot, which the leader never relays for). Set from config.
+var _seat_a_peer: int = 0
+var _seat_b_peer: int = 0
+## This viewer's own perspective seat (1 = seat A, 0 = seat B / 1v1 guest, -1 = spectator/referee),
+## computed at viewer setup. A seated viewer (>= 0) relays input; -1 only watches. Seat-based (not
+## role-based) so a tournament contestant seated just before mount isn't misread as a spectator if the
+## roster role broadcast lands after the match-state broadcast.
+var _my_seat: int = -1
 
 ## The in-match networking seam, reparented to /root for a stable RPC path.
 var bridge: NetMatchBridge = null
@@ -60,12 +94,21 @@ var _view_opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LE
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
+	# Seat-aware tournament play: read the seat→peer map from the config the leader broadcast (1v1
+	# matches leave these unset and use the role-based paths instead).
+	tournament_match = bool(config.get("tournament", false))
+	_seat_a_peer = int(config.get("seat_a_peer", 0))
+	_seat_b_peer = int(config.get("seat_b_peer", 0))
 	_install_bridge()
 	if session != null:
 		session.server_disconnected.connect(_on_server_disconnected)
 	var role: int = session.role if session != null else MultiplayerSession.Role.NONE
 	if role == MultiplayerSession.Role.HOST:
 		_setup_host()
+		# The tournament leader also watches its own authoritative match as a spectator (it plays no
+		# seat); the visible board is a self-fed snapshot view, the engine runs hidden.
+		if referee:
+			_setup_viewer()
 	else:
 		_setup_viewer()
 
@@ -138,18 +181,24 @@ func _setup_host() -> void:
 
 	_host_battle = CardBattleController.new()
 	_host_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# The referee runs the engine purely to simulate + stream snapshots; it watches the match through
+	# a separate self-fed spectator view (see _setup_viewer), so the live engine board stays hidden.
+	_host_battle.visible = not referee
 	# Relay the host's combat flash arrows to viewers as board-relative tracer events.
 	_host_battle.emit_net_tracers = true
 	_host_battle.net_tracer_fired.connect(_on_host_tracer)
 	add_child(_host_battle)
 
-	# A blank AIPersonality satisfies the engine's setup wiring; with remote_opponent the AI never
-	# makes a decision, so its contents are irrelevant.
-	var dummy_ai: AIPersonality = AIPersonality.new()
+	# Seat B (the `false` side) is a remote human unless it is a tournament Exotic AI bot. With a
+	# remote opponent the AI never decides, so a blank personality suffices; a bot seat gets the real
+	# Exotic personality. The referee flag makes player one (seat A, the `true` side) remote too, so
+	# the leader drives NEITHER seat — both come from relayed input (or the bot's AI).
+	var remote_opp: bool = not opponent_is_bot
+	var ai_personality: AIPersonality = bot_ai if (opponent_is_bot and bot_ai != null) else AIPersonality.new()
 	_host_battle.setup_match(
-		player_deck, opponent_deck, dummy_ai, [],
+		player_deck, opponent_deck, ai_personality, [],
 		_guild("host_guild"), _guild("client_guild"),
-		board_theme, &"", true, seed_value
+		board_theme, &"", remote_opp, seed_value, referee
 	)
 
 	# Both identity squares show the two accounts' usernames + avatars (not faction names).
@@ -193,6 +242,10 @@ func _flush_snapshots() -> void:
 	_snap_pending = false
 	if bridge != null and is_instance_valid(bridge):
 		bridge.broadcast_snapshots()
+	# The referee watches its own authoritative match through the spectator view — feed it the same
+	# snapshot locally (built before the flash/tracers are cleared below, so it sees them too).
+	if referee and _viewer_battle != null and is_instance_valid(_viewer_battle):
+		_viewer_battle.apply_snapshot(_build_snapshot_for_peer(REFEREE_SELF_ID))
 	# The flash and tracers are one-shot: they rode along in the snapshots just sent, so clear them.
 	_pending_flash = {}
 	_pending_tracers = []
@@ -212,6 +265,10 @@ func _record_flash(card: TCGCardInstance) -> void:
 func _on_host_match_ended(result: String) -> void:
 	if bridge != null and is_instance_valid(bridge):
 		bridge.conclude_match(result, _build_conclude_stats())
+	# `result` is from player one's (seat A / the `true` side) perspective, so "victory" means seat A
+	# won. The tournament leader uses this to advance to its post-match screen with the engine verdict.
+	if referee:
+		referee_concluded.emit(result == "victory")
 
 ## Host-perspective end-of-match summary the PLAYER-client renders in its full post-game screen.
 ## HP + deck counts also ride snapshots, but sending them here avoids any final-frame lag.
@@ -232,6 +289,10 @@ func _build_conclude_stats() -> Dictionary:
 	return stats
 
 func _on_host_battle_finished(_result: String, _action: String) -> void:
+	# The referee's engine board is hidden and has no interactive post-game; the tournament leader
+	# drives the post-match flow off referee_concluded instead, so don't exit here.
+	if referee:
+		return
 	# Any post-game choice on the host (back / play again / forfeit) leaves the LAN match — there
 	# is no single-player "play again" across the network.
 	exit_requested.emit()
@@ -252,6 +313,19 @@ func _resolve_inst(inst_id: int) -> TCGCardInstance:
 		return null
 	return _net_by_id.get(inst_id, null) as TCGCardInstance
 
+## The recipient's perspective seat: 1 = the engine's `true` side (player one / seat A) is "you",
+## 0 = the `false` side (player two / seat B) is "you", -1 = spectator (host orientation, no hand).
+## In a tournament this comes from the seat→peer map; in 1v1 the single PLAYER is always seat B and
+## everyone else is a spectator (the local host never views over the wire).
+func _perspective_seat(peer_id: int) -> int:
+	if tournament_match:
+		if _seat_a_peer != 0 and peer_id == _seat_a_peer:
+			return 1
+		if _seat_b_peer != 0 and peer_id == _seat_b_peer:
+			return 0
+		return -1
+	return 0 if session.role_of(peer_id) == MultiplayerSession.Role.PLAYER else -1
+
 ## Builds the per-recipient snapshot for one viewer (see net_match_bridge.gd SNAPSHOT SCHEMA).
 func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 	if _host_battle == null or _host_battle.match_manager == null:
@@ -261,7 +335,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 	if bs == null:
 		return {}
 	var idp: Callable = Callable(self, "_net_id_for")
-	var role: int = session.role_of(peer_id)
+	var seat: int = _perspective_seat(peer_id)
 	var snapshot: Dictionary = {
 		"v": NetMatchBridge.SNAPSHOT_VERSION,
 		"turn": mm.current_turn,
@@ -269,31 +343,37 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		"turn_seconds_left": mm.get_turn_time_left(),
 		"log": [],
 	}
-	if role == MultiplayerSession.Role.PLAYER:
-		# The PLAYER client is the engine's `false` side. From their seat they are "you" (own hand
-		# revealed) and the host is "them" (hand hidden). It is their turn when the engine is on
-		# the opponent's turn.
+	if seat == 1:
+		# Seat A (player one) is "you": own hand revealed, opponent (the `false` side) hidden. Their
+		# board renders host-orientation (true side on the bottom), so it is their turn — and the
+		# bottom side is active — exactly when the engine is on player one's turn.
+		snapshot["your_turn"] = mm.is_player_turn
+		snapshot["active_is_player"] = mm.is_player_turn
+		snapshot["spawn_points"] = mm.active_spawn_points
+		snapshot["you"] = bs.build_side_view(true, true, idp)
+		snapshot["them"] = bs.build_side_view(false, false, idp)
+	elif seat == 0:
+		# Seat B (player two / the 1v1 guest) is "you": own hand revealed, opponent hidden. Their
+		# board renders mirrored (the `false` side on the bottom), so it is their turn when the
+		# engine is on the opponent's turn.
 		snapshot["your_turn"] = (not mm.is_player_turn)
-		# On the guest's board they render as the bottom (player) side, so the bottom side is the
-		# active one exactly when it is the guest's turn — used to place the turn-clock square.
 		snapshot["active_is_player"] = (not mm.is_player_turn)
 		snapshot["spawn_points"] = mm.active_spawn_points
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
-		# Spectator: field only, both hands hidden. Host on the bottom ("you"), client on top.
+		# Spectator (and the referee's own self-view): field only, both hands hidden. Host orientation
+		# — the `true` side (seat A) on the bottom ("you"), the `false` side (seat B) on top.
 		snapshot["your_turn"] = false
-		# The spectator shares the host's orientation (host = bottom = "you"), so the bottom side
-		# is active exactly when it is the host player's turn.
 		snapshot["active_is_player"] = mm.is_player_turn
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 
-	# Attach combat damage tracers, mapped to this recipient's perspective. The PLAYER (guest) sees
-	# the board vertically mirrored relative to the host, so flip the y fractions; the SPECTATOR
-	# shares the host's orientation (host on the bottom), so they pass through unchanged.
+	# Attach combat damage tracers, mapped to this recipient's perspective. Only seat B renders the
+	# board vertically mirrored relative to the host, so flip its y fractions; seat A and spectators
+	# share the host's orientation and pass through unchanged.
 	if not _pending_tracers.is_empty():
-		var flip: bool = role == MultiplayerSession.Role.PLAYER
+		var flip: bool = seat == 0
 		var out_log: Array = []
 		for tr: Variant in _pending_tracers:
 			var ev: Dictionary = (tr as Dictionary).duplicate()
@@ -303,12 +383,17 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 			out_log.append(ev)
 		snapshot["log"] = out_log
 
-	# Attach the just-played card to flash, mapped to this recipient's seat.
+	# Attach the just-played card to flash, mapped to this recipient's seat. A seat player, like
+	# single-player, flashes only the OPPONENT's plays (not their own); a spectator flashes both.
 	if not _pending_flash.is_empty():
 		var owner_is_p: bool = bool(_pending_flash.get("owner_is_player", true))
 		var card_id: String = String(_pending_flash.get("card_id", ""))
-		if role == MultiplayerSession.Role.PLAYER:
-			# Mirror single-player: don't flash the player's OWN play, only the host's (top side).
+		if seat == 1:
+			# Bottom = the `true` side. Their own play is owner_is_player; flash only the opponent's.
+			if not owner_is_p:
+				snapshot["flash"] = {"card_id": card_id, "is_player": false}
+		elif seat == 0:
+			# Bottom = the `false` side. The opponent is the `true` side (owner_is_player); flash it.
 			if owner_is_p:
 				snapshot["flash"] = {"card_id": card_id, "is_player": false}
 		else:
@@ -316,12 +401,23 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 			snapshot["flash"] = {"card_id": card_id, "is_player": owner_is_p}
 	return snapshot
 
-## A relayed action arrived from the PLAYER — resolve its inst ids and apply it to the engine.
-## All turn/phase/legality validation lives in the match manager's apply_remote_* methods.
-func _on_remote_action(action: Dictionary) -> void:
+## A relayed action arrived from a seat PLAYER — resolve its inst ids and apply it to the engine.
+## All turn/phase/legality validation lives in the match manager's apply_remote_* methods; here we
+## additionally gate by SEAT in a tournament: a refereed match has two remote seats, and the engine's
+## apply_remote_* always act on whichever side's turn it is, so an action from the seat whose turn it
+## is NOT must be dropped (otherwise seat B could act on seat A's turn). In 1v1 there is only one
+## remote seat (player two), so the engine's own awaiting/turn guards suffice.
+func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 	if _host_battle == null or _host_battle.match_manager == null:
 		return
 	var mm: TCGMatchManager = _host_battle.match_manager
+	if tournament_match:
+		var seat: int = _perspective_seat(sender_id)
+		if seat == -1:
+			return  # not a seated player
+		# seat 1 = the `true` side; it may only act on player one's turn (mm.is_player_turn).
+		if (seat == 1) != mm.is_player_turn:
+			return
 	match String(action.get("type", "")):
 		"spawn":
 			mm.apply_remote_spawn(int(action.get("hand_index", -1)), int(action.get("slot", -1)))
@@ -364,17 +460,24 @@ func _on_remote_action(action: Dictionary) -> void:
 
 func _setup_viewer() -> void:
 	var board_theme: String = String(config.get("board_theme", "parchment"))
-	var spectator: bool = not _is_player()
 
-	# Seat mapping: the guest sits as themselves (the client, on the bottom); a spectator views the
-	# host on the bottom. The "opponent" square is whoever sits on top.
+	# Which seat the local viewer occupies decides which account it labels as "you" (the bottom
+	# square). 1v1 uses the role (the single PLAYER is always seat B — the client; everyone else,
+	# including the referee, is a spectator viewing host orientation). A tournament reads the seat
+	# straight off the broadcast seat→peer map (host_* = seat A, client_* = seat B).
+	var my_id: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else -1
+	var my_seat: int = _perspective_seat(my_id) if tournament_match else (0 if _is_player() else -1)
+	_my_seat = my_seat
+	var spectator: bool = my_seat == -1
+
 	var player_guild: Constants.GuildFaction
 	var opp_guild: Constants.GuildFaction
 	var player_name: String
 	var player_pic: String
 	var opp_name: String
 	var opp_pic: String
-	if _is_player():
+	if my_seat == 0:
+		# Seat B / 1v1 guest: own account on the bottom (client_*), opponent (host/seat A) on top.
 		player_guild = _guild("client_guild")
 		opp_guild = _guild("host_guild")
 		player_name = String(config.get("client_name", "You"))
@@ -382,6 +485,8 @@ func _setup_viewer() -> void:
 		opp_name = String(config.get("host_name", "Host"))
 		opp_pic = String(config.get("host_pic", ""))
 	else:
+		# Seat A (own account = host_*) and spectators/referee (host orientation) both put the `true`
+		# side (seat A / host) on the bottom and the `false` side (seat B / client) on top.
 		player_guild = _guild("host_guild")
 		opp_guild = _guild("client_guild")
 		player_name = String(config.get("host_name", "Host"))
@@ -395,8 +500,8 @@ func _setup_viewer() -> void:
 
 	_viewer_battle = CardBattleController.new()
 	_viewer_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# Guest input is relayed up to the host; spectators leave this unset (no input).
-	if _is_player():
+	# A seated player's input is relayed up to the host; spectators (and the referee) leave this unset.
+	if _my_seat != -1:
 		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action") if bridge != null else Callable()
 	_viewer_battle.match_finished.connect(func(_r: String, _a: String) -> void: exit_requested.emit())
 	add_child(_viewer_battle)
@@ -407,9 +512,9 @@ func _setup_viewer() -> void:
 
 ## A fresh authoritative snapshot arrived — render it on the reused battle scene.
 func _on_snapshot(snapshot: Dictionary) -> void:
-	# The guest's submitter is bound here (rather than in _setup_viewer) because the bridge is
-	# reparented deferred and may not have existed when the battle was built.
-	if _is_player() and _viewer_battle != null and not _viewer_battle.viewer_action_submitter.is_valid() and bridge != null:
+	# The seated player's submitter is (re)bound here as well as in _setup_viewer, because the bridge
+	# is reparented deferred and may not have existed when the battle was first built.
+	if _my_seat != -1 and _viewer_battle != null and not _viewer_battle.viewer_action_submitter.is_valid() and bridge != null:
 		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action")
 	if _viewer_battle != null:
 		_viewer_battle.apply_snapshot(snapshot)
@@ -419,15 +524,28 @@ func _on_snapshot(snapshot: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_match_concluded(result: String, stats: Dictionary) -> void:
-	# `result` is "victory"/"defeat" from player 1's (the host's) perspective. Translate for the
-	# recipient's seat.
+	# `result` is "victory"/"defeat" from player one's (seat A / the `true` side) perspective.
 	var role: int = session.role if session != null else MultiplayerSession.Role.NONE
-	# The host's reused CardBattleController already shows its own post-game screen; don't stack a
-	# second overlay on top of it.
+	# The referee handles the post-match flow through referee_concluded → the tournament leader's
+	# post-match screen, so it shows no overlay of its own here.
 	if role == MultiplayerSession.Role.HOST:
 		return
+	if tournament_match:
+		# A refereed match: show a brief seat-relative result. The leader advances every peer to the
+		# post-match (then bracket) screen shortly after, which tears this view down.
+		var my_id: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else -1
+		var my_seat: int = _perspective_seat(my_id)
+		var seat_a_won: bool = result == "victory"
+		if my_seat == 1:
+			_show_result_overlay("VICTORY" if seat_a_won else "DEFEAT")
+		elif my_seat == 0:
+			_show_result_overlay("VICTORY" if not seat_a_won else "DEFEAT")
+		else:
+			var winner: String = String(config.get("host_name", "Seat A")) if seat_a_won else String(config.get("client_name", "Seat B"))
+			_show_result_overlay("%s WINS" % winner)
+		return
 	if role == MultiplayerSession.Role.PLAYER:
-		# The PLAYER-client gets the full host-style VICTORY/DEFEAT post-game screen.
+		# The 1v1 PLAYER-client gets the full host-style VICTORY/DEFEAT post-game screen.
 		_show_player_post_game(result, stats)
 	else:
 		# Spectator keeps the lightweight overlay.
@@ -514,3 +632,39 @@ func _show_result_overlay(text: String) -> void:
 
 func _on_server_disconnected() -> void:
 	exit_requested.emit()
+
+# ---------------------------------------------------------------------------
+# Tournament referee controls (driven by the leader's AdminControlBar)
+# ---------------------------------------------------------------------------
+
+## REFEREE: the leader's match-manager handle (null until the host engine is up). Lets the tournament
+## leader read live state (e.g. whose turn / phase it is) for the admin status line.
+func referee_match_manager() -> TCGMatchManager:
+	if _host_battle != null and is_instance_valid(_host_battle):
+		return _host_battle.match_manager
+	return null
+
+## REFEREE "End Phase": end just the active side's current phase (PLAY → COMBAT, COMBAT → end turn).
+func referee_end_phase() -> void:
+	var mm: TCGMatchManager = referee_match_manager()
+	if mm != null:
+		mm.referee_end_phase()
+
+## REFEREE "End Turn": force the active side's whole turn to end and pass to the other seat.
+func referee_end_turn() -> void:
+	var mm: TCGMatchManager = referee_match_manager()
+	if mm != null:
+		mm.force_end_turn()
+
+## REFEREE "Sandbox": toggle the authoritative engine's sandbox board-editing mode.
+func referee_set_sandbox(enabled: bool) -> void:
+	if _host_battle != null and is_instance_valid(_host_battle):
+		_host_battle.sandbox_mode = enabled
+
+## REFEREE "End Match": end the match immediately and declare a winner (used to resolve a stalled or
+## abandoned match). `winner_is_a` true → seat A (player one) wins. Routes through the engine so the
+## conclude → referee_concluded path fires exactly as a natural finish.
+func referee_force_win(winner_is_a: bool) -> void:
+	var mm: TCGMatchManager = referee_match_manager()
+	if mm != null:
+		mm.referee_force_win(winner_is_a)

@@ -364,7 +364,8 @@ func setup_match(
 	board_theme: String = "cyber",
 	opponent_profile_card_id: StringName = &"",
 	p_remote_opponent: bool = false,
-	p_seed: int = 0
+	p_seed: int = 0,
+	p_remote_player_one: bool = false
 ) -> void:
 	_player_guild = player_guild
 	_opponent_guild = opponent_guild
@@ -374,11 +375,12 @@ func setup_match(
 	match_manager = TCGMatchManager.new()
 	add_child(match_manager)
 	# A remote (human) opponent gets no AI pacing delay — its actions arrive over the network
-	# and are applied as they come, so the host stays responsive between relayed inputs.
-	match_manager.ai_action_delay = 0.0 if p_remote_opponent else AI_ACTION_DELAY
+	# and are applied as they come, so the host stays responsive between relayed inputs. A both-seats
+	# remote (tournament refereed) match is likewise driven entirely by relayed input.
+	match_manager.ai_action_delay = 0.0 if (p_remote_opponent or p_remote_player_one) else AI_ACTION_DELAY
 
 	_connect_signals()
-	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter, p_remote_opponent, p_seed)
+	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter, p_remote_opponent, p_seed, p_remote_player_one)
 	# opponent_profile_card_id (when set, e.g. a Campaign bounty) pins the AI identity square to
 	# the exact card art the player saw on the poster; otherwise the board derives its own.
 	_game_board.setup(match_manager.board_state, player_guild, opponent_guild, player_deck, opponent_deck, opponent_profile_card_id)

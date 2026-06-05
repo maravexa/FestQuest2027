@@ -9,10 +9,10 @@
 ## Like the session and match bridge it is reparented to /root under a FIXED name so the RPC node
 ## path matches on every peer, and so it survives a parent game layer being process-disabled.
 ##
-## SCOPE (scaffold): this bridge carries the tournament's *screen + bracket* state and the active
-## pairing. The live board for an in-progress match still flows over NetMatchBridge snapshots. The
-## deep "both contestants drive the match live" relay (two remote seats on one leader-simulated
-## match) is the documented next step — see docs/MULTIPLAYER_LAN.md.
+## SCOPE: this bridge carries the tournament's *screen + bracket* state, the active pairing, and the
+## active match's Variant-safe config (so each contestant/spectator mounts its own battle view). The
+## live board itself flows over NetMatchBridge snapshots, with the leader running a both-seats-remote
+## refereed match (see docs/MULTIPLAYER_LAN.md).
 class_name NetTournamentBridge
 extends Node
 
