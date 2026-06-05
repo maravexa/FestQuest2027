@@ -10,6 +10,9 @@ signal card_removed(card_id: StringName)
 ## for this to showcase the new picture. Suppressed during bulk grants (_suspend_autosave) so
 ## seeding a starter deck or the dev "unlock all" cheat doesn't flood the popup.
 signal card_first_acquired(card_id: StringName)
+## Emitted after the entire collection is re-read from disk (Settings → Refresh Profile), so views
+## that cache the owned set can rebuild. Distinct from card_added/card_removed, which are per-card.
+signal collection_reloaded
 
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
@@ -191,6 +194,16 @@ func _save_to_disk() -> void:
 	var landed: bool = FileAccess.file_exists(path)
 	var nbytes: int = FileAccess.get_file_as_bytes(path).size() if landed else -1
 	print("[PERSIST-DIAG] CardCollectionMgr wrote+closed — file_exists=%s size=%d" % [str(landed), nbytes])
+
+## Public recovery entry point: re-reads this profile's collection.json from disk and notifies
+## listeners via collection_reloaded. Used by the Settings → Refresh Profile button (and as a
+## safety net if the startup load was ever skipped). No-op without an active profile.
+func reload_from_disk() -> void:
+	if not _profile().has_profile():
+		return
+	_load_from_disk()
+	collection_reloaded.emit()
+
 
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(COLLECTION_FILE)

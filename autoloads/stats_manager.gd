@@ -687,6 +687,14 @@ func _save_to_disk() -> void:
 	file.store_string(JSON.stringify(serialize(), "\t"))
 	file.close()
 
+## Public recovery entry point: re-reads this profile's stats from disk. Used by the
+## Settings → Refresh Profile button. No-op without an active profile.
+func reload_from_disk() -> void:
+	if not _profile().has_profile():
+		return
+	_load_from_disk()
+
+
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(STATS_FILE)
 	if not FileAccess.file_exists(path):
