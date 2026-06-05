@@ -533,9 +533,8 @@ func _refresh_profile_display() -> void:
 	_profile_name_label.text = _profile().get_username() if _profile().has_profile() else "—"
 	var pic_id: StringName = _profile().get_profile_picture()
 	if pic_id != &"":
-		var card: CardDefinition = CardDatabase.get_card(pic_id)
-		var focus: ArtFocus = card.art_focus if card != null else null
-		_profile_pic.texture = ArtFocus.make_atlas(CardDatabase.get_card_texture(pic_id), focus)
+		# Resolve through ProfileMgr so both card pictures and achievement-photo pictures render.
+		_profile_pic.texture = ArtFocus.make_atlas(_profile().get_picture_source_texture(pic_id), _profile().get_picture_focus(pic_id))
 	else:
 		_profile_pic.texture = null
 

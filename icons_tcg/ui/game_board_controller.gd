@@ -299,7 +299,8 @@ func _apply_identity_profiles(_player_deck_arg: DeckDefinition, opponent_deck: D
 		_player_identity.set_bottom_label(_profile().get_username())
 		var pic_id: StringName = _profile().get_profile_picture()
 		if pic_id != &"":
-			_player_identity.set_profile_texture(CardDatabase.get_card_texture(pic_id), _profile_focus_for(pic_id))
+			# Resolve through ProfileMgr so both card pictures and achievement-photo pictures render.
+			_player_identity.set_profile_texture(_profile().get_picture_source_texture(pic_id), _profile().get_picture_focus(pic_id))
 
 	# AI: the bounty's chosen card art when one was handed in, else the deck's own profile card.
 	var opp_pic_id: StringName = opponent_profile_card_id
@@ -318,7 +319,9 @@ func set_side_identity(is_player: bool, display_name: String, picture_card_id: S
 	if display_name != "":
 		identity.set_bottom_label(display_name)
 	if picture_card_id != &"":
-		identity.set_profile_texture(CardDatabase.get_card_texture(picture_card_id), _profile_focus_for(picture_card_id))
+		# A peer's avatar id may be a card or an achievement photo; resolve through ProfileMgr so
+		# either kind renders (multiplayer sends whatever the player chose as their picture).
+		identity.set_profile_texture(_profile().get_picture_source_texture(picture_card_id), _profile().get_picture_focus(picture_card_id))
 
 ## The current bottom-strip name shown on a side's identity square (used to prefill the
 ## sandbox player editor).

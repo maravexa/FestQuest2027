@@ -452,7 +452,7 @@ func _build_picture_subpage() -> Control:
 	hbox.add_child(right)
 
 	var hint: Label = Label.new()
-	hint.text = "Choose a profile picture (unlocked cards only)"
+	hint.text = "Choose a profile picture (unlocked cards + earned achievements)"
 	hint.add_theme_font_size_override("font_size", 22)
 	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	right.add_child(hint)
@@ -462,12 +462,18 @@ func _build_picture_subpage() -> Control:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(scroll)
 
+	# Both picker sections (cards, then achievement photos) stack inside the scroll.
+	var picker_col: VBoxContainer = VBoxContainer.new()
+	picker_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker_col.add_theme_constant_override("separation", 12)
+	scroll.add_child(picker_col)
+
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = PICKER_COLUMNS
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid)
+	picker_col.add_child(grid)
 
 	var shown: int = 0
 	for card: CardDefinition in CardDatabase.get_all_cards():
@@ -495,7 +501,66 @@ func _build_picture_subpage() -> Control:
 		empty.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		grid.add_child(empty)
 
+	_build_achievement_picker_section(picker_col)
+
 	return hbox
+
+## Appends the achievement-photo picker to the picker column: a subheading over a grid of every
+## achievement that has a bespoke photo. Earned photos are selectable as the profile picture;
+## locked ones read dimmed (and unlock as the achievement is earned). No-op when no achievement
+## carries a photo.
+func _build_achievement_picker_section(picker_col: VBoxContainer) -> void:
+	# Re-evaluate so anything earned this session is offered immediately.
+	_achievements().check_all()
+	var entries: Array[Dictionary] = []
+	for entry: Dictionary in _achievements().get_roster():
+		if _achievements().get_icon_texture(entry["id"]) != null:
+			entries.append(entry)
+	if entries.is_empty():
+		return
+
+	var heading: Label = Label.new()
+	heading.text = "Achievements"
+	heading.add_theme_font_size_override("font_size", 22)
+	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	picker_col.add_child(heading)
+
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = PICKER_COLUMNS
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker_col.add_child(grid)
+
+	for entry: Dictionary in entries:
+		grid.add_child(_build_achievement_picker_cell(entry))
+
+## One achievement-photo picker cell. Unlocked: full-colour, clickable, selects the photo as the
+## profile picture. Locked: dimmed with a lock badge and disabled, showing how to earn it.
+func _build_achievement_picker_cell(entry: Dictionary) -> Button:
+	var id: StringName = entry["id"]
+	var unlocked: bool = _achievements().is_unlocked(id)
+	var btn: Button = Button.new()
+	btn.custom_minimum_size = Vector2(PICKER_CELL, PICKER_CELL)
+	btn.icon = _achievements().get_icon_texture(id)
+	btn.expand_icon = true
+	btn.focus_mode = Control.FOCUS_NONE
+	if unlocked:
+		btn.tooltip_text = entry["title"]
+		var pic_id: StringName = _profile().achievement_picture_id(id)
+		btn.pressed.connect(func() -> void: _profile().set_profile_picture(pic_id))
+	else:
+		# Locked: greyed out, not selectable, with a lock glyph over the dimmed photo.
+		btn.disabled = true
+		btn.tooltip_text = "Locked — %s" % str(entry["description"])
+		btn.modulate = Color(0.4, 0.4, 0.45)
+		var lock: Label = Label.new()
+		lock.text = "🔒"
+		lock.set_anchors_preset(Control.PRESET_CENTER)
+		lock.add_theme_font_size_override("font_size", 48)
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(lock)
+	return btn
 
 ## Points the preview at the current profile picture's focus-point square crop (blank when none is set),
 ## so the large preview matches the cropped square the picker grid and the rest of the game render.
@@ -506,13 +571,12 @@ func _refresh_pic_preview() -> void:
 	if pic_id == &"":
 		_profile_pic_preview.texture = null
 		return
-	var source: Texture2D = CardDatabase.get_card_texture(pic_id)
+	# Resolve through ProfileMgr so both card pictures and achievement-photo pictures render.
+	var source: Texture2D = _profile().get_picture_source_texture(pic_id)
 	if source == null:
 		_profile_pic_preview.texture = null
 		return
-	var card: CardDefinition = CardDatabase.get_card(pic_id)
-	var focus: ArtFocus = card.art_focus if card != null else null
-	_profile_pic_preview.texture = ArtFocus.make_atlas(source, focus)
+	_profile_pic_preview.texture = ArtFocus.make_atlas(source, _profile().get_picture_focus(pic_id))
 
 func _on_picture_changed(_card_id: StringName) -> void:
 	_refresh_pic_preview()
@@ -1245,7 +1309,10 @@ func _build_achievements_page() -> Control:
 	_achievements().check_all()
 	for entry: Dictionary in _achievements().get_roster():
 		var unlocked: bool = _achievements().is_unlocked(entry["id"])
-		column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked))
+		# Show the achievement's bespoke photo where one exists (null keeps the placeholder sword).
+		var icon: Texture2D = _achievements().get_icon_texture(entry["id"])
+		column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked, \
+			AchievementButton.ROW_HEIGHT, icon))
 
 	return page
 

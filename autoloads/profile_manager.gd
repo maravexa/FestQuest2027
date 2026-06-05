@@ -30,6 +30,14 @@ signal banner_unlocked(banner_id: StringName, label: String, color: Color)
 const PROFILES_ROOT: String = "user://profiles/"
 const ACTIVE_FILE: String = "user://profiles/_active.json"
 
+## Prefix marking a profile-picture id that points to an Icons & Minions achievement photo
+## (assets/achievements/iconstcg/) rather than a card. Achievement pictures are stored as
+## "achievement:<achievement_id>" so they never collide with a card_id, and the picture resolver
+## (get_picture_source_texture) routes them to AchievementMgr's art instead of CardDatabase. They
+## are locked until the matching achievement is unlocked — the profile-picture picker only offers
+## the ones the player has earned.
+const ACHIEVEMENT_PICTURE_PREFIX: String = "achievement:"
+
 ## Profile banners — a button-style frame behind the profile row in the ProfileBar (a thick
 ## coloured border over a tinted fill). Each banner mirrors a Campaign bounty rarity: its id
 ## matches the bounty tier id, its colour is copied from the bounty poster (see
@@ -105,9 +113,38 @@ func has_profile() -> bool:
 func get_username() -> String:
 	return _username
 
-## The card_id used as the profile picture, or &"" when none has been chosen.
+## The card_id (or "achievement:<id>" photo id) used as the profile picture, or &"" when none
+## has been chosen.
 func get_profile_picture() -> StringName:
 	return _profile_picture
+
+## The profile-picture id for an achievement photo ("achievement:<id>"). The picture picker stores
+## this when the player selects an unlocked achievement photo as their picture.
+func achievement_picture_id(achievement_id: StringName) -> StringName:
+	return StringName(ACHIEVEMENT_PICTURE_PREFIX + str(achievement_id))
+
+## True when a profile-picture id points to an achievement photo rather than a card.
+func is_achievement_picture(pic_id: StringName) -> bool:
+	return str(pic_id).begins_with(ACHIEVEMENT_PICTURE_PREFIX)
+
+## The raw source texture for a profile-picture id: the achievement photo for an "achievement:<id>"
+## id, otherwise the card art for a card_id. Null when nothing resolves (no such card / no art).
+## Pair with get_picture_focus() through ArtFocus.make_atlas to render the square the UI shows.
+func get_picture_source_texture(pic_id: StringName) -> Texture2D:
+	if pic_id == &"":
+		return null
+	if is_achievement_picture(pic_id):
+		var achievement_id: StringName = StringName(str(pic_id).substr(ACHIEVEMENT_PICTURE_PREFIX.length()))
+		return _sibling("AchievementMgr").get_icon_texture(achievement_id)
+	return get_node("/root/CardDatabase").get_card_texture(pic_id)
+
+## The authored square-crop framing for a profile-picture id: a card's art_focus, or null for an
+## achievement photo (already a square, so the centered identity crop shows the whole image).
+func get_picture_focus(pic_id: StringName) -> ArtFocus:
+	if pic_id == &"" or is_achievement_picture(pic_id):
+		return null
+	var card: CardDefinition = get_node("/root/CardDatabase").get_card(pic_id)
+	return card.art_focus if card != null else null
 
 ## The selected profile banner id (one of BANNERS' ids).
 func get_banner() -> StringName:

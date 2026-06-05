@@ -24,17 +24,24 @@ signal achievements_changed
 ## Standalone per-profile persistence file name (resolved against the active profile dir).
 const ACHIEVEMENTS_FILE: String = "achievements.json"
 
+## Directory holding the bespoke achievement photos (assets/achievements/iconstcg/). A roster
+## entry's optional `icon` field is a filename inside this directory; get_icon_texture() loads it.
+## Achievements without an `icon` fall back to AchievementButton's placeholder sword.
+const ACHIEVEMENT_ART_DIR: String = "res://assets/achievements/iconstcg/"
+
 ## The achievement roster, in display order. Each entry carries a stable StringName `id`
 ## (the persistence + unlock key), the bold all-caps `title`, and the `description` of how
-## to unlock it. The `id` also selects the unlock condition in _is_condition_met().
+## to unlock it. The `id` also selects the unlock condition in _is_condition_met(). An optional
+## `icon` names the achievement's bespoke photo inside ACHIEVEMENT_ART_DIR (see get_icon_texture);
+## entries without one keep the placeholder icon and are not offered as profile pictures.
 const ROSTER: Array[Dictionary] = [
-	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty"},
+	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty", "icon": "achievement_first_blood.png"},
 	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match"},
 	{"id": &"oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode"},
 	{"id": &"rare_bird", "title": "Rare Bird", "description": "Unlock Season 25 Rare Bounties in Campaign mode"},
-	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode"},
+	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode", "icon": "achievement_born_to_the_purple.png"},
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode"},
-	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode"},
+	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode", "icon": "achievement_grand_champion.png"},
 	{"id": &"faction_beat_imperial_legion", "title": "Decimator", "description": "Win 10 Campaign matches against the Imperial Legion"},
 	{"id": &"faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild"},
 	{"id": &"faction_beat_trashfighters", "title": "Dumpster Diver", "description": "Win 10 Campaign matches against the Trashfighters"},
@@ -43,31 +50,31 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"faction_beat_shadow_legion", "title": "Darkness, My Old Friend", "description": "Win 10 Campaign matches against the Shadow Legion"},
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage"},
-	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP"},
+	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP", "icon": "achievement_the_doctor.png"},
 	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
-	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips"},
-	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips"},
-	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips"},
+	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips", "icon": "achievement_burnanator.png"},
+	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips", "icon": "achievement_frosty.png"},
+	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips", "icon": "achievement_sparky.png"},
 	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips"},
 	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips"},
 	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 1000 Hex pips"},
 	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
-	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards"},
-	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks"},
+	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards", "icon": "achievement_five_finger_discount.png"},
+	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks", "icon": "achievement_cant_touch_this.png"},
 	{"id": &"resistance_is_worthwhile", "title": "Resistance Is Worthwhile", "description": "Resist 1000 damage"},
 	{"id": &"bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures"},
 	{"id": &"cannon_fodder", "title": "Cannon Fodder", "description": "Slay 1000 Minions"},
 	{"id": &"jango_unchained", "title": "Jango Unchained", "description": "Slay 500 Icons"},
 	{"id": &"potion_master", "title": "Potion Master", "description": "Play 1000 potion cards"},
-	{"id": &"amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards"},
+	{"id": &"amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards", "icon": "achievement_amulet_afficianado.png"},
 	{"id": &"like_a_glove", "title": "Like a Glove", "description": "Equip 1000 Armor cards"},
 	{"id": &"and_my_axe", "title": "And My Axe", "description": "Equip 1000 Weapon cards"},
 	{"id": &"all_power_to_shields", "title": "All Power to Shields", "description": "Equip 1000 Shield cards"},
-	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards"},
-	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards"},
-	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards"},
-	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards"},
-	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card"},
+	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards", "icon": "achievement_commoner.png"},
+	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards", "icon": "achievement_odd_one_out.png"},
+	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards", "icon": "achievement_i_like_my_cards_rare.png"},
+	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards", "icon": "achievement_collector_exotica.png"},
+	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card", "icon": "achievement_card_collector.png"},
 ]
 
 ## Campaign wins required against a single faction to earn that faction's "FactionBeat" achievement.
@@ -132,6 +139,20 @@ func get_total_count() -> int:
 ## True when an achievement with the given id exists in the roster.
 func has_achievement(id: StringName) -> bool:
 	return not _roster_entry(id).is_empty()
+
+## The achievement's bespoke photo (assets/achievements/iconstcg/), or null when the achievement
+## has no authored art. Callers that show achievement rows (the Achievements tab, the unlock popup)
+## fall back to AchievementButton's placeholder icon on null; the profile-picture picker only offers
+## achievements that return a texture here. Safe for unknown ids (returns null).
+func get_icon_texture(id: StringName) -> Texture2D:
+	var entry: Dictionary = _roster_entry(id)
+	var file: String = str(entry.get("icon", ""))
+	if file == "":
+		return null
+	var path: String = ACHIEVEMENT_ART_DIR + file
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
 
 ## The roster entry with the given id, or an empty dictionary when no such achievement exists.
 func _roster_entry(id: StringName) -> Dictionary:
