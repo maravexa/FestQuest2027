@@ -89,6 +89,24 @@ const LIVING_TYPE_ICON: Dictionary = {
 	LivingType.UNDEAD: "res://assets/icons/icon_skull_undead.png",
 }
 
+# ---------------------------------------------------------------------------
+# GEAR subclass → icon texture path (shown on the card detail name line in place
+# of the Living/Undead glyph, so players can tell a weapon from a potion at a
+# glance). Keyed by the lowercased gear subclass string.
+# ---------------------------------------------------------------------------
+const GEAR_SUBCLASS_ICON: Dictionary = {
+	"weapon": "res://assets/icons/icon_sword_melee.png",
+	"sword":  "res://assets/icons/icon_sword_melee.png",
+	"amulet": "res://assets/icons/icon_necklace_amulet.png",
+	"shield": "res://assets/icons/icon_outline_shield.png",
+	"armor":  "res://assets/icons/icon_outline_shield.png",
+	"potion": "res://assets/icons/icon_bottle_potion.png",
+}
+
+# SPECIAL cards with the "Scroll" subclass show a scroll glyph instead of a
+# Living/Undead badge on the card detail name line.
+const SPECIAL_SCROLL_ICON: String = "res://assets/icons/icon_outline_scroll.png"
+
 enum LoreType {
 	RESEARCH_JOURNAL = 0,
 	CONCEPT_ART      = 1,

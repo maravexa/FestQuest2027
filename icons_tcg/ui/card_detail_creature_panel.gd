@@ -564,17 +564,16 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_update_flavor_text(card)
 	_update_type_rarity(card)
 
-## Sets the Living Type badge on the name line: the heart glyph for Living creatures and the
-## skull glyph for Undead. Uses the instance's effective living type so runtime conversions
-## (Necromancy / Grave Robbing) are reflected. Hidden for non-creature cards (GEAR / SPECIAL)
-## and Mech, which have no living/undead distinction to communicate.
+## Sets the name-line badge. Creatures (and non-scroll specials) show the heart glyph for Living
+## and the skull glyph for Undead, using the instance's effective living type so runtime conversions
+## (Necromancy / Grave Robbing) are reflected. GEAR shows a subclass glyph (weapon/amulet/shield/
+## armor/potion) and SPECIAL cards with the "Scroll" subclass show a scroll glyph. Mech, and any
+## unmapped subclass, resolve to null and leave the badge hidden.
 func _update_living_type_icon(card: TCGCardInstance) -> void:
 	if _living_type_icon == null or _living_type_icon_bg == null:
 		return
-	var card_class: Constants.CardClass = card.definition.card_class
-	var is_creature: bool = card_class == Constants.CardClass.ICON or card_class == Constants.CardClass.MINION
-	# Mech (S27) returns null from get_living_type_icon, leaving the badge hidden.
-	var tex: Texture2D = Constants.get_living_type_icon(card.get_effective_living_type()) if is_creature else null
+	var tex: Texture2D = Constants.get_card_detail_badge_icon(
+		card.definition.card_class, card.definition.subclass, card.get_effective_living_type())
 	_living_type_icon.texture = tex
 	_living_type_icon_bg.visible = tex != null
 	if _living_type_spacer != null:
