@@ -127,6 +127,11 @@ var _board_bg: BoardBackground = null
 var _attack_arrows_overlay: AttackArrowsOverlay = null
 var _floating_combat_text: FloatingCombatText = null
 
+## Creatures whose slot highlight the hover-damage preview overrode (red for damage, green for
+## healing) on top of the resting attack-selection highlights. Restored to their base highlight
+## when the hover clears so moving between targets doesn't leave stale paint behind.
+var _hover_highlight_overrides: Array[TCGCardInstance] = []
+
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
@@ -2747,16 +2752,20 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	var preview: Dictionary = match_manager.preview_attack(attacker, target)
 	var element: Constants.ElementType = preview["element"]
 	var arrows: Array[Dictionary] = []
+	# Per-creature hit list, parallel to the tracers: drives the red/green square highlights and
+	# the large floating preview numbers. Each: { creature, pos, amount, is_heal }.
+	var hits: Array[Dictionary] = []
 
 	# Heals use the green HEAL color and show the capped (over-heal-trimmed) amount;
 	# immune hits draw a 0-damage line (the overlay omits the number) so the player
-	# still sees "no effect".
+	# still sees "no effect". This also covers ROTBORN transmuting poison into healing.
 	if preview.get("is_heal", false):
 		arrows.append({
 			"from_global": attacker_pos, "to_global": target_pos,
 			"damage": preview["dealt"], "element": Constants.ElementType.HEAL,
 		})
-		_attack_arrows_overlay.set_preview_arrows(arrows)
+		hits.append({"creature": target, "pos": target_pos, "amount": preview["dealt"], "is_heal": true})
+		_apply_hover_preview(arrows, hits)
 		return
 
 	# MOMENTUM redistributes a killing blow's overkill onto the next creature(s) instead
@@ -2779,6 +2788,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		"from_global": attacker_pos, "to_global": target_pos,
 		"damage": primary_damage, "element": element,
 	})
+	hits.append({"creature": target, "pos": target_pos, "amount": primary_damage, "is_heal": false, "element": element})
 
 	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
 	# SPLASH derives from the full post-resist damage, not the capped landed amount.
@@ -2793,6 +2803,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 						"from_global": target_pos, "to_global": adj_pos,
 						"damage": splash_damage, "element": element,
 					})
+					hits.append({"creature": adj, "pos": adj_pos, "amount": splash_damage, "is_heal": false, "element": element})
 
 	# MOMENTUM preview — draw the chain hops resolved above.
 	var hop_from: Vector2 = target_pos
@@ -2803,17 +2814,94 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		var hop_to: Vector2 = _game_board.get_card_global_center(hop_target)
 		if hop_to == Vector2.ZERO:
 			continue
+		var hop_damage: int = hop.get("damage", 0)
 		arrows.append({
 			"from_global": hop_from, "to_global": hop_to,
-			"damage": hop.get("damage", 0), "element": element,
+			"damage": hop_damage, "element": element,
 		})
+		hits.append({"creature": hop_target, "pos": hop_to, "amount": hop_damage, "is_heal": false, "element": element})
 		hop_from = hop_to
 
+	_apply_hover_preview(arrows, hits)
+
+## Pushes the computed hover preview to the overlays: translucent tracers, plus a red (damage) or
+## green (healing) square highlight and a large element-/heal-coloured floating number on every
+## affected creature. The square highlights override the resting attack-selection highlights and
+## are recorded so _clear_hover_damage_preview can restore them when the hover moves or ends.
+func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) -> void:
 	_attack_arrows_overlay.set_preview_arrows(arrows)
+	var number_entries: Array[Dictionary] = []
+	for hit: Dictionary in hits:
+		var creature: TCGCardInstance = hit["creature"]
+		if creature == null:
+			continue
+		var is_heal: bool = hit["is_heal"]
+		# Square highlight: green whenever the net result is healing (HEAL element on the living,
+		# ROTBORN poison transmute, or any future damage→heal interaction), red whenever damage is
+		# being applied — even when resistances/shields trim it to 0.
+		_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
+		_hover_highlight_overrides.append(creature)
+		# Floating number — green "+N" for healing, the element's combat-text colour for damage.
+		# Mirrors the real damage/heal numbers so a hover reads exactly like the committed hit.
+		var amount: int = hit["amount"]
+		if amount > 0:
+			if is_heal:
+				number_entries.append({"global_pos": hit["pos"], "text": "+%d" % amount, "color": Color("#44FF44")})
+			else:
+				var hit_element: Constants.ElementType = hit["element"]
+				number_entries.append({"global_pos": hit["pos"], "text": str(amount),
+					"color": _get_floating_text_color(hit_element)})
+	if _floating_combat_text != null:
+		_floating_combat_text.set_preview_text(number_entries)
 
 func _clear_hover_damage_preview() -> void:
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_preview_arrows()
+	if _floating_combat_text != null:
+		_floating_combat_text.clear_preview_text()
+	_restore_hover_highlight_overrides()
+
+## Restores every slot the hover preview recolored back to its resting attack-selection
+## highlight. Only meaningful while an attacker is selected (the only state that paints hover
+## previews); in any other state the next transition rebuilds highlights from scratch, so we
+## simply drop the bookkeeping.
+func _restore_hover_highlight_overrides() -> void:
+	if _hover_highlight_overrides.is_empty():
+		return
+	if selected_attacker != null and interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED \
+			and match_manager != null and match_manager.board_state != null:
+		var base_map: Dictionary = _base_attack_highlight_map(selected_attacker)
+		for creature: TCGCardInstance in _hover_highlight_overrides:
+			if creature == null:
+				continue
+			_game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
+	_hover_highlight_overrides.clear()
+
+## Computes the resting highlight type each creature should carry while `attacker` is selected,
+## mirroring _highlight_attacker_and_targets (selected attacker, valid targets, HEAL allies, other
+## attackers) WITHOUT its combat-log/graveyard side effects — so the hover preview can restore a
+## creature's base colour cheaply on every hover move. Creatures absent from the map are unpainted.
+func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
+	var map: Dictionary = {}
+	map[attacker] = "selected"
+	var atk_element: Constants.ElementType = attacker.get_active_element()
+	for target: TCGCardInstance in match_manager.board_state.get_valid_targets(attacker, true):
+		if atk_element == Constants.ElementType.HEAL and not target.is_undead():
+			map[target] = "heal_living"
+		else:
+			map[target] = "valid_target"
+	# HEAL element also paints friendly creatures (green for the living, red for undead).
+	if atk_element == Constants.ElementType.HEAL:
+		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+			if ally == attacker or not ally.is_alive():
+				continue
+			map[ally] = "valid_target" if ally.is_undead() else "heal_living"
+	# Other ready attackers stay yellow — applied last so it wins over any heal-ally paint, exactly
+	# as the final loop in _highlight_attacker_and_targets does.
+	for other: TCGCardInstance in _get_player_attackers():
+		if other != attacker:
+			map[other] = "attackable"
+	return map
 
 ## Draws translucent preview tracer(s) from the caster's identity square to every creature (or
 ## face) the selected special would affect — single target, splash spread, or whole-side AoE.

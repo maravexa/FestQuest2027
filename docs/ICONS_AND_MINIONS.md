@@ -40,6 +40,30 @@ Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glo
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
+## Hover Damage Preview (creature attacks)
+
+With an attacker selected, hovering a target previews the *whole* hit before committing
+(`_update_hover_damage_preview` → `_apply_hover_preview`). Three coordinated overlays, all local-only
+(never relayed to LAN viewers):
+
+- **Translucent tracers** — primary line plus SPLASH-adjacency and MOMENTUM-hop lines. Preview tracers
+  no longer draw the small inline pill number (the floating number below replaces it).
+- **Square highlights** — every affected creature (primary + splash + momentum) is painted, overriding
+  the resting attack-selection highlights. The overridden slots are tracked in
+  `_hover_highlight_overrides` and restored via `_base_attack_highlight_map` when the hover moves or
+  clears (a side-effect-free mirror of `_highlight_attacker_and_targets`, so it never re-spams the
+  combat log).
+- **Floating numbers** — `FloatingCombatText.set_preview_text()` draws a large, static (non-floating,
+  non-fading) outlined number on each affected creature in the same style as the live damage/heal/dodge
+  numbers. This makes SPLASH spread legible at a glance.
+
+**Healing vs. damage colour rule.** A hit is treated as *healing* whenever its net result restores HP —
+HEAL element on the living, **and ROTBORN transmuting incoming poison into healing** (`preview_attack`
+reports the transmute as `is_heal`), plus any future damage→heal interaction. Healing paints the square
+**green** (`heal_living`), the tracer green (HEAL element), and a green `+N`. Anything that applies damage
+paints the square **red** (`valid_target`) and colours the tracer/number by the attack element — even when
+resistances or shields trim the landed amount to 0.
+
 ## Special Targeting
 
 EVERY special goes through a targeting phase (`PLAY_CHOOSING_TARGET`) in **all** game modes —

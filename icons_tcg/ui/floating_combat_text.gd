@@ -16,6 +16,13 @@ var _texts: Array[Dictionary] = []
 #   font_size: int,            # base font size
 # }
 
+## Static, non-animating preview numbers shown during target hover. Unlike the floating
+## texts above they neither drift nor fade — they sit on each affected creature (like the
+## translucent damage tracers) until cleared, so the player can read exactly how much damage
+## or healing a hovered attack would deal before committing.
+## Each: { position: Vector2 (local), text: String, color: Color, font_size: int }
+var _preview_texts: Array[Dictionary] = []
+
 const FLOAT_DURATION: float = 1.5
 const FLOAT_DISTANCE: float = 60.0  # pixels to drift upward
 const INITIAL_SCALE: float = 1.3
@@ -78,39 +85,68 @@ func spawn_text(global_pos: Vector2, text: String, color: Color, size_multiplier
 	queue_redraw()
 
 
+## Replaces the static hover-preview numbers. Entries: { global_pos: Vector2, text: String,
+## color: Color, size_multiplier: float (optional, default 1.0) }. These don't animate — they
+## stay until the next set_preview_text() / clear_preview_text(), mirroring the tracer overlay.
+func set_preview_text(entries: Array[Dictionary]) -> void:
+	_preview_texts.clear()
+	var inv: Transform2D = get_global_transform().affine_inverse()
+	for e: Dictionary in entries:
+		_preview_texts.append({
+			"position": inv * (e["global_pos"] as Vector2),
+			"text": String(e["text"]),
+			"color": e["color"] as Color,
+			"font_size": int(48 * float(e.get("size_multiplier", 1.0))),
+		})
+	queue_redraw()
+
+
+func clear_preview_text() -> void:
+	if _preview_texts.is_empty():
+		return
+	_preview_texts.clear()
+	queue_redraw()
+
+
 func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
 
 	for t: Dictionary in _texts:
 		if t.opacity <= 0.01:
 			continue
+		_draw_label(font, t.position, t.text, t.color, t.opacity, int(t.font_size * t.scale))
 
-		var text_color := Color(t.color.r, t.color.g, t.color.b, t.opacity)
+	# Static hover-preview numbers — full opacity, no scale animation.
+	for p: Dictionary in _preview_texts:
+		_draw_label(font, p.position, p.text, p.color, 1.0, p.font_size)
 
-		# Contrast-aware outline: dark text gets white outline, light text gets black
-		var brightness: float = t.color.r * 0.299 + t.color.g * 0.587 + t.color.b * 0.114
-		var outline_color: Color
-		if brightness < 0.3:
-			outline_color = Color(1, 1, 1, t.opacity * 0.9)
-		else:
-			outline_color = Color(0, 0, 0, t.opacity * 0.9)
 
-		var font_size: int = int(t.font_size * t.scale)
-		var pos: Vector2 = t.position
+## Draws a single outlined number centered horizontally on center_pos. Shared by the animated
+## floating texts and the static hover-preview numbers so both read identically.
+func _draw_label(font: Font, center_pos: Vector2, text: String, color: Color, opacity: float, font_size: int) -> void:
+	var text_color := Color(color.r, color.g, color.b, opacity)
 
-		# Center the text horizontally
-		var text_size: Vector2 = font.get_string_size(t.text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-		var draw_pos: Vector2 = pos - Vector2(text_size.x * 0.5, 0)
+	# Contrast-aware outline: dark text gets white outline, light text gets black
+	var brightness: float = color.r * 0.299 + color.g * 0.587 + color.b * 0.114
+	var outline_color: Color
+	if brightness < 0.3:
+		outline_color = Color(1, 1, 1, opacity * 0.9)
+	else:
+		outline_color = Color(0, 0, 0, opacity * 0.9)
 
-		# Draw outline (8 offset draws for thick outline effect)
-		var outline_offset: float = 2.0
-		for offset: Vector2 in [
-			Vector2(-outline_offset, 0), Vector2(outline_offset, 0),
-			Vector2(0, -outline_offset), Vector2(0, outline_offset),
-			Vector2(-outline_offset, -outline_offset), Vector2(outline_offset, outline_offset),
-			Vector2(-outline_offset, outline_offset), Vector2(outline_offset, -outline_offset)
-		]:
-			draw_string(font, draw_pos + offset, t.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_color)
+	# Center the text horizontally
+	var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+	var draw_pos: Vector2 = center_pos - Vector2(text_size.x * 0.5, 0)
 
-		# Draw main text
-		draw_string(font, draw_pos, t.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+	# Draw outline (8 offset draws for thick outline effect)
+	var outline_offset: float = 2.0
+	for offset: Vector2 in [
+		Vector2(-outline_offset, 0), Vector2(outline_offset, 0),
+		Vector2(0, -outline_offset), Vector2(0, outline_offset),
+		Vector2(-outline_offset, -outline_offset), Vector2(outline_offset, outline_offset),
+		Vector2(-outline_offset, outline_offset), Vector2(outline_offset, -outline_offset)
+	]:
+		draw_string(font, draw_pos + offset, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_color)
+
+	# Draw main text
+	draw_string(font, draw_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)

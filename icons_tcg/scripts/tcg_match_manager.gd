@@ -1547,6 +1547,18 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
 	var resolved: Dictionary = target.resolve_incoming_damage(element, raw)
+
+	# ROTBORN transmutes incoming poison into healing instead of taking damage. Report it as a
+	# heal (capped to missing HP, matching _resolve_attack's step 7) so the hover preview paints
+	# the square/tracer green and shows a "+N" number rather than a red "no effect" hit.
+	if resolved.get("heal", 0) > 0:
+		var transmuted_heal: int = mini(int(resolved["heal"]), maxi(0, target.max_hp - target.current_hp))
+		return {
+			"element": element, "is_heal": true, "immune": false,
+			"damage": transmuted_heal, "dealt": transmuted_heal, "resisted": 0,
+			"kills": false, "overkill": 0,
+		}
+
 	if resolved.get("immune", false):
 		return {
 			"element": element, "is_heal": false, "immune": true,
