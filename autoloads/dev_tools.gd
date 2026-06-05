@@ -109,6 +109,34 @@ func toggle_card_editor_enabled() -> bool:
 	return _card_editor_enabled
 
 # ---------------------------------------------------------------------------
+# Consolidated dev-tools toggle (Mods submenu "DEV TOOLS" button)
+# ---------------------------------------------------------------------------
+# The Mods submenu surfaces a single DEV TOOLS toggle that gates all three developer tools
+# at once — the ProfileBar dev console button plus the EditorNavBar's DECK EDITOR / CARD
+# EDITOR buttons. These helpers drive the three underlying flags as a unit; each setter
+# still emits its own *_changed signal, so EditorNavBar and ProfileBar keep reacting exactly
+# as before.
+
+## True only when ALL three developer tools are enabled — the state the DEV TOOLS toggle
+## reports as "on".
+func is_dev_tools_enabled() -> bool:
+	return _button_visible and _deck_editor_enabled and _card_editor_enabled
+
+## Enables or disables all three developer tools together. Each underlying setter is a no-op
+## when its flag is already at value, so only the flags that actually change emit a signal.
+func set_dev_tools_enabled(value: bool) -> void:
+	set_button_visible(value)
+	set_deck_editor_enabled(value)
+	set_card_editor_enabled(value)
+
+## Flips all three developer tools as a unit and returns the new combined state. Turns the
+## whole set off when fully on; otherwise turns it on (so a partial state resolves to on).
+func toggle_dev_tools_enabled() -> bool:
+	var target: bool = not is_dev_tools_enabled()
+	set_dev_tools_enabled(target)
+	return target
+
+# ---------------------------------------------------------------------------
 # Game log
 # ---------------------------------------------------------------------------
 

@@ -120,7 +120,7 @@ Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD
 
 ## Deck Editor (developer tool)
 
-The Mods submenu's **Deck Editor** button (`mods.tscn` → `deck_editor_requested` → `TCGMainController._show_deck_editor`) opens `DeckEditorController` (`deck_editor.tscn`), a developer-mode editor for the game's *pre-authored* deck `.tres` files. It was copied from the Deck Builder and shares its three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder (`DeckBuilderController`) is unchanged and still opens from the ProfileBar's Shop button.
+Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — surfaced only once the Mods submenu's single **DEV TOOLS** toggle is on — `DeckEditorController` (`deck_editor.tscn`) is a developer-mode editor for the game's *pre-authored* deck `.tres` files. It was copied from the Deck Builder and shares its three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder (`DeckBuilderController`) is unchanged and still opens from the ProfileBar's Shop button.
 
 Differences from the Deck Builder:
 - **No Shop tab.** The whole screen is the editor; the bottom bar carries only a "DECK EDITOR — DEVELOPER MODE" caption and a Back button.
