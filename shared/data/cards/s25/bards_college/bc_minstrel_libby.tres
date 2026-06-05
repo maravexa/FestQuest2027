@@ -15,7 +15,7 @@ ability_name = "Battle Song"
 description = "Ally cards gain +1 DMG"
 keyword = &"VALOR"
 damage_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -31,7 +31,7 @@ ability_name = "Healing Melody"
 description = "All allies heal +1 HP at the start of each turn"
 keyword = &"MENDING"
 shield_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 4
 
 [resource]

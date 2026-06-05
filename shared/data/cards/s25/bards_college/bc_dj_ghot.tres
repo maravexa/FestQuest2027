@@ -13,7 +13,7 @@ zoom = 1.1
 script = ExtResource("2_ability")
 ability_name = "Magic Mist"
 damage_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -27,7 +27,7 @@ resist_percent = 0.5
 script = ExtResource("2_ability")
 ability_name = "Cursed Sub"
 shield_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 4
 
 [resource]

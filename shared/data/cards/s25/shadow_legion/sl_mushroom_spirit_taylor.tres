@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Decompose"
 damage_modifier = 2
-attack_type = 1
+attack_type = 2
 element = 3
 elemental_chance = 100
 
@@ -21,6 +21,7 @@ keyword = &"ROTBORN"
 script = ExtResource("2_ability")
 ability_name = "Wish"
 shield_modifier = 2
+attack_type = 2
 element = 6
 
 [resource]

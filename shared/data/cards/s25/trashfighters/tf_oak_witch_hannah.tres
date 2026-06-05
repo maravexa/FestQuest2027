@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Acorns!"
 description = "+1 DMG per current HP"
 keyword = &"VITALITY"
-attack_type = 1
+attack_type = 2
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -28,6 +28,7 @@ script = ExtResource("2_ability")
 ability_name = "Oakflesh"
 description = "+1 max HP per turn (heals to full if damaged)"
 keyword = &"MAX_HEAL"
+attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")

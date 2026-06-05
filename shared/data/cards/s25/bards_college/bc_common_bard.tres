@@ -26,7 +26,7 @@ resist_percent = 0.5
 script = ExtResource("2_ability")
 ability_name = "Insult"
 shield_modifier = 1
-attack_type = 1
+attack_type = 2
 element = 4
 
 [resource]
