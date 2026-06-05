@@ -175,7 +175,13 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 
 ## Sandbox Mode
 
-Extends CardBattleController. Identical UI to quickplay. Ctrl+Click: empty slot → card browser spawn menu, occupied slot → creature editor (stats, abilities, keywords, attack types), opponent identity → AI toggle.
+Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `sandbox` into the combat-log dev console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
+
+While `sandbox_mode` is on, the same UI as quickplay gains Ctrl+Click tools: empty slot → card browser spawn menu, occupied slot → creature editor (stats, abilities, keywords, attack types), your own deck/graveyard → add-card-to-hand browser, opponent identity → AI toggle. The debug overlays (and their card browsers) are built lazily the first time sandbox is enabled, so an ordinary match never pays their cost. There is no longer a Sandbox button under Mods.
+
+### Dev Console
+
+The expanded combat log carries a command `LineEdit` pinned to its bottom (`CombatLogController.command_submitted`). It is present only while the **Dev Tools** console toggle is on (`DevTools.is_button_visible()`) — it appears/disappears live with that toggle and is hidden by default. `CardBattleController._on_dev_command` interprets submitted commands; `sandbox` toggles sandbox mode. Because the field is a focused `LineEdit`, the battle's hotkeys (`_input`) already skip while it holds focus.
 
 ## Deck Builder
 
@@ -243,7 +249,7 @@ Per-match detail accumulates in **`TCGMatchManager.match_stats`** during combat,
 - **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/SCAVENGER, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
 - **Resurrections** — `_count_resurrections(results, player_resurrector)` counts creatures a resolver reports as `"resurrect"` (GRAVE_ROB conjure + resurrection specials), by class, for the player only.
 
-Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. Sandbox matches never flush (no reward provider, `_sandbox_mode` guard).
+Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. A match in which the in-match Sandbox dev tool is engaged never flushes — `_suppress_rewards_for_sandbox` clears the battle's `reward_provider`, so the match-end payout/stat path is skipped.
 
 **Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses). A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
 

@@ -24,7 +24,6 @@ func _profile() -> Node:
 
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
-const SANDBOX_BATTLE_PATH: String = "res://icons_tcg/scenes/sandbox_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
 const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
@@ -40,9 +39,6 @@ var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constant
 
 ## Stored config for Play Again.
 var _last_match_config: Dictionary = {}
-
-## Whether the current/next battle should use sandbox mode.
-var _sandbox_mode: bool = false
 
 ## Whether the current/next battle is a Campaign match (player's active deck vs a
 ## random S25 AI deck). Drives post-game navigation back to the Campaign menu.
@@ -184,7 +180,6 @@ func _on_campaign_pressed() -> void:
 	_show_campaign()
 
 func _on_quickplay_pressed() -> void:
-	_sandbox_mode = false
 	_campaign_mode = false
 	_reward_multiplier = 1.0
 	_show_guild_select()
@@ -194,13 +189,6 @@ func _on_multiplayer_pressed() -> void:
 
 func _on_mods_pressed() -> void:
 	_show_mods()
-
-## Launched from the Mods submenu (sandbox plays a Sandbox-mode match through the shared
-## guild-select → battle flow, which returns to the Mods submenu when it ends).
-func _on_sandbox_pressed() -> void:
-	_sandbox_mode = true
-	_campaign_mode = false
-	_show_guild_select()
 
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()
@@ -255,8 +243,8 @@ func _restore_after_submenu() -> void:
 		_menu_container.visible = true
 
 # ---------------------------------------------------------------------------
-# Mods submenu flow (sandbox launch; the Deck/Card Editor and Dev Console buttons are
-# self-contained toggles handled inside ModsController via DevTools)
+# Mods submenu flow (the Deck/Card Editor and Dev Tools toggles are self-contained,
+# handled inside ModsController via DevTools)
 # ---------------------------------------------------------------------------
 
 func _show_mods() -> void:
@@ -271,7 +259,6 @@ func _show_mods() -> void:
 	_mods_instance = mods_scene.instantiate()
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
-	_mods_instance.sandbox_requested.connect(_on_sandbox_pressed)
 
 func _on_mods_back() -> void:
 	if _mods_instance:
@@ -414,7 +401,6 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 		return
 
 	_campaign_mode = true
-	_sandbox_mode = false
 	_campaign_tier_id = tier_id
 	_reward_multiplier = multiplier
 	# The Tournament tier launches a five-match gauntlet; every other tier is a single match.
@@ -554,11 +540,8 @@ func _show_guild_select() -> void:
 		_restore_after_submenu()
 		return
 
-	# Quickplay shows only Season 25; Sandbox shows all available seasons.
-	var select_filter: Array = (
-		[Constants.Season.S25] if not _sandbox_mode
-		else _build_season_filter()
-	)
+	# Quickplay (the only flow that reaches guild select) shows only Season 25.
+	var select_filter: Array = [Constants.Season.S25]
 
 	_guild_select_instance = gs_scene.instantiate()
 	# Set season_filter BEFORE add_child() so _build_ui() in _ready() uses the correct value.
@@ -597,8 +580,7 @@ func _start_battle(config: Dictionary) -> void:
 	if _profile_bar != null:
 		_profile_bar.visible = false
 
-	var battle_path: String = SANDBOX_BATTLE_PATH if _sandbox_mode else CARD_BATTLE_PATH
-	var battle_scene: PackedScene = load(battle_path)
+	var battle_scene: PackedScene = load(CARD_BATTLE_PATH)
 	if battle_scene == null:
 		push_warning("TCGMainController: could not load card_battle.tscn")
 		_restore_after_submenu()
@@ -625,20 +607,20 @@ func _start_battle(config: Dictionary) -> void:
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
 	# Quickplay/Campaign wins pay out doubloons at match-end; the battle invokes this
-	# provider and shows the amount on its post-game screen. Sandbox matches are
-	# excluded. Tournament matches never reach this path. The active multiplier
-	# (1.0 for Quickplay, the tier multiplier for Campaign) is applied in the provider.
-	if not _sandbox_mode:
-		var battle: CardBattleController = _battle_instance as CardBattleController
-		battle.reward_provider = _award_match_doubloons
-		# Campaign wins open the post-game slot machine, scaled by the active tier.
-		battle.is_campaign_mode = _campaign_mode
-		battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
-		# Tournament context drives the post-game progress line, the "Proceed to Next Match"
-		# button, and the all-or-nothing reward gate (see _award_match_doubloons).
-		battle.tournament_active = _tournament_active
-		battle.tournament_match_number = _tournament_round
-		battle.tournament_total = TOURNAMENT_MATCH_COUNT
+	# provider and shows the amount on its post-game screen. Tournament matches never reach
+	# this path. The active multiplier (1.0 for Quickplay, the tier multiplier for Campaign)
+	# is applied in the provider. A match in which the player engages the in-match Sandbox dev
+	# tool clears its own reward_provider, so it never pays out (see CardBattleController).
+	var battle: CardBattleController = _battle_instance as CardBattleController
+	battle.reward_provider = _award_match_doubloons
+	# Campaign wins open the post-game slot machine, scaled by the active tier.
+	battle.is_campaign_mode = _campaign_mode
+	battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
+	# Tournament context drives the post-game progress line, the "Proceed to Next Match"
+	# button, and the all-or-nothing reward gate (see _award_match_doubloons).
+	battle.tournament_active = _tournament_active
+	battle.tournament_match_number = _tournament_round
+	battle.tournament_total = TOURNAMENT_MATCH_COUNT
 
 func _on_battle_finished(result: String, action: String) -> void:
 	# Doubloons for a won match are awarded at match-end via the battle's
@@ -649,7 +631,7 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# reward provider, so score it as a loss here against the bounty's faction. A natural defeat
 	# is already recorded by the reward provider; exiting the post-game screen ("exit") is not a
 	# new loss, so only "forfeit" counts.
-	if result == "forfeit" and not _sandbox_mode:
+	if result == "forfeit":
 		# A forfeit never reaches the reward provider, so its loss is recorded here. It breaks
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
 		_stats().record_match_result(false)

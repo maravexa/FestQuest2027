@@ -1,22 +1,24 @@
 ## ModsController — the Mods submenu, reached from the Icons & Minions splash via the MODS
 ## button. It clones the main menu's format (a "MODS" title above a column of equal,
 ## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
-## top bar. The Sandbox Mode button launches its tool by emitting a signal the host
-## (TCGMainController) acts on, so that launch/return flow stays in one place. The Dev Tools
-## button is a single toggle (not a launcher): it flips all three developer tools — the Dev
-## Console, Deck Editor, and Card Editor — on or off together via DevTools, and shows a
-## coloured ON/OFF indicator (on only when all three are enabled) pinned inside its right edge.
-##   - Dev Console gates the ">_" dev-console button on every ProfileBar.
+## top bar. The Dev Tools button is a single toggle (not a launcher): it flips all three
+## developer tools — the Dev Console, Deck Editor, and Card Editor — on or off together via
+## DevTools, and shows a coloured ON/OFF indicator (on only when all three are enabled) pinned
+## inside its right edge.
+##   - Dev Console gates the ">_" dev-console button on every ProfileBar AND the dev-command
+##     input at the bottom of the in-match combat log (where "sandbox" enables sandbox mode).
 ##   - Deck Editor / Card Editor gate the DECK EDITOR / CARD EDITOR buttons on the shared
 ##     EditorNavBar (the bottom bar on the Shop / Deck Builder / Deck Editor / Card Editor
 ##     screens), so those tools are reachable from the deck builder only once Dev Tools is on.
+## Sandbox mode is no longer a launcher here — it is toggled from inside any non-multiplayer-client
+## match via the combat-log dev console (the "sandbox" command), so the Mods menu carries no
+## Sandbox button.
 ## Hosted as a child of TCGMainController, which shows/hides its menu and listens for
 ## back_requested; it never frees itself or touches the parent layer directly.
 class_name ModsController
 extends PanelContainer
 
 signal back_requested
-signal sandbox_requested
 
 ## Colours for a toggle button's ON/OFF indicator: green when on, red when off.
 const TOGGLE_ON_COLOR: Color = Color("#5CE65C")
@@ -78,11 +80,6 @@ func _build_ui() -> void:
 	MenuStyle.style_heading(title, "MODS", 108)
 	column.add_child(title)
 
-	# Sandbox Mode stays a plain launcher (updated on a later pass).
-	var sandbox_btn: Button = _make_button("SANDBOX MODE")
-	sandbox_btn.pressed.connect(func() -> void: sandbox_requested.emit())
-	column.add_child(sandbox_btn)
-
 	# Dev Tools: one toggle that enables all three developer tools at once — the ">_" dev-console
 	# button on every ProfileBar, plus the DECK EDITOR / CARD EDITOR buttons on the shared
 	# EditorNavBar (the deck builder bottom bar). Flipping it here turns the whole set on/off.
@@ -108,7 +105,7 @@ func _build_ui() -> void:
 	# (their ON/OFF badge is a separate right-edge overlay that never feeds the fit), so they size in
 	# lockstep with the plain buttons.
 	MenuStyle.normalize_button_fonts(
-		[sandbox_btn, dev_btn, back_btn], 120, 16, 0.85)
+		[dev_btn, back_btn], 120, 16, 0.85)
 	# Match the ON/OFF badge to the button's own label size, widening the reserved right-edge strip
 	# to fit. Connected AFTER normalize so the button's font is set first and the badge reads the fresh
 	# size on every resize.
