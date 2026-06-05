@@ -12,7 +12,7 @@ elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Recycle"
+ability_name = "Loot"
 description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
 keyword = &"RECYCLE"
 
@@ -28,7 +28,7 @@ card_name = "Pirate Corsair"
 rarity = 1
 subclass = "Pirate"
 faction = 5
-hp = 3
+hp = 4
 attack = 2
 defense = 3
 keywords = Array[StringName]([&"MOMENTUM"])
