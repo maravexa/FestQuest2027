@@ -288,8 +288,10 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	])
 	draw_colored_polygon(inner_points, line_color)
 
-	# Damage number — only during hold and fade phases
-	if show_damage_number and damage > 0:
+	# Damage number — only during hold and fade phases. Hover-preview arrows skip the inline
+	# pill: their amount is shown instead as a large FloatingCombatText number on each affected
+	# creature (clearer for splash), so drawing the pill too would just double up the figure.
+	if show_damage_number and damage > 0 and not arrow.get("is_preview", false):
 		var midpoint: Vector2 = (from + to) * 0.5
 		var text_offset: Vector2 = perpendicular * (thickness + 10.0)
 		var text_pos: Vector2 = midpoint + text_offset
