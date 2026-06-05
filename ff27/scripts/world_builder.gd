@@ -57,7 +57,9 @@ func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: f
 		return
 	var instance: Node3D = scene.instantiate()
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
-	var world_pos: Vector3 = center + offset
+	# Cell-relative offsets scale with the world so objects keep their relative
+	# placement as the ground plane expands (object size is left unchanged).
+	var world_pos: Vector3 = center + offset * ZoneData.WORLD_SCALE
 	world_pos.y = _get_terrain_height(world_pos)
 	instance.position = world_pos
 	instance.rotation.y = rot_y
@@ -94,13 +96,15 @@ func _build_guild_offices() -> void:
 		Color(0.58, 0.52, 0.58),
 	]
 
-	# Place along the border between cells 2 and 5 (z ~ -80, x around 50-70)
-	var base_x: float = 48.0
-	var base_z: float = -80.0
+	# Place along the border between cells 2 and 5 (z ~ -80, x around 50-70).
+	# Absolute coordinates and the inter-office spacing scale with the world.
+	var base_x: float = 48.0 * ZoneData.WORLD_SCALE
+	var base_z: float = -80.0 * ZoneData.WORLD_SCALE
+	var office_spacing: float = 5.0 * ZoneData.WORLD_SCALE
 
 	for i in range(guilds.size()):
 		var office: Node3D = office_scene.instantiate()
-		var office_xz: Vector3 = Vector3(base_x + float(i) * 5.0, 0.0, base_z)
+		var office_xz: Vector3 = Vector3(base_x + float(i) * office_spacing, 0.0, base_z)
 		office.position = Vector3(office_xz.x, _get_terrain_height(office_xz), office_xz.z)
 
 		add_child(office)
@@ -327,7 +331,12 @@ func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: flo
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
 	var positions: Array[Vector3] = []
 	var cell_data: Dictionary = ZoneData.CELLS[cell_id]
-	var half_cell: float = 18.0  # stay within cell bounds (40/2 - margin)
+	# Scale the scatter bounds and distance window with the world so props fill
+	# the (now larger) cell at the same density-relative spread.
+	var scale: float = ZoneData.WORLD_SCALE
+	var half_cell: float = 18.0 * scale  # stay within cell bounds (cell_span/2 - margin)
+	min_dist *= scale
+	max_dist *= scale
 
 	for i in range(count):
 		var attempts: int = 0
@@ -358,22 +367,23 @@ func _place_lanterns(cell_id: int, count: int) -> Array[Vector3]:
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
 	var connections: Array = ZoneData.CONNECTIONS.get(cell_id, [])
 	var positions: Array[Vector3] = []
+	var scale: float = ZoneData.WORLD_SCALE
 
 	# Place lanterns along paths to connected cells
 	for i in range(count):
 		if i < connections.size():
 			var neighbor_center: Vector3 = ZoneData.get_cell_center(connections[i])
 			var dir: Vector3 = (neighbor_center - center).normalized()
-			# Place at ~30% along the path, offset to the side
-			var path_pos: Vector3 = center + dir * 10.0
-			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x) * 2.5
+			# Place at ~30% along the path, offset to the side (distances scale with world)
+			var path_pos: Vector3 = center + dir * (10.0 * scale)
+			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x) * (2.5 * scale)
 			path_pos += side
 			path_pos.y = _get_terrain_height(path_pos)
 			positions.append(path_pos)
 		else:
 			# Extra lanterns near the building
 			var angle: float = _rng.randf() * TAU
-			var pos: Vector3 = center + Vector3(cos(angle) * 5.0, 0.0, sin(angle) * 5.0)
+			var pos: Vector3 = center + Vector3(cos(angle) * 5.0 * scale, 0.0, sin(angle) * 5.0 * scale)
 			pos.y = _get_terrain_height(pos)
 			positions.append(pos)
 
@@ -390,7 +400,7 @@ func _is_on_path_corridor(pos: Vector3) -> bool:
 				continue  # avoid checking both directions
 			var center_b: Vector3 = ZoneData.get_cell_center(neighbor)
 			var dist: float = _point_to_segment_dist_xz(pos, center_a, center_b)
-			if dist < 4.0:
+			if dist < 4.0 * ZoneData.WORLD_SCALE:
 				return true
 	return false
 
@@ -477,8 +487,10 @@ func _create_path_strip(cell_a: int, cell_b: int, width: float, is_stone: bool) 
 	var color: Color = Color(0.5, 0.48, 0.45) if is_stone else Color(0.55, 0.45, 0.3)
 	var mat: ShaderMaterial = _make_toon_material(color)
 
-	# Number of segments to approximate terrain following
-	var segments: int = 8
+	# Path width scales with the world; segment count scales too so each segment
+	# stays a constant real length and keeps following the (now longer) terrain.
+	width *= ZoneData.WORLD_SCALE
+	var segments: int = int(8.0 * ZoneData.WORLD_SCALE)
 	var dir: Vector3 = pos_b - pos_a
 	var length: float = dir.length()
 	var seg_length: float = length / float(segments)
@@ -544,7 +556,7 @@ func _build_npcs() -> void:
 		else:
 			npc = npc_scene.instantiate()
 		var cell_center: Vector3 = ZoneData.get_cell_center(npc_def.cell)
-		var world_pos: Vector3 = cell_center + npc_def.position_offset
+		var world_pos: Vector3 = cell_center + npc_def.position_offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		npc.position = world_pos
 
@@ -573,7 +585,7 @@ func _build_shopkeepers() -> void:
 		var shopkeeper: Node3D = shopkeeper_scene.instantiate()
 
 		var cell_center: Vector3 = ZoneData.get_cell_center(shop_def.cell)
-		var world_pos: Vector3 = cell_center + shop_def.position_offset
+		var world_pos: Vector3 = cell_center + shop_def.position_offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		shopkeeper.position = world_pos
 
@@ -617,7 +629,7 @@ func _build_card_tables() -> void:
 	for def: Dictionary in placements:
 		var inst: Node3D = scene.instantiate()
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
 		inst.guild_affiliation = def.guild
@@ -652,7 +664,7 @@ func _build_crafting_benches() -> void:
 	for def: Dictionary in placements:
 		var inst: Node3D = scene.instantiate()
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
 		_apply_crafting_bench_materials(inst)
@@ -686,7 +698,7 @@ func _build_chests() -> void:
 	for def: Dictionary in chest_defs:
 		var inst: NormalChest = scene.instantiate() as NormalChest
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
 		inst.loot_table.assign(def.loot)
@@ -733,7 +745,7 @@ func _build_access_points() -> void:
 	for def: Dictionary in ap_defs:
 		var inst: AccessPoint = scene.instantiate() as AccessPoint
 		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
 		inst.reward_type = def.reward_type

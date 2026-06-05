@@ -2,6 +2,20 @@
 ## Pure static data with no scene dependencies; usable from anywhere in the project.
 class_name ZoneData
 
+## Global horizontal scale factor for the overworld ground plane and everything
+## placed on it. The base layout is authored on a 120×120 grid with 40-unit cells;
+## multiplying by WORLD_SCALE expands the ground plane (and proportionally spreads
+## every object placed relative to a cell) without changing object sizes or
+## elevation. Set to 1.0 for the original compact map.
+const WORLD_SCALE: float = 10.0
+
+## Base (unscaled) dimensions of the authored grid. Consumers should derive their
+## working dimensions from these multiplied by WORLD_SCALE so there is a single
+## source of truth for map size.
+const BASE_WORLD_SIZE: float = 120.0   # full world extent on each axis
+const BASE_CELL_SPAN: float = 40.0     # distance between adjacent cell centers
+const BASE_CELL_OFFSET: float = 20.0   # half-cell offset to the first cell center
+
 enum Territory {
 	PARKING_LOT,
 	THE_CAPITOL,
@@ -156,20 +170,26 @@ const GUILD_COLORS: Dictionary = {
 ## grid_col 1 → X=100, col 2 → X=60, col 3 → X=20.
 static func get_cell_center(cell_id: int) -> Vector3:
 	var cell: Dictionary = CELLS[cell_id]
-	var x: float = (3 - cell.grid_col) * 40.0 + 20.0
-	# Row 1 (south) is at Z=-100, row 3 (north) is at Z=-20.
-	var z: float = -(3 - cell.grid_row) * 40.0 - 20.0
+	# Horizontal coordinates are scaled by WORLD_SCALE; elevation (Y) is left
+	# unscaled so the terrain stays the same height, just stretched outward.
+	var x: float = ((3 - cell.grid_col) * BASE_CELL_SPAN + BASE_CELL_OFFSET) * WORLD_SCALE
+	# Row 1 (south) is at Z=-100*scale, row 3 (north) is at Z=-20*scale.
+	var z: float = (-(3 - cell.grid_row) * BASE_CELL_SPAN - BASE_CELL_OFFSET) * WORLD_SCALE
 	return Vector3(x, cell.elevation, z)
 
 ## Returns the cell_id (1–9) for a given world position. Returns -1 if out of bounds.
 ## col is derived from X (80-120=col1, 40-80=col2, 0-40=col3).
 ## row is derived from Z (0 to -40=row3, -40 to -80=row2, -80 to -120=row1).
 static func get_cell_from_position(pos: Vector3) -> int:
-	if pos.x < 0.0 or pos.x > 120.0 or pos.z > 0.0 or pos.z < -120.0:
+	# World bounds and cell span scale with WORLD_SCALE to stay in sync with
+	# get_cell_center() above.
+	var world_size: float = BASE_WORLD_SIZE * WORLD_SCALE
+	var cell_span: float = BASE_CELL_SPAN * WORLD_SCALE
+	if pos.x < 0.0 or pos.x > world_size or pos.z > 0.0 or pos.z < -world_size:
 		return -1
-	var col: int = clampi(3 - int(pos.x / 40.0), 1, 3)
-	# -pos.z goes from 0 (north) to 120 (south).
-	# int(-pos.z / 40) gives 0 for north zone, 1 for mid, 2 for south.
+	var col: int = clampi(3 - int(pos.x / cell_span), 1, 3)
+	# -pos.z goes from 0 (north) to world_size (south).
+	# int(-pos.z / cell_span) gives 0 for north zone, 1 for mid, 2 for south.
 	# row = 3 - that value (row 3 = north, row 1 = south).
-	var row: int = clampi(3 - int(-pos.z / 40.0), 1, 3)
+	var row: int = clampi(3 - int(-pos.z / cell_span), 1, 3)
 	return (row - 1) * 3 + col

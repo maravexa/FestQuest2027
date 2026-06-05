@@ -66,7 +66,7 @@ script = ExtResource("4_terrain")
 script = ExtResource("9_worldbuilder")
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=1049462287]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 100, 18.8, -60)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, 18.8, -600)
 script = ExtResource("1_player")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=536173959]
