@@ -342,6 +342,14 @@ func _save_to_disk() -> void:
 	file.store_string(JSON.stringify({"unlocked": _unlocked.keys()}, "\t"))
 	file.close()
 
+## Public recovery entry point: re-reads this profile's unlocked achievements from disk. Used by
+## the Settings → Refresh Profile button. No-op without an active profile.
+func reload_from_disk() -> void:
+	if not _profile().has_profile():
+		return
+	_load_from_disk()
+
+
 func _load_from_disk() -> void:
 	_unlocked.clear()
 	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)

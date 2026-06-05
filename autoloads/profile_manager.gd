@@ -354,6 +354,26 @@ func delete_active_profile() -> void:
 
 	profile_deleted.emit()
 
+## Re-reads every per-profile file from disk and re-syncs all managers. This is the manual
+## recovery path behind Settings → Refresh Profile: if any manager's startup load was skipped
+## (e.g. an autoload-order regression left ProfileMgr unavailable during its _ready), pressing
+## Refresh re-pulls the marker (username/picture/banner) plus currency, collection, decks, stats
+## and achievements from the active profile directory and re-broadcasts them to the UI.
+## Returns true when a profile was active and reloaded, false in the first-run / no-profile state.
+func reload_all_profile_data() -> bool:
+	_load_active()
+	if not has_profile():
+		return false
+	_sibling("CurrencyMgr").reload_from_disk()
+	_sibling("CardCollectionMgr").reload_from_disk()
+	_sibling("DeckMgr").reload_for_profile()
+	_sibling("StatsMgr").reload_from_disk()
+	_sibling("AchievementMgr").reload_from_disk()
+	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner.
+	profile_picture_changed.emit(_profile_picture)
+	banner_changed.emit(_banner)
+	return true
+
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
 func set_profile_picture(card_id: StringName) -> void:
 	if not has_profile():

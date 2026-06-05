@@ -156,6 +156,17 @@ func _save_to_disk() -> void:
 	var nbytes: int = FileAccess.get_file_as_bytes(path).size() if landed else -1
 	print("[PERSIST-DIAG] CurrencyMgr wrote+closed — file_exists=%s size=%d" % [str(landed), nbytes])
 
+## Public recovery entry point: re-reads this profile's currency.json from disk and re-broadcasts
+## the refreshed totals. Used by the Settings → Refresh Profile button (and as a safety net if the
+## startup load was ever skipped). No-op without an active profile.
+func reload_from_disk() -> void:
+	if not _profile().has_profile():
+		return
+	_load_from_disk()
+	doubloons_changed.emit(_doubloons)
+	credits_changed.emit(_credits)
+
+
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(CURRENCY_FILE)
 	# [PERSIST-DIAG] Show the exact resolved read path and whether the file is found.

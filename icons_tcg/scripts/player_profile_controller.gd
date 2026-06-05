@@ -1295,6 +1295,13 @@ func _build_settings_page() -> Control:
 	about_btn.pressed.connect(_open_about)
 	column.add_child(about_btn)
 
+	# Refresh Profile: re-pulls every saved file from disk (doubloons, unlocked cards, decks,
+	# stats, achievements) in case a manager's startup load desynced. Sits between About/credits
+	# and the destructive Delete Profile action.
+	var refresh_btn: Button = _make_setting_button("REFRESH PROFILE")
+	refresh_btn.pressed.connect(_on_refresh_profile.bind(refresh_btn))
+	column.add_child(refresh_btn)
+
 	# Delete Profile: a red button with thick black text and a confirmation prompt.
 	var delete_btn: Button = _make_setting_button("DELETE PROFILE")
 	MenuStyle.style_exit_button(delete_btn)
@@ -1344,6 +1351,42 @@ func _open_about() -> void:
 	var about: AboutScreen = AboutScreen.new()
 	about.back_requested.connect(about.queue_free)
 	add_child(about)
+
+## Re-reads all saved data for the active profile from disk, then rebuilds the data-driven tabs so
+## the refreshed doubloons / unlocked cards / stats show immediately. Gives the player a manual
+## recovery if a load ever desynced. Confirms inline on the button itself (no modal needed); the
+## button text reverts after a short beat. `button` is bound at connect time.
+func _on_refresh_profile(button: Button) -> void:
+	var ok: bool = _profile().reload_all_profile_data()
+	# Profile picture / banner re-sync via ProfileMgr's emitted signals (already connected in _ready);
+	# the data-bearing Profile picker + Stats pages are rebuilt below to reflect the reloaded values.
+	_rebuild_data_tabs()
+	button.text = "PROFILE RELOADED" if ok else "NO PROFILE TO RELOAD"
+	button.disabled = true
+	await get_tree().create_timer(1.2).timeout
+	# The player may have backed out during the beat; only touch the button if it still exists.
+	if is_instance_valid(button):
+		button.text = "REFRESH PROFILE"
+		button.disabled = false
+
+## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so Refresh Profile reflects
+## the freshly reloaded collection / doubloons at once. The Achievements tab refreshes via its own
+## progress readout and the Settings tab holds no saved data, so neither is rebuilt — which also
+## keeps the Refresh button (on the Settings page) alive across the rebuild.
+func _rebuild_data_tabs() -> void:
+	for index: int in [0, 1]:
+		if index >= _tab_pages.size():
+			continue
+		var old_page: Control = _tab_pages[index]
+		var new_page: Control = _build_page(index)
+		new_page.visible = (index == _active_tab)
+		_tab_area.add_child(new_page)
+		_tab_area.move_child(new_page, old_page.get_index())
+		_tab_pages[index] = new_page
+		old_page.queue_free()
+	# The Profile page was rebuilt, so re-apply the active sub-tab visibility on its fresh sub-pages.
+	_select_profile_subtab(_profile_subtab)
+	_layout_tab_pages()
 
 ## Confirms (with a second prompt) and then permanently deletes the active profile.
 func _confirm_delete_profile() -> void:
