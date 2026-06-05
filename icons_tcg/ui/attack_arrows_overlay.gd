@@ -202,13 +202,11 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var head_t: float = 1.0      # how far the head has traveled (0=source, 1=target)
 	var tail_t: float = 0.0      # how far the tail has dissolved (0=source, 1=target)
 	var opacity: float = 1.0
-	var show_damage_number: bool = false
 
 	if is_persistent:
 		head_t = 1.0
 		tail_t = 0.0
 		opacity = 1.0
-		show_damage_number = true
 	else:
 		var travel_time: float = arrow.travel_time
 		var hold_time: float = arrow.hold_time
@@ -219,20 +217,17 @@ func _draw_arrow(arrow: Dictionary) -> void:
 			head_t = age / travel_time
 			tail_t = 0.0
 			opacity = 1.0
-			show_damage_number = false
 		elif age < fade_start:
-			# Phase 2: HOLD — full arrow visible, damage number shown
+			# Phase 2: HOLD — full arrow visible
 			head_t = 1.0
 			tail_t = 0.0
 			opacity = 1.0
-			show_damage_number = true
 		else:
 			# Phase 3: FADE — tail dissolves toward head
 			head_t = 1.0
 			var fade_progress: float = (age - fade_start) / (arrow.total_lifetime - fade_start)
 			tail_t = fade_progress
 			opacity = 1.0 - fade_progress
-			show_damage_number = true
 
 	# Hover-preview arrows render translucent so they read as "what would happen"
 	# rather than a committed attack.
@@ -288,32 +283,7 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	])
 	draw_colored_polygon(inner_points, line_color)
 
-	# Damage number — only during hold and fade phases. Hover-preview arrows skip the inline
-	# pill: their amount is shown instead as a large FloatingCombatText number on each affected
-	# creature (clearer for splash), so drawing the pill too would just double up the figure.
-	if show_damage_number and damage > 0 and not arrow.get("is_preview", false):
-		var midpoint: Vector2 = (from + to) * 0.5
-		var text_offset: Vector2 = perpendicular * (thickness + 10.0)
-		var text_pos: Vector2 = midpoint + text_offset
-
-		var font: Font = ThemeDB.fallback_font
-		var font_size: int = int(10 + thickness)
-		var damage_text: String = str(damage)
-		var text_size: Vector2 = font.get_string_size(damage_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-
-		var pill_rect := Rect2(
-			text_pos - Vector2(text_size.x * 0.5 + 4.0, text_size.y * 0.5 + 2.0),
-			text_size + Vector2(8.0, 4.0)
-		)
-		var pill_bg := Color(0.0, 0.0, 0.0, opacity * 0.7)
-		var pill_border := Color(element_color.r, element_color.g, element_color.b, opacity * 0.8)
-		draw_rect(pill_rect, pill_bg, true)
-		draw_rect(pill_rect, pill_border, false, 1.5)
-
-		var text_draw_pos: Vector2 = text_pos - Vector2(text_size.x * 0.5, -text_size.y * 0.3)
-		var shadow_color := Color(0.0, 0.0, 0.0, opacity * 0.8)
-		var text_color := Color(element_color.r, element_color.g, element_color.b, opacity)
-		draw_string(font, text_draw_pos + Vector2(1.0, 1.0), damage_text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_color)
-		draw_string(font, text_draw_pos, damage_text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+	# NOTE: tracers no longer draw an inline damage number. Every damage/heal amount is now shown as a
+	# large FloatingCombatText number on the target itself — the committed-hit floating number, the
+	# hover-preview number on each affected creature, and the end-of-combat direct-attack total painted
+	# on the opponent's identity square. Drawing a pill on the line too would just double up the figure.

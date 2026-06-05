@@ -827,13 +827,20 @@ static func _apply_resisted_damage(
 			"result": {
 				"shield_absorbed": 0, "hp_lost": 0, "killed": false,
 				"overkill": 0, "total_damage": 0, "immune": true, "healed": heal_amt,
+				"element": element,
 			},
 			"damage": 0,
 			"immune": true,
 			"healed": heal_amt,
 		}
 	var final_damage: int = resisted["damage"]
-	return {"result": target.take_damage(final_damage), "damage": final_damage, "immune": false}
+	# Stamp the attack element onto the take_damage result so the UI draws the tracer and floating
+	# number in the special's element colour. A special card's instance reports PHYSICAL from
+	# get_active_element() (it has no attack_ability), so without this the committed tracer would
+	# fall back to physical/tan even when the preview correctly used the special's element.
+	var dmg_result: Dictionary = target.take_damage(final_damage)
+	dmg_result["element"] = element
+	return {"result": dmg_result, "damage": final_damage, "immune": false}
 
 
 ## AoE damage to all living targets. Applies element stacks if stacks > 0.

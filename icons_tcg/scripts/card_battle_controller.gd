@@ -1312,7 +1312,9 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		var flash_damage: int = total_dmg
 		if not (attacker.has_keyword(&"MOMENTUM") and result.get("overkill", 0) > 0):
 			flash_damage = result.get("total_damage", total_dmg)
-		var element: Constants.ElementType = attacker.get_active_element()
+		# Specials stamp their element into the result (their card instance reports PHYSICAL from
+		# get_active_element()); creature attacks carry no "element" key and fall back correctly.
+		var element: Constants.ElementType = result.get("element", attacker.get_active_element())
 		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
 
 	# Floating damage numbers
@@ -1328,7 +1330,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		else:
 			ft_target_pos = _game_board.get_identity_global_center(false)
 
-		var ft_element: Constants.ElementType = attacker.get_active_element()
+		var ft_element: Constants.ElementType = result.get("element", attacker.get_active_element())
 
 		if target == null:
 			# Direct player damage — large white number
@@ -1442,14 +1444,14 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	var hp_number: int = maxi(0, total_dmg - shield_abs)
 	_combat_log.add_event("SPLASH: %s takes %d splash damage from %s!" % [splash_target.definition.card_name, total_dmg, attacker.definition.card_name], "combat")
 
-	# Flash arrow from primary target to splash target (width = true damage value)
+	# Flash arrow from primary target to splash target (width = true damage value). Specials stamp
+	# their element into the splash result; creature splashes fall back to the attacker's element.
+	var splash_element: Constants.ElementType = result.get("element", attacker.get_active_element())
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		var element: Constants.ElementType = attacker.get_active_element()
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, element)
+		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element)
 
 	# Floating damage numbers on splash target
 	if _floating_combat_text != null and splash_target != null:
-		var element: Constants.ElementType = attacker.get_active_element()
 		if shield_abs > 0:
 			_floating_combat_text.spawn_text(
 				to_pos + Vector2(0, -10),
@@ -1461,7 +1463,7 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 			_floating_combat_text.spawn_text(
 				to_pos,
 				str(hp_number),
-				_get_floating_text_color(element),
+				_get_floating_text_color(splash_element),
 				1.0
 			)
 	_refresh_all()
@@ -2335,6 +2337,7 @@ func _draw_attack_arrows() -> void:
 		return
 	var arrow_data: Array[Dictionary] = []
 	var target_pos: Vector2 = _game_board.get_identity_global_center(false)
+	var total_face_damage: int = 0
 
 	for attacker: TCGCardInstance in _arrow_preview_attackers:
 		if not attacker.can_attack():
@@ -2357,8 +2360,28 @@ func _draw_attack_arrows() -> void:
 				"element": element,
 				"source": attacker,  # live reference — overlay re-queries on every draw
 			})
+			total_face_damage += damage
 
 	_attack_arrows_overlay.set_persistent_arrows(arrow_data)
+	_update_face_damage_preview(target_pos, total_face_damage)
+
+## Paints the summed direct-attack damage on the opponent's identity square during the end-of-combat
+## arrow preview, so the player sees exactly how much they're about to commit to the face. Recomputed
+## on every toggle / stance change (both routes funnel through _draw_attack_arrows). Cleared when the
+## preview ends (see _clear_attack_arrows). The tracers themselves no longer carry inline numbers.
+func _update_face_damage_preview(face_pos: Vector2, total_damage: int) -> void:
+	if _floating_combat_text == null:
+		return
+	if total_damage <= 0:
+		_floating_combat_text.clear_preview_text()
+		return
+	var entries: Array[Dictionary] = [{
+		"global_pos": face_pos,
+		"text": str(total_damage),
+		"color": Color.WHITE,
+		"size_multiplier": 1.5,
+	}]
+	_floating_combat_text.set_preview_text(entries)
 
 func _redraw_attack_arrows() -> void:
 	_draw_attack_arrows()
@@ -2366,6 +2389,11 @@ func _redraw_attack_arrows() -> void:
 func _clear_attack_arrows() -> void:
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_persistent_arrows()
+	# Drop the summed direct-attack number painted on the opponent's identity square. Safe here:
+	# every _clear_attack_arrows site (cancel, resolve, match end) is an arrow-preview teardown,
+	# and no per-creature hover preview is active in that state.
+	if _floating_combat_text != null:
+		_floating_combat_text.clear_preview_text()
 
 func _check_arrow_preview_transition() -> void:
 	var remaining_attackers: Array[TCGCardInstance] = _get_remaining_attackers()
@@ -2891,6 +2919,11 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) ->
 		_floating_combat_text.set_preview_text(number_entries)
 
 func _clear_hover_damage_preview() -> void:
+	# During the end-of-combat arrow preview there is no per-creature hover preview active, but the
+	# summed face-damage number lives in the same preview-text channel. Hover-exit fires constantly as
+	# the mouse crosses slots, so bail out here rather than wipe that number every time the mouse moves.
+	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
+		return
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_preview_arrows()
 	if _floating_combat_text != null:
