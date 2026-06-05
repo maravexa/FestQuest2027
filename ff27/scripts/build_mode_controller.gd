@@ -33,6 +33,13 @@ const TERRAIN_MASK: int = 1
 const THUMB_SIZE: int = 112
 const PALETTE_COLUMNS: int = 5
 
+## Where hand-placed layouts are persisted. This lives in user:// so it survives
+## game restarts (res:// is read-only in an exported build). Restored on startup.
+const LAYOUT_PATH: String = "user://build_mode_layout.json"
+## Meta key stamped on every placed object so the layout can be serialised and so
+## the ghost (which carries no such stamp) is never mistaken for a placement.
+const ASSET_ID_META: StringName = &"build_asset_id"
+
 ## Whether build mode is currently engaged. Read by OverworldController so the
 ## I-key (CyberGIRL) shortcut stands down while building.
 var active: bool = false
@@ -48,6 +55,7 @@ var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
 var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
+var _save_button: Button = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
@@ -74,6 +82,7 @@ func _setup() -> void:
 
 	_build_thumbnails()
 	_build_ui()
+	_restore_layout()
 
 
 # ── Input ─────────────────────────────────────────────────────────────────────
@@ -218,6 +227,9 @@ func _try_place() -> void:
 	# terminal/save logic) so build mode never spawns half-configured terminals.
 	# Solid collision is kept so the player can't walk through them.
 	inst.set_script(null)
+	# Stamp the asset id so this placement can be serialised by "Save to Core"
+	# and distinguished from the unstamped ghost preview.
+	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
 
@@ -375,6 +387,16 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	_palette_panel.add_child(vbox)
 
+	# "Save to Core" sits at the very top of the menu so the player can commit the
+	# current placements to disk; restored automatically on the next startup.
+	_save_button = Button.new()
+	_save_button.text = "💾  Save to Core"
+	_save_button.tooltip_text = "Persist all placed objects so they survive a restart"
+	_save_button.add_theme_font_size_override("font_size", 18)
+	_save_button.focus_mode = Control.FOCUS_NONE
+	_save_button.pressed.connect(_on_save_to_core_pressed)
+	vbox.add_child(_save_button)
+
 	var title := Label.new()
 	title.text = "Build Menu — choose an asset"
 	title.add_theme_font_size_override("font_size", 22)
@@ -446,6 +468,107 @@ func _update_status() -> void:
 	else:
 		var name_text: String = ASSETS[_selected_index].name
 		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Right-click: palette  •  B: exit" % name_text
+
+
+# ── Persistence (Save to Core) ──────────────────────────────────────────────────
+
+func _on_save_to_core_pressed() -> void:
+	var ok: bool = _save_to_core()
+	if _save_button == null:
+		return
+	# Flash a confirmation on the button itself, then restore its label.
+	_save_button.text = "✓  Saved!" if ok else "✗  Save failed"
+	_save_button.disabled = true
+	var tween: SceneTreeTimer = get_tree().create_timer(1.2)
+	tween.timeout.connect(_reset_save_button)
+
+
+func _reset_save_button() -> void:
+	if _save_button == null:
+		return
+	_save_button.text = "💾  Save to Core"
+	_save_button.disabled = false
+
+
+## Serialises every hand-placed object (asset id + transform) to LAYOUT_PATH.
+## The ghost preview is skipped because it carries no ASSET_ID_META stamp.
+func _save_to_core() -> bool:
+	if _spawn_root == null:
+		return false
+
+	var placements: Array = []
+	for child: Node in _spawn_root.get_children():
+		if child == _ghost:
+			continue
+		if not (child is Node3D) or not child.has_meta(ASSET_ID_META):
+			continue
+		var node: Node3D = child as Node3D
+		var pos: Vector3 = node.global_position
+		var rot: Vector3 = node.rotation
+		placements.append({
+			"id": String(node.get_meta(ASSET_ID_META)),
+			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
+			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
+		})
+
+	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("BuildModeController: could not write layout to " + LAYOUT_PATH)
+		return false
+	file.store_string(JSON.stringify({"placements": placements}, "  "))
+	file.close()
+	return true
+
+
+## Recreates objects saved by a previous "Save to Core". Called once at startup.
+func _restore_layout() -> void:
+	if not FileAccess.file_exists(LAYOUT_PATH):
+		return
+	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var text: String = file.get_as_text()
+	file.close()
+
+	var json: JSON = JSON.new()
+	if json.parse(text) != OK:
+		push_warning("BuildModeController: could not parse layout " + LAYOUT_PATH)
+		return
+	var data: Variant = json.data
+	if not (data is Dictionary) or not ("placements" in data):
+		return
+
+	for entry: Variant in data.placements:
+		if not (entry is Dictionary):
+			continue
+		_restore_placement(entry)
+
+
+func _restore_placement(entry: Dictionary) -> void:
+	var index: int = _asset_index_by_id(entry.get("id", ""))
+	if index < 0:
+		push_warning("BuildModeController: unknown saved asset id '%s'" % str(entry.get("id", "")))
+		return
+	var inst: Node3D = _instantiate_asset(index)
+	if inst == null:
+		return
+	# Match runtime placement: strip gameplay scripts, stamp the id for re-saving.
+	inst.set_script(null)
+	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
+	_spawn_root.add_child(inst)
+
+	var pos: Dictionary = entry.get("position", {})
+	inst.global_position = Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0))
+	var rot: Dictionary = entry.get("rotation", {})
+	inst.rotation = Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0))
+
+
+func _asset_index_by_id(id: Variant) -> int:
+	var wanted: String = String(id)
+	for i: int in range(ASSETS.size()):
+		if String(ASSETS[i].id) == wanted:
+			return i
+	return -1
 
 
 # ── Geometry helpers ──────────────────────────────────────────────────────────
