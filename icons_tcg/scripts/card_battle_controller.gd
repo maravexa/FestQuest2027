@@ -2868,14 +2868,39 @@ func _clear_hover_damage_preview() -> void:
 func _restore_hover_highlight_overrides() -> void:
 	if _hover_highlight_overrides.is_empty():
 		return
-	if selected_attacker != null and interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED \
-			and match_manager != null and match_manager.board_state != null:
-		var base_map: Dictionary = _base_attack_highlight_map(selected_attacker)
-		for creature: TCGCardInstance in _hover_highlight_overrides:
-			if creature == null:
-				continue
-			_game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
+	# Resting highlight to fall back to, per the state that painted the override. Attacker selection
+	# and special targeting each have their own base; in any other state the next transition rebuilds
+	# highlights wholesale, so an empty map (→ "none") is fine.
+	var base_map: Dictionary = {}
+	if match_manager != null and match_manager.board_state != null:
+		if selected_attacker != null and interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
+			base_map = _base_attack_highlight_map(selected_attacker)
+		elif interaction_state == InteractionState.PLAY_CHOOSING_TARGET and _selected_card != null \
+				and _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
+			base_map = _base_special_highlight_map(_selected_card.definition)
+	for creature: TCGCardInstance in _hover_highlight_overrides:
+		if creature == null:
+			continue
+		_game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
 	_hover_highlight_overrides.clear()
+
+## Resting highlight type each creature carries while `card_def` (a special) is being aimed,
+## mirroring _highlight_special_targets_by_type (enemy foes red, ally/heal/buff friendlies green,
+## AoE hits the whole side, single/splash drop untargetables) WITHOUT touching face squares — so the
+## special hover preview can restore a creature's base colour when the hover moves or clears.
+func _base_special_highlight_map(card_def: CardDefinition) -> Dictionary:
+	var map: Dictionary = {}
+	var tt: Constants.SpecialTarget = card_def.special_target_type
+	var aoe: bool = SpecialResolver.is_aoe(tt)
+	if SpecialResolver.highlights_enemy_creatures(tt):
+		var foes: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
+		for c: TCGCardInstance in (foes if aoe else _targetable(foes)):
+			map[c] = "valid_target"
+	if SpecialResolver.highlights_ally_creatures(tt):
+		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
+		for c: TCGCardInstance in (allies if aoe else _targetable(allies)):
+			map[c] = "heal_living"
+	return map
 
 ## Computes the resting highlight type each creature should carry while `attacker` is selected,
 ## mirroring _highlight_attacker_and_targets (selected attacker, valid targets, HEAL allies, other
@@ -2920,19 +2945,52 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 	var origin: Vector2 = _game_board.get_identity_global_center(caster_is_player)
 	if origin == Vector2.ZERO:
 		return
-	var element: Constants.ElementType = _special_preview_element(card)
+	var default_element: Constants.ElementType = _special_preview_element(card)
+
+	# Per-creature damage/heal outcome (host / single-player only — a live match manager is needed to
+	# resolve the square-highlight restoration). Lets each affected creature get a green (heal) or
+	# element-coloured (damage) tracer, a red/green square, and a floating number — the same treatment
+	# the creature-attack hover uses. Viewers keep the simpler single-colour tracers below.
+	var preview_by_creature: Dictionary = {}
+	if not is_viewer:
+		for p: Dictionary in SpecialResolver.get_special_preview(card.definition, hovered, board_state, caster_is_player):
+			if not p.get("face", false) and p.has("creature"):
+				preview_by_creature[p["creature"]] = p
+
 	var arrows: Array[Dictionary] = []
+	var number_entries: Array[Dictionary] = []
 	for entry: Dictionary in entries:
 		var to_pos: Vector2
+		var tracer_element: Constants.ElementType = default_element
 		if entry.get("face", false):
 			to_pos = _game_board.get_identity_global_center(bool(entry["is_player"]))
+			if to_pos == Vector2.ZERO:
+				continue
 		else:
-			to_pos = _game_board.get_card_global_center(entry["creature"] as TCGCardInstance)
-		if to_pos == Vector2.ZERO:
-			continue
-		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": element})
+			var creature: TCGCardInstance = entry["creature"] as TCGCardInstance
+			to_pos = _game_board.get_card_global_center(creature)
+			if to_pos == Vector2.ZERO:
+				continue
+			if preview_by_creature.has(creature):
+				var hit: Dictionary = preview_by_creature[creature]
+				var is_heal: bool = hit["is_heal"]
+				var hit_element: Constants.ElementType = hit.get("element", default_element)
+				tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
+				# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
+				# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
+				_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
+				_hover_highlight_overrides.append(creature)
+				var amount: int = hit["amount"]
+				if amount > 0:
+					if is_heal:
+						number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
+					else:
+						number_entries.append({"global_pos": to_pos, "text": str(amount), "color": _get_floating_text_color(hit_element)})
+		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element})
 	if not arrows.is_empty():
 		_attack_arrows_overlay.set_preview_arrows(arrows)
+	if _floating_combat_text != null and not number_entries.is_empty():
+		_floating_combat_text.set_preview_text(number_entries)
 
 ## Tracer color for a special preview: beneficial (ally / self) specials read green (HEAL); all
 ## others use the special's own attack element so the preview matches the committed damage arrow.

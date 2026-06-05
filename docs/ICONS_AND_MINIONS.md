@@ -87,6 +87,55 @@ Tracer color: ally / self specials read green (HEAL); enemy specials use the car
 `is_targeted` / `targets_enemy_side` predicates are unchanged. The client relays the chosen target
 inst (or `-1` for AoE / face) to the host, which validates and resolves it like any other action.
 
+**Per-creature hover treatment (host / single-player).** On top of the tracers, the special hover gets
+the same red/green square + floating-number treatment as the creature-attack hover, driven by
+`SpecialResolver.get_special_preview()` (the special-card analogue of `preview_attack`). For every
+affected creature with a previewable damage/heal number it: colours that creature's tracer green (net
+healing, incl. ROTBORN transmuting a poison special) or by the damage element; paints its square green
+(`heal_living`) / red (`valid_target`), tracked in `_hover_highlight_overrides` and restored via
+`_base_special_highlight_map` on hover move/clear; and draws a green `+N` / element-coloured number on
+it. Faces and non-numbered effects (buffs, stuns, dispels, dynamic sacrifices) get no number. The
+multiplayer **client keeps the simpler single-colour tracers** (no live match manager to resolve the
+square-restore against), so this path is gated to `not is_viewer`.
+
+### Special Number Migration (status + plan)
+
+Special damage/heal amounts are **hardcoded as literals inside `resolve_special()`'s per-card `match`
+dispatch** (e.g. Bombard's `7` lives only in its `match` arm + description string). The structured
+`CardAbility` fields are essentially unpopulated for specials — verified across all 55 cards: **0 expose
+a heal value and only 2 (mod cards) carry a non-zero `damage_modifier`**. `TCGCardInstance` /
+`TCGBoardState` are `RefCounted` (no `.duplicate()`), so a non-destructive dry-run of the real resolver
+isn't cheaply available.
+
+**Phase A — shipped (preview-only).** `SpecialResolver.SPECIAL_PREVIEW` is an in-code numeric mirror of
+the dispatch literals, read only by `get_special_preview()`. Failure mode is **cosmetic** (a wrong
+preview number), never a gameplay change — chosen because combat can't be compile/run-tested in this
+environment. ⚠ It must be kept in sync with the dispatch until Phase C folds them together.
+
+**Breaking points blocking a one-shot data migration (why Phase A is a mirror, not the unification):**
+1. **Verification burden** — making `resolve_special` read fields requires populating each `.tres` to
+   match its literal *exactly*; any mismatch silently changes real damage, untestable here.
+2. **Multi-value / dynamic effects don't fit one field** — `chain_lightning` (4 primary + 2 adjacent),
+   `blood_ritual` (sacrifice target HP → true damage to an auto-picked enemy), `feast_of_champions`
+   (heal-to-full), multi-stat buffs (`war_drums`, `iron_chef`).
+3. **Missing field shapes** — true-damage flag (`assassinate`, `blood_ritual` bypass shields), stun
+   *duration* in turns (`lullaby` 3, `ring_toss` 2 — `stun_chance` is a probability float, not turns),
+   and a secondary splash value; element stacks are only partly in `stack_count`.
+4. **AI-scoring coupling** — `get_splash_preview()` already reads `special_ability.damage_modifier` for
+   AI splash scoring (currently 0 for `chain_lightning`); populating it changes AI behaviour and must be
+   reconciled in the same pass.
+
+**Planned phases:**
+- **B.** Add structured special fields to `CardAbility` (special_damage, special_heal, true_damage,
+  stun_turns, splash secondary) and populate every special `.tres` to match its current literal;
+  surface them in the Card Editor so designers edit data, not code.
+- **C.** Refactor each `resolve_special` damage/heal arm to read the field (mechanical literal→field
+  swap, control flow unchanged), delete `SPECIAL_PREVIEW`, and have `get_special_preview` read the same
+  fields. Validate in a Godot run.
+- **D.** Keep genuinely dynamic specials (`blood_ritual`, `feast_of_champions`, chain secondary) computing
+  at runtime via flags rather than literals; reconcile `get_splash_preview` / AI scoring with the now-
+  populated fields.
+
 ## Combat Damage Pipeline (17 steps)
 
 1. Declare attack
