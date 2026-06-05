@@ -36,6 +36,11 @@ const PALETTE_COLUMNS: int = 5
 ## Where hand-placed layouts are persisted. This lives in user:// so it survives
 ## game restarts (res:// is read-only in an exported build). Restored on startup.
 const LAYOUT_PATH: String = "user://build_mode_layout.json"
+## The authored, committable layout. When running from the Godot editor "Save to
+## Core" writes this .tres so placements become shipped content; at runtime it is
+## the baseline that loads on startup (overridden by the player's user:// layout).
+const LAYOUT_RES_DIR: String = "res://ff27/data/"
+const LAYOUT_RES_PATH: String = "res://ff27/data/build_layout.tres"
 ## Meta key stamped on every placed object so the layout can be serialised and so
 ## the ghost (which carries no such stamp) is never mistaken for a placement.
 const ASSET_ID_META: StringName = &"build_asset_id"
@@ -391,7 +396,8 @@ func _build_ui() -> void:
 	# current placements to disk; restored automatically on the next startup.
 	_save_button = Button.new()
 	_save_button.text = "💾  Save to Core"
-	_save_button.tooltip_text = "Persist all placed objects so they survive a restart"
+	_save_button.tooltip_text = ("Author build_layout.tres (commit it to ship these placements)" if _is_editor()
+		else "Persist all placed objects so they survive a restart")
 	_save_button.add_theme_font_size_override("font_size", 18)
 	_save_button.focus_mode = Control.FOCUS_NONE
 	_save_button.pressed.connect(_on_save_to_core_pressed)
@@ -476,11 +482,15 @@ func _on_save_to_core_pressed() -> void:
 	var ok: bool = _save_to_core()
 	if _save_button == null:
 		return
-	# Flash a confirmation on the button itself, then restore its label.
-	_save_button.text = "✓  Saved!" if ok else "✗  Save failed"
+	# Flash a confirmation on the button itself, then restore its label. The editor
+	# path writes a committable .tres; the runtime path a user:// snapshot.
+	if ok:
+		_save_button.text = "✓  Wrote .tres" if _is_editor() else "✓  Saved!"
+	else:
+		_save_button.text = "✗  Save failed"
 	_save_button.disabled = true
-	var tween: SceneTreeTimer = get_tree().create_timer(1.2)
-	tween.timeout.connect(_reset_save_button)
+	var timer: SceneTreeTimer = get_tree().create_timer(1.2)
+	timer.timeout.connect(_reset_save_button)
 
 
 func _reset_save_button() -> void:
@@ -490,23 +500,71 @@ func _reset_save_button() -> void:
 	_save_button.disabled = false
 
 
-## Serialises every hand-placed object (asset id + transform) to LAYOUT_PATH.
-## The ghost preview is skipped because it carries no ASSET_ID_META stamp.
+## True when running from the Godot editor, where res:// is writable so build mode
+## can author a committable .tres. False in an exported build (player).
+func _is_editor() -> bool:
+	return OS.has_feature("editor")
+
+
+## Persists the current placements. From the editor this authors the committable
+## res://…/build_layout.tres; in an exported build (where res:// is read-only) it
+## falls back to a user:// JSON snapshot of the player's own layout.
 func _save_to_core() -> bool:
 	if _spawn_root == null:
 		return false
+	var placements: Array = _collect_placements()
+	if _is_editor():
+		return _save_layout_resource(placements)
+	return _save_layout_json(placements)
 
-	var placements: Array = []
+
+## Gathers every hand-placed object as {id: StringName, position: Vector3,
+## rotation: Vector3}. The ghost preview is skipped (it carries no ASSET_ID_META).
+func _collect_placements() -> Array:
+	var out: Array = []
 	for child: Node in _spawn_root.get_children():
 		if child == _ghost:
 			continue
 		if not (child is Node3D) or not child.has_meta(ASSET_ID_META):
 			continue
 		var node: Node3D = child as Node3D
-		var pos: Vector3 = node.global_position
-		var rot: Vector3 = node.rotation
-		placements.append({
-			"id": String(node.get_meta(ASSET_ID_META)),
+		out.append({
+			"id": StringName(node.get_meta(ASSET_ID_META)),
+			"position": node.global_position,
+			"rotation": node.rotation,
+		})
+	return out
+
+
+## Editor path — builds a BuildLayout resource and saves it as a .tres that can be
+## committed so the placements ship with the game.
+func _save_layout_resource(placements: Array) -> bool:
+	if not DirAccess.dir_exists_absolute(LAYOUT_RES_DIR):
+		DirAccess.make_dir_recursive_absolute(LAYOUT_RES_DIR)
+
+	var layout: BuildLayout = BuildLayout.new()
+	for p: Dictionary in placements:
+		var entry: BuildPlacement = BuildPlacement.new()
+		entry.asset_id = p.id
+		entry.position = p.position
+		entry.rotation = p.rotation
+		layout.placements.append(entry)
+
+	var err: int = ResourceSaver.save(layout, LAYOUT_RES_PATH)
+	if err != OK:
+		push_warning("BuildModeController: could not save layout resource (%s)" % error_string(err))
+		return false
+	return true
+
+
+## Runtime path — writes the player's layout to user:// as JSON.
+func _save_layout_json(placements: Array) -> bool:
+	var arr: Array = []
+	for p: Dictionary in placements:
+		var pos: Vector3 = p.position
+		var rot: Vector3 = p.rotation
+		arr.append({
+			"id": String(p.id),
 			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
 			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
 		})
@@ -515,15 +573,40 @@ func _save_to_core() -> bool:
 	if file == null:
 		push_warning("BuildModeController: could not write layout to " + LAYOUT_PATH)
 		return false
-	file.store_string(JSON.stringify({"placements": placements}, "  "))
+	file.store_string(JSON.stringify({"placements": arr}, "  "))
 	file.close()
 	return true
 
 
-## Recreates objects saved by a previous "Save to Core". Called once at startup.
+## Recreates saved objects at startup. From the editor the committed .tres is the
+## authoritative source; at runtime the player's user:// layout (if any) overrides
+## the authored .tres baseline.
 func _restore_layout() -> void:
-	if not FileAccess.file_exists(LAYOUT_PATH):
+	if _is_editor():
+		_restore_from_resource()
 		return
+	if FileAccess.file_exists(LAYOUT_PATH):
+		_restore_from_json()
+	else:
+		_restore_from_resource()
+
+
+## Spawns the placements stored in the committed BuildLayout .tres.
+func _restore_from_resource() -> void:
+	if not ResourceLoader.exists(LAYOUT_RES_PATH):
+		return
+	var layout: BuildLayout = load(LAYOUT_RES_PATH) as BuildLayout
+	if layout == null:
+		push_warning("BuildModeController: could not load layout " + LAYOUT_RES_PATH)
+		return
+	for placement: BuildPlacement in layout.placements:
+		if placement == null:
+			continue
+		_spawn_restored(placement.asset_id, placement.position, placement.rotation)
+
+
+## Spawns the placements stored in the player's user:// JSON layout.
+func _restore_from_json() -> void:
 	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.READ)
 	if file == null:
 		return
@@ -541,26 +624,30 @@ func _restore_layout() -> void:
 	for entry: Variant in data.placements:
 		if not (entry is Dictionary):
 			continue
-		_restore_placement(entry)
+		var pos: Dictionary = entry.get("position", {})
+		var rot: Dictionary = entry.get("rotation", {})
+		_spawn_restored(
+			StringName(entry.get("id", "")),
+			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
+			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
+		)
 
 
-func _restore_placement(entry: Dictionary) -> void:
-	var index: int = _asset_index_by_id(entry.get("id", ""))
+## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
+## mirroring runtime placement (script stripped, id re-stamped for future saves).
+func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3) -> void:
+	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
-		push_warning("BuildModeController: unknown saved asset id '%s'" % str(entry.get("id", "")))
+		push_warning("BuildModeController: unknown saved asset id '%s'" % String(asset_id))
 		return
 	var inst: Node3D = _instantiate_asset(index)
 	if inst == null:
 		return
-	# Match runtime placement: strip gameplay scripts, stamp the id for re-saving.
 	inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	_spawn_root.add_child(inst)
-
-	var pos: Dictionary = entry.get("position", {})
-	inst.global_position = Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0))
-	var rot: Dictionary = entry.get("rotation", {})
-	inst.rotation = Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0))
+	inst.global_position = position
+	inst.rotation = rotation
 
 
 func _asset_index_by_id(id: Variant) -> int:
