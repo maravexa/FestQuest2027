@@ -316,14 +316,13 @@ func _play_boot_sequence(context_id: String, on_complete: Callable) -> void:
 # ---------------------------------------------------------------------------
 
 func _show_exit_confirmation() -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = "SHUT DOWN CYBERGIRL?\nAll unsaved progress will be lost."
-	dialog.ok_button_text = "POWER OFF"
-	dialog.cancel_button_text = "CANCEL"
-	dialog.confirmed.connect(func() -> void: get_tree().quit())
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Power Off", "SHUT DOWN CYBERGIRL?\nAll unsaved progress will be lost.", "POWER OFF", "CANCEL")
 	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	dialog.confirmed.connect(func() -> void: get_tree().quit())
+	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
-	dialog.popup_centered()
+	dialog.popup()
 
 
 # ---------------------------------------------------------------------------

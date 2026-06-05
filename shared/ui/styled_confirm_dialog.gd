@@ -1,0 +1,114 @@
+## StyledConfirmDialog — a framed confirmation popup that matches the sandbox Ctrl+Click menus:
+## a gold-bordered, translucent-black panel centred over a dimmed full-screen catcher, with a
+## title, a message, and Cancel / OK buttons. A drop-in replacement for the native
+## ConfirmationDialog used across Icons & Minions, so every confirmation reads with the same chrome.
+##
+## Emits `confirmed` when the OK button is pressed and `canceled` when the Cancel button or the
+## Escape key dismisses it. The node hides itself on either action; callers decide whether to reuse
+## it (build once, popup() again — the quit dialogs do) or free it on dismissal (connect queue_free).
+class_name StyledConfirmDialog
+extends Control
+
+signal confirmed
+signal canceled
+
+var _panel: PanelContainer = null
+var _title_label: Label = null
+var _message_label: Label = null
+var _ok_button: Button = null
+var _cancel_button: Button = null
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE  # children below decide what to catch
+	_build_ui()
+	visible = false
+
+func _build_ui() -> void:
+	# Dimmed full-screen backdrop that swallows clicks so the screen behind stays inert (modal).
+	# A click on the backdrop is intentionally a no-op — a stray click must never trigger the
+	# destructive action behind a quit / delete prompt.
+	var catcher := ColorRect.new()
+	catcher.color = Color(0, 0, 0, 0.55)
+	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(catcher)
+
+	# CenterContainer keeps the framed panel centred at its own minimum size. It ignores the mouse
+	# so clicks on the empty area around the panel fall through to the catcher below.
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.custom_minimum_size = Vector2(440, 0)
+	MenuStyle.apply_popup_panel(_panel)
+	center.add_child(_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	_panel.add_child(vbox)
+
+	_title_label = Label.new()
+	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.add_theme_font_size_override("font_size", 22)
+	_title_label.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	vbox.add_child(_title_label)
+
+	_message_label = Label.new()
+	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_message_label.custom_minimum_size = Vector2(400, 0)
+	_message_label.add_theme_font_size_override("font_size", 16)
+	_message_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
+	vbox.add_child(_message_label)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
+	vbox.add_child(btn_row)
+
+	# Cancel = neutral menu button (the safe default); OK = red exit button to flag the destructive
+	# action (quit / delete / power off). Both build on the shared menu-button shape.
+	_cancel_button = Button.new()
+	MenuStyle.style_menu_button(_cancel_button, 18, 160, 44)
+	_cancel_button.pressed.connect(_on_cancel)
+	btn_row.add_child(_cancel_button)
+
+	_ok_button = Button.new()
+	MenuStyle.style_menu_button(_ok_button, 18, 160, 44)
+	MenuStyle.style_exit_button(_ok_button)
+	_ok_button.pressed.connect(_on_confirm)
+	btn_row.add_child(_ok_button)
+
+## Configures the dialog's text. ok_text defaults to "OK", cancel_text to "Cancel".
+func setup(title_text: String, message_text: String, ok_text: String = "OK", cancel_text: String = "Cancel") -> void:
+	_title_label.text = title_text
+	_message_label.text = message_text
+	_ok_button.text = ok_text
+	_cancel_button.text = cancel_text
+
+## Shows the dialog centred and focuses the (safe) Cancel button so Enter / Space don't fire the
+## destructive action by default.
+func popup() -> void:
+	visible = true
+	_cancel_button.grab_focus.call_deferred()
+
+func _on_confirm() -> void:
+	visible = false
+	confirmed.emit()
+
+func _on_cancel() -> void:
+	visible = false
+	canceled.emit()
+
+## Escape cancels. Handled in _unhandled_input (and accept_event'd) so it consumes the key before a
+## host screen's own Esc handler can also act on it (e.g. backing out of the profile underneath).
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		accept_event()
+		_on_cancel()

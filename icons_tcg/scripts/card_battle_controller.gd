@@ -144,7 +144,7 @@ var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
 
 # Quit confirmation dialog — built lazily when the player presses X during an active match.
-var _quit_confirm: ConfirmationDialog = null
+var _quit_confirm: StyledConfirmDialog = null
 
 # Conjure Minion / Recycle select menu (overlay) — lets the player pick which graveyard card to
 # raise (GRAVE_ROB → board) or recycle (RECYCLE / REUSE → hand). The same modal is reused for both.
@@ -987,6 +987,10 @@ func _is_popup_open() -> bool:
 	# The graveyard / conjure viewer (every game mode) is modal too — don't let SPACE/TAB/ENTER
 	# leak through to the board behind it. (Escape is handled ahead of this check so it can close it.)
 	if _conjure_bg_catcher != null and _conjure_bg_catcher.visible:
+		return true
+	# The quit/leave confirmation is an in-scene overlay (not a modal Window), so the hotkeys would
+	# otherwise still fire behind it — block them while it's up. (Escape is handled ahead of this.)
+	if _quit_confirm != null and _quit_confirm.visible:
 		return true
 	return false
 
@@ -3390,40 +3394,32 @@ func _on_exit_requested() -> void:
 ## Builds (once) and pops up a confirmation dialog before a guest/spectator leaves the LAN match.
 func _show_viewer_quit_confirmation() -> void:
 	if _quit_confirm == null:
-		_quit_confirm = ConfirmationDialog.new()
-		_quit_confirm.title = "Leave Match"
-		if is_spectator:
-			_quit_confirm.dialog_text = "Are you sure you want to stop spectating and leave the match?"
-		else:
-			_quit_confirm.dialog_text = "Are you sure you want to leave the current match?\nLeaving forfeits the game."
-		_quit_confirm.get_ok_button().text = "Leave"
-		_quit_confirm.get_cancel_button().text = "Keep Watching" if is_spectator else "Keep Playing"
+		_quit_confirm = StyledConfirmDialog.new()
+		var msg: String = "Are you sure you want to stop spectating and leave the match?" if is_spectator \
+			else "Are you sure you want to leave the current match?\nLeaving forfeits the game."
+		_quit_confirm.setup("Leave Match", msg, "Leave", "Keep Watching" if is_spectator else "Keep Playing")
 		# Stay interactive even if a parent layer pauses the scene tree.
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
 		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("exit", "back"))
 		add_child(_quit_confirm)
-	_quit_confirm.popup_centered()
+	_quit_confirm.popup()
 
 ## Builds (once) and pops up a confirmation dialog before abandoning an active match.
 func _show_quit_confirmation() -> void:
 	if _quit_confirm == null:
-		_quit_confirm = ConfirmationDialog.new()
-		_quit_confirm.title = "Quit Match"
+		_quit_confirm = StyledConfirmDialog.new()
 		# Quitting an in-progress Campaign match counts as a defeat and charges the same doubloon
 		# loss penalty a played-out loss would — warn the player so the cost isn't a surprise.
-		if is_campaign_mode:
-			_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nQuitting counts as a defeat — you'll lose doubloons as a loss penalty."
-		else:
-			_quit_confirm.dialog_text = "Are you sure you want to quit the current game?\nYour progress in this match will be lost."
-		_quit_confirm.get_ok_button().text = "Quit"
-		_quit_confirm.get_cancel_button().text = "Keep Playing"
+		var msg: String = "Are you sure you want to quit the current game?\nQuitting counts as a defeat — you'll lose doubloons as a loss penalty." if is_campaign_mode \
+			else "Are you sure you want to quit the current game?\nYour progress in this match will be lost."
+		_quit_confirm.setup("Quit Match", msg, "Quit", "Keep Playing")
 		# Stay interactive even if a parent layer pauses the scene tree.
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
 		# "forfeit" (not "exit") so the host can score abandoning an in-progress match as a
 		# loss — distinct from exiting the post-game screen of an already-resolved match.
 		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("forfeit", "back"))
 		add_child(_quit_confirm)
-	_quit_confirm.popup_centered()
+	_quit_confirm.popup()
 
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded
@@ -3741,6 +3737,43 @@ func _on_creature_destroyed(creature: TCGCardInstance) -> void:
 	_combat_log.add_event("DEBUG: Destroyed %s" % creature.definition.card_name, "warning")
 	_close_debug_menus()
 
+## Lays a sandbox card-browser popup out as a left filter column (20%) + the card grid (80%),
+## mirroring the deck builder's side-filter layout: the wide top filter bar wasted vertical space,
+## so it is lifted into a narrow, scrollable left column as a vertical stack while the card grid
+## fills the rest. Inserts a content HBox just above `trailing` in `root`, then reparents the
+## browser's own filter bar into the left column. `browser` must already be seeded (set_card_source)
+## — adding it to the tree here triggers its _ready, which builds the filter bar this lifts out.
+static func _install_side_filter_layout(root: VBoxContainer, browser: CardBrowserController, trailing: Control) -> void:
+	var content := HBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	root.add_child(content)
+	root.move_child(content, trailing.get_index())  # slot the content row in just above `trailing`
+
+	# Left 20% filter column — a scroll so the vertical filter stack never overflows the popup.
+	var filter_scroll := ScrollContainer.new()
+	filter_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	filter_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	filter_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filter_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	filter_scroll.size_flags_stretch_ratio = 0.2
+	content.add_child(filter_scroll)
+
+	# The browser (card grid) fills the remaining 80%. Adding it to the tree builds its filter bar.
+	browser.size_flags_stretch_ratio = 0.8
+	content.add_child(browser)
+
+	# Lift the browser's own filter bar into the left column, switched to a vertical stack.
+	browser.set_filter_bar_vertical(true)
+	var bar: Control = browser.get_filter_bar_container()
+	if bar != null:
+		var bar_parent: Node = bar.get_parent()
+		if bar_parent != null:
+			bar_parent.remove_child(bar)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filter_scroll.add_child(bar)
+
 # ---------------------------------------------------------------------------
 # Inner class: Conjure Minion select menu
 # ---------------------------------------------------------------------------
@@ -3787,16 +3820,9 @@ class _ConjureSelectMenu extends PanelContainer:
 		_build_layout()
 
 	func _apply_style() -> void:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.12, 0.10, 0.16, 0.95)
-		style.border_color = Color(0.6, 0.2, 0.9, 0.85)  # undead-purple, matches conjure highlight
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(6)
-		style.content_margin_top = 10
-		style.content_margin_bottom = 10
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		add_theme_stylebox_override("panel", style)
+		# Shared framed-popup look, but with the undead-purple border that matches the conjure
+		# highlight (the sandbox spawn/hand/player popups use the gold default).
+		MenuStyle.apply_popup_panel(self, Color(0.6, 0.2, 0.9, 0.85))
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
@@ -3996,16 +4022,7 @@ class _DebugSpawnMenu extends PanelContainer:
 		_build_layout()
 
 	func _apply_debug_style() -> void:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
-		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(6)
-		style.content_margin_top = 10
-		style.content_margin_bottom = 10
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		add_theme_stylebox_override("panel", style)
+		MenuStyle.apply_popup_panel(self)
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
@@ -4035,6 +4052,7 @@ class _DebugSpawnMenu extends PanelContainer:
 	## Builds the card browser the first time the menu is opened. Instantiating the
 	## full card grid is expensive, so it is deferred until actually needed. The source is
 	## restricted to creatures (Icons + Minions) — board slots can't hold Gear or Specials.
+	## The browser's filter bar is lifted into a narrow left column (see _install_side_filter_layout).
 	func _ensure_browser() -> void:
 		if _card_browser != null:
 			return
@@ -4045,8 +4063,7 @@ class _DebugSpawnMenu extends PanelContainer:
 		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_card_browser.card_selected.connect(_on_browser_card_selected)
-		_vbox.add_child(_card_browser)
-		_vbox.move_child(_card_browser, _close_btn.get_index())  # keep Close button last
+		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn)
 		_card_browser.set_compact_mode(true)
 
 	## Every Icon / Minion in the catalogue — the only card classes a board slot can hold.
@@ -4063,9 +4080,10 @@ class _DebugSpawnMenu extends PanelContainer:
 		_target_is_front = is_front_row
 		_target_is_player = is_player
 
-		# Size: 60% width, 70% height of viewport, centered
+		# Large centered popup (most of the screen, but not all) — room for the left filter column
+		# plus a wide card grid.
 		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.6, vp_size.y * 0.7)
+		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
 		size = custom_minimum_size
 		position = (vp_size - size) * 0.5
 
@@ -4133,22 +4151,7 @@ class _DebugCreatureEditor extends PanelContainer:
 		_build_layout()
 
 	func _apply_debug_style() -> void:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
-		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
-		style.border_width_left = 2
-		style.border_width_right = 2
-		style.border_width_top = 2
-		style.border_width_bottom = 2
-		style.corner_radius_top_left = 6
-		style.corner_radius_top_right = 6
-		style.corner_radius_bottom_left = 6
-		style.corner_radius_bottom_right = 6
-		style.content_margin_top = 10
-		style.content_margin_bottom = 10
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		add_theme_stylebox_override("panel", style)
+		MenuStyle.apply_popup_panel(self)
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
@@ -4785,16 +4788,7 @@ class _DebugHandAddMenu extends PanelContainer:
 		_build_layout()
 
 	func _apply_debug_style() -> void:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
-		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(6)
-		style.content_margin_top = 10
-		style.content_margin_bottom = 10
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		add_theme_stylebox_override("panel", style)
+		MenuStyle.apply_popup_panel(self)
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
@@ -4821,7 +4815,8 @@ class _DebugHandAddMenu extends PanelContainer:
 		_vbox.add_child(_close_btn)
 
 	## Builds the card browser the first time the menu is opened. Instantiating the
-	## full card grid is expensive, so it is deferred until actually needed.
+	## full card grid is expensive, so it is deferred until actually needed. The browser's filter
+	## bar is lifted into a narrow left column (see _install_side_filter_layout).
 	func _ensure_browser() -> void:
 		if _card_browser != null:
 			return
@@ -4830,14 +4825,13 @@ class _DebugHandAddMenu extends PanelContainer:
 		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_card_browser.card_selected.connect(_on_browser_card_selected)
-		_vbox.add_child(_card_browser)
-		_vbox.move_child(_card_browser, _close_btn.get_index())  # keep Close button last
+		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn)
 		_card_browser.set_compact_mode(true)
 
 	func open() -> void:
 		_ensure_browser()
 		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.6, vp_size.y * 0.7)
+		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
 		size = custom_minimum_size
 		position = (vp_size - size) * 0.5
 		visible = true
@@ -4873,16 +4867,7 @@ class _DebugPlayerEditor extends PanelContainer:
 		_build_layout()
 
 	func _apply_debug_style() -> void:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.133, 0.133, 0.133, 0.9)
-		style.border_color = Color(0.8, 0.6, 0.0, 0.8)
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(6)
-		style.content_margin_top = 10
-		style.content_margin_bottom = 10
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		add_theme_stylebox_override("panel", style)
+		MenuStyle.apply_popup_panel(self)
 
 	func _build_layout() -> void:
 		set_anchors_preset(Control.PRESET_CENTER)
@@ -4959,7 +4944,8 @@ class _DebugPlayerEditor extends PanelContainer:
 		return spin
 
 	## Builds the card browser (full catalogue) the first time the editor is opened — its art is
-	## the source for the profile picture. Deferred so an ordinary match never pays the cost.
+	## the source for the profile picture. Deferred so an ordinary match never pays the cost. The
+	## browser's filter bar is lifted into a narrow left column (see _install_side_filter_layout).
 	func _ensure_browser() -> void:
 		if _card_browser != null:
 			return
@@ -4968,8 +4954,8 @@ class _DebugPlayerEditor extends PanelContainer:
 		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_card_browser.card_selected.connect(_on_browser_card_selected)
-		_vbox.add_child(_card_browser)
-		_vbox.move_child(_card_browser, _close_btn.get_parent().get_index())  # keep button row last
+		# Keep the button row last; the content row (filters + grid) slots in just above it.
+		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn.get_parent())
 		_card_browser.set_compact_mode(true)
 
 	func open_for_player(current_name: String, current_hp: int, max_hp: int) -> void:
@@ -4979,7 +4965,7 @@ class _DebugPlayerEditor extends PanelContainer:
 		_hp_input.value = current_hp
 
 		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.6, vp_size.y * 0.7)
+		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
 		size = custom_minimum_size
 		position = (vp_size - size) * 0.5
 		visible = true
