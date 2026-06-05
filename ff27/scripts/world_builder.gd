@@ -41,8 +41,15 @@ func _build_world() -> void:
 
 func _get_terrain_height(world_pos: Vector3) -> float:
 	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	var ray_origin: Vector3 = Vector3(world_pos.x, 100.0, world_pos.z)
-	var ray_end: Vector3 = Vector3(world_pos.x, -100.0, world_pos.z)
+	# The ray must start ABOVE the tallest terrain and end BELOW the lowest, or it
+	# begins underground on the elevated zones and misses entirely — falling back to
+	# the caller's y and leaving objects floating (buildings) or sunk (props). Terrain
+	# spans y=0 to get_max_elevation() once HEIGHT_SCALE is applied, so derive the
+	# bounds from that with generous margins rather than hard-coding ±100.
+	var ray_top: float = ZoneData.get_max_elevation() + 100.0
+	var ray_bottom: float = -100.0
+	var ray_origin: Vector3 = Vector3(world_pos.x, ray_top, world_pos.z)
+	var ray_end: Vector3 = Vector3(world_pos.x, ray_bottom, world_pos.z)
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(ray_origin, ray_end)
 	query.collision_mask = 1  # terrain layer
 	var result: Dictionary = space_state.intersect_ray(query)
