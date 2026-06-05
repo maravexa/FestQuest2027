@@ -5,6 +5,53 @@ class_name SpecialResolver
 extends RefCounted
 
 
+## Preview-only numeric profiles for special cards. Each entry mirrors the damage / heal value
+## baked into the matching arm of resolve_special()'s per-card dispatch, so get_special_preview()
+## can show hover damage/heal numbers without re-running (and mutating through) the resolver.
+##
+## ⚠ THIS IS A PREVIEW MIRROR. The authoritative values still live in resolve_special()'s dispatch;
+## keep each entry in sync with its arm. docs/ICONS_AND_MINIONS.md ("Special Number Migration")
+## tracks folding these into a single data-driven source. Only damage/heal specials need an entry —
+## buff / stun / dispel / recall / resurrect / dynamic (blood_ritual) specials have no previewable
+## number and are intentionally absent (the UI simply shows no number on them).
+##
+## Fields (all optional): damage:int, element:ElementType, true_damage:bool (bypasses resistances),
+## heal:int (fixed amount), heal_to_full:bool. SPLASH adjacency damage is derived as floor(damage/2)
+## at preview time, matching creature SPLASH and chain_lightning's 2-of-4.
+const SPECIAL_PREVIEW: Dictionary = {
+	# ── AoE damage ──
+	&"il_special_arrow_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"bc_special_fire_dance": {"damage": 3, "element": Constants.ElementType.FIRE},
+	&"bc_special_pyrotechnics": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"sl_special_poison_cloud": {"damage": 2, "element": Constants.ElementType.POISON},
+	&"tf_special_animal_stampede": {"damage": 4, "element": Constants.ElementType.PHYSICAL},
+	&"tf_special_venomcloud": {"damage": 1, "element": Constants.ElementType.POISON},
+	&"gg_special_kitchen_fire": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"gg_special_spice_bomb": {"damage": 2, "element": Constants.ElementType.FIRE},
+	# ── AoE damage + proc (proc effect doesn't change the number) ──
+	&"il_special_siege_volley": {"damage": 3, "element": Constants.ElementType.FIRE},
+	&"mg_special_blizzard": {"damage": 3, "element": Constants.ElementType.FROST},
+	&"mg_special_firestorm": {"damage": 3, "element": Constants.ElementType.FIRE},
+	&"mg_special_thunderstorm": {"damage": 3, "element": Constants.ElementType.STORM},
+	# ── Single-target damage ──
+	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
+	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
+	# ── Single-target TRUE damage (ignores shields/resistances) ──
+	&"sl_special_assassinate": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	# ── Chain (SPLASH_ENEMY): 4 to primary, floor(4/2)=2 to each adjacent ──
+	&"mg_special_chain_lightning": {"damage": 4, "element": Constants.ElementType.STORM},
+	# ── Fixed AoE heals (ALL_ALLIES) ──
+	&"tf_special_natures_mending": {"heal": 3},
+	&"gg_special_soothing_broth": {"heal": 2},
+	&"gg_special_royal_feast": {"heal": 4},
+	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
+	# special_target_type still defaults to ALL_ENEMIES while its resolver heals the friendly side, so
+	# its targeting preview points at the wrong side. Showing no number is safer than a misleading one;
+	# the Phase B migration (docs) fixes its target type, after which a {"heal_to_full": true} entry can
+	# be added (the get_special_preview branch already handles it).
+}
+
+
 ## Resolve a special card's effect.
 ## Returns a Dictionary with: targets_hit, total_damage, total_healed, special_effect, splash_pattern
 static func resolve_special(
@@ -611,6 +658,68 @@ static func get_targeting_preview(
 			out.append({"face": true, "is_player": is_player})
 		Constants.SpecialTarget.ENEMY_PLAYER:
 			out.append({"face": true, "is_player": not is_player})
+	return out
+
+
+## Per-affected-creature damage/heal preview for the special-targeting hover UI — the special-card
+## analogue of TCGMatchManager.preview_attack(). Builds on get_targeting_preview()'s affected set and
+## attaches the numeric outcome each creature would see, resolved through that creature's own
+## resistances/transmutes (non-destructively via resolve_incoming_damage — nothing is mutated).
+## Returns entries:
+##   {"creature": TCGCardInstance, "amount": int, "is_heal": bool, "element": ElementType}
+##       — a board creature with a previewable number (green when net healing, incl. ROTBORN
+##         transmuting poison; red otherwise, even when trimmed to 0)
+##   {"face": true, "is_player": bool}  — identity square (carries no number)
+## Creatures the special touches but whose outcome isn't a previewable damage/heal number (buffs,
+## stuns, dispels, dynamic sacrifices) are omitted, so the UI shows no number on them. Amounts come
+## from SPECIAL_PREVIEW; specials absent from that table yield only face entries / nothing.
+static func get_special_preview(
+	card_def: CardDefinition,
+	hovered: TCGCardInstance,
+	board_state: TCGBoardState,
+	is_player: bool
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var affected: Array[Dictionary] = get_targeting_preview(card_def, hovered, board_state, is_player)
+	var profile: Dictionary = SPECIAL_PREVIEW.get(card_def.id, {})
+	var tt: Constants.SpecialTarget = card_def.special_target_type
+	var is_splash: bool = tt in [Constants.SpecialTarget.SPLASH_ENEMY, Constants.SpecialTarget.SPLASH_ALLY]
+	var heals: bool = profile.has("heal") or profile.get("heal_to_full", false)
+	var base_damage: int = int(profile.get("damage", 0))
+	var element: Constants.ElementType = profile.get("element", Constants.ElementType.PHYSICAL)
+
+	for entry: Dictionary in affected:
+		if entry.get("face", false):
+			out.append(entry)  # identity squares carry no number
+			continue
+		var creature: TCGCardInstance = entry["creature"]
+
+		if heals:
+			# Heal specials skip non-living targets (resolver guards on can_heal()).
+			if not creature.can_heal():
+				continue
+			var missing: int = maxi(0, creature.max_hp - creature.current_hp)
+			var heal_amt: int = missing if profile.get("heal_to_full", false) else mini(int(profile["heal"]), missing)
+			out.append({"creature": creature, "amount": heal_amt, "is_heal": true, "element": Constants.ElementType.HEAL})
+			continue
+
+		if base_damage > 0:
+			# SPLASH adjacency (non-primary) lands floor(primary/2); the primary takes the full hit.
+			var raw: int = int(base_damage / 2.0) if (is_splash and creature != hovered) else base_damage
+			if profile.get("true_damage", false):
+				# True damage bypasses shields/resistances (assassinate is physical, not poison, so no
+				# ROTBORN transmute applies) — show it straight.
+				out.append({"creature": creature, "amount": raw, "is_heal": false, "element": element})
+				continue
+			var resolved: Dictionary = creature.resolve_incoming_damage(element, raw)
+			if resolved.get("heal", 0) > 0:
+				# ROTBORN transmutes an incoming poison special into healing.
+				var transmuted: int = mini(int(resolved["heal"]), maxi(0, creature.max_hp - creature.current_hp))
+				out.append({"creature": creature, "amount": transmuted, "is_heal": true, "element": Constants.ElementType.HEAL})
+			else:
+				out.append({"creature": creature, "amount": int(resolved.get("damage", 0)), "is_heal": false, "element": element})
+			continue
+		# No previewable number (buff / stun / dispel / dynamic) — omit; the UI shows no number.
 	return out
 
 
