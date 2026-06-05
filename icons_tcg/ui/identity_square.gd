@@ -251,6 +251,11 @@ func set_bottom_label(text: String) -> void:
 	_guild_name_label.text = text
 	_update_text_sizes()
 
+## Current bottom-strip text (player username / guild name). Used by the sandbox player editor
+## to prefill its name field.
+func get_bottom_label() -> String:
+	return _guild_name_label.text if _guild_name_label != null else ""
+
 func update_hp(current_hp: int, max_hp: int) -> void:
 	_current_hp = current_hp
 	_max_hp = max_hp

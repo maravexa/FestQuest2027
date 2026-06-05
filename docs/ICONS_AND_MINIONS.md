@@ -243,7 +243,16 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 
 Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `sandbox` into the combat-log dev console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
 
-While `sandbox_mode` is on, the same UI as quickplay gains Ctrl+Click tools: empty slot → card browser spawn menu, occupied slot → creature editor (stats, abilities, keywords, attack types), your own deck/graveyard → add-card-to-hand browser, opponent identity → AI toggle. The debug overlays (and their card browsers) are built lazily the first time sandbox is enabled, so an ordinary match never pays their cost. There is no longer a Sandbox button under Mods.
+While `sandbox_mode` is on, the same UI as quickplay gains Ctrl+Click tools:
+
+- **Empty creature slot** → card browser spawn menu, **filtered to Icons + Minions only** (board slots can't hold Gear or Specials).
+- **Occupied creature slot** → creature editor (stats, abilities, keywords, attack types).
+- **Your own deck** → add-card-to-hand browser, scoped to all cards.
+- **Either graveyard** → the *enriched graveyard viewer*: pick a card, then **Necromancy** (raise as Undead) or **Regrowth** (raise as Living) respawns it onto that graveyard's side of the board (player graveyard → player side, opponent graveyard → opponent side; Icons to the back row, Minions to the front; Gear/Specials can't be raised). Reuses the `_ConjureSelectMenu` in its sandbox mode.
+- **Your own identity square** → player-square editor (display name, profile-picture card art, current & max HP). Max HP is stored per-side on `TCGBoardState` (`player_max_hp` / `opponent_max_hp`) so the edit persists across board refreshes.
+- **Opponent identity** → AI toggle.
+
+The debug overlays (and their card browsers) are built lazily the first time sandbox is enabled, so an ordinary match never pays their cost. There is no longer a Sandbox button under Mods.
 
 ### Dev Console
 
@@ -286,7 +295,9 @@ The top bar carries a **Load Core** dropdown and two save buttons. `_apply_all_f
 
 ## Hotkeys
 
-SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. ESCAPE: cancel selection. All guarded against firing when popups are open or text inputs are focused.
+SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. SPACE/TAB/ENTER are guarded against firing when popups are open or text inputs are focused.
+
+ESCAPE is handled by `_handle_escape()` in priority order (so it works even while an overlay menu is open): (1) a quit confirmation dialog is up → let it handle its own Escape; (2) a sandbox debug menu is open → close it; (3) the graveyard / conjure viewer is open → close it (**every game mode**, not just sandbox); (4) an in-progress selection exists (a card, attacker, …) → cancel it; (5) otherwise, in the normal game with nothing to dismiss → mirror the X / exit button (the quit confirmation dialog).
 
 ## Player Stats & Profile
 
