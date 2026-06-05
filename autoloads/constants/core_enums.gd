@@ -101,7 +101,7 @@ const GEAR_SUBCLASS_ICON: Dictionary = {
 	"sword":  "res://assets/icons/icon_sword_melee.png",
 	"amulet": "res://assets/icons/icon_necklace_amulet.png",
 	"shield": "res://assets/icons/icon_outline_shield.png",
-	"armor":  "res://assets/icons/icon_outline_shield.png",
+	"armor":  "res://assets/icons/icon_outline_armor.png",
 	"potion": "res://assets/icons/icon_bottle_potion.png",
 }
 
