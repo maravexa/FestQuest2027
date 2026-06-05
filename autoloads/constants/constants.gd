@@ -37,6 +37,7 @@ const GuildFaction = _Core.GuildFaction
 const ElementType  = _Core.ElementType
 const AttackType   = _Core.AttackType
 const ATTACK_TYPE_ICON = _Core.ATTACK_TYPE_ICON
+const LIVING_TYPE_ICON  = _Core.LIVING_TYPE_ICON
 const LoreType          = _Core.LoreType
 const WikiArticleType   = _Core.WikiArticleType
 
@@ -141,4 +142,22 @@ func get_attack_type_icon(attack_type: int) -> Texture2D:
 		if tex == null:
 			push_warning("Constants.get_attack_type_icon: failed to load '%s'" % path)
 	_attack_type_icon_cache[attack_type] = tex
+	return tex
+
+# ---------------------------------------------------------------------------
+# Living type icon texture (cached). Returns the Living (heart) / Undead (skull)
+# glyph texture, or null for Mech (and any type with no mapped icon).
+# ---------------------------------------------------------------------------
+var _living_type_icon_cache: Dictionary = {}
+
+func get_living_type_icon(living_type: int) -> Texture2D:
+	if _living_type_icon_cache.has(living_type):
+		return _living_type_icon_cache[living_type]
+	var path: String = LIVING_TYPE_ICON.get(living_type, "")
+	var tex: Texture2D = null
+	if path != "":
+		tex = load(path) as Texture2D
+		if tex == null:
+			push_warning("Constants.get_living_type_icon: failed to load '%s'" % path)
+	_living_type_icon_cache[living_type] = tex
 	return tex
