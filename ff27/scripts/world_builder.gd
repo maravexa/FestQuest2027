@@ -6,6 +6,10 @@ extends Node3D
 const TOON_SHADER: Shader = preload("res://ff27/shaders/toon.gdshader")
 const EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
 
+## Uniform scale applied to all buildings (landmarks + guild offices). Their scene
+## origins sit at the base (y=0), so scaling grows them upward from the ground.
+const BUILDING_SCALE: float = 3.0
+
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator
 
@@ -63,6 +67,7 @@ func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: f
 	world_pos.y = _get_terrain_height(world_pos)
 	instance.position = world_pos
 	instance.rotation.y = rot_y
+	instance.scale = Vector3.ONE * BUILDING_SCALE
 	add_child(instance)
 
 
@@ -106,6 +111,7 @@ func _build_guild_offices() -> void:
 		var office: Node3D = office_scene.instantiate()
 		var office_xz: Vector3 = Vector3(base_x + float(i) * office_spacing, 0.0, base_z)
 		office.position = Vector3(office_xz.x, _get_terrain_height(office_xz), office_xz.z)
+		office.scale = Vector3.ONE * BUILDING_SCALE
 
 		add_child(office)
 
@@ -286,6 +292,7 @@ func _build_props() -> void:
 				var barrel: Node3D = barrel_scene.instantiate()
 				barrel.position = pos
 				barrel.rotation.y = _rng.randf() * TAU
+				barrel.scale = Vector3.ONE * 1.5
 				add_child(barrel)
 
 		# Benches — near center
@@ -459,17 +466,18 @@ func _get_zone_guild_color(cell_id: int) -> Color:
 
 func _build_paths() -> void:
 	# Path definitions: [cell_a, cell_b, width, is_stone]
+	# Widths are half of their original authored values per the overworld scale pass.
 	var path_defs: Array = [
-		[6, 3, 4.0, false],   # driveway
-		[3, 2, 3.0, true],    # parking to capitol
-		[2, 5, 3.0, true],    # capitol inner
-		[2, 1, 3.0, true],    # capitol to peak
-		[5, 8, 2.0, false],   # capitol to marsh
-		[8, 9, 2.0, false],   # marsh deep
-		[8, 7, 2.0, false],   # marsh to highlands
-		[7, 4, 2.0, false],   # highlands inner
-		[4, 1, 2.0, false],   # highlands to peak
-		[5, 4, 1.5, false],   # shortcut trail
+		[6, 3, 2.0, false],    # driveway
+		[3, 2, 1.5, true],     # parking to capitol
+		[2, 5, 1.5, true],     # capitol inner
+		[2, 1, 1.5, true],     # capitol to peak
+		[5, 8, 1.0, false],    # capitol to marsh
+		[8, 9, 1.0, false],    # marsh deep
+		[8, 7, 1.0, false],    # marsh to highlands
+		[7, 4, 1.0, false],    # highlands inner
+		[4, 1, 1.0, false],    # highlands to peak
+		[5, 4, 0.75, false],   # shortcut trail
 	]
 
 	for def: Array in path_defs:
@@ -701,6 +709,7 @@ func _build_chests() -> void:
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		world_pos.y = _get_terrain_height(world_pos)
 		inst.position = world_pos
+		inst.scale = Vector3.ONE * 1.5
 		inst.loot_table.assign(def.loot)
 		inst.save_id = "chest_cell%d" % def.cell
 		_apply_chest_materials(inst, def.cell)
