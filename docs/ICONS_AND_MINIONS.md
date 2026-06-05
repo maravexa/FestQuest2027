@@ -299,6 +299,45 @@ SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. SPACE/TAB
 
 ESCAPE is handled by `_handle_escape()` in priority order (so it works even while an overlay menu is open): (1) a quit confirmation dialog is up → let it handle its own Escape; (2) a sandbox debug menu is open → close it; (3) the graveyard / conjure viewer is open → close it (**every game mode**, not just sandbox); (4) an in-progress selection exists (a card, attacker, …) → cancel it; (5) otherwise, in the normal game with nothing to dismiss → mirror the X / exit button (the quit confirmation dialog).
 
+## Tournament Bracket (Double Elimination)
+
+The Campaign **Tournament** tier runs an 8-entrant **double-elimination** bracket instead of a
+single match. It is built from three reusable, host-agnostic pieces so a future Multiplayer
+tournament mode can adopt them unchanged:
+
+- **`tournament_run.gd` (`TournamentRun`, RefCounted)** — the pure bracket model. A fixed 8-seed,
+  single-grand-final double-elim graph (`MATCH_ORDER` W1–W7, L1–L6, GF) where each match's two
+  input slots are *sources* (`seed` / `winner of` / `loser of` an earlier match). The human player
+  is seeded at index 0; the other 7 entrants are AI. The host plays only the player's matches as
+  real battles (`next_player_match()` → `report_player_result()`); every other match is
+  `auto_resolve_ai()`'d by a per-run seeded RNG, so the bracket fills in around the player and a
+  redisplay never re-rolls a settled match. A Winners-bracket loss only drops the player to the
+  Losers side; a second loss (any L match, or the GF) sets `player_eliminated()`. Winning the GF is
+  `player_won_tournament()`.
+- **`tournament_bracket_view.gd` (`TournamentBracketView`, Control) + `tournament_bracket_canvas.gd`**
+  — the drawn bracket. Match nodes are profile-picture entrant slots (art via
+  `CardDatabase.get_card_texture` on each entrant's `profile_card_id` — the player's from
+  `DeckDefinition.get_profile_card_id`, a rival's from its rolled card) positioned on a scrollable
+  canvas; non-leaf nodes centre on their feeders for the classic narrowing shape. The canvas draws
+  orthogonal connector lines coloured by bracket (Winners gold, Losers slate, GF white). The
+  player's next match is highlighted. Pure component: emits `next_match_requested` / `back_requested`,
+  driven only through `setup(run)`.
+- **`tcg_main_controller.gd`** — the host. `_begin_tournament` seeds the run (first rival = the
+  Tournament-tier bounty the Campaign screen already rolled, the rest from
+  `roll_tournament_opponent()`), shows the bracket, and on **Next Match** launches the next player
+  match as an ordinary Campaign-style battle. Results fold into the bracket inside the reward
+  provider (`_award_tournament_match`), which keeps the **all-or-nothing** payout: doubloons + the
+  post-game slot machine are withheld until the player wins the whole bracket; a non-final win or a
+  Winners-bracket loss banks nothing, and elimination charges no penalty.
+
+**Post-game flow.** A tournament match never shows the Quickplay Play Again / Change Guild trio.
+`CardBattleController` exposes `tournament_info_provider` — consulted *after* the reward provider, so
+the post-game screen reads the up-to-date bracket: while the run continues (a win, or a
+Winners-bracket loss that only drops to Losers) it shows **Next Match** (advance straight to the next
+battle) + **Back to Bracket**; once the player is champion or eliminated it collapses to **Close**.
+Both bracket exits return to `TournamentBracketView` (final standings); its **Done** button leaves
+the tournament for the Campaign board.
+
 ## Player Stats & Profile
 
 Per-profile lifetime statistics live in the **`StatsMgr`** autoload (`autoloads/stats_manager.gd`), part of the ProfileMgr autoload cluster. It persists immediately to `user://profiles/<id>/stats.json` on every change (independent of save slots) and is also serialized into save slots by `SaveManager` (`serialize()` / `deserialize()`). Because the cluster has a cyclic dependency, consumers reach it via `get_node("/root/StatsMgr")` (the `_stats()` helper), never the global identifier. All breakdown dictionaries are keyed by enum **int** (Rarity / CardClass / ElementType / GuildFaction); JSON loads them back through `_read_int_keyed_ints`.
