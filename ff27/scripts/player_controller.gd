@@ -29,6 +29,7 @@ const CAMERA_DISTANCE_MAX: float = 48.0     # furthest zoom — wide overhead / 
 const CAMERA_ZOOM_STEP: float = 2.5         # meters per scroll tick (covers the wider range)
 const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
+const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — Q/E orbit the view left/right
 
 # RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
 # pull-back, mouse-look suppressed — pans with the player like a strategy game. The
@@ -228,6 +229,12 @@ func _physics_process(delta: float) -> void:
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
 
+	# Q / E orbit the camera around the player — a keyboard alternative to mouse-look that
+	# works in both the third-person and isometric views during normal play. Build mode runs
+	# its own look (MIDDLE-drag) and reserves keys for fly controls, so it's left out here.
+	if not _build_mode:
+		_apply_keyboard_camera_rotation(delta)
+
 	# Build-mode free flight bypasses gravity and the grounded walk entirely.
 	if _fly_mode:
 		_process_fly(delta)
@@ -318,6 +325,26 @@ func _toggle_camera_mode() -> void:
 		_camera_mode = CameraMode.ORBIT
 		_target_camera_pitch = _saved_orbit_pitch
 		_target_camera_distance = _saved_orbit_distance
+
+
+## Q / E orbit the camera left / right around the player at a steady rate while held — a
+## keyboard alternative to mouse-look that works in both the third-person orbit and the
+## top-down isometric (RTS) view (RTS suppresses mouse-look but still allows these turns).
+## Q matches a left-drag (increasing gimbal yaw); E matches a right-drag. A deliberate
+## keyboard turn defers auto-center the same way mouse-look does, so the orbit camera holds
+## the new angle instead of being dragged straight back toward the player's heading.
+func _apply_keyboard_camera_rotation(delta: float) -> void:
+	var rotate_dir: float = 0.0
+	if Input.is_key_pressed(KEY_Q):
+		rotate_dir += 1.0
+	if Input.is_key_pressed(KEY_E):
+		rotate_dir -= 1.0
+	if rotate_dir == 0.0:
+		return
+	camera_gimbal.rotation.y += rotate_dir * CAMERA_KEY_ROTATE_SPEED * delta
+	_auto_center_active = false
+	_steady_move_timer = 0.0
+	_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 
 ## Build-mode input: with the cursor freed for placement, the normal raw-motion free-look

@@ -319,9 +319,9 @@ func _sculpt_at_cursor(delta: float, direction: float) -> void:
 	if hit.is_empty():
 		return
 	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
-	# Reshaping the ground would otherwise clip placed props into it or leave them
-	# floating — re-seat every placement on the freshly sculpted surface.
-	_reanchor_all_placements()
+	# Reshaping the ground would otherwise clip objects into it or leave them floating —
+	# re-seat every object over the sculpted patch (placements AND default scenery).
+	_reanchor_all_placements(hit.position, _brush_radius)
 
 
 ## Applies one frame of the Plane Normalizer under the cursor: eases the terrain inside a
@@ -334,8 +334,9 @@ func _flatten_at_cursor(delta: float) -> void:
 	if hit.is_empty():
 		return
 	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
-	# Keep placements seated on the levelled pad rather than clipped or floating.
-	_reanchor_all_placements()
+	# Keep every object (placements AND default scenery) seated on the levelled pad
+	# rather than clipped or floating.
+	_reanchor_all_placements(hit.position, _brush_radius)
 
 
 ## Applies one frame of ground paint under the cursor: eases the terrain's vertex colours
@@ -761,17 +762,35 @@ func _highest_ground_under(cx: float, cz: float, local: AABB, node_scale: Vector
 	return highest if highest != -INF else fallback_y
 
 
-## Re-pins every hand-placed object to the current terrain surface under its footprint:
-## floating props are pulled down onto the ground and submerged ones are buoyed up to the
-## surface. Called after a sculpt/flatten edit so props stay seated on (not clipped into or
-## floating above) the ground that was just reshaped.
-func _reanchor_all_placements() -> void:
-	if _spawn_root == null:
+## Re-pins every world object — both hand-placed build-mode objects and the procedurally
+## built default scenery (trees, rocks, buildings, NPCs, terminals, …) — to the freshly
+## edited terrain surface beneath it: floating objects are pulled down onto the ground and
+## submerged ones are buoyed up, so nothing is left clipped into or hovering over the
+## reshaped ground. Only objects whose footprint overlaps the edited patch (`center` ±
+## `radius` on each axis) are touched, so untouched parts of the map never shift and the
+## per-edit cost stays bounded no matter how many objects the world holds.
+func _reanchor_all_placements(center: Vector3, radius: float) -> void:
+	_reanchor_marked_children(_spawn_root, ASSET_ID_META, center, radius)
+	_reanchor_marked_children(_world_builder, WorldBuilder.WORLD_OBJECT_ID_META, center, radius)
+
+
+## Re-anchors the Node3D children of `root` stamped with `id_meta` (the marker that tells a
+## real placement from scaffolding such as the ghost) whose footprint overlaps the edited
+## patch. An object is in range when both axes of the gap from `center` to its origin fall
+## within `radius` plus the object's own footprint half-extent — an axis-aligned test that
+## exactly covers the flatten tool's square brush and generously covers the sculpt circle,
+## so props straddling the rim still settle.
+func _reanchor_marked_children(root: Node, id_meta: StringName, center: Vector3, radius: float) -> void:
+	if root == null:
 		return
-	for child: Node in _spawn_root.get_children():
-		if child == _ghost or not (child is Node3D) or not child.has_meta(ASSET_ID_META):
+	for child: Node in root.get_children():
+		if child == _ghost or not (child is Node3D) or not child.has_meta(id_meta):
 			continue
 		var node: Node3D = child as Node3D
+		var local: AABB = _local_visual_aabb(node)
+		var reach: float = radius + maxf(local.size.x * node.scale.x, local.size.z * node.scale.z) * 0.5
+		if absf(node.global_position.x - center.x) > reach or absf(node.global_position.z - center.z) > reach:
+			continue
 		_anchor_to_ground(node, node.global_position)
 
 
