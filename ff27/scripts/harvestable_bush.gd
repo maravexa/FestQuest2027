@@ -1,0 +1,86 @@
+class_name HarvestableBush
+extends Interactable
+
+## A thorn bush that grows berries. Press E to harvest the berries into the
+## inventory; the berry meshes vanish and regrow after a cooldown. The visible
+## geometry (thorn base + berry spheres) lives in the scene — this script only
+## toggles the Berries node and runs the regrow timer.
+
+## Item granted on harvest. Must exist in ItemDatabase.
+@export var berry_item_id: String = "red_berries"
+## Inclusive range of berries yielded per harvest.
+@export var harvest_min: int = 1
+@export var harvest_max: int = 3
+## Seconds before the berries grow back after a harvest.
+@export var respawn_seconds: float = 60.0
+
+var _has_berries: bool = true
+
+@onready var berries_node: Node3D = $Berries
+@onready var message_label: Label3D = $MessageLabel
+
+
+func _ready() -> void:
+	super._ready()
+	prompt_text = "[E] Harvest %s" % _item_name()
+	message_label.visible = false
+
+
+## Track proximity even while the berries are regrowing (interaction disabled), so
+## the prompt reappears the instant they're ready without the player stepping out
+## and back in. The base class only flags proximity when interaction is enabled.
+func _on_body_entered(body: Node3D) -> void:
+	if body is CharacterBody3D:
+		is_player_nearby = true
+		if interaction_enabled:
+			prompt_label.text = prompt_text
+			prompt_label.visible = true
+
+
+func _on_interact() -> void:
+	if not _has_berries:
+		return
+	_harvest()
+
+
+func _harvest() -> void:
+	_has_berries = false
+	interaction_enabled = false
+	berries_node.visible = false
+	prompt_label.visible = false
+
+	var amount: int = harvest_min if harvest_max <= harvest_min else randi_range(harvest_min, harvest_max)
+	InventoryManager.add_item(berry_item_id, amount)
+	_flash_message("+%d %s" % [amount, _item_name()])
+
+	interaction_started.emit(self)
+	_complete_interaction()
+	_start_regrow_timer()
+
+
+func _start_regrow_timer() -> void:
+	get_tree().create_timer(respawn_seconds).timeout.connect(_regrow)
+
+
+func _regrow() -> void:
+	_has_berries = true
+	interaction_enabled = true
+	berries_node.visible = true
+	if is_player_nearby:
+		prompt_label.text = prompt_text
+		prompt_label.visible = true
+
+
+func _item_name() -> String:
+	var item: Dictionary = ItemDatabase.get_item(berry_item_id)
+	return item.get("name", "Berries")
+
+
+func _flash_message(text: String) -> void:
+	message_label.text = text
+	message_label.visible = true
+	message_label.modulate.a = 1.0
+	var tween: Tween = create_tween()
+	tween.tween_interval(1.5)
+	tween.tween_property(message_label, "modulate:a", 0.0, 0.8)
+	tween.tween_callback(func() -> void: message_label.visible = false)

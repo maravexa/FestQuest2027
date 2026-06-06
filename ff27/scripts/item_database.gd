@@ -78,6 +78,42 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	"blackberries": {
+		"name": "Blackberries",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "Plump dark berries foraged from a marsh bramble. A Gourmet Guild staple.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"blueberries": {
+		"name": "Blueberries",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Hardy blue berries that ripen on the slopes of Pinefrost. Sweet and cold to the touch.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"red_berries": {
+		"name": "Red Berries",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "Tart crimson berries from a Highland thicket. Best cooked before eating.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"purple_berries": {
+		"name": "Purple Berries",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "Rare violet berries from the deep marsh. Faintly luminous — the Mages Guild prizes them.",
+		"value": 12,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"swamp_crystal": {
 		"name": "Swamp Crystal",
 		"category": Category.MATERIAL,
