@@ -1,0 +1,106 @@
+# Overworld UI Refactor — Audit & Migration Plan
+
+Goal: load many different maps (ground plane + asset locations) while keeping the
+**UI and character controller synced across every map**. To get there the overworld
+splits into a *persistent shell* (player, camera, controllers, HUD, managers) and a
+*swappable map child* (terrain, placed assets, spawn points, per-map data).
+
+Scope decisions (locked in):
+- **Both** outcomes — reusable HUD/controller components **and** a runtime map router
+  that hot-swaps maps in play.
+- **Per-map environment override** — each map may supply its own sky/fog/lighting,
+  falling back to a shell default.
+
+---
+
+## 1. UI Component Audit (`ff27/scenes/overworld.tscn`)
+
+The overworld is the game's `run/main_scene`. Everything sits as **flat siblings**
+under the `Overworld` Node3D root.
+
+| UI element | Source | Type / layer | Wiring | Data source |
+|-----------|--------|--------------|--------|-------------|
+| **ZoneHUD** — zone banner, territory (top-L), cell (bottom-L) | `zone_hud.tscn` / `zone_hud.gd` | `CanvasLayer` layer 2; UI built in code | `OverworldController.connect_to_zone_manager()` | `ZoneManager` signals + global `ZoneData.CELLS` |
+| **CompassBar** — cardinals + guild POIs | `compass_bar.tscn` / `compass_bar.gd` | `CanvasLayer`; `.tscn` + code | finds `MapManager` + `Player` via **groups**; reads `Player/CameraGimbal` by path | `MapManager.hud_mode_changed` + global `ZoneData` POIs |
+| **LootPopup** — top-right pickup toasts | `loot_popup.tscn` / `loot_popup.gd` | `CanvasLayer` layer 5; code | self-wires to `InventoryManager.item_added` | `InventoryManager` + `ItemDatabase` autoloads — already decoupled |
+| **InteractionPrompt / BuildPrompt** — static hint labels | inline in `overworld.tscn` `UILayer` | `CanvasLayer` (ALWAYS); static `Label`s | none — hardcoded text | none |
+| **PauseLayer + StyledConfirmDialog** | runtime in `overworld_controller.gd` | `CanvasLayer` layer 100 (ALWAYS) | built in `_open_pause()` | self-contained |
+| **Build palette** — Objects/Terrain/NPC tabs + ghost | runtime in `build_mode_controller.gd` | code-built | `BuildModeController` | `SceneAssetRegistry` |
+| **In-world prompts** — `Label3D` per interactable | `Interactable.PromptLabel` | Label3D (not HUD) | `Interactable` base class | per-node |
+
+Feeding managers: `ZoneManager` (→ZoneHUD), `MapManager` (→CompassBar, M-key cycling,
+compass/minimap unlocks).
+
+## 2. Coupling Analysis (what blocks multi-map)
+
+1. **Flat sibling tree + relative paths.** `OverworldController` uses `$"../Player"`,
+   `$"../ZoneManager"`, `$"../ZoneHUD"`, `$"../BuildModeController"`. `WorldBuilder`
+   uses `get_parent().get_node("TerrainGenerator")`. `BuildModeController` uses
+   `get_parent().get_node("TerrainGenerator"/"WorldBuilder")` and parents `_spawn_root`
+   to `get_parent()`. `ZoneManager` uses `get_parent().get_node("Player")`.
+   `DayNightCycle` reaches through `get_tree().current_scene.find_child(...)`. Any
+   map-container nesting breaks all of these.
+2. **`ZoneData` is a single hardcoded global** (`class_name ZoneData`, not an autoload)
+   describing one world's cells/territories/guild-HQ POIs. ZoneHUD, CompassBar,
+   ZoneManager read it statically. One map only.
+3. **Player spawn is a baked transform** in the `.tscn` (`1000, 162.8, -600`).
+4. **Map content is procedural & single-instance.** `WorldBuilder` builds from a fixed
+   seed/order; BuildMode `deleted_world_ids` are *positional* indices; layout is one
+   `build_layout.tres` / one `user://build_mode_layout.json`. No per-map keying.
+
+Already persistent-ready: `LootPopup`, `MapManager`, the `InventoryManager` /
+`FF27SaveManager` / `ItemDatabase` autoloads.
+
+## 3. Target Architecture
+
+```
+OverworldShell.tscn  (= main_scene)
+├── Player (CharacterBody3D + camera + PlayerController)     ← persistent
+├── Managers/ (ZoneManager, MapManager, DayNightCycle,
+│              OverworldController, BuildModeController)      ← persistent
+├── OverworldHUD.tscn  (one reusable component bundling
+│      ZoneHUD + CompassBar + LootPopup + prompts + Pause)   ← persistent
+└── MapContainer (Node3D)                                    ← swap target
+      └── <Map_Festival.tscn instance>
+            ├── TerrainGenerator / baked mesh
+            ├── WorldBuilder (per-map config) / placed assets
+            ├── SpawnPoints (Marker3D…)
+            ├── Environment override (optional)
+            └── map_def: MapDefinition (resource)
+```
+
+A small **MapContext** seam (node or autoload) holds `player`, `active_terrain`,
+`active_world_builder`, `active_map_def`, so shell code asks MapContext instead of
+reaching through `get_parent()` / `current_scene`. Swapping a map = free the
+`MapContainer` child, instance the new `Map_*.tscn`, move the player to its spawn
+marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
+
+## 4. Phased Plan (each phase independently testable)
+
+- **Phase 1 — Consolidate the HUD into `OverworldHUD.tscn`.** One component owning
+  ZoneHUD + CompassBar + LootPopup + the prompt labels, with an explicit API
+  (`bind_zone_manager()`, `set_interaction_prompt()`, `set_build_prompt()`). Pure
+  regrouping; single overworld behaves identically. *(this commit)*
+- **Phase 2 — Decouple node lookups (MapContext seam).** Replace `$"../X"` /
+  `get_parent().get_node(...)` / `current_scene.find_child(...)` with MapContext /
+  group / exported-`NodePath` lookups. World refs resolve to the *active map*.
+- **Phase 3 — `MapContainer` + extract `Map_Festival.tscn`.** Move TerrainGenerator +
+  WorldBuilder + spawn under a map child; add `Marker3D` spawn points; player spawns
+  from the map. Single map still works end-to-end.
+- **Phase 4 — `MapDefinition` resource replaces global `ZoneData`.** Per-map
+  POIs/cells/territories/terrain-seed/environment as a `.tres`; ZoneManager/ZoneHUD/
+  CompassBar read the active def. Ship a default `.tres` reproducing today's world.
+- **Phase 5 — Map router / `load_map(map_id)`.** Free→instance→reposition→rebind→
+  `map_changed`. Per-map build layouts (keyed by `map_id`); rebind BuildMode reanchor
+  + `world_built` to the new map. Per-map environment override applied here.
+- **Phase 6 — Save/load + docs.** Persist current `map_id` + per-map layouts in
+  `FF27SaveManager`; fold the final structure into `docs/FESTQUEST_2027.md`.
+
+## 5. Risks
+
+- BuildMode's positional `deleted_world_ids` and the deterministic `WorldBuilder` seed
+  must become per-map.
+- The FF27 save format changes (needs a migration path).
+- `DayNightCycle`'s `current_scene` lookups assume environment lives at root — with
+  per-map overrides it must resolve the active map's environment first, shell default
+  otherwise.

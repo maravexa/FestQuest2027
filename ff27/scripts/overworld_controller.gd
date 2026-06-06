@@ -7,7 +7,7 @@ extends Node
 
 @onready var player: CharacterBody3D = $"../Player"
 @onready var zone_manager: ZoneManager = $"../ZoneManager"
-@onready var zone_hud: ZoneHUD = $"../ZoneHUD"
+@onready var hud: OverworldHUD = $"../OverworldHUD"
 @onready var build_mode: BuildModeController = $"../BuildModeController"
 
 var _cyber_girl_open: bool = false
@@ -59,7 +59,7 @@ func _ready() -> void:
 	InventoryManager.open_trade_requested.connect(_on_trade_requested)
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
-	zone_hud.connect_to_zone_manager(zone_manager)
+	hud.bind_zone_manager(zone_manager)
 
 	# Connect auto-save triggers to FF27SaveManager.
 	zone_manager.cell_changed.connect(func(_old: int, _new: int) -> void: FF27SaveManager.auto_save())
