@@ -1,0 +1,31 @@
+[gd_scene load_steps=5 format=3 uid="uid://dmapplaza27a"]
+
+[ext_resource type="Script" path="res://ff27/scripts/plaza_map.gd" id="1_map"]
+[ext_resource type="Script" uid="uid://bnaioch605ll8" path="res://ff27/scripts/terrain_generator.gd" id="2_terrain"]
+[ext_resource type="Script" uid="uid://8fpry0antybn" path="res://ff27/scripts/world_builder.gd" id="3_worldbuilder"]
+[ext_resource type="PackedScene" uid="uid://cportalfestq27a" path="res://ff27/scenes/portal.tscn" id="4_portal"]
+
+[node name="Map_Plaza" type="Node3D"]
+script = ExtResource("1_map")
+map_id = &"plaza"
+display_name = "Test Plaza"
+default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")
+
+[node name="TerrainGenerator" type="Node3D" parent="."]
+script = ExtResource("2_terrain")
+
+[node name="WorldBuilder" type="Node3D" parent="."]
+script = ExtResource("3_worldbuilder")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="DefaultSpawn" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, 162.8, -600)
+
+[node name="FromFestival" type="Marker3D" parent="SpawnPoints"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1008, 162.8, -606)
+
+[node name="Portal" parent="." instance=ExtResource("4_portal")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, 162.8, -606)
+target_map_id = &"festival"
+target_spawn = &"FromPlaza"

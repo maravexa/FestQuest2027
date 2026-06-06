@@ -31,6 +31,19 @@ func _ready() -> void:
 	if mm_nodes.size() > 0:
 		mm_nodes[0].hud_mode_changed.connect(_on_hud_mode_changed)
 
+	# POI markers are per-map (guild HQs differ by map); rebuild them when the map swaps.
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_on_map_changed)
+
+
+## A map swap replaced the layout — rebuild the guild-HQ POI markers for the new map.
+func _on_map_changed() -> void:
+	for label: Label in _poi_labels:
+		label.queue_free()
+	_poi_labels.clear()
+	_poi_data.clear()
+	_create_pois()
+
 
 func _create_cardinals() -> void:
 	var container: Control = $CompassContainer/CardinalContainer
@@ -45,8 +58,8 @@ func _create_cardinals() -> void:
 
 func _create_pois() -> void:
 	var container: Control = $CompassContainer/POIContainer
-	for cell_id: int in ZoneData.CELLS:
-		var cell: Dictionary = ZoneData.CELLS[cell_id]
+	for cell_id: int in ZoneData.cells():
+		var cell: Dictionary = ZoneData.cells()[cell_id]
 		if cell.guild_hq != null:
 			var guild_name: String = ZoneData.GUILD_NAMES[cell.guild_hq]
 			var guild_color: Color = ZoneData.GUILD_COLORS[cell.guild_hq]

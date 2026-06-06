@@ -15,9 +15,32 @@ var _player: CharacterBody3D
 
 func _ready() -> void:
 	add_to_group("zone_manager")
-	_player = get_parent().get_node_or_null("Player")
+	# The active map owns the spawn cell; pick it up here (after the map has registered with
+	# MapContext in _enter_tree). The member initialisers above seed the built-in default so
+	# the value is sane even before this runs.
+	current_cell = ZoneData.spawn_cell()
+	visited_cells = [current_cell]
+	# Resolved through MapContext (falling back to the player group) so the zone manager
+	# is not tied to the player being a fixed sibling in the scene tree.
+	_player = MapContext.instance.player if MapContext.instance else get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if not _player:
-		push_warning("ZoneManager: could not find Player node in parent scene.")
+		push_warning("ZoneManager: could not find Player node.")
+	# Reset zone tracking onto the incoming map's layout when the router swaps maps.
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_on_map_changed)
+
+
+## A map swap brought in a new layout; reset to its spawn cell and refresh the HUD. The
+## player was already reseated by the router, so position-driven tracking resumes correctly.
+func _on_map_changed() -> void:
+	var new_cells: Dictionary = ZoneData.cells()
+	current_cell = ZoneData.spawn_cell()
+	visited_cells = [current_cell]
+	shortcut_unlocked = false
+	if new_cells.has(current_cell):
+		var territory: ZoneData.Territory = new_cells[current_cell].territory
+		territory_changed.emit(territory, territory)
+	cell_changed.emit(current_cell, current_cell)
 
 func _physics_process(_delta: float) -> void:
 	if not _player:
@@ -33,8 +56,8 @@ func _physics_process(_delta: float) -> void:
 
 func _on_player_entered_cell(new_cell: int) -> void:
 	var old_cell: int = current_cell
-	var old_territory: ZoneData.Territory = ZoneData.CELLS[old_cell].territory
-	var new_territory: ZoneData.Territory = ZoneData.CELLS[new_cell].territory
+	var old_territory: ZoneData.Territory = ZoneData.cells()[old_cell].territory
+	var new_territory: ZoneData.Territory = ZoneData.cells()[new_cell].territory
 
 	current_cell = new_cell
 

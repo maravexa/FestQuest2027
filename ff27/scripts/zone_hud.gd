@@ -20,7 +20,7 @@ func connect_to_zone_manager(zone_mgr: ZoneManager) -> void:
 	zone_mgr.territory_changed.connect(_on_territory_changed)
 	# Initialise labels to reflect the spawn cell immediately.
 	_refresh_cell_indicator(zone_mgr.current_cell)
-	_refresh_territory_bar(ZoneData.CELLS[zone_mgr.current_cell].territory)
+	_refresh_territory_bar(ZoneData.cells()[zone_mgr.current_cell].territory)
 
 # --- signal handlers ---
 
@@ -34,7 +34,7 @@ func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: Zo
 # --- label updaters ---
 
 func _refresh_cell_indicator(cell_id: int) -> void:
-	var cell: Dictionary = ZoneData.CELLS[cell_id]
+	var cell: Dictionary = ZoneData.cells()[cell_id]
 	var text: String = "Cell %d" % cell_id
 	if cell.guild_hq != null:
 		text += " \u2014 %s HQ" % ZoneData.GUILD_NAMES[cell.guild_hq]

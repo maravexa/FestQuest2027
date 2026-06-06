@@ -117,23 +117,48 @@ func _ready() -> void:
 	add_to_group("day_night")
 	time_of_day = start_time
 
-	# Find nodes in the scene tree.
-	sun_light = _find_child_of_type(get_tree().current_scene, "DirectionalLight3D") as DirectionalLight3D
-	world_env = _find_child_of_type(get_tree().current_scene, "WorldEnvironment") as WorldEnvironment
+	# Resolve the light + environment this cycle drives (per-map override, else shell default).
+	_resolve_environment()
 
-	if sun_light:
-		# Disable shadows per performance budget.
-		sun_light.shadow_enabled = false
-
-	# Connect to ZoneManager territory_changed signal.
-	var zone_mgr: Node = get_tree().current_scene.find_child("ZoneManager", true, false)
+	# Connect to ZoneManager territory_changed signal. Resolved by group so it is not tied
+	# to a fixed scene-tree location.
+	var zone_mgr: Node = get_tree().get_first_node_in_group("zone_manager")
 	if zone_mgr and zone_mgr.has_signal("territory_changed"):
 		zone_mgr.territory_changed.connect(_on_territory_changed)
+
+	# Re-resolve the (optionally per-map) environment when the router swaps maps.
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_on_map_changed)
 
 	# Initial update.
 	_update_sun()
 	_update_environment()
 	_emit_phase_if_changed()
+
+
+## Resolves the directional light and world environment this cycle drives. A map may supply
+## its own — a child WorldEnvironment / DirectionalLight3D under the active OverworldMap — for
+## a per-map sky/lighting override; otherwise the shell's scene-level environment is used.
+## (A map that ships its own WorldEnvironment should leave the shell without one, since a
+## viewport renders a single environment.)
+func _resolve_environment() -> void:
+	var map: Node = MapContext.instance.active_map if MapContext.instance else null
+	var map_sun: Node = _find_child_of_type(map, "DirectionalLight3D") if map else null
+	var map_env: Node = _find_child_of_type(map, "WorldEnvironment") if map else null
+
+	sun_light = (map_sun if map_sun else _find_child_of_type(get_tree().current_scene, "DirectionalLight3D")) as DirectionalLight3D
+	world_env = (map_env if map_env else _find_child_of_type(get_tree().current_scene, "WorldEnvironment")) as WorldEnvironment
+
+	if sun_light:
+		# Disable shadows per performance budget.
+		sun_light.shadow_enabled = false
+
+
+## A map swap may bring a different environment; re-resolve and re-apply the current time.
+func _on_map_changed() -> void:
+	_resolve_environment()
+	_update_sun()
+	_update_environment()
 
 
 func _physics_process(delta: float) -> void:

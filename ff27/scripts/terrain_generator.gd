@@ -39,6 +39,8 @@ var _height_offsets: PackedFloat32Array = PackedFloat32Array()
 var _vertex_colors: PackedColorArray = PackedColorArray()
 
 func _ready() -> void:
+	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
+	add_to_group("terrain")
 	_build_zone_grids()
 	_generate_terrain()
 	_add_boundary_walls()
@@ -49,9 +51,9 @@ func _build_zone_grids() -> void:
 	_elev_grid = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 	_color_grid = [[Color(), Color(), Color()], [Color(), Color(), Color()], [Color(), Color(), Color()]]
 
-	for cell_id: int in ZoneData.CELLS.keys():
+	for cell_id: int in ZoneData.cells().keys():
 		var center: Vector3 = ZoneData.get_cell_center(cell_id)
-		var cell: Dictionary = ZoneData.CELLS[cell_id]
+		var cell: Dictionary = ZoneData.cells()[cell_id]
 		# t_idx: grid_row 3 (north) → 0, grid_row 2 (mid) → 1, grid_row 1 (south) → 2.
 		var t_idx: int = 3 - cell.grid_row
 		# s_idx: grid_col 3 (west, small x) → 0, col 2 → 1, grid_col 1 (east, large x) → 2.
@@ -175,7 +177,7 @@ func _grid_coords(x: float, z: float) -> Vector2:
 	var cell_id: int = ZoneData.get_cell_from_position(pos)
 	if cell_id == -1:
 		return Vector2(1.0, 1.0)
-	var cell: Dictionary = ZoneData.CELLS[cell_id]
+	var cell: Dictionary = ZoneData.cells()[cell_id]
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
 	# s_idx for this cell, offset by fractional position relative to its center.
 	var s: float = float(3 - cell.grid_col) + (x - center.x) / _cell_spacing

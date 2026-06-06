@@ -85,10 +85,7 @@ func save_game(slot: String) -> bool:
 	save_data["zone_manager"] = _save_zone_manager()
 	save_data["day_night"] = _save_day_night()
 	save_data["world_objects"] = _save_world_objects()
-
-	var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
-	if mm_nodes.size() > 0:
-		save_data["map"] = {"hud_mode": mm_nodes[0].current_hud_mode}
+	save_data["map"] = _save_map()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -162,7 +159,18 @@ func load_game(slot: String) -> bool:
 
 
 func _apply_scene_state(save_data: Dictionary) -> void:
+	# Suppress auto-save for the duration of the load: swapping to the saved map fans out a
+	# map_changed (→ zone cell_changed → auto_save), which would otherwise clobber the very
+	# slot being loaded with half-restored state.
+	var prev_autosave: bool = _auto_save_enabled
+	_auto_save_enabled = false
+
 	await get_tree().process_frame
+
+	# Switch to the saved map first (if different) so the right map's objects exist before we
+	# restore positions and world-object state onto them.
+	if "map" in save_data and (save_data.map as Dictionary).has("map_id"):
+		await _ensure_map(StringName(str(save_data.map.get("map_id", ""))))
 
 	if "player" in save_data:
 		_load_player(save_data.player)
@@ -177,6 +185,42 @@ func _apply_scene_state(save_data: Dictionary) -> void:
 		var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
 		if mm_nodes.size() > 0:
 			mm_nodes[0].set_hud_mode(int(save_data.map.get("hud_mode", 0)))
+
+	_auto_save_enabled = prev_autosave
+
+
+## Serialises the active map (id + HUD compass/minimap mode). The map_id lets a load return to
+## the correct map before player/world state is restored onto it.
+func _save_map() -> Dictionary:
+	var data: Dictionary = {}
+	var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
+	if mm_nodes.size() > 0:
+		data["hud_mode"] = mm_nodes[0].current_hud_mode
+	if MapContext.instance and MapContext.instance.active_map:
+		data["map_id"] = String(MapContext.instance.active_map.map_id)
+	return data
+
+
+## Ensures the saved map is the one loaded, swapping via MapRouter when it differs and waiting
+## for the new map's procedural world to finish building so its saveable objects exist before
+## their state is restored. No-ops when already on the right map or when no router is present.
+func _ensure_map(map_id: StringName) -> void:
+	if map_id == &"":
+		return
+	var ctx: MapContext = MapContext.instance
+	if ctx and ctx.active_map and ctx.active_map.map_id == map_id:
+		return
+	var routers: Array[Node] = get_tree().get_nodes_in_group("map_router")
+	if routers.is_empty():
+		return
+	(routers[0] as MapRouter).load_map(map_id)
+	# Wait for the freshly-instanced map's world to finish generating (built deferred).
+	ctx = MapContext.instance
+	var wb: WorldBuilder = ctx.world_builder if ctx else null
+	if wb and not wb.is_world_built():
+		await wb.world_built
+	else:
+		await get_tree().process_frame
 
 
 ## ---- SLOT MANAGEMENT ----
@@ -417,13 +461,14 @@ func new_game() -> void:
 	InventoryManager.add_item("gold_coin", 50)
 	InventoryManager.add_item("health_potion", 3)
 
-	_load_zone_manager({"current_cell": ZoneData.SPAWN_CELL, "visited_cells": [ZoneData.SPAWN_CELL], "shortcut_unlocked": false})
+	var spawn_cell: int = ZoneData.spawn_cell()
+	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})
 	_load_day_night({"time_of_day": 0.3, "paused": false})
 	_load_world_objects({})
 
 	var player: CharacterBody3D = _find_player()
 	if player:
-		var spawn_pos: Vector3 = ZoneData.get_cell_center(ZoneData.SPAWN_CELL)
+		var spawn_pos: Vector3 = ZoneData.get_cell_center(spawn_cell)
 		player.global_position = Vector3(spawn_pos.x, spawn_pos.y + 5.0, spawn_pos.z)
 
 	_play_time = 0.0
@@ -502,6 +547,7 @@ func create_demo_save() -> void:
 			},
 			"npcs": {},
 		},
+		"map": {"map_id": "festival", "hud_mode": 0},
 	}
 
 	var path: String = SAVE_DIR + "festival_demo" + SAVE_EXTENSION

@@ -67,14 +67,13 @@ func force_open() -> void:
 		label.text = str(gate_territory)
 
 func _find_zone_manager() -> Node:
-	var parent: Node = get_parent()
-	while parent:
-		var zm: Node = parent.get_node_or_null("ZoneManager")
-		if zm:
-			return zm
-		parent = parent.get_parent()
-	push_warning("ZoneGate: could not find ZoneManager")
-	return null
+	# Gates are map content; the zone manager lives in the persistent shell. Resolve it by
+	# group rather than walking the tree, so the link survives the map being nested under a
+	# swappable container.
+	var zm: Node = get_tree().get_first_node_in_group("zone_manager")
+	if not zm:
+		push_warning("ZoneGate: could not find ZoneManager")
+	return zm
 
 func _on_cell_changed(_old_cell: int, _new_cell: int) -> void:
 	_check_unlock()

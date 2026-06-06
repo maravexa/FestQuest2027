@@ -2,15 +2,14 @@
 
 [ext_resource type="Script" uid="uid://cy8sshkiemwxt" path="res://ff27/scripts/player_controller.gd" id="1_player"]
 [ext_resource type="Script" uid="uid://cmngjkgf7er7b" path="res://ff27/scripts/overworld_controller.gd" id="3_controller"]
-[ext_resource type="Script" uid="uid://bnaioch605ll8" path="res://ff27/scripts/terrain_generator.gd" id="4_terrain"]
 [ext_resource type="Script" uid="uid://bqvcn435pmpnj" path="res://ff27/scripts/zone_manager.gd" id="5_zonemanager"]
-[ext_resource type="PackedScene" uid="uid://c3d0onehud01" path="res://ff27/scenes/zone_hud.tscn" id="6_zonehud"]
 [ext_resource type="Script" uid="uid://butaetylt2wgj" path="res://ff27/scripts/day_night_cycle.gd" id="7_daynightcycle"]
-[ext_resource type="Script" uid="uid://8fpry0antybn" path="res://ff27/scripts/world_builder.gd" id="9_worldbuilder"]
-[ext_resource type="PackedScene" path="res://ff27/scenes/loot_popup.tscn" id="10_lootpopup"]
 [ext_resource type="Script" uid="uid://cfsbvhve3ibp3" path="res://ff27/scripts/map_manager.gd" id="11_mapmanager"]
-[ext_resource type="PackedScene" path="res://ff27/scenes/compass_bar.tscn" id="12_compassbar"]
 [ext_resource type="Script" path="res://ff27/scripts/build_mode_controller.gd" id="13_buildmode"]
+[ext_resource type="PackedScene" uid="uid://bovr1dh2u7wld" path="res://ff27/scenes/overworld_hud.tscn" id="14_hud"]
+[ext_resource type="Script" path="res://ff27/scripts/map_context.gd" id="15_mapcontext"]
+[ext_resource type="PackedScene" uid="uid://dmapfestival27a" path="res://ff27/scenes/maps/map_festival.tscn" id="16_map"]
+[ext_resource type="Script" path="res://ff27/scripts/map_router.gd" id="17_maprouter"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.3, 0.5, 0.9, 1)
@@ -51,6 +50,9 @@ height = 1.8
 
 [node name="Overworld" type="Node3D" unique_id=1926447102]
 
+[node name="MapContext" type="Node" parent="." unique_id=631474652]
+script = ExtResource("15_mapcontext")
+
 [node name="Environment" type="Node3D" parent="." unique_id=631474653]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="Environment" unique_id=2078605761]
@@ -60,11 +62,9 @@ environment = SubResource("Environment_env")
 transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 60, 30, -60)
 light_color = Color(1, 0.95, 0.8, 1)
 
-[node name="TerrainGenerator" type="Node3D" parent="." unique_id=84780422]
-script = ExtResource("4_terrain")
+[node name="MapContainer" type="Node3D" parent="." unique_id=84780422]
 
-[node name="WorldBuilder" type="Node3D" parent="." unique_id=154290486]
-script = ExtResource("9_worldbuilder")
+[node name="Map_Festival" parent="MapContainer" unique_id=154290486 instance=ExtResource("16_map")]
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=1049462287]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, 162.8, -600)
@@ -91,45 +91,14 @@ script = ExtResource("5_zonemanager")
 [node name="DayNightCycle" type="Node" parent="." unique_id=1035687328]
 script = ExtResource("7_daynightcycle")
 
-[node name="ZoneHUD" parent="." unique_id=156208076 instance=ExtResource("6_zonehud")]
-
-[node name="UILayer" type="CanvasLayer" parent="." unique_id=490224001]
-process_mode = 1
-
-[node name="InteractionPrompt" type="Label" parent="UILayer" unique_id=1488920846]
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -200.0
-offset_top = -60.0
-offset_right = 200.0
-grow_horizontal = 2
-grow_vertical = 0
-text = "Press I — CyberGIRL"
-horizontal_alignment = 1
-
-[node name="BuildPrompt" type="Label" parent="UILayer" unique_id=1488920847]
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -200.0
-offset_top = -32.0
-offset_right = 200.0
-grow_horizontal = 2
-grow_vertical = 0
-text = "Press B — Build Mode"
-horizontal_alignment = 1
-
-[node name="LootPopup" parent="." unique_id=631072375 instance=ExtResource("10_lootpopup")]
-
 [node name="MapManager" type="Node" parent="." unique_id=750368512]
 script = ExtResource("11_mapmanager")
 
-[node name="CompassBar" parent="." unique_id=892086840 instance=ExtResource("12_compassbar")]
+[node name="OverworldHUD" parent="." unique_id=156208076 instance=ExtResource("14_hud")]
+
+[node name="MapRouter" type="Node" parent="." unique_id=750368513]
+script = ExtResource("17_maprouter")
+map_container_path = NodePath("../MapContainer")
 
 [node name="OverworldController" type="Node" parent="." unique_id=1176884688]
 process_mode = 1

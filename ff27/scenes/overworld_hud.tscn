@@ -1,0 +1,47 @@
+[gd_scene load_steps=5 format=3 uid="uid://bovr1dh2u7wld"]
+
+[ext_resource type="Script" path="res://ff27/scripts/overworld_hud.gd" id="1_hud"]
+[ext_resource type="PackedScene" uid="uid://c3d0onehud01" path="res://ff27/scenes/zone_hud.tscn" id="2_zonehud"]
+[ext_resource type="PackedScene" uid="uid://compass_bar_hud" path="res://ff27/scenes/compass_bar.tscn" id="3_compass"]
+[ext_resource type="PackedScene" path="res://ff27/scenes/loot_popup.tscn" id="4_loot"]
+
+[node name="OverworldHUD" type="Node"]
+script = ExtResource("1_hud")
+
+[node name="ZoneHUD" parent="." instance=ExtResource("2_zonehud")]
+
+[node name="CompassBar" parent="." instance=ExtResource("3_compass")]
+
+[node name="LootPopup" parent="." instance=ExtResource("4_loot")]
+
+[node name="PromptLayer" type="CanvasLayer" parent="."]
+process_mode = 1
+layer = 3
+
+[node name="InteractionPrompt" type="Label" parent="PromptLayer"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -60.0
+offset_right = 200.0
+grow_horizontal = 2
+grow_vertical = 0
+text = "Press I — CyberGIRL"
+horizontal_alignment = 1
+
+[node name="BuildPrompt" type="Label" parent="PromptLayer"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -32.0
+offset_right = 200.0
+grow_horizontal = 2
+grow_vertical = 0
+text = "Press B — Build Mode"
+horizontal_alignment = 1

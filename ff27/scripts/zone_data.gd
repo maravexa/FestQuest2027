@@ -173,11 +173,58 @@ const GUILD_COLORS: Dictionary = {
 	Guild.SHADOW_LEGION: Color(0.15, 0.15, 0.15)
 }
 
+# ── Per-map layout accessors ──────────────────────────────────────────────────
+# The cell grid, connectivity, blocked shortcuts, and spawn cell vary per map. These
+# return the active map's MapDefinition data when one is registered with MapContext, and
+# otherwise fall back to the built-in default layout above (the festival grounds) — so a
+# scene with no MapDefinition behaves exactly as it did before this seam existed. The
+# global vocabulary (enums, name/colour tables) and grid scale stay constant across maps.
+
+## The active map's definition, or null when none is registered (or it carries no layout).
+static func _active_definition() -> MapDefinition:
+	if MapContext.instance:
+		var def: MapDefinition = MapContext.instance.active_map_def
+		if def and def.has_layout():
+			return def
+	return null
+
+## Active map's cell table (cell_id -> cell dictionary).
+static func cells() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	return def.cells if def else CELLS
+
+## Active map's adjacency table (cell_id -> Array[int]).
+static func connections() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	return def.connections if def else CONNECTIONS
+
+## Active map's progression-gated shortcuts (cell_id -> {to, unlock_when_visited}).
+static func blocked_shortcuts() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	return def.blocked_shortcuts if def else BLOCKED_SHORTCUTS
+
+## Active map's spawn cell.
+static func spawn_cell() -> int:
+	var def: MapDefinition = _active_definition()
+	return def.spawn_cell if def else SPAWN_CELL
+
+## Builds a MapDefinition reproducing the built-in default (festival) layout — a starting
+## point for authoring a new map in code, and the canonical reference layout.
+static func build_default_definition() -> MapDefinition:
+	var def := MapDefinition.new()
+	def.map_id = &"festival"
+	def.display_name = "Festival Grounds"
+	def.cells = CELLS.duplicate(true)
+	def.connections = CONNECTIONS.duplicate(true)
+	def.blocked_shortcuts = BLOCKED_SHORTCUTS.duplicate(true)
+	def.spawn_cell = SPAWN_CELL
+	return def
+
 ## Returns the world-space center position for a given cell.
 ## Row 1 (south) → Z near -100; Row 3 (north) → Z near -20.
 ## grid_col 1 → X=100, col 2 → X=60, col 3 → X=20.
 static func get_cell_center(cell_id: int) -> Vector3:
-	var cell: Dictionary = CELLS[cell_id]
+	var cell: Dictionary = cells()[cell_id]
 	# Horizontal coordinates are scaled by WORLD_SCALE; elevation (Y) is scaled by
 	# HEIGHT_SCALE so the height difference between zones grows with the expanded
 	# footprint (the lowest cell stays at y=0).
@@ -208,6 +255,7 @@ static func get_cell_from_position(pos: Vector3) -> int:
 ## terrain — e.g. boundary walls — derive their height from this.
 static func get_max_elevation() -> float:
 	var max_e: float = 0.0
-	for cell_id: int in CELLS.keys():
-		max_e = maxf(max_e, CELLS[cell_id].elevation)
+	var all_cells: Dictionary = cells()
+	for cell_id: int in all_cells.keys():
+		max_e = maxf(max_e, all_cells[cell_id].elevation)
 	return max_e * HEIGHT_SCALE
