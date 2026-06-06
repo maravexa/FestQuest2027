@@ -43,6 +43,14 @@ The palette includes a **Terrain Sculpt** tool (shown as a plain sphere icon) al
 - `TerrainGenerator.sculpt(center, radius, delta)` applies a smoothstep falloff to per-vertex `_height_offsets`, then `_rebuild_surface()` re-commits the `SurfaceTool` mesh **and** its trimesh collision from the same data, so collision never drifts.
 - Deformation persists through the same build-layout pipeline: `BuildLayout.terrain_offsets` / `terrain_resolution` in the `.tres`, or a `"terrain"` block (`resolution` + flat `offsets`) in the user JSON. Restored via `TerrainGenerator.apply_height_offsets()`, which rejects data that doesn't match the current grid resolution.
 
+### Delete tool
+
+The palette also includes a **Delete** tool (shown as a red X icon) for removing placed assets from the overworld. Like the sculpt tool it carries no scene — it acts on existing placements instead of spawning one:
+
+- It has no ghost. Each frame `_update_delete_hover()` raycasts under the cursor (same terrain mask, so it hits the solid props) and walks up from the collider via `_placement_ancestor()` to the placement root — a direct child of `BuildModeObjects` (`_spawn_root`) stamped with `build_asset_id`.
+- The hovered placement is tinted with a **translucent red** highlight: every `MeshInstance3D` under it has its `material_override` stashed and swapped for `_delete_material` (unshaded, alpha `Color(1, 0.2, 0.2, 0.5)`); the originals are restored when the cursor moves off, the tool is deselected, or build mode exits.
+- **Left-click** removes the highlighted object (`queue_free`). Bare terrain and non-placement geometry are ignored. Since the deletion mutates the live scene, run "Save to Core" afterward to persist the new layout.
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.
