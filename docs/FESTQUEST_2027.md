@@ -4,16 +4,79 @@
 
 Minimal 3D scene. Player walks around, interacts with terminals to open CyberGIRL. All game content is accessed THROUGH CyberGIRL (card game, RPG, deck builder, card editor). The 3D world is the hub.
 
-## Scene Structure
+## Scene Structure — Persistent Shell + Swappable Maps
+
+The overworld is split into a **persistent shell** (player, camera, HUD, managers) and a
+**swappable map** (ground plane + asset locations). Multiple overworld-style maps reuse the
+same shell, so the UI and character controller stay identical and synced across every map;
+only the map content under `MapContainer` is replaced at runtime.
+
+```
+overworld.tscn  (= run/main_scene — the shell)
+├── MapContext        (singleton seam: resolves the active map's nodes + definition)
+├── Environment       (shell-default WorldEnvironment + DirectionalLight3D)
+├── MapContainer      (swap target)
+│   └── Map_Festival  (OverworldMap instance — ground + assets for one map)
+│       ├── TerrainGenerator
+│       ├── WorldBuilder
+│       └── SpawnPoints/DefaultSpawn (Marker3D)
+├── Player            (CharacterBody3D + camera + PlayerController) — persistent
+├── ZoneManager, DayNightCycle, MapManager — persistent
+├── OverworldHUD      (ZoneHUD + CompassBar + LootPopup + key prompts) — persistent
+├── MapRouter         (load_map(map_id) — swaps the MapContainer child)
+├── OverworldController
+└── BuildModeController
+```
+
+Key scripts: `overworld_map.gd` (`OverworldMap`, a map scene's root + spawn points),
+`map_context.gd` (`MapContext`, the shell→map seam), `map_router.gd` (`MapRouter`, runtime
+swap), `overworld_hud.gd` (`OverworldHUD`, the reusable HUD), and `types/map_definition.gd`
+(`MapDefinition`, per-map layout data). The full migration record lives in
+`docs/OVERWORLD_UI_REFACTOR.md`.
+
+### MapContext — the shell→map seam
+
+Shell systems never reach into the map with hardcoded paths. They query
+`MapContext.instance` for the active `player` / `terrain` / `world_builder` / `map_root` /
+`active_map` / `active_map_def` (lazily resolved by group, overridable by explicit
+registration). On a swap, only this registry is re-pointed; the shell systems are untouched
+and refresh themselves off the `MapContext.map_changed` signal.
+
+### MapDefinition — per-map layout
+
+`ZoneData` is a façade: the per-map cell grid / connectivity / spawn cell are read through
+`ZoneData.cells()` / `connections()` / `spawn_cell()`, which return the active map's
+`MapDefinition` (via `MapContext.active_map_def`), falling back to `ZoneData`'s built-in
+default layout (the festival grounds) when a map supplies none. The global vocabulary
+(`Territory` / `Guild` enums, name + colour tables) and the world-grid scale stay shared
+`ZoneData` constants. Author a new map's layout as a `MapDefinition` `.tres` (or clone
+`ZoneData.build_default_definition()`) and assign it to the map's `OverworldMap.definition`.
+
+### MapRouter — runtime swap
+
+`MapRouter.load_map(map_id, spawn_name)` tears down the current map, instances the requested
+one under `MapContainer`, reseats the player at the map's spawn, and calls
+`MapContext.notify_map_changed()`. Shell systems resync: the compass rebuilds its POIs, the
+zone manager resets to the new spawn cell and refreshes the HUD, build mode rebinds and
+replays the new map's (per-map) layout, and the day/night cycle re-resolves its environment
+(a map may ship its own `WorldEnvironment` / `DirectionalLight3D` for a per-map sky/lighting
+override, else the shell default is used). Build layouts and the saved game are keyed by
+`map_id`, so a load returns to the correct map before player/world state is restored.
+Triggering is API-only — call `load_map()` from a portal, gate, or scripted event.
+
+### Legacy script layout
 
 ```
 ff27/
 ├── scenes/
-│   └── overworld.tscn
+│   ├── overworld.tscn          (the shell)
+│   └── maps/map_festival.tscn  (a swappable map)
 ├── scripts/
 │   ├── overworld_controller.gd
 │   ├── player_controller.gd
+│   ├── map_context.gd / map_router.gd / overworld_map.gd / overworld_hud.gd
 │   └── terminal.gd
+├── types/map_definition.gd
 └── assets/
 ```
 
@@ -116,4 +179,10 @@ Compatibility (OpenGL 3.3). No advanced 3D features required for the current she
 
 ## Current State
 
-Flat dark ground plane, blue capsule player, glowing terminal box. Functional vertical loop through all game layers. Future: multiple areas, NPCs, resource pickups, datashard drops.
+Procedural festival overworld (terrain, guild HQs, NPCs, gates, chests, props) with a
+day/night cycle and zone HUD. The overworld is now a **persistent shell over a swappable
+map**: the player, camera, HUD, and managers are reused across maps while `MapRouter` hot-
+swaps the ground plane + asset layout under `MapContainer`, with the current map persisted in
+the save. To add an area, author a new `OverworldMap` scene (+ optional `MapDefinition`) and
+register it in `MapRouter.map_scenes`. Future: portals/gates that call `load_map()`, and
+generalising the zone grid beyond the fixed 3×3 layout.

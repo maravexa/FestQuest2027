@@ -162,8 +162,26 @@ marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
   shell without one (a viewport renders a single environment); map swaps are expected while
   build mode is inactive; and a swap currently fires an auto-save that is **not yet map-aware**
   — Phase 6 adds `map_id` to the save so reloads return to the right map.
-- **Phase 6 — Save/load + docs.** Persist current `map_id` + per-map layouts in
-  `FF27SaveManager`; fold the final structure into `docs/FESTQUEST_2027.md`.
+- **Phase 6 — Save/load + docs.** *(done)* `FF27SaveManager` now persists the active map via
+  `_save_map()` (`map_id` + HUD mode). On load, `_apply_scene_state` calls `_ensure_map()`
+  **first** — swapping to the saved map through `MapRouter` and awaiting `world_built` so the
+  map's saveable objects (chests/gates/NPCs) exist before their state is restored onto them —
+  then restores player → zone → day/night → world objects → HUD mode. Auto-save is suppressed
+  for the duration of the load so the swap's `map_changed → cell_changed → auto_save` can't
+  clobber the slot being loaded. Old saves (no `map_id`) skip the swap and stay on the default
+  map. Per-map build layouts already shipped in Phase 5 (keyed by `map_id`). Architecture
+  folded into `docs/FESTQUEST_2027.md` (persistent-shell + swappable-map structure, MapContext
+  / MapDefinition / MapRouter sections, updated Current State).
+
+## Status
+
+All six phases are complete. The overworld is a persistent shell (player, camera, HUD,
+managers) over a swappable map (`MapContainer` → `OverworldMap`), with `MapRouter.load_map()`
+hot-swapping maps in play while the UI and character controller stay synced via the
+`MapContext` seam and the `map_changed` signal. Remaining follow-ups (out of scope here):
+content-side portals/gates that call `load_map()`, generalising `get_cell_from_position()`
+beyond the fixed 3×3 grid, and pairing a map's own `WorldEnvironment` with disabling the
+shell's (a viewport renders one environment).
 
 ## 5. Risks
 
