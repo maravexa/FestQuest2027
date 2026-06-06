@@ -27,6 +27,7 @@ const CATEGORY_NPC: StringName = &"npc"
 
 ## Tool ids. A tool entry has no `scene`; the build controller dispatches on `tool`.
 const TOOL_SCULPT: StringName = &"sculpt"
+const TOOL_FLATTEN: StringName = &"flatten"
 const TOOL_DELETE: StringName = &"delete"
 
 const ASSETS: Array[Dictionary] = [
@@ -53,6 +54,7 @@ const ASSETS: Array[Dictionary] = [
 	# Tools rather than props: instead of spawning a scene they deform the terrain or
 	# remove the placed object under the cursor. They file under the "Terrain" tab.
 	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": TOOL_SCULPT, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"terrain_flatten", "name": "Plane Normalizer", "tool": TOOL_FLATTEN, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── NPCs ─────────────────────────────────────────────────────────────────

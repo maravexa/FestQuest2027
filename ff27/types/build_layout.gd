@@ -16,3 +16,8 @@ extends Resource
 ## if the terrain grid is ever re-sized.
 @export var terrain_offsets: PackedFloat32Array = PackedFloat32Array()
 @export var terrain_resolution: int = 0
+
+## Build-order indices of WorldBuilder-spawned scenery the player removed with the
+## Delete tool. WorldBuilder regenerates its world deterministically every launch, so
+## these ids are replayed after it rebuilds to keep the removed objects gone.
+@export var deleted_world_ids: PackedInt32Array = PackedInt32Array()
