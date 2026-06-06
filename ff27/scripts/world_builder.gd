@@ -33,6 +33,7 @@ func _build_world() -> void:
 	_build_guild_offices()
 	_build_gates()
 	_build_props()
+	_build_bushes()
 	_build_paths()
 	_build_npcs()
 	_build_shopkeepers()
@@ -410,6 +411,58 @@ func _build_props() -> void:
 				_anchor_to_ground(sign_inst, pos)
 				add_child(sign_inst)
 				_tint_sign(sign_inst, cell_id)
+
+
+# ── Bushes ───────────────────────────────────────────────────────────────────
+
+func _build_bushes() -> void:
+	var plain_scene: PackedScene = preload("res://ff27/scenes/props/bush_plain.tscn")
+	var thorn_scene: PackedScene = preload("res://ff27/scenes/props/bush_thorn.tscn")
+	# Harvestable berry bushes, themed per territory.
+	var berry_scenes: Dictionary = {
+		&"blackberry": preload("res://ff27/scenes/props/bush_blackberry.tscn"),
+		&"blueberry": preload("res://ff27/scenes/props/bush_blueberry.tscn"),
+		&"redberry": preload("res://ff27/scenes/props/bush_redberry.tscn"),
+		&"purpleberry": preload("res://ff27/scenes/props/bush_purpleberry.tscn"),
+	}
+
+	# Per cell: [cell_id, plain_count, thorn_count, berry_type, berry_count]
+	var bush_cfg: Array = [
+		[1, 2, 1, &"blueberry", 3],   # Pinefrost Mountain — blueberries
+		[2, 3, 1, &"none", 0],        # Capitol
+		[3, 2, 0, &"none", 0],        # Parking edge
+		[4, 2, 2, &"redberry", 3],    # Highlands peak approach — red berries
+		[5, 3, 1, &"none", 0],        # Central capitol
+		[6, 1, 0, &"none", 0],        # Parking lot
+		[7, 2, 2, &"redberry", 3],    # Trashfighter Highlands — red berries
+		[8, 2, 2, &"blackberry", 3],  # Murkwater Marsh — blackberries
+		[9, 1, 2, &"purpleberry", 3], # Deep marsh — rare purple berries
+	]
+
+	for def: Array in bush_cfg:
+		var cell_id: int = def[0]
+		var plain_count: int = def[1]
+		var thorn_count: int = def[2]
+		var berry_type: StringName = def[3]
+		var berry_count: int = def[4]
+
+		if plain_count > 0:
+			for pos: Vector3 in _scatter_positions(cell_id, plain_count, 5.0, 16.0):
+				_place_bush(plain_scene.instantiate(), pos)
+		if thorn_count > 0:
+			for pos: Vector3 in _scatter_positions(cell_id, thorn_count, 5.0, 16.0):
+				_place_bush(thorn_scene.instantiate(), pos)
+		if berry_type != &"none" and berry_count > 0:
+			for pos: Vector3 in _scatter_positions(cell_id, berry_count, 6.0, 15.0):
+				_place_bush(berry_scenes[berry_type].instantiate(), pos)
+
+
+func _place_bush(bush: Node3D, pos: Vector3) -> void:
+	bush.rotation.y = _rng.randf() * TAU
+	var s: float = _rng.randf_range(0.85, 1.2)
+	bush.scale = Vector3(s, s, s)
+	_anchor_to_ground(bush, pos)
+	add_child(bush)
 
 
 func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: float) -> Array[Vector3]:
