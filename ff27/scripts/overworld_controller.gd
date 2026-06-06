@@ -12,6 +12,14 @@ extends Node
 
 var _cyber_girl_open: bool = false
 
+# --- Pause / quit screen ---
+# Reuses the Icons & Minions Esc-menu chrome (StyledConfirmDialog: gold-bordered,
+# translucent-black panel) so the overworld's pause screen reads identically.
+var _pause_layer: CanvasLayer = null
+var _pause_dialog: StyledConfirmDialog = null
+var _paused: bool = false
+var _mouse_mode_before_pause: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# Register the interact input action if it doesn't exist yet.
 	if not InputMap.has_action("interact"):
@@ -38,6 +46,15 @@ func _ready() -> void:
 	GameLayerMgr.register_base_layer(get_parent())
 
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
+
+	# Host CanvasLayer for the pause screen. PROCESS_MODE_ALWAYS so the dialog keeps
+	# receiving input while the rest of the tree is paused; a high layer index keeps it
+	# above the HUD/compass/loot CanvasLayers.
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.name = "PauseLayer"
+	_pause_layer.layer = 100
+	_pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_pause_layer)
 
 	InventoryManager.open_trade_requested.connect(_on_trade_requested)
 
@@ -102,3 +119,66 @@ func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed("open_inventory"):
 		_open_cyber_girl()
 		return
+
+
+## Escape opens the pause / quit screen. Handled in _input (not _unhandled_input) and
+## marked handled so the PlayerController's Esc → mouse-capture toggle never also fires on
+## the same press — in the overworld, Escape means "pause".
+func _input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	# CyberGIRL drives its own Esc handling; while it's open the base layer (and this
+	# controller) are disabled, so this is belt-and-suspenders. Build mode owns input
+	# while engaged. When already paused, the dialog handles its own Esc (Resume).
+	if _cyber_girl_open or _paused:
+		return
+	if build_mode and build_mode.active:
+		return
+	get_viewport().set_input_as_handled()
+	_open_pause()
+
+
+## Freezes the world and shows the gold-framed quit dialog (the Icons & Minions Esc-menu
+## chrome). Built once, then reused — mirrors card_battle_controller's quit confirmation.
+func _open_pause() -> void:
+	if _paused:
+		return
+	_paused = true
+
+	if _pause_dialog == null:
+		_pause_dialog = StyledConfirmDialog.new()
+		_pause_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+		_pause_dialog.setup(
+			"Paused",
+			"Quit FestQuest 2027 and return to the desktop?\nYour progress is auto-saved.",
+			"Quit to Desktop",
+			"Resume"
+		)
+		_pause_dialog.confirmed.connect(_on_pause_confirmed)
+		_pause_dialog.canceled.connect(_on_pause_canceled)
+		_pause_layer.add_child(_pause_dialog)
+
+	# Free the cursor so the dialog is clickable, then pause the tree. The dialog (and its
+	# host CanvasLayer) are PROCESS_MODE_ALWAYS, so they keep running while paused.
+	_mouse_mode_before_pause = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	_pause_dialog.popup()
+
+
+## Resume button / Escape on the dialog: unpause and restore the prior cursor mode.
+func _on_pause_canceled() -> void:
+	if not _paused:
+		return
+	_paused = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_pause
+
+
+## Quit button: the overworld is the game's root scene, so "exit" quits the application.
+## Persist progress first, matching the overworld's auto-save-on-leave behaviour.
+func _on_pause_confirmed() -> void:
+	_paused = false
+	get_tree().paused = false
+	FF27SaveManager.auto_save()
+	get_tree().quit()
