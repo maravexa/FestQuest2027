@@ -79,6 +79,20 @@ var _profile_pic_preview: TextureRect = null
 ## highlight tracks the active choice and newly unlocked banners appear.
 var _banner_row: FlowContainer = null
 
+## Colors sub-page widgets. The checkbox toggles the custom-color override; the two ColorPickerButtons
+## (each with a built-in hex field in its popup) pick the player's Primary (fill) and Alt (accent)
+## board colors; the hex labels mirror the current pick; the preview box redraws a mock of the player's
+## board side; the status label says whether the override is live. _syncing_colors guards the controls
+## from echoing ProfileMgr.board_colors_changed back into ProfileMgr while we sync them.
+var _color_enable_check: CheckBox = null
+var _primary_picker: ColorPickerButton = null
+var _alt_picker: ColorPickerButton = null
+var _primary_hex_label: Label = null
+var _alt_hex_label: Label = null
+var _color_preview_box: VBoxContainer = null
+var _color_status_label: Label = null
+var _syncing_colors: bool = false
+
 ## The Profile tab's bottom sub-tabs (Picture / Banners / Colors). The Profile page is split
 ## into these stacked sub-pages; only the active one shows.
 const PROFILE_SUBTABS: Array[String] = ["Picture", "Banners", "Colors"]
@@ -114,6 +128,8 @@ func _ready() -> void:
 	_profile().profile_deleted.connect(func() -> void: back_requested.emit())
 	_profile().profile_picture_changed.connect(_on_picture_changed)
 	_profile().banner_changed.connect(_on_banner_changed)
+	# Keep the Colors controls + preview in sync if the colors change elsewhere (e.g. a profile reload).
+	_profile().board_colors_changed.connect(_on_board_colors_changed)
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -398,17 +414,256 @@ func _select_profile_subtab(index: int) -> void:
 			HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
 		_profile_subtab_buttons[i].add_theme_color_override("font_pressed_color", color)
 
-## Colors sub-page: a disabled stub button until the feature lands.
+## Colors sub-page: pick a custom Primary (fill) + Alt (accent) color for the player's side of the
+## board, with a live preview, plus a checkbox to enable the override. With the override off, the
+## board keeps inheriting the active deck's guild colors (the previous behaviour). Each ColorPickerButton
+## opens Godot's ColorPicker, whose hex field lets the player type an exact code.
 func _build_deck_color_subpage() -> Control:
-	var center: CenterContainer = CenterContainer.new()
-	var btn: Button = Button.new()
-	btn.text = "Under Development"
-	btn.disabled = true
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 28)
-	btn.add_theme_color_override("font_disabled_color", HIGHLIGHT_GOLD)
-	center.add_child(btn)
-	return center
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 4)
+
+	var split: HBoxContainer = HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 36)
+	margin.add_child(split)
+
+	# Left: the controls column.
+	var left: VBoxContainer = VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 18)
+	split.add_child(left)
+
+	var heading: Label = Label.new()
+	heading.text = "Board Colors"
+	heading.add_theme_font_size_override("font_size", 28)
+	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	left.add_child(heading)
+
+	var desc: Label = Label.new()
+	desc.text = "Pick the Primary (fill) and Alt (accent) colors for your side of the board in matches. With the override off, your side inherits the colors of the deck you're playing."
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 18)
+	desc.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	left.add_child(desc)
+
+	_color_enable_check = CheckBox.new()
+	_color_enable_check.text = "Use my custom colors for my side of the board"
+	_color_enable_check.add_theme_font_size_override("font_size", 20)
+	_color_enable_check.toggled.connect(_on_color_override_toggled)
+	left.add_child(_color_enable_check)
+
+	_primary_picker = _make_color_picker_button(_profile().get_board_primary_color())
+	_primary_picker.color_changed.connect(func(_c: Color) -> void: _on_color_picked())
+	_primary_hex_label = _make_hex_label()
+	left.add_child(_make_color_row("Primary", _primary_picker, _primary_hex_label))
+
+	_alt_picker = _make_color_picker_button(_profile().get_board_alt_color())
+	_alt_picker.color_changed.connect(func(_c: Color) -> void: _on_color_picked())
+	_alt_hex_label = _make_hex_label()
+	left.add_child(_make_color_row("Alt / Accent", _alt_picker, _alt_hex_label))
+
+	_color_status_label = Label.new()
+	_color_status_label.add_theme_font_size_override("font_size", 18)
+	left.add_child(_color_status_label)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(spacer)
+
+	# Right: the live preview of the player's board side.
+	var right: VBoxContainer = VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 10)
+	split.add_child(right)
+
+	var preview_caption: Label = Label.new()
+	preview_caption.text = "Your side — preview"
+	preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	preview_caption.add_theme_font_size_override("font_size", 20)
+	preview_caption.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	right.add_child(preview_caption)
+
+	_color_preview_box = VBoxContainer.new()
+	_color_preview_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_color_preview_box.add_theme_constant_override("separation", 10)
+	right.add_child(_color_preview_box)
+
+	var preview_spacer: Control = Control.new()
+	preview_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(preview_spacer)
+
+	_refresh_color_controls()
+	return margin
+
+## A ColorPickerButton seeded with `initial`, alpha editing disabled (board colors are opaque), at a
+## comfortable swatch size. Its popup ColorPicker carries the hex entry field for typed codes.
+func _make_color_picker_button(initial: Color) -> ColorPickerButton:
+	var btn: ColorPickerButton = ColorPickerButton.new()
+	btn.custom_minimum_size = Vector2(130, 46)
+	btn.edit_alpha = false
+	btn.color = initial
+	return btn
+
+## A fixed-width label that mirrors a picker's current color as a "#rrggbb" code.
+func _make_hex_label() -> Label:
+	var lbl: Label = Label.new()
+	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
+	lbl.custom_minimum_size = Vector2(96, 0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return lbl
+
+## One color row: a fixed-width name label, the ColorPickerButton, and its mirrored hex label.
+func _make_color_row(label_text: String, picker: ColorPickerButton, hex_label: Label) -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var name_lbl: Label = Label.new()
+	name_lbl.text = label_text
+	name_lbl.custom_minimum_size = Vector2(150, 0)
+	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_font_size_override("font_size", 20)
+	name_lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.92))
+	row.add_child(name_lbl)
+	row.add_child(picker)
+	row.add_child(hex_label)
+	return row
+
+## Persists the override on/off toggle (ignored while syncing the controls programmatically).
+func _on_color_override_toggled(pressed: bool) -> void:
+	if _syncing_colors:
+		return
+	_profile().set_use_custom_board_colors(pressed)
+	_refresh_color_controls()
+
+## Persists the picked Primary/Alt colors (ignored while syncing the controls programmatically).
+func _on_color_picked() -> void:
+	if _syncing_colors:
+		return
+	_profile().set_board_colors(_primary_picker.color, _alt_picker.color)
+	_refresh_color_controls()
+
+## Re-syncs every Colors control + the preview from the saved profile state. Reentrancy-guarded so the
+## programmatic value writes here never echo back through the controls' own change signals.
+func _refresh_color_controls() -> void:
+	if _primary_picker == null:
+		return
+	_syncing_colors = true
+	var primary: Color = _profile().get_board_primary_color()
+	var alt: Color = _profile().get_board_alt_color()
+	var enabled: bool = _profile().use_custom_board_colors()
+	_primary_picker.color = primary
+	_alt_picker.color = alt
+	_color_enable_check.set_pressed_no_signal(enabled)
+	_primary_hex_label.text = "#" + primary.to_html(false)
+	_alt_hex_label.text = "#" + alt.to_html(false)
+	if enabled:
+		_color_status_label.text = "✓ Active — used on your side of the board in every match"
+		_color_status_label.add_theme_color_override("font_color", Color("#5FD37A"))
+	else:
+		_color_status_label.text = "Override off — your side uses the colors of your active deck"
+		_color_status_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
+	_rebuild_color_preview(primary, alt)
+	_syncing_colors = false
+
+func _on_board_colors_changed(_primary: Color, _alt: Color, _enabled: bool) -> void:
+	_refresh_color_controls()
+
+## Rebuilds the board-side preview from the chosen Primary (fill) + Alt (accent) colors, painting the
+## swatches exactly as game_board_controller paints the player side — slots (dark fill, Primary-tinted
+## border), the deck/graveyard frames (Alt border) and the identity square (Primary fill behind an
+## Alt outline, with a solid-Primary face and an Alt name) — so the preview matches the in-match look.
+func _rebuild_color_preview(primary: Color, alt: Color) -> void:
+	if _color_preview_box == null:
+		return
+	for child: Node in _color_preview_box.get_children():
+		_color_preview_box.remove_child(child)
+		child.queue_free()
+
+	var frame: PanelContainer = PanelContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var frame_style: StyleBoxFlat = StyleBoxFlat.new()
+	frame_style.bg_color = Color("#1A1A2E")  # matches GameBoardController.BOARD_BG
+	frame_style.set_corner_radius_all(8)
+	frame_style.set_content_margin_all(16)
+	frame.add_theme_stylebox_override("panel", frame_style)
+	_color_preview_box.add_child(frame)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	frame.add_child(row)
+
+	var sq: Vector2 = Vector2(64, 64)
+	# Deck frame (Alt border, transparent fill).
+	row.add_child(_preview_panel(_preview_border_style(alt, 0.6, 2), sq))
+	# Three back-row slot swatches (dark fill, Primary-tinted border).
+	for _i: int in 3:
+		row.add_child(_preview_panel(_preview_slot_style(primary), sq))
+	# Identity square (Primary fill behind an Alt outline).
+	row.add_child(_preview_identity(primary, alt, Vector2(84, 64)))
+	# Graveyard frame (Alt border, transparent fill).
+	row.add_child(_preview_panel(_preview_border_style(alt, 0.6, 2), sq))
+
+## A fixed-size PanelContainer carrying `style` — one preview swatch.
+func _preview_panel(style: StyleBoxFlat, min_size: Vector2) -> PanelContainer:
+	var p: PanelContainer = PanelContainer.new()
+	p.custom_minimum_size = min_size
+	p.add_theme_stylebox_override("panel", style)
+	return p
+
+## Slot swatch style: the board's resting slot look — a faint dark fill under a Primary-tinted border.
+func _preview_slot_style(primary: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
+	style.border_color = Color(primary.r, primary.g, primary.b, 0.3)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(2)
+	return style
+
+## Transparent-fill swatch framed by `color` at `alpha` — the deck/graveyard support-square look.
+func _preview_border_style(color: Color, alpha: float, width: int) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = Color(color.r, color.g, color.b, alpha)
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(2)
+	return style
+
+## Identity-square swatch: Primary fill at 30% behind an Alt outline, a solid-Primary face panel and
+## an Alt-tinted "YOU" name strip — mirroring IdentitySquare.setup()/apply_color_override.
+func _preview_identity(primary: Color, alt: Color, min_size: Vector2) -> Control:
+	var outer: PanelContainer = PanelContainer.new()
+	outer.custom_minimum_size = min_size
+	var outer_style: StyleBoxFlat = StyleBoxFlat.new()
+	outer_style.bg_color = Color(primary.r, primary.g, primary.b, 0.3)
+	outer_style.border_color = Color(alt.r, alt.g, alt.b, 0.6)
+	outer_style.set_border_width_all(3)
+	outer_style.set_corner_radius_all(3)
+	outer_style.set_content_margin_all(4)
+	outer.add_theme_stylebox_override("panel", outer_style)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	outer.add_child(col)
+
+	var face: PanelContainer = PanelContainer.new()
+	face.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var face_style: StyleBoxFlat = StyleBoxFlat.new()
+	face_style.bg_color = primary
+	face_style.set_corner_radius_all(2)
+	face.add_theme_stylebox_override("panel", face_style)
+	col.add_child(face)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = "YOU"
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", alt)
+	col.add_child(name_lbl)
+	return outer
 
 ## Picture sub-page: the current profile picture as its focus-point square crop (left) beside a grid of
 ## the player's unlocked cards — also shown as square crops — to pick a new picture from (right).
