@@ -289,3 +289,33 @@ func apply_height_offsets(offsets: PackedFloat32Array, resolution: int) -> void:
 		return
 	_height_offsets = offsets.duplicate()
 	_rebuild_surface()
+
+## Returns the current terrain surface height (base elevation PLUS any sculpt/flatten
+## edits) at world position (x, z), bilinearly sampled from the deformed vertex grid —
+## the same data the rendered mesh is built from, so the value matches what is drawn.
+## Build mode uses this to keep hand-placed objects pinned to the ground as the terrain
+## is reshaped. Falls back to the undeformed bilinear elevation before generation.
+func get_height_at(x: float, z: float) -> float:
+	if _base_positions.is_empty():
+		return _sample_elevation(x, z)
+	var verts_per_side: int = RESOLUTION + 1
+	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	# Vertex grid coords: x runs +east from 0, z runs -south, so z_idx uses -z.
+	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
+	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var x0: int = int(floor(fx))
+	var z0: int = int(floor(fz))
+	var x1: int = mini(x0 + 1, RESOLUTION)
+	var z1: int = mini(z0 + 1, RESOLUTION)
+	var tx: float = fx - float(x0)
+	var tz: float = fz - float(z0)
+	var h00: float = _deformed_vertex_y(x0, z0, verts_per_side)
+	var h10: float = _deformed_vertex_y(x1, z0, verts_per_side)
+	var h01: float = _deformed_vertex_y(x0, z1, verts_per_side)
+	var h11: float = _deformed_vertex_y(x1, z1, verts_per_side)
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+## Height of one deformed grid vertex (base + sculpt offset), by grid indices.
+func _deformed_vertex_y(x_idx: int, z_idx: int, verts_per_side: int) -> float:
+	var i: int = z_idx * verts_per_side + x_idx
+	return _base_positions[i].y + _height_offsets[i]

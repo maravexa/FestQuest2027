@@ -67,6 +67,21 @@ const LAYOUT_RES_PATH: String = "res://ff27/data/build_layout.tres"
 ## Meta key stamped on every placed object so the layout can be serialised and so
 ## the ghost (which carries no such stamp) is never mistaken for a placement.
 const ASSET_ID_META: StringName = &"build_asset_id"
+## Meta key stamped on every placed object with its scale multiplier (relative to the
+## asset's catalogue base scale), so per-placement size variations survive save/restore.
+const SCALE_META: StringName = &"build_scale_mult"
+
+## Placement scale ([ shrinks, ] grows): a uniform multiplier on the selected asset's
+## catalogue base scale so the same prop can be dropped in bigger or smaller variations.
+## Steps are multiplicative so each press changes the size by a constant ratio.
+const PLACE_SCALE_MIN: float = 0.25
+const PLACE_SCALE_MAX: float = 4.0
+const PLACE_SCALE_STEP: float = 1.15
+
+## Ground-pinning footprint sample density (per axis). Placed objects are seated at the
+## LOWEST terrain height sampled across this grid under their footprint, so they bed
+## firmly into slopes instead of floating on the high side.
+const FOOTPRINT_SAMPLES: int = 5
 
 ## Whether build mode is currently engaged. Read by OverworldController so the
 ## I-key (CyberGIRL) shortcut stands down while building.
@@ -74,6 +89,9 @@ var active: bool = false
 
 var _selected_index: int = -1
 var _ghost: Node3D = null
+## Current placement scale multiplier, adjusted with the [ and ] keys. Applied to the
+## ghost preview and stamped on each placement so its size variation is persisted.
+var _place_scale: float = 1.0
 
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
@@ -173,6 +191,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	# [ shrinks / ] grows the object about to be placed, so the same prop can be dropped
+	# in bigger or smaller variations. Only meaningful for placeable assets (props/NPCs) —
+	# the brush and delete tools spawn nothing to scale.
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event.keycode == KEY_BRACKETLEFT or event.keycode == KEY_BRACKETRIGHT):
+		if _selected_index >= 0 and not _is_brush(_selected_index) and not _is_delete(_selected_index):
+			_adjust_place_scale(PLACE_SCALE_STEP if event.keycode == KEY_BRACKETRIGHT else 1.0 / PLACE_SCALE_STEP)
+		get_viewport().set_input_as_handled()
+		return
+
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
@@ -266,6 +294,9 @@ func _sculpt_at_cursor(delta: float, direction: float) -> void:
 	if hit.is_empty():
 		return
 	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
+	# Reshaping the ground would otherwise clip placed props into it or leave them
+	# floating — re-seat every placement on the freshly sculpted surface.
+	_reanchor_all_placements()
 
 
 ## Applies one frame of the Plane Normalizer under the cursor: eases the terrain inside a
@@ -278,12 +309,30 @@ func _flatten_at_cursor(delta: float) -> void:
 	if hit.is_empty():
 		return
 	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
+	# Keep placements seated on the levelled pad rather than clipped or floating.
+	_reanchor_all_placements()
 
 
 func _adjust_brush_radius(amount: float) -> void:
 	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
 	_scale_brush_ghost()
 	_update_status()
+
+
+## Multiplies the placement scale by `factor` (clamped), rescales the live ghost so the
+## preview reflects the new size, and refreshes the status readout.
+func _adjust_place_scale(factor: float) -> void:
+	_place_scale = clampf(_place_scale * factor, PLACE_SCALE_MIN, PLACE_SCALE_MAX)
+	_apply_place_scale_to_ghost()
+	_update_status()
+
+
+## Resizes the prop ghost to the current placement scale. No-op for the brush ghosts
+## (whose size tracks the brush radius) and when nothing placeable is selected.
+func _apply_place_scale_to_ghost() -> void:
+	if _ghost == null or _selected_index < 0 or _is_brush(_selected_index):
+		return
+	_ghost.scale = Vector3.ONE * float(ASSETS[_selected_index].scale) * _place_scale
 
 
 ## Drives the player camera's zoom from build mode (the player controller suspends its
@@ -455,7 +504,7 @@ func _rebuild_ghost() -> void:
 		_ghost.visible = false
 		_spawn_root.add_child(_ghost)
 		return
-	var inst: Node3D = _instantiate_asset(_selected_index)
+	var inst: Node3D = _instantiate_asset(_selected_index, _place_scale)
 	if inst == null:
 		return
 	_make_ghostly(inst)
@@ -556,7 +605,7 @@ func _try_place() -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	var inst: Node3D = _instantiate_asset(_selected_index)
+	var inst: Node3D = _instantiate_asset(_selected_index, _place_scale)
 	if inst == null:
 		return
 	if _is_npc(_selected_index):
@@ -569,13 +618,17 @@ func _try_place() -> void:
 		# Solid collision is kept so the player can't walk through them.
 		inst.set_script(null)
 	# Stamp the asset id so this placement can be serialised by "Save to Core"
-	# and distinguished from the unstamped ghost preview.
+	# and distinguished from the unstamped ghost preview; stamp the scale so its size
+	# variation is persisted too.
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
+	inst.set_meta(SCALE_META, _place_scale)
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
 
 
-func _instantiate_asset(index: int) -> Node3D:
+## Instantiates the catalogue asset at `index`, scaled to its base size times
+## `scale_mult` (the per-placement variation factor, 1.0 = catalogue size).
+func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 	var entry: Dictionary = ASSETS[index]
 	var scene: PackedScene = load(entry.scene) as PackedScene
 	if scene == null:
@@ -584,7 +637,7 @@ func _instantiate_asset(index: int) -> Node3D:
 	var inst: Node3D = scene.instantiate() as Node3D
 	if inst == null:
 		return null
-	inst.scale = Vector3.ONE * float(entry.scale)
+	inst.scale = Vector3.ONE * float(entry.scale) * scale_mult
 	return inst
 
 
@@ -616,12 +669,53 @@ func _raycast_terrain() -> Dictionary:
 	return _camera.get_world_3d().direct_space_state.intersect_ray(query)
 
 
-## Drops `node` so the bottom of its visual bounds rests on `ground_pos`.
-## Mirrors WorldBuilder's anchoring so hand-placed props sit on the ground the
-## same way the scattered ones do — but reuses the ray hit we already have.
+## Plants `node` on the terrain at `ground_pos`'s X/Z. Rather than resting the object's
+## bottom on the single point under its origin, it samples the terrain height across the
+## object's whole footprint and seats the bottom at the LOWEST sampled height — so on a
+## slope the object beds firmly into the hillside (its uphill side buried, its lowest edge
+## flush) instead of leaving part of it floating. Falls back to `ground_pos.y` (the ray
+## hit) when there's no terrain reference.
 func _anchor_to_ground(node: Node3D, ground_pos: Vector3) -> void:
-	var bottom_edge: float = _local_visual_aabb(node).position.y * node.scale.y
-	node.global_position = Vector3(ground_pos.x, ground_pos.y - bottom_edge, ground_pos.z)
+	var local: AABB = _local_visual_aabb(node)
+	var bottom_edge: float = local.position.y * node.scale.y
+	var ground_y: float = _lowest_ground_under(ground_pos.x, ground_pos.z, local, node.scale, ground_pos.y)
+	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge, ground_pos.z)
+
+
+## Lowest terrain height sampled across an object's footprint, centred on world (cx, cz).
+## `local` is the object's pre-scale visual AABB and `node_scale` its scale, used to size
+## the footprint and offset it to the mesh centre. Returns `fallback_y` when no terrain is
+## available (or the asset has no meshes).
+func _lowest_ground_under(cx: float, cz: float, local: AABB, node_scale: Vector3, fallback_y: float) -> float:
+	if _terrain == null or local.size == Vector3.ZERO:
+		return fallback_y
+	var half_x: float = local.size.x * 0.5 * node_scale.x
+	var half_z: float = local.size.z * 0.5 * node_scale.z
+	# The mesh footprint may be offset from the node origin; sample under the actual extent.
+	var off_x: float = (local.position.x + local.size.x * 0.5) * node_scale.x
+	var off_z: float = (local.position.z + local.size.z * 0.5) * node_scale.z
+	var lowest: float = INF
+	for ix in range(FOOTPRINT_SAMPLES):
+		var u: float = (float(ix) / float(FOOTPRINT_SAMPLES - 1) * 2.0 - 1.0) if FOOTPRINT_SAMPLES > 1 else 0.0
+		for iz in range(FOOTPRINT_SAMPLES):
+			var v: float = (float(iz) / float(FOOTPRINT_SAMPLES - 1) * 2.0 - 1.0) if FOOTPRINT_SAMPLES > 1 else 0.0
+			var h: float = _terrain.get_height_at(cx + off_x + u * half_x, cz + off_z + v * half_z)
+			if h < lowest:
+				lowest = h
+	return lowest if lowest != INF else fallback_y
+
+
+## Re-pins every hand-placed object to the current terrain height under its footprint.
+## Called after a sculpt/flatten edit so props stay seated on (not clipped into or
+## floating above) the ground that was just reshaped.
+func _reanchor_all_placements() -> void:
+	if _spawn_root == null:
+		return
+	for child: Node in _spawn_root.get_children():
+		if child == _ghost or not (child is Node3D) or not child.has_meta(ASSET_ID_META):
+			continue
+		var node: Node3D = child as Node3D
+		_anchor_to_ground(node, node.global_position)
 
 
 # ── Thumbnails ────────────────────────────────────────────────────────────────
@@ -945,7 +1039,7 @@ func _update_status() -> void:
 	if _status_label == null:
 		return
 	if _selected_index < 0:
-		_status_label.text = "BUILD MODE  •  Tab: open palette  •  B: exit"
+		_status_label.text = "BUILD MODE  •  Tab: palette  •  Space: fly  •  MMB-drag: look  •  B: exit"
 	elif _is_sculpt(_selected_index):
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
@@ -954,7 +1048,7 @@ func _update_status() -> void:
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	else:
 		var name_text: String = ASSETS[_selected_index].name
-		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Tab: palette  •  B: exit" % name_text
+		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Left-click: place  •  Space: fly  •  MMB-drag: look  •  Tab: palette  •  B: exit" % [name_text, _place_scale]
 
 
 # ── Persistence (Save to Core) ──────────────────────────────────────────────────
@@ -1013,6 +1107,7 @@ func _collect_placements() -> Array:
 			"id": StringName(node.get_meta(ASSET_ID_META)),
 			"position": node.global_position,
 			"rotation": node.rotation,
+			"scale": float(node.get_meta(SCALE_META, 1.0)),
 		})
 	return out
 
@@ -1037,6 +1132,7 @@ func _save_layout_resource(placements: Array) -> bool:
 		entry.asset_id = p.id
 		entry.position = p.position
 		entry.rotation = p.rotation
+		entry.scale_mult = float(p.get("scale", 1.0))
 		layout.placements.append(entry)
 
 	# Capture any terrain the sculpt tool has deformed so it ships with the layout.
@@ -1064,6 +1160,7 @@ func _save_layout_json(placements: Array) -> bool:
 			"id": String(p.id),
 			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
 			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
+			"scale": float(p.get("scale", 1.0)),
 		})
 
 	var data: Dictionary = {"placements": arr}
@@ -1119,7 +1216,7 @@ func _restore_from_resource() -> void:
 	for placement: BuildPlacement in layout.placements:
 		if placement == null:
 			continue
-		_spawn_restored(placement.asset_id, placement.position, placement.rotation)
+		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult)
 
 	if _terrain and layout.terrain_offsets.size() > 0:
 		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
@@ -1154,6 +1251,7 @@ func _restore_from_json() -> void:
 			StringName(entry.get("id", "")),
 			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
 			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
+			float(entry.get("scale", 1.0)),
 		)
 
 	if _terrain and ("terrain" in data) and (data.terrain is Dictionary):
@@ -1174,12 +1272,12 @@ func _restore_from_json() -> void:
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
 ## mirroring runtime placement (props stripped to decor, NPCs kept + reconfigured,
 ## id re-stamped for future saves).
-func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3) -> void:
+func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0) -> void:
 	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
 		push_warning("BuildModeController: unknown saved asset id '%s'" % String(asset_id))
 		return
-	var inst: Node3D = _instantiate_asset(index)
+	var inst: Node3D = _instantiate_asset(index, scale_mult)
 	if inst == null:
 		return
 	# NPCs keep + configure their script (a working villager); everything else is decor.
@@ -1188,6 +1286,7 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3)
 	else:
 		inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
+	inst.set_meta(SCALE_META, scale_mult)
 	_spawn_root.add_child(inst)
 	inst.global_position = position
 	inst.rotation = rotation
