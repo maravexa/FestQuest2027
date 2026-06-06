@@ -282,6 +282,33 @@ The debug overlays (and their card browsers) are built lazily the first time san
 
 The expanded combat log carries a command `LineEdit` pinned to its bottom (`CombatLogController.command_submitted`). It is present only while the **Dev Tools** console toggle is on (`DevTools.is_button_visible()`) — it appears/disappears live with that toggle and is hidden by default. `CardBattleController._on_dev_command` interprets submitted commands; `sandbox` toggles sandbox mode. Because the field is a focused `LineEdit`, the battle's hotkeys (`_input`) already skip while it holds focus.
 
+## Combat Log (syslog format)
+
+Combat-log lines follow a syslog-style layout instead of "new turn" banners. There are no turn-header
+lines; every line is prefixed `[<turn>:<phase>] [<action>]` — the literal game-turn number zero-padded
+to two digits, a single-letter phase code (DRAW→**D**, PLAY→**P**, COMBAT→**C**, END→**E**), and a
+fine-grained action tag. Example: spawning during turn 2's play phase logs `[02:P] [spawn] You spawned
+… in front row slot 1`.
+
+- **Prefix context.** `CombatLogController` holds the live `(_cur_turn, _cur_phase)` and captures the
+  prefix at the moment each event is appended (so scrolling back never rewrites an old line). The host
+  pushes context via `CombatLogController.set_turn_context(turn, phase_letter)` from
+  `CardBattleController._on_turn_started` (opens at "D") and `_on_phase_changed` (refines via
+  `_phase_letter`); the LAN spectator/guest path pushes it from `apply_snapshot` (the snapshot carries
+  `turn`/`phase`). `add_event(text, type, action)` builds `[<turn>:<phase>] [<action>]`; pass `""` for
+  the action to omit that tag.
+- **Coloured tokens (BBCode).** Two reusable static formatters on `CombatLogController` produce the
+  inline colour: `fmt_creature(name, faction)` wraps a card/creature name in its faction's
+  `GUILD_FILL_COLORS` colour (lifted via a luminance check so dark factions stay legible), and
+  `fmt_element(element)` renders an element type as a chip — the element's `ELEMENT_COLORS` colour as a
+  **background** with a contrasting black/white foreground label. `CardBattleController` calls these
+  through thin `_cname(card)` / `_cdef(def)` / `_celem(element)` helpers at each log site.
+- **Preview bar vs. rich log.** The expanded panel is a `RichTextLabel`, so BBCode renders; each line is
+  the dim-grey prefix followed by the message in its category colour, with the embedded faction/element
+  tokens overriding that colour for their own span. The collapsed top-bar preview is a plain `Label`, so
+  `add_event` strips BBCode from the text (`_strip_bbcode`, a lazily-compiled `RegEx`) and shows
+  `prefix + plain text`.
+
 ## Deck Builder
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.

@@ -10,8 +10,19 @@ signal exit_requested
 signal command_submitted(command: String)
 
 var _is_expanded: bool = false
-var _all_events: Array[Dictionary] = []  ## [{text, type}]
+var _all_events: Array[Dictionary] = []  ## [{prefix, text, type}]
 var _active_filter: String = "All"
+
+## Syslog-style line context. Every logged line is prefixed with `[<turn>:<phase>]`
+## (e.g. `[02:P]`) captured at the moment the event is appended, so scrolling back never
+## rewrites an old line's turn/phase. Updated by the hosting controller via set_turn_context().
+var _cur_turn: int = 0
+var _cur_phase: String = "-"
+
+## Lazily-compiled matcher that strips BBCode tags (`[color=…]`, `[bgcolor=…]`, `[/color]`, …)
+## from a rich line so the plain-Label preview bar never shows raw markup. The numeric
+## `[<turn>:<phase>]` prefix is held separately and is never run through this.
+var _bbcode_re: RegEx = null
 
 var _toggle_btn: Button = null
 var _preview_label: Label = null
@@ -156,17 +167,29 @@ func attach_overlay(parent: Control, top_offset: float) -> void:
 	var log_height: float = parent.get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
 	_log_panel.offset_bottom = top_offset + log_height
 
-func add_event(text: String, event_type: String = "normal") -> void:
-	_all_events.append({text = text, type = event_type})
-	_preview_label.text = text
+## Appends one line to the log. [text] may carry BBCode (faction-coloured creature names,
+## element chips); it is rendered as-is in the expanded rich log and stripped for the preview
+## bar. [action] is the fine-grained syslog action tag (e.g. "spawn", "attack", "burn") shown
+## as `[action]` after the turn/phase prefix; pass "" to omit it.
+func add_event(text: String, event_type: String = "normal", action: String = "") -> void:
+	var prefix: String = _format_prefix(action)
+	_all_events.append({prefix = prefix, text = text, type = event_type})
+	_preview_label.text = "%s %s" % [prefix, _strip_bbcode(text)]
 	if _is_expanded and _passes_filter(event_type):
-		_append_to_log(text, event_type)
+		_append_event_line(prefix, text, event_type)
 
 func clear() -> void:
 	_all_events.clear()
 	_preview_label.text = ""
 	if _log_text != null:
 		_log_text.clear()
+
+## Sets the syslog line context used to prefix subsequent events. [turn] is the literal
+## game-turn number (zero-padded to two digits); [phase] is the single-letter phase code
+## (D/P/C/E). Called by the hosting battle controller on every turn / phase transition.
+func set_turn_context(turn: int, phase: String) -> void:
+	_cur_turn = turn
+	_cur_phase = phase
 
 func toggle_expanded() -> void:
 	_toggle_log()
@@ -240,9 +263,12 @@ func _passes_filter(event_type: String) -> bool:
 			return event_type == "keywords"
 	return true
 
-func _append_to_log(text: String, event_type: String) -> void:
+## Renders one stored event into the rich log: a dimmed syslog prefix followed by the message
+## in its category colour. Embedded BBCode in [text] (faction names, element chips) overrides
+## the outer category colour for its own span.
+func _append_event_line(prefix: String, text: String, event_type: String) -> void:
 	var color: String = EVENT_COLORS.get(event_type, "#CCCCCC")
-	_log_text.append_text("[color=%s]%s[/color]\n" % [color, text])
+	_log_text.append_text("[color=#888888]%s[/color] [color=%s]%s[/color]\n" % [prefix, color, text])
 
 func _rebuild_visible_log() -> void:
 	if _log_text == null:
@@ -251,7 +277,56 @@ func _rebuild_visible_log() -> void:
 	for event: Dictionary in _all_events:
 		var etype: String = event.get("type", "normal")
 		if _passes_filter(etype):
-			_append_to_log(event.get("text", ""), etype)
+			_append_event_line(event.get("prefix", ""), event.get("text", ""), etype)
+
+# ---------------------------------------------------------------------------
+# Syslog prefix + BBCode helpers
+# ---------------------------------------------------------------------------
+
+## Builds the `[<turn>:<phase>]` (optionally ` [action]`) prefix from the current context.
+func _format_prefix(action: String) -> String:
+	var prefix: String = "[%02d:%s]" % [_cur_turn, _cur_phase]
+	if not action.is_empty():
+		prefix += " [%s]" % action
+	return prefix
+
+## Removes BBCode tags so the plain-Label preview bar shows readable text, not raw markup.
+func _strip_bbcode(text: String) -> String:
+	if text.find("[") == -1:
+		return text
+	if _bbcode_re == null:
+		_bbcode_re = RegEx.new()
+		# Matches an opening/closing BBCode tag whose name starts with a letter, so the numeric
+		# `[02:P]` prefix (handled separately) could never be caught by it.
+		_bbcode_re.compile("\\[/?[a-zA-Z][^\\]]*\\]")
+	return _bbcode_re.sub(text, "", true)
+
+# ---------------------------------------------------------------------------
+# Static rich-text formatters (reusable by any log caller)
+# ---------------------------------------------------------------------------
+
+## Wraps a card/creature name in its faction's vibrant fill colour, lifted so dark factions
+## (Crimson Cove, MercNet, …) stay legible on the dark log background.
+static func fmt_creature(name: String, faction: int) -> String:
+	var col: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.8, 0.8, 0.8))
+	if col.get_luminance() < 0.25:
+		col = col.lightened(0.5)
+	return "[color=#%s]%s[/color]" % [col.to_html(false), name]
+
+## Renders an element type as a syslog chip: the element's colour as a background with a
+## contrasting (black on light, white on dark) foreground label.
+static func fmt_element(element: int) -> String:
+	var bg: Color = Constants.ELEMENT_COLORS.get(element, Color(0.5, 0.5, 0.5))
+	var fg: Color = Color.BLACK if bg.get_luminance() > 0.5 else Color.WHITE
+	return "[bgcolor=#%s][color=#%s] %s [/color][/bgcolor]" % [
+		bg.to_html(false), fg.to_html(false), _element_label(element)]
+
+## Capitalised display label for an ElementType enum value ("Fire", "Physical", …).
+static func _element_label(element: int) -> String:
+	var keys: Array = Constants.ElementType.keys()
+	if element >= 0 and element < keys.size():
+		return String(keys[element]).capitalize()
+	return "?"
 
 func _on_filter_changed(index: int) -> void:
 	if index >= 0 and index < FILTER_OPTIONS.size():
