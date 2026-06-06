@@ -62,14 +62,15 @@ const PALETTE_COLUMNS: int = 4
 const PALETTE_VIEW_WIDTH: int = 360
 const PALETTE_VIEW_HEIGHT: int = 280
 
-## Where hand-placed layouts are persisted. This lives in user:// so it survives
-## game restarts (res:// is read-only in an exported build). Restored on startup.
-const LAYOUT_PATH: String = "user://build_mode_layout.json"
-## The authored, committable layout. When running from the Godot editor "Save to
+## Where hand-placed layouts are persisted, keyed by map id ("%s") so each map keeps its
+## own placements. This lives in user:// so it survives game restarts (res:// is read-only
+## in an exported build). Restored on startup and after every map swap.
+const LAYOUT_PATH_TEMPLATE: String = "user://build_mode_layout_%s.json"
+## The authored, committable layout (per map). When running from the Godot editor "Save to
 ## Core" writes this .tres so placements become shipped content; at runtime it is
 ## the baseline that loads on startup (overridden by the player's user:// layout).
 const LAYOUT_RES_DIR: String = "res://ff27/data/"
-const LAYOUT_RES_PATH: String = "res://ff27/data/build_layout.tres"
+const LAYOUT_RES_PATH_TEMPLATE: String = "res://ff27/data/build_layout_%s.tres"
 ## Meta key stamped on every placed object so the layout can be serialised and so
 ## the ghost (which carries no such stamp) is never mistaken for a placement.
 const ASSET_ID_META: StringName = &"build_asset_id"
@@ -179,6 +180,54 @@ func _setup() -> void:
 	# somehow already finished, apply immediately.
 	if _world_builder:
 		_world_builder.world_built.connect(_on_world_built)
+		if _world_builder.is_world_built():
+			_on_world_built()
+
+	# Re-bind to the next map when the router swaps the active map out from under us.
+	if MapContext.instance and not MapContext.instance.map_changed.is_connected(_on_map_changed):
+		MapContext.instance.map_changed.connect(_on_map_changed)
+
+
+# ── Map swap ──────────────────────────────────────────────────────────────────
+
+## The active map's id, used to key per-map build layouts. "default" before any map registers.
+func _current_map_id() -> StringName:
+	var ctx: MapContext = MapContext.instance
+	if ctx and ctx.active_map:
+		return ctx.active_map.map_id
+	return &"default"
+
+
+func _layout_json_path() -> String:
+	return LAYOUT_PATH_TEMPLATE % _current_map_id()
+
+
+func _layout_res_path() -> String:
+	return LAYOUT_RES_PATH_TEMPLATE % _current_map_id()
+
+
+## A map swap freed the previous map — and with it our _spawn_root and the terrain / world
+## builder it pointed at. Rebind to the incoming map and replay its saved layout. (Swaps are
+## expected during normal gameplay, i.e. while build mode is inactive.)
+func _on_map_changed() -> void:
+	var ctx: MapContext = MapContext.instance
+	if ctx == null:
+		return
+	_terrain = ctx.terrain
+	_world_builder = ctx.world_builder
+	_deleted_world_ids.clear()
+
+	# The old _spawn_root went away with the old map; make a fresh one under the new map.
+	_spawn_root = Node3D.new()
+	_spawn_root.name = "BuildModeObjects"
+	if ctx.map_root:
+		ctx.map_root.add_child(_spawn_root)
+
+	_restore_layout()
+
+	if _world_builder:
+		if not _world_builder.world_built.is_connected(_on_world_built):
+			_world_builder.world_built.connect(_on_world_built)
 		if _world_builder.is_world_built():
 			_on_world_built()
 
@@ -1281,7 +1330,7 @@ func _save_layout_resource(placements: Array) -> bool:
 	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
 	layout.deleted_world_ids = _deleted_world_ids_array()
 
-	var err: int = ResourceSaver.save(layout, LAYOUT_RES_PATH)
+	var err: int = ResourceSaver.save(layout, _layout_res_path())
 	if err != OK:
 		push_warning("BuildModeController: could not save layout resource (%s)" % error_string(err))
 		return false
@@ -1334,9 +1383,10 @@ func _save_layout_json(placements: Array) -> bool:
 			del_arr.append(id)
 		data["deleted_world_objects"] = del_arr
 
-	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
+	var json_path: String = _layout_json_path()
+	var file: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
 	if file == null:
-		push_warning("BuildModeController: could not write layout to " + LAYOUT_PATH)
+		push_warning("BuildModeController: could not write layout to " + json_path)
 		return false
 	file.store_string(JSON.stringify(data, "  "))
 	file.close()
@@ -1350,7 +1400,7 @@ func _restore_layout() -> void:
 	if _is_editor():
 		_restore_from_resource()
 		return
-	if FileAccess.file_exists(LAYOUT_PATH):
+	if FileAccess.file_exists(_layout_json_path()):
 		_restore_from_json()
 	else:
 		_restore_from_resource()
@@ -1358,11 +1408,12 @@ func _restore_layout() -> void:
 
 ## Spawns the placements stored in the committed BuildLayout .tres.
 func _restore_from_resource() -> void:
-	if not ResourceLoader.exists(LAYOUT_RES_PATH):
+	var res_path: String = _layout_res_path()
+	if not ResourceLoader.exists(res_path):
 		return
-	var layout: BuildLayout = load(LAYOUT_RES_PATH) as BuildLayout
+	var layout: BuildLayout = load(res_path) as BuildLayout
 	if layout == null:
-		push_warning("BuildModeController: could not load layout " + LAYOUT_RES_PATH)
+		push_warning("BuildModeController: could not load layout " + res_path)
 		return
 	for placement: BuildPlacement in layout.placements:
 		if placement == null:
@@ -1382,7 +1433,8 @@ func _restore_from_resource() -> void:
 
 ## Spawns the placements stored in the player's user:// JSON layout.
 func _restore_from_json() -> void:
-	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.READ)
+	var json_path: String = _layout_json_path()
+	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
 		return
 	var text: String = file.get_as_text()
@@ -1390,7 +1442,7 @@ func _restore_from_json() -> void:
 
 	var json: JSON = JSON.new()
 	if json.parse(text) != OK:
-		push_warning("BuildModeController: could not parse layout " + LAYOUT_PATH)
+		push_warning("BuildModeController: could not parse layout " + json_path)
 		return
 	var data: Variant = json.data
 	if not (data is Dictionary) or not ("placements" in data):

@@ -137,9 +137,31 @@ marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
   `ZoneData.build_default_definition()`). Known limitation: `get_cell_from_position()` still
   assumes the standard 3×3 grid, so alternate-layout maps must keep that grid shape (only
   cell *content* varies) until a later pass generalises it.
-- **Phase 5 — Map router / `load_map(map_id)`.** Free→instance→reposition→rebind→
-  `map_changed`. Per-map build layouts (keyed by `map_id`); rebind BuildMode reanchor
-  + `world_built` to the new map. Per-map environment override applied here.
+- **Phase 5 — Map router / `load_map(map_id)`.** *(done)* Added
+  `ff27/scripts/map_router.gd` (`class_name MapRouter`) as a shell node with
+  `map_container_path` + a `map_scenes` registry (`map_id` → scene path, festival
+  pre-registered). `load_map(map_id, spawn_name)` tears down the current map
+  (`remove_child` → `queue_free`, so the old subtree leaves its groups immediately), instances
+  the new one under `MapContainer` (its `_enter_tree` re-registers MapContext, `_ready` builds
+  terrain synchronously), reseats the persistent player at the map's `get_spawn()`, then calls
+  `MapContext.notify_map_changed()`. `OverworldMap` gained `get_spawn(name)`.
+
+  Every shell system refreshes off `MapContext.map_changed`:
+  - **compass_bar** rebuilds its guild-HQ POI markers for the new layout.
+  - **zone_manager** resets to the new map's spawn cell and refreshes the HUD banner/indicator.
+  - **build_mode_controller** rebinds terrain / world_builder, recreates its `BuildModeObjects`
+    spawn root under the new `map_root`, reconnects `world_built`, and replays the new map's
+    layout. Build layouts are now **per-map**: the `.tres` / user-JSON paths are keyed by
+    `map_id` (`build_layout_<id>.tres`, `build_mode_layout_<id>.json`).
+  - **day_night_cycle** re-resolves its light + environment via `_resolve_environment()`, which
+    prefers a `WorldEnvironment` / `DirectionalLight3D` under the active `OverworldMap`
+    (per-map sky/lighting override) and falls back to the shell's scene-level environment.
+
+  Triggering is API-only by design — call `MapRouter.load_map()` from a portal, gate, or
+  scripted event. Notes/limitations: a map shipping its own `WorldEnvironment` should leave the
+  shell without one (a viewport renders a single environment); map swaps are expected while
+  build mode is inactive; and a swap currently fires an auto-save that is **not yet map-aware**
+  — Phase 6 adds `map_id` to the save so reloads return to the right map.
 - **Phase 6 — Save/load + docs.** Persist current `map_id` + per-map layouts in
   `FF27SaveManager`; fold the final structure into `docs/FESTQUEST_2027.md`.
 

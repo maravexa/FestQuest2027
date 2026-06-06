@@ -35,6 +35,18 @@ func _exit_tree() -> void:
 		MapContext.instance.clear_active_map(self)
 
 
+## World transform for a named spawn point (a child of SpawnPoints), or the default spawn
+## when the name is empty or not found. Used by the map router to seat the player on arrival.
+func get_spawn(spawn_name: StringName = &"") -> Transform3D:
+	if spawn_name != &"":
+		var points: Node = get_node_or_null("SpawnPoints")
+		if points:
+			var marker: Node3D = points.get_node_or_null(String(spawn_name)) as Node3D
+			if marker:
+				return marker.global_transform
+	return get_default_spawn()
+
+
 ## World transform the player should spawn at when entering this map. Resolved without
 ## relying on @onready state so it is safe to call from another node's _ready.
 func get_default_spawn() -> Transform3D:

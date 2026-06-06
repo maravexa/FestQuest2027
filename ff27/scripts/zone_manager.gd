@@ -25,6 +25,22 @@ func _ready() -> void:
 	_player = MapContext.instance.player if MapContext.instance else get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if not _player:
 		push_warning("ZoneManager: could not find Player node.")
+	# Reset zone tracking onto the incoming map's layout when the router swaps maps.
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_on_map_changed)
+
+
+## A map swap brought in a new layout; reset to its spawn cell and refresh the HUD. The
+## player was already reseated by the router, so position-driven tracking resumes correctly.
+func _on_map_changed() -> void:
+	var new_cells: Dictionary = ZoneData.cells()
+	current_cell = ZoneData.spawn_cell()
+	visited_cells = [current_cell]
+	shortcut_unlocked = false
+	if new_cells.has(current_cell):
+		var territory: ZoneData.Territory = new_cells[current_cell].territory
+		territory_changed.emit(territory, territory)
+	cell_changed.emit(current_cell, current_cell)
 
 func _physics_process(_delta: float) -> void:
 	if not _player:

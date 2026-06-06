@@ -111,6 +111,13 @@ func register_player(p_player: CharacterBody3D) -> void:
 	_player = p_player
 
 
+## Emits map_changed so shell systems (compass, zone tracking, build mode, day/night) refresh
+## against the freshly-registered map. Called by the map router once the new map is in the
+## tree and the player has been reseated.
+func notify_map_changed() -> void:
+	map_changed.emit()
+
+
 ## Called by an OverworldMap as it enters the tree, so active_map / map_root resolve to it.
 func register_active_map(p_map: OverworldMap) -> void:
 	_active_map = p_map

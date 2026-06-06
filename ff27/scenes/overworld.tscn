@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" uid="uid://bovr1dh2u7wld" path="res://ff27/scenes/overworld_hud.tscn" id="14_hud"]
 [ext_resource type="Script" path="res://ff27/scripts/map_context.gd" id="15_mapcontext"]
 [ext_resource type="PackedScene" uid="uid://dmapfestival27a" path="res://ff27/scenes/maps/map_festival.tscn" id="16_map"]
+[ext_resource type="Script" path="res://ff27/scripts/map_router.gd" id="17_maprouter"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.3, 0.5, 0.9, 1)
@@ -94,6 +95,10 @@ script = ExtResource("7_daynightcycle")
 script = ExtResource("11_mapmanager")
 
 [node name="OverworldHUD" parent="." unique_id=156208076 instance=ExtResource("14_hud")]
+
+[node name="MapRouter" type="Node" parent="." unique_id=750368513]
+script = ExtResource("17_maprouter")
+map_container_path = NodePath("../MapContainer")
 
 [node name="OverworldController" type="Node" parent="." unique_id=1176884688]
 process_mode = 1

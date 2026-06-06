@@ -31,6 +31,19 @@ func _ready() -> void:
 	if mm_nodes.size() > 0:
 		mm_nodes[0].hud_mode_changed.connect(_on_hud_mode_changed)
 
+	# POI markers are per-map (guild HQs differ by map); rebuild them when the map swaps.
+	if MapContext.instance:
+		MapContext.instance.map_changed.connect(_on_map_changed)
+
+
+## A map swap replaced the layout — rebuild the guild-HQ POI markers for the new map.
+func _on_map_changed() -> void:
+	for label: Label in _poi_labels:
+		label.queue_free()
+	_poi_labels.clear()
+	_poi_data.clear()
+	_create_pois()
+
 
 func _create_cardinals() -> void:
 	var container: Control = $CompassContainer/CardinalContainer
