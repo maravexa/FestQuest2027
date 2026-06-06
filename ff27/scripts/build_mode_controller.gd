@@ -28,11 +28,17 @@ const ASSETS: Array[Dictionary] = [
 	# A tool rather than a prop: instead of spawning a scene, it deforms the terrain
 	# under the cursor. Shows a plain sphere icon in the palette.
 	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": &"sculpt", "scale": 1.0},
+	# A tool rather than a prop: instead of spawning a scene, it removes the placed
+	# object under the cursor. Shows a red X icon in the palette.
+	{"id": &"delete", "name": "Delete", "tool": &"delete", "scale": 1.0},
 ]
 
 ## Terrain sculpt brush. Radius is in world units (terrain vertices sit 25u apart);
 ## the scroll wheel scales it. Strength is height change per second while held.
 const SCULPT_TOOL_ID: StringName = &"sculpt"
+## Delete tool: highlights the placed object under the cursor in translucent red and
+## removes it on left-click. Carries no scene — it acts on existing placements.
+const DELETE_TOOL_ID: StringName = &"delete"
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -81,9 +87,18 @@ var _thumb_textures: Array[Texture2D] = []
 
 var _ghost_material: StandardMaterial3D = null
 
+## Delete-tool hover state. `_delete_hover` is the placement currently under the
+## cursor (a direct child of `_spawn_root`); while highlighted its meshes wear
+## `_delete_material` and their originals are stashed in `_delete_saved_materials`
+## so they can be restored when the cursor moves off (or the tool is deselected).
+var _delete_material: StandardMaterial3D = null
+var _delete_hover: Node3D = null
+var _delete_saved_materials: Dictionary = {}
+
 
 func _ready() -> void:
 	_build_ghost_material()
+	_build_delete_material()
 	# Defer setup one frame so the player/terrain are present in the tree.
 	call_deferred("_setup")
 
@@ -133,8 +148,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				# reaching here; any left-click we see is an action on the world.
 				if not _palette_layer.visible:
 					# Sculpting is driven continuously from _process while the button
-					# is held; props are placed on the discrete press.
-					if not _is_sculpt(_selected_index):
+					# is held; delete removes the hovered object; props place on press.
+					if _is_delete(_selected_index):
+						_try_delete()
+					elif not _is_sculpt(_selected_index):
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
@@ -151,6 +168,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
+	# The delete tool highlights the placement under the cursor instead of a ghost prop.
+	if _is_delete(_selected_index):
+		_update_delete_hover()
+		return
 	_update_ghost()
 	# Hold left mouse with the sculpt tool selected to deform the terrain continuously.
 	if _is_sculpt(_selected_index) and not _palette_layer.visible \
@@ -162,6 +183,12 @@ func _process(delta: float) -> void:
 ## deforms the world under the cursor instead of spawning a prop.
 func _is_sculpt(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == SCULPT_TOOL_ID
+
+
+## True when the asset at `index` is the delete tool — it has no scene and removes
+## the placed object under the cursor instead of spawning a prop.
+func _is_delete(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == DELETE_TOOL_ID
 
 
 ## Applies one frame of terrain deformation under the cursor. Hold Shift to carve the
@@ -180,6 +207,93 @@ func _adjust_brush_radius(amount: float) -> void:
 	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
 	_scale_brush_ghost()
 	_update_status()
+
+
+# ── Delete tool ─────────────────────────────────────────────────────────────────
+
+## Per-frame hover update for the delete tool: highlight the placement under the
+## cursor in translucent red, or clear the highlight when nothing (or the palette)
+## is in the way.
+func _update_delete_hover() -> void:
+	if _palette_layer.visible:
+		_set_delete_hover(null)
+		return
+	_set_delete_hover(_delete_target_under_cursor())
+
+
+## Removes the placed object under the cursor (if any). The highlight bookkeeping is
+## dropped first so we never touch the freed node's materials.
+func _try_delete() -> void:
+	var target: Node3D = _delete_target_under_cursor()
+	if target == null:
+		return
+	if target == _delete_hover:
+		_delete_hover = null
+		_delete_saved_materials.clear()
+	target.queue_free()
+
+
+## Casts through the cursor and walks up from whatever the ray hits to the placement
+## that owns it — a direct child of `_spawn_root` stamped with ASSET_ID_META. Returns
+## null over bare terrain or empty space.
+func _delete_target_under_cursor() -> Node3D:
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return null
+	return _placement_ancestor(hit.get("collider") as Node)
+
+
+## Climbs the tree from `node` to the placement root (a child of `_spawn_root` bearing
+## ASSET_ID_META). Returns null if the hit object isn't a build-mode placement.
+func _placement_ancestor(node: Node) -> Node3D:
+	var current: Node = node
+	while current != null:
+		if current.get_parent() == _spawn_root and current is Node3D \
+				and current.has_meta(ASSET_ID_META):
+			return current as Node3D
+		current = current.get_parent()
+	return null
+
+
+## Switches the highlighted placement, restoring the old one's materials and tinting
+## the new one red. No-op when the target hasn't changed.
+func _set_delete_hover(target: Node3D) -> void:
+	if target == _delete_hover:
+		return
+	_clear_delete_hover()
+	_delete_hover = target
+	if _delete_hover:
+		_apply_delete_highlight(_delete_hover)
+
+
+## Stashes each mesh's current material_override and replaces it with the translucent
+## red delete material so the whole object reads as "about to be removed".
+func _apply_delete_highlight(root: Node3D) -> void:
+	_delete_saved_materials.clear()
+	for node: Node in _iter_descendants(root):
+		if node is MeshInstance3D:
+			var mesh_inst: MeshInstance3D = node as MeshInstance3D
+			_delete_saved_materials[mesh_inst] = mesh_inst.material_override
+			mesh_inst.material_override = _delete_material
+
+
+## Restores the materials stashed by _apply_delete_highlight and drops the hover.
+func _clear_delete_hover() -> void:
+	if _delete_hover == null:
+		return
+	for node: Variant in _delete_saved_materials:
+		if is_instance_valid(node):
+			(node as MeshInstance3D).material_override = _delete_saved_materials[node]
+	_delete_saved_materials.clear()
+	_delete_hover = null
+
+
+func _build_delete_material() -> void:
+	_delete_material = StandardMaterial3D.new()
+	_delete_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_delete_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_delete_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_delete_material.albedo_color = Color(1.0, 0.2, 0.2, 0.5)
 
 
 # ── Mode toggle ───────────────────────────────────────────────────────────────
@@ -205,6 +319,7 @@ func _exit_build_mode() -> void:
 	_palette_layer.visible = false
 	_ui_layer.visible = false
 	_clear_ghost()
+	_clear_delete_hover()
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -221,7 +336,12 @@ func _toggle_palette() -> void:
 
 func _rebuild_ghost() -> void:
 	_clear_ghost()
+	# Leaving (or re-entering) the delete tool drops any lingering red highlight.
+	_clear_delete_hover()
 	if _selected_index < 0:
+		return
+	# The delete tool has no ghost — it highlights the live object under the cursor.
+	if _is_delete(_selected_index):
 		return
 	# The sculpt tool previews a brush footprint instead of a prop.
 	if _is_sculpt(_selected_index):
@@ -423,12 +543,34 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		icon.material_override = mat
 		return icon
 
+	# The delete tool shows a red X built from two crossed bars.
+	if entry.get("tool", &"") == DELETE_TOOL_ID:
+		return _make_x_icon()
+
 	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
 	# Strip scripts before entering the tree so a scripted asset (the chest)
 	# doesn't run its _ready and register itself off-screen in this viewport.
 	inst.set_script(null)
 	inst.scale = Vector3.ONE * float(entry.scale)
 	return inst
+
+
+## Builds the red "X" thumbnail subject for the delete tool: two crossed bars facing
+## the framing camera, so the palette cell reads as an unmistakable delete affordance.
+func _make_x_icon() -> Node3D:
+	var root := Node3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.95, 0.25, 0.25)
+	for angle: float in [45.0, -45.0]:
+		var bar := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(1.3, 0.28, 0.28)
+		bar.mesh = box
+		bar.material_override = mat
+		bar.rotation_degrees = Vector3(0.0, 0.0, angle)
+		root.add_child(bar)
+	return root
 
 
 ## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
@@ -583,6 +725,8 @@ func _update_status() -> void:
 		_status_label.text = "BUILD MODE  •  Right-click: open palette  •  B: exit"
 	elif _is_sculpt(_selected_index):
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Shift+Left: lower  •  Scroll: brush size (%d)  •  Right-click: palette  •  B: exit" % int(_brush_radius)
+	elif _is_delete(_selected_index):
+		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Right-click: palette  •  B: exit"
 	else:
 		var name_text: String = ASSETS[_selected_index].name
 		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Right-click: palette  •  B: exit" % name_text
