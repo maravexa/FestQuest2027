@@ -24,16 +24,17 @@ const AUTO_CENTER_SPEED: float = 1.5               # lerp factor — intentional
 const DIRECTION_STABLE_THRESHOLD: float = 0.1       # radians/sec — heading must be this still
 const MOUSE_ACTIVE_COOLDOWN: float = 0.3  # seconds before auto-center resumes
 const CAMERA_START_PITCH: float = -25.0   # degrees, initial camera angle
-const CAMERA_DISTANCE_MIN: float = 2.0      # closest zoom — tight over-the-shoulder
-const CAMERA_DISTANCE_MAX: float = 16.0     # furthest zoom — wide overhead view
-const CAMERA_ZOOM_STEP: float = 1.0         # meters per scroll tick
+const CAMERA_DISTANCE_MIN: float = 1.5      # closest zoom — tight over-the-shoulder
+const CAMERA_DISTANCE_MAX: float = 48.0     # furthest zoom — wide overhead / map-editing view
+const CAMERA_ZOOM_STEP: float = 2.5         # meters per scroll tick (covers the wider range)
 const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
 
-# RTS / isometric camera mode (toggled with V). A fixed steep overhead angle and a
-# wide pull-back, mouse-look suppressed — pans with the player like a strategy game.
-const RTS_PITCH: float = -55.0              # degrees, fixed isometric look-down angle
-const RTS_DISTANCE: float = 16.0            # meters, wide overhead pull-back
+# RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
+# pull-back, mouse-look suppressed — pans with the player like a strategy game. The
+# shallower angle lets the view see further along the map, which helps when editing.
+const RTS_PITCH: float = -45.0              # degrees, fixed isometric look-down angle
+const RTS_DISTANCE: float = 24.0            # meters, wide overhead pull-back for an editing overview
 
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
@@ -139,8 +140,17 @@ func _build_humanoid_mesh() -> void:
 	player_model.add_child(right_arm)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# V toggles the top-down isometric RTS camera. Handled before the build-mode guard
+	# below so the editing view can be switched to isometric while building. Guarded by
+	# _input_enabled so it stays inert while a menu (CyberGIRL) owns input.
+	if _input_enabled and event.is_action_pressed("toggle_camera_mode"):
+		_toggle_camera_mode()
+		return
+
 	# Build mode owns the mouse: the cursor is free for placement, so we suppress
-	# camera-look, scroll-zoom, click-recapture, and Esc-toggle entirely. WASD
+	# camera-look, click-recapture, and Esc-toggle. Scroll-zoom is still wanted while
+	# building, but it is driven by BuildModeController (which knows whether the sculpt
+	# brush should claim the wheel) calling adjust_camera_zoom — not handled here. WASD
 	# movement (driven from _physics_process) keeps working so the player can
 	# reposition while building.
 	if _build_mode:
@@ -159,16 +169,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 
-	# V toggles the top-down isometric RTS camera. Works in either mode.
-	if event.is_action_pressed("toggle_camera_mode"):
-		_toggle_camera_mode()
-		return
-
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_target_camera_distance = maxf(_target_camera_distance - CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MIN)
+			adjust_camera_zoom(-1)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_target_camera_distance = minf(_target_camera_distance + CAMERA_ZOOM_STEP, CAMERA_DISTANCE_MAX)
+			adjust_camera_zoom(1)
 
 	# RTS mode holds a fixed overhead angle — mouse-look (yaw + pitch) is suppressed.
 	# Scroll-zoom above still works so the player can pull in/out of the strategy view.
@@ -314,6 +319,18 @@ func _toggle_camera_mode() -> void:
 		_camera_mode = CameraMode.ORBIT
 		_target_camera_pitch = _saved_orbit_pitch
 		_target_camera_distance = _saved_orbit_distance
+
+
+## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
+## or +1 to zoom out (further), clamped to the allowed distance range. Public so build
+## mode can drive the zoom while it owns the mouse and suppresses the normal handler.
+## Works in both orbit and isometric (RTS) modes.
+func adjust_camera_zoom(direction: int) -> void:
+	_target_camera_distance = clampf(
+		_target_camera_distance + float(direction) * CAMERA_ZOOM_STEP,
+		CAMERA_DISTANCE_MIN,
+		CAMERA_DISTANCE_MAX
+	)
 
 
 ## Returns camera state for save/load.
