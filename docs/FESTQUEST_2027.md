@@ -34,6 +34,18 @@ Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` 
 
 `BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; **Tab** opens/closes the asset palette, left-click acts on the world. (Tab replaced the old right-click palette toggle so the sculpt tool's right-click can lower terrain — see below.) A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
 
+### Placement scale ( [ / ] )
+
+While a placeable asset (prop or NPC) is selected, **[** shrinks and **]** grows the object about to be placed, so the same prop can be dropped in bigger or smaller variations. The scale is a uniform multiplier on the asset's catalogue base size (`SceneAssetRegistry` `scale`), held in `_place_scale` and clamped to 0.25×–4× with multiplicative steps. The ghost rescales live and the multiplier is stamped on each placement (`SCALE_META`), so it round-trips through "Save to Core" — `BuildPlacement.scale_mult` in the `.tres`, a `"scale"` field in the user JSON.
+
+### Camera look & fly mode (build-mode movement)
+
+Build mode no longer locks the view to a fixed angle. Because the cursor is freed for placement, the normal raw-motion free-look is suppressed and instead the camera is orbited by **dragging with the MIDDLE mouse button** (left/right stay free for the build tools). **Space** toggles a gravity-free **fly mode** (`PlayerController._fly_mode`): the body stops obeying gravity and floor-snap, and movement becomes full 3D — WASD follows the camera's full forward (so looking up/down flies up/down), **R** rises, **F** descends, Shift sprints (R/F are used rather than the usual E/Q so flight never collides with E = "interact"). Leaving build mode always drops fly mode and restores ground physics. (Both are handled in `PlayerController._handle_build_input`.)
+
+### Ground-pinning on slopes & after terrain edits
+
+Placed objects are seated by `_anchor_to_ground`, which samples the terrain height across the object's whole footprint (a `FOOTPRINT_SAMPLES`² grid, via `TerrainGenerator.get_height_at`) and beds the object's bottom at the **lowest** sampled height — so on a hill or steep slope the uphill side sinks into the ground and the lowest edge sits flush, rather than leaving part of the object floating. `get_height_at` bilinearly samples the *deformed* vertex grid (base elevation + live sculpt offsets), i.e. the exact surface that is drawn. After any sculpt/flatten edit the controller calls `_reanchor_all_placements()` so every hand-placed object re-pins to the reshaped ground instead of clipping into it or floating.
+
 ### Palette tabs (Objects / Terrain / NPCs)
 
 The Tab-toggled palette is a `TabContainer` with three tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.

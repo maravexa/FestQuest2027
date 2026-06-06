@@ -13,3 +13,6 @@ extends Resource
 @export var position: Vector3 = Vector3.ZERO
 ## Euler rotation in radians.
 @export var rotation: Vector3 = Vector3.ZERO
+## Uniform scale multiplier applied on top of the asset's catalogue base scale, so the
+## same prop can be placed in bigger or smaller variations. 1.0 = the catalogue size.
+@export var scale_mult: float = 1.0

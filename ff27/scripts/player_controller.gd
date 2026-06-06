@@ -44,6 +44,7 @@ enum CameraMode { ORBIT, RTS }
 
 var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
+var _fly_mode: bool = false               # build-mode free-flight: gravity off, full 3D movement
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -147,13 +148,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_camera_mode()
 		return
 
-	# Build mode owns the mouse: the cursor is free for placement, so we suppress
-	# camera-look, click-recapture, and Esc-toggle. Scroll-zoom is still wanted while
-	# building, but it is driven by BuildModeController (which knows whether the sculpt
-	# brush should claim the wheel) calling adjust_camera_zoom — not handled here. WASD
-	# movement (driven from _physics_process) keeps working so the player can
-	# reposition while building.
+	# Build mode owns the mouse: the cursor is free for placement, so the normal free
+	# mouse-look, click-recapture, and Esc-toggle are suppressed. Scroll-zoom is still
+	# wanted while building, but it is driven by BuildModeController (which knows whether
+	# the sculpt brush should claim the wheel) calling adjust_camera_zoom — not handled
+	# here. Camera look-around (MIDDLE-mouse drag) and fly-mode toggle (Space) are still
+	# offered so the player can survey and soar over the map while placing. WASD movement
+	# (driven from _physics_process) keeps working so the player can reposition.
 	if _build_mode:
+		_handle_build_input(event)
 		return
 
 	# Recapture mouse on left-click when it has escaped (e.g. after alt-tab back in).
@@ -225,21 +228,17 @@ func _physics_process(delta: float) -> void:
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
 
+	# Build-mode free flight bypasses gravity and the grounded walk entirely.
+	if _fly_mode:
+		_process_fly(delta)
+		return
+
 	# Gravity
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
-	# Read WASD — also check ui_* for arrow key support
-	var input_dir := Vector2.ZERO
-	if Input.is_action_pressed("move_forward") or Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"):
-		input_dir.y -= 1.0
-	if Input.is_action_pressed("move_backward") or Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"):
-		input_dir.y += 1.0
-	if Input.is_action_pressed("move_left") or Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"):
-		input_dir.x -= 1.0
-	if Input.is_action_pressed("move_right") or Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"):
-		input_dir.x += 1.0
-	input_dir = input_dir.normalized()
+	# Read WASD / arrows (shared with the fly path).
+	var input_dir := _read_move_input()
 
 	if input_dir.length_squared() > 0.01:
 		# Movement is always camera-relative
@@ -321,6 +320,94 @@ func _toggle_camera_mode() -> void:
 		_target_camera_distance = _saved_orbit_distance
 
 
+## Build-mode input: with the cursor freed for placement, the normal raw-motion free-look
+## is suppressed, so the camera is instead orbited by dragging with the MIDDLE mouse button
+## (left/right stay free for the build tools). Space toggles a gravity-free fly mode so the
+## player can soar over the map to place things from above.
+func _handle_build_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+		_toggle_fly_mode()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+		# Yaw the gimbal and pitch the arm exactly as free-look would, but only while the
+		# middle button is held so plain mouse moves still aim placement.
+		camera_gimbal.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
+		camera_arm.rotation.x = clampf(
+			camera_arm.rotation.x - event.relative.y * MOUSE_SENSITIVITY,
+			deg_to_rad(CAMERA_PITCH_MIN),
+			deg_to_rad(CAMERA_PITCH_MAX)
+		)
+		# Keep the lerp target synced so the pitch doesn't spring back next frame, and
+		# defer auto-center so a deliberate look isn't dragged back while walking.
+		_target_camera_pitch = camera_arm.rotation.x
+		_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
+
+
+## Toggles build-mode fly: gravity is disabled and movement becomes full 3D (camera
+## forward includes pitch, plus R up / F down). Floor-snap is suspended while soaring so
+## the body doesn't get yanked back to the ground. (R/F are used instead of the usual
+## E/Q so the fly controls never collide with E = "interact" near a terminal/chest.)
+func _toggle_fly_mode() -> void:
+	_fly_mode = not _fly_mode
+	if _fly_mode:
+		floor_snap_length = 0.0
+		velocity = Vector3.ZERO
+	else:
+		floor_snap_length = FLOOR_SNAP_LENGTH
+
+
+## Reads WASD / arrow movement into a normalized 2D vector (y = forward/back, x =
+## left/right). Shared by the walking and flying movement paths.
+func _read_move_input() -> Vector2:
+	var input_dir := Vector2.ZERO
+	if Input.is_action_pressed("move_forward") or Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"):
+		input_dir.y -= 1.0
+	if Input.is_action_pressed("move_backward") or Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"):
+		input_dir.y += 1.0
+	if Input.is_action_pressed("move_left") or Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"):
+		input_dir.x -= 1.0
+	if Input.is_action_pressed("move_right") or Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"):
+		input_dir.x += 1.0
+	return input_dir.normalized()
+
+
+## Gravity-free flight step (build mode only). Movement is relative to the full camera
+## basis so looking up/down flies up/down; R/F add explicit vertical, Shift sprints.
+func _process_fly(delta: float) -> void:
+	var input_dir := _read_move_input()
+	var lift: float = 0.0
+	if Input.is_key_pressed(KEY_R):
+		lift += 1.0
+	if Input.is_key_pressed(KEY_F):
+		lift -= 1.0
+
+	var move := Vector3.ZERO
+	if input_dir.length_squared() > 0.01:
+		# Full (un-flattened) camera basis so flight follows where the camera looks.
+		var forward := -camera.global_basis.z
+		var right := camera.global_basis.x
+		move = forward * (-input_dir.y) + right * input_dir.x
+	move.y += lift
+
+	var speed := MOVE_SPEED
+	if Input.is_key_pressed(KEY_SHIFT):
+		speed *= SPRINT_MULTIPLIER
+
+	if move.length_squared() > 0.0:
+		velocity = move.normalized() * speed
+		# Face horizontal travel so the model doesn't drift sideways while flying.
+		var flat := Vector2(move.x, move.z)
+		if flat.length_squared() > 0.001:
+			player_model.rotation.y = lerp_angle(
+				player_model.rotation.y, atan2(move.x, move.z), ROTATION_SPEED * delta
+			)
+	else:
+		velocity = Vector3.ZERO
+
+	move_and_slide()
+
+
 ## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
 ## or +1 to zoom out (further), clamped to the allowed distance range. Public so build
 ## mode can drive the zoom while it owns the mouse and suppresses the normal handler.
@@ -364,8 +451,12 @@ func set_input_enabled(enabled: bool) -> void:
 		velocity = Vector3.ZERO
 
 
-## Called by BuildModeController when the in-world editor is toggled. While active
-## the mouse is freed for placement and camera-look is suspended (see
-## _unhandled_input); movement stays enabled so the player can walk around.
+## Called by BuildModeController when the in-world editor is toggled. While active the
+## mouse is freed for placement; camera look-around is offered via MIDDLE-mouse drag and
+## Space toggles fly mode (see _handle_build_input). Movement stays enabled so the player
+## can reposition. Leaving build mode always drops fly mode and restores ground physics.
 func set_build_mode_active(enabled: bool) -> void:
 	_build_mode = enabled
+	if not enabled and _fly_mode:
+		_fly_mode = false
+		floor_snap_length = FLOOR_SNAP_LENGTH
