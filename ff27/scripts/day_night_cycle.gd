@@ -117,7 +117,9 @@ func _ready() -> void:
 	add_to_group("day_night")
 	time_of_day = start_time
 
-	# Find nodes in the scene tree.
+	# Find the lit nodes by scanning the current scene. NOTE: Phase 5 (per-map environment
+	# override) will route these through the active map's environment via MapContext so each
+	# map can supply its own sky/light; the recursive scan stays as the shell-default fallback.
 	sun_light = _find_child_of_type(get_tree().current_scene, "DirectionalLight3D") as DirectionalLight3D
 	world_env = _find_child_of_type(get_tree().current_scene, "WorldEnvironment") as WorldEnvironment
 
@@ -125,8 +127,9 @@ func _ready() -> void:
 		# Disable shadows per performance budget.
 		sun_light.shadow_enabled = false
 
-	# Connect to ZoneManager territory_changed signal.
-	var zone_mgr: Node = get_tree().current_scene.find_child("ZoneManager", true, false)
+	# Connect to ZoneManager territory_changed signal. Resolved by group so it is not tied
+	# to a fixed scene-tree location.
+	var zone_mgr: Node = get_tree().get_first_node_in_group("zone_manager")
 	if zone_mgr and zone_mgr.has_signal("territory_changed"):
 		zone_mgr.territory_changed.connect(_on_territory_changed)
 

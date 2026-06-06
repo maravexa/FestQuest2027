@@ -15,9 +15,11 @@ var _player: CharacterBody3D
 
 func _ready() -> void:
 	add_to_group("zone_manager")
-	_player = get_parent().get_node_or_null("Player")
+	# Resolved through MapContext (falling back to the player group) so the zone manager
+	# is not tied to the player being a fixed sibling in the scene tree.
+	_player = MapContext.instance.player if MapContext.instance else get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if not _player:
-		push_warning("ZoneManager: could not find Player node in parent scene.")
+		push_warning("ZoneManager: could not find Player node.")
 
 func _physics_process(_delta: float) -> void:
 	if not _player:

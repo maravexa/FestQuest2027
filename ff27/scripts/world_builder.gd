@@ -36,6 +36,10 @@ var _terrain: TerrainGenerator
 
 
 func _ready() -> void:
+	# Joined so MapContext (and build mode's Delete tool) can resolve the active map's
+	# world builder regardless of nesting. The terrain lookup stays a sibling resolve:
+	# terrain and world builder travel together inside the map, so it survives the split.
+	add_to_group("world_builder")
 	_rng.seed = 42
 	_terrain = get_parent().get_node_or_null("TerrainGenerator")
 	call_deferred("_build_world")

@@ -145,23 +145,30 @@ func _ready() -> void:
 
 
 func _setup() -> void:
-	_player = get_tree().get_first_node_in_group("player") as CharacterBody3D
+	# The active map's world nodes are resolved through MapContext (the shell→map seam)
+	# rather than fixed sibling paths, so build mode keeps working once maps are nested
+	# under a swappable container.
+	var ctx: MapContext = MapContext.instance
+
+	_player = ctx.player if ctx else get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if _player:
 		_camera = _player.get_node_or_null("CameraGimbal/CameraArm/Camera3D") as Camera3D
 
-	# The terrain sculpt tool deforms this sibling node. Resolved here so _restore_layout
+	# The terrain sculpt tool deforms this node. Resolved here so _restore_layout
 	# (below) can replay saved terrain edits onto it.
-	_terrain = get_parent().get_node_or_null("TerrainGenerator") as TerrainGenerator
+	_terrain = ctx.terrain if ctx else null
 
 	# The procedural world, so the Delete tool can target its scenery and persisted
 	# scenery deletions can be replayed once it finishes generating.
-	_world_builder = get_parent().get_node_or_null("WorldBuilder") as WorldBuilder
+	_world_builder = ctx.world_builder if ctx else null
 
 	# A dedicated container keeps hand-placed objects (and the ghost) tidy and
-	# easy to clear or, later, serialise.
+	# easy to clear or, later, serialise. Parented under the active map's root so a
+	# map swap frees the placements along with the rest of the map subtree.
 	_spawn_root = Node3D.new()
 	_spawn_root.name = "BuildModeObjects"
-	get_parent().add_child(_spawn_root)
+	var placement_parent: Node = ctx.map_root if ctx and ctx.map_root else get_parent()
+	placement_parent.add_child(_spawn_root)
 
 	_build_thumbnails()
 	_build_ui()

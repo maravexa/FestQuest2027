@@ -81,9 +81,26 @@ marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
   ZoneHUD + CompassBar + LootPopup + the prompt labels, with an explicit API
   (`bind_zone_manager()`, `set_interaction_prompt()`, `set_build_prompt()`). Pure
   regrouping; single overworld behaves identically. *(this commit)*
-- **Phase 2 — Decouple node lookups (MapContext seam).** Replace `$"../X"` /
-  `get_parent().get_node(...)` / `current_scene.find_child(...)` with MapContext /
-  group / exported-`NodePath` lookups. World refs resolve to the *active map*.
+- **Phase 2 — Decouple node lookups (MapContext seam).** *(done)* Added
+  `ff27/scripts/map_context.gd` — a `class_name MapContext` shell node exposing the
+  singleton `MapContext.instance` with lazily, group-resolved `player` / `terrain` /
+  `world_builder` / `map_root`, a `register_map()` / `register_player()` path for the
+  later loader, and a `map_changed` signal. `MapContext` node added as the first child of
+  the overworld scene (claims the singleton in `_enter_tree`, before any sibling `_ready`).
+  Rewired the shell→map boundary crossings off hardcoded paths:
+  - `build_mode_controller` resolves terrain / world_builder / player through MapContext and
+    parents its `BuildModeObjects` spawn root under `map_root` (so a swap frees placements
+    with the map).
+  - `zone_manager` resolves the player via MapContext (group fallback).
+  - `zone_gate` finds the ZoneManager by `zone_manager` group instead of walking parents.
+  - `day_night_cycle` finds the ZoneManager by group (environment discovery left as the
+    shell-default fallback; Phase 5 routes it through the active map for per-map override).
+  - `terrain_generator` / `world_builder` join the `terrain` / `world_builder` groups.
+
+  Design note: only **shell→map** links route through MapContext. The
+  `world_builder → terrain` link stays a sibling `get_parent().get_node()` lookup — they are
+  both map content and travel together inside the map scene, and routing it through MapContext
+  would read the registry before the loader has registered the freshly-instanced map.
 - **Phase 3 — `MapContainer` + extract `Map_Festival.tscn`.** Move TerrainGenerator +
   WorldBuilder + spawn under a map child; add `Marker3D` spawn points; player spawns
   from the map. Single map still works end-to-end.

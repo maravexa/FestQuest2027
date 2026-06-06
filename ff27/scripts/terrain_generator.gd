@@ -39,6 +39,8 @@ var _height_offsets: PackedFloat32Array = PackedFloat32Array()
 var _vertex_colors: PackedColorArray = PackedColorArray()
 
 func _ready() -> void:
+	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
+	add_to_group("terrain")
 	_build_zone_grids()
 	_generate_terrain()
 	_add_boundary_walls()

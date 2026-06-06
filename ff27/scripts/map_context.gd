@@ -1,0 +1,87 @@
+## MapContext — runtime registry for the active overworld map's world nodes.
+##
+## The persistent overworld shell owns one MapContext. Shell systems that need to reach
+## *into the active map* — build mode (terrain sculpt, scenery delete, object spawning),
+## the zone manager, gates, the day/night cycle — query the live map through this seam
+## instead of reaching across the scene tree with hardcoded relative paths. When a map is
+## swapped (Phase 5) only this registry is re-pointed; the shell systems are untouched.
+##
+## Resolution is lazy and group-based, so it works whether the map nodes sit at the scene
+## root (today) or nested under a map container (after the map split). A map loader may also
+## register nodes explicitly via register_map(); explicit references win over group lookup.
+##
+## This is a required shell component: place one MapContext node in every overworld-style
+## scene. Access it from anywhere via MapContext.instance.
+class_name MapContext
+extends Node
+
+## Emitted when the active map's registered nodes change (i.e. a map swap completes).
+signal map_changed()
+
+## The single live MapContext for the current overworld shell. Null outside the overworld.
+static var instance: MapContext = null
+
+# Explicit registrations (set by a map loader). When valid these win over group lookup.
+var _player: CharacterBody3D = null
+var _terrain: TerrainGenerator = null
+var _world_builder: WorldBuilder = null
+var _map_root: Node3D = null
+
+
+## The player character. Resolved from the "player" group when not explicitly registered.
+var player: CharacterBody3D:
+	get:
+		if is_instance_valid(_player):
+			return _player
+		_player = get_tree().get_first_node_in_group("player") as CharacterBody3D
+		return _player
+
+## The active map's terrain. Resolved from the "terrain" group when not registered.
+var terrain: TerrainGenerator:
+	get:
+		if is_instance_valid(_terrain):
+			return _terrain
+		_terrain = get_tree().get_first_node_in_group("terrain") as TerrainGenerator
+		return _terrain
+
+## The active map's procedural world builder. Resolved from the "world_builder" group.
+var world_builder: WorldBuilder:
+	get:
+		if is_instance_valid(_world_builder):
+			return _world_builder
+		_world_builder = get_tree().get_first_node_in_group("world_builder") as WorldBuilder
+		return _world_builder
+
+## The Node3D the active map's content lives under. Build-mode placements are parented
+## here so a map swap frees them as part of the map subtree. Defaults to the terrain's
+## parent (the map root in both the flat and the nested layouts).
+var map_root: Node3D:
+	get:
+		if is_instance_valid(_map_root):
+			return _map_root
+		var t: TerrainGenerator = terrain
+		return t.get_parent() as Node3D if t else null
+
+
+func _enter_tree() -> void:
+	# Claim the singleton before any sibling's _ready runs so early consumers resolve.
+	instance = self
+
+
+func _exit_tree() -> void:
+	if instance == self:
+		instance = null
+
+
+## Register the active map's world nodes explicitly. Used by the map loader on every swap;
+## pass null for map_root to fall back to the terrain's parent. Emits map_changed.
+func register_map(p_terrain: TerrainGenerator, p_world_builder: WorldBuilder, p_map_root: Node3D = null) -> void:
+	_terrain = p_terrain
+	_world_builder = p_world_builder
+	_map_root = p_map_root
+	map_changed.emit()
+
+
+## Register the persistent player. The player survives map swaps, so this is set once.
+func register_player(p_player: CharacterBody3D) -> void:
+	_player = p_player
