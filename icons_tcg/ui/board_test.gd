@@ -192,12 +192,14 @@ func _populate_test_data() -> void:
 	_bottom_bar.update_phase(3, Constants.TurnPhase.PLAY)
 	_bottom_bar.update_hand_count(_board_state.player_hand.size())
 
-	# Combat log entries
-	_combat_log.add_event("Match started!", "normal")
-	_combat_log.add_event("Turn 1: Your Turn", "normal")
-	_combat_log.add_event("You spawned Embersprite in front row slot 1", "combat")
-	_combat_log.add_event("Embersprite: Fire stacks now 3", "elements")
-	_combat_log.add_event("Bonewraith stunned!", "combat")
-	_combat_log.add_event("Turn 2: Opponent's Turn", "normal")
-	_combat_log.add_event("Opponent spawned Ironguard in front row slot 2", "combat")
-	_combat_log.add_event("Turn 3: Your Turn", "normal")
+	# Combat log entries — syslog format: every line carries a `[<turn>:<phase>]` prefix plus a
+	# fine-grained action tag; set_turn_context drives the prefix.
+	_combat_log.set_turn_context(0, "-")
+	_combat_log.add_event("Match started!", "normal", "match")
+	_combat_log.set_turn_context(1, "P")
+	_combat_log.add_event("You spawned Embersprite in front row slot 1", "combat", "spawn")
+	_combat_log.add_event("Embersprite: %s stacks now 3" % CombatLogController.fmt_element(Constants.ElementType.FIRE), "elements", "element")
+	_combat_log.set_turn_context(1, "C")
+	_combat_log.add_event("Bonewraith stunned!", "combat", "stun")
+	_combat_log.set_turn_context(2, "P")
+	_combat_log.add_event("Opponent spawned Ironguard in front row slot 2", "combat", "spawn")

@@ -439,7 +439,7 @@ func setup_viewer(
 	if is_spectator:
 		# Spectators have no hand, so suppress the hand toggle entirely.
 		_bottom_bar.set_hand_toggle_visible(false)
-	_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal")
+	_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal", "match")
 
 ## Applies one authoritative board snapshot (see net_match_bridge SNAPSHOT SCHEMA). Rebuilds the
 ## board, refreshes the guest's hand, flashes any just-played card, and resyncs the turn clock.
@@ -458,6 +458,9 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	var prev_phase: Constants.TurnPhase = _v_phase
 	_v_turn = int(snapshot.get("turn", _v_turn))
 	_v_phase = snapshot.get("phase", Constants.TurnPhase.DRAW)
+	# Keep the combat-log syslog prefix in sync for spectators/guests (no local match-manager
+	# signals fire on this path), so their UI-hint lines read `[<turn>:<phase>]` like the host's.
+	_combat_log.set_turn_context(_v_turn, _phase_letter(_v_phase))
 	_v_your_turn = bool(snapshot.get("your_turn", false))
 	# A new turn or phase clears the once-per-combat auto-end guard (Issue 3).
 	if _v_turn != prev_turn or _v_phase != prev_phase:
@@ -689,7 +692,7 @@ func _viewer_on_board_slot_clicked(slot_index: int, is_front_row: bool, is_playe
 				_game_board.clear_all_highlights()
 				_game_board.highlight_valid_targets([atk], "selected")
 				_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
-				_combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat")
+				_combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat", "select")
 
 func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	# Right-click an own creature while an attacker is selected to flip the stance the attack is
@@ -700,7 +703,7 @@ func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is
 	if creature == null or creature.net_id != _v_attacker_inst:
 		return
 	_v_stance = Constants.Stance.DEFENSE if _v_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
-	_combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_v_stance], "combat")
+	_combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_v_stance], "combat", "stance")
 	# Relay the toggle so the host flips the authoritative creature's stance now (matching the host's
 	# own planning behaviour) and broadcasts a snapshot — that makes the orientation flip visible to
 	# the host, the spectator, and (via the returning snapshot) this guest. Unlike the other viewer
@@ -1072,18 +1075,51 @@ func _has_active_selection() -> bool:
 			return false
 
 # ---------------------------------------------------------------------------
+# Combat-log formatting helpers
+# ---------------------------------------------------------------------------
+
+## Single-letter phase code (D/P/C/E) for the syslog `[<turn>:<phase>]` prefix.
+func _phase_letter(phase: Constants.TurnPhase) -> String:
+	match phase:
+		Constants.TurnPhase.DRAW:
+			return "D"
+		Constants.TurnPhase.PLAY:
+			return "P"
+		Constants.TurnPhase.COMBAT:
+			return "C"
+		Constants.TurnPhase.END:
+			return "E"
+	return "?"
+
+## Faction-coloured creature/card name for a live instance (BBCode for the log).
+func _cname(card: TCGCardInstance) -> String:
+	if card == null or card.definition == null:
+		return "unknown"
+	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
+
+## Faction-coloured creature/card name for a bare definition.
+func _cdef(def: CardDefinition) -> String:
+	if def == null:
+		return "unknown"
+	return CombatLogController.fmt_creature(def.card_name, def.faction)
+
+## Element chip (element-coloured background + contrasting label) for the log.
+func _celem(element: Constants.ElementType) -> String:
+	return CombatLogController.fmt_element(element)
+
+# ---------------------------------------------------------------------------
 # Match manager signal handlers
 # ---------------------------------------------------------------------------
 
 func _on_match_started() -> void:
-	_combat_log.add_event("Match started!", "normal")
+	_combat_log.add_event("Match started!", "normal", "match")
 	_refresh_all()
 
 func _on_coin_flip_resolved(player_goes_first: bool) -> void:
 	if player_goes_first:
-		_combat_log.add_event("Coin flip: you win the toss and go first!", "normal")
+		_combat_log.add_event("Coin flip: you win the toss and go first!", "normal", "match")
 	else:
-		_combat_log.add_event("Coin flip: opponent wins the toss and goes first!", "normal")
+		_combat_log.add_event("Coin flip: opponent wins the toss and goes first!", "normal", "match")
 
 func _on_match_ended(result: String) -> void:
 	interaction_state = InteractionState.WAITING
@@ -1091,7 +1127,7 @@ func _on_match_ended(result: String) -> void:
 	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
 	_attack_toggles.clear()
-	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal")
+	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal", "match")
 	_bottom_bar.set_end_phase_visible(false)
 	_refresh_all()
 
@@ -1169,8 +1205,9 @@ func _collect_opponent_cards() -> Array:
 	return cards
 
 func _on_turn_started(turn_num: int, is_player: bool) -> void:
-	var side: String = "Your Turn" if is_player else "Opponent's Turn"
-	_combat_log.add_event("--- Turn %d: %s ---" % [turn_num, side], "normal")
+	# Syslog format: no "new turn" banner — every subsequent line instead carries the
+	# `[<turn>:<phase>]` prefix. A turn opens in the DRAW phase; _on_phase_changed refines it.
+	_combat_log.set_turn_context(turn_num, "D")
 	# Clear any combat leftovers at the turn boundary so the yellow "attackable" highlights and
 	# persistent direct-attack arrows fade regardless of how the prior combat ended (notably the
 	# timeout / undefended auto-attack path, which never routed through a selection-clearing handler).
@@ -1182,6 +1219,7 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	_refresh_all()
 
 func _on_phase_changed(phase: Constants.TurnPhase) -> void:
+	_combat_log.set_turn_context(match_manager.current_turn, _phase_letter(phase))
 	_bottom_bar.update_phase(match_manager.current_turn, phase)
 	if not match_manager.is_player_turn:
 		_bottom_bar.set_end_phase_visible(false)
@@ -1190,7 +1228,7 @@ func _on_phase_changed(phase: Constants.TurnPhase) -> void:
 
 func _on_play_phase_started(spawn_points: int) -> void:
 	interaction_state = InteractionState.PLAY_IDLE
-	_combat_log.add_event("Play phase — Spawn points: %d" % spawn_points, "normal")
+	_combat_log.add_event("Spawn points: %d" % spawn_points, "normal", "phase")
 	_refresh_hand()
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.PLAY)
 	_refresh_all()
@@ -1201,19 +1239,19 @@ func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: 
 	var side: String = "You" if card.owner_is_player else "Opponent"
 	var row_name: String = "front" if row == Constants.BoardRow.FRONT else "back"
 	_combat_log.add_event("%s spawned %s in %s row slot %d" % [
-		side, card.definition.card_name, row_name, slot + 1], "combat")
+		side, _cname(card), row_name, slot + 1], "combat", "spawn")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
 	_refresh_all()
 
 func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void:
-	_combat_log.add_event("%s equipped %s" % [creature.definition.card_name, gear.definition.card_name], "combat")
+	_combat_log.add_event("%s equipped %s" % [_cname(creature), _cname(gear)], "combat", "equip")
 	if not gear.owner_is_player:
 		_game_board.flash_opponent_card(gear)
 	_refresh_all()
 
 func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
-	_combat_log.add_event("Special played: %s" % card.definition.card_name, "specials")
+	_combat_log.add_event("Special played: %s" % _cname(card), "specials", "special")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
 	if result.get("special_effect", "") == "steal":
@@ -1227,35 +1265,35 @@ func _log_steal_result(card: TCGCardInstance, result: Dictionary) -> void:
 	var target: TCGCardInstance = result.get("steal_target")
 	var stolen: Array = result.get("stolen_gear_names", [])
 	var thief: String = "You" if card.owner_is_player else "Opponent"
-	var target_name: String = target.definition.card_name if target != null else "the target"
+	var target_name: String = _cname(target) if target != null else "the target"
 	if stolen.is_empty():
 		_combat_log.add_event("STEAL: %s had no gear for %s to take" % [
-			target_name, thief], "specials")
+			target_name, thief], "specials", "steal")
 		return
 	for gear_name: String in stolen:
 		_combat_log.add_event("STEAL: %s stole %s from %s" % [
-			thief, gear_name, target_name], "specials")
+			thief, gear_name, target_name], "specials", "steal")
 	if target != null:
 		_spawn_steal_text(_game_board.get_card_global_center(target))
 
 func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
 	var hits: Array = result.get("targets_hit", [])
 	if hits.is_empty():
-		_combat_log.add_event("%s finds no creature to conjure from the graveyard" % attacker.definition.card_name, "combat")
+		_combat_log.add_event("%s finds no creature to conjure from the graveyard" % _cname(attacker), "combat", "conjure")
 	else:
 		var raised: TCGCardInstance = hits[0].get("creature")
-		var raised_name: String = raised.definition.card_name if raised != null else "a creature"
-		_combat_log.add_event("CONJURE: %s raises %s from the graveyard (undead)!" % [attacker.definition.card_name, raised_name], "keywords")
+		var raised_name: String = _cname(raised) if raised != null else "a creature"
+		_combat_log.add_event("CONJURE: %s raises %s from the graveyard (undead)!" % [_cname(attacker), raised_name], "keywords", "conjure")
 	_refresh_all()
 
 func _on_recycle_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
 	var hits: Array = result.get("targets_hit", [])
 	if hits.is_empty():
-		_combat_log.add_event("%s finds no card to recycle from the graveyard" % attacker.definition.card_name, "combat")
+		_combat_log.add_event("%s finds no card to recycle from the graveyard" % _cname(attacker), "combat", "recycle")
 	else:
 		var card: TCGCardInstance = hits[0].get("creature")
-		var card_name: String = card.definition.card_name if card != null else "a card"
-		_combat_log.add_event("RECYCLE: %s returns %s to hand!" % [attacker.definition.card_name, card_name], "keywords")
+		var card_name: String = _cname(card) if card != null else "a card"
+		_combat_log.add_event("RECYCLE: %s returns %s to hand!" % [_cname(attacker), card_name], "keywords", "recycle")
 	_refresh_all()
 
 func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[TCGCardInstance]) -> void:
@@ -1274,7 +1312,7 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 
 	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
-		creature.definition.card_name, creature.combat_turns_remaining], "combat")
+		_cname(creature), creature.combat_turns_remaining], "combat", "select")
 
 func _on_direct_attacks_pending(_attackers: Array[TCGCardInstance]) -> void:
 	# Match manager says the current attacker has no creature targets.
@@ -1290,7 +1328,7 @@ func _on_all_attacks_resolved() -> void:
 func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
 	# Handle dodge
 	if result.get("dodged", false):
-		_combat_log.add_event("DODGE: %s evaded %s's attack!" % [target.definition.card_name, attacker.definition.card_name], "keywords")
+		_combat_log.add_event("DODGE: %s evaded %s's attack!" % [_cname(target), _cname(attacker)], "keywords", "dodge")
 		_log_keyword_events(result)
 		if target != null:
 			_spawn_dodge_text(_game_board.get_card_global_center(target))
@@ -1313,8 +1351,8 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	# CLEANSE result: attacker stripped negative tokens from a target (no damage/heal)
 	var cleansed: int = result.get("cleansed", -1)
 	if cleansed >= 0:
-		var cleanse_name: String = target.definition.card_name if target != null else "unknown"
-		_combat_log.add_event("CLEANSE: %s removes %d negative token(s) from %s" % [attacker.definition.card_name, cleansed, cleanse_name], "keywords")
+		var cleanse_name: String = _cname(target) if target != null else "unknown"
+		_combat_log.add_event("CLEANSE: %s removes %d negative token(s) from %s" % [_cname(attacker), cleansed, cleanse_name], "keywords", "cleanse")
 		_log_keyword_events(result)
 		if _attack_arrows_overlay != null and target != null:
 			var c_attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
@@ -1326,8 +1364,8 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	# HEAL result: attacker healed a target — show heal message, green tracer, and green text
 	var healed: int = result.get("healed", 0)
 	if healed > 0:
-		var heal_name: String = target.definition.card_name if target != null else "unknown"
-		_combat_log.add_event("HEAL: %s heals %s for %d HP" % [attacker.definition.card_name, heal_name, healed], "keywords")
+		var heal_name: String = _cname(target) if target != null else "unknown"
+		_combat_log.add_event("HEAL: %s heals %s for %d HP" % [_cname(attacker), heal_name, healed], "keywords", "heal")
 		_log_keyword_events(result)
 		if _attack_arrows_overlay != null and target != null:
 			var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
@@ -1346,8 +1384,9 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 	var hp_lost: int = result.get("hp_lost", 0)
 	var shield_abs: int = result.get("shield_absorbed", 0)
 	var total_dmg: int = hp_lost + shield_abs
-	var target_name: String = target.definition.card_name if target != null else "opponent"
-	var msg: String = "%s attacks %s for %d damage" % [attacker.definition.card_name, target_name, total_dmg]
+	var target_name: String = _cname(target) if target != null else "opponent"
+	var atk_element: Constants.ElementType = result.get("element", attacker.get_active_element())
+	var msg: String = "%s attacks %s for %d %s damage" % [_cname(attacker), target_name, total_dmg, _celem(atk_element)]
 	if shield_abs > 0:
 		if hp_lost > 0:
 			msg += " (%d blocked by shield, %d to HP)" % [shield_abs, hp_lost]
@@ -1355,7 +1394,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 			msg += " (fully blocked by shield)"
 	if result.get("killed", false):
 		msg += " — KILLED!"
-	_combat_log.add_event(msg, "combat")
+	_combat_log.add_event(msg, "combat", "attack")
 
 	# Log keyword events from the pipeline
 	_log_keyword_events(result)
@@ -1450,7 +1489,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 func _log_keyword_events(result: Dictionary) -> void:
 	var events: Array = result.get("keyword_events", [])
 	for event: Dictionary in events:
-		_combat_log.add_event(event.get("text", ""), "keywords")
+		_combat_log.add_event(event.get("text", ""), "keywords", "keyword")
 
 func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
 	await get_tree().create_timer(0.3).timeout
@@ -1468,7 +1507,7 @@ func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstan
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
 			_combat_log.add_event("Momentum: %s chains to %s!" % [
-				attacker.definition.card_name, t.definition.card_name], "combat")
+				_cname(attacker), _cname(t)], "combat", "momentum")
 		# Light-gray DODGE text when a chain hop is evaded instead of taking damage.
 		if cr.get("type", "") == "dodged" and t != null:
 			_spawn_dodge_text(_game_board.get_card_global_center(t))
@@ -1502,7 +1541,7 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 	await get_tree().create_timer(0.3).timeout
 	if result.get("dodged", false):
-		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target.definition.card_name, attacker.definition.card_name], "keywords")
+		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [_cname(splash_target), _cname(attacker)], "keywords", "dodge")
 		_log_keyword_events(result)
 		_spawn_dodge_text(to_pos)
 		_refresh_all()
@@ -1516,11 +1555,13 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 	var total_dmg: int = result.get("total_damage", result.get("hp_lost", 0) + shield_abs)
 	# HP-directed portion of the true damage (includes overkill beyond the shield).
 	var hp_number: int = maxi(0, total_dmg - shield_abs)
-	_combat_log.add_event("SPLASH: %s takes %d splash damage from %s!" % [splash_target.definition.card_name, total_dmg, attacker.definition.card_name], "combat")
-
-	# Flash arrow from primary target to splash target (width = true damage value). Specials stamp
-	# their element into the splash result; creature splashes fall back to the attacker's element.
+	# Specials stamp their element into the splash result; creature splashes fall back to the
+	# attacker's element. Computed here so both the log chip and the flash arrow share it.
 	var splash_element: Constants.ElementType = result.get("element", attacker.get_active_element())
+	_combat_log.add_event("SPLASH: %s takes %d %s splash damage from %s!" % [
+		_cname(splash_target), total_dmg, _celem(splash_element), _cname(attacker)], "combat", "splash")
+
+	# Flash arrow from primary target to splash target (width = true damage value).
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element)
 
@@ -1551,7 +1592,7 @@ func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCard
 		_refresh_all()
 		return
 
-	_combat_log.add_event("SPLASH HEAL: %s heals %s for %d HP (splash)" % [attacker.definition.card_name, splash_target.definition.card_name, healed], "keywords")
+	_combat_log.add_event("SPLASH HEAL: %s heals %s for %d HP (splash)" % [_cname(attacker), _cname(splash_target), healed], "keywords", "heal")
 
 	# Flash arrow from primary target to splash target (width = heal value)
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
@@ -1568,26 +1609,24 @@ func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCard
 	_refresh_all()
 
 func _on_creature_killed(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s destroyed!" % card.definition.card_name, "combat")
+	_combat_log.add_event("%s destroyed!" % _cname(card), "combat", "death")
 	_refresh_all()
 
 func _on_creature_stunned(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s stunned!" % card.definition.card_name, "combat")
+	_combat_log.add_event("%s stunned!" % _cname(card), "combat", "stun")
 	_refresh_all()
 
 func _on_creature_frozen(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s frozen!" % card.definition.card_name, "elements")
+	_combat_log.add_event("%s frozen by %s!" % [_cname(card), _celem(Constants.ElementType.FROST)], "elements", "freeze")
 	_refresh_all()
 
 func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
-	var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Magic", "Physical", "Heal", "Sanguine", "Hex", "Shred"]
-	var elem_label: String = elem_names[element] if element < elem_names.size() else "Unknown"
-	_combat_log.add_event("%s: %s stacks now %d" % [target.definition.card_name, elem_label, new_count], "elements")
+	_combat_log.add_event("%s: %s stacks now %d" % [_cname(target), _celem(element), new_count], "elements", "element")
 	_refresh_all()
 
 func _on_burn_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
 	var damage_dealt: int = result.get("hp_lost", 0)
-	_combat_log.add_event("%s burns for %d damage" % [creature.definition.card_name, damage_dealt], "elements")
+	_combat_log.add_event("%s burns for %d %s damage" % [_cname(creature), damage_dealt, _celem(Constants.ElementType.FIRE)], "elements", "burn")
 	if _floating_combat_text != null and damage_dealt > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
 		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#FF4400"), 0.9)
@@ -1597,21 +1636,21 @@ func _on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary
 	# ROTBORN transmutes the poison tick into healing — show a green heal number instead.
 	var healed: int = result.get("healed", 0)
 	if healed > 0:
-		_combat_log.add_event("%s absorbs poison and heals %d HP" % [creature.definition.card_name, healed], "elements")
+		_combat_log.add_event("%s absorbs %s and heals %d HP" % [_cname(creature), _celem(Constants.ElementType.POISON), healed], "elements", "poison")
 		if _floating_combat_text != null:
 			var heal_pos: Vector2 = _game_board.get_card_global_center(creature)
 			_floating_combat_text.spawn_text(heal_pos, "+%d" % healed, Color("#44FF44"), 0.9)
 		_refresh_all()
 		return
 	var damage_dealt: int = result.get("hp_lost", 0)
-	_combat_log.add_event("%s poisoned for %d true damage" % [creature.definition.card_name, damage_dealt], "elements")
+	_combat_log.add_event("%s takes %d %s true damage" % [_cname(creature), damage_dealt, _celem(Constants.ElementType.POISON)], "elements", "poison")
 	if _floating_combat_text != null and damage_dealt > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
 		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#000000"), 0.9)
 	_refresh_all()
 
 func _on_sanguine_drain(creature: TCGCardInstance, drained: int) -> void:
-	_combat_log.add_event("%s drained %d max HP" % [creature.definition.card_name, drained], "elements")
+	_combat_log.add_event("%s %s-drained %d max HP" % [_cname(creature), _celem(Constants.ElementType.SANGUINE), drained], "elements", "drain")
 	if _floating_combat_text != null and drained > 0:
 		var pos: Vector2 = _game_board.get_card_global_center(creature)
 		_floating_combat_text.spawn_text(pos, str(drained), Color("#CC0022"), 0.9)
@@ -1621,7 +1660,7 @@ func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
 
 func _on_deckout(is_player: bool, damage: int) -> void:
 	var who: String = "You" if is_player else "Opponent"
-	_combat_log.add_event("%s take %d deckout damage!" % [who, damage], "error")
+	_combat_log.add_event("%s take %d deckout damage!" % [who, damage], "error", "deckout")
 	if _floating_combat_text != null:
 		var pos: Vector2 = _game_board.get_identity_global_center(is_player)
 		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
@@ -1641,14 +1680,14 @@ func _on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, 
 		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
 
 	var who: String = "Opponent" if target_is_player else "You"
-	_combat_log.add_event("%s hit %s for %d direct damage" % [
-		attacker.definition.card_name, who, damage], "combat")
+	_combat_log.add_event("%s hit %s for %d %s direct damage" % [
+		_cname(attacker), who, damage, _celem(element)], "combat", "attack")
 	_refresh_all()
 
 func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
 	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
-	_combat_log.add_event("%s is now %s" % [card.definition.card_name, state_label], "normal")
+	_combat_log.add_event("%s is now %s" % [_cname(card), state_label], "normal", "state")
 
 # ---------------------------------------------------------------------------
 # Floating text helpers
@@ -1779,7 +1818,7 @@ func _select_hand_card(hand_index: int) -> void:
 			var cost: int = card.get_spawn_cost()
 			if cost > match_manager.active_spawn_points:
 				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
-					cost, match_manager.active_spawn_points], "warning")
+					cost, match_manager.active_spawn_points], "warning", "warn")
 				_cancel_current_selection()
 				return
 			_highlight_empty_slots(Constants.BoardRow.BACK, true)
@@ -1789,7 +1828,7 @@ func _select_hand_card(hand_index: int) -> void:
 			var cost: int = card.get_spawn_cost()
 			if cost > match_manager.active_spawn_points:
 				_combat_log.add_event("Not enough spawn points (need %d, have %d)" % [
-					cost, match_manager.active_spawn_points], "warning")
+					cost, match_manager.active_spawn_points], "warning", "warn")
 				_cancel_current_selection()
 				return
 			_highlight_empty_slots(Constants.BoardRow.FRONT, true)
@@ -1801,7 +1840,7 @@ func _select_hand_card(hand_index: int) -> void:
 
 		Constants.CardClass.SPECIAL:
 			if match_manager.active_specials_played >= 1:
-				_combat_log.add_event("Already played a Special this turn", "warning")
+				_combat_log.add_event("Already played a Special this turn", "warning", "warn")
 				_cancel_current_selection()
 				return
 			# Unified flow: EVERY special goes through a targeting phase (matching the multiplayer
@@ -1857,7 +1896,7 @@ func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bo
 		_cancel_current_selection()
 		_refresh_after_action()
 	else:
-		_combat_log.add_event("Cannot spawn there", "warning")
+		_combat_log.add_event("Cannot spawn there", "warning", "warn")
 		_cancel_current_selection()
 
 func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
@@ -1890,7 +1929,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			_cancel_current_selection()
 			_refresh_after_action()
 		else:
-			_combat_log.add_event("Cannot play that special", "warning")
+			_combat_log.add_event("Cannot play that special", "warning", "warn")
 			_cancel_current_selection()
 		return
 
@@ -1913,7 +1952,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 						_cancel_current_selection()
 						_refresh_after_action()
 					else:
-						_combat_log.add_event("Cannot equip there", "warning")
+						_combat_log.add_event("Cannot equip there", "warning", "warn")
 						_cancel_current_selection()
 					return
 
@@ -1939,7 +1978,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			_cancel_current_selection()
 			_refresh_after_action()
 		else:
-			_combat_log.add_event("Cannot equip there", "warning")
+			_combat_log.add_event("Cannot equip there", "warning", "warn")
 			_cancel_current_selection()
 
 func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
@@ -2083,8 +2122,8 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
 	if valid_targets.is_empty():
-		_combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat")
-	_combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % attacker.definition.card_name, "combat")
+		_combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat", "target")
+	_combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % _cname(attacker), "combat", "select")
 
 func _deselect_attacker() -> void:
 	selected_attacker = null
@@ -2154,7 +2193,7 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 		_launch_sacrifice = null
 		_launch_attacker = null
 		_combat_log.add_event("LAUNCHER: %s launches %s for +%d bonus damage!" % [
-			attacker.definition.card_name, sacrifice.definition.card_name, bonus], "combat")
+			_cname(attacker), _cname(sacrifice), bonus], "combat", "launcher")
 		match_manager.request_launch_attack(attacker, attack_stance, sacrifice, target)
 	else:
 		match_manager.request_attack(attacker, attack_stance, target)
@@ -2239,8 +2278,8 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 		var valid_targets_rclick: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(creature, true)
 		if valid_targets_rclick.is_empty():
-			_combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat")
-		_combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % creature.definition.card_name, "combat")
+			_combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat", "target")
+		_combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % _cname(creature), "combat", "select")
 		_toggle_stance(creature)
 		call_deferred("_deferred_stance_refresh", creature)
 
@@ -2256,7 +2295,7 @@ func _toggle_stance(creature: TCGCardInstance) -> void:
 	else:
 		creature.switch_stance(Constants.Stance.ATTACK)
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
-	_combat_log.add_event("%s switched to %s stance" % [creature.definition.card_name, stance_name], "combat")
+	_combat_log.add_event("%s switched to %s stance" % [_cname(creature), stance_name], "combat", "stance")
 	# switch_stance fires no engine signal, so on the LAN host this is the only hook that tells the
 	# battle-view controller to push a fresh snapshot — otherwise the orientation flip stays invisible
 	# to guests/spectators until the next state-changing engine event. No-op in single-player.
@@ -2309,7 +2348,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			if can_opp:
 				_game_board.highlight_graveyard(false, "conjure")
 			if can_own or can_opp:
-				_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % attacker.definition.card_name, "combat")
+				_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % _cname(attacker), "combat", "hint")
 
 	# Recycle / Re-use: a RECYCLE (gear) or REUSE (gear + special) attacker may "attack" EITHER
 	# graveyard to return a card to hand. Highlight each graveyard holding a recyclable card — but
@@ -2326,7 +2365,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 				_game_board.highlight_graveyard(false, "conjure")
 			if r_own or r_opp:
 				var verb: String = "Re-use" if inc_special else "Recycle"
-				_combat_log.add_event("%s can attack a graveyard to %s a card" % [attacker.definition.card_name, verb], "combat")
+				_combat_log.add_event("%s can attack a graveyard to %s a card" % [_cname(attacker), verb], "combat", "hint")
 
 	for other: TCGCardInstance in _get_player_attackers():
 		if other != attacker:
@@ -2344,7 +2383,7 @@ func _on_launcher_choice_launch() -> void:
 	var enemies: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(launcher, true)
 	_game_board.highlight_valid_targets(enemies, "valid_target")
 	interaction_state = InteractionState.COMBAT_LAUNCHER_SACRIFICE
-	_combat_log.add_event("LAUNCHER: %s — click enemy (normal attack), red creature (sacrifice), or green creature (LAUNCHABLE)" % launcher.definition.card_name, "combat")
+	_combat_log.add_event("LAUNCHER: %s — click enemy (normal attack), red creature (sacrifice), or green creature (LAUNCHABLE)" % _cname(launcher), "combat", "launcher")
 
 ## Highlights sacrifice candidates (red) and LAUNCHABLE creatures (green) on the player's board.
 func _highlight_launch_candidates(launcher: TCGCardInstance) -> void:
@@ -2398,7 +2437,7 @@ func _handle_launcher_sacrifice_click(slot_index: int, is_front_row: bool, is_pl
 	_highlight_attacker_and_targets(_launch_attacker)
 	var sac_type: String = "LAUNCHABLE (survives)" if creature.has_keyword(&"LAUNCHABLE") else "sacrifice"
 	_combat_log.add_event("LAUNCHER: %s selected as %s — click an enemy to attack" % [
-		creature.definition.card_name, sac_type], "combat")
+		_cname(creature), sac_type], "combat", "launcher")
 
 ## Handles left-click during attack selection phase — toggles a creature's attack ON/OFF.
 func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
@@ -2413,7 +2452,7 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 	var is_on: bool = _attack_toggles[creature]
 
 	var stance_name: String = "ON" if is_on else "OFF"
-	_combat_log.add_event("%s attack toggled %s" % [creature.definition.card_name, stance_name], "combat")
+	_combat_log.add_event("%s attack toggled %s" % [_cname(creature), stance_name], "combat", "stance")
 
 	# Update visuals
 	_game_board.clear_all_highlights()
@@ -2464,7 +2503,7 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
 		total_damage += attacker.get_effective_attack() * attacker.combat_turns_remaining
 	_combat_log.add_event(
 		"%d creature(s) ready — click to toggle attacks, right-click for stance, End Turn to confirm (%d damage)" % [
-		attackers.size(), total_damage], "combat")
+		attackers.size(), total_damage], "combat", "combat")
 
 func _draw_attack_arrows() -> void:
 	if _attack_arrows_overlay == null:
@@ -2663,7 +2702,7 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 			_show_debug_player_editor()
 		else:
 			ai_enabled = not ai_enabled
-			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if ai_enabled else "OFF"), "warning")
+			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if ai_enabled else "OFF"), "warning", "debug")
 		return
 	if is_viewer:
 		_viewer_on_identity_clicked(p_is_player)
@@ -2680,7 +2719,7 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 				_cancel_current_selection()
 				_refresh_after_action()
 			else:
-				_combat_log.add_event("Cannot play that special", "warning")
+				_combat_log.add_event("Cannot play that special", "warning", "warn")
 				_cancel_current_selection()
 		return
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
@@ -2691,7 +2730,7 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 			_execute_player_attack(null)  # null target = direct damage
 		else:
 			# Board has creatures — can't bypass them; keep selection so player can pick a target
-			_combat_log.add_event("Can't attack player directly while creatures are in play", "warning")
+			_combat_log.add_event("Can't attack player directly while creatures are in play", "warning", "warn")
 	elif interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
 		pass  # Arrow preview already validated that board is empty
 	else:
@@ -2727,7 +2766,7 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
 		# doesn't waste the attack; the player can still switch and attack normally.
 		if not SpecialResolver.can_place_conjured_minion(match_manager.board_state, true):
-			_combat_log.add_event("Minion row is full — %s can't Conjure right now" % selected_attacker.definition.card_name, "warning")
+			_combat_log.add_event("Minion row is full — %s can't Conjure right now" % _cname(selected_attacker), "warning", "warn")
 			return
 		_open_conjure_select_menu(is_player)
 		return
@@ -2742,7 +2781,7 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
 		# waste the attack; the player can still switch and attack normally.
 		if not SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
-			_combat_log.add_event("Hand is full — %s can't Recycle right now" % selected_attacker.definition.card_name, "warning")
+			_combat_log.add_event("Hand is full — %s can't Recycle right now" % _cname(selected_attacker), "warning", "warn")
 			return
 		_open_recycle_select_menu(is_player)
 		return
@@ -3546,16 +3585,16 @@ func _on_dev_command(command: String) -> void:
 		"sandbox":
 			_toggle_sandbox_mode()
 		_:
-			_combat_log.add_event("DEBUG: unknown command \"%s\"" % command, "warning")
+			_combat_log.add_event("DEBUG: unknown command \"%s\"" % command, "warning", "debug")
 
 ## Toggles sandbox mode for this match. Gated: Dev Tools must be on, and it is never allowed on a
 ## multiplayer client (a guest / spectator viewer) — the host runs a real match so it's fine there.
 func _toggle_sandbox_mode() -> void:
 	if not DevTools.is_button_visible():
-		_combat_log.add_event("DEBUG: sandbox requires Dev Tools to be enabled (Mods → Dev Tools)", "warning")
+		_combat_log.add_event("DEBUG: sandbox requires Dev Tools to be enabled (Mods → Dev Tools)", "warning", "debug")
 		return
 	if is_viewer:
-		_combat_log.add_event("DEBUG: sandbox is unavailable on a multiplayer client", "warning")
+		_combat_log.add_event("DEBUG: sandbox is unavailable on a multiplayer client", "warning", "debug")
 		return
 	sandbox_mode = not sandbox_mode
 	if sandbox_mode:
@@ -3564,10 +3603,10 @@ func _toggle_sandbox_mode() -> void:
 		_combat_log.add_event(
 			"DEBUG: Sandbox ON — Ctrl+Click: a creature slot to spawn/edit, your deck to add to hand, "
 			+ "a graveyard to resurrect, your face to edit the player square, the enemy face to toggle AI",
-			"warning")
+			"warning", "debug")
 	else:
 		_close_debug_menus()
-		_combat_log.add_event("DEBUG: Sandbox OFF", "warning")
+		_combat_log.add_event("DEBUG: Sandbox OFF", "warning", "debug")
 
 ## Once sandbox is engaged, this match must not pay out or record stats (mirroring the old dedicated
 ## Sandbox mode) so the dev tool can't farm doubloons or pollute lifetime stats. The effect sticks
@@ -3703,12 +3742,12 @@ func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bo
 	var row: Constants.BoardRow = Constants.BoardRow.FRONT if is_front else Constants.BoardRow.BACK
 	var placed: bool = match_manager.board_state.place_creature(instance, row, slot, is_player)
 	if not placed:
-		_combat_log.add_event("DEBUG: Cannot spawn there — slot occupied or invalid", "warning")
+		_combat_log.add_event("DEBUG: Cannot spawn there — slot occupied or invalid", "warning", "debug")
 		return
 
 	_game_board.refresh_full_board()
 	_combat_log.add_event("DEBUG: Spawned %s at %s row slot %d" % [
-		card_def.card_name, "front" if is_front else "back", slot], "warning")
+		_cdef(card_def), "front" if is_front else "back", slot], "warning", "debug")
 	_close_debug_menus()
 
 func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
@@ -3719,7 +3758,7 @@ func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
 	# so the sandbox add appears to do nothing.
 	_refresh_hand()
 	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Added %s to hand" % card_def.card_name, "warning")
+	_combat_log.add_event("DEBUG: Added %s to hand" % _cdef(card_def), "warning", "debug")
 	_close_debug_menus()
 
 ## Sandbox player editor: apply the edited name and HP to the player's identity square.
@@ -3733,7 +3772,7 @@ func _on_player_edited(new_name: String, current_hp: int, max_hp: int) -> void:
 	if new_name.strip_edges() != "":
 		_game_board.set_side_identity(true, new_name, &"")
 	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Player square updated (%d/%d HP)" % [current_hp, max_hp], "warning")
+	_combat_log.add_event("DEBUG: Player square updated (%d/%d HP)" % [current_hp, max_hp], "warning", "debug")
 	_close_debug_menus()
 
 ## Sandbox player editor: a profile-picture card was picked — apply its art to the player square
@@ -3752,12 +3791,12 @@ func _on_sandbox_resurrect(card_def: CardDefinition, as_undead: bool) -> void:
 	var side_is_player: bool = _conjure_source_is_player
 	var cc: Constants.CardClass = card_def.card_class
 	if cc != Constants.CardClass.ICON and cc != Constants.CardClass.MINION:
-		_combat_log.add_event("DEBUG: Only Icons and Minions can be resurrected", "warning")
+		_combat_log.add_event("DEBUG: Only Icons and Minions can be resurrected", "warning", "debug")
 		return
 	var row: Constants.BoardRow = Constants.BoardRow.FRONT if cc == Constants.CardClass.MINION else Constants.BoardRow.BACK
 	var slot: int = board.get_first_empty_slot(side_is_player, row)
 	if slot < 0:
-		_combat_log.add_event("DEBUG: No empty %s slot to resurrect into" % ("front" if row == Constants.BoardRow.FRONT else "back"), "warning")
+		_combat_log.add_event("DEBUG: No empty %s slot to resurrect into" % ("front" if row == Constants.BoardRow.FRONT else "back"), "warning", "debug")
 		return
 
 	# Pull the matching instance out of that graveyard (defensive: skip if it's already gone).
@@ -3779,12 +3818,12 @@ func _on_sandbox_resurrect(card_def: CardDefinition, as_undead: bool) -> void:
 	inst.creature_state = Constants.CreatureState.AWAKE
 	inst.turns_until_active = 0
 	if not board.place_creature(inst, row, slot, side_is_player):
-		_combat_log.add_event("DEBUG: Couldn't place the resurrected creature", "warning")
+		_combat_log.add_event("DEBUG: Couldn't place the resurrected creature", "warning", "debug")
 		return
 
 	var who: String = "your" if side_is_player else "the opponent's"
 	var verb: String = "Necromancy (Undead)" if as_undead else "Regrowth (Living)"
-	_combat_log.add_event("DEBUG: %s — raised %s on %s side" % [verb, card_def.card_name, who], "warning")
+	_combat_log.add_event("DEBUG: %s — raised %s on %s side" % [verb, _cdef(card_def), who], "warning", "debug")
 	_close_conjure_menu()
 	_game_board.refresh_full_board()
 
@@ -3795,7 +3834,7 @@ func _on_creature_edited() -> void:
 func _on_creature_destroyed(creature: TCGCardInstance) -> void:
 	match_manager.board_state.move_to_graveyard(creature)
 	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Destroyed %s" % creature.definition.card_name, "warning")
+	_combat_log.add_event("DEBUG: Destroyed %s" % _cname(creature), "warning", "debug")
 	_close_debug_menus()
 
 ## Lays a sandbox card-browser popup out as a left filter column (20%) + the card grid (80%),
