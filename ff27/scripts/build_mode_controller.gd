@@ -85,8 +85,11 @@ const PLACE_SCALE_MAX: float = 4.0
 const PLACE_SCALE_STEP: float = 1.15
 
 ## Ground-pinning footprint sample density (per axis). Placed objects are seated at the
-## LOWEST terrain height sampled across this grid under their footprint, so they bed
-## firmly into slopes instead of floating on the high side.
+## HIGHEST terrain height sampled across this grid under their footprint — the surface
+## point a falling object first contacts (gravity) and the point that must clear the
+## ground so nothing stays buried (buoyancy). Seating at the lowest point instead would
+## let raised terrain bulge up through the object (submerged) and leave it floating over
+## dug-out hollows.
 const FOOTPRINT_SAMPLES: int = 5
 
 ## Whether build mode is currently engaged. Read by OverworldController so the
@@ -719,24 +722,27 @@ func _raycast_terrain() -> Dictionary:
 	return _camera.get_world_3d().direct_space_state.intersect_ray(query)
 
 
-## Plants `node` on the terrain at `ground_pos`'s X/Z. Rather than resting the object's
-## bottom on the single point under its origin, it samples the terrain height across the
-## object's whole footprint and seats the bottom at the LOWEST sampled height — so on a
-## slope the object beds firmly into the hillside (its uphill side buried, its lowest edge
-## flush) instead of leaving part of it floating. Falls back to `ground_pos.y` (the ray
-## hit) when there's no terrain reference.
+## Plants `node` on the terrain at `ground_pos`'s X/Z so it settles onto the surface like
+## a body under gravity that's also buoyed out of the ground. It samples the terrain height
+## across the object's whole footprint and seats the bottom at the HIGHEST sampled height:
+## that is the first surface a falling object would contact (so a floating object is pulled
+## down to rest on the ground) and the point that must clear the surface for nothing to
+## remain buried (so a submerged object is buoyed up). Falls back to `ground_pos.y` (the
+## ray hit) when there's no terrain reference.
 func _anchor_to_ground(node: Node3D, ground_pos: Vector3) -> void:
 	var local: AABB = _local_visual_aabb(node)
 	var bottom_edge: float = local.position.y * node.scale.y
-	var ground_y: float = _lowest_ground_under(ground_pos.x, ground_pos.z, local, node.scale, ground_pos.y)
+	var ground_y: float = _highest_ground_under(ground_pos.x, ground_pos.z, local, node.scale, ground_pos.y)
 	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge, ground_pos.z)
 
 
-## Lowest terrain height sampled across an object's footprint, centred on world (cx, cz).
-## `local` is the object's pre-scale visual AABB and `node_scale` its scale, used to size
-## the footprint and offset it to the mesh centre. Returns `fallback_y` when no terrain is
-## available (or the asset has no meshes).
-func _lowest_ground_under(cx: float, cz: float, local: AABB, node_scale: Vector3, fallback_y: float) -> float:
+## Highest terrain height sampled across an object's footprint, centred on world (cx, cz).
+## This is the surface the object rests on: gravity drops it until its bottom meets the
+## tallest point beneath it, and buoyancy lifts it until that point clears the ground, so
+## the object never sinks below the surface. `local` is the object's pre-scale visual AABB
+## and `node_scale` its scale, used to size the footprint and offset it to the mesh centre.
+## Returns `fallback_y` when no terrain is available (or the asset has no meshes).
+func _highest_ground_under(cx: float, cz: float, local: AABB, node_scale: Vector3, fallback_y: float) -> float:
 	if _terrain == null or local.size == Vector3.ZERO:
 		return fallback_y
 	var half_x: float = local.size.x * 0.5 * node_scale.x
@@ -744,19 +750,20 @@ func _lowest_ground_under(cx: float, cz: float, local: AABB, node_scale: Vector3
 	# The mesh footprint may be offset from the node origin; sample under the actual extent.
 	var off_x: float = (local.position.x + local.size.x * 0.5) * node_scale.x
 	var off_z: float = (local.position.z + local.size.z * 0.5) * node_scale.z
-	var lowest: float = INF
+	var highest: float = -INF
 	for ix in range(FOOTPRINT_SAMPLES):
 		var u: float = (float(ix) / float(FOOTPRINT_SAMPLES - 1) * 2.0 - 1.0) if FOOTPRINT_SAMPLES > 1 else 0.0
 		for iz in range(FOOTPRINT_SAMPLES):
 			var v: float = (float(iz) / float(FOOTPRINT_SAMPLES - 1) * 2.0 - 1.0) if FOOTPRINT_SAMPLES > 1 else 0.0
 			var h: float = _terrain.get_height_at(cx + off_x + u * half_x, cz + off_z + v * half_z)
-			if h < lowest:
-				lowest = h
-	return lowest if lowest != INF else fallback_y
+			if h > highest:
+				highest = h
+	return highest if highest != -INF else fallback_y
 
 
-## Re-pins every hand-placed object to the current terrain height under its footprint.
-## Called after a sculpt/flatten edit so props stay seated on (not clipped into or
+## Re-pins every hand-placed object to the current terrain surface under its footprint:
+## floating props are pulled down onto the ground and submerged ones are buoyed up to the
+## surface. Called after a sculpt/flatten edit so props stay seated on (not clipped into or
 ## floating above) the ground that was just reshaped.
 func _reanchor_all_placements() -> void:
 	if _spawn_root == null:
