@@ -21,6 +21,7 @@ signal map_load_completed(map_id: StringName)
 ## map_id -> scene path. Author additional maps here, or call register_map_scene() at runtime.
 @export var map_scenes: Dictionary = {
 	&"festival": "res://ff27/scenes/maps/map_festival.tscn",
+	&"plaza": "res://ff27/scenes/maps/map_plaza.tscn",
 }
 
 ## Id of the map currently loaded under the container.

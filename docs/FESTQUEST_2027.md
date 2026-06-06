@@ -64,6 +64,18 @@ override, else the shell default is used). Build layouts and the saved game are 
 `map_id`, so a load returns to the correct map before player/world state is restored.
 Triggering is API-only — call `load_map()` from a portal, gate, or scripted event.
 
+### Portal (test harness for the swap)
+
+`scenes/portal.tscn` / `portal.gd` (`class_name Portal`) is a circular walk-through gateway: a
+vertical glowing torus ring + spinning membrane over an `Area3D` trigger (`collision_mask = 1`,
+catching the player). On entry it defers `MapRouter.load_map(target_map_id, target_spawn)`
+(deferred so it doesn't free its own map mid-signal); an `arm_delay` stops a freshly-arrived
+player bouncing straight back. A round trip ships in-game: the festival map holds a portal to
+`plaza`, and `scenes/maps/map_plaza.tscn` (`plaza_map.gd`, `class_name PlazaMap`) is a second
+map that reuses the same terrain/world-builder but supplies a **code-built recoloured
+`MapDefinition`** (teal ground) so the swap is unmistakable, with a portal back to `festival`.
+Walk through a ring to swap; the HUD, compass, day/night, and player controller stay synced.
+
 ### Legacy script layout
 
 ```
