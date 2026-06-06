@@ -22,6 +22,18 @@ var _color_grid: Array = []
 ## World-space distance between adjacent cell centers, derived from ZoneData.
 var _cell_spacing: float = 0.0
 
+## Runtime sculpting state. _base_positions / _base_colors hold the undeformed
+## surface (vertices in row-major order: index = z_idx * (RESOLUTION+1) + x_idx);
+## _height_offsets stores the per-vertex Y delta applied by the build-mode sculpt
+## tool. The visual mesh and its trimesh collision are both rebuilt from
+## base + offsets on every edit, so collision never drifts from what is drawn.
+const SCULPT_OFFSET_LIMIT: float = 300.0  # clamp on per-vertex deformation (world units)
+var _mesh_instance: MeshInstance3D = null
+var _col_shape: CollisionShape3D = null
+var _base_positions: PackedVector3Array = PackedVector3Array()
+var _base_colors: PackedColorArray = PackedColorArray()
+var _height_offsets: PackedFloat32Array = PackedFloat32Array()
+
 func _ready() -> void:
 	_build_zone_grids()
 	_generate_terrain()
@@ -48,20 +60,49 @@ func _build_zone_grids() -> void:
 	_cell_spacing = ZoneData.get_cell_center(8).x - ZoneData.get_cell_center(9).x
 
 func _generate_terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
 	var verts_per_side: int = RESOLUTION + 1
 
-	# Build vertices: z_idx=0 → north edge (z=0), z_idx=RESOLUTION → south edge (z=-120).
+	# Cache the undeformed surface so the sculpt tool can rebuild from a stable base.
+	# z_idx=0 → north edge (z=0), z_idx=RESOLUTION → south edge.
+	_base_positions = PackedVector3Array()
+	_base_colors = PackedColorArray()
 	for z_idx in range(verts_per_side):
 		for x_idx in range(verts_per_side):
 			var x: float = float(x_idx) * WORLD_SIZE / float(RESOLUTION)
 			var z: float = -float(z_idx) * WORLD_SIZE / float(RESOLUTION)
-			var y: float = _sample_elevation(x, z)
-			var color: Color = _sample_color(x, z)
-			st.set_color(color)
-			st.add_vertex(Vector3(x, y, z))
+			_base_positions.append(Vector3(x, _sample_elevation(x, z), z))
+			_base_colors.append(_sample_color(x, z))
+
+	_height_offsets = PackedFloat32Array()
+	_height_offsets.resize(_base_positions.size())
+	_height_offsets.fill(0.0)
+
+	_mesh_instance = MeshInstance3D.new()
+	_mesh_instance.name = "TerrainMesh"
+	add_child(_mesh_instance)
+
+	var static_body := StaticBody3D.new()
+	static_body.name = "TerrainBody"
+	add_child(static_body)
+
+	_col_shape = CollisionShape3D.new()
+	static_body.add_child(_col_shape)
+
+	_rebuild_surface()
+
+## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
+## current _height_offsets. Runs once at startup and after every sculpt edit; both
+## the drawn mesh and the collision shape are committed from the same vertex data so
+## they can never drift apart.
+func _rebuild_surface() -> void:
+	var verts_per_side: int = RESOLUTION + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		st.set_color(_base_colors[i])
+		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i], base.z))
 
 	# Build triangle indices (two triangles per quad, consistent winding).
 	for z_idx in range(RESOLUTION):
@@ -79,24 +120,11 @@ func _generate_terrain() -> void:
 
 	st.generate_normals()
 	var array_mesh: ArrayMesh = st.commit()
+	array_mesh.surface_set_material(0, preload("res://ff27/materials/toon_terrain.tres"))
+	_mesh_instance.mesh = array_mesh
 
-	var mat: ShaderMaterial = preload("res://ff27/materials/toon_terrain.tres")
-	array_mesh.surface_set_material(0, mat)
-
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "TerrainMesh"
-	mesh_instance.mesh = array_mesh
-	add_child(mesh_instance)
-
-	# Collision must be built from array_mesh AFTER st.commit() so all vertex positions are final.
-	# create_trimesh_shape() mirrors the visual mesh exactly — no sync drift possible.
-	var static_body := StaticBody3D.new()
-	static_body.name = "TerrainBody"
-	add_child(static_body)
-
-	var col_shape := CollisionShape3D.new()
-	col_shape.shape = array_mesh.create_trimesh_shape()
-	static_body.add_child(col_shape)
+	# create_trimesh_shape() mirrors the freshly committed mesh exactly — no sync drift.
+	_col_shape.shape = array_mesh.create_trimesh_shape()
 
 ## Returns bilinearly interpolated elevation for world position (x, z).
 func _sample_elevation(x: float, z: float) -> float:
@@ -178,3 +206,60 @@ func _add_boundary_walls() -> void:
 		box.size = entry[1]
 		col.shape = box
 		body.add_child(col)
+
+# ── Runtime sculpting ──────────────────────────────────────────────────────────
+
+## Deforms the terrain around world position `center` within `radius` (world units),
+## adding `delta_height` at the brush centre and easing smoothly to zero at the rim.
+## Positive raises the ground, negative carves it down. Rebuilds mesh + collision.
+func sculpt(center: Vector3, radius: float, delta_height: float) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var dx: float = base.x - center.x
+		var dz: float = base.z - center.z
+		var dist: float = sqrt(dx * dx + dz * dz)
+		if dist > radius:
+			continue
+		# Smoothstep falloff: full strength at the centre, easing to nothing at the rim.
+		var t: float = 1.0 - dist / radius
+		var falloff: float = t * t * (3.0 - 2.0 * t)
+		var updated: float = clampf(
+			_height_offsets[i] + delta_height * falloff,
+			-SCULPT_OFFSET_LIMIT, SCULPT_OFFSET_LIMIT
+		)
+		if updated != _height_offsets[i]:
+			_height_offsets[i] = updated
+			changed = true
+	if changed:
+		_rebuild_surface()
+
+## Grid subdivisions per axis — stamped alongside saved offsets so a load can refuse
+## data authored against a different resolution.
+func get_sculpt_resolution() -> int:
+	return RESOLUTION
+
+## True when the terrain has been deformed from its generated baseline. Lets the
+## save pipeline skip writing an all-zero offset array when nothing was sculpted.
+func has_sculpt_edits() -> bool:
+	for v: float in _height_offsets:
+		if v != 0.0:
+			return true
+	return false
+
+## Returns a copy of the per-vertex height offsets for persistence.
+func get_height_offsets() -> PackedFloat32Array:
+	return _height_offsets.duplicate()
+
+## Restores previously saved height offsets and rebuilds the surface. Mismatched
+## data (different grid size) is ignored with a warning rather than corrupting the mesh.
+func apply_height_offsets(offsets: PackedFloat32Array, resolution: int) -> void:
+	if _base_positions.is_empty():
+		return
+	if resolution != RESOLUTION or offsets.size() != _height_offsets.size():
+		push_warning("TerrainGenerator: saved sculpt data doesn't match current grid — ignoring.")
+		return
+	_height_offsets = offsets.duplicate()
+	_rebuild_surface()
