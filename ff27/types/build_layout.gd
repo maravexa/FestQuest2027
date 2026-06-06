@@ -17,6 +17,13 @@ extends Resource
 @export var terrain_offsets: PackedFloat32Array = PackedFloat32Array()
 @export var terrain_resolution: int = 0
 
+## Per-vertex terrain colours authored with the build-mode ground-paint tool, plus the
+## grid resolution they were captured at. Applied to TerrainGenerator on restore; empty
+## when the terrain was never painted. Stored independently of the sculpt offsets so
+## height and colour edits round-trip separately.
+@export var terrain_paint_colors: PackedColorArray = PackedColorArray()
+@export var terrain_paint_resolution: int = 0
+
 ## Build-order indices of WorldBuilder-spawned scenery the player removed with the
 ## Delete tool. WorldBuilder regenerates its world deterministically every launch, so
 ## these ids are replayed after it rebuilds to keep the removed objects gone.
