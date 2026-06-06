@@ -12,8 +12,10 @@
 ##   scale     float       — uniform scale applied on spawn, matching WorldBuilder.
 ##   category  StringName  — which build-menu tab the entry files under
 ##                           (&"object", &"terrain", or &"npc"; defaults to object).
-##   tool      StringName  — present only for tools (sculpt / delete); these carry no
-##                           scene and act on the world instead of spawning a prop.
+##   tool      StringName  — present only for tools (sculpt / delete / paint); these
+##                           carry no scene and act on the world instead of spawning a prop.
+##   paint_color Color     — paint-tool only: the ground colour this swatch brushes onto
+##                           the terrain's vertex colours.
 ##   guild / barks         — NPC-only: drives guild colour + cycling dialogue.
 class_name SceneAssetRegistry
 extends RefCounted
@@ -29,6 +31,9 @@ const CATEGORY_NPC: StringName = &"npc"
 const TOOL_SCULPT: StringName = &"sculpt"
 const TOOL_FLATTEN: StringName = &"flatten"
 const TOOL_DELETE: StringName = &"delete"
+## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours instead
+## of deforming its height. Each paint swatch is its own entry, distinguished by paint_color.
+const TOOL_PAINT: StringName = &"paint"
 
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
@@ -56,6 +61,16 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": TOOL_SCULPT, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"terrain_flatten", "name": "Plane Normalizer", "tool": TOOL_FLATTEN, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
+
+	# ── Ground paint ───────────────────────────────────────────────────────────
+	# Paint tools rather than props: each brushes its swatch colour onto the terrain's
+	# vertex colours under the cursor. They share the "Terrain" tab but file under its own
+	# "Ground Paint" section (see BuildModeController._is_paint).
+	{"id": &"paint_sand", "name": "Sand", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.82, 0.72, 0.52)},
+	{"id": &"paint_grass", "name": "Grass", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.34, 0.55, 0.26)},
+	{"id": &"paint_dirt", "name": "Dirt", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.45, 0.32, 0.20)},
+	{"id": &"paint_stone", "name": "Stone", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.50, 0.50, 0.52)},
+	{"id": &"paint_snow", "name": "Snow", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.95, 0.96, 1.0)},
 
 	# ── NPCs ─────────────────────────────────────────────────────────────────
 	# Placed like props but, unlike props, they KEEP their NPCInteractable script so the

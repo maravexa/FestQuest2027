@@ -51,7 +51,7 @@ Placed objects are seated by `_anchor_to_ground`, which samples the terrain heig
 The Tab-toggled palette is a `TabContainer` with three tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
 
 - **Objects** — the props (barrel, trees, rock, bench, etc.).
-- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`).
+- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`), plus a dedicated **Ground Paint** section of colour swatches (see below). The tab content is a single scroll holding two labelled sections — *Sculpt Tools* and *Ground Paint* — separated by a divider (`BuildModeController._wrap_terrain_scroll`); a cell files under Ground Paint when its entry is a paint tool (`_is_paint`), otherwise under Sculpt Tools.
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
 
 ### NPC spawning
@@ -74,6 +74,16 @@ The **Terrain** tab also includes a **Plane Normalizer** (shown as a flat green 
 - **Hold Left** eases every terrain vertex inside the square toward the surface height under the cursor, converging the patch to a flat pad (held over ~0.5s). Driven continuously from `_process`.
 - **Scroll wheel** scales the square's half-width (shares `_brush_radius` with the sculpt brush); a thin flat slab ghost previews the square footprint.
 - `TerrainGenerator.flatten(center, half_extent, target_y, strength)` lerps each in-square vertex's `_height_offsets` toward the offset that lands it on `target_y` (hard square, no falloff), then rebuilds mesh + collision. It shares the same `SCULPT_OFFSET_LIMIT` clamp and persists through the same `terrain_offsets` pipeline as the sculpt tool.
+
+### Ground Paint tool
+
+The **Terrain** tab's **Ground Paint** section holds one swatch per ground colour. Like the brush tools they carry no scene — instead of spawning a prop they recolour the terrain's per-vertex colours under the cursor (the toon terrain material draws `use_vertex_color`):
+
+- Five starter swatches ship in `SceneAssetRegistry` (`"tool": TOOL_PAINT`, each with a `paint_color`): **Sand** (tan), **Grass** (green), **Dirt** (brown), **Stone** (grey), **Snow** (white). Adding a colour is one new `ASSETS` entry.
+- **Hold Left** paints; the brush eases every vertex in range toward the swatch colour, converging the patch to it as the button is held. Driven continuously from `_process`.
+- **Scroll wheel** scales the brush radius (shares `_brush_radius` with the sculpt/flatten brushes); the dome ghost previews the footprint and is tinted with the active swatch colour so the ground colour about to be applied is obvious. Palette thumbnails are flat tiles in the swatch colour.
+- `TerrainGenerator.paint(center, radius, color, strength)` applies a smoothstep falloff (full at centre, easing to the rim) times a 0–1 per-call blend weight, lerping each in-range vertex colour toward `color`, then rebuilds the surface. It touches colour only — heights (and therefore placement anchoring) are untouched.
+- Painting persists through the same build-layout pipeline, stored independently of the sculpt height offsets: `BuildLayout.terrain_paint_colors` / `terrain_paint_resolution` in the `.tres`, or a `"terrain_paint"` block (`resolution` + a flat r,g,b triple per vertex) in the user JSON. Restored via `TerrainGenerator.apply_vertex_colors()`, which rejects data that doesn't match the current grid resolution.
 
 ### Delete tool
 

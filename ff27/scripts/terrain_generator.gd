@@ -33,6 +33,10 @@ var _col_shape: CollisionShape3D = null
 var _base_positions: PackedVector3Array = PackedVector3Array()
 var _base_colors: PackedColorArray = PackedColorArray()
 var _height_offsets: PackedFloat32Array = PackedFloat32Array()
+## Live per-vertex colours drawn by the mesh. Starts as a copy of _base_colors (the
+## procedural zone blend) and is mutated by the build-mode ground-paint tool. Persisted
+## independently of the sculpt height offsets through the build-layout pipeline.
+var _vertex_colors: PackedColorArray = PackedColorArray()
 
 func _ready() -> void:
 	_build_zone_grids()
@@ -77,6 +81,9 @@ func _generate_terrain() -> void:
 	_height_offsets.resize(_base_positions.size())
 	_height_offsets.fill(0.0)
 
+	# Painting starts from the procedural colours; the paint tool mutates this copy.
+	_vertex_colors = _base_colors.duplicate()
+
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
 	add_child(_mesh_instance)
@@ -101,7 +108,7 @@ func _rebuild_surface() -> void:
 
 	for i in range(_base_positions.size()):
 		var base: Vector3 = _base_positions[i]
-		st.set_color(_base_colors[i])
+		st.set_color(_vertex_colors[i])
 		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i], base.z))
 
 	# Build triangle indices (two triangles per quad, consistent winding).
@@ -261,6 +268,57 @@ func flatten(center: Vector3, half_extent: float, target_y: float, strength: flo
 			changed = true
 	if changed:
 		_rebuild_surface()
+
+## Brushes `color` onto the terrain's vertex colours around world position `center`
+## within `radius` (world units). `strength` is a 0–1 per-call blend weight; combined
+## with a smoothstep falloff (full at the centre, easing to nothing at the rim) each
+## in-range vertex eases toward `color`, so a held brush converges the patch to the
+## swatch colour. Only mutates colour — height is untouched — and rebuilds the surface.
+func paint(center: Vector3, radius: float, color: Color, strength: float) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var s: float = clampf(strength, 0.0, 1.0)
+	if s <= 0.0:
+		return
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var dx: float = base.x - center.x
+		var dz: float = base.z - center.z
+		var dist: float = sqrt(dx * dx + dz * dz)
+		if dist > radius:
+			continue
+		var t: float = 1.0 - dist / radius
+		var falloff: float = t * t * (3.0 - 2.0 * t)
+		var blended: Color = _vertex_colors[i].lerp(color, s * falloff)
+		if not blended.is_equal_approx(_vertex_colors[i]):
+			_vertex_colors[i] = blended
+			changed = true
+	if changed:
+		_rebuild_surface()
+
+## True when the terrain's vertex colours have been painted away from the procedural
+## baseline. Lets the save pipeline skip writing an unchanged colour array.
+func has_paint_edits() -> bool:
+	for i in range(_vertex_colors.size()):
+		if not _vertex_colors[i].is_equal_approx(_base_colors[i]):
+			return true
+	return false
+
+## Returns a copy of the live per-vertex colours for persistence.
+func get_vertex_colors() -> PackedColorArray:
+	return _vertex_colors.duplicate()
+
+## Restores previously saved vertex colours and rebuilds the surface. Mismatched data
+## (different grid size) is ignored with a warning rather than corrupting the mesh.
+func apply_vertex_colors(colors: PackedColorArray, resolution: int) -> void:
+	if _base_positions.is_empty():
+		return
+	if resolution != RESOLUTION or colors.size() != _vertex_colors.size():
+		push_warning("TerrainGenerator: saved paint data doesn't match current grid — ignoring.")
+		return
+	_vertex_colors = colors.duplicate()
+	_rebuild_surface()
 
 ## Grid subdivisions per axis — stamped alongside saved offsets so a load can refuse
 ## data authored against a different resolution.

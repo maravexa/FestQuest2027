@@ -29,6 +29,9 @@ const FLATTEN_TOOL_ID: StringName = SceneAssetRegistry.TOOL_FLATTEN
 ## Delete tool: highlights the object under the cursor in translucent red and removes it
 ## on left-click. Carries no scene — it acts on existing placements and world scenery.
 const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
+## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours (Hold
+## Left). Carries no scene; the swatch colour comes from each entry's paint_color.
+const PAINT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PAINT
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
 const NPC_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_NPC
@@ -44,6 +47,9 @@ const BRUSH_STRENGTH: float = 45.0        # world units of height change per sec
 ## Plane Normalizer convergence rate: a per-second lerp factor toward the target height
 ## (scaled by frame delta, then clamped to 0–1), so a held flatten settles in ~0.5s.
 const FLATTEN_STRENGTH: float = 6.0
+## Ground-paint convergence rate: a per-second blend weight toward the swatch colour
+## (scaled by frame delta, then clamped to 0–1), so a held brush settles in well under 1s.
+const PAINT_STRENGTH: float = 8.0
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -253,6 +259,8 @@ func _process(delta: float) -> void:
 			_sculpt_at_cursor(delta, -1.0)
 	elif _is_flatten(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_flatten_at_cursor(delta)
+	elif _is_paint(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_paint_at_cursor(delta)
 
 
 ## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
@@ -267,10 +275,24 @@ func _is_flatten(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == FLATTEN_TOOL_ID
 
 
-## True for either terrain brush (sculpt or flatten). Both share the cursor footprint
+## True when the asset at `index` is a ground-paint swatch — it has no scene and brushes
+## its paint_color onto the terrain's vertex colours instead of spawning a prop.
+func _is_paint(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == PAINT_TOOL_ID
+
+
+## True for any terrain brush (sculpt, flatten or paint). All share the cursor footprint
 ## ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click" path.
 func _is_brush(index: int) -> bool:
-	return _is_sculpt(index) or _is_flatten(index)
+	return _is_sculpt(index) or _is_flatten(index) or _is_paint(index)
+
+
+## The swatch colour a paint tool brushes onto the terrain. White when the entry carries
+## no paint_color (shouldn't happen for a paint tool, but keeps callers total).
+func _paint_color_of(index: int) -> Color:
+	if index < 0:
+		return Color.WHITE
+	return ASSETS[index].get("paint_color", Color.WHITE)
 
 
 ## True when the asset at `index` is the delete tool — it has no scene and removes
@@ -311,6 +333,18 @@ func _flatten_at_cursor(delta: float) -> void:
 	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
 	# Keep placements seated on the levelled pad rather than clipped or floating.
 	_reanchor_all_placements()
+
+
+## Applies one frame of ground paint under the cursor: eases the terrain's vertex colours
+## inside the brush radius toward the selected swatch colour. Colour-only — no re-anchoring
+## is needed since heights are untouched.
+func _paint_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * delta)
 
 
 func _adjust_brush_radius(amount: float) -> void:
@@ -529,9 +563,25 @@ func _make_brush_ghost() -> Node3D:
 		sphere.radius = 1.0
 		sphere.height = 2.0
 		inst.mesh = sphere
-	inst.material_override = _ghost_material
+	# The paint brush previews its swatch colour so the active ground colour is obvious;
+	# the sculpt/flatten brushes use the shared cyan ghost material.
+	if _is_paint(_selected_index):
+		inst.material_override = _make_paint_ghost_material(_paint_color_of(_selected_index))
+	else:
+		inst.material_override = _ghost_material
 	_scale_brush_ghost_node(inst)
 	return inst
+
+
+## Builds a translucent, unshaded material in the paint swatch colour for the paint
+## brush's footprint dome, so the player sees which ground colour is about to be applied.
+func _make_paint_ghost_material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.5)
+	return mat
 
 
 func _scale_brush_ghost() -> void:
@@ -789,6 +839,17 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 	if entry.get("tool", &"") == DELETE_TOOL_ID:
 		return _make_x_icon()
 
+	# A paint swatch shows a flat tile in its ground colour — an unmistakable colour chip.
+	if entry.get("tool", &"") == PAINT_TOOL_ID:
+		var swatch := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(1.0, 0.16, 1.0)
+		swatch.mesh = box
+		var swatch_mat := StandardMaterial3D.new()
+		swatch_mat.albedo_color = entry.get("paint_color", Color.WHITE)
+		swatch.material_override = swatch_mat
+		return swatch
+
 	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
 	# Strip scripts before entering the tree so a scripted asset (the chest, or an
 	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
@@ -941,18 +1002,24 @@ func _build_ui() -> void:
 	# Focus-less so the Tab key (which now toggles the palette) is never consumed by the
 	# tab bar's focus navigation and falls through to _unhandled_input.
 	tabs.focus_mode = Control.FOCUS_NONE
+	# The Terrain tab is split into two labelled sections: the sculpt/level/delete tools,
+	# and a dedicated "Ground Paint" section of colour swatches.
 	var objects_grid := _make_palette_grid()
-	var terrain_grid := _make_palette_grid()
+	var terrain_tools_grid := _make_palette_grid()
+	var terrain_paint_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
 	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
-	tabs.add_child(_wrap_palette_scroll(terrain_grid, "Terrain"))
+	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
 		match _category_of(i):
 			TERRAIN_CATEGORY:
-				terrain_grid.add_child(_build_palette_cell(i))
+				if _is_paint(i):
+					terrain_paint_grid.add_child(_build_palette_cell(i))
+				else:
+					terrain_tools_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
 			_:
@@ -985,6 +1052,37 @@ func _wrap_palette_scroll(grid: GridContainer, tab_name: String) -> ScrollContai
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(grid)
 	return scroll
+
+
+## The Terrain tab: a single scroll holding two labelled sections — the sculpt/level/delete
+## tools, and the "Ground Paint" colour swatches — stacked in a column with a divider. The
+## scroll is named "Terrain" so the TabContainer titles the tab from it.
+func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Terrain"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	col.add_child(_make_section_header("Sculpt Tools"))
+	col.add_child(tools_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Ground Paint"))
+	col.add_child(paint_grid)
+
+	scroll.add_child(col)
+	return scroll
+
+
+## A small section heading used inside a palette tab to separate its groups of cells.
+func _make_section_header(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override("font_color", Color(0.55, 0.8, 0.95))
+	return label
 
 
 ## One palette entry: a square preview button with the asset name beneath it.
@@ -1044,6 +1142,8 @@ func _update_status() -> void:
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
 		_status_label.text = "PLANE NORMALIZER  •  Hold Left: flatten to cursor height  •  Scroll: square size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
+	elif _is_paint(_selected_index):
+		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius)]
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	else:
@@ -1140,6 +1240,11 @@ func _save_layout_resource(placements: Array) -> bool:
 		layout.terrain_offsets = _terrain.get_height_offsets()
 		layout.terrain_resolution = _terrain.get_sculpt_resolution()
 
+	# Capture any ground the paint tool has recoloured so it ships with the layout.
+	if _terrain and _terrain.has_paint_edits():
+		layout.terrain_paint_colors = _terrain.get_vertex_colors()
+		layout.terrain_paint_resolution = _terrain.get_sculpt_resolution()
+
 	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
 	layout.deleted_world_ids = _deleted_world_ids_array()
 
@@ -1174,6 +1279,19 @@ func _save_layout_json(placements: Array) -> bool:
 		data["terrain"] = {
 			"resolution": _terrain.get_sculpt_resolution(),
 			"offsets": off_arr,
+		}
+
+	# Persist painted terrain as a flat r,g,b triple per vertex (alpha is always 1).
+	if _terrain and _terrain.has_paint_edits():
+		var colors: PackedColorArray = _terrain.get_vertex_colors()
+		var col_arr: Array = []
+		for c: Color in colors:
+			col_arr.append(c.r)
+			col_arr.append(c.g)
+			col_arr.append(c.b)
+		data["terrain_paint"] = {
+			"resolution": _terrain.get_sculpt_resolution(),
+			"colors": col_arr,
 		}
 
 	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
@@ -1221,6 +1339,9 @@ func _restore_from_resource() -> void:
 	if _terrain and layout.terrain_offsets.size() > 0:
 		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
 
+	if _terrain and layout.terrain_paint_colors.size() > 0:
+		_terrain.apply_vertex_colors(layout.terrain_paint_colors, layout.terrain_paint_resolution)
+
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	for id: int in layout.deleted_world_ids:
 		_deleted_world_ids[id] = true
@@ -1262,6 +1383,15 @@ func _restore_from_json() -> void:
 		for i: int in range(raw.size()):
 			offsets[i] = float(raw[i])
 		_terrain.apply_height_offsets(offsets, int(tdata.get("resolution", 0)))
+
+	if _terrain and ("terrain_paint" in data) and (data.terrain_paint is Dictionary):
+		var pdata: Dictionary = data.terrain_paint
+		var raw_cols: Array = pdata.get("colors", [])
+		var colors := PackedColorArray()
+		colors.resize(raw_cols.size() / 3)
+		for i: int in range(colors.size()):
+			colors[i] = Color(float(raw_cols[i * 3]), float(raw_cols[i * 3 + 1]), float(raw_cols[i * 3 + 2]))
+		_terrain.apply_vertex_colors(colors, int(pdata.get("resolution", 0)))
 
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
