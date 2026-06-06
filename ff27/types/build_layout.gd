@@ -9,3 +9,10 @@ class_name BuildLayout
 extends Resource
 
 @export var placements: Array[BuildPlacement] = []
+
+## Per-vertex terrain height offsets authored with the build-mode sculpt tool, plus
+## the grid resolution they were captured at. Applied to TerrainGenerator on restore;
+## empty when the terrain was never sculpted. Resolution guards against stale data
+## if the terrain grid is ever re-sized.
+@export var terrain_offsets: PackedFloat32Array = PackedFloat32Array()
+@export var terrain_resolution: int = 0

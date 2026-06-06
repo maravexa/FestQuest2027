@@ -30,6 +30,19 @@ Two camera modes toggled with **V** (`toggle_camera_mode` input action):
 
 Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` smooth the transition. Leaving RTS restores the exact orbit angle and zoom the player last had (saved on entry). The active mode persists through save/load via `get_camera_state()` / `set_camera_state()` (`"mode"` key).
 
+## Build Mode (B hotkey)
+
+`BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; right-click opens the asset palette, left-click acts on the world. A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
+
+### Terrain Sculpt tool
+
+The palette includes a **Terrain Sculpt** tool (shown as a plain sphere icon) alongside the placeable props. It carries no scene — instead of spawning a prop it deforms the terrain mesh under the cursor (Valheim-style):
+
+- **Hold Left** raises the ground; **Shift + Left** carves it down. Sculpting runs continuously from `_process` while the button is held.
+- **Scroll wheel** scales the brush radius (`_brush_radius`, world units); a translucent dome ghost previews the footprint.
+- `TerrainGenerator.sculpt(center, radius, delta)` applies a smoothstep falloff to per-vertex `_height_offsets`, then `_rebuild_surface()` re-commits the `SurfaceTool` mesh **and** its trimesh collision from the same data, so collision never drifts.
+- Deformation persists through the same build-layout pipeline: `BuildLayout.terrain_offsets` / `terrain_resolution` in the `.tres`, or a `"terrain"` block (`resolution` + flat `offsets`) in the user JSON. Restored via `TerrainGenerator.apply_height_offsets()`, which rejects data that doesn't match the current grid resolution.
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.

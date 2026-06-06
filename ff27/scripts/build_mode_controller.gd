@@ -25,7 +25,19 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
 	{"id": &"sign_post", "name": "Sign Post", "scene": "res://ff27/scenes/props/sign_post.tscn", "scale": 1.0},
 	{"id": &"chest", "name": "Treasure Chest", "scene": "res://ff27/scenes/terminals/normal_chest.tscn", "scale": 1.5},
+	# A tool rather than a prop: instead of spawning a scene, it deforms the terrain
+	# under the cursor. Shows a plain sphere icon in the palette.
+	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": &"sculpt", "scale": 1.0},
 ]
+
+## Terrain sculpt brush. Radius is in world units (terrain vertices sit 25u apart);
+## the scroll wheel scales it. Strength is height change per second while held.
+const SCULPT_TOOL_ID: StringName = &"sculpt"
+const BRUSH_RADIUS_DEFAULT: float = 80.0
+const BRUSH_RADIUS_MIN: float = 25.0
+const BRUSH_RADIUS_MAX: float = 320.0
+const BRUSH_RADIUS_STEP: float = 20.0     # world units per scroll tick
+const BRUSH_STRENGTH: float = 45.0        # world units of height change per second held
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -55,6 +67,8 @@ var _ghost: Node3D = null
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
 var _spawn_root: Node3D = null
+var _terrain: TerrainGenerator = null
+var _brush_radius: float = BRUSH_RADIUS_DEFAULT
 
 var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
@@ -78,6 +92,10 @@ func _setup() -> void:
 	_player = get_tree().get_first_node_in_group("player") as CharacterBody3D
 	if _player:
 		_camera = _player.get_node_or_null("CameraGimbal/CameraArm/Camera3D") as Camera3D
+
+	# The terrain sculpt tool deforms this sibling node. Resolved here so _restore_layout
+	# (below) can replay saved terrain edits onto it.
+	_terrain = get_parent().get_node_or_null("TerrainGenerator") as TerrainGenerator
 
 	# A dedicated container keeps hand-placed objects (and the ghost) tidy and
 	# easy to clear or, later, serialise.
@@ -106,21 +124,62 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_RIGHT:
-			_toggle_palette()
-			get_viewport().set_input_as_handled()
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			# Clicks on the palette are consumed by the palette controls before
-			# reaching here; any left-click we see is a placement intent.
-			if not _palette_layer.visible:
-				_try_place()
+		match event.button_index:
+			MOUSE_BUTTON_RIGHT:
+				_toggle_palette()
 				get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_LEFT:
+				# Clicks on the palette are consumed by the palette controls before
+				# reaching here; any left-click we see is an action on the world.
+				if not _palette_layer.visible:
+					# Sculpting is driven continuously from _process while the button
+					# is held; props are placed on the discrete press.
+					if not _is_sculpt(_selected_index):
+						_try_place()
+					get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_WHEEL_UP:
+				# Scroll grows/shrinks the sculpt brush; otherwise left for the camera.
+				if _is_sculpt(_selected_index) and not _palette_layer.visible:
+					_adjust_brush_radius(BRUSH_RADIUS_STEP)
+					get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if _is_sculpt(_selected_index) and not _palette_layer.visible:
+					_adjust_brush_radius(-BRUSH_RADIUS_STEP)
+					get_viewport().set_input_as_handled()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
 	_update_ghost()
+	# Hold left mouse with the sculpt tool selected to deform the terrain continuously.
+	if _is_sculpt(_selected_index) and not _palette_layer.visible \
+			and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_sculpt_at_cursor(delta)
+
+
+## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
+## deforms the world under the cursor instead of spawning a prop.
+func _is_sculpt(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == SCULPT_TOOL_ID
+
+
+## Applies one frame of terrain deformation under the cursor. Hold Shift to carve the
+## ground down instead of building it up (Valheim-style pickaxe vs. raise).
+func _sculpt_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	var direction: float = -1.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
+
+
+func _adjust_brush_radius(amount: float) -> void:
+	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
+	_scale_brush_ghost()
+	_update_status()
 
 
 # ── Mode toggle ───────────────────────────────────────────────────────────────
@@ -164,6 +223,12 @@ func _rebuild_ghost() -> void:
 	_clear_ghost()
 	if _selected_index < 0:
 		return
+	# The sculpt tool previews a brush footprint instead of a prop.
+	if _is_sculpt(_selected_index):
+		_ghost = _make_brush_ghost()
+		_ghost.visible = false
+		_spawn_root.add_child(_ghost)
+		return
 	var inst: Node3D = _instantiate_asset(_selected_index)
 	if inst == null:
 		return
@@ -171,6 +236,29 @@ func _rebuild_ghost() -> void:
 	_ghost = inst
 	_ghost.visible = false
 	_spawn_root.add_child(_ghost)
+
+
+## Builds the translucent dome that previews the sculpt brush. Scaled to the current
+## brush radius (and re-scaled by _adjust_brush_radius when the scroll wheel resizes it).
+func _make_brush_ghost() -> Node3D:
+	var inst := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	inst.mesh = sphere
+	inst.material_override = _ghost_material
+	_scale_brush_ghost_node(inst)
+	return inst
+
+
+func _scale_brush_ghost() -> void:
+	if _ghost and _is_sculpt(_selected_index):
+		_scale_brush_ghost_node(_ghost)
+
+
+func _scale_brush_ghost_node(node: Node3D) -> void:
+	# Squashed dome: full radius across X/Z, flatter in Y so it reads as a ground footprint.
+	node.scale = Vector3(_brush_radius, _brush_radius * 0.4, _brush_radius)
 
 
 func _clear_ghost() -> void:
@@ -190,7 +278,11 @@ func _update_ghost() -> void:
 		_ghost.visible = false
 		return
 	_ghost.visible = true
-	_anchor_to_ground(_ghost, hit.position)
+	if _is_sculpt(_selected_index):
+		# Centre the brush dome on the surface point so it straddles the ground.
+		_ghost.global_position = hit.position
+	else:
+		_anchor_to_ground(_ghost, hit.position)
 
 
 ## Strips collision and recolours every mesh so the instance reads as a
@@ -307,11 +399,7 @@ func _build_thumbnails() -> void:
 		light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
 		sub.add_child(light)
 
-		var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
-		# Strip scripts before entering the tree so a scripted asset (the chest)
-		# doesn't run its _ready and register itself off-screen in this viewport.
-		inst.set_script(null)
-		inst.scale = Vector3.ONE * float(entry.scale)
+		var inst: Node3D = _make_thumbnail_subject(entry)
 		sub.add_child(inst)
 
 		var cam := Camera3D.new()
@@ -319,6 +407,28 @@ func _build_thumbnails() -> void:
 		_frame_camera(cam, inst, float(entry.scale))
 
 		_thumb_textures.append(sub.get_texture())
+
+
+## Builds the 3D subject rendered into a palette thumbnail. Props load their scene;
+## the terrain-sculpt tool has no scene, so it shows a simple sphere icon.
+func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
+	if entry.get("tool", &"") == SCULPT_TOOL_ID:
+		var icon := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.5
+		sphere.height = 1.0
+		icon.mesh = sphere
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.45, 0.78, 1.0)
+		icon.material_override = mat
+		return icon
+
+	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
+	# Strip scripts before entering the tree so a scripted asset (the chest)
+	# doesn't run its _ready and register itself off-screen in this viewport.
+	inst.set_script(null)
+	inst.scale = Vector3.ONE * float(entry.scale)
+	return inst
 
 
 ## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
@@ -471,6 +581,8 @@ func _update_status() -> void:
 		return
 	if _selected_index < 0:
 		_status_label.text = "BUILD MODE  •  Right-click: open palette  •  B: exit"
+	elif _is_sculpt(_selected_index):
+		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Shift+Left: lower  •  Scroll: brush size (%d)  •  Right-click: palette  •  B: exit" % int(_brush_radius)
 	else:
 		var name_text: String = ASSETS[_selected_index].name
 		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Right-click: palette  •  B: exit" % name_text
@@ -550,6 +662,11 @@ func _save_layout_resource(placements: Array) -> bool:
 		entry.rotation = p.rotation
 		layout.placements.append(entry)
 
+	# Capture any terrain the sculpt tool has deformed so it ships with the layout.
+	if _terrain and _terrain.has_sculpt_edits():
+		layout.terrain_offsets = _terrain.get_height_offsets()
+		layout.terrain_resolution = _terrain.get_sculpt_resolution()
+
 	var err: int = ResourceSaver.save(layout, LAYOUT_RES_PATH)
 	if err != OK:
 		push_warning("BuildModeController: could not save layout resource (%s)" % error_string(err))
@@ -569,11 +686,24 @@ func _save_layout_json(placements: Array) -> bool:
 			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
 		})
 
+	var data: Dictionary = {"placements": arr}
+
+	# Persist sculpted terrain as a flat array of per-vertex height offsets.
+	if _terrain and _terrain.has_sculpt_edits():
+		var offsets: PackedFloat32Array = _terrain.get_height_offsets()
+		var off_arr: Array = []
+		for v: float in offsets:
+			off_arr.append(v)
+		data["terrain"] = {
+			"resolution": _terrain.get_sculpt_resolution(),
+			"offsets": off_arr,
+		}
+
 	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
 	if file == null:
 		push_warning("BuildModeController: could not write layout to " + LAYOUT_PATH)
 		return false
-	file.store_string(JSON.stringify({"placements": arr}, "  "))
+	file.store_string(JSON.stringify(data, "  "))
 	file.close()
 	return true
 
@@ -604,6 +734,9 @@ func _restore_from_resource() -> void:
 			continue
 		_spawn_restored(placement.asset_id, placement.position, placement.rotation)
 
+	if _terrain and layout.terrain_offsets.size() > 0:
+		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
+
 
 ## Spawns the placements stored in the player's user:// JSON layout.
 func _restore_from_json() -> void:
@@ -631,6 +764,15 @@ func _restore_from_json() -> void:
 			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
 			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
 		)
+
+	if _terrain and ("terrain" in data) and (data.terrain is Dictionary):
+		var tdata: Dictionary = data.terrain
+		var raw: Array = tdata.get("offsets", [])
+		var offsets := PackedFloat32Array()
+		offsets.resize(raw.size())
+		for i: int in range(raw.size()):
+			offsets[i] = float(raw[i])
+		_terrain.apply_height_offsets(offsets, int(tdata.get("resolution", 0)))
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
