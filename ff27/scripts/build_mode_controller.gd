@@ -31,6 +31,18 @@ const ASSETS: Array[Dictionary] = [
 	# A tool rather than a prop: instead of spawning a scene, it removes the placed
 	# object under the cursor. Shows a red X icon in the palette.
 	{"id": &"delete", "name": "Delete", "tool": &"delete", "scale": 1.0},
+
+	# NPCs — placed like props but, unlike props, they KEEP their NPCInteractable
+	# script so the spawned character is a real, talk-to-able villager (with cycling
+	# barks and guild-tinted looks). They live under the palette's "NPCs" tab via the
+	# `category` field; everything without a category defaults to the "Objects" tab.
+	# All share the one npc.tscn body and differ only by guild colour and barks.
+	{"id": &"npc_imperial", "name": "Legionnaire", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.IMPERIAL_LEGION, "barks": ["The Legion keeps order here.", "Move along, citizen.", "Register with the Capitol if you haven't."]},
+	{"id": &"npc_mage", "name": "Mage", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.MAGES_GUILD, "barks": ["Knowledge grows when shared.", "The crystals resonate with something ancient.", "Mind the cold — it sharpens the mind."]},
+	{"id": &"npc_trash", "name": "Trashfighter", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.TRASHFIGHTERS, "barks": ["One person's trash is another's treasure.", "Bring me scrap and I'll make something of it.", "Zero waste, maximum chaos."]},
+	{"id": &"npc_gourmet", "name": "Gourmet Cook", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.GOURMET_GUILD, "barks": ["Hungry? Everyone looks hungry to me.", "Cooking is alchemy.", "The secret ingredient is always love."]},
+	{"id": &"npc_bard", "name": "Bard", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.BARDS_COLLEGE, "barks": ["Every guild has a story.", "I'm composing a ballad — care to hear it?", "The show opens at dusk."]},
+	{"id": &"npc_shadow", "name": "Shadow Agent", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.SHADOW_LEGION, "barks": ["The Shadow Legion sees everything.", "You didn't see me.", "..."]},
 ]
 
 ## Terrain sculpt brush. Radius is in world units (terrain vertices sit 25u apart);
@@ -39,6 +51,10 @@ const SCULPT_TOOL_ID: StringName = &"sculpt"
 ## Delete tool: highlights the placed object under the cursor in translucent red and
 ## removes it on left-click. Carries no scene — it acts on existing placements.
 const DELETE_TOOL_ID: StringName = &"delete"
+## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
+## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
+## Anything without a category defaults to the "Objects" tab and is stripped to decor.
+const NPC_CATEGORY: StringName = &"npc"
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -189,6 +205,12 @@ func _is_sculpt(index: int) -> bool:
 ## the placed object under the cursor instead of spawning a prop.
 func _is_delete(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == DELETE_TOOL_ID
+
+
+## True when the asset at `index` is an NPC — placed like a prop but keeps its
+## NPCInteractable script (configured for its guild) so it spawns a working villager.
+func _is_npc(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("category", &"") == NPC_CATEGORY
 
 
 ## Applies one frame of terrain deformation under the cursor. Hold Shift to carve the
@@ -440,10 +462,15 @@ func _try_place() -> void:
 	var inst: Node3D = _instantiate_asset(_selected_index)
 	if inst == null:
 		return
-	# Placed assets are decoration: drop any gameplay script (e.g. the chest's
-	# terminal/save logic) so build mode never spawns half-configured terminals.
-	# Solid collision is kept so the player can't walk through them.
-	inst.set_script(null)
+	if _is_npc(_selected_index):
+		# NPCs keep their NPCInteractable script and are configured for their guild
+		# (set before add_child so _ready paints the right colours) — a real villager.
+		_configure_npc(inst, ASSETS[_selected_index])
+	else:
+		# Placed assets are decoration: drop any gameplay script (e.g. the chest's
+		# terminal/save logic) so build mode never spawns half-configured terminals.
+		# Solid collision is kept so the player can't walk through them.
+		inst.set_script(null)
 	# Stamp the asset id so this placement can be serialised by "Save to Core"
 	# and distinguished from the unstamped ghost preview.
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
@@ -462,6 +489,19 @@ func _instantiate_asset(index: int) -> Node3D:
 		return null
 	inst.scale = Vector3.ONE * float(entry.scale)
 	return inst
+
+
+## Configures a freshly-instantiated NPC from its catalogue entry. Mirrors how
+## WorldBuilder sets up the authored NPCs: assign the exported properties BEFORE the
+## node enters the tree so NPCInteractable._ready() tints it to its guild and wires
+## up its barks. Multiple copies of the same catalogue NPC share an id, which only
+## means they share a (cosmetic) saved bark index — harmless.
+func _configure_npc(inst: Node3D, entry: Dictionary) -> void:
+	inst.npc_id = String(entry.id)
+	inst.npc_name = String(entry.name)
+	inst.guild = entry.guild
+	inst.barks = PackedStringArray(entry.get("barks", []))
+	inst.dialogue_tree_id = ""
 
 
 ## Casts from the camera through the cursor onto the terrain.
@@ -548,11 +588,38 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		return _make_x_icon()
 
 	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
-	# Strip scripts before entering the tree so a scripted asset (the chest)
-	# doesn't run its _ready and register itself off-screen in this viewport.
+	# Strip scripts before entering the tree so a scripted asset (the chest, or an
+	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
 	inst.set_script(null)
 	inst.scale = Vector3.ONE * float(entry.scale)
+	# NPCs are tinted at runtime by their (now-stripped) script, so paint the
+	# thumbnail body in its guild colour here instead, to keep the cells distinct.
+	if entry.get("category", &"") == NPC_CATEGORY:
+		_tint_npc_thumbnail(inst, entry.guild)
 	return inst
+
+
+## Paints an NPC thumbnail body in its guild colour. The script that would normally
+## do this (NPCInteractable._setup_guild_appearance) is stripped for thumbnails, so we
+## apply a simple flat material to the body parts and an emissive cap to the indicator.
+func _tint_npc_thumbnail(root: Node3D, guild: int) -> void:
+	var guild_color: Color = ZoneData.GUILD_COLORS.get(guild, Color.WHITE)
+	var mesh_root: Node3D = root.get_node_or_null("MeshRoot")
+	if mesh_root:
+		var body_mat := StandardMaterial3D.new()
+		body_mat.albedo_color = guild_color.lerp(Color(0.5, 0.5, 0.5), 0.4)
+		for child_name: String in ["Body", "Head", "NoseIndicator", "LeftArm", "RightArm"]:
+			var part: MeshInstance3D = mesh_root.get_node_or_null(child_name)
+			if part:
+				part.material_override = body_mat
+	var indicator: MeshInstance3D = root.get_node_or_null("GuildIndicator")
+	if indicator:
+		var cap_mat := StandardMaterial3D.new()
+		cap_mat.albedo_color = guild_color
+		cap_mat.emission_enabled = true
+		cap_mat.emission = guild_color
+		cap_mat.emission_energy_multiplier = 2.0
+		indicator.material_override = cap_mat
 
 
 ## Builds the red "X" thumbnail subject for the delete tool: two crossed bars facing
@@ -662,14 +729,33 @@ func _build_ui() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
+	# Two tabs: "Objects" (props + tools) and "NPCs". Each cell still binds its global
+	# ASSETS index, so selection, placement and serialisation are unaffected by the
+	# grouping — only which tab a cell is filed under depends on its category.
+	var tabs := TabContainer.new()
+	tabs.add_theme_font_size_override("font_size", 16)
+	var objects_grid := _make_palette_grid()
+	objects_grid.name = "Objects"
+	var npc_grid := _make_palette_grid()
+	npc_grid.name = "NPCs"
+	tabs.add_child(objects_grid)
+	tabs.add_child(npc_grid)
+	vbox.add_child(tabs)
+
+	for i in range(ASSETS.size()):
+		if _is_npc(i):
+			npc_grid.add_child(_build_palette_cell(i))
+		else:
+			objects_grid.add_child(_build_palette_cell(i))
+
+
+## One palette page: a grid of asset cells laid out in PALETTE_COLUMNS columns.
+func _make_palette_grid() -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = PALETTE_COLUMNS
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	vbox.add_child(grid)
-
-	for i in range(ASSETS.size()):
-		grid.add_child(_build_palette_cell(i))
+	return grid
 
 
 ## One palette entry: a square preview button with the asset name beneath it.
@@ -920,7 +1006,8 @@ func _restore_from_json() -> void:
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
-## mirroring runtime placement (script stripped, id re-stamped for future saves).
+## mirroring runtime placement (props stripped to decor, NPCs kept + reconfigured,
+## id re-stamped for future saves).
 func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3) -> void:
 	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
@@ -929,7 +1016,11 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3)
 	var inst: Node3D = _instantiate_asset(index)
 	if inst == null:
 		return
-	inst.set_script(null)
+	# NPCs keep + configure their script (a working villager); everything else is decor.
+	if _is_npc(index):
+		_configure_npc(inst, ASSETS[index])
+	else:
+		inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	_spawn_root.add_child(inst)
 	inst.global_position = position

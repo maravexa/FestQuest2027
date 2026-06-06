@@ -34,6 +34,17 @@ Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` 
 
 `BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; right-click opens the asset palette, left-click acts on the world. A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
 
+### Palette tabs (Objects / NPCs)
+
+The right-click palette is a `TabContainer` with two tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**).
+
+- **Objects** — the props (barrel, trees, rock, bench, etc.) plus the Terrain Sculpt and Delete tools.
+- **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
+
+### NPC spawning
+
+NPCs are placed exactly like props — translucent blue ghost at the cursor, left-click to commit, Delete tool removes them with the same red highlight — with one difference: instead of stripping the script to decor, a placed NPC **keeps its `NPCInteractable` script**. `_configure_npc()` assigns `npc_id` / `npc_name` / `guild` / `barks` *before* the node enters the tree, so `NPCInteractable._ready()` tints it to its guild and wires up its cycling barks; the result is a real, talk-to-able villager. Palette thumbnails are guild-tinted manually (`_tint_npc_thumbnail`) since the colouring script is stripped for the preview viewport. NPCs are serialised through the same `build_asset_id` layout pipeline as props and re-configured from their catalogue entry on restore.
+
 ### Terrain Sculpt tool
 
 The palette includes a **Terrain Sculpt** tool (shown as a plain sphere icon) alongside the placeable props. It carries no scene — instead of spawning a prop it deforms the terrain mesh under the cursor (Valheim-style):
