@@ -1,7 +1,10 @@
 ## ModsController — the Mods submenu, reached from the Icons & Minions splash via the MODS
-## button. It clones the main menu's format (a "MODS" title above a column of equal,
-## responsively-sized buttons spanning the title's width) and carries the same ProfileBar
-## top bar. The Dev Tools button is a single toggle (not a launcher): it flips all three
+## button. It clones the main menu's format (a "MODS" title above a column of buttons spanning
+## the title's width) and carries the same ProfileBar top bar. The mod buttons live in a
+## mouse-wheel-scrollable list and each keeps a FIXED height (a ratio of the screen height, near
+## the main menu's button size) regardless of how many are listed — the list scrolls instead of
+## shrinking the buttons — so the screen scales to dozens of mods. BACK is pinned below the scroll
+## so it never scrolls away. The Dev Tools button is a single toggle (not a launcher): it flips all three
 ## developer tools — the Dev Console, Deck Editor, and Card Editor — on or off together via
 ## DevTools, and shows a coloured ON/OFF indicator (on only when all three are enabled) pinned
 ## inside its right edge.
@@ -35,9 +38,23 @@ const TOGGLE_INDICATOR_MARGIN: int = 80
 ## button's right edge or the label to its left.
 const TOGGLE_INDICATOR_PADDING: int = 24
 
+## Fixed button height as a fraction of the screen height, chosen to land near the main menu's
+## per-button size (~124px at 1080p) so the Mods buttons read at the same scale. Re-applied on every
+## resize so it stays proportional across resolutions, and clamped to BUTTON_MIN_HEIGHT so the
+## buttons never collapse on a very short window.
+const BUTTON_HEIGHT_RATIO: float = 0.115
+const BUTTON_MIN_HEIGHT: int = 48
+
 ## The ON/OFF indicator pinned inside the DEV TOOLS toggle, kept in sync with the combined
 ## DevTools state (on only when all three developer tools are enabled).
 var _dev_tools_indicator: Label = null
+
+## The mouse-wheel-scrollable list the mod buttons are added to (the DEV TOOLS toggle today; dozens
+## of mod entries eventually). BACK lives outside it, pinned below the scroll.
+var _mod_list: VBoxContainer = null
+
+## Every button sharing the fixed responsive height — the mod-list buttons plus the pinned BACK.
+var _sized_buttons: Array[Button] = []
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -80,6 +97,22 @@ func _build_ui() -> void:
 	MenuStyle.style_heading(title, "MODS", 108)
 	column.add_child(title)
 
+	# The mod buttons live in a mouse-wheel-scrollable list that takes the column's remaining height
+	# between the title and the pinned BACK button. Horizontal scrolling is disabled so the inner list
+	# is stretched to the column width; the vertical bar appears only once the buttons overflow.
+	# ScrollContainer consumes the mouse wheel natively.
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	column.add_child(scroll)
+
+	_mod_list = VBoxContainer.new()
+	_mod_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mod_list.add_theme_constant_override("separation", 24)
+	scroll.add_child(_mod_list)
+
 	# Dev Tools: one toggle that enables all three developer tools at once — the ">_" dev-console
 	# button on every ProfileBar, plus the DECK EDITOR / CARD EDITOR buttons on the shared
 	# EditorNavBar (the deck builder bottom bar). Flipping it here turns the whole set on/off.
@@ -87,23 +120,29 @@ func _build_ui() -> void:
 	var dev_btn: Button = dev[0]
 	_dev_tools_indicator = dev[1]
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
-	column.add_child(dev_btn)
+	_mod_list.add_child(dev_btn)
 
 	var back_btn: Button = _make_button("BACK")
-	# BACK reads as the leave action: grey fill, red border + text.
+	# BACK reads as the leave action: grey fill, red border + text. Pinned BELOW the scroll so it
+	# never scrolls away, but shares the same fixed height as the mod buttons.
 	MenuStyle.style_back_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	column.add_child(back_btn)
 
-	# One responsive font size shared by EVERY button, using the exact same width+height fit the main
-	# menu uses (MenuStyle.normalize_button_fonts, same 120 / 16 / 0.85 parameters): the largest size
-	# that fits inside every button's box, scaled to 85%, so the Mods column reads identically to the
-	# main menu. This fit is stable by construction — the chosen size never makes a button's text taller
-	# than the equal share the column gives it, so a button's minimum height never exceeds its share and
-	# the layout can't oscillate. That is what the two earlier attempts got wrong: they grew the font
-	# past a line-height fit, which is what froze the screen. Toggle buttons render their own text too
-	# (their ON/OFF badge is a separate right-edge overlay that never feeds the fit), so they size in
-	# lockstep with the plain buttons.
+	# Every button shares one FIXED responsive height (see _apply_button_heights) and one shared
+	# responsive font size. Heights are applied first; the font is then fitted to that fixed box with
+	# the exact same width+height fit the main menu uses (MenuStyle.normalize_button_fonts, same
+	# 120 / 16 / 0.85 parameters), so the Mods buttons read identically to the main menu. Because the
+	# height is FIXED (a screen-ratio value, not the column's equal share) it no longer depends on the
+	# chosen font, so the fit can't feed back into the layout and the screen is stable no matter how
+	# many buttons the list holds — the list just scrolls. That is what the two earlier attempts got
+	# wrong: they grew the font past a line-height fit, which froze the screen. Toggle buttons render
+	# their own text too (their ON/OFF badge is a separate right-edge overlay that never feeds the fit),
+	# so they size in lockstep with the plain buttons.
+	_sized_buttons = [dev_btn, back_btn]
+	resized.connect(_apply_button_heights)
+	_apply_button_heights.call_deferred()
+
 	MenuStyle.normalize_button_fonts(
 		[dev_btn, back_btn], 120, 16, 0.85)
 	# Match the ON/OFF badge to the button's own label size, widening the reserved right-edge strip
@@ -127,6 +166,20 @@ func _build_ui() -> void:
 func _refresh_states() -> void:
 	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
 
+## Sizes every menu button to one FIXED height — a ratio of the screen height, landing near the main
+## menu's per-button size — so the buttons stay the same size whether the list holds one mod or dozens
+## (the list scrolls instead of shrinking them). Re-applied on every resize so the height stays
+## proportional across resolutions. Only custom_minimum_size.y is set (the buttons use SIZE_FILL, not
+## EXPAND), which fixes the height without letting the chosen font feed back into the layout. Guarded
+## against the pre-layout frame where the control has no size yet.
+func _apply_button_heights() -> void:
+	if size.y <= 0.0:
+		return
+	var h: int = maxi(BUTTON_MIN_HEIGHT, int(round(size.y * BUTTON_HEIGHT_RATIO)))
+	for b: Button in _sized_buttons:
+		if is_instance_valid(b) and b.custom_minimum_size.y != float(h):
+			b.custom_minimum_size.y = h
+
 ## Sets one indicator to "ON" (green) or "OFF" (red).
 func _apply_indicator(indicator: Label, on: bool) -> void:
 	if indicator == null:
@@ -134,16 +187,17 @@ func _apply_indicator(indicator: Label, on: bool) -> void:
 	indicator.text = "ON" if on else "OFF"
 	indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR if on else TOGGLE_OFF_COLOR)
 
-## Builds a plain menu button that fills the column width (set by the title) and shares the remaining
-## vertical space equally with its siblings, rendering its OWN text exactly like the main menu's
-## buttons. clip_text keeps the text from inflating the layout width; the shared responsive size is
-## applied later by MenuStyle.normalize_button_fonts (the same width+height fit the main menu uses).
+## Builds a plain menu button that fills the column width (set by the title) and carries a FIXED
+## height (applied by _apply_button_heights), rendering its OWN text exactly like the main menu's
+## buttons. SIZE_FILL (not EXPAND) keeps the height pinned to that fixed value rather than stretching
+## to an equal share. clip_text keeps the text from inflating the layout width; the shared responsive
+## size is applied later by MenuStyle.normalize_button_fonts (the same width+height fit the main menu uses).
 func _make_button(text: String) -> Button:
 	var btn: Button = Button.new()
 	btn.text = text
 	MenuStyle.style_menu_button(btn)
 	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.size_flags_vertical = Control.SIZE_FILL
 	btn.custom_minimum_size = Vector2.ZERO
 	btn.clip_text = true
 	# Menu button text reads from the left edge, matching the main menu.
@@ -162,7 +216,7 @@ func _make_toggle_button(text: String) -> Array:
 	btn.text = text
 	MenuStyle.style_menu_button(btn)
 	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.size_flags_vertical = Control.SIZE_FILL
 	btn.custom_minimum_size = Vector2.ZERO
 	btn.clip_text = true
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
