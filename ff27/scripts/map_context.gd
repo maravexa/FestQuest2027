@@ -26,6 +26,7 @@ var _player: CharacterBody3D = null
 var _terrain: TerrainGenerator = null
 var _world_builder: WorldBuilder = null
 var _active_map: OverworldMap = null
+var _active_map_def: MapDefinition = null
 var _map_root: Node3D = null
 
 
@@ -61,6 +62,16 @@ var active_map: OverworldMap:
 			return _active_map
 		_active_map = get_tree().get_first_node_in_group("overworld_map") as OverworldMap
 		return _active_map
+
+## The active map's layout definition. Prefers an explicit registration, else the active
+## OverworldMap's exported definition. Null when no map supplies one — ZoneData then uses
+## its built-in default layout.
+var active_map_def: MapDefinition:
+	get:
+		if is_instance_valid(_active_map_def):
+			return _active_map_def
+		var m: OverworldMap = active_map
+		return m.definition if m else null
 
 ## The Node3D the active map's content lives under. Build-mode placements are parented
 ## here so a map swap frees them as part of the map subtree. Prefers the active map node,
@@ -110,6 +121,7 @@ func register_active_map(p_map: OverworldMap) -> void:
 func clear_active_map(p_map: OverworldMap) -> void:
 	if _active_map == p_map:
 		_active_map = null
+		_active_map_def = null
 		_terrain = null
 		_world_builder = null
 		_map_root = null

@@ -114,9 +114,29 @@ marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
   the persistent player at the map's `get_default_spawn()` during `_ready` (before the first
   physics frame). The `world_builder → terrain` sibling link is unchanged (both moved
   together). Save/load is unaffected — the save manager finds everything by group.
-- **Phase 4 — `MapDefinition` resource replaces global `ZoneData`.** Per-map
-  POIs/cells/territories/terrain-seed/environment as a `.tres`; ZoneManager/ZoneHUD/
-  CompassBar read the active def. Ship a default `.tres` reproducing today's world.
+- **Phase 4 — `MapDefinition` resource for per-map layout.** *(done)* Added
+  `ff27/types/map_definition.gd` (`class_name MapDefinition`): a pure-data Resource holding
+  the per-map `cells` / `connections` / `blocked_shortcuts` / `spawn_cell`. `ZoneData` became
+  a façade: the per-map layout is now read through `ZoneData.cells()` / `connections()` /
+  `spawn_cell()` (and `get_cell_center` / `get_max_elevation` internally), which return the
+  active map's `MapDefinition` via `MapContext.active_map_def`, falling back to the built-in
+  default layout (the festival grounds, still authored as consts) when a map supplies none.
+  `MapContext` gained `active_map_def` (derived from the active `OverworldMap.definition`);
+  `OverworldMap` gained an `@export definition: MapDefinition`. Rewired all 17 direct
+  per-map reads (`ZoneData.CELLS` / `.CONNECTIONS` / `.SPAWN_CELL`) across terrain_generator,
+  world_builder, zone_manager, zone_hud, compass_bar, and ff27_save_manager to the accessors.
+  ZoneManager now seeds the spawn cell in `_ready` from the active def.
+
+  Design notes: the **global vocabulary** (the `Territory` / `Guild` enums and the
+  territory/guild **name + colour tables**) and the **grid scale** (`WORLD_SCALE`,
+  `HEIGHT_SCALE`, `BASE_*`) stay shared `ZoneData` constants — the 49 `ZoneData.Guild`, 22
+  `ZoneData.Territory`, and 25 `get_cell_center()` references needed no change. The festival
+  map intentionally leaves `definition` null and uses the in-code default, so behaviour is
+  byte-identical to before; a fragile hand-authored festival `.tres` was deliberately
+  avoided. New maps supply a `MapDefinition` (author a `.tres`, or clone
+  `ZoneData.build_default_definition()`). Known limitation: `get_cell_from_position()` still
+  assumes the standard 3×3 grid, so alternate-layout maps must keep that grid shape (only
+  cell *content* varies) until a later pass generalises it.
 - **Phase 5 — Map router / `load_map(map_id)`.** Free→instance→reposition→rebind→
   `map_changed`. Per-map build layouts (keyed by `map_id`); rebind BuildMode reanchor
   + `world_built` to the new map. Per-map environment override applied here.

@@ -417,13 +417,14 @@ func new_game() -> void:
 	InventoryManager.add_item("gold_coin", 50)
 	InventoryManager.add_item("health_potion", 3)
 
-	_load_zone_manager({"current_cell": ZoneData.SPAWN_CELL, "visited_cells": [ZoneData.SPAWN_CELL], "shortcut_unlocked": false})
+	var spawn_cell: int = ZoneData.spawn_cell()
+	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})
 	_load_day_night({"time_of_day": 0.3, "paused": false})
 	_load_world_objects({})
 
 	var player: CharacterBody3D = _find_player()
 	if player:
-		var spawn_pos: Vector3 = ZoneData.get_cell_center(ZoneData.SPAWN_CELL)
+		var spawn_pos: Vector3 = ZoneData.get_cell_center(spawn_cell)
 		player.global_position = Vector3(spawn_pos.x, spawn_pos.y + 5.0, spawn_pos.z)
 
 	_play_time = 0.0

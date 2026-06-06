@@ -291,7 +291,7 @@ func _build_gates() -> void:
 		gate.to_cell = to_cell
 		gate.required_cell_visited = required_visit
 		gate.gate_style = style
-		gate.gate_territory = ZoneData.CELLS[to_cell].display_name
+		gate.gate_territory = ZoneData.cells()[to_cell].display_name
 		gate.requires_hack = hack_required
 		gate.save_id = "gate_%d_to_%d" % [from_cell, to_cell]
 
@@ -506,7 +506,7 @@ func _place_bush(bush: Node3D, pos: Vector3) -> void:
 func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: float) -> Array[Vector3]:
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
 	var positions: Array[Vector3] = []
-	var cell_data: Dictionary = ZoneData.CELLS[cell_id]
+	var cell_data: Dictionary = ZoneData.cells()[cell_id]
 	# Scale the scatter bounds and distance window with the world so props fill
 	# the (now larger) cell at the same density-relative spread.
 	var scale: float = ZoneData.WORLD_SCALE
@@ -541,7 +541,7 @@ func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: flo
 
 func _place_lanterns(cell_id: int, count: int) -> Array[Vector3]:
 	var center: Vector3 = ZoneData.get_cell_center(cell_id)
-	var connections: Array = ZoneData.CONNECTIONS.get(cell_id, [])
+	var connections: Array = ZoneData.connections().get(cell_id, [])
 	var positions: Array[Vector3] = []
 	var scale: float = ZoneData.WORLD_SCALE
 
@@ -568,8 +568,8 @@ func _place_lanterns(cell_id: int, count: int) -> Array[Vector3]:
 
 func _is_on_path_corridor(pos: Vector3) -> bool:
 	# Check if position is within 4m of any path between connected cells
-	for cell_id: int in ZoneData.CONNECTIONS.keys():
-		var connections: Array = ZoneData.CONNECTIONS[cell_id]
+	for cell_id: int in ZoneData.connections().keys():
+		var connections: Array = ZoneData.connections()[cell_id]
 		var center_a: Vector3 = ZoneData.get_cell_center(cell_id)
 		for neighbor: int in connections:
 			if neighbor < cell_id:
@@ -612,7 +612,7 @@ func _tint_sign(sign_inst: Node3D, cell_id: int) -> void:
 
 
 func _get_zone_guild_color(cell_id: int) -> Color:
-	var cell: Dictionary = ZoneData.CELLS[cell_id]
+	var cell: Dictionary = ZoneData.cells()[cell_id]
 	var hq_guild = cell.get("guild_hq")
 	if hq_guild != null and ZoneData.GUILD_COLORS.has(hq_guild):
 		return ZoneData.GUILD_COLORS[hq_guild]

@@ -45,8 +45,8 @@ func _create_cardinals() -> void:
 
 func _create_pois() -> void:
 	var container: Control = $CompassContainer/POIContainer
-	for cell_id: int in ZoneData.CELLS:
-		var cell: Dictionary = ZoneData.CELLS[cell_id]
+	for cell_id: int in ZoneData.cells():
+		var cell: Dictionary = ZoneData.cells()[cell_id]
 		if cell.guild_hq != null:
 			var guild_name: String = ZoneData.GUILD_NAMES[cell.guild_hq]
 			var guild_color: Color = ZoneData.GUILD_COLORS[cell.guild_hq]

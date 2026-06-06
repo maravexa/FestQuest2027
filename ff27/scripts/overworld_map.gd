@@ -15,6 +15,9 @@ extends Node3D
 @export var map_id: StringName = &"festival"
 ## Human-readable name for HUD / debug.
 @export var display_name: String = "Festival Grounds"
+## Per-map zone layout (cells, connectivity, spawn cell). Read through ZoneData via
+## MapContext. Leave null to use ZoneData's built-in default layout (the festival grounds).
+@export var definition: MapDefinition
 ## Spawn used when no named spawn is requested. Falls back to the first SpawnPoints child,
 ## then to this node's own origin.
 @export var default_spawn_path: NodePath

@@ -15,6 +15,11 @@ var _player: CharacterBody3D
 
 func _ready() -> void:
 	add_to_group("zone_manager")
+	# The active map owns the spawn cell; pick it up here (after the map has registered with
+	# MapContext in _enter_tree). The member initialisers above seed the built-in default so
+	# the value is sane even before this runs.
+	current_cell = ZoneData.spawn_cell()
+	visited_cells = [current_cell]
 	# Resolved through MapContext (falling back to the player group) so the zone manager
 	# is not tied to the player being a fixed sibling in the scene tree.
 	_player = MapContext.instance.player if MapContext.instance else get_tree().get_first_node_in_group("player") as CharacterBody3D
@@ -35,8 +40,8 @@ func _physics_process(_delta: float) -> void:
 
 func _on_player_entered_cell(new_cell: int) -> void:
 	var old_cell: int = current_cell
-	var old_territory: ZoneData.Territory = ZoneData.CELLS[old_cell].territory
-	var new_territory: ZoneData.Territory = ZoneData.CELLS[new_cell].territory
+	var old_territory: ZoneData.Territory = ZoneData.cells()[old_cell].territory
+	var new_territory: ZoneData.Territory = ZoneData.cells()[new_cell].territory
 
 	current_cell = new_cell
 
