@@ -101,9 +101,19 @@ marker, rebind MapContext, emit `map_changed`; HUD + managers refresh.
   `world_builder → terrain` link stays a sibling `get_parent().get_node()` lookup — they are
   both map content and travel together inside the map scene, and routing it through MapContext
   would read the registry before the loader has registered the freshly-instanced map.
-- **Phase 3 — `MapContainer` + extract `Map_Festival.tscn`.** Move TerrainGenerator +
-  WorldBuilder + spawn under a map child; add `Marker3D` spawn points; player spawns
-  from the map. Single map still works end-to-end.
+- **Phase 3 — `MapContainer` + extract `Map_Festival.tscn`.** *(done)* Extracted the map
+  content into `ff27/scenes/maps/map_festival.tscn`, rooted by a new
+  `class_name OverworldMap` (`ff27/scripts/overworld_map.gd`) carrying `map_id` /
+  `display_name` / `default_spawn_path`. The map holds TerrainGenerator + WorldBuilder +
+  a `SpawnPoints/DefaultSpawn` `Marker3D`. The overworld scene now has a `MapContainer`
+  Node3D with the festival map instanced under it (replacing the root-level Terrain/World
+  nodes); Environment/light stay in the shell (per-map env is Phase 5). `OverworldMap`
+  registers itself with MapContext in `_enter_tree` (and joins the `overworld_map` group),
+  so `MapContext.active_map` / `map_root` resolve to it — build-mode placements now parent
+  under the map and free with it. `OverworldController._spawn_player_at_map_start()` places
+  the persistent player at the map's `get_default_spawn()` during `_ready` (before the first
+  physics frame). The `world_builder → terrain` sibling link is unchanged (both moved
+  together). Save/load is unaffected — the save manager finds everything by group.
 - **Phase 4 — `MapDefinition` resource replaces global `ZoneData`.** Per-map
   POIs/cells/territories/terrain-seed/environment as a `.tres`; ZoneManager/ZoneHUD/
   CompassBar read the active def. Ship a default `.tres` reproducing today's world.

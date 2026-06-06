@@ -25,6 +25,7 @@ static var instance: MapContext = null
 var _player: CharacterBody3D = null
 var _terrain: TerrainGenerator = null
 var _world_builder: WorldBuilder = null
+var _active_map: OverworldMap = null
 var _map_root: Node3D = null
 
 
@@ -52,11 +53,23 @@ var world_builder: WorldBuilder:
 		_world_builder = get_tree().get_first_node_in_group("world_builder") as WorldBuilder
 		return _world_builder
 
+## The active OverworldMap node, when the scene uses the map-container layout. Resolved
+## from the "overworld_map" group when not explicitly registered. Null in flat layouts.
+var active_map: OverworldMap:
+	get:
+		if is_instance_valid(_active_map):
+			return _active_map
+		_active_map = get_tree().get_first_node_in_group("overworld_map") as OverworldMap
+		return _active_map
+
 ## The Node3D the active map's content lives under. Build-mode placements are parented
-## here so a map swap frees them as part of the map subtree. Defaults to the terrain's
-## parent (the map root in both the flat and the nested layouts).
+## here so a map swap frees them as part of the map subtree. Prefers the active map node,
+## then any explicit registration, then the terrain's parent (the flat-layout fallback).
 var map_root: Node3D:
 	get:
+		var m: OverworldMap = active_map
+		if is_instance_valid(m):
+			return m
 		if is_instance_valid(_map_root):
 			return _map_root
 		var t: TerrainGenerator = terrain
@@ -85,3 +98,18 @@ func register_map(p_terrain: TerrainGenerator, p_world_builder: WorldBuilder, p_
 ## Register the persistent player. The player survives map swaps, so this is set once.
 func register_player(p_player: CharacterBody3D) -> void:
 	_player = p_player
+
+
+## Called by an OverworldMap as it enters the tree, so active_map / map_root resolve to it.
+func register_active_map(p_map: OverworldMap) -> void:
+	_active_map = p_map
+
+
+## Called by an OverworldMap as it leaves the tree. Clears the cached terrain / world
+## builder too, so the next access re-resolves against the incoming map.
+func clear_active_map(p_map: OverworldMap) -> void:
+	if _active_map == p_map:
+		_active_map = null
+		_terrain = null
+		_world_builder = null
+		_map_root = null

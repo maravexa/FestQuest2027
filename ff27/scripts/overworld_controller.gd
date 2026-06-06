@@ -47,6 +47,11 @@ func _ready() -> void:
 
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
 
+	# The map owns the spawn point now; place the persistent player there on start. Runs
+	# in _ready (before the first physics frame), so the player is positioned before it
+	# moves. The map registers itself with MapContext as it enters the tree.
+	_spawn_player_at_map_start()
+
 	# Host CanvasLayer for the pause screen. PROCESS_MODE_ALWAYS so the dialog keeps
 	# receiving input while the rest of the tree is paused; a high layer index keeps it
 	# above the HUD/compass/loot CanvasLayers.
@@ -68,6 +73,17 @@ func _ready() -> void:
 	if auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
 		await get_tree().create_timer(0.5).timeout
 		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
+
+## Positions the persistent player at the active map's default spawn. The player node lives
+## in the shell (it is reused across maps), while the spawn point travels with the map, so a
+## map swap (later) repositions the player through this same path.
+func _spawn_player_at_map_start() -> void:
+	var active_map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
+	if active_map:
+		player.global_transform = active_map.get_default_spawn()
+	else:
+		push_warning("OverworldController: no active map found; player keeps its scene spawn.")
+
 
 func _open_cyber_girl() -> void:
 	_cyber_girl_open = true
