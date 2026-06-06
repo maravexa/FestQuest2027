@@ -236,6 +236,32 @@ func sculpt(center: Vector3, radius: float, delta_height: float) -> void:
 	if changed:
 		_rebuild_surface()
 
+## Flattens (normalizes) the terrain toward `target_y` inside a square footprint of
+## half-width `half_extent` (world units) centred on `center`. Every vertex inside the
+## square eases toward the target height by `strength` (0–1, a per-call lerp factor),
+## so repeated calls converge the patch to a flat plane at `target_y`. Rebuilds mesh +
+## collision. Unlike sculpt() this uses a hard square (not a round falloff) so the
+## levelled area reads as a clean flat pad.
+func flatten(center: Vector3, half_extent: float, target_y: float, strength: float) -> void:
+	if half_extent <= 0.0 or _base_positions.is_empty():
+		return
+	var s: float = clampf(strength, 0.0, 1.0)
+	if s <= 0.0:
+		return
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		if absf(base.x - center.x) > half_extent or absf(base.z - center.z) > half_extent:
+			continue
+		# Work in offset space: the offset that lands this vertex exactly on target_y.
+		var desired: float = clampf(target_y - base.y, -SCULPT_OFFSET_LIMIT, SCULPT_OFFSET_LIMIT)
+		var updated: float = lerpf(_height_offsets[i], desired, s)
+		if updated != _height_offsets[i]:
+			_height_offsets[i] = updated
+			changed = true
+	if changed:
+		_rebuild_surface()
+
 ## Grid subdivisions per axis — stamped alongside saved offsets so a load can refuse
 ## data authored against a different resolution.
 func get_sculpt_resolution() -> int:

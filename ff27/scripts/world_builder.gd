@@ -6,6 +6,20 @@ extends Node3D
 const TOON_SHADER: Shader = preload("res://ff27/shaders/toon.gdshader")
 const EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
 
+## Meta key stamped on every spawned world object once the build finishes. The value
+## is the object's deterministic build-order index — stable across launches because the
+## whole world is generated from a fixed seed in a fixed order — so build mode's Delete
+## tool can record a removed object and re-remove it after this rebuilds on the next run.
+const WORLD_OBJECT_ID_META: StringName = &"world_object_id"
+
+## Emitted once _build_world() has finished spawning and stamping every object, so the
+## BuildModeController can replay any persisted scenery deletions against a complete world.
+signal world_built
+
+## True after _build_world() completes. Lets a late listener (one that connected after
+## the build already finished) apply persisted deletions immediately instead of waiting.
+var _world_built: bool = false
+
 ## Uniform scale applied to all buildings (landmarks + guild offices). Their scene
 ## origins sit at the base (y=0), so scaling grows them upward from the ground.
 const BUILDING_SCALE: float = 3.0
@@ -38,6 +52,26 @@ func _build_world() -> void:
 	_build_npcs()
 	_build_shopkeepers()
 	_build_terminals()
+	_stamp_world_objects()
+	_world_built = true
+	world_built.emit()
+
+
+## Stamps every spawned object with its build-order index so the build-mode Delete tool
+## has a stable handle to persist scenery removals. The index is deterministic: the world
+## is generated from a fixed seed in a fixed order, so the Nth child is always the same
+## logical object from one launch to the next.
+func _stamp_world_objects() -> void:
+	var children: Array[Node] = get_children()
+	for i in range(children.size()):
+		var child: Node = children[i]
+		if child is Node3D:
+			child.set_meta(WORLD_OBJECT_ID_META, i)
+
+
+## True once the world has finished generating (see `world_built`).
+func is_world_built() -> bool:
+	return _world_built
 
 
 func _get_terrain_height(world_pos: Vector3) -> float:

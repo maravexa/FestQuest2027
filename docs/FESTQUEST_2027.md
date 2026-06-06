@@ -32,13 +32,14 @@ Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` 
 
 ## Build Mode (B hotkey)
 
-`BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; right-click opens the asset palette, left-click acts on the world. A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
+`BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; **Tab** opens/closes the asset palette, left-click acts on the world. (Tab replaced the old right-click palette toggle so the sculpt tool's right-click can lower terrain — see below.) A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
 
-### Palette tabs (Objects / NPCs)
+### Palette tabs (Objects / Terrain / NPCs)
 
-The right-click palette is a `TabContainer` with two tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**).
+The Tab-toggled palette is a `TabContainer` with three tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
 
-- **Objects** — the props (barrel, trees, rock, bench, etc.) plus the Terrain Sculpt and Delete tools.
+- **Objects** — the props (barrel, trees, rock, bench, etc.).
+- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`).
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
 
 ### NPC spawning
@@ -47,20 +48,29 @@ NPCs are placed exactly like props — translucent blue ghost at the cursor, lef
 
 ### Terrain Sculpt tool
 
-The palette includes a **Terrain Sculpt** tool (shown as a plain sphere icon) alongside the placeable props. It carries no scene — instead of spawning a prop it deforms the terrain mesh under the cursor (Valheim-style):
+The palette's **Terrain** tab includes a **Terrain Sculpt** tool (shown as a plain sphere icon). It carries no scene — instead of spawning a prop it deforms the terrain mesh under the cursor (Valheim-style):
 
-- **Hold Left** raises the ground; **Shift + Left** carves it down. Sculpting runs continuously from `_process` while the button is held.
+- **Hold Left** raises the ground; **Hold Right** carves it down. Sculpting runs continuously from `_process` while the button is held.
 - **Scroll wheel** scales the brush radius (`_brush_radius`, world units); a translucent dome ghost previews the footprint.
 - `TerrainGenerator.sculpt(center, radius, delta)` applies a smoothstep falloff to per-vertex `_height_offsets`, then `_rebuild_surface()` re-commits the `SurfaceTool` mesh **and** its trimesh collision from the same data, so collision never drifts.
 - Deformation persists through the same build-layout pipeline: `BuildLayout.terrain_offsets` / `terrain_resolution` in the `.tres`, or a `"terrain"` block (`resolution` + flat `offsets`) in the user JSON. Restored via `TerrainGenerator.apply_height_offsets()`, which rejects data that doesn't match the current grid resolution.
 
+### Plane Normalizer tool
+
+The **Terrain** tab also includes a **Plane Normalizer** (shown as a flat green square slab icon) — a leveling brush that flattens the terrain across a flat *square* footprint rather than a round dome:
+
+- **Hold Left** eases every terrain vertex inside the square toward the surface height under the cursor, converging the patch to a flat pad (held over ~0.5s). Driven continuously from `_process`.
+- **Scroll wheel** scales the square's half-width (shares `_brush_radius` with the sculpt brush); a thin flat slab ghost previews the square footprint.
+- `TerrainGenerator.flatten(center, half_extent, target_y, strength)` lerps each in-square vertex's `_height_offsets` toward the offset that lands it on `target_y` (hard square, no falloff), then rebuilds mesh + collision. It shares the same `SCULPT_OFFSET_LIMIT` clamp and persists through the same `terrain_offsets` pipeline as the sculpt tool.
+
 ### Delete tool
 
-The palette also includes a **Delete** tool (shown as a red X icon) for removing placed assets from the overworld. Like the sculpt tool it carries no scene — it acts on existing placements instead of spawning one:
+The **Terrain** tab also includes a **Delete** tool (shown as a red X icon) for removing objects from the overworld. Like the brush tools it carries no scene — it acts on existing objects instead of spawning one. It removes **two kinds** of object: hand-placed build-mode props *and* the procedural scenery `WorldBuilder` scatters (trees, rocks, buildings, gates, …):
 
-- It has no ghost. Each frame `_update_delete_hover()` raycasts under the cursor (same terrain mask, so it hits the solid props) and walks up from the collider via `_placement_ancestor()` to the placement root — a direct child of `BuildModeObjects` (`_spawn_root`) stamped with `build_asset_id`.
-- The hovered placement is tinted with a **translucent red** highlight: every `MeshInstance3D` under it has its `material_override` stashed and swapped for `_delete_material` (unshaded, alpha `Color(1, 0.2, 0.2, 0.5)`); the originals are restored when the cursor moves off, the tool is deselected, or build mode exits.
-- **Left-click** removes the highlighted object (`queue_free`). Bare terrain and non-placement geometry are ignored. Since the deletion mutates the live scene, run "Save to Core" afterward to persist the new layout.
+- It has no ghost. Each frame `_update_delete_hover()` raycasts under the cursor (terrain mask, so it hits the solid props/scenery) and walks up from the collider via `_deletable_root()` to the removable root — either a direct child of `BuildModeObjects` (`_spawn_root`) stamped `build_asset_id`, or a direct child of `WorldBuilder` stamped `world_object_id`. Bare terrain and the boundary walls (whose ancestor is the unstamped `TerrainGenerator`) are ignored, so neither highlights or deletes.
+- The hovered object is tinted with a **translucent red** highlight: every `MeshInstance3D` under it has its `material_override` stashed and swapped for `_delete_material` (unshaded, alpha `Color(1, 0.2, 0.2, 0.5)`); the originals are restored when the cursor moves off, the tool is deselected, or build mode exits.
+- **Left-click** removes the highlighted object (`queue_free`). Removing build-mode placements just drops them from `_spawn_root`. Removing `WorldBuilder` scenery additionally records the object's `world_object_id` in `_deleted_world_ids`.
+- **Persistence of scenery deletions.** `WorldBuilder` generates the world deterministically (fixed seed, fixed order) and, once finished, stamps every spawned object with its build-order index (`world_object_id`) and emits `world_built`. "Save to Core" writes the deleted-id set into the layout (`BuildLayout.deleted_world_ids` in the `.tres`, or a `"deleted_world_objects"` array in the user JSON). On the next launch the layout reloads the set and `BuildModeController._on_world_built()` re-removes the matching objects after `WorldBuilder` rebuilds — so deleted scenery stays gone. (Because the ids are positional build-order indices, they are only stable while the `WorldBuilder` content/order is unchanged.)
 
 ## Terminal Interaction
 

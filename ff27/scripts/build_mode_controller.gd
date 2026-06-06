@@ -1,8 +1,10 @@
 ## BuildModeController — a lightweight in-world editor for the FF27 overworld.
 ##
 ## Toggled with the B key. While active the mouse is freed so the player can:
-##   • Right-click  → open/close the asset palette (a grid of square previews)
+##   • Tab          → open/close the asset palette (a grid of square previews)
 ##   • Left-click   → spawn the selected asset on the terrain under the cursor
+##   • Right-click  → with the sculpt tool, lowers terrain (left-click raises it);
+##                    free for other tools
 ## A translucent "ghost" of the selected asset follows the cursor so the exact
 ## placement is always visible before committing.
 ##
@@ -21,8 +23,11 @@ const ASSETS: Array[Dictionary] = SceneAssetRegistry.ASSETS
 ## Terrain sculpt brush. Radius is in world units (terrain vertices sit 25u apart);
 ## the scroll wheel scales it. Strength is height change per second while held.
 const SCULPT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SCULPT
-## Delete tool: highlights the placed object under the cursor in translucent red and
-## removes it on left-click. Carries no scene — it acts on existing placements.
+## Plane Normalizer tool: levels the terrain across a flat square footprint under the
+## cursor (Hold Left), easing every vertex in the square toward the cursor's height.
+const FLATTEN_TOOL_ID: StringName = SceneAssetRegistry.TOOL_FLATTEN
+## Delete tool: highlights the object under the cursor in translucent red and removes it
+## on left-click. Carries no scene — it acts on existing placements and world scenery.
 const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
@@ -36,6 +41,9 @@ const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
 const BRUSH_RADIUS_STEP: float = 20.0     # world units per scroll tick
 const BRUSH_STRENGTH: float = 45.0        # world units of height change per second held
+## Plane Normalizer convergence rate: a per-second lerp factor toward the target height
+## (scaled by frame delta, then clamped to 0–1), so a held flatten settles in ~0.5s.
+const FLATTEN_STRENGTH: float = 6.0
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -71,6 +79,10 @@ var _player: CharacterBody3D = null
 var _camera: Camera3D = null
 var _spawn_root: Node3D = null
 var _terrain: TerrainGenerator = null
+## The procedural world. The Delete tool can also remove its scenery (trees, rocks,
+## buildings, gates); those removals are recorded in `_deleted_world_ids` and replayed
+## after WorldBuilder rebuilds on the next launch so they persist through "Save to Core".
+var _world_builder: WorldBuilder = null
 var _brush_radius: float = BRUSH_RADIUS_DEFAULT
 
 var _ui_layer: CanvasLayer = null
@@ -92,6 +104,11 @@ var _delete_material: StandardMaterial3D = null
 var _delete_hover: Node3D = null
 var _delete_saved_materials: Dictionary = {}
 
+## Build-order ids of WorldBuilder scenery the Delete tool has removed (used as a set:
+## id -> true). Persisted by "Save to Core" and replayed in `_on_world_built` after the
+## world regenerates, so deleted scenery stays gone across restarts.
+var _deleted_world_ids: Dictionary = {}
+
 
 func _ready() -> void:
 	_build_ghost_material()
@@ -109,6 +126,10 @@ func _setup() -> void:
 	# (below) can replay saved terrain edits onto it.
 	_terrain = get_parent().get_node_or_null("TerrainGenerator") as TerrainGenerator
 
+	# The procedural world, so the Delete tool can target its scenery and persisted
+	# scenery deletions can be replayed once it finishes generating.
+	_world_builder = get_parent().get_node_or_null("WorldBuilder") as WorldBuilder
+
 	# A dedicated container keeps hand-placed objects (and the ghost) tidy and
 	# easy to clear or, later, serialise.
 	_spawn_root = Node3D.new()
@@ -118,6 +139,14 @@ func _setup() -> void:
 	_build_thumbnails()
 	_build_ui()
 	_restore_layout()
+
+	# Replay any persisted scenery deletions once WorldBuilder has finished generating.
+	# It builds deferred (after this _setup), so connect to its completion signal; if it
+	# somehow already finished, apply immediately.
+	if _world_builder:
+		_world_builder.world_built.connect(_on_world_built)
+		if _world_builder.is_world_built():
+			_on_world_built()
 
 
 # ── Input ─────────────────────────────────────────────────────────────────────
@@ -135,35 +164,42 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not active:
 		return
 
+	# Tab opens/closes the asset palette. (It replaces the old right-click toggle, which
+	# now stays free so the sculpt tool can use right-click to lower terrain.) The palette
+	# controls are all focus-less, so Tab is never swallowed by UI focus navigation and
+	# reaches us here even while the palette is open.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		_toggle_palette()
+		get_viewport().set_input_as_handled()
+		return
+
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
-			MOUSE_BUTTON_RIGHT:
-				_toggle_palette()
-				get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_LEFT:
 				# Clicks on the palette are consumed by the palette controls before
 				# reaching here; any left-click we see is an action on the world.
 				if not _palette_layer.visible:
-					# Sculpting is driven continuously from _process while the button
-					# is held; delete removes the hovered object; props place on press.
+					# The brush tools (sculpt / flatten) are driven continuously from
+					# _process while the button is held; delete removes the hovered
+					# object; props place on press.
 					if _is_delete(_selected_index):
 						_try_delete()
-					elif not _is_sculpt(_selected_index):
+					elif not _is_brush(_selected_index):
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# With the sculpt tool: grow the brush. Otherwise: zoom the camera in
-				# so the (isometric) view can be dialled in for editing. With the
-				# palette open the wheel is left alone so its asset list can scroll.
+				# With a brush tool: grow the brush. Otherwise: zoom the camera in so the
+				# (isometric) view can be dialled in for editing. With the palette open the
+				# wheel is left alone so its asset list can scroll.
 				if not _palette_layer.visible:
-					if _is_sculpt(_selected_index):
+					if _is_brush(_selected_index):
 						_adjust_brush_radius(BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(-1)
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if not _palette_layer.visible:
-					if _is_sculpt(_selected_index):
+					if _is_brush(_selected_index):
 						_adjust_brush_radius(-BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(1)
@@ -173,21 +209,40 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
-	# The delete tool highlights the placement under the cursor instead of a ghost prop.
+	# The delete tool highlights the object under the cursor instead of a ghost prop.
 	if _is_delete(_selected_index):
 		_update_delete_hover()
 		return
 	_update_ghost()
-	# Hold left mouse with the sculpt tool selected to deform the terrain continuously.
-	if _is_sculpt(_selected_index) and not _palette_layer.visible \
-			and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_sculpt_at_cursor(delta)
+	# The brush tools deform the terrain continuously while a mouse button is held.
+	if _palette_layer.visible:
+		return
+	if _is_sculpt(_selected_index):
+		# Left raises the ground; right lowers it (Valheim-style raise vs pickaxe).
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_sculpt_at_cursor(delta, 1.0)
+		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_sculpt_at_cursor(delta, -1.0)
+	elif _is_flatten(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_flatten_at_cursor(delta)
 
 
 ## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
 ## deforms the world under the cursor instead of spawning a prop.
 func _is_sculpt(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == SCULPT_TOOL_ID
+
+
+## True when the asset at `index` is the Plane Normalizer tool — flattens the terrain
+## across a square footprint under the cursor.
+func _is_flatten(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == FLATTEN_TOOL_ID
+
+
+## True for either terrain brush (sculpt or flatten). Both share the cursor footprint
+## ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click" path.
+func _is_brush(index: int) -> bool:
+	return _is_sculpt(index) or _is_flatten(index)
 
 
 ## True when the asset at `index` is the delete tool — it has no scene and removes
@@ -202,16 +257,27 @@ func _is_npc(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("category", &"") == NPC_CATEGORY
 
 
-## Applies one frame of terrain deformation under the cursor. Hold Shift to carve the
-## ground down instead of building it up (Valheim-style pickaxe vs. raise).
-func _sculpt_at_cursor(delta: float) -> void:
+## Applies one frame of terrain deformation under the cursor. `direction` is +1 to raise
+## the ground (left mouse) or -1 to carve it down (right mouse).
+func _sculpt_at_cursor(delta: float, direction: float) -> void:
 	if _terrain == null:
 		return
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	var direction: float = -1.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
 	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
+
+
+## Applies one frame of the Plane Normalizer under the cursor: eases the terrain inside a
+## square (half-width = brush radius) toward the surface height at the cursor, converging
+## the patch to a flat pad as the button is held.
+func _flatten_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
 
 
 func _adjust_brush_radius(amount: float) -> void:
@@ -239,8 +305,10 @@ func _update_delete_hover() -> void:
 	_set_delete_hover(_delete_target_under_cursor())
 
 
-## Removes the placed object under the cursor (if any). The highlight bookkeeping is
-## dropped first so we never touch the freed node's materials.
+## Removes the object under the cursor (if any). The highlight bookkeeping is dropped
+## first so we never touch the freed node's materials. WorldBuilder scenery removals are
+## recorded so "Save to Core" can keep them gone across restarts; build-mode placements
+## just vanish (the next save re-serialises the survivors).
 func _try_delete() -> void:
 	var target: Node3D = _delete_target_under_cursor()
 	if target == null:
@@ -248,29 +316,48 @@ func _try_delete() -> void:
 	if target == _delete_hover:
 		_delete_hover = null
 		_delete_saved_materials.clear()
+	if target.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
+		_deleted_world_ids[int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))] = true
 	target.queue_free()
 
 
-## Casts through the cursor and walks up from whatever the ray hits to the placement
-## that owns it — a direct child of `_spawn_root` stamped with ASSET_ID_META. Returns
-## null over bare terrain or empty space.
+## Casts through the cursor and walks up from whatever the ray hits to the deletable
+## root that owns it. Returns null over bare terrain or empty space.
 func _delete_target_under_cursor() -> Node3D:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return null
-	return _placement_ancestor(hit.get("collider") as Node)
+	return _deletable_root(hit.get("collider") as Node)
 
 
-## Climbs the tree from `node` to the placement root (a child of `_spawn_root` bearing
-## ASSET_ID_META). Returns null if the hit object isn't a build-mode placement.
-func _placement_ancestor(node: Node) -> Node3D:
+## Climbs the tree from `node` to the removable object that owns the hit collider, or
+## null when the hit isn't deletable (bare terrain or the boundary walls, whose ancestor
+## is the unstamped TerrainGenerator). Two kinds of object qualify:
+##   • a build-mode placement — a direct child of `_spawn_root` stamped ASSET_ID_META;
+##   • WorldBuilder scenery — a direct child of `_world_builder` stamped WORLD_OBJECT_ID_META.
+func _deletable_root(node: Node) -> Node3D:
 	var current: Node = node
 	while current != null:
-		if current.get_parent() == _spawn_root and current is Node3D \
-				and current.has_meta(ASSET_ID_META):
-			return current as Node3D
+		if current is Node3D:
+			var parent: Node = current.get_parent()
+			if parent == _spawn_root and current.has_meta(ASSET_ID_META):
+				return current as Node3D
+			if parent == _world_builder and current.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
+				return current as Node3D
 		current = current.get_parent()
 	return null
+
+
+## Replays persisted scenery deletions once WorldBuilder finishes (re)generating the
+## world, so objects the player removed stay removed across restarts. No-op when nothing
+## was deleted.
+func _on_world_built() -> void:
+	if _world_builder == null or _deleted_world_ids.is_empty():
+		return
+	for child: Node in _world_builder.get_children():
+		if child is Node3D and child.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
+			if _deleted_world_ids.has(int(child.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))):
+				child.queue_free()
 
 
 ## Switches the highlighted placement, restoring the old one's materials and tinting
@@ -361,8 +448,9 @@ func _rebuild_ghost() -> void:
 	# The delete tool has no ghost — it highlights the live object under the cursor.
 	if _is_delete(_selected_index):
 		return
-	# The sculpt tool previews a brush footprint instead of a prop.
-	if _is_sculpt(_selected_index):
+	# The brush tools preview their footprint instead of a prop: a dome for the sculpt
+	# brush, a flat square slab for the Plane Normalizer.
+	if _is_brush(_selected_index):
 		_ghost = _make_brush_ghost()
 		_ghost.visible = false
 		_spawn_root.add_child(_ghost)
@@ -376,27 +464,40 @@ func _rebuild_ghost() -> void:
 	_spawn_root.add_child(_ghost)
 
 
-## Builds the translucent dome that previews the sculpt brush. Scaled to the current
-## brush radius (and re-scaled by _adjust_brush_radius when the scroll wheel resizes it).
+## Builds the translucent footprint that previews the active brush, scaled to the current
+## brush radius (and re-scaled by _adjust_brush_radius when the scroll wheel resizes it):
+## a squashed dome for the sculpt brush, a thin flat slab for the Plane Normalizer's
+## square footprint.
 func _make_brush_ghost() -> Node3D:
 	var inst := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	inst.mesh = sphere
+	if _is_flatten(_selected_index):
+		var box := BoxMesh.new()
+		# Unit half-width box (±1 across X/Z); the scale below stretches it to the radius.
+		box.size = Vector3(2.0, 1.0, 2.0)
+		inst.mesh = box
+	else:
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.0
+		sphere.height = 2.0
+		inst.mesh = sphere
 	inst.material_override = _ghost_material
 	_scale_brush_ghost_node(inst)
 	return inst
 
 
 func _scale_brush_ghost() -> void:
-	if _ghost and _is_sculpt(_selected_index):
+	if _ghost and _is_brush(_selected_index):
 		_scale_brush_ghost_node(_ghost)
 
 
 func _scale_brush_ghost_node(node: Node3D) -> void:
-	# Squashed dome: full radius across X/Z, flatter in Y so it reads as a ground footprint.
-	node.scale = Vector3(_brush_radius, _brush_radius * 0.4, _brush_radius)
+	if _is_flatten(_selected_index):
+		# Flat slab matching the flatten square: half-width = brush radius, a couple of
+		# world units thick so it reads as a level pad straddling the ground.
+		node.scale = Vector3(_brush_radius, 2.0, _brush_radius)
+	else:
+		# Squashed dome: full radius across X/Z, flatter in Y so it reads as a ground footprint.
+		node.scale = Vector3(_brush_radius, _brush_radius * 0.4, _brush_radius)
 
 
 func _clear_ghost() -> void:
@@ -416,8 +517,8 @@ func _update_ghost() -> void:
 		_ghost.visible = false
 		return
 	_ghost.visible = true
-	if _is_sculpt(_selected_index):
-		# Centre the brush dome on the surface point so it straddles the ground.
+	if _is_brush(_selected_index):
+		# Centre the brush footprint on the surface point so it straddles the ground.
 		_ghost.global_position = hit.position
 	else:
 		_anchor_to_ground(_ghost, hit.position)
@@ -579,6 +680,17 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		icon.material_override = mat
 		return icon
 
+	# The Plane Normalizer shows a flat square slab — its leveling footprint.
+	if entry.get("tool", &"") == FLATTEN_TOOL_ID:
+		var slab := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(1.0, 0.16, 1.0)
+		slab.mesh = box
+		var slab_mat := StandardMaterial3D.new()
+		slab_mat.albedo_color = Color(0.55, 0.85, 0.6)
+		slab.material_override = slab_mat
+		return slab
+
 	# The delete tool shows a red X built from two crossed bars.
 	if entry.get("tool", &"") == DELETE_TOOL_ID:
 		return _make_x_icon()
@@ -732,6 +844,9 @@ func _build_ui() -> void:
 	# a long asset list scrolls inside a compact panel instead of inflating its size.
 	var tabs := TabContainer.new()
 	tabs.add_theme_font_size_override("font_size", 16)
+	# Focus-less so the Tab key (which now toggles the palette) is never consumed by the
+	# tab bar's focus navigation and falls through to _unhandled_input.
+	tabs.focus_mode = Control.FOCUS_NONE
 	var objects_grid := _make_palette_grid()
 	var terrain_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
@@ -791,6 +906,8 @@ func _build_palette_cell(index: int) -> Control:
 	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	button.texture_normal = _thumb_textures[index]
 	button.tooltip_text = entry.name
+	# Focus-less so the palette never holds keyboard focus — Tab stays free to toggle it.
+	button.focus_mode = Control.FOCUS_NONE
 
 	# A framed background so the transparent thumbnails read as cards.
 	var frame := StyleBoxFlat.new()
@@ -828,14 +945,16 @@ func _update_status() -> void:
 	if _status_label == null:
 		return
 	if _selected_index < 0:
-		_status_label.text = "BUILD MODE  •  Right-click: open palette  •  B: exit"
+		_status_label.text = "BUILD MODE  •  Tab: open palette  •  B: exit"
 	elif _is_sculpt(_selected_index):
-		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Shift+Left: lower  •  Scroll: brush size (%d)  •  Right-click: palette  •  B: exit" % int(_brush_radius)
+		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
+	elif _is_flatten(_selected_index):
+		_status_label.text = "PLANE NORMALIZER  •  Hold Left: flatten to cursor height  •  Scroll: square size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_delete(_selected_index):
-		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Right-click: palette  •  B: exit"
+		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	else:
 		var name_text: String = ASSETS[_selected_index].name
-		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Right-click: palette  •  B: exit" % name_text
+		_status_label.text = "BUILD MODE  •  %s  •  Left-click: place  •  Tab: palette  •  B: exit" % name_text
 
 
 # ── Persistence (Save to Core) ──────────────────────────────────────────────────
@@ -898,6 +1017,14 @@ func _collect_placements() -> Array:
 	return out
 
 
+## The set of removed WorldBuilder-scenery ids as a PackedInt32Array, for the .tres path.
+func _deleted_world_ids_array() -> PackedInt32Array:
+	var ids := PackedInt32Array()
+	for id: int in _deleted_world_ids:
+		ids.append(id)
+	return ids
+
+
 ## Editor path — builds a BuildLayout resource and saves it as a .tres that can be
 ## committed so the placements ship with the game.
 func _save_layout_resource(placements: Array) -> bool:
@@ -916,6 +1043,9 @@ func _save_layout_resource(placements: Array) -> bool:
 	if _terrain and _terrain.has_sculpt_edits():
 		layout.terrain_offsets = _terrain.get_height_offsets()
 		layout.terrain_resolution = _terrain.get_sculpt_resolution()
+
+	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
+	layout.deleted_world_ids = _deleted_world_ids_array()
 
 	var err: int = ResourceSaver.save(layout, LAYOUT_RES_PATH)
 	if err != OK:
@@ -948,6 +1078,13 @@ func _save_layout_json(placements: Array) -> bool:
 			"resolution": _terrain.get_sculpt_resolution(),
 			"offsets": off_arr,
 		}
+
+	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
+	if not _deleted_world_ids.is_empty():
+		var del_arr: Array = []
+		for id: int in _deleted_world_ids:
+			del_arr.append(id)
+		data["deleted_world_objects"] = del_arr
 
 	var file: FileAccess = FileAccess.open(LAYOUT_PATH, FileAccess.WRITE)
 	if file == null:
@@ -987,6 +1124,10 @@ func _restore_from_resource() -> void:
 	if _terrain and layout.terrain_offsets.size() > 0:
 		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
 
+	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
+	for id: int in layout.deleted_world_ids:
+		_deleted_world_ids[id] = true
+
 
 ## Spawns the placements stored in the player's user:// JSON layout.
 func _restore_from_json() -> void:
@@ -1023,6 +1164,11 @@ func _restore_from_json() -> void:
 		for i: int in range(raw.size()):
 			offsets[i] = float(raw[i])
 		_terrain.apply_height_offsets(offsets, int(tdata.get("resolution", 0)))
+
+	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
+	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
+		for id_v: Variant in data.deleted_world_objects:
+			_deleted_world_ids[int(id_v)] = true
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
