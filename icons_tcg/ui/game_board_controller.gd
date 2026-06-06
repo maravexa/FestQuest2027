@@ -85,6 +85,14 @@ var _opp_timer_value: Label = null
 var _player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 var _opp_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 
+# Custom player-side board colors, read from ProfileMgr once at setup(). When _use_custom_player_colors
+# is true the player's half of the board (slots, support squares, deck/identity borders + identity
+# fill) is painted with these instead of the player deck's guild palette; the opponent side always
+# keeps its guild palette. See profile_manager.gd::set_board_colors and the Profile → Colors tab.
+var _use_custom_player_colors: bool = false
+var _custom_player_primary: Color = Color.WHITE
+var _custom_player_alt: Color = Color.WHITE
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -286,11 +294,43 @@ func setup(p_board_state: TCGBoardState, player_guild: Constants.GuildFaction, o
 	board_state = p_board_state
 	_player_guild = player_guild
 	_opp_guild = opponent_guild
+	# Pull the player's custom board-color override now, so every styling pass below paints a stable palette.
+	_read_custom_player_colors()
 	_player_identity.setup(player_guild, Constants.PLAYER_MAX_HP, true)
 	_opp_identity.setup(opponent_guild, Constants.PLAYER_MAX_HP, false)
+	# Repaint just the player identity square with the custom colors (the rest of the player side is
+	# handled by the guild-color resolvers in _force_slot_transparency / the highlight restorers).
+	if _use_custom_player_colors:
+		_player_identity.apply_color_override(_custom_player_primary, _custom_player_alt)
 	_apply_identity_profiles(player_deck, opponent_deck, opponent_profile_card_id)
 	refresh_full_board()
 	_force_slot_transparency()
+
+## Reads the player's custom board-color override from ProfileMgr (off / deck-derived when no profile
+## is active or the player hasn't enabled it on the Profile → Colors tab). Read once per setup so the
+## whole match uses one stable palette even if the profile changes mid-match.
+func _read_custom_player_colors() -> void:
+	var profile: Node = _profile()
+	if profile != null and profile.has_profile() and profile.use_custom_board_colors():
+		_use_custom_player_colors = true
+		_custom_player_primary = profile.get_board_primary_color()
+		_custom_player_alt = profile.get_board_alt_color()
+	else:
+		_use_custom_player_colors = false
+
+## The fill (primary) color for a board side: the custom player override when enabled (player side
+## only), otherwise the side's guild fill color. `fallback` covers a guild with no palette entry.
+func _side_fill_color(guild: Constants.GuildFaction, is_player: bool, fallback: Color) -> Color:
+	if is_player and _use_custom_player_colors:
+		return _custom_player_primary
+	return Constants.GUILD_FILL_COLORS.get(guild, fallback)
+
+## The alt (accent) color for a board side: the custom player override when enabled (player side
+## only), otherwise the side's guild alt color. `fallback` covers a guild with no palette entry.
+func _side_alt_color(guild: Constants.GuildFaction, is_player: bool, fallback: Color) -> Color:
+	if is_player and _use_custom_player_colors:
+		return _custom_player_alt
+	return Constants.GUILD_ALT_COLORS.get(guild, fallback)
 
 ## Fills the two identity squares' profile pictures and the player's name label.
 ## The player square shows the account's profile picture and username; the AI square
@@ -605,7 +645,7 @@ func _update_timer_side(is_player: bool, p_visible: bool, text: String) -> void:
 	var panel: PanelContainer = _player_timer_panel if is_player else _opp_timer_panel
 	if border_style != null:
 		var guild: Constants.GuildFaction = _player_guild if is_player else _opp_guild
-		border_style.border_color = Constants.GUILD_FILL_COLORS.get(guild, Color.WHITE)
+		border_style.border_color = _side_fill_color(guild, is_player, Color.WHITE)
 		if panel != null:
 			panel.add_theme_stylebox_override("panel", border_style)
 	# Make sure the glyph + number are sized for the square the moment it appears (the `resized`
@@ -644,14 +684,14 @@ func clear_all_highlights() -> void:
 		_restore_default_slot_style(slot)
 	# Restore graveyard squares too (they can be highlighted as a Conjure Minion target).
 	if _player_graveyard != null:
-		_style_support_square(_player_graveyard, _player_guild)
+		_style_support_square(_player_graveyard, _player_guild, true)
 	if _opp_graveyard != null:
-		_style_support_square(_opp_graveyard, _opp_guild)
+		_style_support_square(_opp_graveyard, _opp_guild, false)
 	# Restore identity squares (they can be highlighted as a face-targeting special target).
 	if _player_identity != null:
-		_style_identity_square(_player_identity, _player_guild)
+		_style_identity_square(_player_identity, _player_guild, true)
 	if _opp_identity != null:
-		_style_identity_square(_opp_identity, _opp_guild)
+		_style_identity_square(_opp_identity, _opp_guild, false)
 
 ## Highlights a graveyard square as a Conjure Minion ("attack the graveyard") target.
 ## Pass any non-"conjure" type to restore the default support-square style.
@@ -660,7 +700,7 @@ func highlight_graveyard(is_player: bool, highlight_type: String) -> void:
 	if gy == null:
 		return
 	if highlight_type != "conjure":
-		_style_support_square(gy, _player_guild if is_player else _opp_guild)
+		_style_support_square(gy, _player_guild if is_player else _opp_guild, is_player)
 		return
 	var style := StyleBoxFlat.new()
 	# Undead-purple highlight to read as "raise the dead" rather than a damage target.
@@ -711,7 +751,7 @@ func highlight_identity(is_player: bool, highlight_type: String) -> void:
 			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 		_:
-			_style_identity_square(identity, _player_guild if is_player else _opp_guild)
+			_style_identity_square(identity, _player_guild if is_player else _opp_guild, is_player)
 			return
 	style.border_width_left = 2
 	style.border_width_right = 2
@@ -721,9 +761,11 @@ func highlight_identity(is_player: bool, highlight_type: String) -> void:
 
 func _restore_default_slot_style(slot: Control) -> void:
 	var guild: Constants.GuildFaction = _player_guild
+	var is_player: bool = true
 	if slot is CardSlot:
-		guild = _player_guild if slot.is_player else _opp_guild
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color(0.2, 0.2, 0.2))
+		is_player = slot.is_player
+		guild = _player_guild if is_player else _opp_guild
+	var fill: Color = _side_fill_color(guild, is_player, Color(0.2, 0.2, 0.2))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
 	style.border_color = Color(fill.r, fill.g, fill.b, 0.3)
@@ -855,25 +897,25 @@ func _force_slot_transparency() -> void:
 	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:
 		_restore_default_slot_style(slot)
 
-	var player_deck_alt: Color = Constants.GUILD_ALT_COLORS.get(_player_guild, Color(0.5, 0.5, 0.5))
+	var player_deck_alt: Color = _side_alt_color(_player_guild, true, Color(0.5, 0.5, 0.5))
 	_player_deck.set_guild_border(Color(player_deck_alt.r, player_deck_alt.g, player_deck_alt.b, 0.6), 2)
-	var opp_deck_alt: Color = Constants.GUILD_ALT_COLORS.get(_opp_guild, Color(0.5, 0.5, 0.5))
+	var opp_deck_alt: Color = _side_alt_color(_opp_guild, false, Color(0.5, 0.5, 0.5))
 	_opp_deck.set_guild_border(Color(opp_deck_alt.r, opp_deck_alt.g, opp_deck_alt.b, 0.6), 2)
 
-	_style_support_square(_player_graveyard, _player_guild)
-	_style_support_square(_opp_graveyard, _opp_guild)
+	_style_support_square(_player_graveyard, _player_guild, true)
+	_style_support_square(_opp_graveyard, _opp_guild, false)
 
-	_style_identity_square(_player_identity, _player_guild)
-	_style_identity_square(_opp_identity, _opp_guild)
+	_style_identity_square(_player_identity, _player_guild, true)
+	_style_identity_square(_opp_identity, _opp_guild, false)
 
 	if _center_divider != null:
 		_center_divider.modulate = Color(1, 1, 1, 0.1)
 
-func _style_identity_transparent(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
-	_style_identity_square(identity, guild)
+func _style_identity_transparent(identity: IdentitySquare, guild: Constants.GuildFaction, is_player: bool) -> void:
+	_style_identity_square(identity, guild, is_player)
 
-func _style_support_square(square: Control, guild: Constants.GuildFaction) -> void:
-	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color(0.5, 0.5, 0.5))
+func _style_support_square(square: Control, guild: Constants.GuildFaction, is_player: bool) -> void:
+	var alt: Color = _side_alt_color(guild, is_player, Color(0.5, 0.5, 0.5))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0, 0, 0, 0)
 	style.border_color = Color(alt.r, alt.g, alt.b, 0.6)
@@ -887,8 +929,8 @@ func _style_support_square(square: Control, guild: Constants.GuildFaction) -> vo
 	style.corner_radius_bottom_right = 2
 	square.add_theme_stylebox_override("panel", style)
 
-func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction) -> void:
-	var alt_color: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.GRAY)
+func _style_identity_square(identity: IdentitySquare, guild: Constants.GuildFaction, is_player: bool) -> void:
+	var alt_color: Color = _side_alt_color(guild, is_player, Color.GRAY)
 	identity.set_outer_border(alt_color, 3)
 
 func _refresh_slot_array(slots: Array[CardSlot], data_row: Array) -> void:

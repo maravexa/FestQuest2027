@@ -26,6 +26,10 @@ signal banner_changed(banner_id: StringName)
 ## Emitted once per banner the moment it newly satisfies its unlock condition (see
 ## check_banner_unlocks). The in-game unlock popup listens for this to showcase the new banner.
 signal banner_unlocked(banner_id: StringName, label: String, color: Color)
+## Emitted whenever the custom player-board colors change — either color is repicked, or the override
+## is toggled on/off (Profile → Colors tab). Carries the current primary/alt and whether the override
+## is active so any open Colors UI (and, in principle, a live board) can re-sync.
+signal board_colors_changed(primary: Color, alt: Color, enabled: bool)
 
 const PROFILES_ROOT: String = "user://profiles/"
 const ACTIVE_FILE: String = "user://profiles/_active.json"
@@ -89,6 +93,17 @@ var _banner_announce_seeded: bool = false
 ## and persist in _active.json, so cheated faction banners (which have no stat shortcut) stay
 ## available across relaunches.
 var _forced_banners: Dictionary = {}
+
+## Custom player-board colors (Profile → Colors tab). When _use_custom_board_colors is true, the
+## player's half of the board in Icons & Minions matches is painted with _board_primary_color (the
+## fill/primary) and _board_alt_color (the accent/alt) instead of inheriting the active deck's guild
+## palette. The opponent's half always keeps its deck-derived guild colors. Off by default so existing
+## profiles keep the deck-derived board look until the player opts in. Persisted in _active.json.
+const DEFAULT_BOARD_PRIMARY: Color = Color("#2E5C8A")  # muted blue
+const DEFAULT_BOARD_ALT: Color = Color("#5FA8D3")      # lighter blue accent
+var _board_primary_color: Color = DEFAULT_BOARD_PRIMARY
+var _board_alt_color: Color = DEFAULT_BOARD_ALT
+var _use_custom_board_colors: bool = false
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -327,6 +342,9 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_announced_banners.clear()
 	_banner_announce_seeded = false
 	_forced_banners.clear()
+	_board_primary_color = DEFAULT_BOARD_PRIMARY
+	_board_alt_color = DEFAULT_BOARD_ALT
+	_use_custom_board_colors = false
 	DirAccess.make_dir_recursive_absolute(get_profile_dir())
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
@@ -377,6 +395,9 @@ func delete_active_profile() -> void:
 	_announced_banners.clear()
 	_banner_announce_seeded = false
 	_forced_banners.clear()
+	_board_primary_color = DEFAULT_BOARD_PRIMARY
+	_board_alt_color = DEFAULT_BOARD_ALT
+	_use_custom_board_colors = false
 	_save_active()
 
 	# Drop all in-memory progress so the next first run starts clean.
@@ -406,9 +427,10 @@ func reload_all_profile_data() -> bool:
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("StatsMgr").reload_from_disk()
 	_sibling("AchievementMgr").reload_from_disk()
-	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner.
+	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner/colors.
 	profile_picture_changed.emit(_profile_picture)
 	banner_changed.emit(_banner)
+	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
 	return true
 
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
@@ -429,6 +451,43 @@ func set_banner(banner_id: StringName) -> void:
 	_banner = banner_id
 	_save_active()
 	banner_changed.emit(banner_id)
+
+# ---------------------------------------------------------------------------
+# Custom board colors
+# ---------------------------------------------------------------------------
+
+## The player's chosen primary (fill) board color. Only painted onto the board while the override is
+## enabled (use_custom_board_colors); otherwise it is just the value the Colors tab remembers.
+func get_board_primary_color() -> Color:
+	return _board_primary_color
+
+## The player's chosen alt (accent) board color — borders, identity outline, deck/graveyard frames.
+func get_board_alt_color() -> Color:
+	return _board_alt_color
+
+## True when the player has opted to override their side of the board with the custom colors instead
+## of the active deck's guild palette.
+func use_custom_board_colors() -> bool:
+	return _use_custom_board_colors
+
+## Stores the player's custom primary/alt board colors and persists them. Takes effect on the next
+## match setup when the override is enabled. No-op without an active profile.
+func set_board_colors(primary: Color, alt: Color) -> void:
+	if not has_profile():
+		return
+	_board_primary_color = primary
+	_board_alt_color = alt
+	_save_active()
+	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
+
+## Toggles whether the player's side of the board uses the custom colors (true) or inherits the
+## active deck's guild palette (false). Persists the choice. No-op without an active profile.
+func set_use_custom_board_colors(enabled: bool) -> void:
+	if not has_profile():
+		return
+	_use_custom_board_colors = enabled
+	_save_active()
+	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
 
 # ---------------------------------------------------------------------------
 # _active.json persistence
@@ -458,6 +517,11 @@ func _load_active() -> void:
 		_forced_banners.clear()
 		for fid: Variant in data.get("forced_banners", []):
 			_forced_banners[str(fid)] = true
+		# Restore the custom board colors + override toggle (absent on profiles that predate the
+		# Colors tab — they fall back to the defaults with the override off).
+		_board_primary_color = _parse_color(str(data.get("board_primary", DEFAULT_BOARD_PRIMARY.to_html(false))), DEFAULT_BOARD_PRIMARY)
+		_board_alt_color = _parse_color(str(data.get("board_alt", DEFAULT_BOARD_ALT.to_html(false))), DEFAULT_BOARD_ALT)
+		_use_custom_board_colors = bool(data.get("use_custom_board_colors", false))
 		# [PERSIST-DIAG] The decisive check: does the profile dir resolve as existing?
 		var pdir: String = get_profile_dir()
 		var dir_ok: bool = DirAccess.dir_exists_absolute(pdir)
@@ -471,6 +535,9 @@ func _load_active() -> void:
 			_profile_picture = &""
 			_banner = DEFAULT_BANNER
 			_forced_banners.clear()
+			_board_primary_color = DEFAULT_BOARD_PRIMARY
+			_board_alt_color = DEFAULT_BOARD_ALT
+			_use_custom_board_colors = false
 
 func _save_active() -> void:
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
@@ -483,6 +550,9 @@ func _save_active() -> void:
 		"picture": str(_profile_picture),
 		"banner": str(_banner),
 		"forced_banners": _forced_banners.keys(),
+		"board_primary": _board_primary_color.to_html(false),
+		"board_alt": _board_alt_color.to_html(false),
+		"use_custom_board_colors": _use_custom_board_colors,
 	}, "\t"))
 	file.close()
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
@@ -500,6 +570,11 @@ func _save_active() -> void:
 ## breaks the cycle (ModLoader is reached the same way, above).
 func _sibling(autoload_name: String) -> Node:
 	return get_node("/root/" + autoload_name)
+
+## Parses a stored hex color string (e.g. "2e5c8a"), returning `fallback` when it isn't a valid
+## HTML color so a corrupt or hand-edited marker can never crash the load.
+static func _parse_color(text: String, fallback: Color) -> Color:
+	return Color.html(text) if Color.html_is_valid(text) else fallback
 
 ## Maps a username to a filesystem-safe directory id.
 static func _sanitize(username: String) -> String:

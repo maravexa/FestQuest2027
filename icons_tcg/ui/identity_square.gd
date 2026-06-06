@@ -225,6 +225,19 @@ func setup(guild: Constants.GuildFaction, max_hp: int, p_is_player: bool = true)
 	update_hp(max_hp, max_hp)
 	_update_text_sizes()
 
+## Repaints the square with explicit fill + accent colors, overriding the guild palette applied by
+## setup(). Used by the custom player-board-color feature so the player's identity square matches the
+## colors they picked on the Profile → Colors tab. Mirrors setup()'s color treatment exactly: fill at
+## 30% opacity behind, accent at 60% for the outer border, solid fill on the guild panel, accent for
+## the name label. Call AFTER setup() (which seeds the rest of the square's layout).
+func apply_color_override(fill: Color, accent: Color) -> void:
+	_base_style.bg_color = Color(fill.r, fill.g, fill.b, 0.3)
+	_base_style.border_color = Color(accent.r, accent.g, accent.b, 0.6)
+	var guild_style: StyleBoxFlat = _guild_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	guild_style.bg_color = fill
+	_guild_panel.add_theme_stylebox_override("panel", guild_style)
+	_guild_name_label.add_theme_color_override("font_color", accent)
+
 ## Sets the central profile picture (the landscape card art for the player or AI deck), framed by
 ## the card's authored crop. Passing null reveals the guild-color fallback again. A null focus
 ## reproduces the previous centered cover-crop exactly.
