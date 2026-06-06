@@ -11,50 +11,26 @@
 class_name BuildModeController
 extends Node
 
-## Catalogue of placeable assets. `scale` matches how WorldBuilder sizes the same
-## prop so hand-placed objects read at the same scale as the procedurally scattered
-## ones.
-const ASSETS: Array[Dictionary] = [
-	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
-	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0},
-	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0},
-	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0},
-	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0},
-	{"id": &"bench", "name": "Bench", "scene": "res://ff27/scenes/props/bench.tscn", "scale": 1.0},
-	{"id": &"market_stall", "name": "Market Stall", "scene": "res://ff27/scenes/props/market_stall.tscn", "scale": 1.0},
-	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
-	{"id": &"sign_post", "name": "Sign Post", "scene": "res://ff27/scenes/props/sign_post.tscn", "scale": 1.0},
-	{"id": &"chest", "name": "Treasure Chest", "scene": "res://ff27/scenes/terminals/normal_chest.tscn", "scale": 1.5},
-	# A tool rather than a prop: instead of spawning a scene, it deforms the terrain
-	# under the cursor. Shows a plain sphere icon in the palette.
-	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": &"sculpt", "scale": 1.0},
-	# A tool rather than a prop: instead of spawning a scene, it removes the placed
-	# object under the cursor. Shows a red X icon in the palette.
-	{"id": &"delete", "name": "Delete", "tool": &"delete", "scale": 1.0},
-
-	# NPCs — placed like props but, unlike props, they KEEP their NPCInteractable
-	# script so the spawned character is a real, talk-to-able villager (with cycling
-	# barks and guild-tinted looks). They live under the palette's "NPCs" tab via the
-	# `category` field; everything without a category defaults to the "Objects" tab.
-	# All share the one npc.tscn body and differ only by guild colour and barks.
-	{"id": &"npc_imperial", "name": "Legionnaire", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.IMPERIAL_LEGION, "barks": ["The Legion keeps order here.", "Move along, citizen.", "Register with the Capitol if you haven't."]},
-	{"id": &"npc_mage", "name": "Mage", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.MAGES_GUILD, "barks": ["Knowledge grows when shared.", "The crystals resonate with something ancient.", "Mind the cold — it sharpens the mind."]},
-	{"id": &"npc_trash", "name": "Trashfighter", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.TRASHFIGHTERS, "barks": ["One person's trash is another's treasure.", "Bring me scrap and I'll make something of it.", "Zero waste, maximum chaos."]},
-	{"id": &"npc_gourmet", "name": "Gourmet Cook", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.GOURMET_GUILD, "barks": ["Hungry? Everyone looks hungry to me.", "Cooking is alchemy.", "The secret ingredient is always love."]},
-	{"id": &"npc_bard", "name": "Bard", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.BARDS_COLLEGE, "barks": ["Every guild has a story.", "I'm composing a ballad — care to hear it?", "The show opens at dusk."]},
-	{"id": &"npc_shadow", "name": "Shadow Agent", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": &"npc", "guild": ZoneData.Guild.SHADOW_LEGION, "barks": ["The Shadow Legion sees everything.", "You didn't see me.", "..."]},
-]
+## Catalogue of placeable assets. Sourced once from SceneAssetRegistry — the single
+## place every buildable scene asset is registered — so the build menu, save/restore
+## and (later) the procedural WorldBuilder all read the same list. `scale` matches how
+## WorldBuilder sizes the same prop so hand-placed objects read at the same scale as
+## the procedurally scattered ones.
+const ASSETS: Array[Dictionary] = SceneAssetRegistry.ASSETS
 
 ## Terrain sculpt brush. Radius is in world units (terrain vertices sit 25u apart);
 ## the scroll wheel scales it. Strength is height change per second while held.
-const SCULPT_TOOL_ID: StringName = &"sculpt"
+const SCULPT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SCULPT
 ## Delete tool: highlights the placed object under the cursor in translucent red and
 ## removes it on left-click. Carries no scene — it acts on existing placements.
-const DELETE_TOOL_ID: StringName = &"delete"
+const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
-## Anything without a category defaults to the "Objects" tab and is stripped to decor.
-const NPC_CATEGORY: StringName = &"npc"
+const NPC_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_NPC
+## Sculpt + delete tools file under the palette's "Terrain" tab. Everything without a
+## category defaults to the "Objects" tab and is stripped to decor on placement.
+const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
+const OBJECT_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_OBJECT
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -64,8 +40,13 @@ const BRUSH_STRENGTH: float = 45.0        # world units of height change per sec
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
 const TERRAIN_MASK: int = 1
-const THUMB_SIZE: int = 112
-const PALETTE_COLUMNS: int = 5
+const THUMB_SIZE: int = 72
+const PALETTE_COLUMNS: int = 4
+## The palette's scrollable asset area is capped to this size so the whole menu can
+## stay compact: any tab with more cells than fit simply scrolls instead of forcing
+## the panel (and its minimum size) to grow to hold them all.
+const PALETTE_VIEW_WIDTH: int = 360
+const PALETTE_VIEW_HEIGHT: int = 280
 
 ## Where hand-placed layouts are persisted. This lives in user:// so it survives
 ## game restarts (res:// is read-only in an exported build). Restored on startup.
@@ -171,13 +152,21 @@ func _unhandled_input(event: InputEvent) -> void:
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# Scroll grows/shrinks the sculpt brush; otherwise left for the camera.
-				if _is_sculpt(_selected_index) and not _palette_layer.visible:
-					_adjust_brush_radius(BRUSH_RADIUS_STEP)
+				# With the sculpt tool: grow the brush. Otherwise: zoom the camera in
+				# so the (isometric) view can be dialled in for editing. With the
+				# palette open the wheel is left alone so its asset list can scroll.
+				if not _palette_layer.visible:
+					if _is_sculpt(_selected_index):
+						_adjust_brush_radius(BRUSH_RADIUS_STEP)
+					else:
+						_zoom_camera(-1)
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
-				if _is_sculpt(_selected_index) and not _palette_layer.visible:
-					_adjust_brush_radius(-BRUSH_RADIUS_STEP)
+				if not _palette_layer.visible:
+					if _is_sculpt(_selected_index):
+						_adjust_brush_radius(-BRUSH_RADIUS_STEP)
+					else:
+						_zoom_camera(1)
 					get_viewport().set_input_as_handled()
 
 
@@ -229,6 +218,13 @@ func _adjust_brush_radius(amount: float) -> void:
 	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
 	_scale_brush_ghost()
 	_update_status()
+
+
+## Drives the player camera's zoom from build mode (the player controller suspends its
+## own scroll handling while building). `direction` is -1 to zoom in, +1 to zoom out.
+func _zoom_camera(direction: int) -> void:
+	if _player and _player.has_method("adjust_camera_zoom"):
+		_player.adjust_camera_zoom(direction)
 
 
 # ── Delete tool ─────────────────────────────────────────────────────────────────
@@ -729,33 +725,57 @@ func _build_ui() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
-	# Two tabs: "Objects" (props + tools) and "NPCs". Each cell still binds its global
-	# ASSETS index, so selection, placement and serialisation are unaffected by the
-	# grouping — only which tab a cell is filed under depends on its category.
+	# Three tabs: "Objects" (props), "Terrain" (sculpt + delete tools) and "NPCs". Each
+	# cell still binds its global ASSETS index, so selection, placement and
+	# serialisation are unaffected by the grouping — only which tab a cell is filed
+	# under depends on its category. Each tab's grid is wrapped in a ScrollContainer so
+	# a long asset list scrolls inside a compact panel instead of inflating its size.
 	var tabs := TabContainer.new()
 	tabs.add_theme_font_size_override("font_size", 16)
 	var objects_grid := _make_palette_grid()
-	objects_grid.name = "Objects"
+	var terrain_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
-	npc_grid.name = "NPCs"
-	tabs.add_child(objects_grid)
-	tabs.add_child(npc_grid)
+	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
+	tabs.add_child(_wrap_palette_scroll(terrain_grid, "Terrain"))
+	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
-		if _is_npc(i):
-			npc_grid.add_child(_build_palette_cell(i))
-		else:
-			objects_grid.add_child(_build_palette_cell(i))
+		match _category_of(i):
+			TERRAIN_CATEGORY:
+				terrain_grid.add_child(_build_palette_cell(i))
+			NPC_CATEGORY:
+				npc_grid.add_child(_build_palette_cell(i))
+			_:
+				objects_grid.add_child(_build_palette_cell(i))
+
+
+## The build-menu tab an asset files under, read straight from its catalogue entry.
+## Defaults to Objects for entries that declare no category.
+func _category_of(index: int) -> StringName:
+	return StringName(ASSETS[index].get("category", OBJECT_CATEGORY))
 
 
 ## One palette page: a grid of asset cells laid out in PALETTE_COLUMNS columns.
 func _make_palette_grid() -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = PALETTE_COLUMNS
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	return grid
+
+
+## Wraps a palette grid in a fixed-size, vertically-scrolling container so a tab with
+## more cells than fit scrolls rather than forcing the whole menu to grow. The scroll
+## carries the tab's display name (TabContainer titles its tabs from their children).
+func _wrap_palette_scroll(grid: GridContainer, tab_name: String) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = tab_name
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(grid)
+	return scroll
 
 
 ## One palette entry: a square preview button with the asset name beneath it.
