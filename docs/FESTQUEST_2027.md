@@ -165,18 +165,28 @@ The **Terrain** tab's **Ground Paint** section holds one swatch per ground colou
 
 ### Vegetation painter & procedural vegetation
 
-Trees, bushes, berry bushes and rocks are **not hand-placed** — they are procedurally
+Trees, bushes, berry bushes, flowers and rocks are **not hand-placed** — they are procedurally
 scattered by `WorldBuilder._build_vegetation()` wherever a per-vertex **vegetation mask** on
 the terrain says they may grow, with each spawn's species chosen from the owning zone's
 **vegetation table**. This makes biomes composable: the painted mask defines *where*
 vegetation grows; the zone table (`ZoneData.VEGETATION_TABLES`, keyed by `Territory`, optionally
 overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
 
+- **Flowers.** Each territory has one uniquely-coloured signature flower in its vegetation table
+  (Frostbloom / Imperial Poppy / Marsh Orchid / Highland Marigold / Crackweed Bloom). Like berry
+  bushes they are also registered in `SceneAssetRegistry` so they're hand-placeable, and a
+  scattered flower is **harvestable**: its `HarvestableFlower` script grants the matching flower
+  material to the inventory on an `[E]` pick, then regrows the blossom after a cooldown (exactly
+  as `HarvestableBush` does for berries). Flowers carry no harvest kind, so the axe/pickaxe ignore
+  them — they're picked, not chopped.
+
 - **The mask.** `TerrainGenerator` holds a per-vertex vegetation mask (0–1) parallel to its
   vertex-colour paint layer. It is **seeded from the zones**: each vertex starts at 1.0 where
-  its territory has a non-empty vegetation table (the natural biomes — Pinefrost Mountain,
-  Trashfighter Highlands, Murkwater Marsh) and 0.0 in the built-up zones (Capitol, Parking
-  Lot), so the world is vegetated out of the box. The painter edits this baseline.
+  its territory has a non-empty vegetation table and 0.0 otherwise, so the world is vegetated out
+  of the box. Every territory now carries at least its signature flower, so all zones seed at 1.0
+  — the natural biomes (Pinefrost Mountain, Trashfighter Highlands, Murkwater Marsh) scatter their
+  full mix of trees/bushes/flowers, while the built-up zones (Capitol, Parking Lot) grow **only**
+  their one flower (their tables hold no trees or bushes). The painter edits this baseline.
 - **The painter.** The **Terrain** tab's **Vegetation** section holds two brushes —
   *Vegetation* (paints coverage → 1) and *Clear Vegetation* (→ 0). Like the other terrain
   brushes they carry no scene; **Hold Left** eases the mask under the cursor toward the brush
@@ -289,6 +299,30 @@ per-zone **spawn table** defines *which* villagers belong to a zone, and the spa
 - **Deterministic.** A dedicated RNG (`NPC_SEED`) and a sorted zone-iteration order make the layout
   reproducible across launches, keeping `WorldBuilder`'s build-order ids — and therefore persisted
   scenery deletions — stable.
+
+## Mushrooms (one-per-zone harvestables)
+
+Each territory has one uniquely-coloured signature mushroom (Frostcap / Imperial Toadstool / Bog
+Glowshroom / Scrapcap / Concrete Morel) that is **placed one-per-zone**, using the same model as NPC
+spawning rather than the en-masse vegetation scatter the flowers use.
+
+- **The spawn table.** `ZoneData.MUSHROOM_SPAWN_TABLES` maps each `Territory` to its mushroom asset
+  id (a one-entry list, mirroring `VEGETATION_TABLES`' shape). `ZoneData.mushroom_spawn_tables()`
+  returns it, honouring a per-map override (`MapDefinition.mushroom_spawn_tables`) exactly as the
+  vegetation and NPC tables do. Asset ids must exist in `SceneAssetRegistry.ASSETS`.
+- **The placement.** `WorldBuilder._build_mushrooms()` drops **one mushroom into each cell**,
+  choosing the species from the cell's territory table and a random in-zone spot (path-corridor-
+  dodging, falling back to the cell centre) — the same approach as `NPCSpawner`. A dedicated RNG
+  (`MUSHROOM_SEED`) and sorted cell iteration keep the layout deterministic. Mushrooms are placed
+  with the fixed-count objects (before the regenerated vegetation/path-NPC tail), so their build-
+  order ids stay stable and persisted deletions survive a vegetation re-scatter.
+- **Harvesting.** A placed mushroom keeps its `HarvestableMushroom` script (`harvestable_mushroom.gd`):
+  press **[E]** to gather the cluster — the mushroom item is added to the inventory, the caps vanish
+  (leaving the soil patch), and they regrow after a cooldown. This mirrors `HarvestableBush` (berries)
+  and `HarvestableFlower` (blooms). Mushrooms carry **no** `harvest_kind`, so the axe/pickaxe ignore
+  them; they're gathered, not chopped. They're also registered in `SceneAssetRegistry`, so they're
+  hand-placeable in build mode (where, like every placed prop, the gameplay script is stripped — the
+  gatherable behaviour lives on the `WorldBuilder`-placed copies).
 
 ## Terminal Interaction
 

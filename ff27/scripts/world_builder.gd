@@ -56,6 +56,13 @@ var _veg_nodes: Array[Node3D] = []
 ## reload the same scene repeatedly.
 var _veg_scene_cache: Dictionary = {}
 
+## Mushroom placement. Unlike vegetation (scattered en masse from the painted mask) mushrooms are
+## placed ONE-per-zone like NPCs: one mushroom per cell, its species drawn from the cell's territory
+## table (ZoneData.mushroom_spawn_tables). Its own RNG, seeded independently so the mushroom layout
+## is deterministic across launches and never shifts when unrelated placement counts change.
+const MUSHROOM_SEED: int = 6373
+var _mushroom_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
 ## Path-NPC scatter tuning. Mirrors the vegetation scatter but feeds the terrain's painted PATH mask
 ## and a single global NPC table (NPCData.path_table) instead of the per-zone vegetation table. NPCs
 ## are people, not foliage, so they aren't size-varied and they spawn far more sparsely than
@@ -98,6 +105,7 @@ func _build_world() -> void:
 	_build_props()
 	_build_paths()
 	_build_npcs()
+	_build_mushrooms()
 	_build_shopkeepers()
 	_build_terminals()
 	# Vegetation and path NPCs are scattered last so their build-order ids occupy the tail of the
@@ -556,6 +564,72 @@ func _veg_load(path: String) -> PackedScene:
 		return null
 	_veg_scene_cache[path] = scene
 	return scene
+
+
+# ── Mushrooms ────────────────────────────────────────────────────────────────────
+#
+# Mushrooms are placed ONE-per-zone, the same model NPCs use (see NPCSpawner): each cell gets a
+# single mushroom dropped at a random in-zone spot, its species drawn from the owning territory's
+# mushroom spawn table (ZoneData.mushroom_spawn_tables). This contrasts with vegetation, which
+# scatters many copies from the painted mask. Mushrooms are placed with the other fixed-count
+# objects (not the regenerated scatter tail), so their build-order ids stay stable and persisted
+# deletions survive. A placed mushroom keeps its HarvestableMushroom script, so it's gatherable via
+# [E] exactly like a WorldBuilder-scattered berry bush or flower.
+
+## Drops one mushroom into each cell, choosing the species from the cell's territory table.
+## Deterministic via the dedicated _mushroom_rng so the layout reproduces across launches.
+func _build_mushrooms() -> void:
+	var tables: Dictionary = ZoneData.mushroom_spawn_tables()
+	if tables.is_empty():
+		return
+	_mushroom_rng.seed = MUSHROOM_SEED
+	# Sorted cell order so the placement (and therefore build-order id) sequence is deterministic.
+	var cell_ids: Array = ZoneData.cells().keys()
+	cell_ids.sort()
+	for cell_id: int in cell_ids:
+		var territory: int = ZoneData.cells()[cell_id].territory
+		var table: Array = tables.get(territory, [])
+		if table.is_empty():
+			continue
+		var asset_id: StringName = table[_mushroom_rng.randi() % table.size()]
+		_spawn_mushroom(asset_id, _pick_mushroom_position(cell_id))
+
+
+## A random spot anywhere inside `cell_id`, avoiding path corridors. Mirrors NPCSpawner's
+## placement: tries several candidates, falling back to the cell centre if every one lands on a
+## path. Y is left at 0 — _anchor_to_ground seats the mushroom on the terrain.
+func _pick_mushroom_position(cell_id: int) -> Vector3:
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	var half: float = 18.0 * ZoneData.WORLD_SCALE
+	for _i in range(24):
+		var dx: float = _mushroom_rng.randf_range(-half, half)
+		var dz: float = _mushroom_rng.randf_range(-half, half)
+		var candidate: Vector3 = Vector3(center.x + dx, 0.0, center.z + dz)
+		if not _is_on_path_corridor(candidate):
+			return candidate
+	return Vector3(center.x, 0.0, center.z)
+
+
+## Instantiates one mushroom prop by catalogue id at `pos`, with a random yaw, seated on the
+## ground. The HarvestableMushroom script is kept (so it's gatherable via [E]); no harvest kind is
+## stamped (mushrooms are gathered, not chopped). Added as a direct child so it's stamped, saved
+## and deletable like any other world object.
+func _spawn_mushroom(asset_id: StringName, pos: Vector3) -> void:
+	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
+	if entry.is_empty() or not entry.has("scene"):
+		push_warning("WorldBuilder: mushroom asset '%s' has no scene" % String(asset_id))
+		return
+	var scene: PackedScene = _veg_load(String(entry.scene))
+	if scene == null:
+		return
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return
+	inst.rotation.y = _mushroom_rng.randf() * TAU
+	var base_scale: float = float(entry.get("scale", 1.0))
+	inst.scale = Vector3(base_scale, base_scale, base_scale)
+	_anchor_to_ground(inst, pos)
+	add_child(inst)
 
 
 ## Clears the current vegetation and re-scatters it from the terrain's (now edited) mask. Called by

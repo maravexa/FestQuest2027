@@ -33,6 +33,10 @@ extends Resource
 ## of spawnable asset ids. Defines WHAT vegetation grows in each territory (the painted mask
 ## defines WHERE). Left empty, the map inherits ZoneData's default tables.
 @export var vegetation_tables: Dictionary = {}
+## Optional per-map override of ZoneData.MUSHROOM_SPAWN_TABLES: Territory (int) -> Array[StringName]
+## of mushroom asset ids. Defines which signature mushroom is dropped (one per cell) into each
+## territory's zones. Left empty, the map inherits ZoneData's default mushroom tables.
+@export var mushroom_spawn_tables: Dictionary = {}
 
 @export_group("NPCs")
 ## Optional per-map override of NPCData's spawn tables: cell_id (int) -> Array of NPC definition

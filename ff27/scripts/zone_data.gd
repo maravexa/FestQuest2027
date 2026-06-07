@@ -181,11 +181,13 @@ const GUILD_COLORS: Dictionary = {
 # Asset ids must exist in SceneAssetRegistry.ASSETS. An empty table (e.g. the built-up
 # Capitol / Parking Lot) means nothing grows there even where the mask is painted.
 const VEGETATION_TABLES: Dictionary = {
-	Territory.PINEFROST_MOUNTAIN: [&"tree_pine", &"bush_redberry", &"bush_plain", &"rock"],
-	Territory.TRASHFIGHTER_HIGHLANDS: [&"bush_blackberry", &"tree_oak", &"bush_plain", &"bush_thorn"],
-	Territory.MURKWATER_MARSH: [&"tree_willow", &"bush_thorn", &"bush_plain", &"bush_purpleberry"],
-	Territory.THE_CAPITOL: [],
-	Territory.PARKING_LOT: [],
+	Territory.PINEFROST_MOUNTAIN: [&"tree_pine", &"bush_redberry", &"bush_plain", &"rock", &"flower_frostbloom"],
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"bush_blackberry", &"tree_oak", &"bush_plain", &"bush_thorn", &"flower_highland_marigold"],
+	Territory.MURKWATER_MARSH: [&"tree_willow", &"bush_thorn", &"bush_plain", &"bush_purpleberry", &"flower_marsh_orchid"],
+	# The built-up zones grow no trees or bushes, but each gets its own signature flower so a
+	# painted vegetation patch sprinkles blooms (and nothing else) across the Capitol / Parking Lot.
+	Territory.THE_CAPITOL: [&"flower_imperial_poppy"],
+	Territory.PARKING_LOT: [&"flower_crackweed_bloom"],
 }
 
 ## Active map's vegetation tables (Territory -> Array[StringName] of asset ids). Returns
@@ -196,6 +198,31 @@ static func vegetation_tables() -> Dictionary:
 	if def and not def.vegetation_tables.is_empty():
 		return def.vegetation_tables
 	return VEGETATION_TABLES
+
+# ── Mushroom spawn tables ───────────────────────────────────────────────────────
+# Which mushroom asset(s) belong to each territory. Unlike the vegetation tables — whose props
+# scatter en masse from the painted vegetation mask — mushrooms are placed ONE-per-zone, the same
+# way NPCs are (see NPCData.spawn_tables / NPCSpawner): WorldBuilder._build_mushrooms() drops a
+# single mushroom into each cell, picking the species from the owning territory's table here.
+# Every territory carries exactly one signature mushroom. Asset ids must exist in
+# SceneAssetRegistry.ASSETS.
+const MUSHROOM_SPAWN_TABLES: Dictionary = {
+	Territory.PINEFROST_MOUNTAIN: [&"mushroom_frostcap"],
+	Territory.THE_CAPITOL: [&"mushroom_imperial_toadstool"],
+	Territory.MURKWATER_MARSH: [&"mushroom_bog_glowshroom"],
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"mushroom_scrapcap"],
+	Territory.PARKING_LOT: [&"mushroom_concrete_morel"],
+}
+
+## Active map's mushroom spawn tables (Territory -> Array[StringName] of asset ids). Returns the
+## active map's per-map override when one is registered and non-empty, otherwise the built-in
+## default table above — mirroring vegetation_tables()'s per-map lookup.
+static func mushroom_spawn_tables() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	if def and not def.mushroom_spawn_tables.is_empty():
+		return def.mushroom_spawn_tables
+	return MUSHROOM_SPAWN_TABLES
+
 
 ## The vegetation table (Array[StringName] of asset ids) for the territory owning `pos`.
 ## Empty when out of bounds or the owning territory has no vegetation.
