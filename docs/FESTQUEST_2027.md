@@ -98,14 +98,15 @@ CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement r
 
 ### Camera Modes (V hotkey)
 
-Two camera modes toggled with **V** (`toggle_camera_mode` input action):
+Three camera modes form a playlist cycled with **V** (`toggle_camera_mode` input action): **Orbit → RTS → Birds-eye → Orbit**.
 
 - **Orbit** (default): the third-person hybrid camera described above — free mouse-look with pitch clamping, scroll-zoom, and auto-center after sustained steady movement.
-- **RTS / isometric**: a fixed steep overhead angle (`RTS_PITCH = -55°`) pulled wide (`RTS_DISTANCE = 16m`), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works. Auto-center is disabled.
+- **RTS / isometric**: a fixed overhead angle (`RTS_PITCH = -45°`) pulled wide (`RTS_DISTANCE = 24m`), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works. Auto-center is disabled.
+- **Birds-eye (full map)**: a map-locked, straight-down (`BIRDS_EYE_PITCH = -90°`) **orthographic** camera for large-scale terraforming. Unlike the two follow-cam modes it does **not** follow the player — `_apply_birds_eye_camera` (run each physics frame) parks it `BIRDS_EYE_ALTITUDE` (1000m) above the centre of the world and sets the orthographic span so the entire terrain is framed at once (`BIRDS_EYE_SIZE_FULL = TerrainGenerator.WORLD_SIZE × 1.15`). The straight-down ortho projection makes the build cursor's downward ray map 1:1 onto world X/Z, so build-mode sculpting reaches anywhere on the map without flying around. Scroll-zoom tightens/widens the span (`_birds_eye_size`, clamped `BIRDS_EYE_SIZE_MIN`..`BIRDS_EYE_SIZE_FULL`) to inspect a region; mouse-look is suspended. The player can still walk/fly underneath the locked view.
 
-**Q** / **E** orbit the camera left / right around the player at a steady rate while held (`_apply_keyboard_camera_rotation`, `CAMERA_KEY_ROTATE_SPEED` rad/sec) — a keyboard alternative to mouse-look that works in **both** views (it is the only way to turn the otherwise mouse-look-suppressed RTS camera). Q matches a left-drag (increasing gimbal yaw), E a right-drag; a keyboard turn defers auto-center just as mouse-look does. Build mode is excluded (it runs its own MIDDLE-drag look and reserves keys for fly controls).
+**Q** / **E** orbit the camera left / right around the player at a steady rate while held (`_apply_keyboard_camera_rotation`, `CAMERA_KEY_ROTATE_SPEED` rad/sec) — a keyboard alternative to mouse-look that works in the orbit and RTS views (it is the only way to turn the otherwise mouse-look-suppressed RTS camera; the map-locked birds-eye view ignores it). Q matches a left-drag (increasing gimbal yaw), E a right-drag; a keyboard turn defers auto-center just as mouse-look does. Build mode is excluded (it runs its own MIDDLE-drag look and reserves keys for fly controls).
 
-Toggling snaps to the new mode while the pitch/zoom lerps in `_physics_process` smooth the transition. Leaving RTS restores the exact orbit angle and zoom the player last had (saved on entry). The active mode persists through save/load via `get_camera_state()` / `set_camera_state()` (`"mode"` key).
+Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their pitch/zoom transitions are smoothed by the lerps in `_physics_process`; entering BIRDS_EYE switches the camera to orthographic, and leaving it (back to ORBIT) restores perspective and reseats the camera on the rig at the exact orbit angle and zoom the player last had (saved when ORBIT was left). The active mode (and `_birds_eye_size`) persists through save/load via `get_camera_state()` / `set_camera_state()` (`"mode"` / `"birds_eye_size"` keys), which also restores the matching projection.
 
 ## Build Mode (B hotkey)
 

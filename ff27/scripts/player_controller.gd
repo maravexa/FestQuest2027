@@ -37,11 +37,22 @@ const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — Q/E orbit the view
 const RTS_PITCH: float = -45.0              # degrees, fixed isometric look-down angle
 const RTS_DISTANCE: float = 24.0            # meters, wide overhead pull-back for an editing overview
 
+# Birds-eye full-map mode — the third entry in the V-key view playlist. A straight-down
+# orthographic camera parked over the centre of the world, framing the whole terrain at
+# once for large-scale terraforming. Unlike ORBIT/RTS it does NOT follow the player: it
+# locks to the map so the entire surface stays in view while sculpting, and the straight-
+# down orthographic projection makes the build cursor map 1:1 onto world X/Z.
+const BIRDS_EYE_PITCH: float = -90.0                          # degrees, straight down
+const BIRDS_EYE_ALTITUDE: float = 1000.0                      # meters above the ground plane, clear of peak terrain
+const BIRDS_EYE_SIZE_FULL: float = TerrainGenerator.WORLD_SIZE * 1.15  # ortho span that frames the whole map + margin
+const BIRDS_EYE_SIZE_MIN: float = 200.0                       # tightest ortho span — scrolled in to inspect a region
+const BIRDS_EYE_SIZE_STEP: float = 80.0                       # ortho span change per scroll tick
+
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
 const FLOOR_SNAP_LENGTH: float = 0.5
 
-enum CameraMode { ORBIT, RTS }
+enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 
 var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
@@ -53,8 +64,9 @@ var _steady_move_timer: float = 0.0
 var _last_model_yaw: float = 0.0
 var _auto_center_active: bool = false
 var _camera_mode: CameraMode = CameraMode.ORBIT
-var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when entering RTS
-var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when entering RTS
+var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when leaving ORBIT
+var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when leaving ORBIT
+var _birds_eye_size: float = BIRDS_EYE_SIZE_FULL              # current orthographic span in BIRDS_EYE
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -179,9 +191,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			adjust_camera_zoom(1)
 
-	# RTS mode holds a fixed overhead angle — mouse-look (yaw + pitch) is suppressed.
-	# Scroll-zoom above still works so the player can pull in/out of the strategy view.
-	if _camera_mode == CameraMode.RTS:
+	# RTS and BIRDS_EYE hold a fixed overhead framing — mouse-look (yaw + pitch) is
+	# suppressed. Scroll-zoom above still works: it pulls the RTS view in/out, and in
+	# BIRDS_EYE it tightens/widens the orthographic span (see adjust_camera_zoom).
+	if _camera_mode == CameraMode.RTS or _camera_mode == CameraMode.BIRDS_EYE:
 		if event.is_action_pressed("ui_cancel"):
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -218,10 +231,15 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	# Zoom and pitch lerps run even when input is disabled so in-progress transitions
-	# (including the orbit ⇄ RTS mode switch) finish cleanly.
-	camera.position.z = lerpf(camera.position.z, _target_camera_distance, CAMERA_ZOOM_SMOOTH * delta)
-	camera_arm.rotation.x = lerp_angle(camera_arm.rotation.x, _target_camera_pitch, CAMERA_PITCH_SMOOTH * delta)
+	if _camera_mode == CameraMode.BIRDS_EYE:
+		# The map-locked overhead view ignores the follow-cam rig and is driven straight
+		# from the world geometry, so the player can keep walking/flying underneath it.
+		_apply_birds_eye_camera()
+	else:
+		# Zoom and pitch lerps run even when input is disabled so in-progress transitions
+		# (including the orbit ⇄ RTS mode switch) finish cleanly.
+		camera.position.z = lerpf(camera.position.z, _target_camera_distance, CAMERA_ZOOM_SMOOTH * delta)
+		camera_arm.rotation.x = lerp_angle(camera_arm.rotation.x, _target_camera_pitch, CAMERA_PITCH_SMOOTH * delta)
 
 	if not _input_enabled:
 		return
@@ -306,25 +324,69 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-## Toggles between the third-person orbit camera and the top-down isometric RTS
-## camera. Entering RTS snaps to a fixed steep angle and wide pull-back (mouse-look
-## suspended); exiting restores the orbit angle/zoom the player last had. Both
-## transitions are smoothed by the pitch/zoom lerps in _physics_process.
+## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
+## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
+## rig (their pitch/zoom transitions are smoothed by the lerps in _physics_process);
+## BIRDS_EYE swaps to a map-locked orthographic overview for large-scale terraforming.
+## The player's hand-tuned orbit angle/zoom is saved when leaving ORBIT and restored when
+## the cycle wraps back around to it.
 func _toggle_camera_mode() -> void:
-	if _camera_mode == CameraMode.ORBIT:
-		# Remember where the orbit camera was so we can return to it.
-		_saved_orbit_pitch = _target_camera_pitch
-		_saved_orbit_distance = _target_camera_distance
-		_camera_mode = CameraMode.RTS
-		_target_camera_pitch = deg_to_rad(RTS_PITCH)
-		_target_camera_distance = RTS_DISTANCE
-		# Drop any pending auto-center so the view doesn't drift during the switch.
-		_auto_center_active = false
-		_steady_move_timer = 0.0
-	else:
-		_camera_mode = CameraMode.ORBIT
-		_target_camera_pitch = _saved_orbit_pitch
-		_target_camera_distance = _saved_orbit_distance
+	match _camera_mode:
+		CameraMode.ORBIT:
+			# Remember where the orbit camera was so the cycle can return to it.
+			_saved_orbit_pitch = _target_camera_pitch
+			_saved_orbit_distance = _target_camera_distance
+			_enter_rts()
+		CameraMode.RTS:
+			_enter_birds_eye()
+		_:  # BIRDS_EYE → wrap back to the third-person orbit view
+			_enter_orbit()
+
+
+## Enters the fixed top-down isometric RTS view. Only reached from ORBIT (which is always
+## perspective), so the projection is already correct. Drops any pending auto-center so
+## the view doesn't drift mid-switch.
+func _enter_rts() -> void:
+	_camera_mode = CameraMode.RTS
+	_target_camera_pitch = deg_to_rad(RTS_PITCH)
+	_target_camera_distance = RTS_DISTANCE
+	_auto_center_active = false
+	_steady_move_timer = 0.0
+
+
+## Enters the full-map birds-eye view: switches the camera to orthographic and lets
+## _apply_birds_eye_camera (run each physics frame) park it over the map and set the span.
+func _enter_birds_eye() -> void:
+	_camera_mode = CameraMode.BIRDS_EYE
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_auto_center_active = false
+	_steady_move_timer = 0.0
+
+
+## Returns to the third-person orbit view. Only reached from BIRDS_EYE, whose per-frame
+## override leaves the camera node carrying a stale ortho/global transform — so restore
+## perspective and reseat the camera on the follow rig before the pitch/zoom lerps resume.
+func _enter_orbit() -> void:
+	_camera_mode = CameraMode.ORBIT
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.rotation = Vector3.ZERO
+	camera.position = Vector3(0.0, 0.0, _saved_orbit_distance)
+	_target_camera_pitch = _saved_orbit_pitch
+	_target_camera_distance = _saved_orbit_distance
+
+
+## Parks the camera straight above the centre of the world looking down, framing the whole
+## terrain orthographically. Runs every physics frame while in BIRDS_EYE so the map stays
+## locked in view no matter where the player walks; the span (_birds_eye_size) is adjusted
+## with the scroll wheel to zoom into a region. The terrain spans x∈[0, WORLD_SIZE] and
+## z∈[-WORLD_SIZE, 0], so its centre sits at (WORLD_SIZE/2, -WORLD_SIZE/2).
+func _apply_birds_eye_camera() -> void:
+	var half: float = TerrainGenerator.WORLD_SIZE * 0.5
+	camera.global_transform = Transform3D(
+		Basis.from_euler(Vector3(deg_to_rad(BIRDS_EYE_PITCH), 0.0, 0.0)),
+		Vector3(half, BIRDS_EYE_ALTITUDE, -half)
+	)
+	camera.size = _birds_eye_size
 
 
 ## Q / E orbit the camera left / right around the player at a steady rate while held — a
@@ -436,10 +498,17 @@ func _process_fly(delta: float) -> void:
 
 
 ## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
-## or +1 to zoom out (further), clamped to the allowed distance range. Public so build
-## mode can drive the zoom while it owns the mouse and suppresses the normal handler.
-## Works in both orbit and isometric (RTS) modes.
+## or +1 to zoom out (further). Public so build mode can drive the zoom while it owns the
+## mouse and suppresses the normal handler. In ORBIT/RTS this changes the follow-cam
+## distance; in BIRDS_EYE it tightens/widens the orthographic span over the map instead.
 func adjust_camera_zoom(direction: int) -> void:
+	if _camera_mode == CameraMode.BIRDS_EYE:
+		_birds_eye_size = clampf(
+			_birds_eye_size + float(direction) * BIRDS_EYE_SIZE_STEP,
+			BIRDS_EYE_SIZE_MIN,
+			BIRDS_EYE_SIZE_FULL
+		)
+		return
 	_target_camera_distance = clampf(
 		_target_camera_distance + float(direction) * CAMERA_ZOOM_STEP,
 		CAMERA_DISTANCE_MIN,
@@ -454,6 +523,7 @@ func get_camera_state() -> Dictionary:
 		"pitch": camera_arm.rotation.x,
 		"zoom": _target_camera_distance,
 		"mode": int(_camera_mode),
+		"birds_eye_size": _birds_eye_size,
 	}
 
 
@@ -467,8 +537,21 @@ func set_camera_state(data: Dictionary) -> void:
 	if "zoom" in data:
 		_target_camera_distance = data.zoom
 		camera.position.z = data.zoom
+	if "birds_eye_size" in data:
+		_birds_eye_size = data.birds_eye_size
 	if "mode" in data:
-		_camera_mode = CameraMode.RTS if int(data.mode) == int(CameraMode.RTS) else CameraMode.ORBIT
+		# Restore the saved mode and put the camera projection back in the matching state.
+		# When BIRDS_EYE is restored, _apply_birds_eye_camera re-parks the rig next frame.
+		var saved_mode: int = int(data.mode)
+		if saved_mode == int(CameraMode.BIRDS_EYE):
+			_camera_mode = CameraMode.BIRDS_EYE
+			camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		elif saved_mode == int(CameraMode.RTS):
+			_camera_mode = CameraMode.RTS
+			camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		else:
+			_camera_mode = CameraMode.ORBIT
+			camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
