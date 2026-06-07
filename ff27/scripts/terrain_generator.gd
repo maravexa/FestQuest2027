@@ -38,6 +38,20 @@ var _height_offsets: PackedFloat32Array = PackedFloat32Array()
 ## independently of the sculpt height offsets through the build-layout pipeline.
 var _vertex_colors: PackedColorArray = PackedColorArray()
 
+## Per-vertex vegetation mask (0 = no vegetation, 1 = full coverage). _base_veg_mask is the
+## zone-inherited default (1 where the owning territory has a vegetation table, 0 in the
+## built-up zones); _veg_mask is the live mask the build-mode Vegetation painter edits.
+## WorldBuilder reads this (sample_vegetation) to decide where to scatter trees/bushes/rocks,
+## so the mask is the single definition of where vegetation may grow. Persisted independently
+## of the colour/height edits through the build-layout pipeline.
+var _base_veg_mask: PackedFloat32Array = PackedFloat32Array()
+var _veg_mask: PackedFloat32Array = PackedFloat32Array()
+## Translucent green overlay visualising the vegetation mask while the painter is active.
+## Mirrors the terrain surface with per-vertex alpha = mask; hidden unless the build-mode
+## Vegetation tool toggles it on. Rebuilt whenever the mask changes.
+var _veg_overlay: MeshInstance3D = null
+var _veg_overlay_material: StandardMaterial3D = null
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
@@ -72,12 +86,16 @@ func _generate_terrain() -> void:
 	# z_idx=0 → north edge (z=0), z_idx=RESOLUTION → south edge.
 	_base_positions = PackedVector3Array()
 	_base_colors = PackedColorArray()
+	_base_veg_mask = PackedFloat32Array()
 	for z_idx in range(verts_per_side):
 		for x_idx in range(verts_per_side):
 			var x: float = float(x_idx) * WORLD_SIZE / float(RESOLUTION)
 			var z: float = -float(z_idx) * WORLD_SIZE / float(RESOLUTION)
 			_base_positions.append(Vector3(x, _sample_elevation(x, z), z))
 			_base_colors.append(_sample_color(x, z))
+			# Seed the vegetation mask from the zone the vertex sits in, so the natural
+			# biomes are vegetated by default and the built-up zones start bare.
+			_base_veg_mask.append(ZoneData.default_vegetation_at(x, z))
 
 	_height_offsets = PackedFloat32Array()
 	_height_offsets.resize(_base_positions.size())
@@ -85,6 +103,8 @@ func _generate_terrain() -> void:
 
 	# Painting starts from the procedural colours; the paint tool mutates this copy.
 	_vertex_colors = _base_colors.duplicate()
+	# The vegetation painter starts from the zone-inherited default mask.
+	_veg_mask = _base_veg_mask.duplicate()
 
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
@@ -98,6 +118,7 @@ func _generate_terrain() -> void:
 	static_body.add_child(_col_shape)
 
 	_rebuild_surface()
+	_build_veg_overlay()
 
 ## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
 ## current _height_offsets. Runs once at startup and after every sculpt edit; both
@@ -298,6 +319,133 @@ func paint(center: Vector3, radius: float, color: Color, strength: float) -> voi
 			changed = true
 	if changed:
 		_rebuild_surface()
+
+# ── Vegetation mask ──────────────────────────────────────────────────────────────
+
+## Brushes the vegetation coverage `value` (0 = clear, 1 = plant) onto the mask around world
+## position `center` within `radius` (world units). `strength` is a 0–1 per-call blend weight;
+## combined with a smoothstep falloff (full at the centre, easing to nothing at the rim) each
+## in-range vertex eases toward `value`, so a held brush converges the patch. Rebuilds the
+## overlay (the live visual feedback) but not the terrain surface — the mask is metadata for
+## WorldBuilder, not part of the drawn ground.
+func paint_vegetation(center: Vector3, radius: float, value: float, strength: float) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var s: float = clampf(strength, 0.0, 1.0)
+	if s <= 0.0:
+		return
+	var target: float = clampf(value, 0.0, 1.0)
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var dx: float = base.x - center.x
+		var dz: float = base.z - center.z
+		var dist: float = sqrt(dx * dx + dz * dz)
+		if dist > radius:
+			continue
+		var t: float = 1.0 - dist / radius
+		var falloff: float = t * t * (3.0 - 2.0 * t)
+		var blended: float = lerpf(_veg_mask[i], target, s * falloff)
+		if not is_equal_approx(blended, _veg_mask[i]):
+			_veg_mask[i] = blended
+			changed = true
+	if changed:
+		_rebuild_veg_overlay()
+
+## Bilinearly samples the vegetation mask (0–1) at world position (x, z), mirroring
+## get_height_at's grid lookup. WorldBuilder uses this to decide where to scatter vegetation.
+func sample_vegetation(x: float, z: float) -> float:
+	if _veg_mask.is_empty():
+		return 0.0
+	var verts_per_side: int = RESOLUTION + 1
+	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
+	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var x0: int = int(floor(fx))
+	var z0: int = int(floor(fz))
+	var x1: int = mini(x0 + 1, RESOLUTION)
+	var z1: int = mini(z0 + 1, RESOLUTION)
+	var tx: float = fx - float(x0)
+	var tz: float = fz - float(z0)
+	var m00: float = _veg_mask[z0 * verts_per_side + x0]
+	var m10: float = _veg_mask[z0 * verts_per_side + x1]
+	var m01: float = _veg_mask[z1 * verts_per_side + x0]
+	var m11: float = _veg_mask[z1 * verts_per_side + x1]
+	return lerpf(lerpf(m00, m10, tx), lerpf(m01, m11, tx), tz)
+
+## True when the vegetation mask has been edited away from its zone-inherited default.
+## Lets the save pipeline skip writing an unchanged mask.
+func has_vegetation_edits() -> bool:
+	for i in range(_veg_mask.size()):
+		if not is_equal_approx(_veg_mask[i], _base_veg_mask[i]):
+			return true
+	return false
+
+## Returns a copy of the live vegetation mask for persistence.
+func get_vegetation_mask() -> PackedFloat32Array:
+	return _veg_mask.duplicate()
+
+## Restores a previously saved vegetation mask and rebuilds the overlay. Mismatched data
+## (different grid size) is ignored with a warning rather than corrupting the mask.
+func apply_vegetation_mask(mask: PackedFloat32Array, resolution: int) -> void:
+	if _base_positions.is_empty():
+		return
+	if resolution != RESOLUTION or mask.size() != _veg_mask.size():
+		push_warning("TerrainGenerator: saved vegetation mask doesn't match current grid — ignoring.")
+		return
+	_veg_mask = mask.duplicate()
+	_rebuild_veg_overlay()
+
+## Shows or hides the vegetation mask overlay (the build-mode Vegetation painter toggles it).
+## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface.
+func set_vegetation_overlay_visible(visible_state: bool) -> void:
+	if _veg_overlay == null:
+		return
+	if visible_state:
+		_rebuild_veg_overlay()
+	_veg_overlay.visible = visible_state
+
+## Builds the (initially hidden) vegetation overlay mesh instance and its translucent material.
+func _build_veg_overlay() -> void:
+	_veg_overlay_material = StandardMaterial3D.new()
+	_veg_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_veg_overlay_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_veg_overlay_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_veg_overlay_material.vertex_color_use_as_albedo = true
+	_veg_overlay_material.albedo_color = Color.WHITE
+	_veg_overlay = MeshInstance3D.new()
+	_veg_overlay.name = "VegetationOverlay"
+	_veg_overlay.material_override = _veg_overlay_material
+	_veg_overlay.visible = false
+	add_child(_veg_overlay)
+	_rebuild_veg_overlay()
+
+## Rebuilds the overlay mesh from the current mask: it mirrors the deformed terrain surface a
+## little above it, tinting each vertex green with alpha = mask so the painted vegetation zone
+## reads clearly (and fully transparent where the mask is zero).
+func _rebuild_veg_overlay() -> void:
+	if _veg_overlay == null or _base_positions.is_empty():
+		return
+	var verts_per_side: int = RESOLUTION + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		st.set_color(Color(0.2, 0.95, 0.4, _veg_mask[i] * 0.55))
+		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.3, base.z))
+	for z_idx in range(RESOLUTION):
+		for x_idx in range(RESOLUTION):
+			var tl: int = z_idx * verts_per_side + x_idx
+			var tr: int = tl + 1
+			var bl: int = (z_idx + 1) * verts_per_side + x_idx
+			var br: int = bl + 1
+			st.add_index(tl)
+			st.add_index(bl)
+			st.add_index(tr)
+			st.add_index(tr)
+			st.add_index(bl)
+			st.add_index(br)
+	_veg_overlay.mesh = st.commit()
 
 ## True when the terrain's vertex colours have been painted away from the procedural
 ## baseline. Lets the save pipeline skip writing an unchanged colour array.

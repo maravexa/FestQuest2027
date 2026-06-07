@@ -28,6 +28,12 @@ extends Resource
 ## Cell the player starts in on this map.
 @export var spawn_cell: int = 1
 
+@export_group("Vegetation")
+## Optional per-map override of ZoneData.VEGETATION_TABLES: Territory (int) -> Array[StringName]
+## of spawnable asset ids. Defines WHAT vegetation grows in each territory (the painted mask
+## defines WHERE). Left empty, the map inherits ZoneData's default tables.
+@export var vegetation_tables: Dictionary = {}
+
 
 ## True when this definition actually carries a layout. An empty resource falls back to the
 ## ZoneData default rather than producing an empty world.

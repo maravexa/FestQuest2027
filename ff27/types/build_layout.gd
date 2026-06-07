@@ -28,3 +28,10 @@ extends Resource
 ## Delete tool. WorldBuilder regenerates its world deterministically every launch, so
 ## these ids are replayed after it rebuilds to keep the removed objects gone.
 @export var deleted_world_ids: PackedInt32Array = PackedInt32Array()
+
+## Per-vertex vegetation mask authored with the build-mode Vegetation painter (0 = no
+## vegetation, 1 = full coverage), plus the grid resolution it was captured at. Applied to
+## TerrainGenerator on restore; WorldBuilder scatters trees/bushes/rocks only where this
+## mask is set. Empty when the mask was never edited away from its zone-inherited default.
+@export var vegetation_mask: PackedFloat32Array = PackedFloat32Array()
+@export var vegetation_resolution: int = 0

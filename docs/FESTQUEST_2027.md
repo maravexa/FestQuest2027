@@ -162,6 +162,41 @@ The **Terrain** tab's **Ground Paint** section holds one swatch per ground colou
 - `TerrainGenerator.paint(center, radius, color, strength)` applies a smoothstep falloff (full at centre, easing to the rim) times a 0–1 per-call blend weight, lerping each in-range vertex colour toward `color`, then rebuilds the surface. It touches colour only — heights (and therefore placement anchoring) are untouched.
 - Painting persists through the same build-layout pipeline, stored independently of the sculpt height offsets: `BuildLayout.terrain_paint_colors` / `terrain_paint_resolution` in the `.tres`, or a `"terrain_paint"` block (`resolution` + a flat r,g,b triple per vertex) in the user JSON. Restored via `TerrainGenerator.apply_vertex_colors()`, which rejects data that doesn't match the current grid resolution.
 
+### Vegetation painter & procedural vegetation
+
+Trees, bushes, berry bushes and rocks are **not hand-placed** — they are procedurally
+scattered by `WorldBuilder._build_vegetation()` wherever a per-vertex **vegetation mask** on
+the terrain says they may grow, with each spawn's species chosen from the owning zone's
+**vegetation table**. This makes biomes composable: the painted mask defines *where*
+vegetation grows; the zone table (`ZoneData.VEGETATION_TABLES`, keyed by `Territory`, optionally
+overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
+
+- **The mask.** `TerrainGenerator` holds a per-vertex vegetation mask (0–1) parallel to its
+  vertex-colour paint layer. It is **seeded from the zones**: each vertex starts at 1.0 where
+  its territory has a non-empty vegetation table (the natural biomes — Pinefrost Mountain,
+  Trashfighter Highlands, Murkwater Marsh) and 0.0 in the built-up zones (Capitol, Parking
+  Lot), so the world is vegetated out of the box. The painter edits this baseline.
+- **The painter.** The **Terrain** tab's **Vegetation** section holds two brushes —
+  *Vegetation* (paints coverage → 1) and *Clear Vegetation* (→ 0). Like the other terrain
+  brushes they carry no scene; **Hold Left** eases the mask under the cursor toward the brush
+  value with a smoothstep falloff, and the scroll wheel sizes the brush. While a Vegetation
+  brush is selected a translucent green **overlay** (`TerrainGenerator`'s `VegetationOverlay`,
+  alpha = mask) shows the painted layer. The scattered vegetation is **regenerated once per
+  brush stroke** (on mouse-release / tool-switch / build-mode exit), not every frame.
+- **The scatter.** `_build_vegetation()` tries candidates on a jittered grid; each survives
+  only where the mask permits (the mask value acts as a spawn probability so painted edges
+  thin out) and off the path corridors, then picks a species from the local zone's table.
+  Every spawn gets a **random size** between `VEG_SCALE_MIN`/`VEG_SCALE_MAX` (varying ages) and
+  is stamped with its harvest kind, so the axe/pickaxe and the Delete tool treat it like any
+  scenery. It is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so
+  its build-order ids occupy the tail of the range — a regeneration only reshuffles that tail,
+  leaving every other object's id (and thus persisted deletions) stable.
+- **Persistence.** The mask round-trips through the same build-layout pipeline as the sculpt
+  offsets and ground paint: `BuildLayout.vegetation_mask` / `vegetation_resolution` in the
+  `.tres`, or a `"vegetation"` block (`resolution` + a flat per-vertex value array) in the user
+  JSON; restored via `TerrainGenerator.apply_vegetation_mask()`. The world reads the restored
+  mask on its initial build (or is regenerated if it had already built).
+
 ### Delete tool
 
 The **Terrain** tab also includes a **Delete** tool (shown as a red X icon) for removing objects from the overworld. Like the brush tools it carries no scene — it acts on existing objects instead of spawning one. It removes **two kinds** of object: hand-placed build-mode props *and* the procedural scenery `WorldBuilder` scatters (trees, rocks, buildings, gates, …):
@@ -202,7 +237,8 @@ Compatibility (OpenGL 3.3). No advanced 3D features required for the current she
 ## Current State
 
 Procedural festival overworld (terrain, guild HQs, NPCs, gates, chests, props) with a
-day/night cycle and zone HUD. The overworld is now a **persistent shell over a swappable
+day/night cycle and zone HUD. Vegetation (trees, bushes, rocks) is procedurally scattered
+from a paintable per-zone vegetation mask rather than hand-placed. The overworld is now a **persistent shell over a swappable
 map**: the player, camera, HUD, and managers are reused across maps while `MapRouter` hot-
 swaps the ground plane + asset layout under `MapContainer`, with the current map persisted in
 the save. To add an area, author a new `OverworldMap` scene (+ optional `MapDefinition`) and

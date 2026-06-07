@@ -32,6 +32,10 @@ const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours (Hold
 ## Left). Carries no scene; the swatch colour comes from each entry's paint_color.
 const PAINT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PAINT
+## Vegetation painter: brushes a 0–1 coverage value onto the terrain's vegetation mask (Hold
+## Left). Carries no scene; the value comes from each entry's veg_value. WorldBuilder scatters
+## vegetation only where the mask is set, so this tool defines where vegetation may grow.
+const VEGETATION_TOOL_ID: StringName = SceneAssetRegistry.TOOL_VEGETATION
 ## Harvest tool (axe / pickaxe): like Delete, removes the object under the cursor on
 ## left-click — but only when its harvest kind matches the tool's — and grants the tool's
 ## yield_item to the inventory. Carries no scene; acts on existing objects.
@@ -58,6 +62,9 @@ const FLATTEN_STRENGTH: float = 6.0
 ## Ground-paint convergence rate: a per-second blend weight toward the swatch colour
 ## (scaled by frame delta, then clamped to 0–1), so a held brush settles in well under 1s.
 const PAINT_STRENGTH: float = 8.0
+## Vegetation-mask convergence rate: a per-second blend weight toward the brush's coverage
+## value (scaled by frame delta, then clamped to 0–1), so a held brush settles in well under 1s.
+const VEG_PAINT_STRENGTH: float = 8.0
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -120,6 +127,10 @@ var _terrain: TerrainGenerator = null
 ## after WorldBuilder rebuilds on the next launch so they persist through "Save to Core".
 var _world_builder: WorldBuilder = null
 var _brush_radius: float = BRUSH_RADIUS_DEFAULT
+## True while a vegetation brush stroke is in progress (left button held with the Vegetation
+## tool). When the stroke ends the world's vegetation is regenerated from the edited mask, so
+## the regeneration cost is paid once per stroke rather than every painted frame.
+var _veg_stroke_active: bool = false
 
 var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
@@ -341,6 +352,15 @@ func _process(delta: float) -> void:
 		_flatten_at_cursor(delta)
 	elif _is_paint(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_paint_at_cursor(delta)
+	elif _is_vegetation(_selected_index):
+		# Paint the vegetation mask while held; regenerate the scattered vegetation once the
+		# stroke ends so the world reflects the edited mask without rebuilding every frame.
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_paint_vegetation_at_cursor(delta)
+			_veg_stroke_active = true
+		elif _veg_stroke_active:
+			_veg_stroke_active = false
+			_regenerate_vegetation()
 
 
 ## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
@@ -361,10 +381,25 @@ func _is_paint(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == PAINT_TOOL_ID
 
 
-## True for any terrain brush (sculpt, flatten or paint). All share the cursor footprint
-## ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click" path.
+## True when the asset at `index` is a vegetation brush — it has no scene and brushes a
+## coverage value onto the terrain's vegetation mask instead of spawning a prop.
+func _is_vegetation(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == VEGETATION_TOOL_ID
+
+
+## The coverage value (0 = clear, 1 = plant) a vegetation brush paints. 1.0 when the entry
+## carries no veg_value (shouldn't happen for a vegetation tool, but keeps callers total).
+func _veg_value_of(index: int) -> float:
+	if index < 0:
+		return 1.0
+	return float(ASSETS[index].get("veg_value", 1.0))
+
+
+## True for any terrain brush (sculpt, flatten, paint or vegetation). All share the cursor
+## footprint ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click"
+## path.
 func _is_brush(index: int) -> bool:
-	return _is_sculpt(index) or _is_flatten(index) or _is_paint(index)
+	return _is_sculpt(index) or _is_flatten(index) or _is_paint(index) or _is_vegetation(index)
 
 
 ## The swatch colour a paint tool brushes onto the terrain. White when the entry carries
@@ -439,6 +474,33 @@ func _paint_at_cursor(delta: float) -> void:
 	if hit.is_empty():
 		return
 	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * delta)
+
+
+## Applies one frame of the Vegetation painter under the cursor: eases the terrain's
+## vegetation mask inside the brush radius toward the brush's coverage value. Mask-only — no
+## re-anchoring is needed since heights are untouched; the scattered vegetation is rebuilt when
+## the stroke ends (see _process).
+func _paint_vegetation_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.paint_vegetation(hit.position, _brush_radius, _veg_value_of(_selected_index), VEG_PAINT_STRENGTH * delta)
+
+
+## Asks the world to re-scatter its vegetation from the (edited) mask. No-op when the world
+## isn't built yet — the initial build reads the restored mask directly.
+func _regenerate_vegetation() -> void:
+	if _world_builder and _world_builder.is_world_built():
+		_world_builder.regenerate_vegetation()
+
+
+## Shows the terrain's vegetation mask overlay while a Vegetation brush is selected (so the
+## painted layer is visible), hides it otherwise.
+func _update_veg_overlay() -> void:
+	if _terrain:
+		_terrain.set_vegetation_overlay_visible(_is_vegetation(_selected_index))
 
 
 func _adjust_brush_radius(amount: float) -> void:
@@ -678,8 +740,14 @@ func _enter_build_mode() -> void:
 func _exit_build_mode() -> void:
 	_palette_layer.visible = false
 	_ui_layer.visible = false
+	# A vegetation stroke in progress when build mode is toggled off still gets its world update.
+	if _veg_stroke_active:
+		_veg_stroke_active = false
+		_regenerate_vegetation()
 	_clear_ghost()
 	_clear_delete_hover()
+	if _terrain:
+		_terrain.set_vegetation_overlay_visible(false)
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -698,6 +766,8 @@ func _rebuild_ghost() -> void:
 	_clear_ghost()
 	# Leaving (or re-entering) the delete tool drops any lingering red highlight.
 	_clear_delete_hover()
+	# Show the vegetation mask overlay only while a Vegetation brush is selected.
+	_update_veg_overlay()
 	if _selected_index < 0:
 		return
 	# The delete and harvest tools have no ghost — they highlight the live object under
@@ -736,14 +806,22 @@ func _make_brush_ghost() -> Node3D:
 		sphere.radius = 1.0
 		sphere.height = 2.0
 		inst.mesh = sphere
-	# The paint brush previews its swatch colour so the active ground colour is obvious;
-	# the sculpt/flatten brushes use the shared cyan ghost material.
+	# The paint brush previews its swatch colour so the active ground colour is obvious; the
+	# vegetation brush previews green (plant) or red (clear); the sculpt/flatten brushes use
+	# the shared cyan ghost material.
 	if _is_paint(_selected_index):
 		inst.material_override = _make_paint_ghost_material(_paint_color_of(_selected_index))
+	elif _is_vegetation(_selected_index):
+		inst.material_override = _make_paint_ghost_material(_veg_ghost_color(_selected_index))
 	else:
 		inst.material_override = _ghost_material
 	_scale_brush_ghost_node(inst)
 	return inst
+
+
+## The footprint-ghost colour for a vegetation brush: green when planting, red when clearing.
+func _veg_ghost_color(index: int) -> Color:
+	return Color(0.2, 0.9, 0.3) if _veg_value_of(index) >= 0.5 else Color(0.9, 0.3, 0.2)
 
 
 ## Builds a translucent, unshaded material in the paint swatch colour for the paint
@@ -1060,6 +1138,18 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		swatch.material_override = swatch_mat
 		return swatch
 
+	# A vegetation brush shows a flat tile: green for planting, red for clearing.
+	if entry.get("tool", &"") == VEGETATION_TOOL_ID:
+		var veg_tile := MeshInstance3D.new()
+		var veg_box := BoxMesh.new()
+		veg_box.size = Vector3(1.0, 0.16, 1.0)
+		veg_tile.mesh = veg_box
+		var veg_mat := StandardMaterial3D.new()
+		veg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		veg_mat.albedo_color = Color(0.2, 0.8, 0.3) if float(entry.get("veg_value", 1.0)) >= 0.5 else Color(0.8, 0.3, 0.25)
+		veg_tile.material_override = veg_mat
+		return veg_tile
+
 	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
 	# Strip scripts before entering the tree so a scripted asset (the chest, or an
 	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
@@ -1276,16 +1366,19 @@ func _build_ui() -> void:
 	var objects_grid := _make_palette_grid()
 	var terrain_tools_grid := _make_palette_grid()
 	var terrain_paint_grid := _make_palette_grid()
+	var terrain_veg_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
 	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
-	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid))
+	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
 		match _category_of(i):
 			TERRAIN_CATEGORY:
-				if _is_paint(i):
+				if _is_vegetation(i):
+					terrain_veg_grid.add_child(_build_palette_cell(i))
+				elif _is_paint(i):
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
@@ -1323,10 +1416,11 @@ func _wrap_palette_scroll(grid: GridContainer, tab_name: String) -> ScrollContai
 	return scroll
 
 
-## The Terrain tab: a single scroll holding two labelled sections — the sculpt/level/delete
-## tools, and the "Ground Paint" colour swatches — stacked in a column with a divider. The
-## scroll is named "Terrain" so the TabContainer titles the tab from it.
-func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer) -> ScrollContainer:
+## The Terrain tab: a single scroll holding three labelled sections — the sculpt/level/delete
+## tools, the "Ground Paint" colour swatches, and the "Vegetation" painter brushes — stacked
+## in a column with dividers. The scroll is named "Terrain" so the TabContainer titles the
+## tab from it.
+func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, veg_grid: GridContainer) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = "Terrain"
 	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
@@ -1340,6 +1434,9 @@ func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer) 
 	col.add_child(HSeparator.new())
 	col.add_child(_make_section_header("Ground Paint"))
 	col.add_child(paint_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Vegetation"))
+	col.add_child(veg_grid)
 
 	scroll.add_child(col)
 	return scroll
@@ -1396,6 +1493,10 @@ func _build_palette_cell(index: int) -> Control:
 
 
 func _on_asset_selected(index: int) -> void:
+	# Flush an in-progress vegetation stroke before switching tools so its edit is applied.
+	if _veg_stroke_active:
+		_veg_stroke_active = false
+		_regenerate_vegetation()
 	_selected_index = index
 	_palette_layer.visible = false
 	_rebuild_ghost()
@@ -1413,6 +1514,9 @@ func _update_status() -> void:
 		_status_label.text = "PLANE NORMALIZER  •  Hold Left: flatten to cursor height  •  Scroll: square size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_paint(_selected_index):
 		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius)]
+	elif _is_vegetation(_selected_index):
+		var veg_verb: String = "plant" if _veg_value_of(_selected_index) >= 0.5 else "clear"
+		_status_label.text = "VEGETATION — %s  •  Hold Left: %s  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), veg_verb, int(_brush_radius)]
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	elif _is_harvest(_selected_index):
@@ -1517,6 +1621,11 @@ func _save_layout_resource(placements: Array) -> bool:
 		layout.terrain_paint_colors = _terrain.get_vertex_colors()
 		layout.terrain_paint_resolution = _terrain.get_sculpt_resolution()
 
+	# Capture any vegetation mask the Vegetation painter has edited so it ships with the layout.
+	if _terrain and _terrain.has_vegetation_edits():
+		layout.vegetation_mask = _terrain.get_vegetation_mask()
+		layout.vegetation_resolution = _terrain.get_sculpt_resolution()
+
 	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
 	layout.deleted_world_ids = _deleted_world_ids_array()
 
@@ -1566,6 +1675,17 @@ func _save_layout_json(placements: Array) -> bool:
 			"colors": col_arr,
 		}
 
+	# Persist the vegetation mask as a flat array of per-vertex coverage values.
+	if _terrain and _terrain.has_vegetation_edits():
+		var mask: PackedFloat32Array = _terrain.get_vegetation_mask()
+		var mask_arr: Array = []
+		for v: float in mask:
+			mask_arr.append(v)
+		data["vegetation"] = {
+			"resolution": _terrain.get_sculpt_resolution(),
+			"mask": mask_arr,
+		}
+
 	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
 	if not _deleted_world_ids.is_empty():
 		var del_arr: Array = []
@@ -1589,11 +1709,14 @@ func _save_layout_json(placements: Array) -> bool:
 func _restore_layout() -> void:
 	if _is_editor():
 		_restore_from_resource()
-		return
-	if FileAccess.file_exists(_layout_json_path()):
+	elif FileAccess.file_exists(_layout_json_path()):
 		_restore_from_json()
 	else:
 		_restore_from_resource()
+	# If the world has already finished building (e.g. a late restore), re-scatter its
+	# vegetation from the just-restored mask. Before the initial build this is a no-op — that
+	# build reads the restored mask directly.
+	_regenerate_vegetation()
 
 
 ## Spawns the placements stored in the committed BuildLayout .tres.
@@ -1615,6 +1738,9 @@ func _restore_from_resource() -> void:
 
 	if _terrain and layout.terrain_paint_colors.size() > 0:
 		_terrain.apply_vertex_colors(layout.terrain_paint_colors, layout.terrain_paint_resolution)
+
+	if _terrain and layout.vegetation_mask.size() > 0:
+		_terrain.apply_vegetation_mask(layout.vegetation_mask, layout.vegetation_resolution)
 
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	for id: int in layout.deleted_world_ids:
@@ -1667,6 +1793,15 @@ func _restore_from_json() -> void:
 		for i: int in range(colors.size()):
 			colors[i] = Color(float(raw_cols[i * 3]), float(raw_cols[i * 3 + 1]), float(raw_cols[i * 3 + 2]))
 		_terrain.apply_vertex_colors(colors, int(pdata.get("resolution", 0)))
+
+	if _terrain and ("vegetation" in data) and (data.vegetation is Dictionary):
+		var vdata: Dictionary = data.vegetation
+		var raw_mask: Array = vdata.get("mask", [])
+		var mask := PackedFloat32Array()
+		mask.resize(raw_mask.size())
+		for i: int in range(raw_mask.size()):
+			mask[i] = float(raw_mask[i])
+		_terrain.apply_vegetation_mask(mask, int(vdata.get("resolution", 0)))
 
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
