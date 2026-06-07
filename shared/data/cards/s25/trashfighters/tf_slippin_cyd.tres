@@ -31,8 +31,8 @@ shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"tf_slippin_sid"
-card_name = "Slippin Sid"
+id = &"tf_slippin_cyd"
+card_name = "Slippin Cyd"
 rarity = 2
 card_class = 0
 subclass = "Slider"
@@ -44,7 +44,7 @@ keywords = Array[StringName]([&"MOMENTUM", &"AURA_FARM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-creature_tag = &"tf_slippin_sid"
+creature_tag = &"tf_slippin_cyd"
 art_focus = SubResource("Resource_vb01b")
 flavor_text = "Unstoppable force meets danger head on"
 original_csv_id = "69"
