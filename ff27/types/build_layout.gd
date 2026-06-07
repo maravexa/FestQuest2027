@@ -35,3 +35,10 @@ extends Resource
 ## mask is set. Empty when the mask was never edited away from its zone-inherited default.
 @export var vegetation_mask: PackedFloat32Array = PackedFloat32Array()
 @export var vegetation_resolution: int = 0
+
+## Per-vertex path mask authored with the build-mode Path painter (0 = no path, 1 = full
+## coverage), plus the grid resolution it was captured at. Applied to TerrainGenerator on
+## restore; WorldBuilder scatters "path table" NPCs only where this mask is set. Empty when the
+## mask was never painted (paths start empty — wholly painter-driven).
+@export var path_mask: PackedFloat32Array = PackedFloat32Array()
+@export var path_resolution: int = 0

@@ -52,6 +52,20 @@ var _veg_mask: PackedFloat32Array = PackedFloat32Array()
 var _veg_overlay: MeshInstance3D = null
 var _veg_overlay_material: StandardMaterial3D = null
 
+## Per-vertex path mask (0 = no path NPCs, 1 = full coverage), mirroring the vegetation mask but
+## driving the build-mode Path painter. WorldBuilder reads this (sample_path) to decide where to
+## scatter "path table" NPCs — villagers that may appear on ANY painted path, regardless of which
+## zone the path runs through. Unlike the vegetation mask there is no zone-inherited default: paths
+## are wholly painter-driven, so _base_path_mask is all zero and nothing spawns until the player
+## paints a path. Persisted independently of the colour/height/vegetation edits through the
+## build-layout pipeline.
+var _base_path_mask: PackedFloat32Array = PackedFloat32Array()
+var _path_mask: PackedFloat32Array = PackedFloat32Array()
+## Translucent tan overlay visualising the path mask while the Path painter is active. Mirrors the
+## vegetation overlay but tinted to read as a dirt path; hidden unless the painter toggles it on.
+var _path_overlay: MeshInstance3D = null
+var _path_overlay_material: StandardMaterial3D = null
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
@@ -105,6 +119,12 @@ func _generate_terrain() -> void:
 	_vertex_colors = _base_colors.duplicate()
 	# The vegetation painter starts from the zone-inherited default mask.
 	_veg_mask = _base_veg_mask.duplicate()
+	# The path painter starts from an empty mask — paths are entirely painter-driven, so (unlike
+	# vegetation) nothing is path-marked until the player paints it.
+	_base_path_mask = PackedFloat32Array()
+	_base_path_mask.resize(_base_positions.size())
+	_base_path_mask.fill(0.0)
+	_path_mask = _base_path_mask.duplicate()
 
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
@@ -119,6 +139,7 @@ func _generate_terrain() -> void:
 
 	_rebuild_surface()
 	_build_veg_overlay()
+	_build_path_overlay()
 
 ## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
 ## current _height_offsets. Runs once at startup and after every sculpt edit; both
@@ -446,6 +467,138 @@ func _rebuild_veg_overlay() -> void:
 			st.add_index(bl)
 			st.add_index(br)
 	_veg_overlay.mesh = st.commit()
+
+# ── Path mask ──────────────────────────────────────────────────────────────────────
+#
+# Mirrors the vegetation mask above, but feeds WorldBuilder's "path table" NPC scatter rather than
+# its vegetation scatter. The Path painter brushes coverage onto this mask; WorldBuilder samples it
+# (sample_path) and drops villagers from a single global table — so painting defines WHERE path
+# NPCs may appear and the table (NPCData.path_table) defines WHO, independent of the zone.
+
+## Brushes the path coverage `value` (0 = clear, 1 = path) onto the path mask around world position
+## `center` within `radius` (world units). `strength` is a 0–1 per-call blend weight; combined with
+## a smoothstep falloff (full at the centre, easing to nothing at the rim) each in-range vertex eases
+## toward `value`, so a held brush converges the patch. Rebuilds the overlay (the live visual
+## feedback) but not the terrain surface — the mask is metadata for WorldBuilder, not drawn ground.
+func paint_path(center: Vector3, radius: float, value: float, strength: float) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var s: float = clampf(strength, 0.0, 1.0)
+	if s <= 0.0:
+		return
+	var target: float = clampf(value, 0.0, 1.0)
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var dx: float = base.x - center.x
+		var dz: float = base.z - center.z
+		var dist: float = sqrt(dx * dx + dz * dz)
+		if dist > radius:
+			continue
+		var t: float = 1.0 - dist / radius
+		var falloff: float = t * t * (3.0 - 2.0 * t)
+		var blended: float = lerpf(_path_mask[i], target, s * falloff)
+		if not is_equal_approx(blended, _path_mask[i]):
+			_path_mask[i] = blended
+			changed = true
+	if changed:
+		_rebuild_path_overlay()
+
+## Bilinearly samples the path mask (0–1) at world position (x, z), mirroring sample_vegetation.
+## WorldBuilder uses this to decide where to scatter path-table NPCs.
+func sample_path(x: float, z: float) -> float:
+	if _path_mask.is_empty():
+		return 0.0
+	var verts_per_side: int = RESOLUTION + 1
+	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
+	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var x0: int = int(floor(fx))
+	var z0: int = int(floor(fz))
+	var x1: int = mini(x0 + 1, RESOLUTION)
+	var z1: int = mini(z0 + 1, RESOLUTION)
+	var tx: float = fx - float(x0)
+	var tz: float = fz - float(z0)
+	var m00: float = _path_mask[z0 * verts_per_side + x0]
+	var m10: float = _path_mask[z0 * verts_per_side + x1]
+	var m01: float = _path_mask[z1 * verts_per_side + x0]
+	var m11: float = _path_mask[z1 * verts_per_side + x1]
+	return lerpf(lerpf(m00, m10, tx), lerpf(m01, m11, tx), tz)
+
+## True when the path mask has been painted away from its (empty) baseline. Lets the save pipeline
+## skip writing an unedited mask.
+func has_path_edits() -> bool:
+	for i in range(_path_mask.size()):
+		if not is_equal_approx(_path_mask[i], _base_path_mask[i]):
+			return true
+	return false
+
+## Returns a copy of the live path mask for persistence.
+func get_path_mask() -> PackedFloat32Array:
+	return _path_mask.duplicate()
+
+## Restores a previously saved path mask and rebuilds the overlay. Mismatched data (different grid
+## size) is ignored with a warning rather than corrupting the mask.
+func apply_path_mask(mask: PackedFloat32Array, resolution: int) -> void:
+	if _base_positions.is_empty():
+		return
+	if resolution != RESOLUTION or mask.size() != _path_mask.size():
+		push_warning("TerrainGenerator: saved path mask doesn't match current grid — ignoring.")
+		return
+	_path_mask = mask.duplicate()
+	_rebuild_path_overlay()
+
+## Shows or hides the path mask overlay (the build-mode Path painter toggles it). Rebuilds it on
+## show so it hugs the current (possibly sculpted) terrain surface.
+func set_path_overlay_visible(visible_state: bool) -> void:
+	if _path_overlay == null:
+		return
+	if visible_state:
+		_rebuild_path_overlay()
+	_path_overlay.visible = visible_state
+
+## Builds the (initially hidden) path overlay mesh instance and its translucent material.
+func _build_path_overlay() -> void:
+	_path_overlay_material = StandardMaterial3D.new()
+	_path_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_path_overlay_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_path_overlay_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_path_overlay_material.vertex_color_use_as_albedo = true
+	_path_overlay_material.albedo_color = Color.WHITE
+	_path_overlay = MeshInstance3D.new()
+	_path_overlay.name = "PathOverlay"
+	_path_overlay.material_override = _path_overlay_material
+	_path_overlay.visible = false
+	add_child(_path_overlay)
+	_rebuild_path_overlay()
+
+## Rebuilds the overlay mesh from the current mask: it mirrors the deformed terrain surface a little
+## above it, tinting each vertex tan with alpha = mask so the painted path zone reads clearly (and
+## fully transparent where the mask is zero). Sits a touch higher than the vegetation overlay so the
+## two don't z-fight when both happen to be visible.
+func _rebuild_path_overlay() -> void:
+	if _path_overlay == null or _base_positions.is_empty():
+		return
+	var verts_per_side: int = RESOLUTION + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		st.set_color(Color(0.85, 0.7, 0.4, _path_mask[i] * 0.6))
+		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.35, base.z))
+	for z_idx in range(RESOLUTION):
+		for x_idx in range(RESOLUTION):
+			var tl: int = z_idx * verts_per_side + x_idx
+			var tr: int = tl + 1
+			var bl: int = (z_idx + 1) * verts_per_side + x_idx
+			var br: int = bl + 1
+			st.add_index(tl)
+			st.add_index(bl)
+			st.add_index(tr)
+			st.add_index(tr)
+			st.add_index(bl)
+			st.add_index(br)
+	_path_overlay.mesh = st.commit()
 
 ## True when the terrain's vertex colours have been painted away from the procedural
 ## baseline. Lets the save pipeline skip writing an unchanged colour array.
