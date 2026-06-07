@@ -181,11 +181,13 @@ const GUILD_COLORS: Dictionary = {
 # Asset ids must exist in SceneAssetRegistry.ASSETS. An empty table (e.g. the built-up
 # Capitol / Parking Lot) means nothing grows there even where the mask is painted.
 const VEGETATION_TABLES: Dictionary = {
-	Territory.PINEFROST_MOUNTAIN: [&"tree_pine", &"bush_redberry", &"bush_plain", &"rock"],
-	Territory.TRASHFIGHTER_HIGHLANDS: [&"bush_blackberry", &"tree_oak", &"bush_plain", &"bush_thorn"],
-	Territory.MURKWATER_MARSH: [&"tree_willow", &"bush_thorn", &"bush_plain", &"bush_purpleberry"],
-	Territory.THE_CAPITOL: [],
-	Territory.PARKING_LOT: [],
+	Territory.PINEFROST_MOUNTAIN: [&"tree_pine", &"bush_redberry", &"bush_plain", &"rock", &"flower_frostbloom"],
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"bush_blackberry", &"tree_oak", &"bush_plain", &"bush_thorn", &"flower_highland_marigold"],
+	Territory.MURKWATER_MARSH: [&"tree_willow", &"bush_thorn", &"bush_plain", &"bush_purpleberry", &"flower_marsh_orchid"],
+	# The built-up zones grow no trees or bushes, but each gets its own signature flower so a
+	# painted vegetation patch sprinkles blooms (and nothing else) across the Capitol / Parking Lot.
+	Territory.THE_CAPITOL: [&"flower_imperial_poppy"],
+	Territory.PARKING_LOT: [&"flower_crackweed_bloom"],
 }
 
 ## Active map's vegetation tables (Territory -> Array[StringName] of asset ids). Returns

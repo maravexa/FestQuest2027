@@ -165,18 +165,28 @@ The **Terrain** tab's **Ground Paint** section holds one swatch per ground colou
 
 ### Vegetation painter & procedural vegetation
 
-Trees, bushes, berry bushes and rocks are **not hand-placed** — they are procedurally
+Trees, bushes, berry bushes, flowers and rocks are **not hand-placed** — they are procedurally
 scattered by `WorldBuilder._build_vegetation()` wherever a per-vertex **vegetation mask** on
 the terrain says they may grow, with each spawn's species chosen from the owning zone's
 **vegetation table**. This makes biomes composable: the painted mask defines *where*
 vegetation grows; the zone table (`ZoneData.VEGETATION_TABLES`, keyed by `Territory`, optionally
 overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
 
+- **Flowers.** Each territory has one uniquely-coloured signature flower in its vegetation table
+  (Frostbloom / Imperial Poppy / Marsh Orchid / Highland Marigold / Crackweed Bloom). Like berry
+  bushes they are also registered in `SceneAssetRegistry` so they're hand-placeable, and a
+  scattered flower is **harvestable**: its `HarvestableFlower` script grants the matching flower
+  material to the inventory on an `[E]` pick, then regrows the blossom after a cooldown (exactly
+  as `HarvestableBush` does for berries). Flowers carry no harvest kind, so the axe/pickaxe ignore
+  them — they're picked, not chopped.
+
 - **The mask.** `TerrainGenerator` holds a per-vertex vegetation mask (0–1) parallel to its
   vertex-colour paint layer. It is **seeded from the zones**: each vertex starts at 1.0 where
-  its territory has a non-empty vegetation table (the natural biomes — Pinefrost Mountain,
-  Trashfighter Highlands, Murkwater Marsh) and 0.0 in the built-up zones (Capitol, Parking
-  Lot), so the world is vegetated out of the box. The painter edits this baseline.
+  its territory has a non-empty vegetation table and 0.0 otherwise, so the world is vegetated out
+  of the box. Every territory now carries at least its signature flower, so all zones seed at 1.0
+  — the natural biomes (Pinefrost Mountain, Trashfighter Highlands, Murkwater Marsh) scatter their
+  full mix of trees/bushes/flowers, while the built-up zones (Capitol, Parking Lot) grow **only**
+  their one flower (their tables hold no trees or bushes). The painter edits this baseline.
 - **The painter.** The **Terrain** tab's **Vegetation** section holds two brushes —
   *Vegetation* (paints coverage → 1) and *Clear Vegetation* (→ 0). Like the other terrain
   brushes they carry no scene; **Hold Left** eases the mask under the cursor toward the brush

@@ -132,6 +132,53 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+
+	# --- Flowers (one per territory, picked from harvestable blooms) ---
+	"frostbloom": {
+		"name": "Frostbloom",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A pale blue blossom that flowers in the snow of Pinefrost Mountain. Its petals are cold to the touch and never wilt.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"imperial_poppy": {
+		"name": "Imperial Poppy",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A vivid red poppy that grows throughout the Capitol. The Imperial Legion uses it for ceremonial dyes.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"marsh_orchid": {
+		"name": "Marsh Orchid",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A luminous violet orchid that thrives in the deep waters of Murkwater Marsh. Rare and prized by alchemists.",
+		"value": 14,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"highland_marigold": {
+		"name": "Highland Marigold",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A hardy golden marigold that blankets the Trashfighter Highlands. The Gourmet Guild candies its petals.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"crackweed_bloom": {
+		"name": "Crackweed Bloom",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A scrappy pink bloom that pushes up through the cracked tarmac of the Parking Lot. Stubborn, like the Trashfighters who love it.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"swamp_crystal": {
 		"name": "Swamp Crystal",
 		"category": Category.MATERIAL,
