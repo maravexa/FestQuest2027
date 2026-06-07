@@ -51,6 +51,24 @@ const ITEMS: Dictionary = {
 	},
 
 	# === MATERIALS ===
+	"wood": {
+		"name": "Wood",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A bundle of harvested wood, chopped from trees and bushes. A basic building and crafting material.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"stone": {
+		"name": "Stone",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A chunk of stone broken from a rock. A basic building and crafting material.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"iron_scrap": {
 		"name": "Iron Scrap",
 		"category": Category.MATERIAL,

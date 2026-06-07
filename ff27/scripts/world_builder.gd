@@ -386,6 +386,7 @@ func _build_props() -> void:
 				tree.rotation.y = _rng.randf() * TAU
 				var s: float = _rng.randf_range(0.8, 1.2)
 				tree.scale = Vector3(s, s, s)
+				tree.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
 				_anchor_to_ground(tree, pos)
 				add_child(tree)
 
@@ -399,6 +400,7 @@ func _build_props() -> void:
 				var sy: float = _rng.randf_range(0.6, 1.2)
 				var sz: float = _rng.randf_range(0.7, 1.4)
 				rock.scale = Vector3(sx, sy, sz)
+				rock.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_STONE)
 				_anchor_to_ground(rock, pos)
 				add_child(rock)
 
@@ -499,6 +501,8 @@ func _place_bush(bush: Node3D, pos: Vector3) -> void:
 	bush.rotation.y = _rng.randf() * TAU
 	var s: float = _rng.randf_range(0.85, 1.2)
 	bush.scale = Vector3(s, s, s)
+	# Every bush (plain, thorn and berry) chops as wood.
+	bush.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
 	_anchor_to_ground(bush, pos)
 	add_child(bush)
 
