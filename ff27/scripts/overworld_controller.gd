@@ -35,7 +35,8 @@ func _ready() -> void:
 		inv_event.keycode = KEY_I
 		InputMap.action_add_event("open_inventory", inv_event)
 
-	# V toggles the top-down isometric RTS camera (handled in PlayerController).
+	# V cycles the camera view playlist: orbit → isometric RTS → full-map birds-eye
+	# → orbit (handled in PlayerController).
 	if not InputMap.has_action("toggle_camera_mode"):
 		InputMap.add_action("toggle_camera_mode")
 		var cam_event := InputEventKey.new()
