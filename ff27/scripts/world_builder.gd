@@ -771,33 +771,18 @@ func _make_emissive_material(color: Color, energy: float = 2.0, pulse_spd: float
 
 # ── NPCs ──────────────────────────────────────────────────────────────────────
 
+## NPCs are placed procedurally by the reusable NPCSpawner component rather than at hand-authored
+## offsets: every villager is registered to its zone's spawn table (NPCData.spawn_tables) and the
+## spawner drops a single copy of each at a random free spot anywhere inside that zone — mirroring
+## the procedural vegetation / terrain-object scatter. Placement routes back through this builder's
+## own ground anchoring and path-corridor test (passed as Callables), so NPCs seat on the terrain
+## and dodge paths exactly like every other world object, and the spawner stays reusable across
+## maps unchanged. Spawned NPCs are parented here, so they are stamped, deletable and saved like
+## any other world object. The spawner itself never enters the tree, so it's freed once done.
 func _build_npcs() -> void:
-	var npc_scene: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
-	var dion_scene: PackedScene = preload("res://ff27/scenes/npc/quest_npc_dion.tscn")
-	for npc_def: Dictionary in NPCData.NPCS:
-		var npc: Node3D
-		if npc_def.id == "imperial_clerk":
-			npc = dion_scene.instantiate()
-		else:
-			npc = npc_scene.instantiate()
-		var cell_center: Vector3 = ZoneData.get_cell_center(npc_def.cell)
-		var world_pos: Vector3 = cell_center + npc_def.position_offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(npc, world_pos)
-
-		# Face toward cell center from offset position
-		var to_center: Vector3 = (cell_center - world_pos)
-		to_center.y = 0.0
-		if to_center.length_squared() > 0.01:
-			to_center = to_center.normalized()
-			npc.get_node("MeshRoot").rotation.y = atan2(to_center.x, to_center.z)
-
-		# Configure NPC properties
-		npc.npc_id = npc_def.id
-		npc.npc_name = npc_def.name
-		npc.guild = npc_def.guild
-		npc.barks = PackedStringArray(npc_def.barks)
-		npc.dialogue_tree_id = npc_def.dialogue_tree_id
-		add_child(npc)
+	var spawner: NPCSpawner = NPCSpawner.new()
+	spawner.populate(self, _anchor_to_ground, _is_on_path_corridor)
+	spawner.free()
 
 
 # ── Shopkeepers ───────────────────────────────────────────────────────────────

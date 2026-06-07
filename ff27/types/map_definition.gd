@@ -34,6 +34,13 @@ extends Resource
 ## defines WHERE). Left empty, the map inherits ZoneData's default tables.
 @export var vegetation_tables: Dictionary = {}
 
+@export_group("NPCs")
+## Optional per-map override of NPCData's spawn tables: cell_id (int) -> Array of NPC definition
+## dictionaries (same shape as NPCData.NPCS entries). Defines WHICH villagers populate each zone;
+## NPCSpawner decides WHERE inside the zone each one stands. Left empty, the map inherits NPCData's
+## default grouping (NPCS grouped by cell).
+@export var npc_spawn_tables: Dictionary = {}
+
 
 ## True when this definition actually carries a layout. An empty resource falls back to the
 ## ZoneData default rather than producing an empty world.
