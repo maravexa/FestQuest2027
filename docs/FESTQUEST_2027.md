@@ -129,7 +129,7 @@ Placed objects are seated by `_anchor_to_ground`, which samples the terrain heig
 The Tab-toggled palette is a `TabContainer` with three tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
 
 - **Objects** — the props (barrel, trees, rock, bench, etc.).
-- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`), plus a dedicated **Ground Paint** section of colour swatches (see below). The tab content is a single scroll holding two labelled sections — *Sculpt Tools* and *Ground Paint* — separated by a divider (`BuildModeController._wrap_terrain_scroll`); a cell files under Ground Paint when its entry is a paint tool (`_is_paint`), otherwise under Sculpt Tools.
+- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`), plus dedicated **Ground Paint**, **Vegetation**, and **Paths** sections (see below). The tab content is a single scroll holding four labelled sections — *Sculpt Tools*, *Ground Paint*, *Vegetation*, and *Paths* — separated by dividers (`BuildModeController._wrap_terrain_scroll`); a cell files under Vegetation when `_is_vegetation`, Paths when `_is_path`, Ground Paint when `_is_paint`, otherwise under Sculpt Tools.
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
 
 ### NPC spawning
@@ -197,6 +197,46 @@ overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
   `.tres`, or a `"vegetation"` block (`resolution` + a flat per-vertex value array) in the user
   JSON; restored via `TerrainGenerator.apply_vegetation_mask()`. The world reads the restored
   mask on its initial build (or is regenerated if it had already built).
+
+### Printable paths (Path painter & procedural path NPCs)
+
+"Printable paths" reuse the vegetation pipeline wholesale, swapping the scattered *object* for a
+scattered *NPC*: paint a path and villagers appear on it. The painter brushes a second per-vertex
+**path mask** on the terrain (parallel to the vegetation mask), and `WorldBuilder._build_path_npcs()`
+scatters NPCs wherever that mask is set — but, crucially, it draws each spawn from **one global
+table** rather than a per-zone one, so any villager can appear on **any** painted path regardless of
+the zone beneath it.
+
+- **The path table.** `NPCData.path_table()` returns a single flat list of NPC definitions — **one
+  of each guild** — sourced from `SceneAssetRegistry`'s NPC catalogue entries (so "one of each of
+  the NPCs" is defined in exactly one place). Unlike `NPCData.spawn_tables()` (which groups
+  villagers *by* zone) the path table is zone-agnostic: WorldBuilder picks from it **uniformly** at
+  each painted scatter point.
+- **The mask.** `TerrainGenerator` holds a per-vertex path mask (0–1) parallel to the vegetation
+  mask, but with **no zone-inherited default** — it starts all-zero, because paths are wholly
+  painter-driven (nothing spawns until you paint). `paint_path` / `sample_path` / `apply_path_mask`
+  mirror their vegetation counterparts.
+- **The painter.** The **Terrain** tab's **Paths** section holds two brushes — *Path* (paints
+  coverage → 1) and *Clear Path* (→ 0). **Hold Left** eases the mask under the cursor toward the
+  brush value with a smoothstep falloff; the scroll wheel sizes the brush. While a Path brush is
+  selected a translucent **tan** overlay (`TerrainGenerator`'s `PathOverlay`, alpha = mask) shows
+  the painted layer. The scattered NPCs are **regenerated once per brush stroke** (on
+  mouse-release / tool-switch / build-mode exit), not every frame.
+- **The scatter.** `_build_path_npcs()` tries candidates on a jittered grid; each survives only
+  where the mask permits (the mask value acts as a spawn probability, scaled down by
+  `PATH_NPC_DENSITY` so a painted path is *sparsely peopled* rather than crowded), then draws an
+  identity from the global path table and configures a real, talk-to-able villager exactly like
+  `NPCSpawner`. Unlike vegetation it **keeps** candidates on path corridors — the painted path is
+  where these NPCs belong. It is deterministic for a given mask (dedicated `_path_rng`).
+- **Stable ids.** Path NPCs are scattered **last** (after vegetation), and both painters route
+  their regeneration through `WorldBuilder._regenerate_scatter()`, which always rebuilds *both*
+  scatter layers in the same fixed order (vegetation → path NPCs) at the tail of the build-order id
+  range — so every non-scatter object's id (and thus persisted deletions) stays stable no matter
+  which mask changed.
+- **Persistence.** The path mask round-trips through the build-layout pipeline alongside the
+  vegetation mask: `BuildLayout.path_mask` / `path_resolution` in the `.tres`, or a `"path"` block
+  (`resolution` + a flat per-vertex value array) in the user JSON; restored via
+  `TerrainGenerator.apply_path_mask()`.
 
 ### Delete tool
 

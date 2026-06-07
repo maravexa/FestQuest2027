@@ -344,3 +344,22 @@ static func _map_spawn_tables() -> Dictionary:
 		if def and not def.npc_spawn_tables.is_empty():
 			return def.npc_spawn_tables
 	return {}
+
+
+# ── Path table ─────────────────────────────────────────────────────────────────────
+# Unlike spawn_tables() (which groups villagers BY zone), the path table is a single GLOBAL list —
+# one of each guild's NPC — used by the build-mode Path painter. WorldBuilder scatters these onto
+# painted path areas (see WorldBuilder._build_path_npcs), picking uniformly from this flat list at
+# each scatter point, so any of them may appear on any painted path REGARDLESS of which zone the
+# path runs through. The entries are sourced from the shared scene-asset catalogue's NPC entries
+# (one per guild), so "one of each of the NPCs" is defined in exactly one place.
+
+## The global path NPC table: an Array of NPC definition dictionaries (same shape consumed by
+## NPCSpawner — id / name / guild / barks), one for each guild, drawn from SceneAssetRegistry's NPC
+## catalogue entries. Any of these may spawn on any painted path corridor, zone-agnostic.
+static func path_table() -> Array:
+	var out: Array = []
+	for entry: Dictionary in SceneAssetRegistry.ASSETS:
+		if StringName(entry.get("category", &"")) == SceneAssetRegistry.CATEGORY_NPC:
+			out.append(entry)
+	return out

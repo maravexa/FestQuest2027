@@ -48,6 +48,11 @@ const TOOL_HARVEST: StringName = &"harvest"
 ## bushes / rocks only where this mask is set, choosing each prop from the local zone's
 ## vegetation table — so painting defines WHERE vegetation grows and the zone defines WHAT.
 const TOOL_VEGETATION: StringName = &"vegetation"
+## Path painter: brushes a 0–1 coverage value (each entry's path_value) onto the terrain's path
+## mask instead of spawning a prop. WorldBuilder scatters "path table" NPCs only where this mask is
+## set, choosing each from one global table (NPCData.path_table) regardless of zone — so painting
+## defines WHERE path villagers may appear and the global table defines WHO.
+const TOOL_PATH: StringName = &"path"
 
 ## Harvest kinds. Stamped on harvestable props (via HARVEST_KIND_META) and carried by the
 ## harvest tools so a tool only acts on objects of its matching kind.
@@ -107,6 +112,14 @@ const ASSETS: Array[Dictionary] = [
 	# vegetation may grow. They file under the "Terrain" tab's own "Vegetation" section.
 	{"id": &"veg_plant", "name": "Vegetation", "tool": TOOL_VEGETATION, "veg_value": 1.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"veg_clear", "name": "Clear Vegetation", "tool": TOOL_VEGETATION, "veg_value": 0.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
+
+	# ── Path painter ───────────────────────────────────────────────────────────
+	# Paint tools rather than props: each brushes a 0–1 coverage value onto the terrain's path
+	# mask. WorldBuilder scatters NPCs from the global path table (NPCData.path_table) wherever the
+	# mask is set, so the painter defines where path villagers may appear — independent of zone.
+	# They file under the "Terrain" tab's own "Paths" section.
+	{"id": &"path_paint", "name": "Path", "tool": TOOL_PATH, "path_value": 1.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"path_clear", "name": "Clear Path", "tool": TOOL_PATH, "path_value": 0.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── NPCs ─────────────────────────────────────────────────────────────────
 	# Placed like props but, unlike props, they KEEP their NPCInteractable script so the

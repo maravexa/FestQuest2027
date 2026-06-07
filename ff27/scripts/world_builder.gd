@@ -56,6 +56,29 @@ var _veg_nodes: Array[Node3D] = []
 ## reload the same scene repeatedly.
 var _veg_scene_cache: Dictionary = {}
 
+## Path-NPC scatter tuning. Mirrors the vegetation scatter but feeds the terrain's painted PATH mask
+## and a single global NPC table (NPCData.path_table) instead of the per-zone vegetation table. NPCs
+## are people, not foliage, so they aren't size-varied and they spawn far more sparsely than
+## vegetation (PATH_NPC_DENSITY), giving "a chance" of a villager rather than a wall of them. Unlike
+## vegetation they are NOT excluded from path corridors — the painted path IS where they belong.
+const PATH_NPC_SPACING: float = 7.0     # * WORLD_SCALE — distance between scatter candidates
+const PATH_NPC_JITTER: float = 0.45     # fraction of spacing each candidate is randomly nudged
+const PATH_MASK_MIN: float = 0.05       # below this mask value a candidate is skipped outright
+const PATH_NPC_DENSITY: float = 0.35    # spawn probability scale, keeping painted paths sparsely peopled
+const PATH_NPC_SEED: int = 7919         # fixed so the path-NPC scatter is deterministic across launches
+## The generic villager scene every path NPC uses; they differ only by guild colour and barks (set
+## from the path table before the node enters the tree, exactly like NPCSpawner's villagers).
+const PATH_NPC_SCENE: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
+
+## A dedicated RNG for the path NPCs, seeded independently of the others so their deterministic
+## scatter never shifts when unrelated placement counts change and a regeneration reproduces the
+## exact same villagers for an unchanged path mask.
+var _path_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+## The path NPCs currently spawned, tracked so a regeneration can clear them without disturbing the
+## rest of the world. Direct children of this node (stamped with WORLD_OBJECT_ID_META) so the
+## build-mode Delete tool treats them like any scenery.
+var _path_npc_nodes: Array[Node3D] = []
+
 
 func _ready() -> void:
 	# Joined so MapContext (and build mode's Delete tool) can resolve the active map's
@@ -77,9 +100,11 @@ func _build_world() -> void:
 	_build_npcs()
 	_build_shopkeepers()
 	_build_terminals()
-	# Vegetation is scattered last so its build-order ids occupy the tail of the index range;
-	# a regeneration only reshuffles that tail, leaving every other object's id stable.
+	# Vegetation and path NPCs are scattered last so their build-order ids occupy the tail of the
+	# index range; a regeneration only reshuffles that tail (always rebuilt in this same order —
+	# vegetation then path NPCs — see _regenerate_scatter), leaving every other object's id stable.
 	_build_vegetation()
+	_build_path_npcs()
 	_stamp_world_objects()
 	_world_built = true
 	world_built.emit()
@@ -533,22 +558,115 @@ func _veg_load(path: String) -> PackedScene:
 	return scene
 
 
-## Clears the current vegetation and re-scatters it from the terrain's (now edited) mask, then
-## re-stamps the world's build-order ids and re-announces completion. Called by the build-mode
-## Vegetation painter after a brush stroke so the change is reflected immediately. Only the
-## vegetation tail of the id range shifts; every other object keeps its id. No-op until the
-## initial world build has finished.
+## Clears the current vegetation and re-scatters it from the terrain's (now edited) mask. Called by
+## the build-mode Vegetation painter after a brush stroke so the change is reflected immediately.
+## Delegates to _regenerate_scatter so the vegetation+path tail is always rebuilt together in a
+## fixed order, keeping build-order ids stable. No-op until the initial world build has finished.
 func regenerate_vegetation() -> void:
+	_regenerate_scatter()
+
+
+## Clears the current path NPCs and re-scatters them from the terrain's (now edited) PATH mask.
+## Called by the build-mode Path painter after a brush stroke so the change is reflected
+## immediately. Delegates to _regenerate_scatter (same fixed rebuild order as vegetation). No-op
+## until the initial world build has finished.
+func regenerate_path_npcs() -> void:
+	_regenerate_scatter()
+
+
+## Rebuilds BOTH scatter layers (vegetation, then path NPCs) at the tail of the build-order id
+## range, then re-stamps the world's ids and re-announces completion. Both painters route here so
+## the tail is always rebuilt in the same order regardless of which mask changed — that keeps every
+## non-scatter object's id stable and makes each scatter layer's ids deterministic for a given mask
+## (both layers are deterministic from their own seeds). The rebuild is cheap and only happens on a
+## brush-stroke end in build mode, never during play.
+func _regenerate_scatter() -> void:
 	if not _world_built:
 		return
-	for node: Node3D in _veg_nodes:
+	_free_scatter_nodes(_veg_nodes)
+	_free_scatter_nodes(_path_npc_nodes)
+	_build_vegetation()
+	_build_path_npcs()
+	_stamp_world_objects()
+	world_built.emit()
+
+
+## Frees and forgets every node in a scatter list (vegetation or path NPCs), so it can be rebuilt
+## from a fresh, deterministic scatter.
+func _free_scatter_nodes(nodes: Array[Node3D]) -> void:
+	for node: Node3D in nodes:
 		if is_instance_valid(node):
 			remove_child(node)
 			node.queue_free()
-	_veg_nodes.clear()
-	_build_vegetation()
-	_stamp_world_objects()
-	world_built.emit()
+	nodes.clear()
+
+
+# ── Path NPCs ──────────────────────────────────────────────────────────────────────
+#
+# "Printable paths": paint a path with the build-mode Path painter and villagers from the single
+# global path table (NPCData.path_table) scatter onto it. This mirrors _build_vegetation — a
+# jittered candidate grid gated by the terrain's painted mask — but feeds the PATH mask, draws each
+# spawn's identity from one zone-agnostic table, and (unlike vegetation) keeps candidates that land
+# on path corridors, because the painted path is exactly where these NPCs belong.
+
+## Scatters path-table NPCs wherever the terrain's PATH mask is painted. Candidates are tried on a
+## jittered grid; each survives only if the mask permits it (the mask value acts as a spawn
+## probability, scaled down by PATH_NPC_DENSITY so painted paths stay sparsely peopled rather than
+## crowded). Each spawn's identity is chosen uniformly from the global path table, so any guild's NPC
+## may appear on any painted path regardless of the zone beneath it. Deterministic for a given mask
+## via the dedicated _path_rng.
+func _build_path_npcs() -> void:
+	_path_npc_nodes.clear()
+	if _terrain == null:
+		return
+	var table: Array = NPCData.path_table()
+	if table.is_empty():
+		return
+	var spacing: float = PATH_NPC_SPACING * ZoneData.WORLD_SCALE
+	if spacing <= 0.0:
+		return
+	var world: float = TerrainGenerator.WORLD_SIZE
+	var steps: int = int(world / spacing)
+	_path_rng.seed = PATH_NPC_SEED
+	for ix in range(steps):
+		for iz in range(steps):
+			var jx: float = _path_rng.randf_range(-1.0, 1.0) * spacing * PATH_NPC_JITTER
+			var jz: float = _path_rng.randf_range(-1.0, 1.0) * spacing * PATH_NPC_JITTER
+			var cx: float = (float(ix) + 0.5) * spacing + jx
+			var cz: float = -((float(iz) + 0.5) * spacing + jz)
+			if cx < 0.0 or cx > world or cz > 0.0 or cz < -world:
+				continue
+			var mask: float = _terrain.sample_path(cx, cz)
+			if mask <= PATH_MASK_MIN:
+				continue
+			# Soft edges + overall sparsity: spawn probability is the mask scaled by the density,
+			# so partially-painted rims thin out and even fully-painted paths aren't wall-to-wall.
+			if _path_rng.randf() > mask * PATH_NPC_DENSITY:
+				continue
+			var npc_def: Dictionary = table[_path_rng.randi() % table.size()]
+			_spawn_path_npc(npc_def, Vector3(cx, 0.0, cz))
+
+
+## Instantiates one path NPC from `npc_def` (a path-table entry: id / name / guild / barks) at `pos`,
+## configures it into a real, talk-to-able villager (exactly like NPCSpawner — exported fields set
+## before the node enters the tree so NPCInteractable._ready tints it to its guild) and faces it a
+## random way. Added as a direct child of this node and tracked in _path_npc_nodes so a regeneration
+## can clear it; stamped (with every other world object) so the Delete tool treats it like scenery.
+func _spawn_path_npc(npc_def: Dictionary, pos: Vector3) -> void:
+	var npc: Node3D = PATH_NPC_SCENE.instantiate() as Node3D
+	if npc == null:
+		return
+	_anchor_to_ground(npc, pos)
+	var mesh_root: Node3D = npc.get_node_or_null("MeshRoot")
+	if mesh_root:
+		mesh_root.rotation.y = _path_rng.randf() * TAU
+	npc.npc_id = String(npc_def.get("id", ""))
+	npc.npc_name = String(npc_def.get("name", ""))
+	npc.guild = npc_def.get("guild", ZoneData.Guild.SHADOW_LEGION)
+	npc.barks = PackedStringArray(npc_def.get("barks", []))
+	npc.dialogue_tree_id = ""
+	add_child(npc)
+	_path_npc_nodes.append(npc)
 
 
 func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: float) -> Array[Vector3]:
