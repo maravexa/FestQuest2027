@@ -300,6 +300,30 @@ per-zone **spawn table** defines *which* villagers belong to a zone, and the spa
   reproducible across launches, keeping `WorldBuilder`'s build-order ids — and therefore persisted
   scenery deletions — stable.
 
+## Mushrooms (one-per-zone harvestables)
+
+Each territory has one uniquely-coloured signature mushroom (Frostcap / Imperial Toadstool / Bog
+Glowshroom / Scrapcap / Concrete Morel) that is **placed one-per-zone**, using the same model as NPC
+spawning rather than the en-masse vegetation scatter the flowers use.
+
+- **The spawn table.** `ZoneData.MUSHROOM_SPAWN_TABLES` maps each `Territory` to its mushroom asset
+  id (a one-entry list, mirroring `VEGETATION_TABLES`' shape). `ZoneData.mushroom_spawn_tables()`
+  returns it, honouring a per-map override (`MapDefinition.mushroom_spawn_tables`) exactly as the
+  vegetation and NPC tables do. Asset ids must exist in `SceneAssetRegistry.ASSETS`.
+- **The placement.** `WorldBuilder._build_mushrooms()` drops **one mushroom into each cell**,
+  choosing the species from the cell's territory table and a random in-zone spot (path-corridor-
+  dodging, falling back to the cell centre) — the same approach as `NPCSpawner`. A dedicated RNG
+  (`MUSHROOM_SEED`) and sorted cell iteration keep the layout deterministic. Mushrooms are placed
+  with the fixed-count objects (before the regenerated vegetation/path-NPC tail), so their build-
+  order ids stay stable and persisted deletions survive a vegetation re-scatter.
+- **Harvesting.** A placed mushroom keeps its `HarvestableMushroom` script (`harvestable_mushroom.gd`):
+  press **[E]** to gather the cluster — the mushroom item is added to the inventory, the caps vanish
+  (leaving the soil patch), and they regrow after a cooldown. This mirrors `HarvestableBush` (berries)
+  and `HarvestableFlower` (blooms). Mushrooms carry **no** `harvest_kind`, so the axe/pickaxe ignore
+  them; they're gathered, not chopped. They're also registered in `SceneAssetRegistry`, so they're
+  hand-placeable in build mode (where, like every placed prop, the gameplay script is stripped — the
+  gatherable behaviour lives on the `WorldBuilder`-placed copies).
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.

@@ -179,6 +179,53 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+
+	# --- Mushrooms (one per territory, gathered from harvestable clusters) ---
+	"frostcap": {
+		"name": "Frostcap",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A pale blue mushroom that fruits in the snowdrifts of Pinefrost Mountain. The Mages Guild brews it into a cold-resisting tonic.",
+		"value": 6,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"imperial_toadstool": {
+		"name": "Imperial Toadstool",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A stout red toadstool common in the shaded corners of the Capitol. Mildly bitter — best in a Gourmet Guild stew, never raw.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"bog_glowshroom": {
+		"name": "Bog Glowshroom",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A luminous violet mushroom from the deepest reaches of Murkwater Marsh. It glows faintly in the dark and fetches a high price.",
+		"value": 16,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"scrapcap": {
+		"name": "Scrapcap",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A rusty-capped mushroom that thrives on the refuse heaps of the Trashfighter Highlands. Heartier than it looks.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"concrete_morel": {
+		"name": "Concrete Morel",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A grey morel that sprouts in the seams of the Parking Lot tarmac. An acquired taste, the Gourmet Guild insists.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"swamp_crystal": {
 		"name": "Swamp Crystal",
 		"category": Category.MATERIAL,

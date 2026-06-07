@@ -92,6 +92,16 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"flower_marsh_orchid", "name": "Marsh Orchid", "scene": "res://ff27/scenes/props/flower_marsh_orchid.tscn", "scale": 1.0},
 	{"id": &"flower_highland_marigold", "name": "Highland Marigold", "scene": "res://ff27/scenes/props/flower_highland_marigold.tscn", "scale": 1.0},
 	{"id": &"flower_crackweed_bloom", "name": "Crackweed Bloom", "scene": "res://ff27/scenes/props/flower_crackweed_bloom.tscn", "scale": 1.0},
+	# Mushrooms — one uniquely-coloured cluster per territory. Unlike flowers (scattered by the
+	# vegetation mask) these are placed one-per-zone via the mushroom spawn table (see
+	# ZoneData.MUSHROOM_SPAWN_TABLES + WorldBuilder._build_mushrooms), mirroring how NPCs spawn.
+	# They are also hand-placeable here. Like flowers they carry no harvest kind (the axe/pickaxe
+	# ignore them); their HarvestableMushroom script grants the mushroom item on an [E] gather.
+	{"id": &"mushroom_frostcap", "name": "Frostcap", "scene": "res://ff27/scenes/props/mushroom_frostcap.tscn", "scale": 1.0},
+	{"id": &"mushroom_imperial_toadstool", "name": "Imperial Toadstool", "scene": "res://ff27/scenes/props/mushroom_imperial_toadstool.tscn", "scale": 1.0},
+	{"id": &"mushroom_bog_glowshroom", "name": "Bog Glowshroom", "scene": "res://ff27/scenes/props/mushroom_bog_glowshroom.tscn", "scale": 1.0},
+	{"id": &"mushroom_scrapcap", "name": "Scrapcap", "scene": "res://ff27/scenes/props/mushroom_scrapcap.tscn", "scale": 1.0},
+	{"id": &"mushroom_concrete_morel", "name": "Concrete Morel", "scene": "res://ff27/scenes/props/mushroom_concrete_morel.tscn", "scale": 1.0},
 
 	# ── Terrain tools ────────────────────────────────────────────────────────
 	# Tools rather than props: instead of spawning a scene they deform the terrain or

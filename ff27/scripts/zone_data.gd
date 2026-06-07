@@ -199,6 +199,31 @@ static func vegetation_tables() -> Dictionary:
 		return def.vegetation_tables
 	return VEGETATION_TABLES
 
+# ── Mushroom spawn tables ───────────────────────────────────────────────────────
+# Which mushroom asset(s) belong to each territory. Unlike the vegetation tables — whose props
+# scatter en masse from the painted vegetation mask — mushrooms are placed ONE-per-zone, the same
+# way NPCs are (see NPCData.spawn_tables / NPCSpawner): WorldBuilder._build_mushrooms() drops a
+# single mushroom into each cell, picking the species from the owning territory's table here.
+# Every territory carries exactly one signature mushroom. Asset ids must exist in
+# SceneAssetRegistry.ASSETS.
+const MUSHROOM_SPAWN_TABLES: Dictionary = {
+	Territory.PINEFROST_MOUNTAIN: [&"mushroom_frostcap"],
+	Territory.THE_CAPITOL: [&"mushroom_imperial_toadstool"],
+	Territory.MURKWATER_MARSH: [&"mushroom_bog_glowshroom"],
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"mushroom_scrapcap"],
+	Territory.PARKING_LOT: [&"mushroom_concrete_morel"],
+}
+
+## Active map's mushroom spawn tables (Territory -> Array[StringName] of asset ids). Returns the
+## active map's per-map override when one is registered and non-empty, otherwise the built-in
+## default table above — mirroring vegetation_tables()'s per-map lookup.
+static func mushroom_spawn_tables() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	if def and not def.mushroom_spawn_tables.is_empty():
+		return def.mushroom_spawn_tables
+	return MUSHROOM_SPAWN_TABLES
+
+
 ## The vegetation table (Array[StringName] of asset ids) for the territory owning `pos`.
 ## Empty when out of bounds or the owning territory has no vegetation.
 static func vegetation_for_position(pos: Vector3) -> Array:
