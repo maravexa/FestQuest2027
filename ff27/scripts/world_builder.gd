@@ -34,6 +34,28 @@ const GATE_SCALE: float = 3.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator
 
+## Vegetation scatter tuning. Candidates are tried on a jittered grid `VEG_SPACING` world
+## units apart; each spawns only where the terrain's painted vegetation mask says it may
+## (probabilistically, so painted edges thin out naturally). Sizes vary between the scale
+## bounds to read as vegetation of differing ages.
+const VEG_SPACING: float = 7.0          # * WORLD_SCALE — distance between scatter candidates
+const VEG_JITTER: float = 0.45          # fraction of spacing each candidate is randomly nudged
+const VEG_MASK_MIN: float = 0.05        # below this mask value a candidate is skipped outright
+const VEG_SCALE_MIN: float = 0.6        # smallest size multiplier (youngest growth)
+const VEG_SCALE_MAX: float = 1.5        # largest size multiplier (oldest growth)
+
+## A dedicated RNG for vegetation, seeded independently of `_rng` so the deterministic
+## vegetation layout never shifts when other (non-vegetation) placement counts change, and so
+## a regeneration reproduces the exact same scatter for an unchanged mask.
+var _veg_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+## The vegetation objects currently spawned, so a regeneration can clear them without
+## disturbing the rest of the world. They are also direct children of this node (stamped with
+## WORLD_OBJECT_ID_META) so the build-mode Delete / harvest tools treat them like any scenery.
+var _veg_nodes: Array[Node3D] = []
+## Cache of loaded vegetation PackedScenes, keyed by res:// path, so a regeneration doesn't
+## reload the same scene repeatedly.
+var _veg_scene_cache: Dictionary = {}
+
 
 func _ready() -> void:
 	# Joined so MapContext (and build mode's Delete tool) can resolve the active map's
@@ -51,11 +73,13 @@ func _build_world() -> void:
 	_build_guild_offices()
 	_build_gates()
 	_build_props()
-	_build_bushes()
 	_build_paths()
 	_build_npcs()
 	_build_shopkeepers()
 	_build_terminals()
+	# Vegetation is scattered last so its build-order ids occupy the tail of the index range;
+	# a regeneration only reshuffles that tail, leaving every other object's id stable.
+	_build_vegetation()
 	_stamp_world_objects()
 	_world_built = true
 	world_built.emit()
@@ -339,70 +363,36 @@ func _apply_gate_style(gate: Node3D, style: StringName) -> void:
 
 # ── Props ──────────────────────────────────────────────────────────────────────
 
+## Scatters the non-vegetation decor (barrels, benches, stalls, lanterns, signs) per cell.
+## Trees, bushes and rocks are NOT placed here — they are vegetation now, scattered by
+## _build_vegetation() wherever the painted vegetation mask allows.
 func _build_props() -> void:
-	# Prop placement per cell: [cell_id, tree_type, tree_count, barrels, benches, stalls, rocks, lanterns, signs]
+	# Prop placement per cell: [cell_id, barrels, benches, stalls, lanterns, signs]
 	var cell_props: Array = [
-		[1, &"pine", 6, 1, 0, 0, 8, 2, 1],
-		[2, &"oak", 3, 3, 4, 3, 0, 4, 2],
-		[3, &"oak", 1, 2, 1, 0, 0, 2, 1],
-		[4, &"pine", 5, 2, 0, 0, 5, 1, 1],
-		[5, &"oak", 3, 4, 3, 4, 0, 5, 2],
-		[6, &"none", 0, 1, 1, 0, 0, 2, 1],
-		[7, &"pine", 4, 3, 1, 0, 4, 2, 1],
-		[8, &"willow", 4, 2, 2, 0, 2, 3, 1],
-		[9, &"willow", 5, 1, 0, 0, 3, 1, 0],
+		[1, 1, 0, 0, 2, 1],
+		[2, 3, 4, 3, 4, 2],
+		[3, 2, 1, 0, 2, 1],
+		[4, 2, 0, 0, 1, 1],
+		[5, 4, 3, 4, 5, 2],
+		[6, 1, 1, 0, 2, 1],
+		[7, 3, 1, 0, 2, 1],
+		[8, 2, 2, 0, 3, 1],
+		[9, 1, 0, 0, 1, 0],
 	]
 
-	var tree_scenes: Dictionary = {
-		&"pine": preload("res://ff27/scenes/props/tree_pine.tscn"),
-		&"oak": preload("res://ff27/scenes/props/tree_oak.tscn"),
-		&"willow": preload("res://ff27/scenes/props/tree_willow.tscn"),
-	}
 	var barrel_scene: PackedScene = preload("res://ff27/scenes/props/barrel.tscn")
 	var bench_scene: PackedScene = preload("res://ff27/scenes/props/bench.tscn")
 	var stall_scene: PackedScene = preload("res://ff27/scenes/props/market_stall.tscn")
-	var rock_scene: PackedScene = preload("res://ff27/scenes/props/rock.tscn")
 	var lantern_scene: PackedScene = preload("res://ff27/scenes/props/lantern_post.tscn")
 	var sign_scene: PackedScene = preload("res://ff27/scenes/props/sign_post.tscn")
 
 	for def: Array in cell_props:
 		var cell_id: int = def[0]
-		var tree_type: StringName = def[1]
-		var tree_count: int = def[2]
-		var barrel_count: int = def[3]
-		var bench_count: int = def[4]
-		var stall_count: int = def[5]
-		var rock_count: int = def[6]
-		var lantern_count: int = def[7]
-		var sign_count: int = def[8]
-
-		var center: Vector3 = ZoneData.get_cell_center(cell_id)
-
-		# Trees — scatter randomly in cell
-		if tree_type != &"none" and tree_count > 0:
-			var positions: Array[Vector3] = _scatter_positions(cell_id, tree_count, 8.0, 16.0)
-			for pos: Vector3 in positions:
-				var tree: Node3D = tree_scenes[tree_type].instantiate()
-				tree.rotation.y = _rng.randf() * TAU
-				var s: float = _rng.randf_range(0.8, 1.2)
-				tree.scale = Vector3(s, s, s)
-				tree.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
-				_anchor_to_ground(tree, pos)
-				add_child(tree)
-
-		# Rocks
-		if rock_count > 0:
-			var positions: Array[Vector3] = _scatter_positions(cell_id, rock_count, 6.0, 17.0)
-			for pos: Vector3 in positions:
-				var rock: Node3D = rock_scene.instantiate()
-				rock.rotation.y = _rng.randf() * TAU
-				var sx: float = _rng.randf_range(0.7, 1.4)
-				var sy: float = _rng.randf_range(0.6, 1.2)
-				var sz: float = _rng.randf_range(0.7, 1.4)
-				rock.scale = Vector3(sx, sy, sz)
-				rock.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_STONE)
-				_anchor_to_ground(rock, pos)
-				add_child(rock)
+		var barrel_count: int = def[1]
+		var bench_count: int = def[2]
+		var stall_count: int = def[3]
+		var lantern_count: int = def[4]
+		var sign_count: int = def[5]
 
 		# Barrels — near center
 		if barrel_count > 0:
@@ -453,58 +443,112 @@ func _build_props() -> void:
 				_tint_sign(sign_inst, cell_id)
 
 
-# ── Bushes ───────────────────────────────────────────────────────────────────
+# ── Vegetation ─────────────────────────────────────────────────────────────────
+#
+# Trees, bushes, berry bushes and rocks are not hand-placed per cell any more — they are
+# scattered procedurally wherever the terrain's painted vegetation mask allows, with each
+# spawn's species chosen from the owning zone's vegetation table (ZoneData.vegetation_tables).
+# This makes biomes composable: paint the mask to say WHERE vegetation grows, and the zone
+# decides WHAT grows there. Sizes vary per object so the growth reads as different ages.
 
-func _build_bushes() -> void:
-	var plain_scene: PackedScene = preload("res://ff27/scenes/props/bush_plain.tscn")
-	var thorn_scene: PackedScene = preload("res://ff27/scenes/props/bush_thorn.tscn")
-	# Harvestable berry bushes, themed per territory.
-	var berry_scenes: Dictionary = {
-		&"blackberry": preload("res://ff27/scenes/props/bush_blackberry.tscn"),
-		&"blueberry": preload("res://ff27/scenes/props/bush_blueberry.tscn"),
-		&"redberry": preload("res://ff27/scenes/props/bush_redberry.tscn"),
-		&"purpleberry": preload("res://ff27/scenes/props/bush_purpleberry.tscn"),
-	}
+## Scatters vegetation across the world wherever the terrain's vegetation mask is painted.
+## Candidates are tried on a jittered grid; each survives only if the mask permits it (the
+## mask value acts as a spawn probability, so painted edges thin out) and it isn't on a path.
+## Deterministic for a given mask via the dedicated _veg_rng.
+func _build_vegetation() -> void:
+	_veg_nodes.clear()
+	if _terrain == null:
+		return
+	var tables: Dictionary = ZoneData.vegetation_tables()
+	var spacing: float = VEG_SPACING * ZoneData.WORLD_SCALE
+	if spacing <= 0.0:
+		return
+	var world: float = TerrainGenerator.WORLD_SIZE
+	var steps: int = int(world / spacing)
+	_veg_rng.seed = 1337
+	for ix in range(steps):
+		for iz in range(steps):
+			var jx: float = _veg_rng.randf_range(-1.0, 1.0) * spacing * VEG_JITTER
+			var jz: float = _veg_rng.randf_range(-1.0, 1.0) * spacing * VEG_JITTER
+			var cx: float = (float(ix) + 0.5) * spacing + jx
+			var cz: float = -((float(iz) + 0.5) * spacing + jz)
+			if cx < 0.0 or cx > world or cz > 0.0 or cz < -world:
+				continue
+			var mask: float = _terrain.sample_vegetation(cx, cz)
+			if mask <= VEG_MASK_MIN:
+				continue
+			# Soft edges: a partially-painted vertex spawns probabilistically.
+			if _veg_rng.randf() > mask:
+				continue
+			var pos: Vector3 = Vector3(cx, 0.0, cz)
+			if _is_on_path_corridor(pos):
+				continue
+			var cell_id: int = ZoneData.get_cell_from_position(pos)
+			if cell_id == -1:
+				continue
+			var territory: int = ZoneData.cells()[cell_id].territory
+			var table: Array = tables.get(territory, [])
+			if table.is_empty():
+				continue
+			var asset_id: StringName = table[_veg_rng.randi() % table.size()]
+			_spawn_vegetation(asset_id, pos)
 
-	# Per cell: [cell_id, plain_count, thorn_count, berry_type, berry_count]
-	var bush_cfg: Array = [
-		[1, 2, 1, &"blueberry", 3],   # Pinefrost Mountain — blueberries
-		[2, 3, 1, &"none", 0],        # Capitol
-		[3, 2, 0, &"none", 0],        # Parking edge
-		[4, 2, 2, &"redberry", 3],    # Highlands peak approach — red berries
-		[5, 3, 1, &"none", 0],        # Central capitol
-		[6, 1, 0, &"none", 0],        # Parking lot
-		[7, 2, 2, &"redberry", 3],    # Trashfighter Highlands — red berries
-		[8, 2, 2, &"blackberry", 3],  # Murkwater Marsh — blackberries
-		[9, 1, 2, &"purpleberry", 3], # Deep marsh — rare purple berries
-	]
 
-	for def: Array in bush_cfg:
-		var cell_id: int = def[0]
-		var plain_count: int = def[1]
-		var thorn_count: int = def[2]
-		var berry_type: StringName = def[3]
-		var berry_count: int = def[4]
-
-		if plain_count > 0:
-			for pos: Vector3 in _scatter_positions(cell_id, plain_count, 5.0, 16.0):
-				_place_bush(plain_scene.instantiate(), pos)
-		if thorn_count > 0:
-			for pos: Vector3 in _scatter_positions(cell_id, thorn_count, 5.0, 16.0):
-				_place_bush(thorn_scene.instantiate(), pos)
-		if berry_type != &"none" and berry_count > 0:
-			for pos: Vector3 in _scatter_positions(cell_id, berry_count, 6.0, 15.0):
-				_place_bush(berry_scenes[berry_type].instantiate(), pos)
+## Instantiates one vegetation prop by catalogue id at `pos`, with a random yaw and a random
+## size between the scale bounds (varying ages), stamped with its harvest kind so the axe /
+## pickaxe treat it like any scenery. Added as a direct child of this node and tracked in
+## _veg_nodes so a regeneration can clear it.
+func _spawn_vegetation(asset_id: StringName, pos: Vector3) -> void:
+	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
+	if entry.is_empty() or not entry.has("scene"):
+		push_warning("WorldBuilder: vegetation asset '%s' has no scene" % String(asset_id))
+		return
+	var scene: PackedScene = _veg_load(String(entry.scene))
+	if scene == null:
+		return
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return
+	inst.rotation.y = _veg_rng.randf() * TAU
+	var base_scale: float = float(entry.get("scale", 1.0))
+	var s: float = base_scale * _veg_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	inst.scale = Vector3(s, s, s)
+	var harvest: StringName = StringName(entry.get("harvest", &""))
+	if harvest != &"":
+		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+	_anchor_to_ground(inst, pos)
+	add_child(inst)
+	_veg_nodes.append(inst)
 
 
-func _place_bush(bush: Node3D, pos: Vector3) -> void:
-	bush.rotation.y = _rng.randf() * TAU
-	var s: float = _rng.randf_range(0.85, 1.2)
-	bush.scale = Vector3(s, s, s)
-	# Every bush (plain, thorn and berry) chops as wood.
-	bush.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
-	_anchor_to_ground(bush, pos)
-	add_child(bush)
+## Loads (and caches) a vegetation PackedScene by res:// path.
+func _veg_load(path: String) -> PackedScene:
+	if _veg_scene_cache.has(path):
+		return _veg_scene_cache[path]
+	var scene: PackedScene = load(path) as PackedScene
+	if scene == null:
+		push_warning("WorldBuilder: could not load vegetation scene " + path)
+		return null
+	_veg_scene_cache[path] = scene
+	return scene
+
+
+## Clears the current vegetation and re-scatters it from the terrain's (now edited) mask, then
+## re-stamps the world's build-order ids and re-announces completion. Called by the build-mode
+## Vegetation painter after a brush stroke so the change is reflected immediately. Only the
+## vegetation tail of the id range shifts; every other object keeps its id. No-op until the
+## initial world build has finished.
+func regenerate_vegetation() -> void:
+	if not _world_built:
+		return
+	for node: Node3D in _veg_nodes:
+		if is_instance_valid(node):
+			remove_child(node)
+			node.queue_free()
+	_veg_nodes.clear()
+	_build_vegetation()
+	_stamp_world_objects()
+	world_built.emit()
 
 
 func _scatter_positions(cell_id: int, count: int, min_dist: float, max_dist: float) -> Array[Vector3]:

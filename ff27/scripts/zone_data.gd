@@ -173,6 +173,51 @@ const GUILD_COLORS: Dictionary = {
 	Guild.SHADOW_LEGION: Color(0.15, 0.15, 0.15)
 }
 
+# ── Vegetation tables ───────────────────────────────────────────────────────────
+# Which scene assets can grow in each territory. WorldBuilder scatters vegetation only
+# where the terrain's painted vegetation mask says it may (see TerrainGenerator), and at
+# each spawn point picks an asset from the owning territory's table here — so the painted
+# mask defines WHERE vegetation grows and the table defines WHAT, making biomes composable.
+# Asset ids must exist in SceneAssetRegistry.ASSETS. An empty table (e.g. the built-up
+# Capitol / Parking Lot) means nothing grows there even where the mask is painted.
+const VEGETATION_TABLES: Dictionary = {
+	Territory.PINEFROST_MOUNTAIN: [&"tree_pine", &"bush_redberry", &"bush_plain", &"rock"],
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"bush_blackberry", &"tree_oak", &"bush_plain", &"bush_thorn"],
+	Territory.MURKWATER_MARSH: [&"tree_willow", &"bush_thorn", &"bush_plain", &"bush_purpleberry"],
+	Territory.THE_CAPITOL: [],
+	Territory.PARKING_LOT: [],
+}
+
+## Active map's vegetation tables (Territory -> Array[StringName] of asset ids). Returns
+## the active map's per-map override when one is registered and non-empty, otherwise the
+## built-in default table above.
+static func vegetation_tables() -> Dictionary:
+	var def: MapDefinition = _active_definition()
+	if def and not def.vegetation_tables.is_empty():
+		return def.vegetation_tables
+	return VEGETATION_TABLES
+
+## The vegetation table (Array[StringName] of asset ids) for the territory owning `pos`.
+## Empty when out of bounds or the owning territory has no vegetation.
+static func vegetation_for_position(pos: Vector3) -> Array:
+	var cell_id: int = get_cell_from_position(pos)
+	if cell_id == -1:
+		return []
+	var territory: int = cells()[cell_id].territory
+	return vegetation_tables().get(territory, [])
+
+## The default (zone-inherited) vegetation coverage at world position (x, z): 1.0 where the
+## owning territory has a non-empty vegetation table, 0.0 otherwise. This seeds the terrain's
+## vegetation mask so the natural biomes are vegetated out of the box while the built-up zones
+## start bare; the vegetation painter then refines this baseline.
+static func default_vegetation_at(x: float, z: float) -> float:
+	var cell_id: int = get_cell_from_position(Vector3(x, 0.0, z))
+	if cell_id == -1:
+		return 0.0
+	var territory: int = cells()[cell_id].territory
+	var table: Array = vegetation_tables().get(territory, [])
+	return 1.0 if not table.is_empty() else 0.0
+
 # ── Per-map layout accessors ──────────────────────────────────────────────────
 # The cell grid, connectivity, blocked shortcuts, and spawn cell vary per map. These
 # return the active map's MapDefinition data when one is registered with MapContext, and

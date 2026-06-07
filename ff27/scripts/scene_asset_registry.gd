@@ -43,6 +43,11 @@ const TOOL_PAINT: StringName = &"paint"
 ## kind matches the tool's, and grants the tool's yield_item to the inventory. The axe
 ## (HARVEST_WOOD) and pickaxe (HARVEST_STONE) are both TOOL_HARVEST entries.
 const TOOL_HARVEST: StringName = &"harvest"
+## Vegetation painter: brushes a 0–1 coverage value (each entry's veg_value) onto the
+## terrain's vegetation mask instead of spawning a prop. WorldBuilder scatters trees /
+## bushes / rocks only where this mask is set, choosing each prop from the local zone's
+## vegetation table — so painting defines WHERE vegetation grows and the zone defines WHAT.
+const TOOL_VEGETATION: StringName = &"vegetation"
 
 ## Harvest kinds. Stamped on harvestable props (via HARVEST_KIND_META) and carried by the
 ## harvest tools so a tool only acts on objects of its matching kind.
@@ -95,6 +100,14 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"paint_stone", "name": "Stone", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.50, 0.50, 0.52)},
 	{"id": &"paint_snow", "name": "Snow", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.95, 0.96, 1.0)},
 
+	# ── Vegetation painter ───────────────────────────────────────────────────────
+	# Paint tools rather than props: each brushes a 0–1 coverage value onto the terrain's
+	# vegetation mask. WorldBuilder scatters trees / bushes / rocks only where the mask is
+	# set (picking each from the zone's vegetation table), so the painter defines where
+	# vegetation may grow. They file under the "Terrain" tab's own "Vegetation" section.
+	{"id": &"veg_plant", "name": "Vegetation", "tool": TOOL_VEGETATION, "veg_value": 1.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"veg_clear", "name": "Clear Vegetation", "tool": TOOL_VEGETATION, "veg_value": 0.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
+
 	# ── NPCs ─────────────────────────────────────────────────────────────────
 	# Placed like props but, unlike props, they KEEP their NPCInteractable script so the
 	# spawned character is a real, talk-to-able villager. All share the one npc.tscn body
@@ -106,3 +119,13 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"npc_bard", "name": "Bard", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": CATEGORY_NPC, "guild": ZoneData.Guild.BARDS_COLLEGE, "barks": ["Every guild has a story.", "I'm composing a ballad — care to hear it?", "The show opens at dusk."]},
 	{"id": &"npc_shadow", "name": "Shadow Agent", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": CATEGORY_NPC, "guild": ZoneData.Guild.SHADOW_LEGION, "barks": ["The Shadow Legion sees everything.", "You didn't see me.", "..."]},
 ]
+
+
+## The catalogue entry for `id`, or an empty Dictionary when no asset is registered under it.
+## Lets the procedural WorldBuilder resolve a vegetation asset's scene / scale / harvest kind
+## from the same single source of truth the build menu reads.
+static func get_entry(id: StringName) -> Dictionary:
+	for entry: Dictionary in ASSETS:
+		if entry.id == id:
+			return entry
+	return {}
