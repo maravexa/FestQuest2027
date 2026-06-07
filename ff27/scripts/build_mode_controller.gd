@@ -32,6 +32,14 @@ const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours (Hold
 ## Left). Carries no scene; the swatch colour comes from each entry's paint_color.
 const PAINT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PAINT
+## Harvest tool (axe / pickaxe): like Delete, removes the object under the cursor on
+## left-click — but only when its harvest kind matches the tool's — and grants the tool's
+## yield_item to the inventory. Carries no scene; acts on existing objects.
+const HARVEST_TOOL_ID: StringName = SceneAssetRegistry.TOOL_HARVEST
+## Meta key recording a harvestable object's kind (wood / stone). Stamped on hand-placed
+## props here and on procedural scenery by WorldBuilder, so the harvest tools can classify
+## the object under the cursor uniformly.
+const HARVEST_KIND_META: StringName = SceneAssetRegistry.HARVEST_KIND_META
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
 const NPC_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_NPC
@@ -115,6 +123,10 @@ var _brush_radius: float = BRUSH_RADIUS_DEFAULT
 
 var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
+## Transient "+N Item" readout shown when a harvest tool gathers resources, and the tween
+## that fades it (killed before each new flash so rapid harvests don't fight over it).
+var _harvest_toast: Label = null
+var _harvest_toast_tween: Tween = null
 var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
 var _save_button: Button = null
@@ -132,6 +144,10 @@ var _delete_material: StandardMaterial3D = null
 var _delete_hover: Node3D = null
 var _delete_saved_materials: Dictionary = {}
 
+## The translucent green highlight worn by an object the harvest tool can chop/mine
+## (parallels `_delete_material`, but green so harvesting reads distinctly from deletion).
+var _harvest_material: StandardMaterial3D = null
+
 ## Build-order ids of WorldBuilder scenery the Delete tool has removed (used as a set:
 ## id -> true). Persisted by "Save to Core" and replayed in `_on_world_built` after the
 ## world regenerates, so deleted scenery stays gone across restarts.
@@ -141,6 +157,7 @@ var _deleted_world_ids: Dictionary = {}
 func _ready() -> void:
 	_build_ghost_material()
 	_build_delete_material()
+	_build_harvest_material()
 	# Defer setup one frame so the player/terrain are present in the tree.
 	call_deferred("_setup")
 
@@ -261,7 +278,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the brush and delete tools spawn nothing to scale.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and (event.keycode == KEY_BRACKETLEFT or event.keycode == KEY_BRACKETRIGHT):
-		if _selected_index >= 0 and not _is_brush(_selected_index) and not _is_delete(_selected_index):
+		if _selected_index >= 0 and not _is_brush(_selected_index) and not _is_delete(_selected_index) \
+				and not _is_harvest(_selected_index):
 			_adjust_place_scale(PLACE_SCALE_STEP if event.keycode == KEY_BRACKETRIGHT else 1.0 / PLACE_SCALE_STEP)
 		get_viewport().set_input_as_handled()
 		return
@@ -277,6 +295,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					# object; props place on press.
 					if _is_delete(_selected_index):
 						_try_delete()
+					elif _is_harvest(_selected_index):
+						_try_harvest()
 					elif not _is_brush(_selected_index):
 						_try_place()
 					get_viewport().set_input_as_handled()
@@ -302,9 +322,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
-	# The delete tool highlights the object under the cursor instead of a ghost prop.
-	if _is_delete(_selected_index):
-		_update_delete_hover()
+	# The delete and harvest tools highlight the object under the cursor instead of a
+	# ghost prop.
+	if _is_delete(_selected_index) or _is_harvest(_selected_index):
+		_update_object_hover()
 		return
 	_update_ghost()
 	# The brush tools deform the terrain continuously while a mouse button is held.
@@ -358,6 +379,19 @@ func _paint_color_of(index: int) -> Color:
 ## the placed object under the cursor instead of spawning a prop.
 func _is_delete(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == DELETE_TOOL_ID
+
+
+## True when the asset at `index` is a harvest tool (axe / pickaxe) — it has no scene and,
+## like delete, acts on the object under the cursor instead of spawning a prop.
+func _is_harvest(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == HARVEST_TOOL_ID
+
+
+## The harvest kind (wood / stone) a harvest tool acts on. Empty for non-harvest tools.
+func _harvest_kind_of(index: int) -> StringName:
+	if index < 0:
+		return &""
+	return StringName(ASSETS[index].get("harvest", &""))
 
 
 ## True when the asset at `index` is an NPC — placed like a prop but keeps its
@@ -438,30 +472,93 @@ func _zoom_camera(direction: int) -> void:
 
 # ── Delete tool ─────────────────────────────────────────────────────────────────
 
-## Per-frame hover update for the delete tool: highlight the placement under the
-## cursor in translucent red, or clear the highlight when nothing (or the palette)
-## is in the way.
-func _update_delete_hover() -> void:
+## Per-frame hover update for the delete and harvest tools: highlight the object under the
+## cursor (red for delete, green for harvest), or clear the highlight when nothing (or the
+## palette) is in the way. The harvest tool only highlights objects of its matching kind, so
+## the highlight doubles as a "this can be harvested" affordance.
+func _update_object_hover() -> void:
 	if _palette_layer.visible:
 		_set_delete_hover(null)
 		return
-	_set_delete_hover(_delete_target_under_cursor())
+	_set_delete_hover(_active_target_under_cursor())
 
 
-## Removes the object under the cursor (if any). The highlight bookkeeping is dropped
-## first so we never touch the freed node's materials. WorldBuilder scenery removals are
+## The object the current tool would act on under the cursor: any deletable object for the
+## delete tool, or only a matching-kind harvestable for a harvest tool. Null otherwise.
+func _active_target_under_cursor() -> Node3D:
+	if _is_harvest(_selected_index):
+		return _harvest_target_under_cursor(_harvest_kind_of(_selected_index))
+	return _delete_target_under_cursor()
+
+
+## Removes the object under the cursor (if any). WorldBuilder scenery removals are
 ## recorded so "Save to Core" can keep them gone across restarts; build-mode placements
 ## just vanish (the next save re-serialises the survivors).
 func _try_delete() -> void:
 	var target: Node3D = _delete_target_under_cursor()
 	if target == null:
 		return
+	_remove_target(target)
+
+
+## Harvests the matching-kind object under the cursor (if any): removes it exactly as the
+## delete tool would, then grants the tool's yield_item to the inventory and flashes the
+## amount gained. A non-matching object (e.g. a rock under the axe) returns no target, so
+## nothing is removed and nothing is granted.
+func _try_harvest() -> void:
+	var kind: StringName = _harvest_kind_of(_selected_index)
+	var target: Node3D = _harvest_target_under_cursor(kind)
+	if target == null:
+		return
+	_remove_target(target)
+
+	var entry: Dictionary = ASSETS[_selected_index]
+	var item_id: String = String(entry.get("yield_item", ""))
+	var amount: int = int(entry.get("yield_amount", 2))
+	if item_id != "" and amount > 0:
+		InventoryManager.add_item(item_id, amount)
+		_flash_harvest(amount, item_id)
+
+
+## Removes `target`, dropping any highlight bookkeeping first so we never touch the freed
+## node's materials, and recording the removal when it is WorldBuilder scenery so it stays
+## gone across restarts. Shared by the delete and harvest tools.
+func _remove_target(target: Node3D) -> void:
 	if target == _delete_hover:
 		_delete_hover = null
 		_delete_saved_materials.clear()
 	if target.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
 		_deleted_world_ids[int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))] = true
 	target.queue_free()
+
+
+## The deletable object under the cursor, but only when its harvest kind matches `kind`.
+## Null over bare terrain, empty space, or an object the tool can't harvest.
+func _harvest_target_under_cursor(kind: StringName) -> Node3D:
+	var target: Node3D = _delete_target_under_cursor()
+	if target == null:
+		return null
+	if StringName(target.get_meta(HARVEST_KIND_META, &"")) != kind:
+		return null
+	return target
+
+
+## Flashes a transient "+N Item" toast on the build HUD after a harvest. Any in-flight fade
+## is killed first so repeated harvests each restart cleanly from full opacity.
+func _flash_harvest(amount: int, item_id: String) -> void:
+	if _harvest_toast == null:
+		return
+	var item: Dictionary = ItemDatabase.get_item(item_id)
+	var item_name: String = item.get("name", item_id)
+	_harvest_toast.text = "+%d %s" % [amount, item_name]
+	_harvest_toast.visible = true
+	_harvest_toast.modulate.a = 1.0
+	if _harvest_toast_tween != null and _harvest_toast_tween.is_valid():
+		_harvest_toast_tween.kill()
+	_harvest_toast_tween = create_tween()
+	_harvest_toast_tween.tween_interval(0.8)
+	_harvest_toast_tween.tween_property(_harvest_toast, "modulate:a", 0.0, 0.6)
+	_harvest_toast_tween.tween_callback(func() -> void: _harvest_toast.visible = false)
 
 
 ## Casts through the cursor and walks up from whatever the ray hits to the deletable
@@ -514,15 +611,22 @@ func _set_delete_hover(target: Node3D) -> void:
 		_apply_delete_highlight(_delete_hover)
 
 
-## Stashes each mesh's current material_override and replaces it with the translucent
-## red delete material so the whole object reads as "about to be removed".
+## Stashes each mesh's current material_override and replaces it with the active tool's
+## highlight material (red for delete, green for harvest) so the whole object reads as
+## "about to be removed / harvested".
 func _apply_delete_highlight(root: Node3D) -> void:
 	_delete_saved_materials.clear()
+	var highlight: StandardMaterial3D = _active_highlight_material()
 	for node: Node in _iter_descendants(root):
 		if node is MeshInstance3D:
 			var mesh_inst: MeshInstance3D = node as MeshInstance3D
 			_delete_saved_materials[mesh_inst] = mesh_inst.material_override
-			mesh_inst.material_override = _delete_material
+			mesh_inst.material_override = highlight
+
+
+## The highlight material for the current tool: green for harvest, red for delete.
+func _active_highlight_material() -> StandardMaterial3D:
+	return _harvest_material if _is_harvest(_selected_index) else _delete_material
 
 
 ## Restores the materials stashed by _apply_delete_highlight and drops the hover.
@@ -542,6 +646,14 @@ func _build_delete_material() -> void:
 	_delete_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_delete_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_delete_material.albedo_color = Color(1.0, 0.2, 0.2, 0.5)
+
+
+func _build_harvest_material() -> void:
+	_harvest_material = StandardMaterial3D.new()
+	_harvest_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_harvest_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_harvest_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_harvest_material.albedo_color = Color(0.3, 1.0, 0.4, 0.5)
 
 
 # ── Mode toggle ───────────────────────────────────────────────────────────────
@@ -588,8 +700,9 @@ func _rebuild_ghost() -> void:
 	_clear_delete_hover()
 	if _selected_index < 0:
 		return
-	# The delete tool has no ghost — it highlights the live object under the cursor.
-	if _is_delete(_selected_index):
+	# The delete and harvest tools have no ghost — they highlight the live object under
+	# the cursor instead.
+	if _is_delete(_selected_index) or _is_harvest(_selected_index):
 		return
 	# The brush tools preview their footprint instead of a prop: a dome for the sculpt
 	# brush, a flat square slab for the Plane Normalizer.
@@ -732,6 +845,7 @@ func _try_place() -> void:
 	# variation is persisted too.
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	inst.set_meta(SCALE_META, _place_scale)
+	_stamp_harvest_kind(inst, _selected_index)
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
 
@@ -749,6 +863,16 @@ func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 		return null
 	inst.scale = Vector3.ONE * float(entry.scale) * scale_mult
 	return inst
+
+
+## Stamps a hand-placed prop with its harvest kind (from the catalogue entry) so the
+## harvest tools can classify it the same way they classify WorldBuilder scenery. No-op for
+## assets that aren't harvestable (no "harvest" field), matching how those props read with
+## no HARVEST_KIND_META set.
+func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
+	var kind: StringName = StringName(ASSETS[index].get("harvest", &""))
+	if kind != &"":
+		inst.set_meta(HARVEST_KIND_META, kind)
 
 
 ## Configures a freshly-instantiated NPC from its catalogue entry. Mirrors how
@@ -921,6 +1045,10 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 	if entry.get("tool", &"") == DELETE_TOOL_ID:
 		return _make_x_icon()
 
+	# Harvest tools show a tool icon: an axe for wood, a pickaxe for stone.
+	if entry.get("tool", &"") == HARVEST_TOOL_ID:
+		return _make_harvest_icon(StringName(entry.get("harvest", &"")))
+
 	# A paint swatch shows a flat tile in its ground colour — an unmistakable colour chip.
 	if entry.get("tool", &"") == PAINT_TOOL_ID:
 		var swatch := MeshInstance3D.new()
@@ -985,6 +1113,51 @@ func _make_x_icon() -> Node3D:
 	return root
 
 
+## Builds a simple tool thumbnail for a harvest tool: a wooden handle plus a grey head —
+## a single angled blade for the axe (wood), or a double-pointed pick for the pickaxe
+## (stone). Both read clearly enough in the small palette cell to tell them apart.
+func _make_harvest_icon(kind: StringName) -> Node3D:
+	var root := Node3D.new()
+
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wood_mat.albedo_color = Color(0.5, 0.33, 0.18)
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	metal_mat.albedo_color = Color(0.7, 0.72, 0.75)
+
+	# Shared handle: a slim vertical shaft.
+	var handle := MeshInstance3D.new()
+	var handle_box := BoxMesh.new()
+	handle_box.size = Vector3(0.14, 1.4, 0.14)
+	handle.mesh = handle_box
+	handle.material_override = wood_mat
+	root.add_child(handle)
+
+	if kind == SceneAssetRegistry.HARVEST_STONE:
+		# Pickaxe: a long thin head across the top of the handle, tilted like a pick.
+		var head := MeshInstance3D.new()
+		var head_box := BoxMesh.new()
+		head_box.size = Vector3(1.1, 0.16, 0.16)
+		head.mesh = head_box
+		head.material_override = metal_mat
+		head.position = Vector3(0.0, 0.62, 0.0)
+		head.rotation_degrees = Vector3(0.0, 0.0, 18.0)
+		root.add_child(head)
+	else:
+		# Axe: a single blade offset to one side of the handle's top.
+		var blade := MeshInstance3D.new()
+		var blade_box := BoxMesh.new()
+		blade_box.size = Vector3(0.5, 0.5, 0.12)
+		blade.mesh = blade_box
+		blade.material_override = metal_mat
+		blade.position = Vector3(0.32, 0.55, 0.0)
+		blade.rotation_degrees = Vector3(0.0, 0.0, -12.0)
+		root.add_child(blade)
+
+	return root
+
+
 ## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
 func _frame_camera(cam: Camera3D, inst: Node3D, asset_scale: float) -> void:
 	var local: AABB = _local_visual_aabb(inst)
@@ -1021,6 +1194,20 @@ func _build_ui() -> void:
 	_status_label.offset_bottom = 44.0
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ui_layer.add_child(_status_label)
+
+	# Harvest toast — a transient "+N Item" readout just below the status strip, shown when
+	# a harvest tool gathers resources. Hidden until the first harvest fades it in/out.
+	_harvest_toast = Label.new()
+	_harvest_toast.add_theme_font_size_override("font_size", 22)
+	_harvest_toast.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55))
+	_harvest_toast.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_harvest_toast.add_theme_constant_override("outline_size", 6)
+	_harvest_toast.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_harvest_toast.offset_top = 48.0
+	_harvest_toast.offset_bottom = 80.0
+	_harvest_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_harvest_toast.visible = false
+	_ui_layer.add_child(_harvest_toast)
 
 	# Asset palette (toggled with right-click).
 	_palette_layer = CanvasLayer.new()
@@ -1228,6 +1415,9 @@ func _update_status() -> void:
 		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius)]
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
+	elif _is_harvest(_selected_index):
+		var what: String = "rock" if _harvest_kind_of(_selected_index) == SceneAssetRegistry.HARVEST_STONE else "tree or bush"
+		_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name).to_upper(), what]
 	else:
 		var name_text: String = ASSETS[_selected_index].name
 		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Left-click: place  •  Space: fly  •  MMB-drag: look  •  Tab: palette  •  B: exit" % [name_text, _place_scale]
@@ -1502,6 +1692,7 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 		inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	inst.set_meta(SCALE_META, scale_mult)
+	_stamp_harvest_kind(inst, index)
 	_spawn_root.add_child(inst)
 	inst.global_position = position
 	inst.rotation = rotation

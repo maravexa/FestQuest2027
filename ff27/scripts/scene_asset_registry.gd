@@ -16,6 +16,11 @@
 ##                           carry no scene and act on the world instead of spawning a prop.
 ##   paint_color Color     — paint-tool only: the ground colour this swatch brushes onto
 ##                           the terrain's vertex colours.
+##   harvest   StringName  — on a PROP: which harvest kind it yields when chopped/mined
+##                           (HARVEST_WOOD / HARVEST_STONE). On a HARVEST TOOL: which kind
+##                           of object it can harvest. Absent on everything else.
+##   yield_item / yield_amount — harvest-tool only: the inventory item id granted per
+##                           harvested object and how many of it.
 ##   guild / barks         — NPC-only: drives guild colour + cycling dialogue.
 class_name SceneAssetRegistry
 extends RefCounted
@@ -34,26 +39,40 @@ const TOOL_DELETE: StringName = &"delete"
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours instead
 ## of deforming its height. Each paint swatch is its own entry, distinguished by paint_color.
 const TOOL_PAINT: StringName = &"paint"
+## Harvest tool: removes the object under the cursor (like Delete) but only if its harvest
+## kind matches the tool's, and grants the tool's yield_item to the inventory. The axe
+## (HARVEST_WOOD) and pickaxe (HARVEST_STONE) are both TOOL_HARVEST entries.
+const TOOL_HARVEST: StringName = &"harvest"
+
+## Harvest kinds. Stamped on harvestable props (via HARVEST_KIND_META) and carried by the
+## harvest tools so a tool only acts on objects of its matching kind.
+const HARVEST_WOOD: StringName = &"wood"
+const HARVEST_STONE: StringName = &"stone"
+## Meta key stamped on every harvestable object — both hand-placed build-mode props and the
+## procedural scenery WorldBuilder scatters — recording its harvest kind so the harvest tools
+## can classify the object under the cursor without a scene/registry lookup.
+const HARVEST_KIND_META: StringName = &"harvest_kind"
 
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
-	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0},
-	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0},
-	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0},
-	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0},
+	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE},
 	{"id": &"bench", "name": "Bench", "scene": "res://ff27/scenes/props/bench.tscn", "scale": 1.0},
 	{"id": &"market_stall", "name": "Market Stall", "scene": "res://ff27/scenes/props/market_stall.tscn", "scale": 1.0},
 	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
 	{"id": &"sign_post", "name": "Sign Post", "scene": "res://ff27/scenes/props/sign_post.tscn", "scale": 1.0},
 	{"id": &"chest", "name": "Treasure Chest", "scene": "res://ff27/scenes/terminals/normal_chest.tscn", "scale": 1.5},
-	# Bushes — previously only scattered by WorldBuilder; now hand-placeable too.
-	{"id": &"bush_plain", "name": "Bush", "scene": "res://ff27/scenes/props/bush_plain.tscn", "scale": 1.0},
-	{"id": &"bush_thorn", "name": "Thorn Bush", "scene": "res://ff27/scenes/props/bush_thorn.tscn", "scale": 1.0},
-	{"id": &"bush_blueberry", "name": "Blueberry Bush", "scene": "res://ff27/scenes/props/bush_blueberry.tscn", "scale": 1.0},
-	{"id": &"bush_blackberry", "name": "Blackberry Bush", "scene": "res://ff27/scenes/props/bush_blackberry.tscn", "scale": 1.0},
-	{"id": &"bush_redberry", "name": "Redberry Bush", "scene": "res://ff27/scenes/props/bush_redberry.tscn", "scale": 1.0},
-	{"id": &"bush_purpleberry", "name": "Purpleberry Bush", "scene": "res://ff27/scenes/props/bush_purpleberry.tscn", "scale": 1.0},
+	# Bushes — previously only scattered by WorldBuilder; now hand-placeable too. All bushes
+	# (plain, thorn and berry) harvest as wood.
+	{"id": &"bush_plain", "name": "Bush", "scene": "res://ff27/scenes/props/bush_plain.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_thorn", "name": "Thorn Bush", "scene": "res://ff27/scenes/props/bush_thorn.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_blueberry", "name": "Blueberry Bush", "scene": "res://ff27/scenes/props/bush_blueberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_blackberry", "name": "Blackberry Bush", "scene": "res://ff27/scenes/props/bush_blackberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_redberry", "name": "Redberry Bush", "scene": "res://ff27/scenes/props/bush_redberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_purpleberry", "name": "Purpleberry Bush", "scene": "res://ff27/scenes/props/bush_purpleberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
 
 	# ── Terrain tools ────────────────────────────────────────────────────────
 	# Tools rather than props: instead of spawning a scene they deform the terrain or
@@ -61,6 +80,10 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": TOOL_SCULPT, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"terrain_flatten", "name": "Plane Normalizer", "tool": TOOL_FLATTEN, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	# Harvest tools: remove a matching-kind object and grant its resource. The axe chops
+	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields 2 items.
+	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "yield_amount": 2, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "yield_amount": 2, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── Ground paint ───────────────────────────────────────────────────────────
 	# Paint tools rather than props: each brushes its swatch colour onto the terrain's
