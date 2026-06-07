@@ -3,8 +3,9 @@ class_name NPCData
 ## Static data for all NPCs in the FF27 overworld.
 ## Each NPC definition:
 ##   guild: ZoneData.Guild enum value
-##   cell: which cell they're in
-##   position_offset: Vector3 offset from cell center
+##   cell: which cell (zone) they belong to — their spawn-table key
+##   position_offset: Vector3 hint from cell center (legacy; ignored by procedural spawning,
+##                    which drops the NPC at a random free spot anywhere inside its zone)
 ##   barks: array of strings — cycled on each interaction
 ##   dialogue_tree_id: String — empty for now, future hook for branching dialogue
 
@@ -306,3 +307,40 @@ const NPCS: Array[Dictionary] = [
 		"dialogue_tree_id": ""
 	}
 ]
+
+
+# ── Spawn tables ─────────────────────────────────────────────────────────────────
+# NPCs are placed procedurally (see NPCSpawner): every villager is registered to the zone it
+# belongs to and a single copy is dropped at a random spot inside that zone. The per-zone grouping
+# below is the "spawn table" — built by grouping NPCS by their `cell` — and mirrors the
+# vegetation-table pattern (ZoneData.vegetation_tables) so the system stays composable and the
+# tables can be overridden per map.
+
+## Per-zone NPC spawn tables: cell_id (int) -> Array of NPC definition dictionaries. Returns the
+## active map's override (MapDefinition.npc_spawn_tables) when one is registered, otherwise the
+## default grouping of NPCS by cell. NPCSpawner consumes this to place one copy of each NPC inside
+## its zone.
+static func spawn_tables() -> Dictionary:
+	var override: Dictionary = _map_spawn_tables()
+	if not override.is_empty():
+		return override
+	var tables: Dictionary = {}
+	for npc_def: Dictionary in NPCS:
+		var cell: int = int(npc_def.get("cell", -1))
+		if cell == -1:
+			continue
+		if not tables.has(cell):
+			tables[cell] = []
+		tables[cell].append(npc_def)
+	return tables
+
+
+## The active map's NPC spawn-table override (cell_id -> Array of NPC def dicts), or an empty
+## dictionary when none is registered. Mirrors ZoneData.vegetation_tables()'s per-map lookup, so a
+## different overworld map can populate its zones with different villagers.
+static func _map_spawn_tables() -> Dictionary:
+	if MapContext.instance:
+		var def: MapDefinition = MapContext.instance.active_map_def
+		if def and not def.npc_spawn_tables.is_empty():
+			return def.npc_spawn_tables
+	return {}

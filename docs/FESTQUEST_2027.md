@@ -217,6 +217,39 @@ The **Terrain** tab also includes two **harvest** tools — **Harvest Wood** (an
 - **Left-click** removes the object (via the shared `_remove_target()`, so scenery removals persist exactly like Delete's) **and** grants `yield_amount` of `yield_item` to the inventory (`InventoryManager.add_item`). Both axe and pickaxe yield **2** items per object (`wood` / `stone`, defined in `ItemDatabase`). A green **"+N Item" toast** (`_flash_harvest`) flashes on the build HUD on each successful harvest.
 - Because harvesting routes removal through the same `_deleted_world_ids` bookkeeping as Delete, harvesting a piece of `WorldBuilder` scenery persists through "Save to Core" the same way a deletion does.
 
+## Procedural NPC Spawning
+
+The overworld's resident NPCs (villagers, quest givers) are **placed procedurally**, the same way
+vegetation and terrain objects are scattered — not at hand-authored offsets. The reusable
+`NPCSpawner` component (`ff27/scripts/npc_spawner.gd`, `class_name NPCSpawner`) owns the algorithm,
+and `WorldBuilder._build_npcs()` simply delegates to it. This makes population composable: a
+per-zone **spawn table** defines *which* villagers belong to a zone, and the spawner decides
+*where* inside the zone each one stands.
+
+- **The spawn table.** `NPCData.spawn_tables()` groups every entry in `NPCData.NPCS` by its `cell`
+  field, yielding `cell_id → Array` of NPC definitions — each villager is "added to the spawn table
+  for the zone it is in". A map may override the whole grouping via
+  `MapDefinition.npc_spawn_tables` (same shape), exactly as `MapDefinition.vegetation_tables`
+  overrides the vegetation tables, so different overworld maps can populate their zones with
+  different villagers. The legacy `position_offset` field is now ignored.
+- **One copy of each instance.** Unlike vegetation — which scatters many copies from a probability
+  mask — the spawner places every NPC *exactly once*. It tracks spawned `npc_id`s and skips
+  duplicates, so the spawn table is a set of unique villagers.
+- **Anywhere in the zone.** For each NPC the spawner picks a random spot inside its zone's cell (a
+  square `ZONE_HALF_EXTENT` half-width, matching `WorldBuilder`'s prop-scatter bound), retrying up
+  to `PLACEMENT_ATTEMPTS` times to dodge path corridors before falling back to the zone centre. The
+  villager is then turned to face the zone centre so a randomly-placed NPC still reads as "placed".
+- **Reusable & decoupled.** The component never hard-codes map data — it reads per-map zone
+  geometry through the `ZoneData` façade — and never reaches into the builder: `populate(host,
+  anchor_to_ground, is_blocked)` takes the host's ground-anchoring and path-corridor primitives as
+  **Callables**, so the same component populates any overworld map and any builder that exposes
+  those two operations. Spawned NPCs are parented under the `host` (`WorldBuilder`), so they are
+  stamped with `world_object_id`, deletable, and saved exactly like every other world object; the
+  spawner node itself never enters the tree and is freed once placement finishes.
+- **Deterministic.** A dedicated RNG (`NPC_SEED`) and a sorted zone-iteration order make the layout
+  reproducible across launches, keeping `WorldBuilder`'s build-order ids — and therefore persisted
+  scenery deletions — stable.
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.
