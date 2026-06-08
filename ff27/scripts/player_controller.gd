@@ -29,7 +29,7 @@ const CAMERA_DISTANCE_MAX: float = 48.0     # furthest zoom — wide overhead / 
 const CAMERA_ZOOM_STEP: float = 2.5         # meters per scroll tick (covers the wider range)
 const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
-const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — Q/E orbit the view left/right
+const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (camera_rotate_left/right actions)
 
 # RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
 # pull-back, mouse-look suppressed — pans with the player like a strategy game. The
@@ -247,9 +247,11 @@ func _physics_process(delta: float) -> void:
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
 
-	# Q / E orbit the camera around the player — a keyboard alternative to mouse-look that
-	# works in both the third-person and isometric views during normal play. Build mode runs
-	# its own look (MIDDLE-drag) and reserves keys for fly controls, so it's left out here.
+	# Keyboard camera orbit — a rebindable alternative to mouse-look that works in both the
+	# third-person and isometric views during normal play. The camera_rotate_left/right actions
+	# ship UNBOUND (see KeybindManager) so they never collide with Interact / CyberGIRL tabs; the
+	# player opts in from the pause menu's Controls panel. Build mode runs its own look
+	# (MIDDLE-drag) and reserves keys for fly controls, so it's left out here.
 	if not _build_mode:
 		_apply_keyboard_camera_rotation(delta)
 
@@ -277,9 +279,9 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-		# Sprint: hold either Shift key to move at SPRINT_MULTIPLIER× speed.
+		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed.
 		var speed := MOVE_SPEED
-		if Input.is_key_pressed(KEY_SHIFT):
+		if Input.is_action_pressed("sprint"):
 			speed *= SPRINT_MULTIPLIER
 
 		velocity.x = move_dir.x * speed
@@ -389,17 +391,18 @@ func _apply_birds_eye_camera() -> void:
 	camera.size = _birds_eye_size
 
 
-## Q / E orbit the camera left / right around the player at a steady rate while held — a
-## keyboard alternative to mouse-look that works in both the third-person orbit and the
-## top-down isometric (RTS) view (RTS suppresses mouse-look but still allows these turns).
-## Q matches a left-drag (increasing gimbal yaw); E matches a right-drag. A deliberate
-## keyboard turn defers auto-center the same way mouse-look does, so the orbit camera holds
-## the new angle instead of being dragged straight back toward the player's heading.
+## The camera_rotate_left / camera_rotate_right actions orbit the camera left / right around the
+## player at a steady rate while held — a keyboard alternative to mouse-look that works in both the
+## third-person orbit and the top-down isometric (RTS) view (RTS suppresses mouse-look but still
+## allows these turns). Both ship UNBOUND (the old hard-wired Q/E collided with Interact and the
+## CyberGIRL tab keys); the player binds them in the pause menu's Controls panel. A deliberate
+## keyboard turn defers auto-center the same way mouse-look does, so the orbit camera holds the new
+## angle instead of being dragged straight back toward the player's heading.
 func _apply_keyboard_camera_rotation(delta: float) -> void:
 	var rotate_dir: float = 0.0
-	if Input.is_key_pressed(KEY_Q):
+	if Input.is_action_pressed("camera_rotate_left"):
 		rotate_dir += 1.0
-	if Input.is_key_pressed(KEY_E):
+	if Input.is_action_pressed("camera_rotate_right"):
 		rotate_dir -= 1.0
 	if rotate_dir == 0.0:
 		return
@@ -414,7 +417,7 @@ func _apply_keyboard_camera_rotation(delta: float) -> void:
 ## (left/right stay free for the build tools). Space toggles a gravity-free fly mode so the
 ## player can soar over the map to place things from above.
 func _handle_build_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+	if event.is_action_pressed("build_fly_toggle"):
 		_toggle_fly_mode()
 		get_viewport().set_input_as_handled()
 		return
@@ -433,10 +436,10 @@ func _handle_build_input(event: InputEvent) -> void:
 		_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 
-## Toggles build-mode fly: gravity is disabled and movement becomes full 3D (camera
-## forward includes pitch, plus R up / F down). Floor-snap is suspended while soaring so
-## the body doesn't get yanked back to the ground. (R/F are used instead of the usual
-## E/Q so the fly controls never collide with E = "interact" near a terminal/chest.)
+## Toggles build-mode fly: gravity is disabled and movement becomes full 3D (camera forward
+## includes pitch, plus the fly_up / fly_down actions, default R / F). Floor-snap is suspended
+## while soaring so the body doesn't get yanked back to the ground. (The defaults are R/F rather
+## than E/Q so the fly controls never collide with E = "interact" near a terminal/chest.)
 func _toggle_fly_mode() -> void:
 	_fly_mode = not _fly_mode
 	if _fly_mode:
@@ -446,17 +449,18 @@ func _toggle_fly_mode() -> void:
 		floor_snap_length = FLOOR_SNAP_LENGTH
 
 
-## Reads WASD / arrow movement into a normalized 2D vector (y = forward/back, x =
-## left/right). Shared by the walking and flying movement paths.
+## Reads movement into a normalized 2D vector (y = forward/back, x = left/right). Shared by the
+## walking and flying movement paths. The move_* actions are remappable (KeybindManager); the
+## built-in ui_* arrow actions stay wired as a fixed secondary so the arrow keys always walk.
 func _read_move_input() -> Vector2:
 	var input_dir := Vector2.ZERO
-	if Input.is_action_pressed("move_forward") or Input.is_key_pressed(KEY_W) or Input.is_action_pressed("ui_up"):
+	if Input.is_action_pressed("move_forward") or Input.is_action_pressed("ui_up"):
 		input_dir.y -= 1.0
-	if Input.is_action_pressed("move_backward") or Input.is_key_pressed(KEY_S) or Input.is_action_pressed("ui_down"):
+	if Input.is_action_pressed("move_backward") or Input.is_action_pressed("ui_down"):
 		input_dir.y += 1.0
-	if Input.is_action_pressed("move_left") or Input.is_key_pressed(KEY_A) or Input.is_action_pressed("ui_left"):
+	if Input.is_action_pressed("move_left") or Input.is_action_pressed("ui_left"):
 		input_dir.x -= 1.0
-	if Input.is_action_pressed("move_right") or Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"):
+	if Input.is_action_pressed("move_right") or Input.is_action_pressed("ui_right"):
 		input_dir.x += 1.0
 	return input_dir.normalized()
 
@@ -466,9 +470,9 @@ func _read_move_input() -> Vector2:
 func _process_fly(delta: float) -> void:
 	var input_dir := _read_move_input()
 	var lift: float = 0.0
-	if Input.is_key_pressed(KEY_R):
+	if Input.is_action_pressed("fly_up"):
 		lift += 1.0
-	if Input.is_key_pressed(KEY_F):
+	if Input.is_action_pressed("fly_down"):
 		lift -= 1.0
 
 	var move := Vector3.ZERO
@@ -480,7 +484,7 @@ func _process_fly(delta: float) -> void:
 	move.y += lift
 
 	var speed := MOVE_SPEED
-	if Input.is_key_pressed(KEY_SHIFT):
+	if Input.is_action_pressed("sprint"):
 		speed *= SPRINT_MULTIPLIER
 
 	if move.length_squared() > 0.0:

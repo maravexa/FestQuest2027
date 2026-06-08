@@ -1,0 +1,118 @@
+## OverworldPauseMenu — the Overworld's Escape menu. A gold-framed panel (shared MenuStyle popup
+## chrome) over a dimmed full-screen catcher, offering Resume, Controls, and Quit to Desktop. The
+## Controls button swaps the menu out for the OverworldControlsPanel (key-rebinding); backing out of
+## that returns here.
+##
+## Emits `resume_requested` (Resume button, or Esc while the main menu is showing) and
+## `quit_requested` (Quit to Desktop button); the OverworldController owns what those mean (unpause /
+## show the quit confirmation). The Controls sub-screen is handled internally and never bothers the
+## controller. Built in code and hosted on the pause CanvasLayer (PROCESS_MODE_ALWAYS) so it keeps
+## running while the game tree is paused.
+class_name OverworldPauseMenu
+extends Control
+
+signal resume_requested
+signal quit_requested
+
+## Set true by the controller while the quit confirmation is showing on top, so this menu stops
+## acting on Esc (the confirmation dialog owns the key then).
+var input_blocked: bool = false
+
+var _menu_root: Control = null
+var _controls_panel: OverworldControlsPanel = null
+var _resume_button: Button = null
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_ui()
+	visible = false
+
+func _build_ui() -> void:
+	# --- Main menu (dim catcher + framed button panel) ---
+	_menu_root = Control.new()
+	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_menu_root)
+
+	var catcher := ColorRect.new()
+	catcher.color = Color(0, 0, 0, 0.55)
+	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu_root.add_child(catcher)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_root.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.custom_minimum_size = Vector2(420, 0)
+	MenuStyle.apply_popup_panel(panel)
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Paused"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	vbox.add_child(title)
+
+	_resume_button = Button.new()
+	_resume_button.text = "Resume"
+	MenuStyle.style_menu_button(_resume_button, 18, 280, 48)
+	_resume_button.pressed.connect(func() -> void: resume_requested.emit())
+	vbox.add_child(_resume_button)
+
+	var controls_button := Button.new()
+	controls_button.text = "Controls"
+	MenuStyle.style_menu_button(controls_button, 18, 280, 48)
+	controls_button.pressed.connect(_on_controls)
+	vbox.add_child(controls_button)
+
+	var quit_button := Button.new()
+	quit_button.text = "Quit to Desktop"
+	MenuStyle.style_menu_button(quit_button, 18, 280, 48)
+	MenuStyle.style_exit_button(quit_button)
+	quit_button.pressed.connect(func() -> void: quit_requested.emit())
+	vbox.add_child(quit_button)
+
+	# --- Controls sub-screen (hidden until opened) ---
+	_controls_panel = OverworldControlsPanel.new()
+	add_child(_controls_panel)
+	_controls_panel.back_requested.connect(_on_controls_back)
+
+## Shows the pause menu from its top-level state: main menu visible, controls hidden, Resume focused.
+func popup() -> void:
+	input_blocked = false
+	visible = true
+	_controls_panel.visible = false
+	_menu_root.visible = true
+	_resume_button.grab_focus.call_deferred()
+
+func _on_controls() -> void:
+	_menu_root.visible = false
+	_controls_panel.open()
+
+func _on_controls_back() -> void:
+	_controls_panel.visible = false
+	_menu_root.visible = true
+	_resume_button.grab_focus.call_deferred()
+
+## Esc resumes — but only from the main menu. While the Controls sub-screen is up it owns Esc (to
+## cancel a pending rebind or back out), and while the quit confirmation is showing the dialog owns
+## it (input_blocked).
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or input_blocked:
+		return
+	if _controls_panel.visible:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		accept_event()
+		resume_requested.emit()
