@@ -29,45 +29,21 @@ func setup(loot: Dictionary, is_boss: bool) -> void:
 
 	# Doubloons display
 	var doubloons: int = int(loot.get("doubloons_earned", 0))
-	_doubloon_label.text = "Doubloons: %s" % _format_doubloons(doubloons)
+	_doubloon_label.text = "Doubloons: %s" % CurrencyFormatter.format_doubloons(doubloons)
 
 	# Card display
 	var card: CardDefinition = loot.get("card_dropped")
 	if card != null:
 		_card_container.visible = true
 		_no_card_label.visible = false
-		_card_name_label.text = "%s [%s]" % [card.card_name, _get_rarity_name(card.rarity)]
-		_card_rarity_badge.color = Constants.RARITY_COLORS.get(card.rarity, Color.WHITE)
+		_card_name_label.text = "%s [%s]" % [card.card_name, RarityBadge.get_rarity_display_name(card.rarity)]
+		_card_rarity_badge.color = RarityBadge.get_rarity_color(card.rarity)
 	else:
 		_card_container.visible = false
 		_no_card_label.visible = true
 		_no_card_label.text = "No card dropped."
 
 	visible = true
-
-
-func _format_doubloons(copper: int) -> String:
-	var gold: int = int(copper / float(Constants.GOLD))
-	var rem: int = copper - gold * Constants.GOLD
-	var silver: int = int(rem / float(Constants.SILVER))
-	var cop: int = rem - silver * Constants.SILVER
-	var parts: Array[String] = []
-	if gold > 0:
-		parts.append("%dG" % gold)
-	if silver > 0:
-		parts.append("%dS" % silver)
-	if cop > 0 or parts.is_empty():
-		parts.append("%dC" % cop)
-	return " ".join(parts)
-
-
-func _get_rarity_name(r: Constants.Rarity) -> String:
-	match r:
-		Constants.Rarity.COMMON: return "Common"
-		Constants.Rarity.ODD: return "Odd"
-		Constants.Rarity.RARE: return "Rare"
-		Constants.Rarity.EXOTIC: return "Exotic"
-	return "Unknown"
 
 
 func _on_continue_pressed() -> void:

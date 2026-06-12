@@ -747,11 +747,11 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	else:
 		lines = "[b]%s[/b]\n" % label_prefix
 	if ability.damage_modifier != 0:
-		lines += "[color=#CC2222]%s DMG[/color] " % _format_modifier(ability.damage_modifier)
+		lines += StatDisplay.bbcode("dmg", "%s DMG" % _format_modifier(ability.damage_modifier)) + " "
 	if ability.shield_modifier != 0:
-		lines += "[color=#4488FF]%s SHD[/color] " % _format_modifier(ability.shield_modifier)
+		lines += StatDisplay.bbcode("shd", "%s SHD" % _format_modifier(ability.shield_modifier)) + " "
 	if ability.speed_modifier != 0:
-		lines += "[color=#AA44FF]%s SPD[/color] " % _format_modifier(ability.speed_modifier)
+		lines += StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(ability.speed_modifier)) + " "
 	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
 		lines += " [%d%%]" % ability.elemental_chance
@@ -797,14 +797,14 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	var lines: String = "[b]GEAR[/b]\n"
 	var stat_parts: Array[String] = []
 	if card_def.attack != 0:
-		stat_parts.append("[color=#CC2222]%s ATK[/color]" % _format_modifier(card_def.attack))
+		stat_parts.append(StatDisplay.bbcode("dmg", "%s ATK" % _format_modifier(card_def.attack)))
 	if card_def.defense != 0:
-		stat_parts.append("[color=#4488FF]%s DEF[/color]" % _format_modifier(card_def.defense))
+		stat_parts.append(StatDisplay.bbcode("shd", "%s DEF" % _format_modifier(card_def.defense)))
 	if card_def.speed != 0:
-		stat_parts.append("[color=#AA44FF]%s SPD[/color]" % _format_modifier(card_def.speed))
+		stat_parts.append(StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(card_def.speed)))
 	var hp_boost: int = card_def.hp + (ability.health_modifier if ability != null else 0)
 	if hp_boost != 0:
-		stat_parts.append("[color=#22CC22]%s HP[/color]" % _format_modifier(hp_boost))
+		stat_parts.append(StatDisplay.bbcode("hp", "%s HP" % _format_modifier(hp_boost)))
 	if not stat_parts.is_empty():
 		lines += " ".join(stat_parts) + "\n"
 	if element != Constants.ElementType.PHYSICAL:

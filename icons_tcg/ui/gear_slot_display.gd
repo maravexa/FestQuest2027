@@ -114,9 +114,9 @@ func _format_gear_mods(gear_card: TCGCardInstance) -> String:
 	var parts: Array[String] = []
 	var def: CardDefinition = gear_card.definition
 	if def.attack > 0:
-		parts.append("[color=#CC2222]+%d DMG[/color]" % def.attack)
+		parts.append(StatDisplay.bbcode("dmg", "+%d DMG" % def.attack))
 	if def.defense > 0:
-		parts.append("[color=#4488FF]+%d SHD[/color]" % def.defense)
+		parts.append(StatDisplay.bbcode("shd", "+%d SHD" % def.defense))
 	if def.hp > 0:
-		parts.append("[color=#22CC22]+%d HP[/color]" % def.hp)
+		parts.append(StatDisplay.bbcode("hp", "+%d HP" % def.hp))
 	return ", ".join(parts)

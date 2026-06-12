@@ -93,21 +93,13 @@ func _on_battle_ended(result: String, _encounter_data: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _rebuild_action_menu(abilities: Array[JRPGAbility]) -> void:
-	for child: Node in _action_menu.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_action_menu)
 
-	var attack_btn: Button = Button.new()
-	attack_btn.text = "Attack"
-	attack_btn.custom_minimum_size.y = 36
-	attack_btn.pressed.connect(_on_attack_selected)
-	_action_menu.add_child(attack_btn)
+	_action_menu.add_child(ListBuilder.make_button("Attack", _on_attack_selected))
 
 	for ability: JRPGAbility in abilities:
-		var btn: Button = Button.new()
-		btn.text = "%s  (%d MP)" % [ability.ability_name, ability.mp_cost]
-		btn.custom_minimum_size.y = 36
-		btn.pressed.connect(_on_ability_selected.bind(ability))
-		_action_menu.add_child(btn)
+		var text: String = "%s  (%d MP)" % [ability.ability_name, ability.mp_cost]
+		_action_menu.add_child(ListBuilder.make_button(text, _on_ability_selected.bind(ability)))
 
 
 func _on_attack_selected() -> void:
@@ -135,39 +127,26 @@ func _show_target_menu(side: String) -> void:
 	_action_menu.visible = false
 	_target_menu.visible = true
 
-	for child: Node in _target_menu.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_target_menu)
 
-	var header: Label = Label.new()
-	header.text = "Select target:"
-	_target_menu.add_child(header)
+	_target_menu.add_child(ListBuilder.make_label("Select target:"))
 
 	if side == "enemy":
 		for i: int in range(_engine.enemies.size()):
 			var e: Dictionary = _engine.enemies[i]
 			if e.get("hp", 0) > 0:
-				var btn: Button = Button.new()
 				var hp: int = e.get("hp", 0)
 				var max_hp: int = e.get("max_hp", hp)
-				btn.text = "%s  HP: %d/%d" % [str(e.get("display_name", "Enemy")), hp, max_hp]
-				btn.custom_minimum_size.y = 36
-				btn.pressed.connect(_on_target_selected.bind([i]))
-				_target_menu.add_child(btn)
+				var text: String = "%s  HP: %d/%d" % [str(e.get("display_name", "Enemy")), hp, max_hp]
+				_target_menu.add_child(ListBuilder.make_button(text, _on_target_selected.bind([i])))
 	else:
 		for i: int in range(_engine.party.size()):
 			var m: JRPGPartyMember = _engine.party[i]
 			if m.is_alive():
-				var btn: Button = Button.new()
-				btn.text = "%s  HP: %d/%d" % [m.member_name, m.current_hp, m.max_hp]
-				btn.custom_minimum_size.y = 36
-				btn.pressed.connect(_on_target_selected.bind([i]))
-				_target_menu.add_child(btn)
+				var text: String = "%s  HP: %d/%d" % [m.member_name, m.current_hp, m.max_hp]
+				_target_menu.add_child(ListBuilder.make_button(text, _on_target_selected.bind([i])))
 
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	back_btn.custom_minimum_size.y = 36
-	back_btn.pressed.connect(_on_back_from_targets)
-	_target_menu.add_child(back_btn)
+	_target_menu.add_child(ListBuilder.make_button("Back", _on_back_from_targets))
 
 
 func _on_target_selected(target_indices: Array) -> void:
@@ -191,35 +170,27 @@ func _submit_action() -> void:
 # ---------------------------------------------------------------------------
 
 func _rebuild_enemy_list() -> void:
-	for child: Node in _enemy_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_enemy_list)
 
 	for i: int in range(_engine.enemies.size()):
 		var e: Dictionary = _engine.enemies[i]
-		var lbl: Label = Label.new()
 		var hp: int = e.get("hp", 0)
 		var max_hp: int = e.get("max_hp", hp)
 		var card_name: String = str(e.get("display_name", "Enemy"))
 		if hp <= 0:
-			lbl.text = "  %s  [Defeated]" % card_name
-			lbl.modulate = Color(0.5, 0.5, 0.5)
+			_enemy_list.add_child(ListBuilder.make_label("  %s  [Defeated]" % card_name, 0, true))
 		else:
-			lbl.text = "  %s  HP: %d / %d" % [card_name, hp, max_hp]
-		_enemy_list.add_child(lbl)
+			_enemy_list.add_child(ListBuilder.make_label("  %s  HP: %d / %d" % [card_name, hp, max_hp]))
 
 
 func _rebuild_party_list() -> void:
-	for child: Node in _party_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_party_list)
 
 	for i: int in range(_engine.party.size()):
 		var m: JRPGPartyMember = _engine.party[i]
-		var lbl: Label = Label.new()
 		if not m.is_alive():
-			lbl.text = "  %s  [KO]" % m.member_name
-			lbl.modulate = Color(0.5, 0.5, 0.5)
+			_party_list.add_child(ListBuilder.make_label("  %s  [KO]" % m.member_name, 0, true))
 		else:
-			lbl.text = "  %s  HP: %d/%d  MP: %d/%d" % [
+			_party_list.add_child(ListBuilder.make_label("  %s  HP: %d/%d  MP: %d/%d" % [
 				m.member_name, m.current_hp, m.max_hp, m.current_mp, m.max_mp,
-			]
-		_party_list.add_child(lbl)
+			]))

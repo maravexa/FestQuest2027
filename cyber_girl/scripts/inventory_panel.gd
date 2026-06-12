@@ -490,8 +490,7 @@ func _refresh_list() -> void:
 
 
 func _clear_item_rows() -> void:
-	for child: Node in _item_list_container.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_item_list_container)
 
 
 func _add_item_row(item: Dictionary) -> void:
@@ -724,8 +723,7 @@ func _refresh_trading() -> void:
 
 
 func _populate_shop_panel() -> void:
-	for child: Node in _shop_trade_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_shop_trade_list)
 	for item: Dictionary in _active_shop_items:
 		var remaining: int = _get_stock_remaining(item.get("id", ""))
 		if remaining == 0:
@@ -743,8 +741,7 @@ func _populate_shop_panel() -> void:
 
 
 func _populate_player_sell_panel() -> void:
-	for child: Node in _player_trade_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_player_trade_list)
 	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
 	for item: Dictionary in player_items:
 		if item.category == ItemDatabase.Category.QUEST_ITEM:

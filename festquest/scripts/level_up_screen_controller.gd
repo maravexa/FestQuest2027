@@ -27,8 +27,7 @@ func setup(level_up_data: Dictionary, new_level: int, party: Array[JRPGPartyMemb
 
 
 func _populate_members(party: Array[JRPGPartyMember]) -> void:
-	for child: Node in _member_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_member_list)
 
 	for member: JRPGPartyMember in party:
 		var member_data: Dictionary = _level_up_data.get(member.member_id, {})
@@ -40,10 +39,7 @@ func _populate_members(party: Array[JRPGPartyMember]) -> void:
 		_member_list.add_child(sep)
 
 		# Name
-		var name_label: Label = Label.new()
-		name_label.text = member.member_name
-		name_label.add_theme_font_size_override("font_size", 18)
-		_member_list.add_child(name_label)
+		_member_list.add_child(ListBuilder.make_label(member.member_name, 18))
 
 		# Stat boosts
 		var boosts: Dictionary = member_data.get("stat_boosts", {})
@@ -60,16 +56,15 @@ func _populate_members(party: Array[JRPGPartyMember]) -> void:
 			boost_parts.append("+%d Speed" % boosts["speed"])
 
 		if boost_parts.size() > 0:
-			var stats_label: Label = Label.new()
-			stats_label.text = "  Stats: %s" % ", ".join(boost_parts)
-			_member_list.add_child(stats_label)
+			_member_list.add_child(ListBuilder.make_label("  Stats: %s" % ", ".join(boost_parts)))
 
 		# New ability
 		var ability: JRPGAbility = member_data.get("new_ability")
 		if ability != null:
-			var ability_label: Label = Label.new()
 			var type_name: String = _get_damage_type_name(ability.damage_type)
-			ability_label.text = "  New: %s (%s) — %s" % [ability.ability_name, type_name, ability.description]
+			var ability_label: Label = ListBuilder.make_label(
+				"  New: %s (%s) — %s" % [ability.ability_name, type_name, ability.description]
+			)
 			ability_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_member_list.add_child(ability_label)
 
