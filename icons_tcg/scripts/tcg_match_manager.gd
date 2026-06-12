@@ -373,7 +373,7 @@ func _execute_draw_phase() -> void:
 		card.reset_turn_flags()
 
 	# 4. Process per-turn healing keywords
-	_process_healing_keywords(is_player_turn)
+	TCGUpkeepResolver.run_healing_keywords(board_state, is_player_turn, stats)
 
 	# 5. Draw cards
 	if current_turn > 1:  # Skip draw on very first turn (opening hand suffices)
@@ -396,89 +396,6 @@ func _execute_draw_phase() -> void:
 
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
-
-## Processes per-turn healing keywords (TRANSMUTATION_WARD, REGENERATE, FORAGE, SCAVENGER, MAX_HEAL).
-func _process_healing_keywords(is_player: bool) -> void:
-	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		if card.creature_state == Constants.CreatureState.PORTAL:
-			continue
-
-		# TRANSMUTATION_WARD: +1 HP per turn. If already at full HP → raise max HP by 1 (and fill
-		# the new point). A class ability (always active, not stance-gated), so it stacks with the
-		# witch's own MAX_HEAL defense ability below rather than short-circuiting the loop.
-		if card.has_active_stance_keyword(&"TRANSMUTATION_WARD"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				card.current_hp += 1
-				_record_healing(card, 1)
-
-		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
-		if card.has_active_stance_keyword(&"MAX_HEAL"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				_record_healing(card, card.max_hp - card.current_hp)
-				card.current_hp = card.max_hp
-			continue
-
-		# REGENERATE: heal N HP per turn, where N is the carrying ability's damage_modifier
-		# (e.g. Misha's Amulet regenerates 3). Defaults to 1 when unspecified. Reads from the
-		# creature's own abilities (stance-aware) or equipped gear. Skips undead (can_heal()).
-		var regen_ability: CardAbility = _find_active_regenerate_ability(card)
-		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
-		if has_regen and card.can_heal():
-			var regen_amount: int = 1
-			if regen_ability != null:
-				regen_amount = maxi(1, regen_ability.damage_modifier)
-			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
-			if regen_heal > 0:
-				card.current_hp += regen_heal
-				_record_healing(card, regen_heal)
-
-		# Healing keywords — use HealResolver for type interaction (damages undead)
-		var heal_amount: int = 0
-		if card.has_active_stance_keyword(&"FORAGE"):
-			heal_amount = 2
-		elif card.has_active_stance_keyword(&"SCAVENGER"):
-			heal_amount = 1
-
-		if heal_amount > 0:
-			var effective: int = HealResolver.resolve_heal(heal_amount, card.definition.living_type)
-			if effective > 0:
-				_record_healing(card, mini(effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + effective, card.max_hp)
-			elif effective < 0:
-				card.take_true_damage(-effective)
-
-		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
-		if card.has_active_stance_keyword(&"AURA_FARM"):
-			card.max_hp += 1
-			card.current_hp += 1
-
-	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
-	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING
-	# only triggers while in DEFENSE stance) heals every friendly creature +1 HP at the
-	# start of the turn. Healing only — it never raises max HP. Routed through HealResolver
-	# so undead are damaged per the shared heal-type matrix.
-	var mending_sources: int = 0
-	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		if card.creature_state == Constants.CreatureState.PORTAL:
-			continue
-		if card.has_active_stance_keyword(&"MENDING"):
-			mending_sources += 1
-	if mending_sources > 0:
-		for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-			if card.creature_state == Constants.CreatureState.PORTAL:
-				continue
-			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
-			if mend_effective > 0:
-				_record_healing(card, mini(mend_effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
-			elif mend_effective < 0:
-				card.take_true_damage(-mend_effective)
 
 # ---------------------------------------------------------------------------
 # PLAY phase — player/AI freely takes actions
@@ -1874,29 +1791,6 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
 	return card.find_ability_with_keyword(keyword)
 
-## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
-## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in
-## ATTACK stance; defense_ability only in DEFENSE stance), mirroring has_active_stance_keyword().
-## Equipped gear (e.g. Misha's Amulet) is always active regardless of stance.
-static func _find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility:
-	var def: CardDefinition = card.definition
-	if def.class_ability != null and def.class_ability.keyword == &"REGENERATE":
-		return def.class_ability
-	if card.stance == Constants.Stance.ATTACK:
-		if def.attack_ability != null and def.attack_ability.keyword == &"REGENERATE":
-			return def.attack_ability
-	else:
-		if def.defense_ability != null and def.defense_ability.keyword == &"REGENERATE":
-			return def.defense_ability
-	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
-		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
-			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
-			var ab: CardAbility = ability as CardAbility
-			if ab != null and ab.keyword == &"REGENERATE":
-				return ab
-	return null
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
