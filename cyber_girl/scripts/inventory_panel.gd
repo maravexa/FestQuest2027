@@ -134,6 +134,7 @@ func _build_ui() -> void:
 		{"label": "All", "category": -1},
 		{"label": "Weapons", "category": ItemDatabase.Category.WEAPON},
 		{"label": "Materials", "category": ItemDatabase.Category.MATERIAL},
+		{"label": "Food", "category": ItemDatabase.Category.FOOD},
 		{"label": "Datashards", "category": ItemDatabase.Category.DATASHARD},
 		{"label": "Consumables", "category": ItemDatabase.Category.CONSUMABLE},
 		{"label": "Quest", "category": ItemDatabase.Category.QUEST_ITEM},

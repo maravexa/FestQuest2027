@@ -9,7 +9,8 @@ enum Category {
 	CONSUMABLE,
 	QUEST_ITEM,
 	EQUIPMENT,
-	CURRENCY
+	CURRENCY,
+	FOOD
 }
 
 enum Rarity {
@@ -35,7 +36,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.CONSUMABLE: "Consumables",
 	Category.QUEST_ITEM: "Quest Items",
 	Category.EQUIPMENT: "Equipment",
-	Category.CURRENCY: "Currency"
+	Category.CURRENCY: "Currency",
+	Category.FOOD: "Food"
 }
 
 const ITEMS: Dictionary = {
@@ -96,9 +98,10 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	# === FOOD (harvested edibles) ===
 	"blackberries": {
 		"name": "Blackberries",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "Plump dark berries foraged from a marsh bramble. A Gourmet Guild staple.",
 		"value": 3,
@@ -107,7 +110,7 @@ const ITEMS: Dictionary = {
 	},
 	"blueberries": {
 		"name": "Blueberries",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.UNCOMMON,
 		"description": "Hardy blue berries that ripen on the slopes of Pinefrost. Sweet and cold to the touch.",
 		"value": 4,
@@ -116,7 +119,7 @@ const ITEMS: Dictionary = {
 	},
 	"red_berries": {
 		"name": "Red Berries",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "Tart crimson berries from a Highland thicket. Best cooked before eating.",
 		"value": 3,
@@ -125,7 +128,7 @@ const ITEMS: Dictionary = {
 	},
 	"purple_berries": {
 		"name": "Purple Berries",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.RARE,
 		"description": "Rare violet berries from the deep marsh. Faintly luminous — the Mages Guild prizes them.",
 		"value": 12,
@@ -183,7 +186,7 @@ const ITEMS: Dictionary = {
 	# --- Mushrooms (one per territory, gathered from harvestable clusters) ---
 	"frostcap": {
 		"name": "Frostcap",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.UNCOMMON,
 		"description": "A pale blue mushroom that fruits in the snowdrifts of Pinefrost Mountain. The Mages Guild brews it into a cold-resisting tonic.",
 		"value": 6,
@@ -192,7 +195,7 @@ const ITEMS: Dictionary = {
 	},
 	"imperial_toadstool": {
 		"name": "Imperial Toadstool",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A stout red toadstool common in the shaded corners of the Capitol. Mildly bitter — best in a Gourmet Guild stew, never raw.",
 		"value": 3,
@@ -201,7 +204,7 @@ const ITEMS: Dictionary = {
 	},
 	"bog_glowshroom": {
 		"name": "Bog Glowshroom",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.RARE,
 		"description": "A luminous violet mushroom from the deepest reaches of Murkwater Marsh. It glows faintly in the dark and fetches a high price.",
 		"value": 16,
@@ -210,7 +213,7 @@ const ITEMS: Dictionary = {
 	},
 	"scrapcap": {
 		"name": "Scrapcap",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A rusty-capped mushroom that thrives on the refuse heaps of the Trashfighter Highlands. Heartier than it looks.",
 		"value": 3,
@@ -219,7 +222,7 @@ const ITEMS: Dictionary = {
 	},
 	"concrete_morel": {
 		"name": "Concrete Morel",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A grey morel that sprouts in the seams of the Parking Lot tarmac. An acquired taste, the Gourmet Guild insists.",
 		"value": 4,
@@ -230,7 +233,7 @@ const ITEMS: Dictionary = {
 	# --- Tree fruit (picked from short fruit trees, like berries from bushes) ---
 	"apple": {
 		"name": "Apple",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A crisp red apple from a Highland fruit tree. The Gourmet Guild's most honest ingredient.",
 		"value": 3,
@@ -239,7 +242,7 @@ const ITEMS: Dictionary = {
 	},
 	"frostplum": {
 		"name": "Frostplum",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.UNCOMMON,
 		"description": "A frost-dusted violet plum from the orchard slopes of Pinefrost Mountain. Eaten half-frozen by tradition.",
 		"value": 5,
@@ -248,7 +251,7 @@ const ITEMS: Dictionary = {
 	},
 	"bogfig": {
 		"name": "Bogfig",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A dark, honey-sweet fig from a squat marsh tree. The Bards College swears it improves the singing voice.",
 		"value": 4,
@@ -259,7 +262,7 @@ const ITEMS: Dictionary = {
 	# --- Herbs (picked from small wild herbs) ---
 	"wintermint": {
 		"name": "Wintermint",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A sharp-scented mountain mint. Clears the head; the Mages Guild chews it before exams.",
 		"value": 3,
@@ -268,7 +271,7 @@ const ITEMS: Dictionary = {
 	},
 	"sagebrush": {
 		"name": "Sagebrush",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A dusty Highland herb. Dries into the seasoning half the faire's cooking secretly depends on.",
 		"value": 3,
@@ -277,7 +280,7 @@ const ITEMS: Dictionary = {
 	},
 	"marshroot": {
 		"name": "Marshroot",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.UNCOMMON,
 		"description": "A pungent root herb pulled from the soft ground of Murkwater Marsh. Potent in tinctures.",
 		"value": 5,
@@ -288,7 +291,7 @@ const ITEMS: Dictionary = {
 	# --- Grain, nuts and vine fruit (from grass tufts, tall trees and vines) ---
 	"grain": {
 		"name": "Grain",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A handful of wild grain threshed from a grass tuft. The Gourmet Guild mills it into flour.",
 		"value": 2,
@@ -297,19 +300,77 @@ const ITEMS: Dictionary = {
 	},
 	"nuts": {
 		"name": "Nuts",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.COMMON,
 		"description": "A pocketful of hard-shelled nuts dropped by a fully grown tree. Travel food that never spoils.",
 		"value": 3,
 		"stackable": true,
 		"max_stack": 99
 	},
+	# Legacy id kept so old save inventories still resolve — vines now grant the
+	# per-biome grape items below instead.
 	"vine_fruit": {
 		"name": "Vine Fruit",
-		"category": Category.MATERIAL,
+		"category": Category.FOOD,
 		"rarity": Rarity.UNCOMMON,
 		"description": "A cluster of small sweet fruit from a wild vine strung between trees. The riper the vine, the heavier the bunch.",
 		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+
+	# --- Grapes (per-biome vine harvest; the biome decides which variety a vine bears) ---
+	"imperial_grapes": {
+		"name": "Imperial Grapes",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Plump ceremonial grapes from vines trellised through the City. The Imperial Legion presses them for victory wine.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"frost_grapes": {
+		"name": "Frost Grapes",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Pale, ice-dusted grapes that sweeten in the cold of the Frost Mountains and the tundra beyond.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"highland_grapes": {
+		"name": "Highland Grapes",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Hardy green grapes from vines strung across the Highlands. Tart enough to make a Trashfighter wince.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"bog_grapes": {
+		"name": "Bog Grapes",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Dark, dusky grapes from vines draped between bog willows. The Bards College swears by the vintage.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"wild_grapes": {
+		"name": "Wild Grapes",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Small untamed grapes from wild vines that grow wherever nobody planted them — even the Badlands tarmac.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"cactus_fruit": {
+		"name": "Cactus Fruit",
+		"category": Category.FOOD,
+		"rarity": Rarity.COMMON,
+		"description": "A sweet magenta fruit picked carefully from a desert cactus. Worth the spines, mostly.",
+		"value": 3,
 		"stackable": true,
 		"max_stack": 99
 	},
@@ -339,6 +400,127 @@ const ITEMS: Dictionary = {
 		"value": 8,
 		"stackable": true,
 		"max_stack": 5
+	},
+
+	# --- Ores (mined from ore rocks; every biome carries one metal in its mineral table) ---
+	"iron_ore": {
+		"name": "Iron Ore",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A rust-streaked chunk of iron ore chipped from a mineral rock. The backbone of honest smithing.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"copper_ore": {
+		"name": "Copper Ore",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A green-flecked lump of copper ore. Soft, conductive and endlessly useful.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"tin_ore": {
+		"name": "Tin Ore",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A dull silvery nugget of tin ore. Alloyed with copper it makes something better than either.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"silver_ore": {
+		"name": "Silver Ore",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A bright vein of silver ore from the cold uplands. The Mages Guild pays well for the pure stuff.",
+		"value": 12,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"gold_ore": {
+		"name": "Gold Ore",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A heavy chunk of ore threaded with unmistakable gold. The desert keeps its riches buried.",
+		"value": 25,
+		"stackable": true,
+		"max_stack": 99
+	},
+
+	# --- Gems (mined from gem rocks; each biome's mineral table lists its native stones) ---
+	"quartz": {
+		"name": "Quartz",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A cloudy crystal point pried from a gem rock. Common, but no two are alike.",
+		"value": 6,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"amethyst": {
+		"name": "Amethyst",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A violet crystal that catches the light. City jewellers can't keep it in stock.",
+		"value": 14,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"onyx": {
+		"name": "Onyx",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A banded black stone, cold and glassy. The Shadow Legion favours it for sigils.",
+		"value": 14,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"emerald": {
+		"name": "Emerald",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A deep green gem from the old hills. Said to hold a little of the forest's patience.",
+		"value": 30,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"ruby": {
+		"name": "Ruby",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A blood-red gem that smoulders in sunlight. The desert gives them up grudgingly.",
+		"value": 30,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"sapphire": {
+		"name": "Sapphire",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A clear blue gem from the high frost. The Mages Guild grinds flawed ones into focus dust.",
+		"value": 30,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"opal": {
+		"name": "Opal",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A milky stone shot through with shifting colour. No two facets ever agree.",
+		"value": 30,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"diamond": {
+		"name": "Diamond",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.EPIC,
+		"description": "A flawless crystal harder than anything else the ground offers. Tundra prospectors dream of these.",
+		"value": 60,
+		"stackable": true,
+		"max_stack": 99
 	},
 
 	# === DATASHARDS ===
