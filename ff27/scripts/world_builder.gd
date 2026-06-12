@@ -1221,6 +1221,7 @@ func _build_shopkeepers() -> void:
 func _build_terminals() -> void:
 	_build_card_tables()
 	_build_crafting_benches()
+	_build_cooking_stations()
 	_build_chests()
 	_build_access_points()
 
@@ -1278,6 +1279,35 @@ func _build_crafting_benches() -> void:
 		_apply_crafting_bench_materials(inst)
 		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
+
+
+func _build_cooking_stations() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/cooking_station.tscn")
+	var placements: Array = [
+		{"cell": 2, "offset": Vector3(-6, 0, 7)},
+		{"cell": 5, "offset": Vector3(9, 0, -5)},
+		{"cell": 7, "offset": Vector3(8, 0, 7)},
+	]
+	for def: Dictionary in placements:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
+		_anchor_to_ground(inst, world_pos)
+		_apply_cooking_station_materials(inst)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
+		add_child(inst)
+
+
+func _apply_cooking_station_materials(station: Node3D) -> void:
+	var base: MeshInstance3D = station.get_node_or_null("MeshRoot/Base")
+	if base:
+		base.material_override = _make_toon_material(Color(0.3, 0.28, 0.26))
+	var pot: MeshInstance3D = station.get_node_or_null("MeshRoot/Pot")
+	if pot:
+		pot.material_override = _make_toon_material(Color(0.22, 0.22, 0.25))
+	var fire: MeshInstance3D = station.get_node_or_null("MeshRoot/Fire")
+	if fire:
+		fire.material_override = _make_emissive_material(Color(1.0, 0.45, 0.1), 2.5, 0.6, 0.8)
 
 
 func _apply_crafting_bench_materials(bench: Node3D) -> void:

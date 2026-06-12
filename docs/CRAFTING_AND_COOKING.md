@@ -1,0 +1,72 @@
+# Crafting & Cooking Systems
+
+Two parallel station-based production systems in the FF27 overworld. Both are recipe-driven
+(recipes unlock over time), consume ingredients from the live overworld inventory, are reached
+by interacting with a world station, and commit behind a one-second progress bar. During
+development both can also be opened from the Dev Menu (Build Mode → **Systems** tab).
+
+## Inventory substrate
+
+Both systems operate on **`InventoryManager`** (autoload) + **`ItemDatabase`** (`ff27/scripts/item_database.gd`)
+— the real overworld inventory where harvested ingredients live. They do **not** use the legacy
+`ResourceInventory` / GearDefinition spec path (that remains for tactical gear).
+
+## Item categories
+
+`ItemDatabase.Category` gains **`HERB`**. The relevant edible categories:
+
+| Category | Eating effect |
+|----------|---------------|
+| `FOOD`   | Restores flat health (`food_health`, defaulted from rarity via `FOOD_HEALTH_BY_RARITY`). |
+| `HERB`   | "Enchanted food" — grants an effect (`herb_effect`), not health. |
+
+Herb effects are defined once in `ItemDatabase.HERB_EFFECTS` (`regen` / `vigor` / `resist`):
+each is `{label, potency, duration}`. The four wild herbs (`wintermint`, `sagebrush`,
+`marshroot`, `dried_herbs`) are `HERB`.
+
+## Recipes — `RecipeDatabase` (`ff27/scripts/recipe_database.gd`)
+
+Static data, mirroring `ItemDatabase`. Two families:
+
+- **`CRAFTING_RECIPES`**: `{inputs:{item_id:qty}, output, output_qty, default_unlocked}`. Inputs
+  may be *any* item id.
+- **`COOKING_RECIPES`**: `{food_inputs:{item_id:qty}, base_output, allows_herb, default_unlocked}`.
+
+### Herb-infused meals (no per-instance metadata)
+
+`InventoryManager` is count-based, so cooked meals are represented as **distinct item ids**:
+
+- Plain cook → the recipe's `base_output` (a hand-authored `cooked_*` FOOD item).
+- Cook with a herb → a derived id `meal_<recipe>__<herb>`. `ItemDatabase.get_item()` reconstructs
+  the meal definition on demand via `RecipeDatabase.derive_meal_def()` (health from the dish,
+  effect from the herb). The id encodes everything, so **no extra save data** is needed.
+
+## Managers
+
+- **`CookingManager`** (autoload `cooking_manager.gd`): known recipes, `can_cook` / `cook(recipe, herb)`.
+- **`CraftingManager`** (autoload `07_crafting_manager.gd`): extended with the inventory-backed
+  `unlock_recipe` / `can_craft` / `craft_recipe` path (legacy gear spec path untouched).
+
+Both unlock their `default_unlocked` recipes in `_ready()` and serialize their known-recipe lists.
+
+## Eating & vitals — `PlayerVitals` (autoload `player_vitals.gd`)
+
+The overworld had no health system; `PlayerVitals` adds one: `current_health` / `max_health`,
+active timed effects (ticked in real time — `regen` actually heals), `eat(item_id)` (FOOD heals,
+HERB / infused meals also apply the effect), and serialize/deserialize. Surfaced by a health +
+effects bar in `OverworldHUD`; eaten from the inventory panel's **Eat** button.
+
+## Stations & UI
+
+- `CraftingBench` (`crafting_bench.gd`) and `CookingStation` (`cooking_station.gd`,
+  `scenes/terminals/cooking_station.tscn`) are `TerminalInteractable`s that emit
+  `SignalBus.open_crafting_requested` / `open_cooking_requested`. Placed by `world_builder.gd`.
+- `OverworldController` hosts the shared `StationMenu` (`station_menu.gd`) on a
+  `PROCESS_MODE_ALWAYS` CanvasLayer over the paused world (same pattern as the pause menu). The
+  menu lists known recipes, shows an ingredient checklist (have / need), offers a herb slot in
+  cook mode, and commits behind a one-second progress bar.
+
+## Save / load
+
+`FF27SaveManager` serializes `CookingManager`, `CraftingManager`, and `PlayerVitals`, and resets
+them on `new_game()`.

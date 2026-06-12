@@ -50,3 +50,11 @@ signal mod_error(mod_id: StringName, message: String)
 # ── Decryption ───────────────────────────────────────────────────────────────
 @warning_ignore("unused_signal")
 signal decryption_level_changed(new_level: int)
+
+# ── Crafting / Cooking stations ──────────────────────────────────────────────
+## Requests to open a station menu over the overworld. Emitted by the station terminals
+## and by the Dev Menu; the overworld controller listens and shows the StationMenu.
+@warning_ignore("unused_signal")
+signal open_crafting_requested
+@warning_ignore("unused_signal")
+signal open_cooking_requested

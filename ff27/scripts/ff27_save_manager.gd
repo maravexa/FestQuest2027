@@ -86,6 +86,9 @@ func save_game(slot: String) -> bool:
 	save_data["day_night"] = _save_day_night()
 	save_data["world_objects"] = _save_world_objects()
 	save_data["map"] = _save_map()
+	save_data["cooking"] = CookingManager.serialize()
+	save_data["crafting"] = CraftingManager.serialize()
+	save_data["vitals"] = PlayerVitals.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -150,6 +153,13 @@ func load_game(slot: String) -> bool:
 
 	if "inventory" in save_data:
 		_load_inventory(save_data.inventory)
+
+	if "cooking" in save_data:
+		CookingManager.deserialize(save_data.cooking)
+	if "crafting" in save_data:
+		CraftingManager.deserialize(save_data.crafting)
+	if "vitals" in save_data:
+		PlayerVitals.deserialize(save_data.vitals)
 
 	call_deferred("_apply_scene_state", save_data)
 
@@ -460,6 +470,15 @@ func new_game() -> void:
 	InventoryManager.clear_inventory()
 	InventoryManager.add_item("gold_coin", 50)
 	InventoryManager.add_item("health_potion", 3)
+
+	# Reset cooking/crafting knowledge to defaults and restore the player to full health.
+	CookingManager.deserialize({})
+	for id: StringName in RecipeDatabase.get_default_unlocked_cooking():
+		CookingManager.unlock_recipe(id)
+	CraftingManager.deserialize({})
+	for id: StringName in RecipeDatabase.get_default_unlocked_crafting():
+		CraftingManager.unlock_recipe(id)
+	PlayerVitals.deserialize({})
 
 	var spawn_cell: int = ZoneData.spawn_cell()
 	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})

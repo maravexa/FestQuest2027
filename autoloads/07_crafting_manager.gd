@@ -2,8 +2,70 @@
 ## Specs are unlocked from datashards, shop rotations, and world chests.
 extends Node
 
+signal recipe_unlocked(recipe_id: StringName)
+@warning_ignore("unused_signal")
+signal crafted(output_id: String, recipe_id: StringName)
+
 ## Known spec ids (unlocked but not necessarily crafted).
 var _known_specs: Array[StringName] = []
+
+## Known general crafting recipe ids — the Crafting Station path, which takes any items
+## from the overworld inventory (InventoryManager) and produces an output item. Distinct
+## from the legacy GearDefinition/ResourceInventory spec path above.
+var _known_recipes: Array[StringName] = []
+
+
+func _ready() -> void:
+	for id: StringName in RecipeDatabase.get_default_unlocked_crafting():
+		unlock_recipe(id)
+
+
+## ── Crafting Station recipes (InventoryManager-backed) ───────────────────────
+
+## Adds a recipe to the known list (idempotent).
+func unlock_recipe(recipe_id: StringName) -> void:
+	if recipe_id not in _known_recipes:
+		_known_recipes.append(recipe_id)
+		recipe_unlocked.emit(recipe_id)
+
+
+func knows_recipe(recipe_id: StringName) -> bool:
+	return recipe_id in _known_recipes
+
+
+func get_known_recipes() -> Array[StringName]:
+	return _known_recipes.duplicate()
+
+
+## True when the recipe is known and every input is in stock.
+func can_craft(recipe_id: StringName) -> bool:
+	var recipe: Dictionary = RecipeDatabase.get_crafting_recipe(recipe_id)
+	if recipe.is_empty() or not knows_recipe(recipe_id):
+		return false
+	var inputs: Dictionary = recipe.get("inputs", {})
+	for item_id: String in inputs:
+		if InventoryManager.get_quantity(item_id) < int(inputs[item_id]):
+			return false
+	return true
+
+
+## Consumes the recipe inputs and adds the output. Returns the produced item id on
+## success, or "" on failure. Validates fully before consuming anything.
+func craft_recipe(recipe_id: StringName) -> String:
+	if not can_craft(recipe_id):
+		return ""
+	var recipe: Dictionary = RecipeDatabase.get_crafting_recipe(recipe_id)
+	var inputs: Dictionary = recipe.get("inputs", {})
+	for item_id: String in inputs:
+		InventoryManager.remove_item(item_id, int(inputs[item_id]))
+	var output_id: String = String(recipe.get("output", ""))
+	var output_qty: int = int(recipe.get("output_qty", 1))
+	InventoryManager.add_item(output_id, output_qty)
+	crafted.emit(output_id, recipe_id)
+	return output_id
+
+
+## ── Legacy GearDefinition spec path (ResourceInventory-backed) ───────────────
 
 ## Adds a crafting spec to the known list (idempotent).
 func unlock_spec(spec_id: StringName) -> void:
@@ -35,12 +97,18 @@ func craft(spec: Resource) -> bool:
 	return true
 
 func serialize() -> Dictionary:
-	var ids: Array = []
+	var spec_ids: Array = []
 	for s: StringName in _known_specs:
-		ids.append(str(s))
-	return {"known_specs": ids}
+		spec_ids.append(str(s))
+	var recipe_ids: Array = []
+	for r: StringName in _known_recipes:
+		recipe_ids.append(str(r))
+	return {"known_specs": spec_ids, "known_recipes": recipe_ids}
 
 func deserialize(data: Dictionary) -> void:
 	_known_specs.clear()
 	for s: String in data.get("known_specs", []):
 		_known_specs.append(StringName(s))
+	_known_recipes.clear()
+	for r: String in data.get("known_recipes", []):
+		_known_recipes.append(StringName(r))

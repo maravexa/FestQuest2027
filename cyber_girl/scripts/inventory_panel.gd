@@ -33,6 +33,8 @@ var _detail_rarity: Label
 var _detail_description: RichTextLabel
 var _detail_value: Label
 var _detail_quantity: Label
+var _detail_effect: Label
+var _detail_eat_btn: Button
 var _detail_panel: VBoxContainer
 var _item_count_label: Label
 var _back_btn: Button
@@ -135,6 +137,7 @@ func _build_ui() -> void:
 		{"label": "Weapons", "category": ItemDatabase.Category.WEAPON},
 		{"label": "Materials", "category": ItemDatabase.Category.MATERIAL},
 		{"label": "Food", "category": ItemDatabase.Category.FOOD},
+		{"label": "Herbs", "category": ItemDatabase.Category.HERB},
 		{"label": "Datashards", "category": ItemDatabase.Category.DATASHARD},
 		{"label": "Consumables", "category": ItemDatabase.Category.CONSUMABLE},
 		{"label": "Quest", "category": ItemDatabase.Category.QUEST_ITEM},
@@ -255,6 +258,20 @@ func _build_ui() -> void:
 	_detail_quantity.add_theme_font_size_override("font_size", 32)
 	_detail_quantity.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_detail_panel.add_child(_detail_quantity)
+
+	# Food/herb effect summary + Eat button (only meaningful for edible items).
+	_detail_effect = Label.new()
+	_detail_effect.add_theme_font_size_override("font_size", 32)
+	_detail_effect.add_theme_color_override("font_color", Color(0.5, 0.85, 0.55))
+	_detail_effect.visible = false
+	_detail_panel.add_child(_detail_effect)
+
+	_detail_eat_btn = Button.new()
+	_detail_eat_btn.text = "Eat"
+	MenuStyle.style_menu_button(_detail_eat_btn, 36, 225, 81)
+	_detail_eat_btn.visible = false
+	_detail_eat_btn.pressed.connect(_on_eat_pressed)
+	_detail_panel.add_child(_detail_eat_btn)
 
 	# === FOOTER ===
 	var footer: HBoxContainer = HBoxContainer.new()
@@ -592,6 +609,8 @@ func _update_detail_panel(item_id: String) -> void:
 		_detail_description.text = ""
 		_detail_value.text = ""
 		_detail_quantity.text = ""
+		_detail_effect.visible = false
+		_detail_eat_btn.visible = false
 		return
 
 	var rarity_color: Color = ItemDatabase.get_rarity_color(item.rarity)
@@ -606,7 +625,29 @@ func _update_detail_panel(item_id: String) -> void:
 
 	_detail_description.text = item.description
 	_detail_value.text = "Value: %d gold" % item.value if item.value > 0 else "Value: Not sellable"
-	_detail_quantity.text = "Owned: %d" % InventoryManager.get_quantity(item_id)
+	var owned: int = InventoryManager.get_quantity(item_id)
+	_detail_quantity.text = "Owned: %d" % owned
+
+	# Edible items (FOOD or HERB) can be eaten: food restores health, herbs/infused meals
+	# also grant an effect. Summarise that and offer the Eat button when one is in stock.
+	var category: int = item.get("category", -1)
+	var edible: bool = category == ItemDatabase.Category.FOOD or category == ItemDatabase.Category.HERB
+	if edible:
+		var parts: Array[String] = []
+		var health: int = int(item.get("food_health", 0))
+		if health > 0:
+			parts.append("Restores %d HP" % health)
+		var effect_id: String = item.get("herb_effect", "")
+		if not effect_id.is_empty():
+			var effect_label: String = ItemDatabase.HERB_EFFECTS.get(effect_id, {}).get("label", effect_id.capitalize())
+			parts.append("Grants %s" % effect_label)
+		_detail_effect.text = "  •  ".join(parts) if not parts.is_empty() else ""
+		_detail_effect.visible = not parts.is_empty()
+		_detail_eat_btn.visible = true
+		_detail_eat_btn.disabled = owned < 1
+	else:
+		_detail_effect.visible = false
+		_detail_eat_btn.visible = false
 
 
 # ---------------------------------------------------------------------------
@@ -656,6 +697,15 @@ func _on_item_selected(item_id: String, row: PanelContainer) -> void:
 			child.add_theme_stylebox_override("panel", default_bg)
 	_highlight_row(row)
 	_update_detail_panel(item_id)
+
+
+func _on_eat_pressed() -> void:
+	if _selected_item_id.is_empty():
+		return
+	# PlayerVitals consumes one from the inventory and applies health + any herb effect;
+	# its inventory_changed fan-out refreshes the list, and we re-render the detail panel.
+	if PlayerVitals.eat(_selected_item_id):
+		_update_detail_panel(_selected_item_id)
 
 
 func _on_back_pressed() -> void:

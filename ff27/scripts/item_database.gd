@@ -10,7 +10,11 @@ enum Category {
 	QUEST_ITEM,
 	EQUIPMENT,
 	CURRENCY,
-	FOOD
+	FOOD,
+	## Herbs are "enchanted food": a class of their own. Food always grants flat health
+	## when eaten; herbs grant an effect (herb_effect). Cooking a herb into a dish carries
+	## that effect onto the meal. See RecipeDatabase / CookingManager.
+	HERB
 }
 
 enum Rarity {
@@ -37,7 +41,28 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.QUEST_ITEM: "Quest Items",
 	Category.EQUIPMENT: "Equipment",
 	Category.CURRENCY: "Currency",
-	Category.FOOD: "Food"
+	Category.FOOD: "Food",
+	Category.HERB: "Herbs"
+}
+
+## Flat health granted by eating a FOOD item, defaulted from its rarity when the item
+## def doesn't set "food_health" explicitly. Cooked dishes override this with their own,
+## higher, authored values.
+const FOOD_HEALTH_BY_RARITY: Dictionary = {
+	Rarity.COMMON: 15,
+	Rarity.UNCOMMON: 22,
+	Rarity.RARE: 32,
+	Rarity.EPIC: 45,
+	Rarity.LEGENDARY: 60
+}
+
+## The effect a herb imparts, keyed by effect_id. potency is per-tick (regen) or a flat
+## magnitude (vigor / resist); duration is in real-time overworld seconds. PlayerVitals
+## applies these when a herb — or a herb-infused meal — is eaten.
+const HERB_EFFECTS: Dictionary = {
+	"regen":  {"label": "Regen",  "potency": 6,  "duration": 12.0},
+	"vigor":  {"label": "Vigor",  "potency": 15, "duration": 20.0},
+	"resist": {"label": "Resist", "potency": 25, "duration": 18.0}
 }
 
 const ITEMS: Dictionary = {
@@ -91,9 +116,10 @@ const ITEMS: Dictionary = {
 	},
 	"dried_herbs": {
 		"name": "Dried Herbs",
-		"category": Category.MATERIAL,
+		"category": Category.HERB,
+		"herb_effect": "regen",
 		"rarity": Rarity.COMMON,
-		"description": "Aromatic herbs gathered from the Highlands. Used in cooking and alchemy.",
+		"description": "Aromatic herbs gathered from the Highlands. Cooked into a dish, they keep the body knitting itself back together.",
 		"value": 2,
 		"stackable": true,
 		"max_stack": 99
@@ -262,27 +288,30 @@ const ITEMS: Dictionary = {
 	# --- Herbs (picked from small wild herbs) ---
 	"wintermint": {
 		"name": "Wintermint",
-		"category": Category.FOOD,
+		"category": Category.HERB,
+		"herb_effect": "regen",
 		"rarity": Rarity.COMMON,
-		"description": "A sharp-scented mountain mint. Clears the head; the Mages Guild chews it before exams.",
+		"description": "A sharp-scented mountain mint. Clears the head and steadies the pulse; the Mages Guild chews it before exams.",
 		"value": 3,
 		"stackable": true,
 		"max_stack": 99
 	},
 	"sagebrush": {
 		"name": "Sagebrush",
-		"category": Category.FOOD,
+		"category": Category.HERB,
+		"herb_effect": "vigor",
 		"rarity": Rarity.COMMON,
-		"description": "A dusty Highland herb. Dries into the seasoning half the faire's cooking secretly depends on.",
+		"description": "A dusty Highland herb. Dried into seasoning, it puts a fire in the belly that half the faire's cooking secretly depends on.",
 		"value": 3,
 		"stackable": true,
 		"max_stack": 99
 	},
 	"marshroot": {
 		"name": "Marshroot",
-		"category": Category.FOOD,
+		"category": Category.HERB,
+		"herb_effect": "resist",
 		"rarity": Rarity.UNCOMMON,
-		"description": "A pungent root herb pulled from the soft ground of Murkwater Marsh. Potent in tinctures.",
+		"description": "A pungent root herb pulled from the soft ground of Murkwater Marsh. Potent in tinctures; toughens the hide against harm.",
 		"value": 5,
 		"stackable": true,
 		"max_stack": 99
@@ -523,6 +552,48 @@ const ITEMS: Dictionary = {
 		"max_stack": 99
 	},
 
+	# === COOKED DISHES (produced by the Cooking Station; see RecipeDatabase) ===
+	"cooked_berry_medley": {
+		"name": "Berry Medley",
+		"category": Category.FOOD,
+		"food_health": 30,
+		"rarity": Rarity.COMMON,
+		"description": "A warm bowl of foraged berries, stewed soft. Honest Gourmet Guild comfort food.",
+		"value": 12,
+		"stackable": true,
+		"max_stack": 20
+	},
+	"cooked_grilled_apple": {
+		"name": "Grilled Apples",
+		"category": Category.FOOD,
+		"food_health": 25,
+		"rarity": Rarity.COMMON,
+		"description": "Highland apples blistered over the coals until they go to syrup.",
+		"value": 10,
+		"stackable": true,
+		"max_stack": 20
+	},
+	"cooked_mushroom_skewer": {
+		"name": "Mushroom Skewer",
+		"category": Category.FOOD,
+		"food_health": 35,
+		"rarity": Rarity.UNCOMMON,
+		"description": "Toadstools charred on a stick. Bitter, filling, and best not eaten raw.",
+		"value": 14,
+		"stackable": true,
+		"max_stack": 20
+	},
+	"cooked_hearty_stew": {
+		"name": "Hearty Stew",
+		"category": Category.FOOD,
+		"food_health": 60,
+		"rarity": Rarity.RARE,
+		"description": "Mushrooms, grain and grit, simmered down into the kind of meal that gets a Trashfighter through a cold night.",
+		"value": 28,
+		"stackable": true,
+		"max_stack": 20
+	},
+
 	# === DATASHARDS ===
 	"datashard_fragment": {
 		"name": "Datashard Fragment",
@@ -681,7 +752,17 @@ static func get_item(item_id: String) -> Dictionary:
 	if item_id in ITEMS:
 		var item: Dictionary = ITEMS[item_id].duplicate()
 		item["id"] = item_id
+		# Every FOOD item grants health when eaten; fall back to a rarity default so item
+		# defs only need to set "food_health" when they want a non-standard value.
+		if item.get("category", -1) == Category.FOOD and not item.has("food_health"):
+			item["food_health"] = FOOD_HEALTH_BY_RARITY.get(item.get("rarity", Rarity.COMMON), 15)
 		return item
+	# Herb-infused meals (id "meal_<recipe>__<herb>") are not hand-authored — their
+	# definition is derived deterministically from the recipe + herb, so the id alone is
+	# enough to reconstruct them on load. RecipeDatabase owns that derivation.
+	var derived: Dictionary = RecipeDatabase.derive_meal_def(item_id)
+	if not derived.is_empty():
+		return derived
 	push_warning("ItemDatabase: Unknown item_id '%s'" % item_id)
 	return {}
 

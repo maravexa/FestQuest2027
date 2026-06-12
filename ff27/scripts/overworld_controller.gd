@@ -22,6 +22,15 @@ var _quit_dialog: StyledConfirmDialog = null
 var _paused: bool = false
 var _mouse_mode_before_pause: int = Input.MOUSE_MODE_CAPTURED
 
+# --- Crafting / Cooking station menu ---
+# The shared StationMenu (StationMenu) opens over the paused overworld when the player
+# interacts with a Crafting Bench / Cooking Station, or from the Dev Menu. Reuses the same
+# PROCESS_MODE_ALWAYS host pattern as the pause screen.
+var _station_layer: CanvasLayer = null
+var _station_menu: StationMenu = null
+var _station_open: bool = false
+var _mouse_mode_before_station: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -48,6 +57,18 @@ func _ready() -> void:
 	add_child(_pause_layer)
 
 	InventoryManager.open_trade_requested.connect(_on_trade_requested)
+
+	# Host CanvasLayer for the crafting/cooking station menu. Just below the pause layer so
+	# the pause screen can still come up over it; PROCESS_MODE_ALWAYS so its progress bar
+	# keeps advancing while the world tree is paused.
+	_station_layer = CanvasLayer.new()
+	_station_layer.name = "StationLayer"
+	_station_layer.layer = 99
+	_station_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_station_layer)
+
+	SignalBus.open_crafting_requested.connect(_open_station.bind("craft"))
+	SignalBus.open_cooking_requested.connect(_open_station.bind("cook"))
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	hud.bind_zone_manager(zone_manager)
@@ -161,10 +182,42 @@ func _input(event: InputEvent) -> void:
 	# while engaged. When already paused, the dialog handles its own Esc (Resume).
 	if _cyber_girl_open or _paused:
 		return
+	# While a station menu is open it owns Esc (to close itself); don't also pause.
+	if _station_open:
+		return
 	if build_mode and build_mode.active:
 		return
 	get_viewport().set_input_as_handled()
 	_open_pause()
+
+
+## Opens the crafting/cooking station menu over the paused overworld. Triggered by the
+## station terminals and the Dev Menu via SignalBus. Built once, then reused per mode.
+func _open_station(mode: String) -> void:
+	if _station_open or _paused or _cyber_girl_open:
+		return
+	_station_open = true
+
+	if _station_menu == null:
+		_station_menu = StationMenu.new()
+		_station_menu.process_mode = Node.PROCESS_MODE_ALWAYS
+		_station_menu.closed.connect(_on_station_closed)
+		_station_layer.add_child(_station_menu)
+
+	# Free the cursor so the menu is clickable, then pause the tree.
+	_mouse_mode_before_station = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	_station_menu.open(mode)
+
+
+## Station menu closed (Close button or Escape): unpause and restore the prior cursor mode.
+func _on_station_closed() -> void:
+	if not _station_open:
+		return
+	_station_open = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_station
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.

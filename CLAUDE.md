@@ -17,6 +17,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/AI_LOGIC.md` | AI personalities, deck analysis, flavor detection, synergy-aware decisions, spawn/target/stance/gear scoring |
 | `docs/ELEMENTAL_MATRIX.md` | Element types, stacking mechanics, proc resolution, damage modifiers, resistances, HealEffMatrix |
 | `docs/MULTIPLAYER_LAN.md` | Icons TCG LAN multiplayer: server browser, UDP discovery, ENet host/join/spectate, lobby, deck handshake, in-match sync seam |
+| `docs/CRAFTING_AND_COOKING.md` | Crafting & Cooking stations: HERB category, RecipeDatabase, CookingManager, CraftingManager recipe path, herb-infused meals, PlayerVitals eating, StationMenu, dev-menu Systems tab |
 
 ## Architecture — The Nesting
 

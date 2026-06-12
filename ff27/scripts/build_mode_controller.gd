@@ -2152,6 +2152,7 @@ func _build_ui() -> void:
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
 	tabs.add_child(_build_zone_tab())
+	tabs.add_child(_build_systems_tab())
 	tabs.add_child(_build_performance_tab())
 	vbox.add_child(tabs)
 
@@ -2298,6 +2299,46 @@ func apply_zone_profile_edits() -> void:
 ## fog edit so the change shows live when the player stands in the edited territory.
 func refresh_zone_fog_live() -> void:
 	_refresh_local_fog()
+
+
+## The Systems tab: dev shortcuts to open the gameplay station menus (Crafting / Cooking)
+## without having to find and walk up to a station in the world. Each button emits the
+## same SignalBus request the station terminals do, so the overworld controller shows the
+## real menu. This is the development entry point for both systems.
+func _build_systems_tab() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Systems"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 10)
+	scroll.add_child(col)
+
+	col.add_child(_make_section_header("Station Menus"))
+
+	var craft_btn := Button.new()
+	craft_btn.text = "Open Crafting Station"
+	craft_btn.add_theme_font_size_override("font_size", 16)
+	craft_btn.focus_mode = Control.FOCUS_NONE
+	craft_btn.pressed.connect(func() -> void: SignalBus.open_crafting_requested.emit())
+	col.add_child(craft_btn)
+
+	var cook_btn := Button.new()
+	cook_btn.text = "Open Cooking Station"
+	cook_btn.add_theme_font_size_override("font_size", 16)
+	cook_btn.focus_mode = Control.FOCUS_NONE
+	cook_btn.pressed.connect(func() -> void: SignalBus.open_cooking_requested.emit())
+	col.add_child(cook_btn)
+
+	var note := Label.new()
+	note.text = "Opens the same menu as the in-world Crafting Bench / Cooking Station.\nIn the finished game these are reached by interacting with the stations."
+	note.add_theme_font_size_override("font_size", 12)
+	note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	col.add_child(note)
+
+	return scroll
 
 
 ## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS
