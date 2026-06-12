@@ -2340,9 +2340,9 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
 	if attacker.has_keyword(&"GRAVE_ROB") and match_manager.board_state != null:
 		var bs: TCGBoardState = match_manager.board_state
-		if SpecialResolver.can_place_conjured_minion(bs, true):
-			var can_own: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, true)
-			var can_opp: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, false)
+		if GraveyardResolver.can_place_conjured_minion(bs, true):
+			var can_own: bool = GraveyardResolver.graveyard_has_conjurable_minion(bs, true)
+			var can_opp: bool = GraveyardResolver.graveyard_has_conjurable_minion(bs, false)
 			if can_own:
 				_game_board.highlight_graveyard(true, "conjure")
 			if can_opp:
@@ -2356,9 +2356,9 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	if _attacker_has_recycle(attacker) and match_manager.board_state != null:
 		var rbs: TCGBoardState = match_manager.board_state
 		var inc_special: bool = attacker.has_keyword(&"REUSE")
-		if SpecialResolver.can_receive_recycled_card(rbs, true):
-			var r_own: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
-			var r_opp: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, false, inc_special)
+		if GraveyardResolver.can_receive_recycled_card(rbs, true):
+			var r_own: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
+			var r_opp: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, false, inc_special)
 			if r_own:
 				_game_board.highlight_graveyard(true, "conjure")
 			if r_opp:
@@ -2618,12 +2618,12 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 	if match_manager == null or match_manager.board_state == null:
 		return false
 	# Conjure Minion — raise from the opponent's graveyard.
-	if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true):
+	if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(match_manager.board_state, true):
 		return true
 	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
 	if _attacker_has_recycle(attacker) \
-			and SpecialResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_keyword(&"REUSE")) \
-			and SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
+			and GraveyardResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_keyword(&"REUSE")) \
+			and GraveyardResolver.can_receive_recycled_card(match_manager.board_state, true):
 		return true
 	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
 	if _creature_has_heal_ability(attacker):
@@ -2762,10 +2762,10 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 			and selected_attacker.has_keyword(&"GRAVE_ROB")
 			and selected_attacker.can_attack()
 			and match_manager != null and match_manager.board_state != null
-			and SpecialResolver.graveyard_has_conjurable_minion(match_manager.board_state, is_player)):
+			and GraveyardResolver.graveyard_has_conjurable_minion(match_manager.board_state, is_player)):
 		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
 		# doesn't waste the attack; the player can still switch and attack normally.
-		if not SpecialResolver.can_place_conjured_minion(match_manager.board_state, true):
+		if not GraveyardResolver.can_place_conjured_minion(match_manager.board_state, true):
 			_combat_log.add_event("Minion row is full — %s can't Conjure right now" % _cname(selected_attacker), "warning", "warn")
 			return
 		_open_conjure_select_menu(is_player)
@@ -2777,10 +2777,10 @@ func _on_graveyard_clicked(is_player: bool) -> void:
 			and _attacker_has_recycle(selected_attacker)
 			and selected_attacker.can_attack()
 			and match_manager != null and match_manager.board_state != null
-			and SpecialResolver.graveyard_has_recyclable_card(match_manager.board_state, is_player, selected_attacker.has_keyword(&"REUSE"))):
+			and GraveyardResolver.graveyard_has_recyclable_card(match_manager.board_state, is_player, selected_attacker.has_keyword(&"REUSE"))):
 		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
 		# waste the attack; the player can still switch and attack normally.
-		if not SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
+		if not GraveyardResolver.can_receive_recycled_card(match_manager.board_state, true):
 			_combat_log.add_event("Hand is full — %s can't Recycle right now" % _cname(selected_attacker), "warning", "warn")
 			return
 		_open_recycle_select_menu(is_player)

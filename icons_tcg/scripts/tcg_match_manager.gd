@@ -926,10 +926,10 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 	if not attacker.has_keyword(&"GRAVE_ROB"):
 		return false
 	# Nothing to raise from the chosen graveyard — don't consume the turn; let the player retry.
-	if not SpecialResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
+	if not GraveyardResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
 		return false
 	# No room for the raised minion — don't consume the turn so the attack isn't wasted.
-	if not SpecialResolver.can_place_conjured_minion(board_state, true):
+	if not GraveyardResolver.can_place_conjured_minion(board_state, true):
 		return false
 
 	_waiting_for_player_combat = false
@@ -952,7 +952,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 ## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
 ## via creature_spawned so the board refreshes and logs it.
 func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, chosen: TCGCardInstance = null) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
+	var results: Dictionary = GraveyardResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
 	_count_resurrections(results)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
@@ -980,10 +980,10 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 		return false
 	var include_special: bool = attacker.has_keyword(&"REUSE")
 	# Nothing to recycle from the chosen graveyard — don't consume the turn; let the player retry.
-	if not SpecialResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
+	if not GraveyardResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
 		return false
 	# No room in hand for the returned card — don't consume the turn so the attack isn't wasted.
-	if not SpecialResolver.can_receive_recycled_card(board_state, true):
+	if not GraveyardResolver.can_receive_recycled_card(board_state, true):
 		return false
 
 	_waiting_for_player_combat = false
@@ -1006,7 +1006,7 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 ## Runs the recycle for a "graveyard attack" and surfaces the returned card via recycle_resolved so
 ## the board/hand UI refreshes and logs it.
 func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, include_special: bool, chosen: TCGCardInstance = null) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
+	var results: Dictionary = GraveyardResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
 	recycle_resolved.emit(attacker, results)
 
 ## Resolves a single direct-damage hit from one creature to the opponent player.
@@ -1266,14 +1266,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a random minion
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
-			if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(board_state, false):
+			if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, false):
 				if not attacker._combat_turns_set:
 					attacker._combat_turns_set = true
 					attacker.combat_turns_remaining = attacker.get_effective_speed()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
 				# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-				var ai_source_is_player: bool = SpecialResolver.graveyard_has_conjurable_minion(board_state, true)
+				var ai_source_is_player: bool = GraveyardResolver.graveyard_has_conjurable_minion(board_state, true)
 				_resolve_conjure_minion(attacker, false, ai_source_is_player)
 				attacker.combat_turns_remaining -= 1
 				_cleanup_dead_creatures()
@@ -1306,10 +1306,10 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				# graveyard, fall back to its own. Self-limits as graveyards empty / its hand fills.
 				if attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE"):
 					var ai_inc_special: bool = attacker.has_keyword(&"REUSE")
-					if SpecialResolver.can_receive_recycled_card(board_state, false) \
-							and SpecialResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
+					if GraveyardResolver.can_receive_recycled_card(board_state, false) \
+							and GraveyardResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
 						# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-						var recycle_src_is_player: bool = SpecialResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
+						var recycle_src_is_player: bool = GraveyardResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
 						_resolve_recycle_gear(attacker, false, recycle_src_is_player, ai_inc_special)
 						attacker.combat_turns_remaining -= 1
 						_cleanup_dead_creatures()
