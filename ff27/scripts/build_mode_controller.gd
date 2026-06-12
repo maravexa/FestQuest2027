@@ -844,6 +844,9 @@ func _try_harvest() -> void:
 	var entry: Dictionary = ASSETS[_selected_index]
 	var item_id: String = String(entry.get("yield_item", ""))
 	var amount: int = int(entry.get("yield_amount", 2))
+	# Bigger vegetation yields more: scale the base amount by the target's growth multiplier
+	# (scattered plants) or its placement scale (hand-placed props).
+	amount = maxi(1, int(round(float(amount) * _growth_mult_of(target))))
 	if item_id != "" and amount > 0:
 		InventoryManager.add_item(item_id, amount)
 		_flash_harvest(amount, item_id)
@@ -868,6 +871,15 @@ func _remove_target(target: Node3D) -> void:
 	var child_index: int = target.get_index()
 	_detach_node(target)
 	_push_undo({"kind": &"remove", "node": target, "world_id": world_id, "to_world": to_world, "child_index": child_index})
+
+
+## A target's size multiplier for yield scaling: its growth meta (scattered vegetation,
+## advanced over time by VegetationGrowth), else its placement scale (hand-placed props),
+## else 1.0.
+func _growth_mult_of(target: Node3D) -> float:
+	if target.has_meta(SceneAssetRegistry.GROWTH_MULT_META):
+		return float(target.get_meta(SceneAssetRegistry.GROWTH_MULT_META))
+	return float(target.get_meta(SCALE_META, 1.0))
 
 
 ## The deletable object under the cursor, but only when its harvest kind matches `kind`.

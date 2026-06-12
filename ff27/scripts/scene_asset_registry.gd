@@ -73,6 +73,11 @@ const HARVEST_STONE: StringName = &"stone"
 ## can classify the object under the cursor without a scene/registry lookup.
 const HARVEST_KIND_META: StringName = &"harvest_kind"
 
+## Meta key recording a scattered plant's current size multiplier (its "age"). Stamped at
+## spawn with the randomised starting size, then advanced by VegetationGrowth as the plant
+## slowly grows toward full size. Harvest yields scale with it: bigger vegetation gives more.
+const GROWTH_MULT_META: StringName = &"growth_mult"
+
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
