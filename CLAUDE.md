@@ -180,6 +180,22 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 - No `print()` in committed code — use `push_warning()` or a debug logger.
 - Never use `resource_name`, `resource_path`, or `resource_local_to_scene` as field names on Resource scripts — these are reserved by Godot's native Resource class. Use `material_name`, `display_name`, etc. instead.
 
+## Scene Efficiency Standards (Compatibility renderer, integrated-GPU budget)
+
+The Compatibility renderer does no 3D batching — every visible MeshInstance3D surface is a separate draw call. Check numbers in-game via Pause → **Performance** (`OverworldPerformancePanel`; see `docs/FESTQUEST_2027.md`).
+
+Budgets per rendered frame:
+- Draw calls: ≤ 2,000. Triangles: ≤ 1.5M.
+- One prop scene: ≤ 8 MeshInstance3Ds and ≤ 1,500 triangles at authored scale.
+- Procedurally scattered content: ≤ ~4,000 instances per map.
+
+Rules:
+- **Never leave primitive meshes at default tessellation.** Set `radial_segments` / `rings` explicitly: SphereMesh ≤ 12/6 (8/4 for small decorations), CylinderMesh ≤ 10, CapsuleMesh ≤ 10/4. The defaults (sphere 64×32 ≈ 4k tris) are ~25× what the flat toon shading shows.
+- Everything spawned en masse MUST get distance culling at spawn — route through `WorldBuilder.apply_distance_culling()` (sets `visibility_range_end` on every GeometryInstance3D under the root). Keep cull radii and the fog-density floors in `DayNightCycle` tuned together so the pop hides in the haze.
+- Sun shadows stay disabled; fog stays exponential depth fog (never volumetric); glow stays limited to levels 0–1.
+- Tag new spawners' output with the matching `ProfilerGroups` group constant so the Performance panel can attribute its cost.
+- Before merging any PR that adds scene content or changes scatter densities, run Pause → Performance → "Measure Scene Costs" and record the draw-call / triangle / GPU-ms numbers in the PR description.
+
 ## Build & Verification
 
 - There is **no Godot binary available** in this environment — you cannot run the project, open the editor, or invoke `godot --headless` to parse/validate scripts. Do not attempt to launch Godot or rely on its output.

@@ -116,7 +116,7 @@ Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their p
 
 ## Pause Menu & Controls (Esc)
 
-**Escape** opens the overworld pause menu (`OverworldPauseMenu`, hosted on the `OverworldController`'s `PauseLayer` CanvasLayer at `PROCESS_MODE_ALWAYS` so it runs while the tree is paused). It is the shared gold-framed MenuStyle popup over a dimmed catcher, offering **Resume**, **Controls**, and **Quit to Desktop**. Resume (button or Esc) unpauses and restores the captured cursor; Quit raises the `StyledConfirmDialog` confirmation (`OverworldController._on_pause_quit_requested`) before `get_tree().quit()`, auto-saving first. While that confirmation is up the pause menu's `input_blocked` flag stops it from also acting on Esc, so the key dismisses only the dialog. (CyberGIRL and build mode swallow Esc themselves, so the controller's `_input` only opens the pause menu when neither owns input and the game isn't already paused.)
+**Escape** opens the overworld pause menu (`OverworldPauseMenu`, hosted on the `OverworldController`'s `PauseLayer` CanvasLayer at `PROCESS_MODE_ALWAYS` so it runs while the tree is paused). It is the shared gold-framed MenuStyle popup over a dimmed catcher, offering **Resume**, **Controls**, **Performance**, and **Quit to Desktop**. Resume (button or Esc) unpauses and restores the captured cursor; Quit raises the `StyledConfirmDialog` confirmation (`OverworldController._on_pause_quit_requested`) before `get_tree().quit()`, auto-saving first. While that confirmation is up the pause menu's `input_blocked` flag stops it from also acting on Esc, so the key dismisses only the dialog. (CyberGIRL and build mode swallow Esc themselves, so the controller's `_input` only opens the pause menu when neither owns input and the game isn't already paused.)
 
 ### Remappable key bindings
 
@@ -125,6 +125,39 @@ The overworld's player-facing input actions are seeded and made rebindable by th
 The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
 
 The **Controls** sub-screen (`OverworldControlsPanel`) lists every action grouped by category with a button showing its current key. Clicking a button enters "listening" mode and the next key press commits the rebind (Esc cancels). One key per action: if the chosen key already belongs to another managed action, `KeybindManager.rebind` **unbinds that other action first** (no double-assignment; the displaced row updates to "Unbound" via the `binding_changed` signal and a status note appears). "Reset to Defaults" restores the whole list. All edits go through `KeybindManager`, which re-applies the `InputMap` and re-saves on every change.
+
+### Performance panel
+
+The **Performance** sub-screen (`OverworldPerformancePanel` + `SceneCostProfiler`,
+`ff27/scripts/`) is the in-game profiler — the tool scene-content PRs are measured with
+(see CLAUDE.md "Scene Efficiency Standards"). The game keeps **rendering** while the tree
+is paused, so every number is live for the scene behind the menu. Three sections:
+
+- **Live stats** (refreshed at 4 Hz): FPS, frame time, the viewport's **measured GPU and
+  CPU render time** (`RenderingServer.viewport_set_measure_render_time` — switched on
+  while the panel is open, off again on close), process/physics time, draw calls,
+  primitives, objects drawn, video/texture/buffer memory, and scene-tree node count. On
+  GL drivers without GPU timer queries the GPU time reads 0 and shows "n/a".
+- **Measure Scene Costs** — Godot has no per-object GPU breakdown at runtime, so
+  `SceneCostProfiler` attributes cost **by experiment**: it hides one content category at
+  a time (the `ProfilerGroups` node groups — vegetation / props / buildings / NPCs /
+  terrain, tagged at spawn by `WorldBuilder`, `NPCSpawner`, `TerrainGenerator` — plus
+  fog, glow, and sky toggled on the `Environment`), samples the average GPU time over 24
+  frames (after 8 warm-up frames), restores the category from an exact snapshot, and
+  lists each category's GPU-ms delta against the untouched baseline, ranked with percent
+  bars (plus an "Unattributed" remainder). Sampling is paced by
+  `RenderingServer.frame_post_draw`, which fires per rendered frame even while the tree
+  is paused — and the paused tree is what makes the experiment clean (`DayNightCycle`
+  can't fight the fog/glow toggles, physics can't observe hidden colliders). The
+  **ranking** is the contract; absolute ms wander with iGPU clocks. Back/Esc are locked
+  during a run; results are also dumped to stdout via `DebugLog.perf` (`[PERF]`) for
+  pasting into PRs. If the GPU timer reads 0, the run falls back to wall-clock frame time
+  (labelled "frame ms" — only meaningful when GPU-bound, since vsync flattens it).
+- **Debug draw** (Normal / Overdraw / Wireframe): `Viewport.debug_draw` switches for
+  visual diagnosis. These are only partially supported on the Compatibility renderer — an
+  unsupported mode is a harmless no-op — and wireframe generation is enabled on panel
+  open, so meshes created earlier may need a scene reload to show. Closing the panel
+  always resets the mode.
 
 ## Build Mode (B hotkey)
 
@@ -213,17 +246,26 @@ overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
   alpha = mask) shows the painted layer. The scattered vegetation is **regenerated once per
   brush stroke** (on mouse-release / tool-switch / build-mode exit), not every frame.
 - **The scatter.** `_build_vegetation()` tries candidates on a dense jittered grid
-  (`VEG_SPACING = 0.7` world units × `WORLD_SCALE`); each survives only where the mask permits
-  (the mask value acts as a spawn probability so painted edges thin out) and off the path
-  corridors, then picks a species from the local zone's table. Every spawn gets a **random
-  whole growth-unit size** (`SceneAssetRegistry`: 1 unit = 50% scale … 5 units = 250%, so the
-  size disparity reads at a glance and IS the harvest yield) and is stamped with its harvest
-  kind, so the axe/pickaxe and the Delete tool treat it like any scenery. `VegetationGrowth`
-  advances every plant one unit — and sprouts fresh 1-unit plants — twice per day/night cycle,
-  integrating `DayNightCycle.time_changed` so the time controls (speed / skips / pause) drive
-  growth too. It is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so
-  its build-order ids occupy the tail of the range — a regeneration only reshuffles that tail,
-  leaving every other object's id (and thus persisted deletions) stable.
+  (`VEG_SPACING = 1.4` world units × `WORLD_SCALE` — retuned from the 0.7 experiment after GPU
+  profiling; `VEG_DENSITY` is a second, finer knob that scales the spawn probability without
+  moving candidate positions); each survives only where the mask permits (the mask value acts
+  as a spawn probability so painted edges thin out) and off the path corridors, then picks a
+  species from the local zone's table. Every spawn gets a **random whole growth-unit size**
+  (`SceneAssetRegistry`: 1 unit = 50% scale … 5 units = 250%, so the size disparity reads at a
+  glance and IS the harvest yield), is stamped with its harvest kind so the axe/pickaxe and the
+  Delete tool treat it like any scenery, and gets **distance culling**
+  (`WorldBuilder.apply_distance_culling`: `visibility_range_end` on every mesh and label,
+  `VEG_VISIBILITY_RANGE` = 200 world units) so the renderer skips far plants entirely — the
+  pop is hidden inside the depth fog, whose day-phase density floor is tuned against the cull
+  radius (see `DayNightCycle.PHASES`). `VegetationGrowth` advances every plant one unit — and
+  sprouts fresh 1-unit plants — twice per day/night cycle, integrating
+  `DayNightCycle.time_changed` so the time controls (speed / skips / pause) drive growth too
+  (culling ranges are camera-distance based, so growth rescales never need them reapplied). It
+  is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so its
+  build-order ids occupy the tail of the range — a regeneration only reshuffles that tail,
+  leaving every other object's id (and thus persisted deletions) stable. (Changing
+  `VEG_SPACING` reshuffles that tail too, so persisted deletions of scattered plants
+  re-resolve — the same accepted behavior as repainting the mask.)
 - **Persistence.** The mask round-trips through the same build-layout pipeline as the sculpt
   offsets and ground paint: `BuildLayout.vegetation_mask` / `vegetation_resolution` in the
   `.tres`, or a `"vegetation"` block (`resolution` + a flat per-vertex value array) in the user
@@ -363,6 +405,42 @@ Closing: CyberGIRL emits close_requested → overworld controller removes CyberG
 ## Renderer
 
 Compatibility (OpenGL 3.3). No advanced 3D features required for the current shell.
+
+### Overworld performance budget
+
+The Compatibility renderer does **no 3D batching** — every visible MeshInstance3D surface
+is its own draw call — so the overworld's cost is dominated by *instance count ×
+per-instance mesh count × tessellation*. The budgets and rules live in CLAUDE.md ("Scene
+Efficiency Standards"); the enforcement points here are:
+
+- **Primitive tessellation is always explicit.** Every SphereMesh / CylinderMesh /
+  CapsuleMesh in the prop and NPC scenes sets `radial_segments` (and `rings`) — Godot's
+  defaults (sphere 64×32 ≈ 4k tris) are ~25× what the flat-shaded toon look needs. Caps:
+  spheres ≤ 12/6 (8/4 for small decorations like berries/petals), cylinders ≤ 10 (6 for
+  thorn cones), capsules ≤ 10/4.
+- **Scattered content is distance-culled at spawn.** `WorldBuilder.apply_distance_culling`
+  sets `visibility_range_end` on every `GeometryInstance3D` under a scattered root
+  (`VEG_VISIBILITY_RANGE` = 200 world units for vegetation/mushrooms,
+  `NPC_VISIBILITY_RANGE` = 300 for path NPCs). Fade modes are disabled (the toon
+  ShaderMaterial doesn't dither), so the pop is hidden by the depth fog —
+  `DayNightCycle`'s day fog-density floor (0.0025) and the `ZONE_FOG_DENSITY_SCALE`
+  minimum (0.5) are tuned against the cull radius; retune them together.
+- **Scatter density knobs.** `VEG_SPACING` (candidate grid pitch, 1.4) and `VEG_DENSITY`
+  (spawn-probability multiplier, 1.0). Sun **shadows stay disabled**
+  (`DayNightCycle._resolve_environment`), fog stays exponential depth fog (never
+  volumetric), and the static `Environment` properties (tonemap, adjustments, glow
+  constants) are applied once per environment resolve (`_apply_static_environment`), not
+  per frame.
+- **Measure, don't guess:** Pause → Performance → "Measure Scene Costs" (see the
+  Performance panel section) before and after any change that adds scene content.
+
+Future performance work (documented, not yet built): MultiMesh impostors for vegetation
+beyond the cull range (the far field currently just culls away); fewer decoration meshes
+per bush (8 berries / 6 thorns could halve vegetation draw calls); merging each prop's
+static meshes into a single ArrayMesh with a vertex-color toon path (the biggest
+draw-call win, but it conflicts with per-part material overrides); and replacing the
+per-plant `Area3D` interaction spheres with a single player-side proximity query if CPU
+physics ever shows up in the panel (thousands of static bodies sit in the broadphase).
 
 ## Current State
 
