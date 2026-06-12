@@ -31,11 +31,21 @@ extends RefCounted
 const CATEGORY_OBJECT: StringName = &"object"
 const CATEGORY_TERRAIN: StringName = &"terrain"
 const CATEGORY_NPC: StringName = &"npc"
+## Functional placements: spawned like props but KEEP their gameplay script and carry a
+## per-placement `extra` config (a portal's destination, a spawn point's name) so map
+## connections are authorable from inside build mode.
+const CATEGORY_FUNCTIONAL: StringName = &"functional"
 
 ## Tool ids. A tool entry has no `scene`; the build controller dispatches on `tool`.
 const TOOL_SCULPT: StringName = &"sculpt"
 const TOOL_FLATTEN: StringName = &"flatten"
+## Smoothing brush: eases each vertex toward its neighbours' average height, melting sharp
+## sculpt edges into rounded slopes.
+const TOOL_SMOOTH: StringName = &"smooth"
 const TOOL_DELETE: StringName = &"delete"
+## Eyedropper: samples the painted ground colour under the cursor into the build
+## controller's custom swatch (the "Custom Color" paint entry then brushes it).
+const TOOL_EYEDROPPER: StringName = &"eyedropper"
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours instead
 ## of deforming its height. Each paint swatch is its own entry, distinguished by paint_color.
 const TOOL_PAINT: StringName = &"paint"
@@ -108,6 +118,7 @@ const ASSETS: Array[Dictionary] = [
 	# remove the placed object under the cursor. They file under the "Terrain" tab.
 	{"id": &"terrain_sculpt", "name": "Terrain Sculpt", "tool": TOOL_SCULPT, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"terrain_flatten", "name": "Plane Normalizer", "tool": TOOL_FLATTEN, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"terrain_smooth", "name": "Smooth Terrain", "tool": TOOL_SMOOTH, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	# Harvest tools: remove a matching-kind object and grant its resource. The axe chops
 	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields 2 items.
@@ -123,6 +134,10 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"paint_dirt", "name": "Dirt", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.45, 0.32, 0.20)},
 	{"id": &"paint_stone", "name": "Stone", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.50, 0.50, 0.52)},
 	{"id": &"paint_snow", "name": "Snow", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color(0.95, 0.96, 1.0)},
+	# The custom swatch paints whatever colour the eyedropper last sampled (the controller
+	# substitutes its live custom colour for this entry's placeholder paint_color).
+	{"id": &"paint_custom", "name": "Custom Color", "tool": TOOL_PAINT, "scale": 1.0, "category": CATEGORY_TERRAIN, "paint_color": Color.WHITE, "custom_color": true},
+	{"id": &"paint_eyedropper", "name": "Eyedropper", "tool": TOOL_EYEDROPPER, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── Vegetation painter ───────────────────────────────────────────────────────
 	# Paint tools rather than props: each brushes a 0–1 coverage value onto the terrain's

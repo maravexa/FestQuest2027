@@ -39,9 +39,13 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"camera_rotate_right", "label": "Rotate Camera Right",   "category": "Camera",     "default": UNBOUND},
 	{"action": &"interact",            "label": "Interact",              "category": "World",      "default": KEY_E},
 	{"action": &"open_inventory",      "label": "Open CyberGIRL",        "category": "World",      "default": KEY_I},
+	{"action": &"build_toggle",        "label": "Toggle Build Mode",     "category": "Build Mode", "default": KEY_B},
 	{"action": &"build_fly_toggle",    "label": "Toggle Fly (Build)",    "category": "Build Mode", "default": KEY_SPACE},
 	{"action": &"fly_up",              "label": "Fly Up (Build)",        "category": "Build Mode", "default": KEY_R},
 	{"action": &"fly_down",            "label": "Fly Down (Build)",      "category": "Build Mode", "default": KEY_F},
+	{"action": &"build_rotate_left",   "label": "Rotate Object Left",    "category": "Build Mode", "default": KEY_Z},
+	{"action": &"build_rotate_right",  "label": "Rotate Object Right",   "category": "Build Mode", "default": KEY_X},
+	{"action": &"build_overlay_cycle", "label": "Cycle Mask Overlays",   "category": "Build Mode", "default": KEY_G},
 ]
 
 ## action(StringName) → current keycode(int). The live source of truth, mirrored into InputMap.

@@ -680,11 +680,14 @@ func _regenerate_scatter() -> void:
 
 
 ## Frees and forgets every node in a scatter list (vegetation or path NPCs), so it can be rebuilt
-## from a fresh, deterministic scatter.
+## from a fresh, deterministic scatter. A node may already be detached (build mode parks deleted
+## objects outside the tree for undo), so only remove it from its actual parent.
 func _free_scatter_nodes(nodes: Array[Node3D]) -> void:
 	for node: Node3D in nodes:
 		if is_instance_valid(node):
-			remove_child(node)
+			var parent: Node = node.get_parent()
+			if parent:
+				parent.remove_child(node)
 			node.queue_free()
 	nodes.clear()
 

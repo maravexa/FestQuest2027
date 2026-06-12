@@ -26,9 +26,15 @@ const SCULPT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SCULPT
 ## Plane Normalizer tool: levels the terrain across a flat square footprint under the
 ## cursor (Hold Left), easing every vertex in the square toward the cursor's height.
 const FLATTEN_TOOL_ID: StringName = SceneAssetRegistry.TOOL_FLATTEN
+## Smoothing brush: eases each vertex toward its neighbours' average height (Hold Left),
+## melting sharp sculpt edges into rounded slopes.
+const SMOOTH_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SMOOTH
 ## Delete tool: highlights the object under the cursor in translucent red and removes it
 ## on left-click. Carries no scene — it acts on existing placements and world scenery.
 const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
+## Eyedropper: left-click samples the painted ground colour under the cursor into the
+## custom swatch, then selects the Custom Color paint entry ready to brush it.
+const EYEDROPPER_TOOL_ID: StringName = SceneAssetRegistry.TOOL_EYEDROPPER
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours (Hold
 ## Left). Carries no scene; the swatch colour comes from each entry's paint_color.
 const PAINT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PAINT
@@ -73,6 +79,19 @@ const VEG_PAINT_STRENGTH: float = 8.0
 ## Path-mask convergence rate: a per-second blend weight toward the brush's coverage value (scaled
 ## by frame delta, then clamped to 0–1), so a held brush settles in well under 1s.
 const PATH_PAINT_STRENGTH: float = 8.0
+## Smooth-brush convergence rate: a per-second lerp factor toward each vertex's
+## neighbour-average height (scaled by frame delta, then clamped to 0–1).
+const SMOOTH_STRENGTH: float = 4.0
+
+## Brush strength multiplier (Shift+Scroll with any brush selected): scales every brush's
+## per-second strength so heavy reshaping and delicate touch-ups use the same tools.
+const STRENGTH_MULT_MIN: float = 0.25
+const STRENGTH_MULT_MAX: float = 4.0
+const STRENGTH_MULT_STEP: float = 1.25
+
+## Placement yaw step per Z / X press (Shift = fine step), in degrees.
+const PLACE_ROTATE_STEP_DEG: float = 15.0
+const PLACE_ROTATE_FINE_DEG: float = 5.0
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -125,6 +144,16 @@ var _ghost: Node3D = null
 ## Current placement scale multiplier, adjusted with the [ and ] keys. Applied to the
 ## ghost preview and stamped on each placement so its size variation is persisted.
 var _place_scale: float = 1.0
+## Current placement yaw (radians), stepped with Z / X. Applied to the ghost preview and
+## stamped on each placement; persists across placements so rows of props line up.
+var _place_rotation: float = 0.0
+## Current brush strength multiplier (Shift+Scroll), applied to every brush's strength.
+var _strength_mult: float = 1.0
+## The colour the eyedropper last sampled; brushed by the "Custom Color" paint swatch.
+var _custom_paint_color: Color = Color.WHITE
+## Mask-overlay cycle driven by the G key: 0 = tool-driven only, 1 = vegetation,
+## 2 = path, 3 = both. Lets the painted layers be inspected with any tool selected.
+var _overlay_cycle: int = 0
 
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
@@ -175,6 +204,25 @@ var _harvest_material: StandardMaterial3D = null
 ## id -> true). Persisted by "Save to Core" and replayed in `_on_world_built` after the
 ## world regenerates, so deleted scenery stays gone across restarts.
 var _deleted_world_ids: Dictionary = {}
+
+## Undo / redo (Ctrl+Z / Ctrl+Y). Each entry is a Dictionary describing one edit:
+##   {"kind": &"heights"|&"colors"|&"veg"|&"path", "before": ..., "after": ...} — a brush
+##     stroke, captured as full-array snapshots at stroke start / end;
+##   {"kind": &"place", "node": Node3D} — a placement (undo detaches it, redo re-attaches);
+##   {"kind": &"remove", "node": Node3D, "world_id": int, "to_world": bool} — a delete /
+##     harvest (removed nodes are DETACHED, not freed, so undo can resurrect the exact node;
+##     world_id ≥ 0 marks WorldBuilder scenery whose persisted-deletion flag toggles too).
+## Capped at UNDO_LIMIT; cleared (and detached nodes freed for real) on a map swap.
+const UNDO_LIMIT: int = 40
+var _undo_stack: Array[Dictionary] = []
+var _redo_stack: Array[Dictionary] = []
+## True while a sculpt / flatten / smooth (heights) or ground-paint (colors) stroke is in
+## progress, mirroring _veg_stroke_active so each stroke lands one undo entry.
+var _height_stroke_active: bool = false
+var _paint_stroke_active: bool = false
+## The array snapshot taken at the start of the in-progress brush stroke (only one brush
+## stroke can be active at a time).
+var _stroke_before: Variant = null
 
 
 func _ready() -> void:
@@ -256,6 +304,9 @@ func _on_map_changed() -> void:
 	_terrain = ctx.terrain
 	_world_builder = ctx.world_builder
 	_deleted_world_ids.clear()
+	# History references the outgoing map's nodes and terrain — drop it (freeing any
+	# detached nodes it still owns).
+	_clear_undo_history()
 
 	# The old _spawn_root went away with the old map; make a fresh one under the new map.
 	_spawn_root = Node3D.new()
@@ -279,7 +330,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
 		return
 
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B:
+	# Remappable toggle (KeybindManager seeds B). is_action_pressed ignores key echo.
+	if event.is_action_pressed(&"build_toggle"):
 		_toggle_build_mode()
 		get_viewport().set_input_as_handled()
 		return
@@ -301,9 +353,43 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the brush and delete tools spawn nothing to scale.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and (event.keycode == KEY_BRACKETLEFT or event.keycode == KEY_BRACKETRIGHT):
-		if _selected_index >= 0 and not _is_brush(_selected_index) and not _is_delete(_selected_index) \
-				and not _is_harvest(_selected_index):
+		if _is_placeable(_selected_index):
 			_adjust_place_scale(PLACE_SCALE_STEP if event.keycode == KEY_BRACKETRIGHT else 1.0 / PLACE_SCALE_STEP)
+		get_viewport().set_input_as_handled()
+		return
+
+	# Z / X rotate the object about to be placed (Shift = fine steps). Ctrl is excluded so
+	# Ctrl+Z stays undo. Remappable via KeybindManager.
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed \
+			and not _palette_layer.visible \
+			and (event.is_action(&"build_rotate_left") or event.is_action(&"build_rotate_right")):
+		if _is_placeable(_selected_index):
+			var step: float = deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG)
+			_adjust_place_rotation(step if event.is_action(&"build_rotate_left") else -step)
+		get_viewport().set_input_as_handled()
+		return
+
+	# Ctrl+Z undoes the last edit; Ctrl+Y (or Ctrl+Shift+Z) redoes it. (The rotate block
+	# above excludes Ctrl-modified keys, so a Ctrl+Z never also rotates.)
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed:
+		if event.keycode == KEY_Z and not event.shift_pressed:
+			_flush_active_strokes()
+			_undo()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
+			_redo()
+			get_viewport().set_input_as_handled()
+			return
+
+	# G cycles the mask overlays (vegetation / path / both / off) regardless of which tool
+	# is selected, so the painted layers can be inspected while sculpting or placing.
+	if event is InputEventKey and event.pressed and not event.echo and not _palette_layer.visible \
+			and event.is_action(&"build_overlay_cycle"):
+		_overlay_cycle = (_overlay_cycle + 1) % 4
+		_update_veg_overlay()
+		_update_path_overlay()
+		_update_status()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -315,28 +401,37 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not _palette_layer.visible:
 					# The brush tools (sculpt / flatten) are driven continuously from
 					# _process while the button is held; delete removes the hovered
-					# object; props place on press.
+					# object; the eyedropper samples; props place on press.
 					if _is_delete(_selected_index):
 						_try_delete()
 					elif _is_harvest(_selected_index):
 						_try_harvest()
+					elif _is_eyedropper(_selected_index):
+						_sample_color_under_cursor()
 					elif not _is_brush(_selected_index):
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# With a brush tool: grow the brush. Otherwise: zoom the camera in so the
-				# (isometric) view can be dialled in for editing. With the palette open the
-				# wheel is left alone so its asset list can scroll.
+				# With a brush tool: grow the brush (Shift: raise its strength instead).
+				# Otherwise: zoom the camera in so the (isometric) view can be dialled in
+				# for editing. With the palette open the wheel is left alone so its asset
+				# list can scroll.
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
-						_adjust_brush_radius(BRUSH_RADIUS_STEP)
+						if event.shift_pressed:
+							_adjust_strength_mult(STRENGTH_MULT_STEP)
+						else:
+							_adjust_brush_radius(BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(-1)
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
-						_adjust_brush_radius(-BRUSH_RADIUS_STEP)
+						if event.shift_pressed:
+							_adjust_strength_mult(1.0 / STRENGTH_MULT_STEP)
+						else:
+							_adjust_brush_radius(-BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(1)
 					get_viewport().set_input_as_handled()
@@ -357,30 +452,54 @@ func _process(delta: float) -> void:
 	if _is_sculpt(_selected_index):
 		# Left raises the ground; right lowers it (Valheim-style raise vs pickaxe).
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_begin_height_stroke()
 			_sculpt_at_cursor(delta, 1.0)
 		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_begin_height_stroke()
 			_sculpt_at_cursor(delta, -1.0)
-	elif _is_flatten(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_flatten_at_cursor(delta)
-	elif _is_paint(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_paint_at_cursor(delta)
+		elif _height_stroke_active:
+			_end_height_stroke()
+	elif _is_flatten(_selected_index) or _is_smooth(_selected_index):
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_begin_height_stroke()
+			if _is_flatten(_selected_index):
+				_flatten_at_cursor(delta)
+			else:
+				_smooth_at_cursor(delta)
+		elif _height_stroke_active:
+			_end_height_stroke()
+	elif _is_paint(_selected_index):
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _paint_stroke_active:
+				_paint_stroke_active = true
+				_begin_stroke(&"colors")
+			_paint_at_cursor(delta)
+		elif _paint_stroke_active:
+			_paint_stroke_active = false
+			_end_stroke(&"colors")
 	elif _is_vegetation(_selected_index):
 		# Paint the vegetation mask while held; regenerate the scattered vegetation once the
 		# stroke ends so the world reflects the edited mask without rebuilding every frame.
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _veg_stroke_active:
+				_veg_stroke_active = true
+				_begin_stroke(&"veg")
 			_paint_vegetation_at_cursor(delta)
-			_veg_stroke_active = true
 		elif _veg_stroke_active:
 			_veg_stroke_active = false
+			_end_stroke(&"veg")
 			_regenerate_vegetation()
 	elif _is_path(_selected_index):
 		# Paint the path mask while held; regenerate the scattered path NPCs once the stroke ends
 		# so the world reflects the edited mask without rebuilding every frame (mirrors vegetation).
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _path_stroke_active:
+				_path_stroke_active = true
+				_begin_stroke(&"path")
 			_paint_path_at_cursor(delta)
-			_path_stroke_active = true
 		elif _path_stroke_active:
 			_path_stroke_active = false
+			_end_stroke(&"path")
 			_regenerate_path_npcs()
 
 
@@ -394,6 +513,24 @@ func _is_sculpt(index: int) -> bool:
 ## across a square footprint under the cursor.
 func _is_flatten(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == FLATTEN_TOOL_ID
+
+
+## True when the asset at `index` is the smoothing brush — eases vertices toward their
+## neighbours' average height instead of spawning a prop.
+func _is_smooth(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == SMOOTH_TOOL_ID
+
+
+## True when the asset at `index` is the eyedropper — left-click samples the painted
+## ground colour under the cursor instead of spawning a prop.
+func _is_eyedropper(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == EYEDROPPER_TOOL_ID
+
+
+## True when the asset at `index` spawns a prop/NPC on click (i.e. it is not one of the
+## tools). Scale ([ / ]) and rotation (Z / X) only apply to these.
+func _is_placeable(index: int) -> bool:
+	return index >= 0 and not ASSETS[index].has("tool")
 
 
 ## True when the asset at `index` is a ground-paint swatch — it has no scene and brushes
@@ -430,18 +567,22 @@ func _path_value_of(index: int) -> float:
 	return float(ASSETS[index].get("path_value", 1.0))
 
 
-## True for any terrain brush (sculpt, flatten, paint, vegetation or path). All share the cursor
-## footprint ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click"
-## path.
+## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation or path). All share
+## the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and the
+## "no prop placement on left-click" path.
 func _is_brush(index: int) -> bool:
-	return _is_sculpt(index) or _is_flatten(index) or _is_paint(index) or _is_vegetation(index) or _is_path(index)
+	return _is_sculpt(index) or _is_flatten(index) or _is_smooth(index) or _is_paint(index) \
+			or _is_vegetation(index) or _is_path(index)
 
 
-## The swatch colour a paint tool brushes onto the terrain. White when the entry carries
-## no paint_color (shouldn't happen for a paint tool, but keeps callers total).
+## The swatch colour a paint tool brushes onto the terrain. The "Custom Color" swatch reads
+## the live eyedropper-sampled colour instead of its catalogue placeholder. White when the
+## entry carries no paint_color (shouldn't happen for a paint tool, but keeps callers total).
 func _paint_color_of(index: int) -> Color:
 	if index < 0:
 		return Color.WHITE
+	if bool(ASSETS[index].get("custom_color", false)):
+		return _custom_paint_color
 	return ASSETS[index].get("paint_color", Color.WHITE)
 
 
@@ -478,7 +619,7 @@ func _sculpt_at_cursor(delta: float, direction: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
+	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * _strength_mult * delta)
 	# Reshaping the ground would otherwise clip objects into it or leave them floating —
 	# re-seat every object over the sculpted patch (placements AND default scenery).
 	_reanchor_all_placements(hit.position, _brush_radius)
@@ -493,9 +634,22 @@ func _flatten_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
+	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * _strength_mult * delta)
 	# Keep every object (placements AND default scenery) seated on the levelled pad
 	# rather than clipped or floating.
+	_reanchor_all_placements(hit.position, _brush_radius)
+
+
+## Applies one frame of the smoothing brush under the cursor: eases each in-radius vertex
+## toward its neighbours' average height, rounding off sharp sculpt edges.
+func _smooth_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.smooth(hit.position, _brush_radius, SMOOTH_STRENGTH * _strength_mult * delta)
+	# Smoothing reshapes the ground like sculpting — keep everything seated on it.
 	_reanchor_all_placements(hit.position, _brush_radius)
 
 
@@ -508,7 +662,7 @@ func _paint_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * delta)
+	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Applies one frame of the Vegetation painter under the cursor: eases the terrain's
@@ -521,7 +675,7 @@ func _paint_vegetation_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint_vegetation(hit.position, _brush_radius, _veg_value_of(_selected_index), VEG_PAINT_STRENGTH * delta)
+	_terrain.paint_vegetation(hit.position, _brush_radius, _veg_value_of(_selected_index), VEG_PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Asks the world to re-scatter its vegetation from the (edited) mask. No-op when the world
@@ -532,10 +686,11 @@ func _regenerate_vegetation() -> void:
 
 
 ## Shows the terrain's vegetation mask overlay while a Vegetation brush is selected (so the
-## painted layer is visible), hides it otherwise.
+## painted layer is visible) or the G-key overlay cycle requests it, hides it otherwise.
 func _update_veg_overlay() -> void:
 	if _terrain:
-		_terrain.set_vegetation_overlay_visible(_is_vegetation(_selected_index))
+		_terrain.set_vegetation_overlay_visible(
+			_is_vegetation(_selected_index) or _overlay_cycle == 1 or _overlay_cycle == 3)
 
 
 ## Applies one frame of the Path painter under the cursor: eases the terrain's path mask inside the
@@ -547,7 +702,7 @@ func _paint_path_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint_path(hit.position, _brush_radius, _path_value_of(_selected_index), PATH_PAINT_STRENGTH * delta)
+	_terrain.paint_path(hit.position, _brush_radius, _path_value_of(_selected_index), PATH_PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Asks the world to re-scatter its path NPCs from the (edited) path mask. No-op when the world
@@ -557,16 +712,47 @@ func _regenerate_path_npcs() -> void:
 		_world_builder.regenerate_path_npcs()
 
 
-## Shows the terrain's path mask overlay while a Path brush is selected (so the painted layer is
-## visible), hides it otherwise.
+## Shows the terrain's path mask overlay while a Path brush is selected (so the painted layer
+## is visible) or the G-key overlay cycle requests it, hides it otherwise.
 func _update_path_overlay() -> void:
 	if _terrain:
-		_terrain.set_path_overlay_visible(_is_path(_selected_index))
+		_terrain.set_path_overlay_visible(
+			_is_path(_selected_index) or _overlay_cycle >= 2)
 
 
 func _adjust_brush_radius(amount: float) -> void:
 	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
 	_scale_brush_ghost()
+	_update_status()
+
+
+## Multiplies the brush strength by `factor` (clamped) and refreshes the status readout.
+func _adjust_strength_mult(factor: float) -> void:
+	_strength_mult = clampf(_strength_mult * factor, STRENGTH_MULT_MIN, STRENGTH_MULT_MAX)
+	_update_status()
+
+
+## Steps the placement yaw by `delta_rad`, spinning the live ghost to match.
+func _adjust_place_rotation(delta_rad: float) -> void:
+	_place_rotation = wrapf(_place_rotation + delta_rad, 0.0, TAU)
+	if _ghost and _is_placeable(_selected_index):
+		_ghost.rotation.y = _place_rotation
+	_update_status()
+
+
+## Eyedropper click: sample the painted ground colour under the cursor into the custom
+## swatch, then jump straight to the Custom Color paint entry so it is ready to brush.
+func _sample_color_under_cursor() -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_custom_paint_color = _terrain.sample_color_at(hit.position.x, hit.position.z)
+	var custom_index: int = _asset_index_by_id(&"paint_custom")
+	if custom_index >= 0:
+		_selected_index = custom_index
+		_rebuild_ghost()
 	_update_status()
 
 
@@ -643,16 +829,25 @@ func _try_harvest() -> void:
 		_flash_harvest(amount, item_id)
 
 
-## Removes `target`, dropping any highlight bookkeeping first so we never touch the freed
+## Removes `target`, dropping any highlight bookkeeping first so we never touch the removed
 ## node's materials, and recording the removal when it is WorldBuilder scenery so it stays
-## gone across restarts. Shared by the delete and harvest tools.
+## gone across restarts. Shared by the delete and harvest tools. The node is DETACHED rather
+## than freed so Ctrl+Z can resurrect it; it is freed for real when the undo history forgets
+## it (overflow, a new edit clearing the redo stack, or a map swap).
 func _remove_target(target: Node3D) -> void:
 	if target == _delete_hover:
 		_delete_hover = null
 		_delete_saved_materials.clear()
+	var world_id: int = -1
 	if target.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
-		_deleted_world_ids[int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))] = true
-	target.queue_free()
+		world_id = int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))
+		_deleted_world_ids[world_id] = true
+	var to_world: bool = target.get_parent() == _world_builder
+	# WorldBuilder ids are positional (stamped by child index), so an undo must re-insert
+	# the node where it came from — record its index before detaching.
+	var child_index: int = target.get_index()
+	_detach_node(target)
+	_push_undo({"kind": &"remove", "node": target, "world_id": world_id, "to_world": to_world, "child_index": child_index})
 
 
 ## The deletable object under the cursor, but only when its harvest kind matches `kind`.
@@ -779,6 +974,187 @@ func _build_harvest_material() -> void:
 	_harvest_material.albedo_color = Color(0.3, 1.0, 0.4, 0.5)
 
 
+# ── Undo / redo ───────────────────────────────────────────────────────────────
+
+## Ends any in-progress brush strokes, applying their world updates and landing their undo
+## entries. Called when the stroke would otherwise dangle: tool switch, build-mode exit, or
+## an undo request mid-stroke.
+func _flush_active_strokes() -> void:
+	if _veg_stroke_active:
+		_veg_stroke_active = false
+		_end_stroke(&"veg")
+		_regenerate_vegetation()
+	if _path_stroke_active:
+		_path_stroke_active = false
+		_end_stroke(&"path")
+		_regenerate_path_npcs()
+	if _height_stroke_active:
+		_end_height_stroke()
+	if _paint_stroke_active:
+		_paint_stroke_active = false
+		_end_stroke(&"colors")
+
+
+## Starts a heights stroke (sculpt / flatten / smooth share the height-offset array) if one
+## isn't already running.
+func _begin_height_stroke() -> void:
+	if not _height_stroke_active:
+		_height_stroke_active = true
+		_begin_stroke(&"heights")
+
+
+func _end_height_stroke() -> void:
+	_height_stroke_active = false
+	_end_stroke(&"heights")
+
+
+## Snapshots the array a brush stroke is about to edit, so the stroke's undo entry can
+## restore the exact pre-stroke state.
+func _begin_stroke(kind: StringName) -> void:
+	if _terrain == null:
+		return
+	_stroke_before = _stroke_snapshot(kind)
+
+
+## Lands the undo entry for a finished brush stroke. Skipped when the stroke changed
+## nothing (e.g. a click that missed the terrain).
+func _end_stroke(kind: StringName) -> void:
+	if _terrain == null or _stroke_before == null:
+		return
+	var after: Variant = _stroke_snapshot(kind)
+	if after != _stroke_before:
+		_push_undo({"kind": kind, "before": _stroke_before, "after": after})
+	_stroke_before = null
+
+
+## A copy of the terrain array `kind` edits (heights / colors / veg / path).
+func _stroke_snapshot(kind: StringName) -> Variant:
+	match kind:
+		&"heights":
+			return _terrain.get_height_offsets()
+		&"colors":
+			return _terrain.get_vertex_colors()
+		&"veg":
+			return _terrain.get_vegetation_mask()
+		&"path":
+			return _terrain.get_path_mask()
+	return null
+
+
+## Records an edit on the undo stack. Any pending redo entries are dropped (their detached
+## nodes freed for real) — a new edit forks history, exactly like a text editor.
+func _push_undo(entry: Dictionary) -> void:
+	_undo_stack.append(entry)
+	if _undo_stack.size() > UNDO_LIMIT:
+		_drop_history_entry(_undo_stack.pop_front())
+	for stale: Dictionary in _redo_stack:
+		_drop_history_entry(stale)
+	_redo_stack.clear()
+
+
+func _undo() -> void:
+	while not _undo_stack.is_empty():
+		var entry: Dictionary = _undo_stack.pop_back()
+		if _apply_history_entry(entry, true):
+			_redo_stack.append(entry)
+			return
+
+
+func _redo() -> void:
+	while not _redo_stack.is_empty():
+		var entry: Dictionary = _redo_stack.pop_back()
+		if _apply_history_entry(entry, false):
+			_undo_stack.append(entry)
+			return
+
+
+## Applies one history entry in the undo (`undoing` = true) or redo direction. False when
+## the entry has gone stale (its node was freed by a scatter regeneration or map teardown),
+## letting the caller skip to the next entry.
+func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
+	var kind: StringName = entry.kind
+	if kind == &"place" or kind == &"remove":
+		var node: Node3D = entry.get("node") as Node3D
+		if node == null or not is_instance_valid(node):
+			return false
+		var removing: bool = (kind == &"place") == undoing
+		if removing:
+			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
+				_deleted_world_ids[int(entry.world_id)] = true
+			if node == _delete_hover:
+				_delete_hover = null
+				_delete_saved_materials.clear()
+			_detach_node(node)
+		else:
+			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
+				_deleted_world_ids.erase(int(entry.world_id))
+			var parent: Node = _world_builder if bool(entry.get("to_world", false)) else _spawn_root
+			if parent == null or not is_instance_valid(parent):
+				return false
+			parent.add_child(node)
+			# Re-seat the node at its original child index so WorldBuilder's positional
+			# (build-order) ids stay consistent across a later re-stamp.
+			var child_index: int = int(entry.get("child_index", -1))
+			if child_index >= 0 and child_index < parent.get_child_count():
+				parent.move_child(node, child_index)
+		return true
+
+	if _terrain == null:
+		return false
+	var state: Variant = entry.before if undoing else entry.after
+	match kind:
+		&"heights":
+			_terrain.apply_height_offsets(state, _terrain.get_sculpt_resolution())
+			_reanchor_whole_map()
+		&"colors":
+			_terrain.apply_vertex_colors(state, _terrain.get_sculpt_resolution())
+		&"veg":
+			_terrain.apply_vegetation_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_vegetation()
+		&"path":
+			_terrain.apply_path_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_path_npcs()
+		_:
+			return false
+	return true
+
+
+## Detaches a node from the tree without freeing it, so undo history can resurrect it.
+func _detach_node(node: Node3D) -> void:
+	var parent: Node = node.get_parent()
+	if parent:
+		parent.remove_child(node)
+
+
+## Frees the detached node a dropped history entry still owns (if any). A node with no
+## parent is reachable only through the history, so dropping the entry would leak it.
+func _drop_history_entry(entry: Dictionary) -> void:
+	var node: Node3D = entry.get("node") as Node3D
+	if node and is_instance_valid(node) and node.get_parent() == null:
+		node.queue_free()
+
+
+## Clears the whole undo history, freeing any detached nodes it still owns. Called on a map
+## swap — the entries reference the outgoing map's nodes and terrain.
+func _clear_undo_history() -> void:
+	for entry: Dictionary in _undo_stack:
+		_drop_history_entry(entry)
+	for entry: Dictionary in _redo_stack:
+		_drop_history_entry(entry)
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_stroke_before = null
+	_height_stroke_active = false
+	_paint_stroke_active = false
+
+
+## Re-seats every object on the terrain across the whole map — used after an undo/redo
+## restores a height array, where the edit's original brush location is unknown.
+func _reanchor_whole_map() -> void:
+	var half: float = TerrainGenerator.WORLD_SIZE * 0.5
+	_reanchor_all_placements(Vector3(half, 0.0, -half), TerrainGenerator.WORLD_SIZE)
+
+
 # ── Mode toggle ───────────────────────────────────────────────────────────────
 
 func _toggle_build_mode() -> void:
@@ -801,15 +1177,12 @@ func _enter_build_mode() -> void:
 func _exit_build_mode() -> void:
 	_palette_layer.visible = false
 	_ui_layer.visible = false
-	# A vegetation / path stroke in progress when build mode is toggled off still gets its world update.
-	if _veg_stroke_active:
-		_veg_stroke_active = false
-		_regenerate_vegetation()
-	if _path_stroke_active:
-		_path_stroke_active = false
-		_regenerate_path_npcs()
+	# A stroke in progress when build mode is toggled off still gets its world update
+	# (and its undo entry).
+	_flush_active_strokes()
 	_clear_ghost()
 	_clear_delete_hover()
+	_overlay_cycle = 0
 	if _terrain:
 		_terrain.set_vegetation_overlay_visible(false)
 		_terrain.set_path_overlay_visible(false)
@@ -837,8 +1210,8 @@ func _rebuild_ghost() -> void:
 	if _selected_index < 0:
 		return
 	# The delete and harvest tools have no ghost — they highlight the live object under
-	# the cursor instead.
-	if _is_delete(_selected_index) or _is_harvest(_selected_index):
+	# the cursor instead. The eyedropper samples on click and needs no preview either.
+	if _is_delete(_selected_index) or _is_harvest(_selected_index) or _is_eyedropper(_selected_index):
 		return
 	# The brush tools preview their footprint instead of a prop: a dome for the sculpt
 	# brush, a flat square slab for the Plane Normalizer.
@@ -851,6 +1224,7 @@ func _rebuild_ghost() -> void:
 	if inst == null:
 		return
 	_make_ghostly(inst)
+	inst.rotation.y = _place_rotation
 	_ghost = inst
 	_ghost.visible = false
 	_spawn_root.add_child(_ghost)
@@ -997,8 +1371,10 @@ func _try_place() -> void:
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	inst.set_meta(SCALE_META, _place_scale)
 	_stamp_harvest_kind(inst, _selected_index)
+	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
+	_push_undo({"kind": &"place", "node": inst})
 
 
 ## Instantiates the catalogue asset at `index`, scaled to its base size times
@@ -1191,6 +1567,44 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		slab_mat.albedo_color = Color(0.55, 0.85, 0.6)
 		slab.material_override = slab_mat
 		return slab
+
+	# The smoothing brush shows a low rounded mound — a softened hill.
+	if entry.get("tool", &"") == SMOOTH_TOOL_ID:
+		var mound := MeshInstance3D.new()
+		var dome := SphereMesh.new()
+		dome.radius = 0.6
+		dome.height = 0.6
+		mound.mesh = dome
+		var mound_mat := StandardMaterial3D.new()
+		mound_mat.albedo_color = Color(0.55, 0.75, 0.85)
+		mound.material_override = mound_mat
+		return mound
+
+	# The eyedropper shows a tilted pipette: a slim shaft with a darker tip.
+	if entry.get("tool", &"") == EYEDROPPER_TOOL_ID:
+		var dropper := Node3D.new()
+		var shaft := MeshInstance3D.new()
+		var shaft_box := BoxMesh.new()
+		shaft_box.size = Vector3(0.18, 1.2, 0.18)
+		shaft.mesh = shaft_box
+		var shaft_mat := StandardMaterial3D.new()
+		shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shaft_mat.albedo_color = Color(0.8, 0.82, 0.88)
+		shaft.material_override = shaft_mat
+		shaft.rotation_degrees = Vector3(0.0, 0.0, 30.0)
+		dropper.add_child(shaft)
+		var tip := MeshInstance3D.new()
+		var tip_box := BoxMesh.new()
+		tip_box.size = Vector3(0.16, 0.3, 0.16)
+		tip.mesh = tip_box
+		var tip_mat := StandardMaterial3D.new()
+		tip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tip_mat.albedo_color = Color(0.25, 0.55, 0.95)
+		tip.material_override = tip_mat
+		tip.position = Vector3(0.36, -0.62, 0.0)
+		tip.rotation_degrees = Vector3(0.0, 0.0, 30.0)
+		dropper.add_child(tip)
+		return dropper
 
 	# The delete tool shows a red X built from two crossed bars.
 	if entry.get("tool", &"") == DELETE_TOOL_ID:
@@ -1466,7 +1880,7 @@ func _build_ui() -> void:
 					terrain_veg_grid.add_child(_build_palette_cell(i))
 				elif _is_path(i):
 					terrain_path_grid.add_child(_build_palette_cell(i))
-				elif _is_paint(i):
+				elif _is_paint(i) or _is_eyedropper(i):
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
@@ -1584,13 +1998,8 @@ func _build_palette_cell(index: int) -> Control:
 
 
 func _on_asset_selected(index: int) -> void:
-	# Flush an in-progress vegetation / path stroke before switching tools so its edit is applied.
-	if _veg_stroke_active:
-		_veg_stroke_active = false
-		_regenerate_vegetation()
-	if _path_stroke_active:
-		_path_stroke_active = false
-		_regenerate_path_npcs()
+	# Flush an in-progress stroke before switching tools so its edit (and undo entry) lands.
+	_flush_active_strokes()
 	_selected_index = index
 	_palette_layer.visible = false
 	_rebuild_ghost()
@@ -1606,8 +2015,12 @@ func _update_status() -> void:
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
 		_status_label.text = "PLANE NORMALIZER  •  Hold Left: flatten to cursor height  •  Scroll: square size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
+	elif _is_smooth(_selected_index):
+		_status_label.text = "SMOOTH TERRAIN  •  Hold Left: smooth  •  Scroll: brush size (%d)  •  Shift+Scroll: strength (×%.2f)  •  Tab: palette  •  B: exit" % [int(_brush_radius), _strength_mult]
+	elif _is_eyedropper(_selected_index):
+		_status_label.text = "EYEDROPPER  •  Left-click: sample ground colour into the Custom swatch  •  Tab: palette  •  B: exit"
 	elif _is_paint(_selected_index):
-		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius)]
+		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Shift+Scroll: strength (×%.2f)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius), _strength_mult]
 	elif _is_vegetation(_selected_index):
 		var veg_verb: String = "plant" if _veg_value_of(_selected_index) >= 0.5 else "clear"
 		_status_label.text = "VEGETATION — %s  •  Hold Left: %s  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), veg_verb, int(_brush_radius)]
@@ -1621,7 +2034,7 @@ func _update_status() -> void:
 		_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name).to_upper(), what]
 	else:
 		var name_text: String = ASSETS[_selected_index].name
-		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Left-click: place  •  Space: fly  •  MMB-drag: look  •  Tab: palette  •  B: exit" % [name_text, _place_scale]
+		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
 
 
 # ── Persistence (Save to Core) ──────────────────────────────────────────────────
