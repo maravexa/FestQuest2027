@@ -249,7 +249,7 @@ func _sum_values(d: Dictionary) -> int:
 # Per-match detail stats (damage by element, creatures slain) — folded in at match end
 # ---------------------------------------------------------------------------
 
-## Folds a finished match's detail tallies (TCGMatchManager.match_stats) into the lifetime
+## Folds a finished match's detail tallies (TCGMatchManager.get_match_stats()) into the lifetime
 ## counters: damage dealt/taken by element and enemy/ally creatures slain by rarity and class.
 ## Sandbox matches must not call this — only competitive matches (Quickplay / Campaign /
 ## Tournament) feed the profile. Persists once for the whole batch.

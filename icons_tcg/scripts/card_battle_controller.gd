@@ -134,11 +134,6 @@ var _board_bg: BoardBackground = null
 var _attack_arrows_overlay: AttackArrowsOverlay = null
 var _floating_combat_text: FloatingCombatText = null
 
-## Creatures whose slot highlight the hover-damage preview overrode (red for damage, green for
-## healing) on top of the resting attack-selection highlights. Restored to their base highlight
-## when the hover clears so moving between targets doesn't leave stale paint behind.
-var _hover_highlight_overrides: Array[TCGCardInstance] = []
-
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
 var _hand_expanded: bool = false
@@ -146,37 +141,30 @@ var _hand_expanded: bool = false
 # Quit confirmation dialog — built lazily when the player presses X during an active match.
 var _quit_confirm: StyledConfirmDialog = null
 
-# Conjure Minion / Recycle select menu (overlay) — lets the player pick which graveyard card to
-# raise (GRAVE_ROB → board) or recycle (RECYCLE / REUSE → hand). The same modal is reused for both.
-var _conjure_menu: Control = null
-var _conjure_bg_catcher: ColorRect = null
-var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
-var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
-var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
+# ---------------------------------------------------------------------------
+# Sub-controllers (RefCounted helpers managing nodes that live in this tree)
+# ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Sandbox dev mode (toggled at runtime via the combat-log dev console)
-# ---------------------------------------------------------------------------
-# Sandbox layers manual board tools on top of an ordinary match. It is off by default and can only
-# be turned on with Dev Tools enabled, and never on a multiplayer client (a guest / spectator
-# viewer). The "sandbox" dev command flips `sandbox_mode`; while it is on, Ctrl+Click on the board
-# opens the debug menus: a creature slot spawns (empty → Icon/Minion picker) or edits the occupant;
-# your deck adds any card to hand; either graveyard opens the enriched viewer (resurrect a card as
-# Undead/Necromancy or Living/Regrowth onto that side); your identity square edits the play square
-# (name, profile picture, current & max HP); the enemy identity toggles the AI. The debug menus are
-# built lazily the first time sandbox is enabled so an ordinary match never pays their cost.
-# Engaging sandbox neutralizes the match's rewards (see _suppress_rewards_for_sandbox) so the dev
-# tool can't farm doubloons / stats.
-var sandbox_mode: bool = false
-var ai_enabled: bool = true
-var debug_menu_open: bool = false
-## Set once sandbox is engaged in this match; rewards/stats stay suppressed even if it's toggled off.
-var _sandbox_used: bool = false
-var _debug_bg_catcher: ColorRect = null
-var _debug_spawn_menu: Control = null
-var _debug_creature_editor: Control = null
-var _debug_hand_add_menu: Control = null
-var _debug_player_editor: Control = null
+## Conjure / Recycle / graveyard-view modal menu layer. See GraveyardMenusController.
+var _graveyard_menus: GraveyardMenusController = null
+
+## Hover / preview layer — card info previews, translucent damage tracers, special / gear
+## targeting previews, and the temporary highlight overrides. See BattleHoverPreview.
+var _hover: BattleHoverPreview = null
+
+## Sandbox dev mode (toggled at runtime via the combat-log dev console) — flags, Ctrl+Click
+## debug menus, reward suppression. See BattleSandboxController.
+var _sandbox: BattleSandboxController = null
+
+## Forwarding shim for external callers that flip sandbox on the battle controller directly
+## (the LAN referee's "Sandbox" toggle — multiplayer_battle_view_controller.referee_set_sandbox).
+## Internal code reads/writes _sandbox.sandbox_mode instead.
+var sandbox_mode: bool:
+	get:
+		return _sandbox != null and _sandbox.sandbox_mode
+	set(value):
+		if _sandbox != null:
+			_sandbox.sandbox_mode = value
 
 const AI_ACTION_DELAY: float = 0.4
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
@@ -190,40 +178,11 @@ const BOTTOM_BAR_HEIGHT: float = 36.0
 func _ready() -> void:
 	# Force the absolute root rendering background black before any UI draws on top.
 	RenderingServer.set_default_clear_color(Color.BLACK)
+	_sandbox = BattleSandboxController.new(self)
+	_graveyard_menus = GraveyardMenusController.new(self)
+	_hover = BattleHoverPreview.new(self)
 	_build_layout()
-	_setup_conjure_menu()
-
-## Builds the Conjure Minion select overlay (a modal card-pick menu) plus its click-catcher.
-## Both start hidden; the card grid inside the menu is built lazily on first open.
-func _setup_conjure_menu() -> void:
-	_conjure_bg_catcher = ColorRect.new()
-	_conjure_bg_catcher.color = Color(0, 0, 0, 0.4)
-	_conjure_bg_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_conjure_bg_catcher.visible = false
-	_conjure_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Clicking outside the menu is treated as "Back" — the attack is preserved.
-	_conjure_bg_catcher.gui_input.connect(_on_conjure_bg_catcher_input)
-	add_child(_conjure_bg_catcher)
-
-	_conjure_menu = _ConjureSelectMenu.new()
-	_conjure_menu.visible = false
-	_conjure_menu.creature_chosen.connect(_on_conjure_card_chosen)
-	_conjure_menu.back_pressed.connect(_close_conjure_menu)
-	_conjure_menu.resurrect_requested.connect(_on_sandbox_resurrect)
-	# Route the menu's card hovers through the battle's full-viewport _card_preview (the same
-	# proven overlay the board uses) instead of a preview nested inside the centered menu, so the
-	# floating detail panel is positioned in viewport space and never clipped off-screen.
-	_conjure_menu.card_hovered.connect(_on_conjure_card_hovered)
-	_conjure_menu.card_hover_exited.connect(_on_conjure_card_hover_exited)
-	add_child(_conjure_menu)
-
-func _on_conjure_card_hovered(card_instance: TCGCardInstance, hand_card: HandCard) -> void:
-	if _card_preview != null:
-		_card_preview.queue_preview(card_instance, hand_card.global_position, true)
-
-func _on_conjure_card_hover_exited() -> void:
-	if _card_preview != null:
-		_card_preview.hide_preview()
+	_graveyard_menus.setup_conjure_menu()
 
 func _build_layout() -> void:
 	anchor_right = 1.0
@@ -260,11 +219,11 @@ func _build_layout() -> void:
 	_game_board.board_slot_clicked.connect(_on_board_slot_clicked)
 	_game_board.board_slot_right_clicked.connect(_on_board_slot_right_clicked)
 	_game_board.identity_clicked.connect(_on_identity_clicked)
-	_game_board.identity_hovered.connect(_on_identity_hovered_preview)
-	_game_board.identity_hover_exited.connect(_on_identity_hover_exited_preview)
+	_game_board.identity_hovered.connect(_hover.on_identity_hovered_preview)
+	_game_board.identity_hover_exited.connect(_hover.on_identity_hover_exited_preview)
 	_game_board.board_background_clicked.connect(_cancel_current_selection)
 	_game_board.deck_clicked.connect(_on_deck_or_graveyard_clicked)
-	_game_board.graveyard_clicked.connect(_on_graveyard_clicked)
+	_game_board.graveyard_clicked.connect(_graveyard_menus.on_graveyard_clicked)
 	vbox.add_child(_game_board)
 
 	# Bottom bar — always visible, fixed min 36px
@@ -347,8 +306,8 @@ func _build_layout() -> void:
 	add_child(_card_preview)
 
 	# Wire board and hand hover signals to the preview
-	_game_board.board_slot_hovered.connect(_on_slot_hovered)
-	_game_board.board_slot_hover_exited.connect(_on_slot_hover_exited)
+	_game_board.board_slot_hovered.connect(_hover.on_slot_hovered)
+	_game_board.board_slot_hover_exited.connect(_hover.on_slot_hover_exited)
 	_hand_area.hand_card_hovered.connect(_on_hand_hovered)
 	_hand_area.hand_card_hover_exited.connect(_on_hand_hover_exited)
 
@@ -597,7 +556,7 @@ func _viewer_clear_selection() -> void:
 		_hand_area.deselect_all()
 	if _game_board != null:
 		_game_board.clear_all_highlights()
-	_clear_hover_damage_preview()
+	_hover.clear_hover_damage_preview()
 
 func _viewer_submit(action: Dictionary) -> void:
 	if viewer_action_submitter.is_valid():
@@ -947,7 +906,7 @@ func _refresh_after_action() -> void:
 	_bottom_bar.update_hand_count(hand.size())
 
 func _cancel_current_selection() -> void:
-	_clear_hover_damage_preview()
+	_hover.clear_hover_damage_preview()
 	match interaction_state:
 		InteractionState.PLAY_IDLE, \
 		InteractionState.PLAY_CARD_SELECTED, \
@@ -987,11 +946,11 @@ func _cancel_current_selection() -> void:
 
 ## Returns true if any debug/editor popup is currently open, so hotkeys don't fire behind it.
 func _is_popup_open() -> bool:
-	if sandbox_mode and debug_menu_open:
+	if _sandbox.sandbox_mode and _sandbox.debug_menu_open:
 		return true
 	# The graveyard / conjure viewer (every game mode) is modal too — don't let SPACE/TAB/ENTER
 	# leak through to the board behind it. (Escape is handled ahead of this check so it can close it.)
-	if _conjure_bg_catcher != null and _conjure_bg_catcher.visible:
+	if _graveyard_menus.is_menu_open():
 		return true
 	# The quit/leave confirmation is an in-scene overlay (not a modal Window), so the hotkeys would
 	# otherwise still fire behind it — block them while it's up. (Escape is handled ahead of this.)
@@ -1044,11 +1003,11 @@ func _handle_escape() -> bool:
 	# Let an open confirmation dialog manage its own Escape (cancel button).
 	if _quit_confirm != null and _quit_confirm.visible:
 		return false
-	if debug_menu_open:
-		_close_debug_menus()
+	if _sandbox.debug_menu_open:
+		_sandbox.close_debug_menus()
 		return true
-	if _conjure_bg_catcher != null and _conjure_bg_catcher.visible:
-		_close_conjure_menu()
+	if _graveyard_menus.is_menu_open():
+		_graveyard_menus.close_conjure_menu()
 		return true
 	if is_viewer:
 		_viewer_clear_selection()
@@ -1173,7 +1132,7 @@ func _on_match_ended(result: String) -> void:
 		_opponent_guild,
 		match_manager.current_turn,
 		match_manager.board_state,
-		match_manager.match_stats,
+		match_manager.get_match_stats(),
 		doubloons_won,
 		is_campaign_mode,
 		campaign_tier,
@@ -1467,7 +1426,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 				_floating_combat_text.spawn_text(
 					ft_target_pos,
 					str(hp_lost),
-					_get_floating_text_color(ft_element),
+					CombatTextPalette.floating_text_color(ft_element),
 					1.0
 				)
 
@@ -1479,7 +1438,7 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 				_floating_combat_text.spawn_text(
 					ft_target_pos + Vector2(0, -34),
 					"RESIST %d" % resisted,
-					_get_floating_text_color(ft_element),
+					CombatTextPalette.floating_text_color(ft_element),
 					0.7
 				)
 
@@ -1529,7 +1488,7 @@ func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstan
 				_floating_combat_text.spawn_text(
 					hop_target_pos,
 					str(hop_damage),
-					_get_floating_text_color(attacker_element),
+					CombatTextPalette.floating_text_color(attacker_element),
 					1.0
 				)
 	_refresh_all()
@@ -1578,7 +1537,7 @@ func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInsta
 			_floating_combat_text.spawn_text(
 				to_pos,
 				str(hp_number),
-				_get_floating_text_color(splash_element),
+				CombatTextPalette.floating_text_color(splash_element),
 				1.0
 			)
 	_refresh_all()
@@ -1713,61 +1672,6 @@ func _spawn_steal_text(global_pos: Vector2) -> void:
 	if _floating_combat_text != null and global_pos != Vector2.ZERO:
 		_floating_combat_text.spawn_text(global_pos, "STEAL", STEAL_TEXT_COLOR, 1.0)
 
-func _get_floating_text_color(element: Constants.ElementType) -> Color:
-	match element:
-		Constants.ElementType.PHYSICAL:
-			return Color("#947A66")
-		Constants.ElementType.FIRE:
-			return Color("#FF4400")
-		Constants.ElementType.STORM:
-			return Color("#FFDD00")
-		Constants.ElementType.FROST:
-			return Color("#44DDFF")
-		Constants.ElementType.POISON:
-			return Color("#000000")
-		Constants.ElementType.MAGIC:
-			return Color("#8822CC")
-		Constants.ElementType.SANGUINE:
-			return Color("#CC0022")
-		Constants.ElementType.HEAL:
-			return Color("#44FF44")
-		Constants.ElementType.HEX:
-			return Color("#AA44FF")
-		Constants.ElementType.SHRED:
-			return Color("#BB6600")
-		_:
-			return Color.WHITE
-
-## Colour for a buff-preview "+N" token, by the stat being buffed (matching the board stat bar:
-## HP green, DMG red, SHD blue, SPD purple). Anything else — dodge chance, resistances, etc. — is
-## white. Mirrors the stat names passed to TCGCardInstance.apply_buff().
-func _buff_stat_color(stat: String) -> Color:
-	match stat:
-		"attack":
-			return Constants.STAT_COLORS.dmg
-		"defense", "shield":
-			return Constants.STAT_COLORS.shd
-		"hp":
-			return Constants.STAT_COLORS.hp
-		"speed":
-			return Constants.STAT_COLORS.spd
-		_:
-			return Color.WHITE
-
-## Builds the stat-coloured "+N" tokens for a buff hover preview. `buffs` is the SPECIAL_PREVIEW /
-## gear stat list (each { stat, amount, is_percent? }); a special/gear that buffs several stats at
-## once yields several tokens, drawn side by side by FloatingCombatText. Non-positive amounts are
-## skipped. Returns [] when nothing previewable remains (caller then shows no number).
-func _buff_preview_segments(buffs: Array) -> Array[Dictionary]:
-	var segments: Array[Dictionary] = []
-	for b: Dictionary in buffs:
-		var amount: int = int(b["amount"])
-		if amount <= 0:
-			continue
-		var token: String = ("+%d%%" % amount) if b.get("is_percent", false) else ("+%d" % amount)
-		segments.append({"text": token, "color": _buff_stat_color(String(b["stat"]))})
-	return segments
-
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
 # ---------------------------------------------------------------------------
@@ -1855,8 +1759,8 @@ func _select_hand_card(hand_index: int) -> void:
 
 func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	# Sandbox: Ctrl+Click a slot to spawn into an empty one or edit the creature occupying it.
-	if sandbox_mode and Input.is_key_pressed(KEY_CTRL):
-		_open_debug_menu_for_slot(slot_index, is_front_row, is_player)
+	if _sandbox.sandbox_mode and Input.is_key_pressed(KEY_CTRL):
+		_sandbox.open_debug_menu_for_slot(slot_index, is_front_row, is_player)
 		return
 	if is_viewer:
 		_viewer_on_board_slot_clicked(slot_index, is_front_row, is_player)
@@ -2112,7 +2016,7 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 	selected_attacker = attacker
 	interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 	# Drop any stale hover tracer left over from a previously selected attacker.
-	_clear_hover_damage_preview()
+	_hover.clear_hover_damage_preview()
 
 	# Selecting an attacker changes no board data — only UI selection state.
 	# Just reset and reapply highlights (no full 18-slot rebuild on the click→target path).
@@ -2128,7 +2032,7 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 func _deselect_attacker() -> void:
 	selected_attacker = null
 	interaction_state = InteractionState.COMBAT_IDLE
-	_clear_hover_damage_preview()
+	_hover.clear_hover_damage_preview()
 	# Restore selectable-attacker highlights (yellow plain / light-blue ability) on all remaining attackers
 	_game_board.clear_all_highlights()
 	_paint_attacker_highlights(_get_player_attackers())
@@ -2182,7 +2086,7 @@ func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> T
 
 func _execute_player_attack(target: TCGCardInstance) -> void:
 	# Clear the hover preview tracer — real flash arrows take over now.
-	_clear_hover_damage_preview()
+	_hover.clear_hover_damage_preview()
 	var attacker := selected_attacker
 	var attack_stance := attacker.stance
 
@@ -2340,9 +2244,9 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
 	if attacker.has_keyword(&"GRAVE_ROB") and match_manager.board_state != null:
 		var bs: TCGBoardState = match_manager.board_state
-		if SpecialResolver.can_place_conjured_minion(bs, true):
-			var can_own: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, true)
-			var can_opp: bool = SpecialResolver.graveyard_has_conjurable_minion(bs, false)
+		if GraveyardResolver.can_place_conjured_minion(bs, true):
+			var can_own: bool = GraveyardResolver.graveyard_has_conjurable_minion(bs, true)
+			var can_opp: bool = GraveyardResolver.graveyard_has_conjurable_minion(bs, false)
 			if can_own:
 				_game_board.highlight_graveyard(true, "conjure")
 			if can_opp:
@@ -2356,9 +2260,9 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	if _attacker_has_recycle(attacker) and match_manager.board_state != null:
 		var rbs: TCGBoardState = match_manager.board_state
 		var inc_special: bool = attacker.has_keyword(&"REUSE")
-		if SpecialResolver.can_receive_recycled_card(rbs, true):
-			var r_own: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
-			var r_opp: bool = SpecialResolver.graveyard_has_recyclable_card(rbs, false, inc_special)
+		if GraveyardResolver.can_receive_recycled_card(rbs, true):
+			var r_own: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
+			var r_opp: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, false, inc_special)
 			if r_own:
 				_game_board.highlight_graveyard(true, "conjure")
 			if r_opp:
@@ -2618,12 +2522,12 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 	if match_manager == null or match_manager.board_state == null:
 		return false
 	# Conjure Minion — raise from the opponent's graveyard.
-	if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(match_manager.board_state, true):
+	if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(match_manager.board_state, true):
 		return true
 	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
 	if _attacker_has_recycle(attacker) \
-			and SpecialResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_keyword(&"REUSE")) \
-			and SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
+			and GraveyardResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_keyword(&"REUSE")) \
+			and GraveyardResolver.can_receive_recycled_card(match_manager.board_state, true):
 		return true
 	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
 	if _creature_has_heal_ability(attacker):
@@ -2697,12 +2601,12 @@ func _resolve_sequential_attacks() -> void:
 func _on_identity_clicked(p_is_player: bool) -> void:
 	# Sandbox: Ctrl+Click an identity square. The opponent's toggles the AI on/off; the player's
 	# opens an editor for the play square's name, profile picture, and current/max HP.
-	if sandbox_mode and Input.is_key_pressed(KEY_CTRL):
+	if _sandbox.sandbox_mode and Input.is_key_pressed(KEY_CTRL):
 		if p_is_player:
-			_show_debug_player_editor()
+			_sandbox.show_debug_player_editor()
 		else:
-			ai_enabled = not ai_enabled
-			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if ai_enabled else "OFF"), "warning", "debug")
+			_sandbox.ai_enabled = not _sandbox.ai_enabled
+			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if _sandbox.ai_enabled else "OFF"), "warning", "debug")
 		return
 	if is_viewer:
 		_viewer_on_identity_clicked(p_is_player)
@@ -2738,175 +2642,18 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 
 func _on_deck_or_graveyard_clicked(is_player: bool) -> void:
 	# Sandbox: Ctrl+Click your own deck opens the add-card-to-hand browser.
-	if sandbox_mode and Input.is_key_pressed(KEY_CTRL) and is_player:
-		_show_debug_hand_add_menu()
+	if _sandbox.sandbox_mode and Input.is_key_pressed(KEY_CTRL) and is_player:
+		_sandbox.show_debug_hand_add_menu()
 		return
 	if is_viewer:
 		return
 	_cancel_current_selection()
 
-## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
-## (the player's own or the opponent's) opens the Conjure Minion select menu for whichever
-## graveyard was clicked. Otherwise it opens the same popup in read-only VIEW mode so the player
-## can inspect that graveyard's contents at any time.
-func _on_graveyard_clicked(is_player: bool) -> void:
-	# Sandbox: Ctrl+Click either graveyard opens the enriched viewer — pick a card, then resurrect it
-	# as Undead (Necromancy) or Living (Regrowth) back onto that graveyard's side of the board.
-	if sandbox_mode and Input.is_key_pressed(KEY_CTRL):
-		_show_sandbox_graveyard_menu(is_player)
-		return
-	if is_viewer:
-		return
-	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
-			and selected_attacker != null
-			and selected_attacker.has_keyword(&"GRAVE_ROB")
-			and selected_attacker.can_attack()
-			and match_manager != null and match_manager.board_state != null
-			and SpecialResolver.graveyard_has_conjurable_minion(match_manager.board_state, is_player)):
-		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
-		# doesn't waste the attack; the player can still switch and attack normally.
-		if not SpecialResolver.can_place_conjured_minion(match_manager.board_state, true):
-			_combat_log.add_event("Minion row is full — %s can't Conjure right now" % _cname(selected_attacker), "warning", "warn")
-			return
-		_open_conjure_select_menu(is_player)
-		return
-	# Recycle / Re-use: a RECYCLE / REUSE attacker "attacks" the clicked graveyard to return one of
-	# its recyclable cards to hand. Opens the recycle pick menu for whichever graveyard was clicked.
-	if (interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED
-			and selected_attacker != null
-			and _attacker_has_recycle(selected_attacker)
-			and selected_attacker.can_attack()
-			and match_manager != null and match_manager.board_state != null
-			and SpecialResolver.graveyard_has_recyclable_card(match_manager.board_state, is_player, selected_attacker.has_keyword(&"REUSE"))):
-		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
-		# waste the attack; the player can still switch and attack normally.
-		if not SpecialResolver.can_receive_recycled_card(match_manager.board_state, true):
-			_combat_log.add_event("Hand is full — %s can't Recycle right now" % _cname(selected_attacker), "warning", "warn")
-			return
-		_open_recycle_select_menu(is_player)
-		return
-	# Not a conjure attack — open the clicked graveyard in read-only VIEW mode so the player can
-	# inspect what's been destroyed (clicking cards there does nothing). Cancel any pending
-	# selection first, matching the old deck/graveyard click behaviour.
-	_cancel_current_selection()
-	_open_graveyard_view_menu(is_player)
-
-## Opens the modal Conjure Minion menu, populated with only the minions in the clicked graveyard.
-func _open_conjure_select_menu(source_is_player: bool) -> void:
-	_conjure_source_is_player = source_is_player
-	_graveyard_action_is_recycle = false
-	var minion_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
-		if card.definition.card_class == Constants.CardClass.MINION:
-			minion_defs.append(card.definition)
-	_conjure_bg_catcher.visible = true
-	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
-
-## Opens the modal graveyard menu in RECYCLE mode, populated with only the recyclable cards in the
-## clicked graveyard (GEAR for RECYCLE; GEAR + SPECIAL for the stronger REUSE).
-func _open_recycle_select_menu(source_is_player: bool) -> void:
-	_conjure_source_is_player = source_is_player
-	_graveyard_action_is_recycle = true
-	_recycle_include_special = selected_attacker.has_keyword(&"REUSE")
-	var card_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
-		var cc: Constants.CardClass = card.definition.card_class
-		if cc == Constants.CardClass.GEAR or (_recycle_include_special and cc == Constants.CardClass.SPECIAL):
-			card_defs.append(card.definition)
-	_conjure_bg_catcher.visible = true
-	_conjure_menu.open_for_recycle(card_defs, source_is_player, _recycle_include_special)
-
-## Opens the graveyard popup in read-only VIEW mode, showing every card in the clicked graveyard.
-## Clicking a card does nothing here — it's purely an inspection view. Does nothing if the
-## graveyard is empty.
-func _open_graveyard_view_menu(is_player: bool) -> void:
-	if match_manager == null or match_manager.board_state == null:
-		return
-	var card_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(is_player):
-		card_defs.append(card.definition)
-	if card_defs.is_empty():
-		return
-	_conjure_source_is_player = is_player
-	_graveyard_action_is_recycle = false
-	_conjure_bg_catcher.visible = true
-	_conjure_menu.open_for_view(card_defs, is_player)
-
-func _close_conjure_menu() -> void:
-	_conjure_bg_catcher.visible = false
-	if _card_preview != null:
-		_card_preview.hide_preview()
-	if _conjure_menu != null:
-		_conjure_menu.visible = false
-
-## Clicking outside the menu panel is "Back" — close without spending Michael's attack.
-func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if _conjure_menu == null or not _conjure_menu.get_global_rect().has_point(event.global_position):
-			_close_conjure_menu()
-			accept_event()
-
-## The player picked a graveyard card. Resolve a conjure (raise a minion) or a recycle (return a
-## card to hand) with that exact instance, depending on which mode the menu was opened in.
-func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
-	_close_conjure_menu()
-	if _graveyard_action_is_recycle:
-		var to_recycle: TCGCardInstance = _find_graveyard_card_instance(_conjure_source_is_player, card_def, _recycle_include_special)
-		if to_recycle == null:
-			return  # graveyard changed out from under us — keep selection, no turn spent
-		_execute_player_recycle(_conjure_source_is_player, to_recycle)
-		return
-	var chosen: TCGCardInstance = _find_graveyard_minion_instance(_conjure_source_is_player, card_def)
-	if chosen == null:
-		return  # graveyard changed out from under us — keep selection, no turn spent
-	_execute_player_conjure(_conjure_source_is_player, chosen)
-
-## Maps a chosen CardDefinition back to a concrete minion instance still in the graveyard.
-func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
-		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION:
-			return card
-	return null
-
-## Maps a chosen CardDefinition back to a concrete recyclable card instance still in the graveyard.
-## include_special widens eligibility from GEAR-only (RECYCLE) to GEAR + SPECIAL (REUSE).
-func _find_graveyard_card_instance(source_is_player: bool, card_def: CardDefinition, include_special: bool) -> TCGCardInstance:
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(source_is_player):
-		if card.definition.id != card_def.id:
-			continue
-		var cc: Constants.CardClass = card.definition.card_class
-		if cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL):
-			return card
-	return null
-
-## Executes a Conjure Minion "graveyard attack" with the selected attacker, raising the chosen
-## minion from the clicked graveyard (source_is_player), then resumes combat exactly like a
-## normal attack (re-select if it can still act, otherwise advance).
-func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) -> void:
-	var attacker := selected_attacker
-	if attacker == null:
-		return
-	var attack_stance := attacker.stance
-	if not match_manager.request_conjure_minion(attacker, attack_stance, source_is_player, chosen):
-		return  # nothing was raised — keep the current selection
-	_game_board.refresh_full_board()
-	if attacker.is_alive() and attacker.can_attack():
-		_game_board.clear_all_highlights()
-		_select_attacker(attacker)
-	else:
-		_deselect_attacker()
-		_check_arrow_preview_transition()
-
-## Executes a Recycle / Re-use "graveyard attack" with the selected attacker, returning the chosen
-## card from the clicked graveyard (source_is_player) to the player's hand, then resumes combat
-## exactly like a normal attack (re-select if it can still act, otherwise advance).
-func _execute_player_recycle(source_is_player: bool, chosen: TCGCardInstance) -> void:
-	var attacker := selected_attacker
-	if attacker == null:
-		return
-	var attack_stance := attacker.stance
-	if not match_manager.request_recycle_gear(attacker, attack_stance, source_is_player, chosen):
-		return  # nothing was recycled — keep the current selection
+## Resumes combat after a conjure / recycle graveyard action resolved by the
+## GraveyardMenusController — exactly like a normal attack: refresh the board, then
+## re-select the attacker if it can still act, otherwise deselect and re-evaluate the
+## combat transition (direct-attack preview / auto-skip).
+func resume_after_graveyard_action(attacker: TCGCardInstance) -> void:
 	_game_board.refresh_full_board()
 	if attacker.is_alive() and attacker.can_attack():
 		_game_board.clear_all_highlights()
@@ -2916,490 +2663,8 @@ func _execute_player_recycle(source_is_player: bool, chosen: TCGCardInstance) ->
 		_check_arrow_preview_transition()
 
 # ---------------------------------------------------------------------------
-# Card preview hover handlers
+# Card preview hover handlers (hand only — board/identity hover lives in BattleHoverPreview)
 # ---------------------------------------------------------------------------
-
-func _on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	if is_viewer:
-		var vc: TCGCardInstance = _viewer_creature_at(is_player, is_front_row, slot_index)
-		# While aiming a special, draw the same translucent affected-creature tracers as the host,
-		# built from the snapshot board state (the local player is always the caster: bottom side).
-		if _v_sel == ViewerSel.HAND_SPECIAL and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
-			_update_special_hover_preview(vc, _viewer_hand_cards[_v_hand_index], _game_board.board_state, true)
-			return
-		# Otherwise a read-only board info preview from the snapshot-built state (no damage tracer).
-		if vc != null and _card_preview != null:
-			_card_preview.queue_preview(vc, _game_board.get_slot_global_position(slot_index, is_front_row, is_player))
-		return
-	if match_manager == null or match_manager.board_state == null:
-		return
-	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-
-	# With an attacker selected, hovering a target shows a translucent damage tracer
-	# (splash/momentum aware) so the player can preview the hit before committing.
-	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and selected_attacker != null:
-		_update_hover_damage_preview(creature)
-		return
-
-	# While aiming a special, hovering shows translucent tracers from the player square to every
-	# creature the special would affect (single, splash, or whole-side AoE) — same tracer style as
-	# the attack targeting flow.
-	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
-			and _selected_card != null \
-			and _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
-		_update_special_hover_preview(creature, _selected_card, match_manager.board_state, true)
-		return
-
-	# While aiming a gear card, hovering an equip target previews the stat buffs it grants — a green
-	# tracer from the player square plus stat-coloured "+N" tokens (offensive poison potions show a
-	# poison "-N" instead), mirroring the special-targeting hover.
-	if interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
-			and _selected_card != null \
-			and _selected_card.definition.card_class == Constants.CardClass.GEAR:
-		_update_gear_hover_preview(creature)
-		return
-
-	# Suppress the card info preview during the other active selection states — it
-	# would distract from targeting.
-	if interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
-			InteractionState.PLAY_CHOOSING_TARGET]:
-		return
-	if creature != null:
-		var slot_pos: Vector2 = _game_board.get_slot_global_position(slot_index, is_front_row, is_player)
-		_card_preview.queue_preview(creature, slot_pos)
-
-func _on_slot_hover_exited() -> void:
-	_card_preview.hide_preview()
-	_clear_hover_damage_preview()
-
-## Hovering an identity square while an attacker is selected and the board has no defenders previews
-## the direct face hit — the same translucent tracer, red square highlight, and floating damage number
-## the board-slot hover gives, so a held-up healer / recycler / conjurer reads identically when aimed
-## at the player square. No-op unless the opponent face is a legal direct target right now.
-func _on_identity_hovered_preview(p_is_player: bool) -> void:
-	if is_viewer:
-		return
-	if interaction_state != InteractionState.COMBAT_ATTACKER_SELECTED or selected_attacker == null:
-		return
-	if match_manager == null or match_manager.board_state == null:
-		return
-	# Only the OPPONENT face can be struck directly, and only while no enemy creature stands guard.
-	if p_is_player:
-		return
-	if not match_manager.board_state.get_valid_targets(selected_attacker, true).is_empty():
-		return
-	_update_face_hover_damage_preview()
-
-func _on_identity_hover_exited_preview() -> void:
-	# The end-of-combat arrow preview owns the same channels; _clear_hover_damage_preview already
-	# no-ops in that state, so this is safe to call unconditionally.
-	_clear_hover_damage_preview()
-
-## Draws the direct-face hit preview for the currently selected attacker: one translucent tracer per
-## remaining combat turn from the attacker to the opponent's identity square, the summed damage as a
-## white floating number on the face, and the face lit red — mirroring _draw_attack_arrows' face
-## accounting so the manual (held-up) route reads like the auto direct-attack preview.
-func _update_face_hover_damage_preview() -> void:
-	_clear_hover_damage_preview()
-	if _attack_arrows_overlay == null or selected_attacker == null:
-		return
-	var attacker: TCGCardInstance = selected_attacker
-	var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-	var face_pos: Vector2 = _game_board.get_identity_global_center(false)
-	if attacker_pos == Vector2.ZERO or face_pos == Vector2.ZERO:
-		return
-	var damage: int = attacker.get_effective_attack()
-	var element: Constants.ElementType = attacker.get_active_element()
-	var turns: int = maxi(attacker.combat_turns_remaining, 1)
-	var arrows: Array[Dictionary] = []
-	# One tracer per remaining combat turn (multi-speed creatures show multiple lines), matching
-	# _draw_attack_arrows.
-	for _i: int in range(turns):
-		arrows.append({
-			"from_global": attacker_pos, "to_global": face_pos,
-			"damage": damage, "element": element,
-		})
-	_attack_arrows_overlay.set_preview_arrows(arrows)
-	_game_board.highlight_identity(false, "valid_target")
-	_update_face_damage_preview(face_pos, damage * turns)
-
-## Draws translucent preview tracer(s) from the selected attacker to the hovered
-## target — including SPLASH lines onto adjacent creatures and MOMENTUM hops when
-## the hit would kill the target. No-op (and clears) if the hovered creature is not
-## a valid target for the current attacker.
-func _update_hover_damage_preview(target: TCGCardInstance) -> void:
-	_clear_hover_damage_preview()
-	if _attack_arrows_overlay == null or selected_attacker == null:
-		return
-	var attacker: TCGCardInstance = selected_attacker
-	if target == null or not target.is_alive():
-		return
-
-	# Validate the hovered creature is something this attacker can actually hit.
-	var atk_element: Constants.ElementType = attacker.get_active_element()
-	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
-	var is_valid: bool = target in valid_targets
-	if not is_valid and atk_element == Constants.ElementType.HEAL \
-			and target != attacker and target.controller_is_player == attacker.controller_is_player:
-		# HEAL attackers may also target friendly creatures (mirrors the click handler).
-		is_valid = true
-	if not is_valid:
-		return
-
-	var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-	var target_pos: Vector2 = _game_board.get_card_global_center(target)
-	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
-		return
-
-	var preview: Dictionary = match_manager.preview_attack(attacker, target)
-	var element: Constants.ElementType = preview["element"]
-	var arrows: Array[Dictionary] = []
-	# Per-creature hit list, parallel to the tracers: drives the red/green square highlights and
-	# the large floating preview numbers. Each: { creature, pos, amount, is_heal }.
-	var hits: Array[Dictionary] = []
-
-	# Heals use the green HEAL color and show the capped (over-heal-trimmed) amount;
-	# immune hits draw a 0-damage line (the overlay omits the number) so the player
-	# still sees "no effect". This also covers ROTBORN transmuting poison into healing.
-	if preview.get("is_heal", false):
-		arrows.append({
-			"from_global": attacker_pos, "to_global": target_pos,
-			"damage": preview["dealt"], "element": Constants.ElementType.HEAL,
-		})
-		hits.append({"creature": target, "pos": target_pos, "amount": preview["dealt"], "is_heal": true})
-		_apply_hover_preview(arrows, hits)
-		return
-
-	# MOMENTUM redistributes a killing blow's overkill onto the next creature(s) instead
-	# of wasting it, so resolve the chain first. When it carries the overkill onward we
-	# keep the primary tracer capped to the killing amount (the hops below show where the
-	# rest lands); without a chain the overkill is simply wasted.
-	var momentum_chain: Array[Dictionary] = []
-	if attacker.has_keyword(&"MOMENTUM") and preview.get("kills", false) and preview.get("overkill", 0) > 0:
-		var killed_pos: Dictionary = match_manager.board_state.find_card_position(target)
-		momentum_chain = EffectMomentum.preview_chain(
-			attacker, target, preview["overkill"], match_manager.board_state, killed_pos
-		)
-
-	# Primary tracer. Show the full post-resist damage including wasted overkill so a low
-	# number reads as resistance (a real reduction) rather than the target merely being low
-	# on HP — an attack of 6 into a 2-HP creature shows 6, not 2. The exception is a MOMENTUM
-	# chain, which consumes the overkill onward, so its primary stays capped to what lands here.
-	var primary_damage: int = preview["dealt"] if not momentum_chain.is_empty() else preview["damage"]
-	arrows.append({
-		"from_global": attacker_pos, "to_global": target_pos,
-		"damage": primary_damage, "element": element,
-	})
-	hits.append({"creature": target, "pos": target_pos, "amount": primary_damage, "is_heal": false, "element": element})
-
-	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
-	# SPLASH derives from the full post-resist damage, not the capped landed amount.
-	var full_dmg: int = preview["damage"]
-	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
-		var splash_damage: int = int(full_dmg / 2.0)
-		if splash_damage > 0:
-			for adj: TCGCardInstance in match_manager.board_state.get_adjacent_creatures(target):
-				var adj_pos: Vector2 = _game_board.get_card_global_center(adj)
-				if adj_pos != Vector2.ZERO:
-					arrows.append({
-						"from_global": target_pos, "to_global": adj_pos,
-						"damage": splash_damage, "element": element,
-					})
-					hits.append({"creature": adj, "pos": adj_pos, "amount": splash_damage, "is_heal": false, "element": element})
-
-	# MOMENTUM preview — draw the chain hops resolved above.
-	var hop_from: Vector2 = target_pos
-	for hop: Dictionary in momentum_chain:
-		var hop_target: TCGCardInstance = hop.get("target")
-		if hop_target == null:
-			continue
-		var hop_to: Vector2 = _game_board.get_card_global_center(hop_target)
-		if hop_to == Vector2.ZERO:
-			continue
-		var hop_damage: int = hop.get("damage", 0)
-		arrows.append({
-			"from_global": hop_from, "to_global": hop_to,
-			"damage": hop_damage, "element": element,
-		})
-		hits.append({"creature": hop_target, "pos": hop_to, "amount": hop_damage, "is_heal": false, "element": element})
-		hop_from = hop_to
-
-	_apply_hover_preview(arrows, hits)
-
-## Pushes the computed hover preview to the overlays: translucent tracers, plus a red (damage) or
-## green (healing) square highlight and a large element-/heal-coloured floating number on every
-## affected creature. The square highlights override the resting attack-selection highlights and
-## are recorded so _clear_hover_damage_preview can restore them when the hover moves or ends.
-func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) -> void:
-	_attack_arrows_overlay.set_preview_arrows(arrows)
-	var number_entries: Array[Dictionary] = []
-	for hit: Dictionary in hits:
-		var creature: TCGCardInstance = hit["creature"]
-		if creature == null:
-			continue
-		var is_heal: bool = hit["is_heal"]
-		# Square highlight: green whenever the net result is healing (HEAL element on the living,
-		# ROTBORN poison transmute, or any future damage→heal interaction), red whenever damage is
-		# being applied — even when resistances/shields trim it to 0.
-		_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
-		_hover_highlight_overrides.append(creature)
-		# Floating number — green "+N" for healing, the element's combat-text colour for damage.
-		# Mirrors the real damage/heal numbers so a hover reads exactly like the committed hit.
-		var amount: int = hit["amount"]
-		if amount > 0:
-			if is_heal:
-				number_entries.append({"global_pos": hit["pos"], "text": "+%d" % amount, "color": Color("#44FF44")})
-			else:
-				var hit_element: Constants.ElementType = hit["element"]
-				number_entries.append({"global_pos": hit["pos"], "text": "-%d" % amount,
-					"color": _get_floating_text_color(hit_element)})
-	if _floating_combat_text != null:
-		_floating_combat_text.set_preview_text(number_entries)
-
-func _clear_hover_damage_preview() -> void:
-	# During the end-of-combat arrow preview there is no per-creature hover preview active, but the
-	# summed face-damage number lives in the same preview-text channel. Hover-exit fires constantly as
-	# the mouse crosses slots, so bail out here rather than wipe that number every time the mouse moves.
-	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
-		return
-	if _attack_arrows_overlay != null:
-		_attack_arrows_overlay.clear_preview_arrows()
-	if _floating_combat_text != null:
-		_floating_combat_text.clear_preview_text()
-	_restore_hover_highlight_overrides()
-
-## Restores every slot the hover preview recolored back to its resting attack-selection
-## highlight. Only meaningful while an attacker is selected (the only state that paints hover
-## previews); in any other state the next transition rebuilds highlights from scratch, so we
-## simply drop the bookkeeping.
-func _restore_hover_highlight_overrides() -> void:
-	if _hover_highlight_overrides.is_empty():
-		return
-	# Resting highlight to fall back to, per the state that painted the override. Attacker selection
-	# and special targeting each have their own base; in any other state the next transition rebuilds
-	# highlights wholesale, so an empty map (→ "none") is fine.
-	var base_map: Dictionary = {}
-	if match_manager != null and match_manager.board_state != null:
-		if selected_attacker != null and interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED:
-			base_map = _base_attack_highlight_map(selected_attacker)
-		elif interaction_state == InteractionState.PLAY_CHOOSING_TARGET and _selected_card != null \
-				and _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
-			base_map = _base_special_highlight_map(_selected_card.definition)
-	for creature: TCGCardInstance in _hover_highlight_overrides:
-		if creature == null:
-			continue
-		_game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
-	_hover_highlight_overrides.clear()
-
-## Resting highlight type each creature carries while `card_def` (a special) is being aimed,
-## mirroring _highlight_special_targets_by_type (enemy foes red, ally/heal/buff friendlies green,
-## AoE hits the whole side, single/splash drop untargetables) WITHOUT touching face squares — so the
-## special hover preview can restore a creature's base colour when the hover moves or clears.
-func _base_special_highlight_map(card_def: CardDefinition) -> Dictionary:
-	var map: Dictionary = {}
-	var tt: Constants.SpecialTarget = card_def.special_target_type
-	var aoe: bool = SpecialResolver.is_aoe(tt)
-	if SpecialResolver.highlights_enemy_creatures(tt):
-		var foes: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
-		for c: TCGCardInstance in (foes if aoe else _targetable(foes)):
-			map[c] = "valid_target"
-	if SpecialResolver.highlights_ally_creatures(tt):
-		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-		for c: TCGCardInstance in (allies if aoe else _targetable(allies)):
-			map[c] = "heal_living"
-	return map
-
-## Computes the resting highlight type each creature should carry while `attacker` is selected,
-## mirroring _highlight_attacker_and_targets (selected attacker, valid targets, HEAL allies, other
-## attackers) WITHOUT its combat-log/graveyard side effects — so the hover preview can restore a
-## creature's base colour cheaply on every hover move. Creatures absent from the map are unpainted.
-func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
-	var map: Dictionary = {}
-	map[attacker] = "selected"
-	var atk_element: Constants.ElementType = attacker.get_active_element()
-	for target: TCGCardInstance in match_manager.board_state.get_valid_targets(attacker, true):
-		if atk_element == Constants.ElementType.HEAL and not target.is_undead():
-			map[target] = "heal_living"
-		else:
-			map[target] = "valid_target"
-	# HEAL element also paints friendly creatures (green for the living, red for undead).
-	if atk_element == Constants.ElementType.HEAL:
-		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
-			if ally == attacker or not ally.is_alive():
-				continue
-			map[ally] = "valid_target" if ally.is_undead() else "heal_living"
-	# Other ready attackers keep their selectable paint (yellow plain / light-blue ability) — applied
-	# last so it wins over any heal-ally paint, exactly as the final loop in _highlight_attacker_and_targets.
-	for other: TCGCardInstance in _get_player_attackers():
-		if other != attacker:
-			map[other] = _attacker_highlight_type(other)
-	return map
-
-## Draws translucent preview tracer(s) from the caster's identity square to every creature (or
-## face) the selected special would affect — single target, splash spread, or whole-side AoE.
-## Shared by single-player / host (live match board) and the multiplayer client (snapshot board);
-## the caller passes the board state and which side is casting. Tracers originate from the player
-## square exactly like the committed special-damage arrows do.
-func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstance,
-		board_state: TCGBoardState, caster_is_player: bool) -> void:
-	_clear_hover_damage_preview()
-	if _attack_arrows_overlay == null or card == null or board_state == null:
-		return
-	var entries: Array[Dictionary] = SpecialResolver.get_targeting_preview(
-		card.definition, hovered, board_state, caster_is_player)
-	if entries.is_empty():
-		return
-	var origin: Vector2 = _game_board.get_identity_global_center(caster_is_player)
-	if origin == Vector2.ZERO:
-		return
-	var default_element: Constants.ElementType = _special_preview_element(card)
-
-	# Per-creature damage/heal outcome (host / single-player only — a live match manager is needed to
-	# resolve the square-highlight restoration). Lets each affected creature get a green (heal) or
-	# element-coloured (damage) tracer, a red/green square, and a floating number — the same treatment
-	# the creature-attack hover uses. Viewers keep the simpler single-colour tracers below.
-	var preview_by_creature: Dictionary = {}
-	if not is_viewer:
-		for p: Dictionary in SpecialResolver.get_special_preview(card.definition, hovered, board_state, caster_is_player):
-			if not p.get("face", false) and p.has("creature"):
-				preview_by_creature[p["creature"]] = p
-
-	var arrows: Array[Dictionary] = []
-	var number_entries: Array[Dictionary] = []
-	for entry: Dictionary in entries:
-		var to_pos: Vector2
-		var tracer_element: Constants.ElementType = default_element
-		if entry.get("face", false):
-			to_pos = _game_board.get_identity_global_center(bool(entry["is_player"]))
-			if to_pos == Vector2.ZERO:
-				continue
-		else:
-			var creature: TCGCardInstance = entry["creature"] as TCGCardInstance
-			to_pos = _game_board.get_card_global_center(creature)
-			if to_pos == Vector2.ZERO:
-				continue
-			if preview_by_creature.has(creature):
-				var hit: Dictionary = preview_by_creature[creature]
-				if hit.get("is_buff", false):
-					# Buff special: green tracer (default_element is already HEAL for ally buffs) and a
-					# green square, with one stat-coloured "+N" token per buffed stat (multiple tokens
-					# for multi-stat buffs like Iron Chef / War Drums). Untracked stats show no token.
-					_game_board.highlight_valid_targets([creature], "heal_living")
-					_hover_highlight_overrides.append(creature)
-					var buff_segments: Array[Dictionary] = _buff_preview_segments(hit["buffs"])
-					if not buff_segments.is_empty():
-						number_entries.append({"global_pos": to_pos, "segments": buff_segments})
-				else:
-					var is_heal: bool = hit["is_heal"]
-					var hit_element: Constants.ElementType = hit.get("element", default_element)
-					tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
-					# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
-					# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
-					_game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
-					_hover_highlight_overrides.append(creature)
-					var amount: int = hit["amount"]
-					if amount > 0:
-						if is_heal:
-							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
-						else:
-							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": _get_floating_text_color(hit_element)})
-		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element})
-	if not arrows.is_empty():
-		_attack_arrows_overlay.set_preview_arrows(arrows)
-	if _floating_combat_text != null and not number_entries.is_empty():
-		_floating_combat_text.set_preview_text(number_entries)
-
-## Tracer color for a special preview: beneficial (ally / self) specials read green (HEAL); all
-## others use the special's own attack element so the preview matches the committed damage arrow.
-func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
-	var tt: Constants.SpecialTarget = card.definition.special_target_type
-	if tt in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.SINGLE_ALLY,
-			Constants.SpecialTarget.SPLASH_ALLY, Constants.SpecialTarget.SELF_PLAYER]:
-		return Constants.ElementType.HEAL
-	# A SPECIAL card's element lives on its special_ability — NOT attack_ability — so reading it
-	# via get_active_element() (which resolves through attack/defense abilities) always fell back
-	# to PHYSICAL/tan. Read the special's own ability element so the tracer matches the card data.
-	var special_ability: CardAbility = card.definition.get_special_ability()
-	if special_ability != null:
-		return special_ability.element
-	return Constants.ElementType.PHYSICAL
-
-## Previews what equipping the selected gear onto the hovered creature would grant: a tracer from the
-## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,
-## anything else white) for every stat the gear boosts — several tokens at once for multi-stat gear.
-## A MAX_HEAL consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
-## a poison "-N" on the enemy it's thrown at. No-op (and clears) when the hovered square isn't a legal
-## equip target. Host / single-player only (the hover dispatch already excludes viewers).
-func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
-	_clear_hover_damage_preview()
-	if _attack_arrows_overlay == null or _selected_card == null or creature == null:
-		return
-	if not creature.is_alive() or creature.gear_equipped_this_turn or creature.is_untargetable():
-		return
-	var gear_def: CardDefinition = _selected_card.definition
-	var ga: CardAbility = gear_def.get_gear_ability()
-	var is_poison_potion: bool = gear_def.subclass.to_lower() == "potion" \
-		and ga != null and ga.element == Constants.ElementType.POISON
-	# Gear equips onto the player's own creatures; only an offensive poison potion may target an enemy
-	# (mirrors _highlight_equip_targets / the equip click handler).
-	if not creature.controller_is_player and not is_poison_potion:
-		return
-
-	var origin: Vector2 = _game_board.get_identity_global_center(true)
-	var to_pos: Vector2 = _game_board.get_card_global_center(creature)
-	if origin == Vector2.ZERO or to_pos == Vector2.ZERO:
-		return
-
-	var tracer_element: Constants.ElementType = Constants.ElementType.HEAL
-	var segments: Array[Dictionary] = []
-	if is_poison_potion:
-		# Offensive consumable: poison-coloured "-N" for the stacks it applies to the target.
-		tracer_element = Constants.ElementType.POISON
-		var stacks: int = ga.damage_modifier if ga != null else 0
-		if stacks > 0:
-			segments.append({"text": "-%d" % stacks, "color": _get_floating_text_color(Constants.ElementType.POISON)})
-	else:
-		# Stat buffs come straight off the gear's Stats section (+ any gear-ability health_modifier).
-		var buff_list: Array = _gear_buff_list(gear_def)
-		# A spell-damage potion grants its damage_modifier only while the holder attacks with the
-		# SPELL type — mirror that gate (see TCGCardInstance.get_effective_attack) so the preview
-		# only promises the +N when the target is actually a spell attacker in its active stance.
-		if ga != null and ga.attack_type == Constants.AttackType.SPELL and ga.damage_modifier > 0 \
-				and creature.get_active_attack_type() == Constants.AttackType.SPELL:
-			buff_list.append({"stat": "attack", "amount": ga.damage_modifier})
-		segments = _buff_preview_segments(buff_list)
-		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".
-		if ga != null and ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
-			var heal_amt: int = ga.damage_modifier
-			if creature.has_keyword(&"CHEF_MASTERY"):
-				heal_amt *= 2
-			segments.append({"text": "+%d" % heal_amt, "color": Color("#44FF44")})
-
-	var arrows: Array[Dictionary] = [
-		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]
-	_attack_arrows_overlay.set_preview_arrows(arrows)
-	if _floating_combat_text != null and not segments.is_empty():
-		var number_entries: Array[Dictionary] = [{"global_pos": to_pos, "segments": segments}]
-		_floating_combat_text.set_preview_text(number_entries)
-
-## The stat buffs a gear card grants its holder, drawn from the gear's Stats section plus any
-## health_modifier on its gear ability (the same sources _apply_gear_stat_bonuses uses). Each entry
-## is { stat, amount } for _buff_preview_segments; only non-zero stats are listed.
-func _gear_buff_list(gear_def: CardDefinition) -> Array:
-	var list: Array = []
-	if gear_def.attack != 0:
-		list.append({"stat": "attack", "amount": gear_def.attack})
-	if gear_def.defense != 0:
-		list.append({"stat": "defense", "amount": gear_def.defense})
-	if gear_def.speed != 0:
-		list.append({"stat": "speed", "amount": gear_def.speed})
-	var hp_gain: int = gear_def.hp
-	var ga: CardAbility = gear_def.get_gear_ability()
-	if ga != null and ga.health_modifier != 0:
-		hp_gain += ga.health_modifier
-	if hp_gain != 0:
-		list.append({"stat": "hp", "amount": hp_gain})
-	return list
 
 func _on_hand_hovered(hand_index: int) -> void:
 	if is_viewer:
@@ -3575,7 +2840,7 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset)
 
 # ---------------------------------------------------------------------------
-# Sandbox dev mode — command dispatch + debug menus
+# Sandbox dev mode — command dispatch (the tools themselves live in BattleSandboxController)
 # ---------------------------------------------------------------------------
 
 ## Dispatches a dev-console command typed into the combat log. Unknown commands are echoed back as a
@@ -3583,1495 +2848,6 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 func _on_dev_command(command: String) -> void:
 	match command.strip_edges().to_lower():
 		"sandbox":
-			_toggle_sandbox_mode()
+			_sandbox.toggle_sandbox_mode()
 		_:
 			_combat_log.add_event("DEBUG: unknown command \"%s\"" % command, "warning", "debug")
-
-## Toggles sandbox mode for this match. Gated: Dev Tools must be on, and it is never allowed on a
-## multiplayer client (a guest / spectator viewer) — the host runs a real match so it's fine there.
-func _toggle_sandbox_mode() -> void:
-	if not DevTools.is_button_visible():
-		_combat_log.add_event("DEBUG: sandbox requires Dev Tools to be enabled (Mods → Dev Tools)", "warning", "debug")
-		return
-	if is_viewer:
-		_combat_log.add_event("DEBUG: sandbox is unavailable on a multiplayer client", "warning", "debug")
-		return
-	sandbox_mode = not sandbox_mode
-	if sandbox_mode:
-		_ensure_sandbox_menus()
-		_suppress_rewards_for_sandbox()
-		_combat_log.add_event(
-			"DEBUG: Sandbox ON — Ctrl+Click: a creature slot to spawn/edit, your deck to add to hand, "
-			+ "a graveyard to resurrect, your face to edit the player square, the enemy face to toggle AI",
-			"warning", "debug")
-	else:
-		_close_debug_menus()
-		_combat_log.add_event("DEBUG: Sandbox OFF", "warning", "debug")
-
-## Once sandbox is engaged, this match must not pay out or record stats (mirroring the old dedicated
-## Sandbox mode) so the dev tool can't farm doubloons or pollute lifetime stats. The effect sticks
-## for the rest of the match even if sandbox is later toggled back off.
-func _suppress_rewards_for_sandbox() -> void:
-	if _sandbox_used:
-		return
-	_sandbox_used = true
-	reward_provider = Callable()
-	is_campaign_mode = false
-	tournament_active = false
-
-## Builds the debug overlays the first time sandbox is enabled (deferred so an ordinary match never
-## pays the cost — the spawn / hand-add card browsers are themselves built lazily on first open).
-func _ensure_sandbox_menus() -> void:
-	if _debug_bg_catcher != null:
-		return
-
-	_debug_bg_catcher = ColorRect.new()
-	_debug_bg_catcher.color = Color(0, 0, 0, 0.3)
-	_debug_bg_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_debug_bg_catcher.visible = false
-	_debug_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	_debug_bg_catcher.gui_input.connect(_on_debug_bg_catcher_input)
-	add_child(_debug_bg_catcher)
-
-	_debug_spawn_menu = _DebugSpawnMenu.new()
-	_debug_spawn_menu.visible = false
-	_debug_spawn_menu.creature_spawn_requested.connect(_on_debug_spawn_requested)
-	_debug_spawn_menu.closed.connect(_close_debug_menus)
-	add_child(_debug_spawn_menu)
-
-	_debug_creature_editor = _DebugCreatureEditor.new()
-	_debug_creature_editor.visible = false
-	_debug_creature_editor.creature_edited.connect(_on_creature_edited)
-	_debug_creature_editor.creature_destroyed.connect(_on_creature_destroyed)
-	_debug_creature_editor.closed.connect(_close_debug_menus)
-	add_child(_debug_creature_editor)
-
-	_debug_hand_add_menu = _DebugHandAddMenu.new()
-	_debug_hand_add_menu.visible = false
-	_debug_hand_add_menu.card_to_hand_requested.connect(_on_debug_hand_add_requested)
-	_debug_hand_add_menu.closed.connect(_close_debug_menus)
-	add_child(_debug_hand_add_menu)
-
-	_debug_player_editor = _DebugPlayerEditor.new()
-	_debug_player_editor.visible = false
-	_debug_player_editor.player_edited.connect(_on_player_edited)
-	_debug_player_editor.profile_picture_chosen.connect(_on_player_profile_chosen)
-	_debug_player_editor.closed.connect(_close_debug_menus)
-	add_child(_debug_player_editor)
-
-func _open_debug_menu_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-	if creature == null:
-		_show_debug_spawn_menu(slot_index, is_front_row, is_player)
-	else:
-		_show_debug_creature_editor(creature)
-
-func _show_debug_spawn_menu(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-	debug_menu_open = true
-	_debug_bg_catcher.visible = true
-	_debug_spawn_menu.open_for_slot(slot_index, is_front_row, is_player)
-
-func _show_debug_creature_editor(creature: TCGCardInstance) -> void:
-	debug_menu_open = true
-	_debug_bg_catcher.visible = true
-	_debug_creature_editor.open_for_creature(creature)
-
-func _show_debug_hand_add_menu() -> void:
-	_ensure_sandbox_menus()
-	debug_menu_open = true
-	_debug_bg_catcher.visible = true
-	_debug_hand_add_menu.open()
-
-## Sandbox: edit the player's identity square (name, profile picture, current & max HP).
-func _show_debug_player_editor() -> void:
-	_ensure_sandbox_menus()
-	debug_menu_open = true
-	_debug_bg_catcher.visible = true
-	var current_name: String = _game_board.get_side_name(true)
-	var current_hp: int = match_manager.board_state.get_hp(true)
-	var max_hp: int = match_manager.board_state.get_max_hp(true)
-	_debug_player_editor.open_for_player(current_name, current_hp, max_hp)
-
-## Sandbox: the enriched graveyard viewer. Lists every card in the clicked graveyard and adds
-## the Necromancy / Regrowth resurrect buttons on top (which side it respawns to is remembered
-## in _conjure_source_is_player).
-func _show_sandbox_graveyard_menu(is_player: bool) -> void:
-	if match_manager == null or match_manager.board_state == null:
-		return
-	var card_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in match_manager.board_state.get_graveyard(is_player):
-		card_defs.append(card.definition)
-	_conjure_source_is_player = is_player
-	_graveyard_action_is_recycle = false
-	_conjure_bg_catcher.visible = true
-	_conjure_menu.open_for_sandbox(card_defs, is_player)
-
-func _on_debug_bg_catcher_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var popup: Control = null
-		if _debug_spawn_menu.visible:
-			popup = _debug_spawn_menu
-		elif _debug_creature_editor.visible:
-			popup = _debug_creature_editor
-		elif _debug_hand_add_menu.visible:
-			popup = _debug_hand_add_menu
-		elif _debug_player_editor.visible:
-			popup = _debug_player_editor
-		if popup == null or not popup.get_global_rect().has_point(event.global_position):
-			_close_debug_menus()
-			accept_event()
-
-func _close_debug_menus() -> void:
-	debug_menu_open = false
-	if _debug_bg_catcher != null:
-		_debug_bg_catcher.visible = false
-	if _debug_spawn_menu != null:
-		_debug_spawn_menu.visible = false
-	if _debug_creature_editor != null:
-		_debug_creature_editor.visible = false
-	if _debug_hand_add_menu != null:
-		_debug_hand_add_menu.visible = false
-	if _debug_player_editor != null:
-		_debug_player_editor.visible = false
-
-func _on_debug_spawn_requested(card_def: CardDefinition, slot: int, is_front: bool, is_player: bool) -> void:
-	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, is_player)
-	instance.creature_state = Constants.CreatureState.AWAKE
-	instance.turns_until_active = 0
-
-	var row: Constants.BoardRow = Constants.BoardRow.FRONT if is_front else Constants.BoardRow.BACK
-	var placed: bool = match_manager.board_state.place_creature(instance, row, slot, is_player)
-	if not placed:
-		_combat_log.add_event("DEBUG: Cannot spawn there — slot occupied or invalid", "warning", "debug")
-		return
-
-	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Spawned %s at %s row slot %d" % [
-		_cdef(card_def), "front" if is_front else "back", slot], "warning", "debug")
-	_close_debug_menus()
-
-func _on_debug_hand_add_requested(card_def: CardDefinition) -> void:
-	var instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
-	match_manager.board_state.get_hand(true).append(instance)
-	# refresh_full_board() repaints slots/identity/deck counts but NOT the hand — the hand is a
-	# separate area. Without _refresh_hand() the card lands in the data but never shows on screen,
-	# so the sandbox add appears to do nothing.
-	_refresh_hand()
-	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Added %s to hand" % _cdef(card_def), "warning", "debug")
-	_close_debug_menus()
-
-## Sandbox player editor: apply the edited name and HP to the player's identity square.
-## The profile picture is applied live as it's picked (see _on_player_profile_chosen), so the
-## menu stays open while the player tweaks the rest. The Apply button closes the menu.
-func _on_player_edited(new_name: String, current_hp: int, max_hp: int) -> void:
-	max_hp = maxi(max_hp, 1)
-	current_hp = clampi(current_hp, 0, max_hp)
-	match_manager.board_state.set_max_hp(true, max_hp)
-	match_manager.board_state.set_hp(true, current_hp)
-	if new_name.strip_edges() != "":
-		_game_board.set_side_identity(true, new_name, &"")
-	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Player square updated (%d/%d HP)" % [current_hp, max_hp], "warning", "debug")
-	_close_debug_menus()
-
-## Sandbox player editor: a profile-picture card was picked — apply its art to the player square
-## immediately, leaving the editor open for further tweaks.
-func _on_player_profile_chosen(card_def: CardDefinition) -> void:
-	_game_board.set_side_identity(true, "", card_def.id)
-
-## Sandbox: resurrect the chosen graveyard card back onto its graveyard's side of the board, as
-## Undead (Necromancy) or Living (Regrowth). Removes the matching instance from that graveyard and
-## spawns a fresh, awake copy in the first empty slot of the correct row (Icons → back, Minions →
-## front). Gear / Specials can't be resurrected as creatures.
-func _on_sandbox_resurrect(card_def: CardDefinition, as_undead: bool) -> void:
-	if match_manager == null or match_manager.board_state == null:
-		return
-	var board: TCGBoardState = match_manager.board_state
-	var side_is_player: bool = _conjure_source_is_player
-	var cc: Constants.CardClass = card_def.card_class
-	if cc != Constants.CardClass.ICON and cc != Constants.CardClass.MINION:
-		_combat_log.add_event("DEBUG: Only Icons and Minions can be resurrected", "warning", "debug")
-		return
-	var row: Constants.BoardRow = Constants.BoardRow.FRONT if cc == Constants.CardClass.MINION else Constants.BoardRow.BACK
-	var slot: int = board.get_first_empty_slot(side_is_player, row)
-	if slot < 0:
-		_combat_log.add_event("DEBUG: No empty %s slot to resurrect into" % ("front" if row == Constants.BoardRow.FRONT else "back"), "warning", "debug")
-		return
-
-	# Pull the matching instance out of that graveyard (defensive: skip if it's already gone).
-	var graveyard: Array[TCGCardInstance] = board.get_graveyard(side_is_player)
-	var found: int = -1
-	for i: int in range(graveyard.size()):
-		if graveyard[i].definition.id == card_def.id:
-			found = i
-			break
-	if found >= 0:
-		graveyard.remove_at(found)
-
-	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, side_is_player)
-	# Flag the override so is_undead() / get_effective_living_type() honor the raised state — without
-	# this, both fall back to the definition's living type and a Living creature raised via Necromancy
-	# stays Living.
-	inst._living_type_overridden = true
-	inst.current_living_type = Constants.LivingType.UNDEAD if as_undead else Constants.LivingType.LIVING
-	inst.creature_state = Constants.CreatureState.AWAKE
-	inst.turns_until_active = 0
-	if not board.place_creature(inst, row, slot, side_is_player):
-		_combat_log.add_event("DEBUG: Couldn't place the resurrected creature", "warning", "debug")
-		return
-
-	var who: String = "your" if side_is_player else "the opponent's"
-	var verb: String = "Necromancy (Undead)" if as_undead else "Regrowth (Living)"
-	_combat_log.add_event("DEBUG: %s — raised %s on %s side" % [verb, _cdef(card_def), who], "warning", "debug")
-	_close_conjure_menu()
-	_game_board.refresh_full_board()
-
-func _on_creature_edited() -> void:
-	_game_board.refresh_full_board()
-	_close_debug_menus()
-
-func _on_creature_destroyed(creature: TCGCardInstance) -> void:
-	match_manager.board_state.move_to_graveyard(creature)
-	_game_board.refresh_full_board()
-	_combat_log.add_event("DEBUG: Destroyed %s" % _cname(creature), "warning", "debug")
-	_close_debug_menus()
-
-## Lays a sandbox card-browser popup out as a left filter column (20%) + the card grid (80%),
-## mirroring the deck builder's side-filter layout: the wide top filter bar wasted vertical space,
-## so it is lifted into a narrow, scrollable left column as a vertical stack while the card grid
-## fills the rest. Inserts a content HBox just above `trailing` in `root`, then reparents the
-## browser's own filter bar into the left column. `browser` must already be seeded (set_card_source)
-## — adding it to the tree here triggers its _ready, which builds the filter bar this lifts out.
-static func _install_side_filter_layout(root: VBoxContainer, browser: CardBrowserController, trailing: Control) -> void:
-	var content := HBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
-	root.add_child(content)
-	root.move_child(content, trailing.get_index())  # slot the content row in just above `trailing`
-
-	# Left 20% filter column — a scroll so the vertical filter stack never overflows the popup.
-	var filter_scroll := ScrollContainer.new()
-	filter_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	filter_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	filter_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	filter_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	filter_scroll.size_flags_stretch_ratio = 0.2
-	content.add_child(filter_scroll)
-
-	# The browser (card grid) fills the remaining 80%. Adding it to the tree builds its filter bar.
-	browser.size_flags_stretch_ratio = 0.8
-	content.add_child(browser)
-
-	# Lift the browser's own filter bar into the left column, switched to a vertical stack.
-	browser.set_filter_bar_vertical(true)
-	var bar: Control = browser.get_filter_bar_container()
-	if bar != null:
-		var bar_parent: Node = bar.get_parent()
-		if bar_parent != null:
-			bar_parent.remove_child(bar)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		filter_scroll.add_child(bar)
-
-# ---------------------------------------------------------------------------
-# Inner class: Conjure Minion select menu
-# ---------------------------------------------------------------------------
-
-## Modal popup that lists the cards in a chosen graveyard. It has two modes:
-##   • RESURRECT — opened when a GRAVE_ROB attacker (e.g. Conjurer Michael) "attacks" a graveyard;
-##     lists only the conjurable minions and picking one resurrects it.
-##   • VIEW — opened by simply clicking a graveyard at any other time; lists every card in it as a
-##     read-only inspection view where clicking a card does nothing.
-## Reuses CardBrowserController for the card grid, seeded via set_card_source — so it never
-## instantiates the full 400+ card catalogue. A Back button closes the menu (in RESURRECT mode
-## without spending the attack, letting Michael switch and attack normally instead).
-class _ConjureSelectMenu extends PanelContainer:
-	signal creature_chosen(card_def: CardDefinition)
-	signal back_pressed
-	## Re-emitted from the embedded browser so the parent controller can drive a full-viewport
-	## preview overlay (positioned in viewport space, never clipped) instead of one nested here.
-	signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
-	signal card_hover_exited
-	## Sandbox enriched-viewer resurrection of the selected card: as_undead=true → Necromancy,
-	## false → Regrowth (Living).
-	signal resurrect_requested(card_def: CardDefinition, as_undead: bool)
-
-	var _card_browser: CardBrowserController = null
-	var _vbox: VBoxContainer = null
-	var _back_btn: Button = null
-	var _empty_label: Label = null
-	var _title_label: Label = null
-	var _pending_defs: Array[CardDefinition] = []
-	## When true the popup is a read-only graveyard view: clicking a card does nothing.
-	var _view_only: bool = false
-	## Sandbox enriched viewer: clicking a card selects it (rather than resolving) and the
-	## Necromancy / Regrowth buttons resurrect that selection.
-	var _sandbox_mode_view: bool = false
-	var _selected_def: CardDefinition = null
-	var _button_row: HBoxContainer = null
-	var _necro_btn: Button = null
-	var _regrow_btn: Button = null
-	var _selected_label: Label = null
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_style()
-		_build_layout()
-
-	func _apply_style() -> void:
-		# Shared framed-popup look, but with the undead-purple border that matches the conjure
-		# highlight (the sandbox spawn/hand/player popups use the gold default).
-		MenuStyle.apply_popup_panel(self, Color(0.6, 0.2, 0.9, 0.85))
-
-	func _build_layout() -> void:
-		set_anchors_preset(Control.PRESET_CENTER)
-
-		_vbox = VBoxContainer.new()
-		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_vbox.add_theme_constant_override("separation", 6)
-		add_child(_vbox)
-
-		_title_label = Label.new()
-		_title_label.text = "Conjure Minion — choose a creature to raise"
-		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_title_label.add_theme_font_size_override("font_size", 15)
-		_title_label.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
-		_vbox.add_child(_title_label)
-
-		# Sandbox enriched-viewer action row: resurrect the selected card as Undead or Living.
-		# Hidden in every non-sandbox mode (RESURRECT / RECYCLE / VIEW).
-		_button_row = HBoxContainer.new()
-		_button_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		_button_row.add_theme_constant_override("separation", 10)
-		_button_row.visible = false
-		_vbox.add_child(_button_row)
-
-		# The buttons are enabled only while a creature is selected (see _update_sandbox_buttons),
-		# so _selected_def is guaranteed non-null when either fires.
-		_necro_btn = Button.new()
-		_necro_btn.text = "↑ Necromancy (raise Undead)"
-		_necro_btn.disabled = true
-		_necro_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, true))
-		_button_row.add_child(_necro_btn)
-
-		_regrow_btn = Button.new()
-		_regrow_btn.text = "↑ Regrowth (raise Living)"
-		_regrow_btn.disabled = true
-		_regrow_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, false))
-		_button_row.add_child(_regrow_btn)
-
-		_selected_label = Label.new()
-		_selected_label.text = "Select a card to resurrect"
-		_selected_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_selected_label.add_theme_font_size_override("font_size", 12)
-		_selected_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
-		_selected_label.visible = false
-		_vbox.add_child(_selected_label)
-
-		# Shown when the graveyard somehow has no cards (defensive — the menu is normally only
-		# opened when at least one exists).
-		_empty_label = Label.new()
-		_empty_label.text = "No minions to raise."
-		_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_empty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
-		_empty_label.visible = false
-		_vbox.add_child(_empty_label)
-
-		# Back button stays last in the VBox; the browser is inserted above it on first open.
-		_back_btn = Button.new()
-		_back_btn.text = "← Back (keep attack)"
-		_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_back_btn.pressed.connect(func() -> void: back_pressed.emit())
-		_vbox.add_child(_back_btn)
-
-	## RESURRECT mode: (re)builds the browser seeded with the graveyard's conjurable minions, then
-	## shows the menu centered. defs holds the CardDefinitions of every minion in the graveyard.
-	func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
-		_view_only = false
-		_sandbox_mode_view = false
-		_title_label.text = "Conjure Minion — choose a creature to raise"
-		_empty_label.text = "No minions to raise."
-		_back_btn.text = "← Back (keep attack)"
-		_show_with_defs(defs)
-
-	## RECYCLE mode: (re)builds the browser seeded with the graveyard's recyclable cards, then shows
-	## the menu centered. include_special distinguishes the stronger Re-use (gear + special) from the
-	## plain Recycle (gear only) in the title text. defs holds every recyclable CardDefinition.
-	func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, include_special: bool = false) -> void:
-		_view_only = false
-		_sandbox_mode_view = false
-		var verb: String = "Re-use" if include_special else "Recycle"
-		_title_label.text = "%s — choose a card to return to hand" % verb
-		_empty_label.text = "No cards to %s." % verb.to_lower()
-		_back_btn.text = "← Back (keep attack)"
-		_show_with_defs(defs)
-
-	## VIEW mode: (re)builds the browser with every card in the graveyard for read-only inspection,
-	## then shows the menu centered. Clicking a card does nothing in this mode.
-	func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void:
-		_view_only = true
-		_sandbox_mode_view = false
-		_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
-		_empty_label.text = "Graveyard is empty."
-		_back_btn.text = "← Close"
-		_show_with_defs(defs)
-
-	## SANDBOX mode: every card in the graveyard, with the Necromancy / Regrowth resurrect buttons
-	## active. Clicking a card selects it; the buttons resurrect that selection.
-	func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> void:
-		_view_only = false
-		_sandbox_mode_view = true
-		_selected_def = null
-		_title_label.text = "Graveyard (Sandbox) — pick a card, then resurrect it"
-		_empty_label.text = "Graveyard is empty."
-		_back_btn.text = "← Close"
-		_update_sandbox_buttons()
-		_show_with_defs(defs)
-
-	## Shared open path: seeds the browser with defs and centers the menu over the viewport.
-	func _show_with_defs(defs: Array[CardDefinition]) -> void:
-		_pending_defs = defs
-		_empty_label.visible = defs.is_empty()
-		# The resurrect action row + its hint label belong to the sandbox viewer only.
-		_button_row.visible = _sandbox_mode_view and not defs.is_empty()
-		_selected_label.visible = _sandbox_mode_view and not defs.is_empty()
-		if _card_browser == null:
-			_ensure_browser()  # builds from _pending_defs (set before the browser enters the tree)
-		else:
-			_card_browser.set_card_source(defs)
-		if _card_browser != null:
-			_card_browser.visible = not defs.is_empty()
-
-		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.55, vp_size.y * 0.65)
-		size = custom_minimum_size
-		position = (vp_size - size) * 0.5
-		visible = true
-
-	func _ensure_browser() -> void:
-		if _card_browser != null:
-			return
-		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-		_card_browser = browser_scene.instantiate()
-		# Seed the source BEFORE the browser enters the tree so its pool builds from just these
-		# cards instead of the full catalogue.
-		_card_browser.set_card_source(_pending_defs)
-		# Suppress the browser's own nested floating preview (it would be positioned relative to
-		# this centered menu and clip off-screen). The hover is re-emitted instead so the parent
-		# controller drives a full-viewport preview. Must be set before the browser enters the tree.
-		_card_browser.set_owns_hover_preview(false)
-		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_card_browser.card_selected.connect(_on_browser_card_selected)
-		_card_browser.card_hovered.connect(func(ci: TCGCardInstance, hc: HandCard) -> void: card_hovered.emit(ci, hc))
-		_card_browser.card_hover_exited.connect(func() -> void: card_hover_exited.emit())
-		_vbox.add_child(_card_browser)
-		_vbox.move_child(_card_browser, _back_btn.get_index())  # keep Back button last
-		_card_browser.set_compact_mode(true)
-		_card_browser.set_filter_bar_visible(false)  # filtering a handful of cards is pointless
-
-	func _on_browser_card_selected(card_def: CardDefinition) -> void:
-		if _sandbox_mode_view:
-			# Sandbox viewer: clicking selects the card for the resurrect buttons (it doesn't
-			# resolve anything by itself).
-			_selected_def = card_def
-			_update_sandbox_buttons()
-			return
-		if _view_only:
-			return  # read-only inspection view — clicking a card does nothing
-		creature_chosen.emit(card_def)
-
-	## Sandbox viewer: enable / disable the resurrect buttons and refresh the selection hint to match
-	## the currently picked card. Gear / Specials can't be raised as creatures, so the buttons stay
-	## disabled for them.
-	func _update_sandbox_buttons() -> void:
-		if _necro_btn == null or _regrow_btn == null:
-			return
-		var is_creature: bool = _selected_def != null and (
-			_selected_def.card_class == Constants.CardClass.ICON
-			or _selected_def.card_class == Constants.CardClass.MINION)
-		_necro_btn.disabled = not is_creature
-		_regrow_btn.disabled = not is_creature
-		if _selected_def == null:
-			_selected_label.text = "Select a card to resurrect"
-		elif is_creature:
-			_selected_label.text = "Selected: %s" % _selected_def.card_name
-		else:
-			_selected_label.text = "%s can't be resurrected (not a creature)" % _selected_def.card_name
-
-# ---------------------------------------------------------------------------
-# Sandbox inner class: Debug Spawn Menu
-# ---------------------------------------------------------------------------
-
-class _DebugSpawnMenu extends PanelContainer:
-	signal creature_spawn_requested(card_def: CardDefinition, slot: int, is_front: bool, is_player: bool)
-	signal closed
-
-	var _target_slot: int = -1
-	var _target_is_front: bool = true
-	var _target_is_player: bool = true
-	var _card_browser: CardBrowserController = null
-	var _vbox: VBoxContainer = null
-	var _close_btn: Button = null
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_debug_style()
-		_build_layout()
-
-	func _apply_debug_style() -> void:
-		MenuStyle.apply_popup_panel(self)
-
-	func _build_layout() -> void:
-		set_anchors_preset(Control.PRESET_CENTER)
-
-		_vbox = VBoxContainer.new()
-		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_vbox.add_theme_constant_override("separation", 6)
-		add_child(_vbox)
-
-		# Title
-		var title := Label.new()
-		title.text = "Debug Spawn Menu"
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.add_theme_font_size_override("font_size", 14)
-		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
-		_vbox.add_child(title)
-
-		# Close button. The card browser (~395 card nodes) is built lazily on first
-		# open so a sandbox match doesn't pay that cost up front — see _ensure_browser.
-		_close_btn = Button.new()
-		_close_btn.text = "Close"
-		_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-		_close_btn.pressed.connect(func() -> void: closed.emit())
-		_vbox.add_child(_close_btn)
-
-	## Builds the card browser the first time the menu is opened. Instantiating the
-	## full card grid is expensive, so it is deferred until actually needed. The source is
-	## restricted to creatures (Icons + Minions) — board slots can't hold Gear or Specials.
-	## The browser's filter bar is lifted into a narrow left column (see _install_side_filter_layout).
-	func _ensure_browser() -> void:
-		if _card_browser != null:
-			return
-		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-		_card_browser = browser_scene.instantiate()
-		# Seed BEFORE entering the tree so the pool builds from just the creatures.
-		_card_browser.set_card_source(_creature_card_defs())
-		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_card_browser.card_selected.connect(_on_browser_card_selected)
-		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn)
-		_card_browser.set_compact_mode(true)
-
-	## Every Icon / Minion in the catalogue — the only card classes a board slot can hold.
-	func _creature_card_defs() -> Array:
-		var out: Array[CardDefinition] = []
-		for c: CardDefinition in CardDatabase.get_all_cards():
-			if c.card_class == Constants.CardClass.ICON or c.card_class == Constants.CardClass.MINION:
-				out.append(c)
-		return out
-
-	func open_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
-		_ensure_browser()
-		_target_slot = slot_index
-		_target_is_front = is_front_row
-		_target_is_player = is_player
-
-		# Large centered popup (most of the screen, but not all) — room for the left filter column
-		# plus a wide card grid.
-		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
-		size = custom_minimum_size
-		position = (vp_size - size) * 0.5
-
-		visible = true
-
-	func _on_browser_card_selected(card_def: CardDefinition) -> void:
-		creature_spawn_requested.emit(card_def, _target_slot, _target_is_front, _target_is_player)
-		visible = false
-
-# ---------------------------------------------------------------------------
-# Sandbox inner class: Debug Creature Editor
-# ---------------------------------------------------------------------------
-
-class _DebugCreatureEditor extends PanelContainer:
-	signal creature_edited
-	signal creature_destroyed(creature: TCGCardInstance)
-	signal closed
-
-	var _target_creature: TCGCardInstance = null
-
-	# Base stats
-	var _title_label: Label = null
-	var _hp_input: SpinBox = null
-	var _max_hp_input: SpinBox = null
-	var _attack_input: SpinBox = null
-	var _defense_input: SpinBox = null
-	var _speed_input: SpinBox = null
-	var _shield_input: SpinBox = null
-	var _stance_dropdown: OptionButton = null
-	var _state_dropdown: OptionButton = null
-	var _living_type_dropdown: OptionButton = null
-	var _stunned_check: CheckBox = null
-	var _frozen_check: CheckBox = null
-	var _element_inputs: Dictionary = {}  # ElementType -> SpinBox
-
-	# Keywords display (read-only)
-	var _keywords_display: Label = null
-
-	# Stance ability modifiers
-	var _atk_hp_spin: SpinBox = null
-	var _atk_d_spin: SpinBox = null
-	var _atk_s_spin: SpinBox = null
-	var _atk_t_spin: SpinBox = null
-	var _def_hp_spin: SpinBox = null
-	var _def_d_spin: SpinBox = null
-	var _def_s_spin: SpinBox = null
-	var _def_t_spin: SpinBox = null
-
-	# Attack type dropdowns per stance
-	var _atk_type_dropdown: OptionButton = null
-	var _def_type_dropdown: OptionButton = null
-
-	# Keyword dropdowns and lists for stance abilities
-	var _atk_keyword_dropdown: OptionButton = null
-	var _def_keyword_dropdown: OptionButton = null
-	var _atk_keyword_list: Label = null
-	var _def_keyword_list: Label = null
-
-	# Class ability
-	var _class_keyword_dropdown: OptionButton = null
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_debug_style()
-		_build_layout()
-
-	func _apply_debug_style() -> void:
-		MenuStyle.apply_popup_panel(self)
-
-	func _build_layout() -> void:
-		set_anchors_preset(Control.PRESET_CENTER)
-		custom_minimum_size = Vector2(420, 0)
-
-		var scroll := ScrollContainer.new()
-		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		add_child(scroll)
-
-		var vbox := VBoxContainer.new()
-		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vbox.add_theme_constant_override("separation", 6)
-		scroll.add_child(vbox)
-
-		# Title
-		_title_label = Label.new()
-		_title_label.text = "Debug Creature Editor"
-		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_title_label.add_theme_font_size_override("font_size", 14)
-		_title_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
-		vbox.add_child(_title_label)
-
-		_build_base_stats_section(vbox)
-		_build_element_stacks_section(vbox)
-		_build_keywords_display_section(vbox)
-		_build_stance_abilities_section(vbox)
-		_build_class_ability_section(vbox)
-		_build_button_row(vbox)
-
-		_setup_keyword_dropdowns()
-
-	func _build_base_stats_section(vbox: VBoxContainer) -> void:
-		var stats_label := Label.new()
-		stats_label.text = "BASE STATS"
-		stats_label.add_theme_font_size_override("font_size", 12)
-		stats_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		vbox.add_child(stats_label)
-
-		var stats_grid := GridContainer.new()
-		stats_grid.columns = 4
-		stats_grid.add_theme_constant_override("h_separation", 8)
-		stats_grid.add_theme_constant_override("v_separation", 4)
-		vbox.add_child(stats_grid)
-
-		_hp_input = _add_stat_row(stats_grid, "HP:")
-		_max_hp_input = _add_stat_row(stats_grid, "Max HP:")
-		_attack_input = _add_stat_row(stats_grid, "Attack:")
-		_defense_input = _add_stat_row(stats_grid, "Defense:")
-		_speed_input = _add_stat_row(stats_grid, "Speed:")
-		_shield_input = _add_stat_row(stats_grid, "Shield:")
-
-		var drop_grid := GridContainer.new()
-		drop_grid.columns = 2
-		drop_grid.add_theme_constant_override("h_separation", 8)
-		drop_grid.add_theme_constant_override("v_separation", 4)
-		vbox.add_child(drop_grid)
-
-		var stance_lbl := Label.new()
-		stance_lbl.text = "Stance:"
-		stance_lbl.add_theme_font_size_override("font_size", 11)
-		stance_lbl.add_theme_color_override("font_color", Color.WHITE)
-		drop_grid.add_child(stance_lbl)
-		_stance_dropdown = OptionButton.new()
-		_stance_dropdown.add_item("ATTACK", 0)
-		_stance_dropdown.add_item("DEFENSE", 1)
-		_stance_dropdown.add_theme_font_size_override("font_size", 11)
-		drop_grid.add_child(_stance_dropdown)
-
-		var st_lbl := Label.new()
-		st_lbl.text = "State:"
-		st_lbl.add_theme_font_size_override("font_size", 11)
-		st_lbl.add_theme_color_override("font_color", Color.WHITE)
-		drop_grid.add_child(st_lbl)
-		_state_dropdown = OptionButton.new()
-		_state_dropdown.add_item("SLEEPING", 0)
-		_state_dropdown.add_item("AWAKENING", 1)
-		_state_dropdown.add_item("ACTIVE", 2)
-		_state_dropdown.add_theme_font_size_override("font_size", 11)
-		drop_grid.add_child(_state_dropdown)
-
-		var lt_lbl := Label.new()
-		lt_lbl.text = "Living Type:"
-		lt_lbl.add_theme_font_size_override("font_size", 11)
-		lt_lbl.add_theme_color_override("font_color", Color.WHITE)
-		drop_grid.add_child(lt_lbl)
-		_living_type_dropdown = OptionButton.new()
-		_living_type_dropdown.add_item("LIVING", 0)
-		_living_type_dropdown.add_item("UNDEAD", 1)
-		_living_type_dropdown.add_item("MECH", 2)
-		_living_type_dropdown.add_theme_font_size_override("font_size", 11)
-		drop_grid.add_child(_living_type_dropdown)
-
-		var status_hbox := HBoxContainer.new()
-		status_hbox.add_theme_constant_override("separation", 12)
-		vbox.add_child(status_hbox)
-
-		_stunned_check = CheckBox.new()
-		_stunned_check.text = "Stunned"
-		_stunned_check.add_theme_font_size_override("font_size", 11)
-		_stunned_check.add_theme_color_override("font_color", Color.WHITE)
-		status_hbox.add_child(_stunned_check)
-
-		_frozen_check = CheckBox.new()
-		_frozen_check.text = "Frozen"
-		_frozen_check.add_theme_font_size_override("font_size", 11)
-		_frozen_check.add_theme_color_override("font_color", Color.WHITE)
-		status_hbox.add_child(_frozen_check)
-
-	func _build_element_stacks_section(vbox: VBoxContainer) -> void:
-		var elem_label := Label.new()
-		elem_label.text = "ELEMENT STACKS"
-		elem_label.add_theme_font_size_override("font_size", 12)
-		elem_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		vbox.add_child(elem_label)
-
-		var elem_grid := GridContainer.new()
-		elem_grid.columns = 6  # 3 pairs of label+spinbox
-		elem_grid.add_theme_constant_override("h_separation", 6)
-		elem_grid.add_theme_constant_override("v_separation", 4)
-		vbox.add_child(elem_grid)
-
-		var elem_names: Array[String] = ["Fire", "Storm", "Frost", "Poison", "Hex", "Shred"]
-		for i: int in range(Constants.STACKING_ELEMENTS.size()):
-			var element: Constants.ElementType = Constants.STACKING_ELEMENTS[i]
-			var e_lbl := Label.new()
-			e_lbl.text = elem_names[i] + ":"
-			e_lbl.add_theme_font_size_override("font_size", 10)
-			var e_color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-			e_lbl.add_theme_color_override("font_color", e_color)
-			elem_grid.add_child(e_lbl)
-
-			var spin := SpinBox.new()
-			spin.min_value = 0
-			spin.max_value = 99
-			spin.step = 1
-			spin.custom_minimum_size = Vector2(60, 0)
-			spin.add_theme_font_size_override("font_size", 10)
-			elem_grid.add_child(spin)
-			_element_inputs[element] = spin
-
-	func _build_keywords_display_section(vbox: VBoxContainer) -> void:
-		var hdr := Label.new()
-		hdr.text = "KEYWORDS"
-		hdr.add_theme_font_size_override("font_size", 12)
-		hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		vbox.add_child(hdr)
-
-		_keywords_display = Label.new()
-		_keywords_display.text = "(none)"
-		_keywords_display.add_theme_font_size_override("font_size", 11)
-		_keywords_display.add_theme_color_override("font_color", Color.WHITE)
-		_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vbox.add_child(_keywords_display)
-
-	func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
-		var hdr := Label.new()
-		hdr.text = "STANCE ABILITIES"
-		hdr.add_theme_font_size_override("font_size", 12)
-		hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		vbox.add_child(hdr)
-
-		# Column headers row
-		var col_headers := HBoxContainer.new()
-		col_headers.add_theme_constant_override("separation", 4)
-		vbox.add_child(col_headers)
-
-		var spacer := Control.new()
-		spacer.custom_minimum_size = Vector2(80, 0)
-		col_headers.add_child(spacer)
-
-		var hp_hdr := Label.new()
-		hp_hdr.text = "HP"
-		hp_hdr.custom_minimum_size = Vector2(60, 0)
-		hp_hdr.add_theme_font_size_override("font_size", 11)
-		hp_hdr.add_theme_color_override("font_color", Color("#22CC22"))
-		col_headers.add_child(hp_hdr)
-
-		var d_hdr := Label.new()
-		d_hdr.text = "D"
-		d_hdr.custom_minimum_size = Vector2(60, 0)
-		d_hdr.add_theme_font_size_override("font_size", 11)
-		d_hdr.add_theme_color_override("font_color", Color("#CC2222"))
-		col_headers.add_child(d_hdr)
-
-		var s_hdr := Label.new()
-		s_hdr.text = "S"
-		s_hdr.custom_minimum_size = Vector2(60, 0)
-		s_hdr.add_theme_font_size_override("font_size", 11)
-		s_hdr.add_theme_color_override("font_color", Color("#4488FF"))
-		col_headers.add_child(s_hdr)
-
-		var t_hdr := Label.new()
-		t_hdr.text = "T"
-		t_hdr.custom_minimum_size = Vector2(60, 0)
-		t_hdr.add_theme_font_size_override("font_size", 11)
-		t_hdr.add_theme_color_override("font_color", Color("#AA44FF"))
-		col_headers.add_child(t_hdr)
-
-		var type_hdr := Label.new()
-		type_hdr.text = "Type"
-		type_hdr.custom_minimum_size = Vector2(80, 0)
-		type_hdr.add_theme_font_size_override("font_size", 11)
-		type_hdr.add_theme_color_override("font_color", Color("#AAAAAA"))
-		col_headers.add_child(type_hdr)
-
-		# Attack row
-		var atk_row := HBoxContainer.new()
-		atk_row.add_theme_constant_override("separation", 4)
-		vbox.add_child(atk_row)
-
-		var atk_lbl := Label.new()
-		atk_lbl.text = "Attack:"
-		atk_lbl.custom_minimum_size = Vector2(80, 0)
-		atk_lbl.add_theme_font_size_override("font_size", 11)
-		atk_lbl.add_theme_color_override("font_color", Color.WHITE)
-		atk_row.add_child(atk_lbl)
-
-		_atk_hp_spin = _create_modifier_spin()
-		_atk_d_spin = _create_modifier_spin()
-		_atk_s_spin = _create_modifier_spin()
-		_atk_t_spin = _create_modifier_spin()
-		atk_row.add_child(_atk_hp_spin)
-		atk_row.add_child(_atk_d_spin)
-		atk_row.add_child(_atk_s_spin)
-		atk_row.add_child(_atk_t_spin)
-
-		_atk_type_dropdown = OptionButton.new()
-		_atk_type_dropdown.custom_minimum_size = Vector2(80, 0)
-		_atk_type_dropdown.add_theme_font_size_override("font_size", 11)
-		atk_row.add_child(_atk_type_dropdown)
-
-		# Defense row
-		var def_row := HBoxContainer.new()
-		def_row.add_theme_constant_override("separation", 4)
-		vbox.add_child(def_row)
-
-		var def_lbl := Label.new()
-		def_lbl.text = "Defense:"
-		def_lbl.custom_minimum_size = Vector2(80, 0)
-		def_lbl.add_theme_font_size_override("font_size", 11)
-		def_lbl.add_theme_color_override("font_color", Color.WHITE)
-		def_row.add_child(def_lbl)
-
-		_def_hp_spin = _create_modifier_spin()
-		_def_d_spin = _create_modifier_spin()
-		_def_s_spin = _create_modifier_spin()
-		_def_t_spin = _create_modifier_spin()
-		def_row.add_child(_def_hp_spin)
-		def_row.add_child(_def_d_spin)
-		def_row.add_child(_def_s_spin)
-		def_row.add_child(_def_t_spin)
-
-		_def_type_dropdown = OptionButton.new()
-		_def_type_dropdown.custom_minimum_size = Vector2(80, 0)
-		_def_type_dropdown.add_theme_font_size_override("font_size", 11)
-		def_row.add_child(_def_type_dropdown)
-
-		# ATK keyword row
-		var atk_kw_section := VBoxContainer.new()
-		atk_kw_section.add_theme_constant_override("separation", 2)
-		vbox.add_child(atk_kw_section)
-
-		var atk_kw_row := HBoxContainer.new()
-		atk_kw_row.add_theme_constant_override("separation", 4)
-		atk_kw_section.add_child(atk_kw_row)
-
-		var atk_kw_lbl := Label.new()
-		atk_kw_lbl.text = "ATK Keywords:"
-		atk_kw_lbl.add_theme_font_size_override("font_size", 11)
-		atk_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
-		atk_kw_row.add_child(atk_kw_lbl)
-
-		_atk_keyword_dropdown = OptionButton.new()
-		_atk_keyword_dropdown.add_theme_font_size_override("font_size", 11)
-		_atk_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		atk_kw_row.add_child(_atk_keyword_dropdown)
-
-		var atk_add_btn := Button.new()
-		atk_add_btn.text = "+"
-		atk_add_btn.custom_minimum_size = Vector2(28, 0)
-		atk_add_btn.add_theme_font_size_override("font_size", 11)
-		atk_add_btn.pressed.connect(_on_atk_keyword_add_pressed)
-		atk_kw_row.add_child(atk_add_btn)
-
-		var atk_rem_btn := Button.new()
-		atk_rem_btn.text = "-"
-		atk_rem_btn.custom_minimum_size = Vector2(28, 0)
-		atk_rem_btn.add_theme_font_size_override("font_size", 11)
-		atk_rem_btn.pressed.connect(_on_atk_keyword_remove_pressed)
-		atk_kw_row.add_child(atk_rem_btn)
-
-		_atk_keyword_list = Label.new()
-		_atk_keyword_list.text = "(none)"
-		_atk_keyword_list.add_theme_font_size_override("font_size", 11)
-		_atk_keyword_list.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
-		atk_kw_section.add_child(_atk_keyword_list)
-
-		# DEF keyword row
-		var def_kw_section := VBoxContainer.new()
-		def_kw_section.add_theme_constant_override("separation", 2)
-		vbox.add_child(def_kw_section)
-
-		var def_kw_row := HBoxContainer.new()
-		def_kw_row.add_theme_constant_override("separation", 4)
-		def_kw_section.add_child(def_kw_row)
-
-		var def_kw_lbl := Label.new()
-		def_kw_lbl.text = "DEF Keywords:"
-		def_kw_lbl.add_theme_font_size_override("font_size", 11)
-		def_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
-		def_kw_row.add_child(def_kw_lbl)
-
-		_def_keyword_dropdown = OptionButton.new()
-		_def_keyword_dropdown.add_theme_font_size_override("font_size", 11)
-		_def_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		def_kw_row.add_child(_def_keyword_dropdown)
-
-		var def_add_btn := Button.new()
-		def_add_btn.text = "+"
-		def_add_btn.custom_minimum_size = Vector2(28, 0)
-		def_add_btn.add_theme_font_size_override("font_size", 11)
-		def_add_btn.pressed.connect(_on_def_keyword_add_pressed)
-		def_kw_row.add_child(def_add_btn)
-
-		var def_rem_btn := Button.new()
-		def_rem_btn.text = "-"
-		def_rem_btn.custom_minimum_size = Vector2(28, 0)
-		def_rem_btn.add_theme_font_size_override("font_size", 11)
-		def_rem_btn.pressed.connect(_on_def_keyword_remove_pressed)
-		def_kw_row.add_child(def_rem_btn)
-
-		_def_keyword_list = Label.new()
-		_def_keyword_list.text = "(none)"
-		_def_keyword_list.add_theme_font_size_override("font_size", 11)
-		_def_keyword_list.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
-		def_kw_section.add_child(_def_keyword_list)
-
-	func _build_class_ability_section(vbox: VBoxContainer) -> void:
-		var hdr := Label.new()
-		hdr.text = "CLASS ABILITY"
-		hdr.add_theme_font_size_override("font_size", 12)
-		hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
-		vbox.add_child(hdr)
-
-		var class_row := HBoxContainer.new()
-		class_row.add_theme_constant_override("separation", 8)
-		vbox.add_child(class_row)
-
-		var kw_lbl := Label.new()
-		kw_lbl.text = "Keyword:"
-		kw_lbl.add_theme_font_size_override("font_size", 11)
-		kw_lbl.add_theme_color_override("font_color", Color.WHITE)
-		class_row.add_child(kw_lbl)
-
-		_class_keyword_dropdown = OptionButton.new()
-		_class_keyword_dropdown.add_theme_font_size_override("font_size", 11)
-		_class_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		class_row.add_child(_class_keyword_dropdown)
-
-	func _build_button_row(vbox: VBoxContainer) -> void:
-		var btn_hbox := HBoxContainer.new()
-		btn_hbox.add_theme_constant_override("separation", 8)
-		btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		vbox.add_child(btn_hbox)
-
-		var apply_btn := Button.new()
-		apply_btn.text = "Apply"
-		apply_btn.custom_minimum_size = Vector2(80, 32)
-		apply_btn.pressed.connect(_on_apply_pressed)
-		btn_hbox.add_child(apply_btn)
-
-		var cancel_btn := Button.new()
-		cancel_btn.text = "Cancel"
-		cancel_btn.custom_minimum_size = Vector2(80, 32)
-		cancel_btn.pressed.connect(func() -> void: closed.emit())
-		btn_hbox.add_child(cancel_btn)
-
-		var destroy_btn := Button.new()
-		destroy_btn.text = "Destroy"
-		destroy_btn.custom_minimum_size = Vector2(80, 32)
-		destroy_btn.add_theme_color_override("font_color", Color(0.8, 0.2, 0.2))
-		destroy_btn.pressed.connect(_on_destroy_pressed)
-		btn_hbox.add_child(destroy_btn)
-
-	func _create_modifier_spin() -> SpinBox:
-		var spin := SpinBox.new()
-		spin.min_value = -10
-		spin.max_value = 20
-		spin.step = 1
-		spin.custom_minimum_size = Vector2(60, 0)
-		spin.add_theme_font_size_override("font_size", 11)
-		return spin
-
-	func _setup_keyword_dropdowns() -> void:
-		for dropdown: OptionButton in [_atk_keyword_dropdown, _def_keyword_dropdown, _class_keyword_dropdown]:
-			dropdown.clear()
-			dropdown.add_item("(none)", 0)
-			for i: int in range(Constants.KEYWORDS.size()):
-				dropdown.add_item(str(Constants.KEYWORDS[i]), i + 1)
-
-		for dropdown: OptionButton in [_atk_type_dropdown, _def_type_dropdown]:
-			dropdown.clear()
-			dropdown.add_item("MELEE", Constants.AttackType.MELEE)
-			dropdown.add_item("RANGED", Constants.AttackType.RANGED)
-			dropdown.add_item("SPELL", Constants.AttackType.SPELL)
-
-	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
-		var lbl := Label.new()
-		lbl.text = label_text
-		lbl.add_theme_font_size_override("font_size", 11)
-		lbl.add_theme_color_override("font_color", Color.WHITE)
-		grid.add_child(lbl)
-
-		var spin := SpinBox.new()
-		spin.min_value = -99
-		spin.max_value = 999
-		spin.step = 1
-		spin.custom_minimum_size = Vector2(70, 0)
-		spin.add_theme_font_size_override("font_size", 11)
-		grid.add_child(spin)
-		return spin
-
-	func open_for_creature(creature: TCGCardInstance) -> void:
-		_target_creature = creature
-		_populate_fields()
-
-		var vp_size: Vector2 = get_viewport_rect().size
-		var max_height: float = vp_size.y * 0.7
-		size = Vector2(420, max_height)
-		position = (vp_size - size) * 0.5
-
-		visible = true
-
-	func _populate_fields() -> void:
-		var side: String = "Player" if _target_creature.controller_is_player else "Opponent"
-		var row_str: String = "Front Row" if _target_creature.board_row == Constants.BoardRow.FRONT else "Back Row"
-		_title_label.text = "%s (%s, %s)" % [_target_creature.definition.card_name, side, row_str]
-
-		_hp_input.value = _target_creature.current_hp
-		_max_hp_input.value = _target_creature.max_hp
-		_attack_input.value = _target_creature.current_attack
-		_defense_input.value = _target_creature.current_defense
-		_speed_input.value = _target_creature.current_speed
-		_shield_input.value = _target_creature.current_shield
-
-		_stance_dropdown.selected = _target_creature.stance
-		_state_dropdown.selected = _target_creature.creature_state
-		_living_type_dropdown.selected = _target_creature.definition.living_type
-
-		_stunned_check.button_pressed = _target_creature.is_stunned
-		_frozen_check.button_pressed = _target_creature.is_frozen
-
-		for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
-			var spin: SpinBox = _element_inputs.get(element)
-			if spin != null:
-				spin.value = _target_creature.element_stacks.get(element, 0)
-
-		_populate_keywords_display(_target_creature)
-		_populate_stance_abilities(_target_creature)
-		_populate_class_ability(_target_creature)
-
-	func _populate_keywords_display(creature: TCGCardInstance) -> void:
-		if creature.definition.keywords.size() > 0:
-			var kw_strings: Array[String] = []
-			for kw: StringName in creature.definition.keywords:
-				kw_strings.append(str(kw))
-			_keywords_display.text = ", ".join(kw_strings)
-		else:
-			_keywords_display.text = "(none)"
-
-	func _populate_stance_abilities(creature: TCGCardInstance) -> void:
-		if creature.definition.attack_ability:
-			_atk_hp_spin.value = 0
-			_atk_d_spin.value = creature.definition.attack_ability.damage_modifier
-			_atk_s_spin.value = creature.definition.attack_ability.shield_modifier
-			_atk_t_spin.value = creature.definition.attack_ability.speed_modifier
-			_atk_type_dropdown.selected = creature.definition.attack_ability.attack_type
-			_update_keyword_list(_atk_keyword_list, creature.definition.attack_ability)
-		else:
-			for spin: SpinBox in [_atk_hp_spin, _atk_d_spin, _atk_s_spin, _atk_t_spin]:
-				spin.value = 0
-			_atk_type_dropdown.selected = Constants.AttackType.MELEE
-			_atk_keyword_list.text = "(no attack ability)"
-
-		if creature.definition.defense_ability:
-			_def_hp_spin.value = 0
-			_def_d_spin.value = creature.definition.defense_ability.damage_modifier
-			_def_s_spin.value = creature.definition.defense_ability.shield_modifier
-			_def_t_spin.value = creature.definition.defense_ability.speed_modifier
-			_def_type_dropdown.selected = creature.definition.defense_ability.attack_type
-			_update_keyword_list(_def_keyword_list, creature.definition.defense_ability)
-		else:
-			for spin: SpinBox in [_def_hp_spin, _def_d_spin, _def_s_spin, _def_t_spin]:
-				spin.value = 0
-			_def_type_dropdown.selected = Constants.AttackType.MELEE
-			_def_keyword_list.text = "(no defense ability)"
-
-	func _populate_class_ability(creature: TCGCardInstance) -> void:
-		if creature.definition.class_ability and creature.definition.class_ability.keyword != &"":
-			var kw: StringName = creature.definition.class_ability.keyword
-			for i: int in range(Constants.KEYWORDS.size()):
-				if Constants.KEYWORDS[i] == kw:
-					_class_keyword_dropdown.selected = i + 1
-					return
-		_class_keyword_dropdown.selected = 0
-
-	func _update_keyword_list(label: Label, ability: CardAbility) -> void:
-		if ability.keyword == &"":
-			label.text = "(none)"
-		else:
-			label.text = "• %s" % str(ability.keyword)
-
-	func _on_atk_keyword_add_pressed() -> void:
-		var selected_idx: int = _atk_keyword_dropdown.selected
-		if selected_idx <= 0:
-			return
-		var keyword: StringName = Constants.KEYWORDS[selected_idx - 1]
-		if _target_creature.definition.attack_ability == null:
-			_target_creature.definition.attack_ability = CardAbility.new()
-		_target_creature.definition.attack_ability.keyword = keyword
-		_update_keyword_list(_atk_keyword_list, _target_creature.definition.attack_ability)
-
-	func _on_atk_keyword_remove_pressed() -> void:
-		if _target_creature.definition.attack_ability:
-			_target_creature.definition.attack_ability.keyword = &""
-			_update_keyword_list(_atk_keyword_list, _target_creature.definition.attack_ability)
-
-	func _on_def_keyword_add_pressed() -> void:
-		var selected_idx: int = _def_keyword_dropdown.selected
-		if selected_idx <= 0:
-			return
-		var keyword: StringName = Constants.KEYWORDS[selected_idx - 1]
-		if _target_creature.definition.defense_ability == null:
-			_target_creature.definition.defense_ability = CardAbility.new()
-		_target_creature.definition.defense_ability.keyword = keyword
-		_update_keyword_list(_def_keyword_list, _target_creature.definition.defense_ability)
-
-	func _on_def_keyword_remove_pressed() -> void:
-		if _target_creature.definition.defense_ability:
-			_target_creature.definition.defense_ability.keyword = &""
-			_update_keyword_list(_def_keyword_list, _target_creature.definition.defense_ability)
-
-	func _on_apply_pressed() -> void:
-		if _target_creature == null:
-			return
-
-		# Base stats
-		_target_creature.current_hp = int(_hp_input.value)
-		_target_creature.max_hp = int(_max_hp_input.value)
-		_target_creature.current_attack = int(_attack_input.value)
-		_target_creature.current_defense = int(_defense_input.value)
-		_target_creature.current_speed = int(_speed_input.value)
-		_target_creature.current_shield = int(_shield_input.value)
-
-		_target_creature.stance = _stance_dropdown.selected as Constants.Stance
-		_target_creature.creature_state = _state_dropdown.selected as Constants.CreatureState
-		if _state_dropdown.selected == Constants.CreatureState.AWAKE:
-			_target_creature.turns_until_active = 0
-		elif _state_dropdown.selected == Constants.CreatureState.SLEEPING:
-			_target_creature.turns_until_active = 1
-		elif _state_dropdown.selected == Constants.CreatureState.PORTAL:
-			_target_creature.turns_until_active = 2
-
-		_target_creature.is_stunned = _stunned_check.button_pressed
-		_target_creature.is_frozen = _frozen_check.button_pressed
-
-		# Element stacks
-		for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
-			var spin: SpinBox = _element_inputs.get(element)
-			if spin != null:
-				var val: int = int(spin.value)
-				if val > 0:
-					_target_creature.element_stacks[element] = val
-				else:
-					_target_creature.element_stacks.erase(element)
-
-		# Attack ability modifiers
-		if _target_creature.definition.attack_ability == null and (_atk_d_spin.value != 0 or _atk_s_spin.value != 0 or _atk_t_spin.value != 0):
-			_target_creature.definition.attack_ability = CardAbility.new()
-		if _target_creature.definition.attack_ability:
-			_target_creature.definition.attack_ability.damage_modifier = int(_atk_d_spin.value)
-			_target_creature.definition.attack_ability.shield_modifier = int(_atk_s_spin.value)
-			_target_creature.definition.attack_ability.speed_modifier = int(_atk_t_spin.value)
-			_target_creature.definition.attack_ability.attack_type = _atk_type_dropdown.selected as Constants.AttackType
-
-		# Defense ability modifiers
-		if _target_creature.definition.defense_ability == null and (_def_d_spin.value != 0 or _def_s_spin.value != 0 or _def_t_spin.value != 0):
-			_target_creature.definition.defense_ability = CardAbility.new()
-		if _target_creature.definition.defense_ability:
-			_target_creature.definition.defense_ability.damage_modifier = int(_def_d_spin.value)
-			_target_creature.definition.defense_ability.shield_modifier = int(_def_s_spin.value)
-			_target_creature.definition.defense_ability.speed_modifier = int(_def_t_spin.value)
-			_target_creature.definition.defense_ability.attack_type = _def_type_dropdown.selected as Constants.AttackType
-
-		# Class ability keyword
-		var class_idx: int = _class_keyword_dropdown.selected
-		if class_idx > 0:
-			if _target_creature.definition.class_ability == null:
-				_target_creature.definition.class_ability = CardAbility.new()
-			var new_kw: StringName = Constants.KEYWORDS[class_idx - 1]
-			_target_creature.definition.class_ability.keyword = new_kw
-			if not _target_creature.definition.keywords.has(new_kw):
-				_target_creature.definition.keywords.append(new_kw)
-		else:
-			if _target_creature.definition.class_ability:
-				var old_kw: StringName = _target_creature.definition.class_ability.keyword
-				_target_creature.definition.class_ability.keyword = &""
-				_target_creature.definition.keywords.erase(old_kw)
-
-		creature_edited.emit()
-
-	func _on_destroy_pressed() -> void:
-		if _target_creature == null:
-			return
-		creature_destroyed.emit(_target_creature)
-
-# ---------------------------------------------------------------------------
-# Sandbox inner class: Debug Hand Add Menu
-# ---------------------------------------------------------------------------
-
-class _DebugHandAddMenu extends PanelContainer:
-	signal card_to_hand_requested(card_def: CardDefinition)
-	signal closed
-
-	var _card_browser: CardBrowserController = null
-	var _vbox: VBoxContainer = null
-	var _close_btn: Button = null
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_debug_style()
-		_build_layout()
-
-	func _apply_debug_style() -> void:
-		MenuStyle.apply_popup_panel(self)
-
-	func _build_layout() -> void:
-		set_anchors_preset(Control.PRESET_CENTER)
-
-		_vbox = VBoxContainer.new()
-		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_vbox.add_theme_constant_override("separation", 6)
-		add_child(_vbox)
-
-		var title := Label.new()
-		title.text = "Add Card to Hand"
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.add_theme_font_size_override("font_size", 14)
-		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
-		_vbox.add_child(title)
-
-		# Close button. The card browser (~395 card nodes) is built lazily on first
-		# open so a sandbox match doesn't pay that cost up front — see _ensure_browser.
-		_close_btn = Button.new()
-		_close_btn.text = "Close"
-		_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-		_close_btn.pressed.connect(func() -> void: closed.emit())
-		_vbox.add_child(_close_btn)
-
-	## Builds the card browser the first time the menu is opened. Instantiating the
-	## full card grid is expensive, so it is deferred until actually needed. The browser's filter
-	## bar is lifted into a narrow left column (see _install_side_filter_layout).
-	func _ensure_browser() -> void:
-		if _card_browser != null:
-			return
-		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-		_card_browser = browser_scene.instantiate()
-		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_card_browser.card_selected.connect(_on_browser_card_selected)
-		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn)
-		_card_browser.set_compact_mode(true)
-
-	func open() -> void:
-		_ensure_browser()
-		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
-		size = custom_minimum_size
-		position = (vp_size - size) * 0.5
-		visible = true
-
-	func _on_browser_card_selected(card_def: CardDefinition) -> void:
-		card_to_hand_requested.emit(card_def)
-		visible = false
-
-# ---------------------------------------------------------------------------
-# Sandbox inner class: Debug Player Editor
-# ---------------------------------------------------------------------------
-
-## Edits the player's identity square: display name, profile-picture card art, and current / max HP.
-## The picture is applied live the moment a card is clicked (profile_picture_chosen); name + HP are
-## applied together on Apply (player_edited). A card browser supplies the profile-picture art, the
-## same card-id-as-avatar model the rest of the game uses.
-class _DebugPlayerEditor extends PanelContainer:
-	signal player_edited(new_name: String, current_hp: int, max_hp: int)
-	signal profile_picture_chosen(card_def: CardDefinition)
-	signal closed
-
-	var _card_browser: CardBrowserController = null
-	var _vbox: VBoxContainer = null
-	var _name_input: LineEdit = null
-	var _hp_input: SpinBox = null
-	var _max_hp_input: SpinBox = null
-	var _apply_btn: Button = null
-	var _close_btn: Button = null
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		_apply_debug_style()
-		_build_layout()
-
-	func _apply_debug_style() -> void:
-		MenuStyle.apply_popup_panel(self)
-
-	func _build_layout() -> void:
-		set_anchors_preset(Control.PRESET_CENTER)
-
-		_vbox = VBoxContainer.new()
-		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_vbox.add_theme_constant_override("separation", 6)
-		add_child(_vbox)
-
-		var title := Label.new()
-		title.text = "Edit Player Square"
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.add_theme_font_size_override("font_size", 14)
-		title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
-		_vbox.add_child(title)
-
-		# Name + HP fields in a 2-column grid.
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 8)
-		grid.add_theme_constant_override("v_separation", 4)
-		_vbox.add_child(grid)
-
-		var name_lbl := Label.new()
-		name_lbl.text = "Name:"
-		name_lbl.add_theme_font_size_override("font_size", 11)
-		name_lbl.add_theme_color_override("font_color", Color.WHITE)
-		grid.add_child(name_lbl)
-
-		_name_input = LineEdit.new()
-		_name_input.custom_minimum_size = Vector2(180, 0)
-		grid.add_child(_name_input)
-
-		_hp_input = _add_stat_row(grid, "Current HP:")
-		_max_hp_input = _add_stat_row(grid, "Max HP:")
-
-		var hint := Label.new()
-		hint.text = "Click a card below to use its art as the profile picture:"
-		hint.add_theme_font_size_override("font_size", 11)
-		hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
-		_vbox.add_child(hint)
-
-		# Apply / Close button row (kept last; the browser is inserted above it on first open).
-		var btn_row := HBoxContainer.new()
-		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		btn_row.add_theme_constant_override("separation", 10)
-		_vbox.add_child(btn_row)
-
-		_apply_btn = Button.new()
-		_apply_btn.text = "Apply"
-		_apply_btn.pressed.connect(_on_apply_pressed)
-		btn_row.add_child(_apply_btn)
-
-		_close_btn = Button.new()
-		_close_btn.text = "Close"
-		_close_btn.pressed.connect(func() -> void: closed.emit())
-		btn_row.add_child(_close_btn)
-
-	func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
-		var lbl := Label.new()
-		lbl.text = label_text
-		lbl.add_theme_font_size_override("font_size", 11)
-		lbl.add_theme_color_override("font_color", Color.WHITE)
-		grid.add_child(lbl)
-
-		var spin := SpinBox.new()
-		spin.min_value = 0
-		spin.max_value = 9999
-		spin.step = 1
-		spin.custom_minimum_size = Vector2(70, 0)
-		spin.add_theme_font_size_override("font_size", 11)
-		grid.add_child(spin)
-		return spin
-
-	## Builds the card browser (full catalogue) the first time the editor is opened — its art is
-	## the source for the profile picture. Deferred so an ordinary match never pays the cost. The
-	## browser's filter bar is lifted into a narrow left column (see _install_side_filter_layout).
-	func _ensure_browser() -> void:
-		if _card_browser != null:
-			return
-		var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-		_card_browser = browser_scene.instantiate()
-		_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_card_browser.card_selected.connect(_on_browser_card_selected)
-		# Keep the button row last; the content row (filters + grid) slots in just above it.
-		CardBattleController._install_side_filter_layout(_vbox, _card_browser, _close_btn.get_parent())
-		_card_browser.set_compact_mode(true)
-
-	func open_for_player(current_name: String, current_hp: int, max_hp: int) -> void:
-		_ensure_browser()
-		_name_input.text = current_name
-		_max_hp_input.value = max_hp
-		_hp_input.value = current_hp
-
-		var vp_size: Vector2 = get_viewport_rect().size
-		custom_minimum_size = Vector2(vp_size.x * 0.82, vp_size.y * 0.86)
-		size = custom_minimum_size
-		position = (vp_size - size) * 0.5
-		visible = true
-
-	func _on_apply_pressed() -> void:
-		player_edited.emit(_name_input.text, int(_hp_input.value), int(_max_hp_input.value))
-
-	func _on_browser_card_selected(card_def: CardDefinition) -> void:
-		profile_picture_chosen.emit(card_def)

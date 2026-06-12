@@ -90,58 +90,43 @@ func decide_combat_action(
 
 	return {"stance": stance, "target": target}
 
-## Chooses stance based on personality mode and board state.
+## Chooses stance based on the active personality profile's stance rule.
 func _choose_stance(attacker: TCGCardInstance) -> Constants.Stance:
-	match current_mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			return Constants.Stance.ATTACK
-		Constants.AIPersonalityMode.DEFENSIVE:
-			# Defense unless 2:1 board advantage
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
+	match profile.stance_rule:
+		AIPersonalityProfile.StanceRule.DEFENSE_UNLESS_DOMINANT:
+			# Defense unless the configured board advantage is reached (e.g. 2:1)
 			var own_count: int = board_state.get_creature_count(false)
 			var opp_count: int = board_state.get_creature_count(true)
-			if own_count >= opp_count * 2:
+			if float(own_count) >= float(opp_count) * profile.stance_dominance_factor:
 				return Constants.Stance.ATTACK
 			return Constants.Stance.DEFENSE
-		Constants.AIPersonalityMode.CONTROL:
-			return Constants.Stance.ATTACK
-		Constants.AIPersonalityMode.ATTRITION:
+		AIPersonalityProfile.StanceRule.BY_MATCHUP:
 			# Stance by matchup — defense if attacker is weaker
 			if attacker.current_attack < attacker.current_defense:
 				return Constants.Stance.DEFENSE
 			return Constants.Stance.ATTACK
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			return Constants.Stance.ATTACK
 		_:
 			return Constants.Stance.ATTACK
 
-## Chooses target based on personality mode.
+## Chooses target based on the active personality profile's target rule.
+## (MOMENTUM-aware targeting is a roadmap item: every profile resolves to a
+## rule below, so keyword-driven target overrides would slot in before this.)
 func _choose_target(
 	attacker: TCGCardInstance,
 	targets: Array[TCGCardInstance]
 ) -> TCGCardInstance:
-	# Momentum awareness: prefer weakest front-row target to maximize chain value
-	var has_momentum: bool = attacker.has_keyword(&"MOMENTUM")
-
-	match current_mode:
-		Constants.AIPersonalityMode.ALL_IN:
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
+	match profile.target_rule:
+		AIPersonalityProfile.TargetRule.LOWEST_HP:
 			# Target lowest HP for guaranteed kills
 			return _find_lowest_hp_target(targets)
-		Constants.AIPersonalityMode.DEFENSIVE:
-			# Target highest threat
-			return _find_highest_threat_target(targets)
-		Constants.AIPersonalityMode.CONTROL:
-			# Target highest threat
-			return _find_highest_threat_target(targets)
-		Constants.AIPersonalityMode.ATTRITION:
+		AIPersonalityProfile.TargetRule.EFFICIENT_TRADE:
 			# Target for efficient trades — prefer wounded targets
 			return _find_most_efficient_target(attacker, targets)
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Target creature whose theft would hurt most (highest value enemy)
+		_:
+			# Target highest threat
 			return _find_highest_threat_target(targets)
-
-	if has_momentum:
-		return _find_lowest_hp_target(targets)
-	return targets[0]
 
 func _find_lowest_hp_target(targets: Array[TCGCardInstance]) -> TCGCardInstance:
 	var best: TCGCardInstance = targets[0]
@@ -154,7 +139,7 @@ func _find_highest_threat_target(targets: Array[TCGCardInstance]) -> TCGCardInst
 	var best: TCGCardInstance = targets[0]
 	var best_score: float = 0.0
 	for t: TCGCardInstance in targets:
-		var score: float = float(t.get_effective_attack()) * 2.0 + float(t.current_hp)
+		var score: float = AIEvaluator.calculate_threat_score(t)
 		if score > best_score:
 			best_score = score
 			best = t

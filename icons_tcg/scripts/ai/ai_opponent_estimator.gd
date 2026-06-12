@@ -1,6 +1,13 @@
 ## AIOpponentEstimator — running estimate of the player's deck composition
 ## based on observed plays. Only used at difficulty tier 3+.
 ## Now tracks card class distribution and element stacks seen.
+##
+## NOTE: recording is live (TCGMatchManager calls record_play on every player
+## card play), but the query methods below are not yet consumed — tier-3+
+## adaptive scoring is a roadmap item. When wiring it, feed
+## get_estimated_type_vector() into AIPlayScorer's heal/steal decisions
+## (e.g. deprioritize HEAL into undead-heavy decks, prioritize gear steal
+## against mech-heavy decks).
 class_name AIOpponentEstimator
 extends RefCounted
 

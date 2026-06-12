@@ -903,10 +903,10 @@ func _build_stats_section() -> VBoxContainer:
 
 	# Minimums are 0 (not 1) so loading GEAR/SPECIAL core cards — which carry hp=0 / speed=0 — and
 	# re-saving them doesn't clamp those stats up to 1. Maxima sit above the highest shipped values.
-	_hp_spin = _make_stat_spin("HP", Color("#22CC22"), 0, 20, 3)
-	_dmg_spin = _make_stat_spin("DMG", Color("#CC2222"), 0, 10, 2)
-	_shd_spin = _make_stat_spin("SHD", Color("#4488FF"), 0, 10, 1)
-	_spd_spin = _make_stat_spin("SPD", Color("#AA44FF"), 0, 5, 1)
+	_hp_spin = _make_stat_spin("HP", Constants.STAT_COLORS.hp, 0, 20, 3)
+	_dmg_spin = _make_stat_spin("DMG", Constants.STAT_COLORS.dmg, 0, 10, 2)
+	_shd_spin = _make_stat_spin("SHD", Constants.STAT_COLORS.shd, 0, 10, 1)
+	_spd_spin = _make_stat_spin("SPD", Constants.STAT_COLORS.spd, 0, 5, 1)
 
 	stats_row.add_child(_hp_spin.container)
 	stats_row.add_child(_dmg_spin.container)
@@ -1058,9 +1058,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	mod_row.add_theme_constant_override("h_separation", 12)
 	mod_row.add_theme_constant_override("v_separation", 6)
 
-	data.dmg_mod = _make_small_spin("DMG", Color("#CC2222"), -5, 10, 2 if is_attack else 0)
-	data.shd_mod = _make_small_spin("SHD", Color("#4488FF"), -5, 10, 0 if is_attack else 1)
-	data.spd_mod = _make_small_spin("SPD", Color("#AA44FF"), -3, 3, 0)
+	data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 2 if is_attack else 0)
+	data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0 if is_attack else 1)
+	data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
 
 	mod_row.add_child(data.dmg_mod.container)
 	mod_row.add_child(data.shd_mod.container)
@@ -1196,9 +1196,9 @@ func _build_class_ability_section() -> VBoxContainer:
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
 	mod_row.add_theme_constant_override("v_separation", 6)
-	_class_data.dmg_mod = _make_small_spin("DMG", Color("#CC2222"), -5, 10, 0)
-	_class_data.shd_mod = _make_small_spin("SHD", Color("#4488FF"), -5, 10, 0)
-	_class_data.spd_mod = _make_small_spin("SPD", Color("#AA44FF"), -3, 3, 0)
+	_class_data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 0)
+	_class_data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0)
+	_class_data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
 	mod_row.add_child(_class_data.dmg_mod.container)
 	mod_row.add_child(_class_data.shd_mod.container)
 	mod_row.add_child(_class_data.spd_mod.container)

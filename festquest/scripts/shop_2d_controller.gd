@@ -33,18 +33,14 @@ func _refresh_shop() -> void:
 
 
 func _rebuild_item_list() -> void:
-	for child: Node in item_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(item_list)
 
 	for listing: ShopListing in _listings:
 		var row: HBoxContainer = HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 		# Rarity badge
-		var badge: ColorRect = ColorRect.new()
-		badge.custom_minimum_size = Vector2(18, 72)
-		badge.color = Constants.RARITY_COLORS.get(listing.rarity, Color.WHITE)
-		row.add_child(badge)
+		row.add_child(RarityBadge.make_rarity_badge(listing.rarity))
 
 		# Card name
 		var name_label: Label = Label.new()
@@ -70,7 +66,7 @@ func _rebuild_item_list() -> void:
 
 		# Price
 		var price_label: Label = Label.new()
-		price_label.text = _format_doubloons(listing.price)
+		price_label.text = CurrencyFormatter.format_doubloons(listing.price)
 		price_label.add_theme_font_size_override("font_size", 36)
 		price_label.custom_minimum_size = Vector2(270, 0)
 		price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -103,21 +99,6 @@ func _on_buy_pressed(listing: ShopListing) -> void:
 func _update_doubloon_display(_raw: int) -> void:
 	var display: Dictionary = CurrencyMgr.get_doubloons_display()
 	doubloon_label.text = "%dg %ds %dc" % [display["gold"], display["silver"], display["copper"]]
-
-
-func _format_doubloons(copper_amount: int) -> String:
-	var gold: int = int(copper_amount / float(Constants.GOLD))
-	var remaining: int = copper_amount - gold * Constants.GOLD
-	var silver: int = int(remaining / float(Constants.SILVER))
-	remaining -= silver * Constants.SILVER
-	var parts: Array = []
-	if gold > 0:
-		parts.append("%dg" % gold)
-	if silver > 0:
-		parts.append("%ds" % silver)
-	if remaining > 0 or parts.is_empty():
-		parts.append("%dc" % remaining)
-	return " ".join(parts)
 
 
 func _process(delta: float) -> void:

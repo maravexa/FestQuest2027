@@ -1030,7 +1030,7 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		# Quickplay and Campaign matches alike feed the lifetime detail stats (damage by element,
 		# creatures slain) and the win streak. Sandbox never reaches here — its battle has no
 		# reward_provider wired.
-		_stats().record_match_stats(match_manager.match_stats)
+		_stats().record_match_stats(match_manager.get_match_stats())
 		_stats().record_match_result(won)
 
 	var base: int = _compute_base_reward(match_manager)
@@ -1065,7 +1065,7 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 	if match_manager == null:
 		return 0
 	var won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
-	_stats().record_match_stats(match_manager.match_stats)
+	_stats().record_match_stats(match_manager.get_match_stats())
 	_stats().record_match_result(won)
 
 	# Fold this match's result into the bracket (once) so champion / elimination is known below.

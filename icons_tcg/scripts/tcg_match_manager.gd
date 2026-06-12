@@ -72,7 +72,10 @@ var board_state: TCGBoardState = null
 ## AI controller for the opponent.
 var ai_controller: AIController = AIController.new()
 
-## Season filter for this match.
+## Season filter for this match — informational only. Season filtering happens
+## at the READ boundary (the caller composes both decks from
+## CardCollectionMgr.get_available_cards(seasons) before setup_match); the
+## match engine itself is season-agnostic and never filters by this value.
 var season_filter: Array = []
 
 ## Per-turn resources.
@@ -109,56 +112,14 @@ var _turn_time_left: float = 0.0
 ## True while the clock is actively counting down (reset each turn, cleared once it forces an end).
 var _turn_timing_active: bool = false
 
-## Match statistics for post-game display.
-var match_stats: Dictionary = {
-	"player_damage_dealt": 0,
-	"opponent_damage_dealt": 0,
-	"player_creatures_spawned": 0,
-	"opponent_creatures_spawned": 0,
-	"player_specials_used": 0,
-	"opponent_specials_used": 0,
-	"total_turns": 0,
-	# Lifetime-stat detail (folded into StatsMgr at match end). Damage broken out by
-	# ElementType (enum int) and creatures slain broken out by Rarity / CardClass (enum int),
-	# split into the player's kills (enemy) and the player's losses (ally).
-	"player_damage_by_element": {},
-	"opponent_damage_by_element": {},
-	"enemy_slain_by_rarity": {},
-	"enemy_slain_by_class": {},
-	"ally_slain_by_rarity": {},
-	"ally_slain_by_class": {},
-	# Elemental effects applied (by ElementType int): inflicted on enemies vs taken by the player.
-	"elements_inflicted": {},
-	"elements_taken": {},
-	# Creatures raised from a graveyard, split into the player's own raises (ally) and the
-	# opponent's raises (enemy), each broken out by Rarity / CardClass int — mirrors slain.
-	"enemy_resurrected_by_rarity": {},
-	"enemy_resurrected_by_class": {},
-	"ally_resurrected_by_rarity": {},
-	"ally_resurrected_by_class": {},
-	# Total HP healed onto the player's own creatures, and total HP damage the player's own
-	# creatures prevented through resistances/immunities.
-	"player_healing": 0,
-	"player_damage_resisted": 0,
-	# Gear the player equipped, keyed by gear subclass (lower-case string → count).
-	"gear_equipped_by_subclass": {},
-	# Dodges, stuns (in turns lost), and gear steals, each split into the player's side (self)
-	# and the opponent's side (enemy). See the Special section of the Stats screen.
-	"dodges_self": 0,
-	"dodges_enemy": 0,
-	"stuns_self": 0,
-	"stuns_enemy": 0,
-	"steals_self": 0,
-	"steals_enemy": 0,
-}
+## Match statistics for post-game display (typed; see TCGMatchStats).
+var stats: TCGMatchStats = TCGMatchStats.new()
 
-## Opening hand size.
-const OPENING_HAND_SIZE: int = 5
-## Maximum turns before forced end.
-const MAX_TURNS: int = 50
-
-## Stun chance for PHYSICAL element hits (percentage).
-const PHYSICAL_STUN_CHANCE: int = 10
+## Dictionary snapshot of the match statistics, with the legacy key spelling.
+## External consumers (post-game screen, StatsMgr fold, tournament flow, LAN
+## conclude payload) read through here — never reach into `stats` directly.
+func get_match_stats() -> Dictionary:
+	return stats.to_dict()
 
 # ---------------------------------------------------------------------------
 # Waiting for player input
@@ -199,36 +160,7 @@ func setup_match(
 	is_player_turn = player_goes_first
 	active_spawn_points = 0
 	active_specials_played = 0
-	match_stats = {
-		"player_damage_dealt": 0,
-		"opponent_damage_dealt": 0,
-		"player_creatures_spawned": 0,
-		"opponent_creatures_spawned": 0,
-		"player_specials_used": 0,
-		"opponent_specials_used": 0,
-		"total_turns": 0,
-		"player_damage_by_element": {},
-		"opponent_damage_by_element": {},
-		"enemy_slain_by_rarity": {},
-		"enemy_slain_by_class": {},
-		"ally_slain_by_rarity": {},
-		"ally_slain_by_class": {},
-		"elements_inflicted": {},
-		"elements_taken": {},
-		"enemy_resurrected_by_rarity": {},
-		"enemy_resurrected_by_class": {},
-		"ally_resurrected_by_rarity": {},
-		"ally_resurrected_by_class": {},
-		"player_healing": 0,
-		"player_damage_resisted": 0,
-		"gear_equipped_by_subclass": {},
-		"dodges_self": 0,
-		"dodges_enemy": 0,
-		"stuns_self": 0,
-		"stuns_enemy": 0,
-		"steals_self": 0,
-		"steals_enemy": 0,
-	}
+	stats = TCGMatchStats.new()
 
 	board_state = TCGBoardState.new()
 
@@ -270,8 +202,8 @@ func start_match() -> void:
 	# Deal opening hands — no deckout penalty if deck is smaller than hand size.
 	push_warning("TCGMatchManager: player deck size = %d, opponent deck size = %d" % [
 		board_state.player_deck.size(), board_state.opponent_deck.size()])
-	board_state.draw_cards(true, OPENING_HAND_SIZE, false)
-	board_state.draw_cards(false, OPENING_HAND_SIZE, false)
+	board_state.draw_cards(true, Constants.TCG_OPENING_HAND_SIZE, false)
+	board_state.draw_cards(false, Constants.TCG_OPENING_HAND_SIZE, false)
 
 	# Mulligan phase.
 	match_state = MatchState.MULLIGAN
@@ -322,8 +254,8 @@ func _begin_turn() -> void:
 		return
 
 	current_turn += 1
-	match_stats["total_turns"] = current_turn
-	if current_turn > MAX_TURNS:
+	stats.total_turns = current_turn
+	if current_turn > Constants.TCG_MAX_TURNS:
 		_end_match("defeat")
 		return
 
@@ -441,7 +373,7 @@ func _execute_draw_phase() -> void:
 		card.reset_turn_flags()
 
 	# 4. Process per-turn healing keywords
-	_process_healing_keywords(is_player_turn)
+	TCGUpkeepResolver.run_healing_keywords(board_state, is_player_turn, stats)
 
 	# 5. Draw cards
 	if current_turn > 1:  # Skip draw on very first turn (opening hand suffices)
@@ -464,89 +396,6 @@ func _execute_draw_phase() -> void:
 
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
-
-## Processes per-turn healing keywords (TRANSMUTATION_WARD, REGENERATE, FORAGE, SCAVENGER, MAX_HEAL).
-func _process_healing_keywords(is_player: bool) -> void:
-	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		if card.creature_state == Constants.CreatureState.PORTAL:
-			continue
-
-		# TRANSMUTATION_WARD: +1 HP per turn. If already at full HP → raise max HP by 1 (and fill
-		# the new point). A class ability (always active, not stance-gated), so it stacks with the
-		# witch's own MAX_HEAL defense ability below rather than short-circuiting the loop.
-		if card.has_active_stance_keyword(&"TRANSMUTATION_WARD"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				card.current_hp += 1
-				_record_healing(card, 1)
-
-		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
-		if card.has_active_stance_keyword(&"MAX_HEAL"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				_record_healing(card, card.max_hp - card.current_hp)
-				card.current_hp = card.max_hp
-			continue
-
-		# REGENERATE: heal N HP per turn, where N is the carrying ability's damage_modifier
-		# (e.g. Misha's Amulet regenerates 3). Defaults to 1 when unspecified. Reads from the
-		# creature's own abilities (stance-aware) or equipped gear. Skips undead (can_heal()).
-		var regen_ability: CardAbility = _find_active_regenerate_ability(card)
-		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
-		if has_regen and card.can_heal():
-			var regen_amount: int = 1
-			if regen_ability != null:
-				regen_amount = maxi(1, regen_ability.damage_modifier)
-			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
-			if regen_heal > 0:
-				card.current_hp += regen_heal
-				_record_healing(card, regen_heal)
-
-		# Healing keywords — use HealResolver for type interaction (damages undead)
-		var heal_amount: int = 0
-		if card.has_active_stance_keyword(&"FORAGE"):
-			heal_amount = 2
-		elif card.has_active_stance_keyword(&"SCAVENGER"):
-			heal_amount = 1
-
-		if heal_amount > 0:
-			var effective: int = HealResolver.resolve_heal(heal_amount, card.definition.living_type)
-			if effective > 0:
-				_record_healing(card, mini(effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + effective, card.max_hp)
-			elif effective < 0:
-				card.take_true_damage(-effective)
-
-		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
-		if card.has_active_stance_keyword(&"AURA_FARM"):
-			card.max_hp += 1
-			card.current_hp += 1
-
-	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
-	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING
-	# only triggers while in DEFENSE stance) heals every friendly creature +1 HP at the
-	# start of the turn. Healing only — it never raises max HP. Routed through HealResolver
-	# so undead are damaged per the shared heal-type matrix.
-	var mending_sources: int = 0
-	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		if card.creature_state == Constants.CreatureState.PORTAL:
-			continue
-		if card.has_active_stance_keyword(&"MENDING"):
-			mending_sources += 1
-	if mending_sources > 0:
-		for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-			if card.creature_state == Constants.CreatureState.PORTAL:
-				continue
-			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
-			if mend_effective > 0:
-				_record_healing(card, mini(mend_effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
-			elif mend_effective < 0:
-				card.take_true_damage(-mend_effective)
 
 # ---------------------------------------------------------------------------
 # PLAY phase — player/AI freely takes actions
@@ -596,13 +445,8 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	elif card.definition.card_class == Constants.CardClass.MINION:
 		target_row = Constants.BoardRow.FRONT
 
-	if not board_state.place_creature(card, target_row, slot, true):
+	if not _do_spawn(card, hand, hand_index, target_row, slot, true):
 		return false
-
-	hand.remove_at(hand_index)
-	active_spawn_points -= cost
-	match_stats["player_creatures_spawned"] += 1
-	creature_spawned.emit(card, target_row, slot)
 	ai_controller.record_opponent_play(card)
 	return true
 
@@ -626,31 +470,11 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	if target_creature.is_untargetable():
 		return false
 
-	# Capture any existing potion before it is overwritten — potions can be re-equipped
-	# once per turn, so the displaced one must be moved to the graveyard.
-	var displaced_potion: TCGCardInstance = null
-	if gear_card.definition.subclass.to_lower() == "potion":
-		displaced_potion = target_creature.equipped_consumable
-
-	if not target_creature.equip_gear(gear_card):
+	if not _do_equip(gear_card, hand, hand_index, target_creature):
 		return false
 
-	if displaced_potion != null:
-		board_state.move_to_graveyard(displaced_potion)
-
-	hand.remove_at(hand_index)
-	gear_equipped.emit(target_creature, gear_card)
-
-	# Offensive consumables (POISON-element potions, e.g. Health Poison) are consumed on
-	# equip rather than persisting on the target — handled in one shared place so the player
-	# and AI equip paths stay in lockstep.
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
-
 	# Tally the equip by gear subclass for the Special section of the Stats screen (player only).
-	var gear_subclass: String = gear_card.definition.subclass.to_lower()
-	if gear_subclass != "":
-		var by_subclass: Dictionary = match_stats["gear_equipped_by_subclass"]
-		by_subclass[gear_subclass] = int(by_subclass.get(gear_subclass, 0)) + 1
+	stats.record_gear_equipped(gear_card.definition.subclass.to_lower())
 
 	return true
 
@@ -671,6 +495,51 @@ func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_
 		_emit_element_stack(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
+
+## Shared spawn tail for the player request, AI play arm, and remote-apply
+## paths: place the creature, remove it from `hand`, deduct spawn points,
+## tally side-keyed stats, and emit creature_spawned. Returns false when
+## placement failed (nothing mutated). Callers keep their own guards.
+func _do_spawn(
+	card: TCGCardInstance,
+	hand: Array[TCGCardInstance],
+	hand_index: int,
+	target_row: Constants.BoardRow,
+	slot: int,
+	side: bool
+) -> bool:
+	if not board_state.place_creature(card, target_row, slot, side):
+		return false
+	hand.remove_at(hand_index)
+	active_spawn_points -= card.get_spawn_cost()
+	stats.record_spawn(side)
+	creature_spawned.emit(card, target_row, slot)
+	return true
+
+## Shared equip tail for the player request, AI play arm, and remote-apply
+## paths: capture a displaced potion before it is overwritten (potions can be
+## re-equipped once per turn, so the displaced one must be graveyarded),
+## equip, remove from `hand`, emit gear_equipped, and consume offensive
+## potions. Returns false when equip_gear refused (nothing mutated). The
+## gear_equipped_by_subclass tally is player-only and stays in
+## request_equip_gear.
+func _do_equip(
+	gear_card: TCGCardInstance,
+	hand: Array[TCGCardInstance],
+	hand_index: int,
+	target_creature: TCGCardInstance
+) -> bool:
+	var displaced_potion: TCGCardInstance = null
+	if gear_card.definition.subclass.to_lower() == "potion":
+		displaced_potion = target_creature.equipped_consumable
+	if not target_creature.equip_gear(gear_card):
+		return false
+	if displaced_potion != null:
+		board_state.move_to_graveyard(displaced_potion)
+	hand.remove_at(hand_index)
+	gear_equipped.emit(target_creature, gear_card)
+	_consume_offensive_potion_if_needed(target_creature, gear_card)
+	return true
 
 ## Player request: use a consumable from hand on a creature.
 func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -> bool:
@@ -722,13 +591,31 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 	if special_inst != null and special_inst.is_untargetable():
 		return false
 
-	# Resolve through the special resolver
-	var results: Dictionary = SpecialResolver.resolve_special(
-		special_card, target as TCGCardInstance, board_state, true
-	)
+	# Resolve through the shared tail (player path surfaces element-stack pips).
+	_resolve_special_play(special_card, special_inst, true, true, hand, hand_index)
+	return true
+
+## Shared resolution tail for playing a special card — used by the player
+## request path (request_play_special), the AI play arm, and
+## apply_remote_special. Resolves the special, tallies side-keyed stats,
+## emits splash visuals BEFORE deaths so the UI captures arrow positions,
+## processes hits and deaths, removes the card from `hand`, and finishes with
+## graveyard + special_played. Callers perform their own guards (phase, card
+## class, untargetable target, specials-per-turn cap).
+## emit_element_stacks: only the local player path surfaces element-stack
+## pips on hit targets — the AI and remote paths historically do not.
+func _resolve_special_play(
+	special_card: TCGCardInstance,
+	target: TCGCardInstance,
+	side: bool,
+	emit_element_stacks: bool,
+	hand: Array[TCGCardInstance],
+	hand_index: int
+) -> Dictionary:
+	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
 	_count_resurrections(results)
-	# A Steal special cast by the player is a steal performed by the player's side.
-	match_stats["steals_self"] += int(results.get("stolen_gear_names", []).size())
+	# A Steal special is a steal performed by the casting side.
+	stats.record_steals_for_side(side, int(results.get("stolen_gear_names", []).size()))
 
 	# Splash/chain visuals (e.g. Chain Lightning) — emit BEFORE any death so the primary
 	# target is still on the board when the UI captures arrow positions (mirrors Mara).
@@ -751,13 +638,14 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 		# Emit attack_resolved for damage hits so UI/logging picks them up
 		if hit.has("damage"):
 			attack_resolved.emit(special_card, creature, hit_result)
-		# Emit element stacks if applied
-		var element: Constants.ElementType = Constants.ElementType.MAGIC
-		var special_ability: CardAbility = special_card.definition.get_special_ability()
-		if special_ability:
-			element = special_ability.element
-		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
-			_emit_element_stack(creature, element, creature.element_stacks.get(element, 0))
+		# Emit element stacks if applied (local player path only)
+		if emit_element_stacks and hit.has("damage"):
+			var element: Constants.ElementType = Constants.ElementType.MAGIC
+			var special_ability: CardAbility = special_card.definition.get_special_ability()
+			if special_ability:
+				element = special_ability.element
+			if element in Constants.STACKING_ELEMENTS:
+				_emit_element_stack(creature, element, creature.element_stacks.get(element, 0))
 
 	# Handle splash-target deaths after their arrows have captured positions.
 	for splash: Dictionary in results.get("splash_pattern", []):
@@ -767,10 +655,10 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
-	match_stats["player_specials_used"] += 1
+	stats.record_special_used(side)
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, results)
-	return true
+	return results
 
 
 ## Player request: end the play phase and advance to combat.
@@ -811,11 +699,10 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				if board_state.place_creature(card, target_row, slot, false):
-					ai_hand.remove_at(idx)
-					active_spawn_points -= cost
-					match_stats["opponent_creatures_spawned"] += 1
-				creature_spawned.emit(card, target_row, slot)
+				if not _do_spawn(card, ai_hand, idx, target_row, slot, false):
+					# Historical quirk preserved exactly: the AI arm has always emitted
+					# creature_spawned even when placement failed. Fix in its own commit.
+					creature_spawned.emit(card, target_row, slot)
 			"equip":
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
@@ -827,18 +714,8 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				# Mirror request_equip_gear: a potion displaces any potion already in the slot
-				# (e.g. an offensive Health Poison landing on an enemy that holds a potion).
-				var displaced_potion: TCGCardInstance = null
-				if card.definition.subclass.to_lower() == "potion":
-					displaced_potion = target_creature.equipped_consumable
-				if target_creature.equip_gear(card):
-					ai_hand.remove_at(idx)
-					if displaced_potion != null:
-						board_state.move_to_graveyard(displaced_potion)
-					gear_equipped.emit(target_creature, card)
-					# Health Poison etc. are consumed on equip — same path as the player.
-					_consume_offensive_potion_if_needed(target_creature, card)
+				# Shared tail mirrors request_equip_gear (displaced potion, consume-on-equip).
+				_do_equip(card, ai_hand, idx, target_creature)
 			"special":
 				if active_specials_played >= 1:
 					continue
@@ -851,39 +728,7 @@ func _run_ai_play_phase() -> void:
 				# at an untargetable creature (AoE / face specials carry a null target).
 				if special_target != null and special_target.is_untargetable():
 					continue
-				var special_results: Dictionary = SpecialResolver.resolve_special(
-					card, special_target, board_state, false
-				)
-				_count_resurrections(special_results)
-				# A Steal special cast by the AI is a steal performed by the opponent's side.
-				match_stats["steals_enemy"] += int(special_results.get("stolen_gear_names", []).size())
-				# Splash/chain visuals — emit before deaths so positions stay valid (mirrors Mara).
-				for splash: Dictionary in special_results.get("splash_pattern", []):
-					var ai_splash_target: TCGCardInstance = splash.get("splash_target")
-					if ai_splash_target == null:
-						continue
-					splash_resolved.emit(card, splash.get("primary_target"), ai_splash_target, splash.get("result", {}))
-				for hit: Dictionary in special_results.get("targets_hit", []):
-					var hit_creature: TCGCardInstance = hit.get("creature")
-					if hit_creature == null:
-						continue
-					var hit_result: Dictionary = hit.get("result", {})
-					if hit_result.get("killed", false):
-						# Capture board position BEFORE death removes the creature — same pattern as momentum.
-						hit_result["pre_death_pos"] = board_state.find_card_position(hit_creature)
-						_handle_creature_death(hit_creature)
-					if hit.has("damage"):
-						attack_resolved.emit(card, hit_creature, hit_result)
-				# Handle splash-target deaths after their arrows have captured positions.
-				for splash: Dictionary in special_results.get("splash_pattern", []):
-					var ai_splash_target2: TCGCardInstance = splash.get("splash_target")
-					if ai_splash_target2 != null and splash.get("result", {}).get("killed", false):
-						_handle_creature_death(ai_splash_target2)
-				ai_hand.remove_at(idx)
-				active_specials_played += 1
-				match_stats["opponent_specials_used"] += 1
-				board_state.move_to_graveyard(card)
-				special_played.emit(card, special_results)
+				_resolve_special_play(card, special_target, false, false, ai_hand, idx)
 
 	_execute_combat_phase()
 
@@ -998,10 +843,10 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 	if not attacker.has_keyword(&"GRAVE_ROB"):
 		return false
 	# Nothing to raise from the chosen graveyard — don't consume the turn; let the player retry.
-	if not SpecialResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
+	if not GraveyardResolver.graveyard_has_conjurable_minion(board_state, source_is_player):
 		return false
 	# No room for the raised minion — don't consume the turn so the attack isn't wasted.
-	if not SpecialResolver.can_place_conjured_minion(board_state, true):
+	if not GraveyardResolver.can_place_conjured_minion(board_state, true):
 		return false
 
 	_waiting_for_player_combat = false
@@ -1024,7 +869,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 ## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
 ## via creature_spawned so the board refreshes and logs it.
 func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, chosen: TCGCardInstance = null) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
+	var results: Dictionary = GraveyardResolver.resolve_graveyard_attack(board_state, is_player, source_is_player, chosen)
 	_count_resurrections(results)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
@@ -1052,10 +897,10 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 		return false
 	var include_special: bool = attacker.has_keyword(&"REUSE")
 	# Nothing to recycle from the chosen graveyard — don't consume the turn; let the player retry.
-	if not SpecialResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
+	if not GraveyardResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
 		return false
 	# No room in hand for the returned card — don't consume the turn so the attack isn't wasted.
-	if not SpecialResolver.can_receive_recycled_card(board_state, true):
+	if not GraveyardResolver.can_receive_recycled_card(board_state, true):
 		return false
 
 	_waiting_for_player_combat = false
@@ -1078,7 +923,7 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 ## Runs the recycle for a "graveyard attack" and surfaces the returned card via recycle_resolved so
 ## the board/hand UI refreshes and logs it.
 func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is_player: bool, include_special: bool, chosen: TCGCardInstance = null) -> void:
-	var results: Dictionary = SpecialResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
+	var results: Dictionary = GraveyardResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
 	recycle_resolved.emit(attacker, results)
 
 ## Resolves a single direct-damage hit from one creature to the opponent player.
@@ -1150,13 +995,7 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
 	if card.definition.card_class == Constants.CardClass.ICON:
 		target_row = Constants.BoardRow.BACK
-	if not board_state.place_creature(card, target_row, slot, side):
-		return false
-	hand.remove_at(hand_index)
-	active_spawn_points -= cost
-	match_stats["player_creatures_spawned" if side else "opponent_creatures_spawned"] += 1
-	creature_spawned.emit(card, target_row, slot)
-	return true
+	return _do_spawn(card, hand, hand_index, target_row, slot, side)
 
 ## Remote opponent equips a gear card from its hand onto a board creature. Mirrors
 ## request_equip_gear / the AI "equip" action for the `false` side.
@@ -1171,17 +1010,7 @@ func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bo
 	var gear_card: TCGCardInstance = hand[hand_index]
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
-	var displaced_potion: TCGCardInstance = null
-	if gear_card.definition.subclass.to_lower() == "potion":
-		displaced_potion = target_creature.equipped_consumable
-	if not target_creature.equip_gear(gear_card):
-		return false
-	if displaced_potion != null:
-		board_state.move_to_graveyard(displaced_potion)
-	hand.remove_at(hand_index)
-	gear_equipped.emit(target_creature, gear_card)
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
-	return true
+	return _do_equip(gear_card, hand, hand_index, target_creature)
 
 ## Remote opponent plays a special card. `target` may be null for untargeted specials. Mirrors
 ## the AI "special" block for the `false` side.
@@ -1198,36 +1027,7 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance) -> bool:
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
 		return false
 
-	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
-	_count_resurrections(results)
-	match_stats["steals_self" if side else "steals_enemy"] += int(results.get("stolen_gear_names", []).size())
-
-	# Splash/chain visuals — emit before deaths so positions stay valid (mirrors the AI path).
-	for splash: Dictionary in results.get("splash_pattern", []):
-		var splash_target: TCGCardInstance = splash.get("splash_target")
-		if splash_target == null:
-			continue
-		splash_resolved.emit(special_card, splash.get("primary_target"), splash_target, splash.get("result", {}))
-	for hit: Dictionary in results.get("targets_hit", []):
-		var creature: TCGCardInstance = hit.get("creature")
-		if creature == null:
-			continue
-		var hit_result: Dictionary = hit.get("result", {})
-		if hit_result.get("killed", false):
-			hit_result["pre_death_pos"] = board_state.find_card_position(creature)
-			_handle_creature_death(creature)
-		if hit.has("damage"):
-			attack_resolved.emit(special_card, creature, hit_result)
-	for splash: Dictionary in results.get("splash_pattern", []):
-		var splash_target2: TCGCardInstance = splash.get("splash_target")
-		if splash_target2 != null and splash.get("result", {}).get("killed", false):
-			_handle_creature_death(splash_target2)
-
-	hand.remove_at(hand_index)
-	active_specials_played += 1
-	match_stats["player_specials_used" if side else "opponent_specials_used"] += 1
-	board_state.move_to_graveyard(special_card)
-	special_played.emit(special_card, results)
+	_resolve_special_play(special_card, target, side, false, hand, hand_index)
 	return true
 
 ## Remote opponent ends its PLAY phase, advancing to COMBAT.
@@ -1383,14 +1183,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a random minion
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
-			if attacker.has_keyword(&"GRAVE_ROB") and SpecialResolver.can_conjure_from_graveyard(board_state, false):
+			if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, false):
 				if not attacker._combat_turns_set:
 					attacker._combat_turns_set = true
 					attacker.combat_turns_remaining = attacker.get_effective_speed()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
 				# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-				var ai_source_is_player: bool = SpecialResolver.graveyard_has_conjurable_minion(board_state, true)
+				var ai_source_is_player: bool = GraveyardResolver.graveyard_has_conjurable_minion(board_state, true)
 				_resolve_conjure_minion(attacker, false, ai_source_is_player)
 				attacker.combat_turns_remaining -= 1
 				_cleanup_dead_creatures()
@@ -1423,10 +1223,10 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				# graveyard, fall back to its own. Self-limits as graveyards empty / its hand fills.
 				if attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE"):
 					var ai_inc_special: bool = attacker.has_keyword(&"REUSE")
-					if SpecialResolver.can_receive_recycled_card(board_state, false) \
-							and SpecialResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
+					if GraveyardResolver.can_receive_recycled_card(board_state, false) \
+							and GraveyardResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
 						# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-						var recycle_src_is_player: bool = SpecialResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
+						var recycle_src_is_player: bool = GraveyardResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
 						_resolve_recycle_gear(attacker, false, recycle_src_is_player, ai_inc_special)
 						attacker.combat_turns_remaining -= 1
 						_cleanup_dead_creatures()
@@ -1555,53 +1355,32 @@ func _choose_heal_element_target(
 ## Non-destructively predicts the outcome of attacker hitting target, for the hover
 ## damage preview. Mirrors the DETERMINISTIC resistance steps of _resolve_attack
 ## (steps 3-8f) without applying anything and without RNG (DODGE and stun are not
-## predicted). Returns:
-##   {
-##     element: Constants.ElementType,  # the attack element (for tracer color)
-##     is_heal: bool,                   # true = this would heal the target
-##     immune: bool,                    # true = fully negated (ROTBORN/FIRE_IMMUNE/MECH heal)
-##     damage: int,                     # full post-resist damage (drives SPLASH math)
-##     dealt: int,                      # damage actually landed on the target (capped at shield+HP,
-##                                      #   or the capped heal amount); used for the heal tracer and
-##                                      #   as the primary attack tracer only when MOMENTUM carries the
-##                                      #   overkill onward. Otherwise the tracer shows `damage` (the
-##                                      #   full post-resist punch, including wasted overkill).
-##     resisted: int,                   # damage prevented by resistances (0 if none)
-##     kills: bool,                     # true if damage would drop the target to 0 HP
-##     overkill: int,                   # leftover damage past the target's shield+HP (for momentum)
-##   }
-func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dictionary:
+## predicted). Field semantics are documented on AttackPreview.
+func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> AttackPreview:
 	var element: Constants.ElementType = attacker.get_active_element()
 	var raw: int = attacker.get_effective_attack()
 
-	# Steps 4-5: attacker offensive modifiers
-	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		raw = int(ceil(float(raw) * 1.5))
-	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		raw = int(ceil(float(raw) * 1.5))
-	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		raw += 1
+	# Steps 4-5: attacker offensive modifiers — shared with the commit path
+	# via DamagePipeline; this preview context discards the keyword events.
+	var scratch_events: Array[Dictionary] = []
+	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
 
 	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
 	# amount is capped at the target's missing HP to match _resolve_heal_attack.
 	if element == Constants.ElementType.HEAL and not target.is_undead():
 		var heal_amount: int = raw
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= 2
+			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
-		return {
-			"element": element, "is_heal": true, "immune": mech_immune,
-			"damage": capped_heal, "dealt": capped_heal, "resisted": 0,
-			"kills": false, "overkill": 0,
-		}
+		return _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
 
 	# Step 8c: HEAL vs undead deals 150% true damage
 	if element == Constants.ElementType.HEAL and target.is_undead():
 		var base_dmg: int = raw
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= 2
-		raw = int(ceil(float(base_dmg) * 1.5))
+			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
+		raw = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
 
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
@@ -1614,17 +1393,10 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	# the square/tracer green and shows a "+N" number rather than a red "no effect" hit.
 	if resolved.get("heal", 0) > 0:
 		var transmuted_heal: int = mini(int(resolved["heal"]), maxi(0, target.max_hp - target.current_hp))
-		return {
-			"element": element, "is_heal": true, "immune": false,
-			"damage": transmuted_heal, "dealt": transmuted_heal, "resisted": 0,
-			"kills": false, "overkill": 0,
-		}
+		return _make_preview(element, true, false, transmuted_heal, transmuted_heal, 0, false, 0)
 
 	if resolved.get("immune", false):
-		return {
-			"element": element, "is_heal": false, "immune": true,
-			"damage": 0, "dealt": 0, "resisted": raw, "kills": false, "overkill": 0,
-		}
+		return _make_preview(element, false, true, 0, 0, raw, false, 0)
 
 	var final_dmg: int = resolved.get("damage", 0)
 	var resisted: int = maxi(0, raw - final_dmg)
@@ -1632,11 +1404,29 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	var dealt: int = mini(final_dmg, pool)
 	var kills: bool = pool > 0 and final_dmg >= pool
 	var overkill: int = maxi(0, final_dmg - pool)
-	return {
-		"element": element, "is_heal": false, "immune": false,
-		"damage": final_dmg, "dealt": dealt, "resisted": resisted,
-		"kills": kills, "overkill": overkill,
-	}
+	return _make_preview(element, false, false, final_dmg, dealt, resisted, kills, overkill)
+
+## Builds an AttackPreview (positional field assignment helper for preview_attack).
+static func _make_preview(
+	element: Constants.ElementType,
+	is_heal: bool,
+	immune: bool,
+	damage: int,
+	dealt: int,
+	resisted: int,
+	kills: bool,
+	overkill: int
+) -> AttackPreview:
+	var preview: AttackPreview = AttackPreview.new()
+	preview.element = element
+	preview.is_heal = is_heal
+	preview.immune = immune
+	preview.damage = damage
+	preview.dealt = dealt
+	preview.resisted = resisted
+	preview.kills = kills
+	preview.overkill = overkill
+	return preview
 
 ## Resolves a single attack from attacker to target following the keyword pipeline.
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
@@ -1667,27 +1457,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# result so the UI can float "resist" text alongside the damage number.
 	var resisted_total: int = 0
 
-	# Step 4: UNDEAD_BANE — +50% damage to undead
-	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		effective_damage = int(ceil(float(effective_damage) * 1.5))
-		keyword_events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
-
-	# Step 4b: BEAST_WHISPERER — +50% damage to Beasts
-	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		effective_damage = int(ceil(float(effective_damage) * 1.5))
-		keyword_events.append({"keyword": "BEAST_WHISPERER", "text": "BEAST_WHISPERER: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
-
-	# Step 5: BOUNTY_HUNTER — +1 damage to Icons
-	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		effective_damage += 1
-		keyword_events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
-
-	# Step 6: HIGH_HEAT — target resists fire (50% damage, floored)
-	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
-		var before_high_heat: int = effective_damage
-		effective_damage = int(effective_damage * 0.5)
-		resisted_total += before_high_heat - effective_damage
-		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
+	# Steps 4-5: attacker offensive modifiers (UNDEAD_BANE / BEAST_WHISPERER /
+	# BOUNTY_HUNTER) — shared with preview_attack via DamagePipeline.
+	effective_damage = DamagePipeline.offense_modifiers(attacker, target, effective_damage, keyword_events)
 
 	# Step 7: POISON — ROTBORN transmutes the hit into healing; other UNDEAD are immune (zero
 	# damage, no stacks). Poison only affects the living.
@@ -1729,12 +1501,6 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		attack_resolved.emit(attacker, target, immune_result)
 		return
 
-	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
-	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		var before_undead_phys: int = effective_damage
-		effective_damage = int(effective_damage * 0.5)
-		resisted_total += before_undead_phys - effective_damage
-
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
 	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
 	# token stacks. Intercept before the HEAL branches so no heal/damage is applied.
@@ -1749,7 +1515,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attack_element == Constants.ElementType.HEAL and not target.is_undead():
 		var heal_amount: int = effective_damage
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= 2
+			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal amount!" % attacker.definition.card_name})
 		_resolve_heal_attack(attacker, target, heal_amount, keyword_events)
 		attacker.combat_turns_remaining -= 1
@@ -1760,77 +1526,20 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attack_element == Constants.ElementType.HEAL and target.is_undead():
 		var base_dmg: int = effective_damage
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= 2
+			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
-		effective_damage = int(ceil(float(base_dmg) * 1.5))
+		effective_damage = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
-	# Step 8d: RESIST — elemental: reduce incoming damage if the attack element matches the creature's
-	# resist element (e.g. "Resist Storm", or "50% Physical Resistance" on a physical hit, melee or
-	# ranged). Works for RESIST from creature abilities and from equipped gear.
-	var resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST")
-	if resist_ability != null and resist_ability.element == attack_element and effective_damage > 0:
-		var reduced: int = int(effective_damage * (1.0 - resist_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%.0f%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			Constants.ElementType.keys()[attack_element],
-			resist_ability.resist_percent * 100.0,
-			effective_damage, reduced,
-		]})
-		resisted_total += effective_damage - reduced
-		effective_damage = reduced
-
-	# Step 8d-ter: RESIST_ALL — flat all-element damage reduction (e.g. Enchanted Earth Corset's "50%
-	# damage resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY
-	# element by resist_percent. Works for RESIST_ALL from creature abilities and equipped gear.
-	var resist_all_ability: CardAbility = _find_keyword_ability(target, &"RESIST_ALL")
-	if resist_all_ability != null and effective_damage > 0:
-		var ra_reduced: int = int(effective_damage * (1.0 - resist_all_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
-			target.definition.card_name,
-			resist_all_ability.resist_percent * 100.0,
-			effective_damage, ra_reduced,
-		]})
-		resisted_total += effective_damage - ra_reduced
-		effective_damage = ra_reduced
-
-	# Step 8d-bis: RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved") — halve melee attacks of
-	# ANY element, and only melee: ranged/spell hits and specials pass through. This is the fix for the
-	# old conflation where the melee-halve was modelled as a physical-ELEMENT RESIST and so wrongly
-	# reduced ranged physical hits too.
-	var melee_resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST_MELEE")
-	if melee_resist_ability != null and _is_melee_attack(attacker) and effective_damage > 0:
-		var mr_reduced: int = int(effective_damage * (1.0 - melee_resist_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%.0f%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			melee_resist_ability.resist_percent * 100.0,
-			effective_damage, mr_reduced,
-		]})
-		resisted_total += effective_damage - mr_reduced
-		effective_damage = mr_reduced
-
-	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
-	# Stack immunity for these elements is enforced separately in apply_element_stack().
-	if target.has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS and effective_damage > 0:
-		var antidote_reduced: int = int(effective_damage * 0.5)
-		keyword_events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			Constants.ElementType.keys()[attack_element],
-			effective_damage, antidote_reduced,
-		]})
-		resisted_total += effective_damage - antidote_reduced
-		effective_damage = antidote_reduced
-
-	# Step 8f: Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
-	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and effective_damage > 0:
-		var resist_reduced: int = int(effective_damage * (1.0 - target.damage_resist_buff_pct))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
-			target.definition.card_name,
-			target.damage_resist_buff_pct * 100.0,
-			effective_damage, resist_reduced,
-		]})
-		resisted_total += effective_damage - resist_reduced
-		effective_damage = resist_reduced
+	# Steps 6 + 8 + 8d-8f: target-side resistance chain (HIGH_HEAT, undead
+	# physical, RESIST, RESIST_ALL, RESIST_MELEE, ANTIDOTE, resist buff) —
+	# shared with previews/specials via DamagePipeline. The immunity early
+	# returns above pre-empt it entirely.
+	var defense: Dictionary = DamagePipeline.defense_modifiers(
+		target, attack_element, effective_damage, _is_melee_attack(attacker), keyword_events
+	)
+	resisted_total += int(defense["resisted"])
+	effective_damage = int(defense["damage"])
 
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
@@ -1839,12 +1548,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	_record_resisted(target, resisted_total)
 
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
-	if attacker.controller_is_player:
-		match_stats["player_damage_dealt"] += dealt
-		_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
-	else:
-		match_stats["opponent_damage_dealt"] += dealt
-		_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
+	stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
 	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
 	var _active_ability: CardAbility = attacker.get_active_ability()
@@ -1864,7 +1568,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
-		if randi() % 100 < PHYSICAL_STUN_CHANCE:
+		if randi() % 100 < Constants.PHYSICAL_STUN_CHANCE_PCT:
 			target.is_stunned = true
 			_record_stun(target)
 			creature_stunned.emit(target)
@@ -1992,7 +1696,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## Deals floor(effective_damage/2) to each alive adjacent creature in the same row.
 ## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
-	var splash_damage: int = int(effective_damage / 2.0)
+	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
+	var splash_damage: int = int(effective_damage * Constants.SPLASH_FRACTION)
 	if splash_damage <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -2017,15 +1722,10 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		splash_result["keyword_events"] = []
 
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
-		if attacker.controller_is_player:
-			match_stats["player_damage_dealt"] += dealt
-			_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
-		else:
-			match_stats["opponent_damage_dealt"] += dealt
-			_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
+		stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
 		# 50% chance to apply 1 element stack to adjacent target
-		if attack_element in Constants.STACKING_ELEMENTS and randf() < 0.5:
+		if attack_element in Constants.STACKING_ELEMENTS and randf() < Constants.SPLASH_STACK_CHANCE:
 			adj.apply_element_stack(attack_element, 1)
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			_emit_element_stack(adj, attack_element, stack_count)
@@ -2039,7 +1739,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 ## Resolves SPLASH healing to creatures adjacent to the primary heal target.
 ## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
 func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInstance, heal_amount: int) -> void:
-	var splash_heal: int = int(heal_amount / 2.0)
+	var splash_heal: int = int(heal_amount * Constants.SPLASH_FRACTION)
 	if splash_heal <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -2091,29 +1791,6 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 static func _find_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
 	return card.find_ability_with_keyword(keyword)
 
-## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
-## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in
-## ATTACK stance; defense_ability only in DEFENSE stance), mirroring has_active_stance_keyword().
-## Equipped gear (e.g. Misha's Amulet) is always active regardless of stance.
-static func _find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility:
-	var def: CardDefinition = card.definition
-	if def.class_ability != null and def.class_ability.keyword == &"REGENERATE":
-		return def.class_ability
-	if card.stance == Constants.Stance.ATTACK:
-		if def.attack_ability != null and def.attack_ability.keyword == &"REGENERATE":
-			return def.attack_ability
-	else:
-		if def.defense_ability != null and def.defense_ability.keyword == &"REGENERATE":
-			return def.defense_ability
-	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
-		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
-			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
-			var ab: CardAbility = ability as CardAbility
-			if ab != null and ab.keyword == &"REGENERATE":
-				return ab
-	return null
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
@@ -2260,7 +1937,7 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 ## 50% chance to steal one random equipped gear from the attacker into the defender's hand.
 ## strip_gear() reverses the gear's stat bonuses on the attacker before the card moves to hand.
 func _resolve_pickpocket(defender: TCGCardInstance, attacker: TCGCardInstance, keyword_events: Array[Dictionary]) -> void:
-	if randf() >= 0.5:
+	if randf() >= Constants.PICKPOCKET_STEAL_CHANCE:
 		return
 	var gear_slots: Array[TCGCardInstance] = []
 	if attacker.equipped_weapon != null:
@@ -2292,7 +1969,7 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 		if gear == null:
 			continue
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if randf() < 0.5:
+		if randf() < Constants.LOOT_STEAL_CHANCE:
 			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
 			attacker_hand.append(gear_card)
 			_record_steal(attacker)
@@ -2473,107 +2150,36 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	board_state.move_to_graveyard(card)
 	creature_killed.emit(card)
 
-## Folds a creature's death into the per-match slain tallies, once per creature. Opponent-
-## controlled deaths are the player's kills ("enemy"); player-controlled deaths are the player's
-## losses ("ally"). Each is bucketed by Rarity and by CardClass; only ICON / MINION are counted.
+# Thin delegates into TCGMatchStats — kept so the ~40 internal call sites
+# stay short; the tallying semantics live on the stats object.
+
 func _record_creature_slain(card: TCGCardInstance) -> void:
-	if card.slain_counted or card.definition == null:
-		return
-	var card_class: int = card.definition.card_class
-	if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
-		return
-	card.slain_counted = true
-	var rarity: int = card.definition.rarity
-	if card.controller_is_player:
-		_bump_stat(match_stats["ally_slain_by_rarity"], rarity)
-		_bump_stat(match_stats["ally_slain_by_class"], card_class)
-	else:
-		_bump_stat(match_stats["enemy_slain_by_rarity"], rarity)
-		_bump_stat(match_stats["enemy_slain_by_class"], card_class)
-
-## Adds positive damage to a {ElementType(int) → total} bucket. No-op for non-positive amounts.
-func _record_damage_by_element(bucket: Dictionary, element: Constants.ElementType, amount: int) -> void:
-	if amount <= 0:
-		return
-	bucket[int(element)] = int(bucket.get(int(element), 0)) + amount
-
-## Increments a {key(int) → count} bucket by one.
-func _bump_stat(bucket: Dictionary, key: int) -> void:
-	bucket[key] = int(bucket.get(key, 0)) + 1
+	stats.record_creature_slain(card)
 
 ## Single chokepoint for "an elemental effect landed on a creature": tallies it for the Stats
-## screen (by element, split into effects inflicted on enemies vs taken by the player) and then
-## emits element_stack_applied for the UI. Every stack application routes through here.
+## screen and then emits element_stack_applied for the UI. Every stack application routes
+## through here.
 func _emit_element_stack(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
-	if target.controller_is_player:
-		_bump_stat(match_stats["elements_taken"], int(element))
-	else:
-		_bump_stat(match_stats["elements_inflicted"], int(element))
+	stats.record_element_effect(target, element)
 	element_stack_applied.emit(target, element, new_count)
 
-## Records HP healed onto the player's own creatures (positive amounts only) toward lifetime
-## healing. No-op for the opponent's creatures or non-positive amounts.
 func _record_healing(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
-		match_stats["player_healing"] += amount
+	stats.record_healing(card, amount)
 
-## Records HP damage prevented by the player's own creatures' resistances/immunities (positive
-## amounts only) toward lifetime damage resisted. No-op for the opponent's creatures.
 func _record_resisted(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
-		match_stats["player_damage_resisted"] += amount
+	stats.record_resisted(card, amount)
 
-## Tallies creatures raised from a graveyard. A resolver result reports "resurrect" and lists the
-## raised creature(s) — now on the resurrector's board — in targets_hit. Each raised creature is
-## bucketed by Rarity and CardClass and split by side: a player-controlled raise is the player's
-## own ("ally"); an opponent-controlled raise is the opponent's ("enemy"). Mirrors slain tallies.
 func _count_resurrections(results: Dictionary) -> void:
-	if results.get("special_effect", "") != "resurrect":
-		return
-	for hit: Dictionary in results.get("targets_hit", []):
-		var creature: TCGCardInstance = hit.get("creature")
-		if creature == null or creature.definition == null:
-			continue
-		var card_class: int = creature.definition.card_class
-		if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
-			continue
-		if board_state.find_card_position(creature).is_empty():
-			continue
-		var rarity: int = creature.definition.rarity
-		if creature.controller_is_player:
-			_bump_stat(match_stats["ally_resurrected_by_rarity"], rarity)
-			_bump_stat(match_stats["ally_resurrected_by_class"], card_class)
-		else:
-			_bump_stat(match_stats["enemy_resurrected_by_rarity"], rarity)
-			_bump_stat(match_stats["enemy_resurrected_by_class"], card_class)
+	stats.count_resurrections(results, board_state)
 
-## Records a dodge for the Stats screen. A player-controlled dodger counts as "self"; an
-## opponent-controlled dodger counts as "enemy".
 func _record_dodge(dodger: TCGCardInstance) -> void:
-	if dodger != null and dodger.controller_is_player:
-		match_stats["dodges_self"] += 1
-	else:
-		match_stats["dodges_enemy"] += 1
+	stats.record_dodge(dodger)
 
-## Records a stun for the Stats screen, measured in turns lost. A player-controlled victim counts
-## as "self"; an opponent-controlled victim counts as "enemy".
 func _record_stun(victim: TCGCardInstance, turns: int = 1) -> void:
-	if turns <= 0:
-		return
-	if victim != null and victim.controller_is_player:
-		match_stats["stuns_self"] += turns
-	else:
-		match_stats["stuns_enemy"] += turns
+	stats.record_stun(victim, turns)
 
-## Records a gear steal for the Stats screen. A player-controlled thief counts as "self"; an
-## opponent-controlled thief counts as "enemy".
 func _record_steal(thief: TCGCardInstance, count: int = 1) -> void:
-	if count <= 0:
-		return
-	if thief != null and thief.controller_is_player:
-		match_stats["steals_self"] += count
-	else:
-		match_stats["steals_enemy"] += count
+	stats.record_steal(thief, count)
 
 func _cleanup_dead_creatures() -> void:
 	for is_player: bool in [true, false]:

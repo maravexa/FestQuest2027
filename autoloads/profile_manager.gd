@@ -112,10 +112,10 @@ var _use_custom_board_colors: bool = false
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(PROFILES_ROOT)
 	# [PERSIST-DIAG] Show where the profile marker lives and whether it survived the last run.
-	print("[PERSIST-DIAG] ProfileMgr._ready — profiles_root_abs='%s' active_file_abs='%s' active_exists=%s" % [ProjectSettings.globalize_path(PROFILES_ROOT), ProjectSettings.globalize_path(ACTIVE_FILE), str(FileAccess.file_exists(ACTIVE_FILE))])
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._ready — profiles_root_abs='%s' active_file_abs='%s' active_exists=%s" % [ProjectSettings.globalize_path(PROFILES_ROOT), ProjectSettings.globalize_path(ACTIVE_FILE), str(FileAccess.file_exists(ACTIVE_FILE))])
 	_load_active()
 	# [PERSIST-DIAG] Final restored state — this is what gates every Currency/Collection load.
-	print("[PERSIST-DIAG] ProfileMgr._ready DONE — username='%s' has_profile=%s" % [_username, str(has_profile())])
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._ready DONE — username='%s' has_profile=%s" % [_username, str(has_profile())])
 
 # ---------------------------------------------------------------------------
 # Queries
@@ -333,7 +333,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	# [PERSIST-DIAG] If this fires on a RELAUNCH (not a deliberate new game), the splash
 	# wrongly believed it was first-run — reset_for_new_profile below will overwrite the
 	# saved currency.json/collection.json with defaults, erasing the player's progress.
-	print("[PERSIST-DIAG] ProfileMgr.create_profile ENTRY — username='%s' had_profile_before=%s" % [username, str(has_profile())])
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr.create_profile ENTRY — username='%s' had_profile_before=%s" % [username, str(has_profile())])
 	_username = username.strip_edges()
 	if _username == "":
 		_username = "Player"
@@ -496,16 +496,16 @@ func set_use_custom_board_colors(enabled: bool) -> void:
 func _load_active() -> void:
 	if not FileAccess.file_exists(ACTIVE_FILE):
 		# [PERSIST-DIAG] No marker on disk → game correctly treats this as first-run.
-		print("[PERSIST-DIAG] ProfileMgr._load_active — marker ABSENT at '%s' → first-run state" % ProjectSettings.globalize_path(ACTIVE_FILE))
+		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active — marker ABSENT at '%s' → first-run state" % ProjectSettings.globalize_path(ACTIVE_FILE))
 		return
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.READ)
 	if file == null:
-		print("[PERSIST-DIAG] ProfileMgr._load_active — open(READ) returned null open_error=%d" % FileAccess.get_open_error())
+		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active — open(READ) returned null open_error=%d" % FileAccess.get_open_error())
 		return
 	var text: String = file.get_as_text()
 	file.close()
 	# [PERSIST-DIAG] Raw marker contents actually read back.
-	print("[PERSIST-DIAG] ProfileMgr._load_active raw='%s'" % text)
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active raw='%s'" % text)
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
 		var data: Dictionary = parsed as Dictionary
@@ -525,12 +525,12 @@ func _load_active() -> void:
 		# [PERSIST-DIAG] The decisive check: does the profile dir resolve as existing?
 		var pdir: String = get_profile_dir()
 		var dir_ok: bool = DirAccess.dir_exists_absolute(pdir)
-		print("[PERSIST-DIAG] ProfileMgr._load_active — parsed username='%s' profile_dir='%s' abs='%s' dir_exists_absolute=%s" % [_username, pdir, ProjectSettings.globalize_path(pdir), str(dir_ok)])
+		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active — parsed username='%s' profile_dir='%s' abs='%s' dir_exists_absolute=%s" % [_username, pdir, ProjectSettings.globalize_path(pdir), str(dir_ok)])
 		# Guard against a stale marker pointing at a deleted directory.
 		if _username != "" and not dir_ok:
 			# [PERSIST-DIAG] If this fires when the dir actually exists on disk, it is the bug:
 			# the marker is wrongly discarded, has_profile() goes false, saved data is ignored.
-			print("[PERSIST-DIAG] ProfileMgr._load_active — STALE-MARKER GUARD FIRED: clearing username (profile_dir reported missing)")
+			DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active — STALE-MARKER GUARD FIRED: clearing username (profile_dir reported missing)")
 			_username = ""
 			_profile_picture = &""
 			_banner = DEFAULT_BANNER
@@ -542,7 +542,7 @@ func _load_active() -> void:
 func _save_active() -> void:
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
 	if file == null:
-		print("[PERSIST-DIAG] ProfileMgr._save_active — open(WRITE) returned null open_error=%d" % FileAccess.get_open_error())
+		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — open(WRITE) returned null open_error=%d" % FileAccess.get_open_error())
 		push_warning("ProfileMgr: cannot write '%s'" % ACTIVE_FILE)
 		return
 	file.store_string(JSON.stringify({
@@ -556,7 +556,7 @@ func _save_active() -> void:
 	}, "\t"))
 	file.close()
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
-	print("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _username, str(FileAccess.file_exists(ACTIVE_FILE))])
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _username, str(FileAccess.file_exists(ACTIVE_FILE))])
 
 # ---------------------------------------------------------------------------
 # Helpers

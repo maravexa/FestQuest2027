@@ -128,7 +128,7 @@ func on_match_ended(result: String) -> void:
 	# Fold the round's detail stats and outcome into the profile (damage by element, creatures
 	# slain, win streak) before routing to win/loss handling.
 	if _match_manager != null:
-		_stats().record_match_stats(_match_manager.match_stats)
+		_stats().record_match_stats(_match_manager.get_match_stats())
 	_stats().record_match_result(result == "victory")
 
 	match result:

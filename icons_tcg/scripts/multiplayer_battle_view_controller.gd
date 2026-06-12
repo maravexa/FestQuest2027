@@ -279,7 +279,7 @@ func _build_conclude_stats() -> Dictionary:
 	var bs: TCGBoardState = mm.board_state
 	var stats: Dictionary = {
 		"turn": mm.current_turn,
-		"match_stats": mm.match_stats,
+		"match_stats": mm.get_match_stats(),
 	}
 	if bs != null:
 		stats["player_hp"] = bs.player_hp

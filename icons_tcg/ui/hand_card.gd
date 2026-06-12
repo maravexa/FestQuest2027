@@ -246,12 +246,6 @@ func _build_ui() -> void:
 	_spawn_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	type_row_content.add_child(_spawn_cost_label)
 
-const STAT_COLORS := {
-	"hp": Color("#22CC22"),
-	"dmg": Color("#CC2222"),
-	"shd": Color("#4488FF"),
-	"spd": Color("#AA44FF"),
-}
 
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
@@ -298,11 +292,11 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_stats_panel_style.set_border_width_all(1)
 
 	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
-	_set_stat_label(_hp_label, card.current_hp, 0, STAT_COLORS.hp)
-	_set_stat_label(_d_label, card.get_effective_attack(), 0, STAT_COLORS.dmg)
-	_set_stat_label(_s_label, card.current_shield, 0, STAT_COLORS.shd)
+	_set_stat_label(_hp_label, card.current_hp, 0, Constants.STAT_COLORS.hp)
+	_set_stat_label(_d_label, card.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
+	_set_stat_label(_s_label, card.current_shield, 0, Constants.STAT_COLORS.shd)
 	# SPD shows its number (including 1); only a 0 SPD collapses to the stat circle.
-	_set_stat_label(_t_label, card.get_effective_speed(), 0, STAT_COLORS.spd)
+	_set_stat_label(_t_label, card.get_effective_speed(), 0, Constants.STAT_COLORS.spd)
 
 	# Accent-colored border, fill-tinted card background
 	_base_style.border_color = guild_accent
@@ -471,13 +465,13 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	if ability != null:
 		_add_attack_type_icon(inner, ability, is_attack_cell)
 		if ability.damage_modifier != 0:
-			_add_modifier_pill(inner, ability.damage_modifier, STAT_COLORS.dmg)
+			_add_modifier_pill(inner, ability.damage_modifier, Constants.STAT_COLORS.dmg)
 		if ability.shield_modifier != 0:
-			_add_modifier_pill(inner, ability.shield_modifier, STAT_COLORS.shd)
+			_add_modifier_pill(inner, ability.shield_modifier, Constants.STAT_COLORS.shd)
 		if ability.speed_modifier != 0:
-			_add_modifier_pill(inner, ability.speed_modifier, STAT_COLORS.spd)
+			_add_modifier_pill(inner, ability.speed_modifier, Constants.STAT_COLORS.spd)
 		if ability.health_modifier != 0:
-			_add_modifier_pill(inner, ability.health_modifier, STAT_COLORS.hp)
+			_add_modifier_pill(inner, ability.health_modifier, Constants.STAT_COLORS.hp)
 
 func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_attack_cell: bool) -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
@@ -487,7 +481,7 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_at
 	# attack cell, always blue in the defense cell, with a black border.
 	var bg := PanelContainer.new()
 	var bg_style := StyleBoxFlat.new()
-	bg_style.bg_color = STAT_COLORS.dmg if is_attack_cell else STAT_COLORS.shd
+	bg_style.bg_color = Constants.STAT_COLORS.dmg if is_attack_cell else Constants.STAT_COLORS.shd
 	bg_style.set_corner_radius_all(3)
 	bg_style.set_border_width_all(1)
 	bg_style.border_color = Color.BLACK

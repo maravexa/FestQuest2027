@@ -219,7 +219,7 @@ environment. ⚠ It must be kept in sync with the dispatch until Phase C folds t
 9. take_damage() — shields absorb first, then HP
 10. Element stack application
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
-12. (TRANSMUTATION_WARD is no longer a combat-pipeline step — it is now a per-turn DRAW-phase heal: +1 HP per turn, raising max HP when already at full health. See the DRAW phase / `_process_healing_keywords`.)
+12. (TRANSMUTATION_WARD is no longer a combat-pipeline step — it is now a per-turn DRAW-phase heal: +1 HP per turn, raising max HP when already at full health. See the DRAW phase / `TCGUpkeepResolver.run_healing_keywords`.)
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
 14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
 14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
@@ -266,13 +266,13 @@ While `sandbox_mode` is on, the same UI as quickplay gains Ctrl+Click tools:
 - **Empty creature slot** → card browser spawn menu, **filtered to Icons + Minions only** (board slots can't hold Gear or Specials).
 - **Occupied creature slot** → creature editor (stats, abilities, keywords, attack types).
 - **Your own deck** → add-card-to-hand browser, scoped to all cards.
-- **Either graveyard** → the *enriched graveyard viewer*: pick a card, then **Necromancy** (raise as Undead) or **Regrowth** (raise as Living) respawns it onto that graveyard's side of the board (player graveyard → player side, opponent graveyard → opponent side; Icons to the back row, Minions to the front; Gear/Specials can't be raised). Reuses the `_ConjureSelectMenu` in its sandbox mode.
+- **Either graveyard** → the *enriched graveyard viewer*: pick a card, then **Necromancy** (raise as Undead) or **Regrowth** (raise as Living) respawns it onto that graveyard's side of the board (player graveyard → player side, opponent graveyard → opponent side; Icons to the back row, Minions to the front; Gear/Specials can't be raised). Reuses the `ConjureSelectMenu` (`icons_tcg/ui/conjure_select_menu.gd`) in its sandbox mode.
 - **Your own identity square** → player-square editor (display name, profile-picture card art, current & max HP). Max HP is stored per-side on `TCGBoardState` (`player_max_hp` / `opponent_max_hp`) so the edit persists across board refreshes.
 - **Opponent identity** → AI toggle.
 
 The debug overlays (and their card browsers) are built lazily the first time sandbox is enabled, so an ordinary match never pays their cost. There is no longer a Sandbox button under Mods.
 
-**Popup chrome + layout.** Every framed popup (the sandbox debug menus and the styled confirmation dialogs) shares one look via `MenuStyle.apply_popup_panel()` / `MenuStyle.popup_panel_stylebox()` — a gold border over a translucent near-black fill (the conjure viewer passes an undead-purple border override instead of the gold default). The three card-browser popups (spawn, add-to-hand, player-square editor) are large (≈82%×86% of the viewport) and lay their card browser out as a **left filter column (20%) + card grid (80%)**: `CardBattleController._install_side_filter_layout()` inserts a content HBox, lifts the browser's own filter bar into a narrow scrollable left column, and switches it to a vertical stack (`set_filter_bar_vertical(true)`) — the same side-filter pattern the deck builder uses, so the filter bar no longer eats vertical space across the top.
+**Popup chrome + layout.** Every framed popup (the sandbox debug menus and the styled confirmation dialogs) shares one look via `MenuStyle.apply_popup_panel()` / `MenuStyle.popup_panel_stylebox()` — a gold border over a translucent near-black fill (the conjure viewer passes an undead-purple border override instead of the gold default). The three card-browser popups (spawn, add-to-hand, player-square editor) are large (≈82%×86% of the viewport) and lay their card browser out as a **left filter column (20%) + card grid (80%)**: `SideFilterLayout.install()` (`icons_tcg/ui/side_filter_layout.gd`) inserts a content HBox, lifts the browser's own filter bar into a narrow scrollable left column, and switches it to a vertical stack (`set_filter_bar_vertical(true)`) — the same side-filter pattern the deck builder uses, so the filter bar no longer eats vertical space across the top.
 
 ### Styled confirmation dialogs
 
@@ -408,9 +408,9 @@ Per-profile lifetime statistics live in the **`StatsMgr`** autoload (`autoloads/
 
 ### How stats are collected
 
-Per-match detail accumulates in **`TCGMatchManager.match_stats`** during combat, then is folded into the lifetime counters at match end via `StatsMgr.record_match_stats(match_stats)`. Match outcome feeds `record_match_result(won)` (streak). Match-manager chokepoints:
+Per-match detail accumulates in the typed **`TCGMatchStats`** object (`icons_tcg/scripts/match/tcg_match_stats.gd`, held as `TCGMatchManager.stats`); external consumers read the legacy-keyed Dictionary snapshot via `TCGMatchManager.get_match_stats()`, which is folded into the lifetime counters at match end via `StatsMgr.record_match_stats(...)`. Match outcome feeds `record_match_result(won)` (streak). Match-manager chokepoints:
 
-- **Damage by element** — recorded next to the existing `player/opponent_damage_dealt` totals in `_apply_attack` and `_resolve_splash_damage` (`_record_damage_by_element`), keyed by the attack element. Attribution is by `attacker.controller_is_player`.
+- **Damage by element** — recorded next to the `player/opponent_damage_dealt` totals in `_resolve_attack` and `_resolve_splash_damage` via `stats.record_damage_dealt(attacker_is_player, element, dealt)`, keyed by the attack element. Attribution is by `attacker.controller_is_player`.
 - **Creatures slain** — `_handle_creature_death` → `_record_creature_slain`, attributed by `controller_is_player` (enemy = opponent-owned death = your kill; ally = your creature's death). Guarded by the `slain_counted` flag on `TCGCardInstance` so the many death paths (combat, splash, momentum, reflect, sacrifice, cleanup) never double-count; resurrection resets the flag.
 - **Elemental effects** — every element stack flows through the single `_emit_element_stack(target, element, count)` helper (which also emits `element_stack_applied` for the UI); attributed by `target.controller_is_player`.
 - **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/SCAVENGER, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.

@@ -48,50 +48,42 @@ func _update_title() -> void:
 
 
 func _rebuild_zone_list() -> void:
-	for child: Node in _zone_list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_zone_list)
 
-	var header: Label = Label.new()
-	header.text = "Zones"
-	_zone_list.add_child(header)
+	_zone_list.add_child(ListBuilder.make_label("Zones"))
 
 	var zones: Array[ZoneDefinition] = _manager.get_zones()
 	for i: int in range(zones.size()):
 		var zone: ZoneDefinition = zones[i]
-		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(300, 44)
-
 		var locked: bool = not _manager.zone_unlocks[i]
 		var boss_cleared: bool = _manager.boss_clears[i]
 
+		var text: String
 		if locked:
-			btn.text = "%s  (Lv.%d)  — Requires Lv.%d" % [zone.zone_name, zone.required_level, zone.required_level]
-			btn.modulate = Color(0.55, 0.55, 0.55, 1.0)
+			text = "%s  (Lv.%d)  — Requires Lv.%d" % [zone.zone_name, zone.required_level, zone.required_level]
 		elif boss_cleared:
-			btn.text = "%s  (Lv.%d)  [Cleared]" % [zone.zone_name, zone.required_level]
+			text = "%s  (Lv.%d)  [Cleared]" % [zone.zone_name, zone.required_level]
 		else:
-			btn.text = "%s  (Lv.%d)" % [zone.zone_name, zone.required_level]
+			text = "%s  (Lv.%d)" % [zone.zone_name, zone.required_level]
 
+		var btn: Button = ListBuilder.make_button(text, _on_zone_selected.bind(i))
+		btn.custom_minimum_size = Vector2(300, 44)
+		if locked:
+			btn.modulate = Color(0.55, 0.55, 0.55, 1.0)
 		btn.disabled = locked
-		btn.pressed.connect(_on_zone_selected.bind(i))
 		_zone_list.add_child(btn)
 
 
 func _rebuild_party_status() -> void:
-	for child: Node in _party_status.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_party_status)
 
-	var title: Label = Label.new()
-	title.text = "Party (Lv%d)" % _manager.party_level
-	_party_status.add_child(title)
+	_party_status.add_child(ListBuilder.make_label("Party (Lv%d)" % _manager.party_level))
 
 	for member: JRPGPartyMember in _manager.get_party_members():
-		var lbl: Label = Label.new()
-		lbl.text = "%s: %d/%d HP  %d/%d MP" % [
+		_party_status.add_child(ListBuilder.make_label("%s: %d/%d HP  %d/%d MP" % [
 			member.member_name, member.current_hp, member.max_hp,
 			member.current_mp, member.max_mp,
-		]
-		_party_status.add_child(lbl)
+		]))
 
 
 func _on_zone_selected(zone_index: int) -> void:
@@ -108,42 +100,23 @@ func _on_zone_selected(zone_index: int) -> void:
 			child.queue_free()
 
 	# Explore button (random encounters)
-	var explore_btn: Button = Button.new()
-	explore_btn.text = "Explore"
-	explore_btn.custom_minimum_size.y = 40
-	explore_btn.pressed.connect(_on_explore_pressed)
-	_zone_options_list.add_child(explore_btn)
+	_zone_options_list.add_child(ListBuilder.make_button("Explore", _on_explore_pressed, 40))
 
 	# Boss button (if not cleared)
 	if not _manager.boss_clears[zone_index]:
-		var boss_btn: Button = Button.new()
-		boss_btn.text = "Boss: %s" % zone.boss_encounter.boss_name
-		boss_btn.custom_minimum_size.y = 40
-		boss_btn.pressed.connect(_on_boss_pressed)
-		_zone_options_list.add_child(boss_btn)
+		_zone_options_list.add_child(ListBuilder.make_button(
+			"Boss: %s" % zone.boss_encounter.boss_name, _on_boss_pressed, 40))
 
 	# Shop (if available)
 	if zone.has_shop:
-		var shop_btn: Button = Button.new()
-		shop_btn.text = "Shop"
-		shop_btn.custom_minimum_size.y = 40
-		shop_btn.pressed.connect(_on_shop_pressed)
-		_zone_options_list.add_child(shop_btn)
+		_zone_options_list.add_child(ListBuilder.make_button("Shop", _on_shop_pressed, 40))
 
 	# Card table (if available)
 	if zone.has_card_table:
-		var card_btn: Button = Button.new()
-		card_btn.text = "Card Table"
-		card_btn.custom_minimum_size.y = 40
-		card_btn.pressed.connect(_on_card_table_pressed)
-		_zone_options_list.add_child(card_btn)
+		_zone_options_list.add_child(ListBuilder.make_button("Card Table", _on_card_table_pressed, 40))
 
 	# Back button
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back to Map"
-	back_btn.custom_minimum_size.y = 40
-	back_btn.pressed.connect(_on_back_to_map_pressed)
-	_zone_options_list.add_child(back_btn)
+	_zone_options_list.add_child(ListBuilder.make_button("Back to Map", _on_back_to_map_pressed, 40))
 
 	_zone_options.visible = true
 

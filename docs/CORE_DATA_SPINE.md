@@ -19,7 +19,7 @@
 - FRONT_ROW_SIZE: 9
 - BACK_ROW_SIZE: 4
 - PLAYER_MAX_HP: 40
-- OPENING_HAND_SIZE: 5
+- TCG_OPENING_HAND_SIZE: 5 (combat-tuning section of tcg_constants.gd, with the damage multipliers / proc chances)
 - CARDS_DRAWN_PER_TURN: 3
 - MAX_HAND_SIZE: 7
 - BUILD_VERSION: "0.2.0"

@@ -79,26 +79,14 @@ static func _score_spawn(
 	var sickness: int = Constants.SUMMON_SICKNESS.get(card.definition.card_class, 1)
 	base_score -= float(sickness) * 2.0
 
-	# Personality adjustments for spawning
-	match mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			# Max cheap minions, skip gear/expensive
-			if cost <= 1:
-				base_score += 5.0
-		Constants.AIPersonalityMode.DEFENSIVE:
-			# Spawn conservatively — prefer high-defense
-			base_score += float(card.current_defense) * 0.5
-			base_score -= 2.0  # General penalty for spawning (save resources)
-		Constants.AIPersonalityMode.CONTROL:
-			# Prefer Icons
-			if card.definition.card_class == Constants.CardClass.ICON:
-				base_score += 4.0
-		Constants.AIPersonalityMode.ATTRITION:
-			# Balanced spawn for value
-			pass
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Minimal spawning — hold resources
-			base_score -= 3.0
+	# Personality adjustments for spawning (see AIPersonalityProfile)
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(mode)
+	if cost <= 1:
+		base_score += profile.spawn_cheap_bonus
+	if card.definition.card_class == Constants.CardClass.ICON:
+		base_score += profile.spawn_icon_bonus
+	base_score += float(card.current_defense) * profile.spawn_defense_weight
+	base_score += profile.spawn_flat_adjust
 
 	return {
 		"type": "spawn",
@@ -140,12 +128,8 @@ static func _score_gear(
 		if creature.creature_state == Constants.CreatureState.AWAKE:
 			score += 2.0
 
-		match mode:
-			Constants.AIPersonalityMode.ALL_IN:
-				score -= 2.0  # ALL_IN skips gear
-			Constants.AIPersonalityMode.DEFENSIVE:
-				# Prioritize shield/armor
-				score += 3.0
+		# Personality adjustment (ALL_IN skips gear, DEFENSIVE prioritizes it)
+		score += AIPersonalityProfile.for_mode(mode).gear_flat_adjust
 
 		results.append({
 			"type": "equip",
@@ -202,11 +186,7 @@ static func _score_offensive_potion(
 		score -= float(existing) * 0.5
 
 		# Damage-over-time fits patient archetypes; ALL_IN would rather burst directly.
-		match mode:
-			Constants.AIPersonalityMode.CONTROL, Constants.AIPersonalityMode.ATTRITION:
-				score += 2.0
-			Constants.AIPersonalityMode.ALL_IN:
-				score -= 1.0
+		score += AIPersonalityProfile.for_mode(mode).potion_dot_adjust
 
 		results.append({
 			"type": "equip",
@@ -229,20 +209,15 @@ static func _score_special(
 ) -> Dictionary:
 	var score: float = 5.0
 
-	# Control and Countersteal value specials highly
-	match mode:
-		Constants.AIPersonalityMode.CONTROL:
-			score += 3.0
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			score += 4.0  # Hold steal specials until opponent commits
-			# But if opponent has many creatures, use it
-			var enemy_count: int = board_state.get_creature_count(true)
-			if enemy_count >= 3:
-				score += 3.0
-		Constants.AIPersonalityMode.ALL_IN:
-			score -= 1.0
-		Constants.AIPersonalityMode.DEFENSIVE:
-			score += 1.0
+	# Personality adjustment — Control and Countersteal value specials highly;
+	# the swarm bonus lets Countersteal hold steal specials until the opponent
+	# commits creatures to the board.
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(mode)
+	score += profile.special_flat_adjust
+	if profile.special_swarm_threshold > 0:
+		var enemy_count: int = board_state.get_creature_count(true)
+		if enemy_count >= profile.special_swarm_threshold:
+			score += profile.special_swarm_bonus
 
 	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard
 	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, false):
@@ -279,7 +254,7 @@ static func _score_special(
 				for candidate: TCGCardInstance in board_state.get_all_creatures(true):
 					if candidate.is_untargetable():
 						continue
-					var threat: float = float(candidate.get_effective_attack()) * 2.0 + float(candidate.current_hp)
+					var threat: float = AIEvaluator.calculate_threat_score(candidate)
 					if threat > best_threat:
 						best_threat = threat
 						best_target = candidate

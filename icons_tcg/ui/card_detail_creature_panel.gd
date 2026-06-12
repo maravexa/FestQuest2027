@@ -164,19 +164,19 @@ func _build_detail_vbox() -> VBoxContainer:
 	stats_area.add_child(stats_row)
 
 	_hp_stat = _make_stat_label()
-	_hp_stat.add_theme_color_override("font_color", Color("#22CC22"))
+	_hp_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.hp)
 	stats_row.add_child(_hp_stat)
 
 	_dmg_stat = _make_stat_label()
-	_dmg_stat.add_theme_color_override("font_color", Color("#CC2222"))
+	_dmg_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.dmg)
 	stats_row.add_child(_dmg_stat)
 
 	_shd_stat = _make_stat_label()
-	_shd_stat.add_theme_color_override("font_color", Color("#4488FF"))
+	_shd_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.shd)
 	stats_row.add_child(_shd_stat)
 
 	_spd_stat = _make_stat_label()
-	_spd_stat.add_theme_color_override("font_color", Color("#AA44FF"))
+	_spd_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.spd)
 	stats_row.add_child(_spd_stat)
 
 	# Sub-labels row: dim gray labels (HP, DMG, SHD, SPD)
@@ -747,11 +747,11 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	else:
 		lines = "[b]%s[/b]\n" % label_prefix
 	if ability.damage_modifier != 0:
-		lines += "[color=#CC2222]%s DMG[/color] " % _format_modifier(ability.damage_modifier)
+		lines += StatDisplay.bbcode("dmg", "%s DMG" % _format_modifier(ability.damage_modifier)) + " "
 	if ability.shield_modifier != 0:
-		lines += "[color=#4488FF]%s SHD[/color] " % _format_modifier(ability.shield_modifier)
+		lines += StatDisplay.bbcode("shd", "%s SHD" % _format_modifier(ability.shield_modifier)) + " "
 	if ability.speed_modifier != 0:
-		lines += "[color=#AA44FF]%s SPD[/color] " % _format_modifier(ability.speed_modifier)
+		lines += StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(ability.speed_modifier)) + " "
 	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
 		lines += " [%d%%]" % ability.elemental_chance
@@ -797,14 +797,14 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	var lines: String = "[b]GEAR[/b]\n"
 	var stat_parts: Array[String] = []
 	if card_def.attack != 0:
-		stat_parts.append("[color=#CC2222]%s ATK[/color]" % _format_modifier(card_def.attack))
+		stat_parts.append(StatDisplay.bbcode("dmg", "%s ATK" % _format_modifier(card_def.attack)))
 	if card_def.defense != 0:
-		stat_parts.append("[color=#4488FF]%s DEF[/color]" % _format_modifier(card_def.defense))
+		stat_parts.append(StatDisplay.bbcode("shd", "%s DEF" % _format_modifier(card_def.defense)))
 	if card_def.speed != 0:
-		stat_parts.append("[color=#AA44FF]%s SPD[/color]" % _format_modifier(card_def.speed))
+		stat_parts.append(StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(card_def.speed)))
 	var hp_boost: int = card_def.hp + (ability.health_modifier if ability != null else 0)
 	if hp_boost != 0:
-		stat_parts.append("[color=#22CC22]%s HP[/color]" % _format_modifier(hp_boost))
+		stat_parts.append(StatDisplay.bbcode("hp", "%s HP" % _format_modifier(hp_boost)))
 	if not stat_parts.is_empty():
 		lines += " ".join(stat_parts) + "\n"
 	if element != Constants.ElementType.PHYSICAL:

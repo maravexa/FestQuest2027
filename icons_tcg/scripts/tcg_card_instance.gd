@@ -430,37 +430,11 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	# Full immunities
 	if has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE:
 		return {"damage": 0, "immune": true}
-	var dmg: int = raw_damage
-	# HIGH_HEAT — 50% fire damage
-	if has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
-		dmg = int(dmg * 0.5)
-	# UNDEAD physical resistance — 50% physical damage
-	if is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		dmg = int(dmg * 0.5)
-	# RESIST keyword — elemental: reduce damage when the attack element matches the resist element.
-	var resist_ability: CardAbility = find_ability_with_keyword(&"RESIST")
-	if resist_ability != null and resist_ability.element == attack_element:
-		dmg = int(dmg * (1.0 - resist_ability.resist_percent))
-	# RESIST_ALL keyword — flat all-element reduction (e.g. Enchanted Earth Corset). Reduces any
-	# element, including specials/splash that route through this helper. Mirrors the main pipeline.
-	var resist_all_ability: CardAbility = find_ability_with_keyword(&"RESIST_ALL")
-	if resist_all_ability != null:
-		dmg = int(dmg * (1.0 - resist_all_ability.resist_percent))
-	# RESIST_MELEE keyword (Tall Stage / DJ Booth — "Melee DMG halved") — reduce melee attacks of ANY
-	# element. Gated on is_melee, so ranged/spell hits and specials/splash (is_melee=false) are never
-	# touched. This is distinct from a physical-ELEMENT RESIST (e.g. "50% Physical Resistance"), which
-	# stays element-based above and therefore still applies to ranged physical hits.
-	if is_melee:
-		var melee_resist: CardAbility = find_ability_with_keyword(&"RESIST_MELEE")
-		if melee_resist != null:
-			dmg = int(dmg * (1.0 - melee_resist.resist_percent))
-	# ANTIDOTE — 50% reduction to Fire / Poison / Frost
-	if has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS:
-		dmg = int(dmg * 0.5)
-	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces every element.
-	if damage_resist_buff_active and damage_resist_buff_pct > 0.0:
-		dmg = int(dmg * (1.0 - damage_resist_buff_pct))
-	return {"damage": maxi(0, dmg), "immune": false}
+	# Resistance chain — shared with the commit path via DamagePipeline. This
+	# silent context discards the keyword event strings.
+	var scratch_events: Array[Dictionary] = []
+	var resolved: Dictionary = DamagePipeline.defense_modifiers(self, attack_element, raw_damage, is_melee, scratch_events)
+	return {"damage": int(resolved["damage"]), "immune": false}
 
 # ---------------------------------------------------------------------------
 # Element stacks
