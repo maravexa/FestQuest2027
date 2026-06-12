@@ -15,6 +15,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="2"]
+radial_segments = 10
 top_radius = 0.04
 bottom_radius = 0.06
 height = 3.0
@@ -27,6 +28,8 @@ shader_parameter/pulse_speed = 0.5
 shader_parameter/pulse_min = 0.7
 
 [sub_resource type="SphereMesh" id="4"]
+radial_segments = 12
+rings = 6
 radius = 0.15
 height = 0.3
 

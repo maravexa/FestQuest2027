@@ -15,6 +15,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="base_mesh"]
+radial_segments = 10
 top_radius = 0.26
 bottom_radius = 0.28
 height = 0.04
@@ -31,6 +32,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="stem_mesh"]
+radial_segments = 10
 top_radius = 0.05
 bottom_radius = 0.065
 height = 0.34
@@ -47,6 +49,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="cap_mesh"]
+radial_segments = 12
+rings = 6
 radius = 0.22
 height = 0.17
 

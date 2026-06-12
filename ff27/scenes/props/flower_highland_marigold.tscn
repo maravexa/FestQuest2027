@@ -15,6 +15,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="stem_mesh"]
+radial_segments = 10
 top_radius = 0.03
 bottom_radius = 0.045
 height = 0.55
@@ -31,6 +32,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="leaf_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.11
 height = 0.06
 
@@ -46,6 +49,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="center_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.1
 height = 0.12
 
@@ -61,6 +66,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="petal_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.14
 height = 0.1
 

@@ -15,6 +15,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="trunk_mesh"]
+radial_segments = 10
 top_radius = 0.1
 bottom_radius = 0.14
 height = 0.45
@@ -31,6 +32,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="canopy_mesh"]
+radial_segments = 12
+rings = 6
 radius = 0.78
 height = 1.15
 
@@ -46,6 +49,7 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="CylinderMesh" id="thorn_mesh"]
+radial_segments = 6
 top_radius = 0.0
 bottom_radius = 0.05
 height = 0.4
@@ -62,6 +66,8 @@ shader_parameter/rim_color = Color(1, 1, 1, 1)
 shader_parameter/use_vertex_color = false
 
 [sub_resource type="SphereMesh" id="berry_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.13
 height = 0.26
 
