@@ -42,6 +42,12 @@ const LAYER_NAMES: Array[String] = [
 	"Tall Trees", "Fruit Trees", "Bushes", "Herbs", "Flowers", "Vines", "Grass", "Fungus",
 ]
 
+## The pseudo-species id used by LAYER_VINES entries. Vines have no ground-scattered
+## scene — VineSystem grows them ON layer 0–2 plants and builds their link geometry in
+## code — so a vine entry's density/cluster tune the sprout chance and link reach, and
+## its asset id is this marker rather than a SceneAssetRegistry entry.
+const VINE_SPECIES: StringName = &"vine"
+
 ## The per-map runtime store (territory int -> profile Dictionary) and whether the Zone
 ## tab has actually edited it. Static so the data survives the editor UI being rebuilt;
 ## cleared by BuildModeController on a map swap.
@@ -79,32 +85,44 @@ static func defaults() -> Dictionary:
 	return {
 		ZoneData.Territory.PINEFROST_MOUNTAIN: _profile(Color(0.6, 0.7, 0.9), 0.5, {
 			LAYER_TALL_TREES: [_entry(&"tree_pine", 1.0, 0.5, 0.3)],
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_frostplum", 1.0, 0.3, 0.6)],
 			LAYER_BUSHES: [
 				_entry(&"bush_redberry", 1.0, 0.5, 0.75),
 				_entry(&"bush_plain", 1.0, 0.5, 0.55),
 				_entry(&"rock", 0.6, 0.35, 0.5),
 			],
+			LAYER_HERBS: [_entry(&"herb_wintermint", 1.0, 0.35, 0.7)],
 			LAYER_FLOWERS: [_entry(&"flower_frostbloom", 1.0, 0.4, 0.8)],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.3, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.45, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_frostcap", 1.0, 0.15, 0.9)],
 		}),
 		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: _profile(Color(0.5, 0.7, 0.4), 0.5, {
 			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.5, 0.3)],
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6)],
 			LAYER_BUSHES: [
 				_entry(&"bush_blackberry", 1.0, 0.5, 0.75),
 				_entry(&"bush_plain", 1.0, 0.5, 0.55),
 				_entry(&"bush_thorn", 1.0, 0.5, 0.55),
 			],
+			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.35, 0.7)],
 			LAYER_FLOWERS: [_entry(&"flower_highland_marigold", 1.0, 0.4, 0.8)],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.3, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.45, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_scrapcap", 1.0, 0.15, 0.9)],
 		}),
 		ZoneData.Territory.MURKWATER_MARSH: _profile(Color(0.4, 0.5, 0.6), 3.0, {
 			LAYER_TALL_TREES: [_entry(&"tree_willow", 1.0, 0.5, 0.3)],
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_bogfig", 1.0, 0.3, 0.6)],
 			LAYER_BUSHES: [
 				_entry(&"bush_thorn", 1.0, 0.5, 0.55),
 				_entry(&"bush_plain", 1.0, 0.5, 0.55),
 				_entry(&"bush_purpleberry", 1.0, 0.5, 0.75),
 			],
+			LAYER_HERBS: [_entry(&"herb_marshroot", 1.0, 0.35, 0.7)],
 			LAYER_FLOWERS: [_entry(&"flower_marsh_orchid", 1.0, 0.4, 0.8)],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.4, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_marsh", 1.0, 0.45, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_bog_glowshroom", 1.0, 0.15, 0.9)],
 		}),
 		# The built-up zones grow only their signature flower (no trees / bushes), so a

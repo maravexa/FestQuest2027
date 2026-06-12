@@ -154,6 +154,20 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"flower_marsh_orchid", "name": "Marsh Orchid", "scene": "res://ff27/scenes/props/flower_marsh_orchid.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"flower_highland_marigold", "name": "Highland Marigold", "scene": "res://ff27/scenes/props/flower_highland_marigold.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"flower_crackweed_bloom", "name": "Crackweed Bloom", "scene": "res://ff27/scenes/props/flower_crackweed_bloom.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	# Fruit trees — short orchard trees harvested like bushes ([E] picks the fruit via
+	# HarvestableBush with a fruit item id; the axe also chops them for wood). One per
+	# natural territory, scattered as vegetation layer 2 (Fruit Trees).
+	{"id": &"fruit_tree_apple", "name": "Apple Tree", "scene": "res://ff27/scenes/props/fruit_tree_apple.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_frostplum", "name": "Frostplum Tree", "scene": "res://ff27/scenes/props/fruit_tree_frostplum.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_bogfig", "name": "Bogfig Tree", "scene": "res://ff27/scenes/props/fruit_tree_bogfig.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	# Herbs — small pickable plants ([E] via HarvestableFlower with an herb item id).
+	# Vegetation layer 4 (Herbs); no harvest kind, the axe/pickaxe ignore them.
+	{"id": &"herb_wintermint", "name": "Wintermint", "scene": "res://ff27/scenes/props/herb_wintermint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_sagebrush", "name": "Sagebrush", "scene": "res://ff27/scenes/props/herb_sagebrush.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_marshroot", "name": "Marshroot", "scene": "res://ff27/scenes/props/herb_marshroot.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	# Grass tufts — picked for grain ([E] via HarvestableFlower). Vegetation layer 7 (Grass).
+	{"id": &"grass_tuft_meadow", "name": "Meadow Grass", "scene": "res://ff27/scenes/props/grass_tuft_meadow.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"grass_tuft_marsh", "name": "Marsh Grass", "scene": "res://ff27/scenes/props/grass_tuft_marsh.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	# Mushrooms — one uniquely-coloured cluster per territory. Unlike flowers (scattered by the
 	# vegetation mask) these are placed one-per-zone via the mushroom spawn table (see
 	# ZoneData.MUSHROOM_SPAWN_TABLES + WorldBuilder._build_mushrooms), mirroring how NPCs spawn.

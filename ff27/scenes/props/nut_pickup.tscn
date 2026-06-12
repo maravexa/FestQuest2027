@@ -1,0 +1,65 @@
+[gd_scene load_steps=6 format=3 uid="uid://nut_pickup_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Script" path="res://ff27/scripts/nut_pickup.gd" id="2"]
+
+[sub_resource type="ShaderMaterial" id="nut_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.5, 0.36, 0.2, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="nut_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.09
+height = 0.16
+
+[sub_resource type="CylinderShape3D" id="col"]
+radius = 0.25
+height = 0.2
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 1.8
+
+[node name="NutPickup" type="StaticBody3D"]
+collision_layer = 0
+script = ExtResource("2")
+
+[node name="Nut1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+material_override = SubResource("nut_mat")
+mesh = SubResource("nut_mesh")
+
+[node name="Nut2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.14, 0.07, 0.06)
+material_override = SubResource("nut_mat")
+mesh = SubResource("nut_mesh")
+
+[node name="Nut3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.11, 0.07, -0.08)
+material_override = SubResource("nut_mat")
+mesh = SubResource("nut_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+shape = SubResource("col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8

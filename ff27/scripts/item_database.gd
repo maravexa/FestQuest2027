@@ -226,6 +226,93 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+
+	# --- Tree fruit (picked from short fruit trees, like berries from bushes) ---
+	"apple": {
+		"name": "Apple",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A crisp red apple from a Highland fruit tree. The Gourmet Guild's most honest ingredient.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"frostplum": {
+		"name": "Frostplum",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A frost-dusted violet plum from the orchard slopes of Pinefrost Mountain. Eaten half-frozen by tradition.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"bogfig": {
+		"name": "Bogfig",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A dark, honey-sweet fig from a squat marsh tree. The Bards College swears it improves the singing voice.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+
+	# --- Herbs (picked from small wild herbs) ---
+	"wintermint": {
+		"name": "Wintermint",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A sharp-scented mountain mint. Clears the head; the Mages Guild chews it before exams.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"sagebrush": {
+		"name": "Sagebrush",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A dusty Highland herb. Dries into the seasoning half the faire's cooking secretly depends on.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"marshroot": {
+		"name": "Marshroot",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A pungent root herb pulled from the soft ground of Murkwater Marsh. Potent in tinctures.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+
+	# --- Grain, nuts and vine fruit (from grass tufts, tall trees and vines) ---
+	"grain": {
+		"name": "Grain",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A handful of wild grain threshed from a grass tuft. The Gourmet Guild mills it into flour.",
+		"value": 2,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"nuts": {
+		"name": "Nuts",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A pocketful of hard-shelled nuts dropped by a fully grown tree. Travel food that never spoils.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"vine_fruit": {
+		"name": "Vine Fruit",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A cluster of small sweet fruit from a wild vine strung between trees. The riper the vine, the heavier the bunch.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"swamp_crystal": {
 		"name": "Swamp Crystal",
 		"category": Category.MATERIAL,
