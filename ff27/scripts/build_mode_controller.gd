@@ -943,7 +943,10 @@ func _try_harvest() -> void:
 
 	var entry: Dictionary = ASSETS[_selected_index]
 	var item_id: String = String(entry.get("yield_item", ""))
-	# The yield IS the object's growth-unit count (50% scale = 1 unit … 250% = 5) — exactly
+	# A target carrying its own yield item (ore / gem rocks) overrides the tool's default.
+	if target.has_meta(SceneAssetRegistry.YIELD_ITEM_META):
+		item_id = String(target.get_meta(SceneAssetRegistry.YIELD_ITEM_META))
+	# The yield IS the object's growth-unit count (50% scale = 1 unit … 500% = 10) — exactly
 	# the amount the hover status previewed.
 	var amount: int = SceneAssetRegistry.growth_units_for(_growth_mult_of(target))
 	if item_id != "" and amount > 0:
@@ -1566,6 +1569,9 @@ func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 	if inst == null:
 		return null
 	inst.scale = Vector3.ONE * float(entry.scale) * scale_mult
+	# Rocks (and the ore / gem mineral rocks) get their faceted mesh + blob tint here so
+	# placements, restores and ghosts all match the WorldBuilder-scattered look.
+	RockMeshBuilder.dress(inst, entry)
 	return inst
 
 
@@ -1577,6 +1583,11 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 	var kind: StringName = StringName(ASSETS[index].get("harvest", &""))
 	if kind != &"":
 		inst.set_meta(HARVEST_KIND_META, kind)
+	# A prop with its own yield_item (the ore / gem rocks) overrides the harvest tool's
+	# default grant — stamped alongside the kind so hand-placed minerals mine correctly.
+	var yield_override: String = String(ASSETS[index].get("yield_item", ""))
+	if yield_override != "":
+		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
 
 
 ## Stamps an asset's pin_offset (how far it sinks below its computed ground seat — the
@@ -1899,6 +1910,8 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 	# Strip scripts before entering the tree so a scripted asset (the chest, or an
 	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
 	inst.set_script(null)
+	# Rocks preview with their real faceted mesh (and mineral tint), not the placeholder.
+	RockMeshBuilder.dress(inst, entry)
 	inst.scale = Vector3.ONE * float(entry.scale)
 	# NPCs are tinted at runtime by their (now-stripped) script, so paint the
 	# thumbnail body in its guild colour here instead, to keep the cells distinct.
@@ -2486,9 +2499,13 @@ func _update_status() -> void:
 	elif _is_harvest(_selected_index):
 		var tool_name: String = String(ASSETS[_selected_index].name).to_upper()
 		if _delete_hover and is_instance_valid(_delete_hover):
-			# Preview the exact yield of the hovered object: its growth-unit count.
+			# Preview the exact yield of the hovered object: its growth-unit count, of the
+			# object's own yield item when it carries one (ore / gem rocks).
 			var units: int = SceneAssetRegistry.growth_units_for(_growth_mult_of(_delete_hover))
-			var item: Dictionary = ItemDatabase.get_item(String(ASSETS[_selected_index].get("yield_item", "")))
+			var yield_id: String = String(ASSETS[_selected_index].get("yield_item", ""))
+			if _delete_hover.has_meta(SceneAssetRegistry.YIELD_ITEM_META):
+				yield_id = String(_delete_hover.get_meta(SceneAssetRegistry.YIELD_ITEM_META))
+			var item: Dictionary = ItemDatabase.get_item(yield_id)
 			_status_label.text = "%s  •  Left-click harvests +%d %s  •  Tab: palette  •  B: exit" % [tool_name, units, String(item.get("name", "items"))]
 		else:
 			var what: String = "rock" if _harvest_kind_of(_selected_index) == SceneAssetRegistry.HARVEST_STONE else "tree or bush"
@@ -2575,7 +2592,10 @@ func _open_maps_panel() -> void:
 				_add_map_entry(ProceduralMapRegistry.make_dungeon_id(seed_value, i), "Dungeon %d" % (i + 1), current)
 	elif ProceduralMapRegistry.is_dungeon_id(current):
 		_add_map_entry(current, "%s (current)" % String(current), current)
-		var parent_id: StringName = ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
+		# Region dungeons (idungeon) belong to the infinite overworld, not procgen.
+		var parent_id: StringName = ProceduralMapRegistry.make_infinite_id(ProceduralMapRegistry.parse_seed(current)) \
+				if ProceduralMapRegistry.is_infinite_dungeon_id(current) \
+				else ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
 		_add_map_entry(parent_id, "Back to %s" % String(parent_id), current)
 
 	_maps_list.add_child(HSeparator.new())

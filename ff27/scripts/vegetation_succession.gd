@@ -66,14 +66,17 @@ const MASK_MIN: float = 0.05
 
 ## Layer-competition occupancy: per BUCKET_SIZE×BUCKET_SIZE world-unit bucket, at most
 ## LAYER_BUCKET_CAPS[layer] plants of that layer may stand (all of the layer's species
-## compete for those slots). Trees cap low (big, spaced out); grass caps high.
+## compete for those slots). Trees cap low (big, spaced out); grass caps high. The last
+## entry is the minerals layer (rocks + ore / gem rocks) — sparse, like trees.
 const BUCKET_SIZE: float = 16.0
-const LAYER_BUCKET_CAPS: Array[int] = [2, 2, 6, 6, 6, 0, 8, 4]
+const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6, 3]
 
 ## Hard ceiling on the simulated plant count — the scattered-vegetation share of the
-## ≤ ~4,000 instances/map budget (mushroom placements, NPCs and vine links sit on top).
-## Raise only with fresh Pause → Performance "Measure Scene Costs" numbers.
-const GLOBAL_CAP: int = 3600
+## instances/map budget (mushroom placements, NPCs and vine links sit on top). Raised
+## 50% (3600 → 5400) with the vegetation-density initiative; this exceeds the old
+## ≤ ~4,000 guidance, so any PR touching these numbers MUST record fresh Pause →
+## Performance "Measure Scene Costs" draw-call / triangle / GPU-ms numbers.
+const GLOBAL_CAP: int = 5400
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator = null
@@ -157,7 +160,13 @@ func _sow_pioneers() -> void:
 					continue
 				if not _try_occupy(layer, pos):
 					continue
-				_append_plant(pos, 1, layer, float(entry.get("cluster", 0.5)), StringName(entry.get("asset_id", &"")))
+				# Old-growth biomes (BiomeData.tree_mature_chance — the Ancient Forest)
+				# sow some of their tall trees already fully grown.
+				var units: int = 1
+				if layer == ZoneProfiles.LAYER_TALL_TREES \
+						and _rng.randf() < BiomeData.tree_mature_chance(territory):
+					units = SceneAssetRegistry.GROWTH_UNITS_MAX
+				_append_plant(pos, units, layer, float(entry.get("cluster", 0.5)), StringName(entry.get("asset_id", &"")))
 
 
 ## Phase 2 — one macro-step of fast-forwarded time: every plant existing at the start of

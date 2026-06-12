@@ -2,7 +2,7 @@
 ## ground. A vine needs a host: any layer 0–2 plant (tall tree / fruit tree / bush) that
 ## has reached level 3, with a boosted chance once the host is fully grown. A sprouted
 ## vine immediately strings a LINK to the nearest other eligible plant within reach;
-## each link levels 1→5 on the growth clock, growing more vine fruit per level (the [E]
+## each link levels 1→10 on the growth clock, growing more grapes per level (the [E]
 ## harvest yield IS the level — see VineLink).
 ##
 ## Lifecycle:
@@ -28,7 +28,7 @@ extends Node3D
 
 const VINE_LINK_SCENE: PackedScene = preload("res://ff27/scenes/props/vine_link.tscn")
 
-## A plant can host a vine from this growth level (1–5); fully grown hosts sprout at
+## A plant can host a vine from this growth level (1–10); fully grown hosts sprout at
 ## FULL_GROWN_SPROUT_MULT times the chance.
 const HOST_MIN_UNITS: int = 3
 const FULL_GROWN_SPROUT_MULT: float = 2.0
@@ -37,14 +37,14 @@ const FULL_GROWN_SPROUT_MULT: float = 2.0
 const SPROUT_CHANCE: float = 0.05
 ## Per-event chance an existing link gains a level (mirrors plant GROWTH_CHANCE).
 const LEVEL_UP_CHANCE: float = 0.5
-const LINK_LEVEL_MAX: int = 5
+const LINK_LEVEL_MAX: int = 10
 ## Link reach between hosts, lerped by the vine entry's cluster value (1.0 = short,
 ## tight links; 0.0 = long reaching ones).
 const LINK_RADIUS_NEAR: float = 10.0
 const LINK_RADIUS_FAR: float = 24.0
 ## Population caps: total live links, links created by the initial fast-forward, and
 ## new sprouts per growth event. Links count toward the scene's instance budget
-## (≤ 7 meshes each), so keep these modest.
+## (≤ 12 meshes each), so keep these modest.
 const MAX_LINKS: int = 80
 const MAX_INITIAL_LINKS: int = 40
 const MAX_NEW_LINKS_PER_EVENT: int = 3
@@ -201,6 +201,9 @@ func _create_link(a: Node3D, b: Node3D, level: int) -> void:
 	var node: VineLink = VINE_LINK_SCENE.instantiate() as VineLink
 	if node == null:
 		return
+	# The biome owning the link's midpoint decides which grape variety it bears.
+	node.grape_item = BiomeData.grape_item(
+		ZoneData.territory_at((a.global_position + b.global_position) * 0.5))
 	add_child(node)
 	node.set_level(level)
 	WorldBuilder.apply_distance_culling(node, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)

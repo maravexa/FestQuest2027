@@ -1,5 +1,7 @@
-## ZoneData — static data for all 9 cells and 5 territories of the FF27 overworld.
-## Pure static data with no scene dependencies; usable from anywhere in the project.
+## ZoneData — static data for all 9 cells and 9 territories (= biomes) of the FF27
+## overworld. Pure static data with no scene dependencies; usable from anywhere in the
+## project. The cell grid only places the original five; the four new biomes live on
+## the painted biome map (zone painter / infinite biome map) and the Zone tab.
 class_name ZoneData
 
 ## Global horizontal scale factor for the overworld ground plane and everything
@@ -24,12 +26,20 @@ const BASE_CELL_OFFSET: float = 20.0   # half-cell offset to the first cell cent
 ## terrain.
 const HEIGHT_SCALE: float = 10.0
 
+## Territory = biome. The first five are the original zones, renamed for the biome map
+## (Parking Lot → Badlands, The Capitol → City, Murkwater Marsh → Bog, Trashfighter
+## Highlands → Highlands, Pinefrost Mountain → Frost Mountains). Enum IDENTIFIERS keep
+## their legacy names and values are append-only — territory ints are save keys.
 enum Territory {
 	PARKING_LOT,
 	THE_CAPITOL,
 	MURKWATER_MARSH,
 	TRASHFIGHTER_HIGHLANDS,
-	PINEFROST_MOUNTAIN
+	PINEFROST_MOUNTAIN,
+	ANCIENT_FOREST,
+	DESERT,
+	TUNDRA,
+	MEADOW
 }
 
 enum Guild {
@@ -53,7 +63,7 @@ const CELLS: Dictionary = {
 		"elevation": 20.0,
 		"grid_row": 1, "grid_col": 1,
 		"guild_hq": Guild.MAGES_GUILD,
-		"display_name": "Pinefrost Mountain",
+		"display_name": "Frost Mountains",
 		"color": Color(0.1, 0.2, 0.6)  # blue-ish
 	},
 	2: {
@@ -61,7 +71,7 @@ const CELLS: Dictionary = {
 		"elevation": 14.0,
 		"grid_row": 1, "grid_col": 2,
 		"guild_hq": Guild.IMPERIAL_LEGION,
-		"display_name": "The Capitol",
+		"display_name": "City",
 		"color": Color(0.6, 0.15, 0.15)  # red
 	},
 	3: {
@@ -69,7 +79,7 @@ const CELLS: Dictionary = {
 		"elevation": 8.0,
 		"grid_row": 1, "grid_col": 3,
 		"guild_hq": null,
-		"display_name": "Parking Lot",
+		"display_name": "Badlands",
 		"color": Color(0.35, 0.35, 0.32)  # gray
 	},
 	4: {
@@ -77,7 +87,7 @@ const CELLS: Dictionary = {
 		"elevation": 16.0,
 		"grid_row": 2, "grid_col": 1,
 		"guild_hq": null,
-		"display_name": "Trashfighter Highlands",
+		"display_name": "Highlands",
 		"color": Color(0.15, 0.45, 0.1)  # green
 	},
 	5: {
@@ -85,7 +95,7 @@ const CELLS: Dictionary = {
 		"elevation": 10.0,
 		"grid_row": 2, "grid_col": 2,
 		"guild_hq": Guild.GOURMET_GUILD,
-		"display_name": "The Capitol",
+		"display_name": "City",
 		"color": Color(0.7, 0.3, 0.1)  # orange
 	},
 	6: {
@@ -93,7 +103,7 @@ const CELLS: Dictionary = {
 		"elevation": 8.0,
 		"grid_row": 2, "grid_col": 3,
 		"guild_hq": null,
-		"display_name": "Parking Lot",
+		"display_name": "Badlands",
 		"color": Color(0.35, 0.35, 0.32)  # gray
 	},
 	7: {
@@ -101,7 +111,7 @@ const CELLS: Dictionary = {
 		"elevation": 12.0,
 		"grid_row": 3, "grid_col": 1,
 		"guild_hq": Guild.TRASHFIGHTERS,
-		"display_name": "Trashfighter Highlands",
+		"display_name": "Highlands",
 		"color": Color(0.15, 0.45, 0.1)  # green
 	},
 	8: {
@@ -109,7 +119,7 @@ const CELLS: Dictionary = {
 		"elevation": 4.0,
 		"grid_row": 3, "grid_col": 2,
 		"guild_hq": Guild.BARDS_COLLEGE,
-		"display_name": "Murkwater Marsh",
+		"display_name": "Bog",
 		"color": Color(0.3, 0.15, 0.5)  # purple
 	},
 	9: {
@@ -117,7 +127,7 @@ const CELLS: Dictionary = {
 		"elevation": 0.0,
 		"grid_row": 3, "grid_col": 3,
 		"guild_hq": null,
-		"display_name": "Murkwater Marsh",
+		"display_name": "Bog",
 		"color": Color(0.3, 0.15, 0.5)  # purple
 	}
 }
@@ -148,11 +158,15 @@ const UNLOCK_ORDER: Array = [6, 3, 2, 5, 8, 9, 8, 7, 4, 1, 2]
 const SPAWN_CELL: int = 6
 
 const TERRITORY_NAMES: Dictionary = {
-	Territory.PARKING_LOT: "Parking Lot",
-	Territory.THE_CAPITOL: "The Capitol",
-	Territory.MURKWATER_MARSH: "Murkwater Marsh",
-	Territory.TRASHFIGHTER_HIGHLANDS: "Trashfighter Highlands",
-	Territory.PINEFROST_MOUNTAIN: "Pinefrost Mountain"
+	Territory.PARKING_LOT: "Badlands",
+	Territory.THE_CAPITOL: "City",
+	Territory.MURKWATER_MARSH: "Bog",
+	Territory.TRASHFIGHTER_HIGHLANDS: "Highlands",
+	Territory.PINEFROST_MOUNTAIN: "Frost Mountains",
+	Territory.ANCIENT_FOREST: "Ancient Forest",
+	Territory.DESERT: "Desert",
+	Territory.TUNDRA: "Tundra",
+	Territory.MEADOW: "Meadow"
 }
 
 ## Display colour per territory — used by the zone painter's overlay / thumbnails and
@@ -164,6 +178,10 @@ const TERRITORY_COLORS: Dictionary = {
 	Territory.MURKWATER_MARSH: Color(0.3, 0.15, 0.5),
 	Territory.TRASHFIGHTER_HIGHLANDS: Color(0.15, 0.45, 0.1),
 	Territory.PINEFROST_MOUNTAIN: Color(0.1, 0.2, 0.6),
+	Territory.ANCIENT_FOREST: Color(0.05, 0.3, 0.12),
+	Territory.DESERT: Color(0.8, 0.68, 0.4),
+	Territory.TUNDRA: Color(0.65, 0.78, 0.8),
+	Territory.MEADOW: Color(0.45, 0.7, 0.3),
 }
 
 const GUILD_NAMES: Dictionary = {
@@ -223,6 +241,11 @@ const MUSHROOM_SPAWN_TABLES: Dictionary = {
 	Territory.MURKWATER_MARSH: [&"mushroom_bog_glowshroom"],
 	Territory.TRASHFIGHTER_HIGHLANDS: [&"mushroom_scrapcap"],
 	Territory.PARKING_LOT: [&"mushroom_concrete_morel"],
+	# The new biomes borrow existing mushroom species until they get signature ones.
+	Territory.ANCIENT_FOREST: [&"mushroom_bog_glowshroom"],
+	Territory.DESERT: [&"mushroom_concrete_morel"],
+	Territory.TUNDRA: [&"mushroom_frostcap"],
+	Territory.MEADOW: [&"mushroom_scrapcap"],
 }
 
 ## Active map's mushroom spawn tables (Territory -> Array[StringName] of asset ids). Returns the

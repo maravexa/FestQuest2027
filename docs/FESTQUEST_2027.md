@@ -229,13 +229,14 @@ table defines *what* (and how densely / how clustered). The legacy
 `ZoneData.VEGETATION_TABLES` constants remain only as the source the profile defaults were
 derived from.
 
-- **The 8 layers.** Every territory's profile carries one species table per vegetation layer
+- **The 9 layers.** Every territory's profile carries one species table per scatter layer
   (`ZoneProfiles.LAYER_*`): **1 Tall Trees** (drop nut pickups when fully grown), **2 Fruit
   Trees** (short orchard trees harvested like bushes — `[E]` picks apples / frostplums /
-  bogfigs; the axe still chops them for wood), **3 Bushes** (+ the rocks that read as scrub),
+  bogfigs / cactus fruit; the axe still chops them for wood), **3 Bushes**,
   **4 Herbs** (`[E]`-picked wintermint / sagebrush / marshroot), **5 Flowers**, **6 Vines**
   (grown ON layer-1–3 plants — see the vine system below), **7 Grass** (tufts picked for
-  grain), and **8 Fungus** (the mushrooms). Each layer entry is
+  grain), **8 Fungus** (the mushrooms), and **9 Minerals** (the base rock every biome
+  carries plus the biome's ore and gem rocks — see "Biomes, minerals & food" below). Each layer entry is
   `{asset_id, weight, density, cluster}`: weight = share of the layer, density = how much of
   the species grows, cluster (0–1) = how tightly its seeds land (the Zone tab's "Space out ↔
   Cluster" slider). Multiple species can share a layer and **compete** for its local
@@ -255,9 +256,10 @@ derived from.
   vertex-colour paint layer. It is **seeded from the zones**: each vertex starts at 1.0 where
   its territory has a non-empty vegetation table and 0.0 otherwise, so the world is vegetated out
   of the box. Every territory now carries at least its signature flower, so all zones seed at 1.0
-  — the natural biomes (Pinefrost Mountain, Trashfighter Highlands, Murkwater Marsh) scatter their
-  full mix of trees/bushes/flowers, while the built-up zones (Capitol, Parking Lot) grow **only**
-  their one flower (their tables hold no trees or bushes). The painter edits this baseline.
+  — the natural biomes (Frost Mountains, Highlands, Bog) scatter their
+  full mix of trees/bushes/flowers, while the built-up zones (City, Badlands) grow **only**
+  their one flower plus the minerals layer (their tables hold no trees or bushes). The painter
+  edits this baseline.
 - **The painter.** The **Terrain** tab's **Vegetation** section holds two brushes —
   *Vegetation* (paints coverage → 1) and *Clear Vegetation* (→ 0). Like the other terrain
   brushes they carry no scene; **Hold Left** eases the mask under the cursor toward the brush
@@ -275,11 +277,11 @@ derived from.
   offspring grow up and seed in turn. The result: dense pockets of fully grown vegetation
   around the pioneers, thinning into younger, sparser tendrils at the edges. Offspring are
   rejected by the mask, paths, the territory profile (painted zone borders stop a species'
-  spread) and the per-layer bucket competition; a hard `GLOBAL_CAP` (3,600 plants) bounds the
+  spread) and the per-layer bucket competition; a hard `GLOBAL_CAP` (5,400 plants) bounds the
   whole scatter inside the instance budget. The sim is pure data and **deterministic** for a
   given seed + masks + profiles, so regenerations and the next launch reproduce the same
   world. Every spawned plant carries its growth-unit size (`SceneAssetRegistry`: 1 unit = 50%
-  scale … 5 = 250%; the size IS the harvest yield), its harvest kind, its species + layer
+  scale … 10 = 500%; the size IS the harvest yield), its harvest kind, its species + layer
   (`VEG_ASSET_META` / `VEG_LAYER_META`), and **distance culling**
   (`WorldBuilder.apply_distance_culling`, `VEG_VISIBILITY_RANGE` = 200 world units) — the cull
   pop hides inside the depth fog, whose day-phase density floor is tuned against the cull
@@ -299,9 +301,11 @@ derived from.
   WorldBuilder sibling, like `VegetationGrowth`) sprouts a vine on any layer-1–3 plant at
   growth level 3+ (double chance once fully grown; chance scaled by the profile's vines-layer
   density) and strings a **link** to the nearest other eligible plant within reach (reach
-  shortened by the vines-layer cluster value). Links level 1→5 on the growth clock, showing
-  one more fruit sphere per level — `VineLink`'s `[E]` harvest grants `vine_fruit × level`
-  and regrows like a berry bush. Links re-stretch when their hosts rescale and **wither**
+  shortened by the vines-layer cluster value). Links level 1→10 on the growth clock, showing
+  one more fruit sphere per level — `VineLink`'s `[E]` harvest grants `grapes × level`, the
+  grape **variety chosen by the biome** at the link's midpoint (`BiomeData.grape_item`:
+  Imperial / Frost / Highland / Bog / Wild Grapes), and regrows like a berry bush. Links
+  re-stretch when their hosts rescale and **wither**
   when a host is harvested or deleted. The initial pass after world build is deterministic
   (seeded); links live under the VineSystem node (never under WorldBuilder — build-order ids)
   and are never persisted.
@@ -393,7 +397,8 @@ The **Harvest** tab holds the two **harvest** tools — **Harvest Wood** (an axe
 - **Harvestable kinds.** Every harvestable object carries a `harvest_kind` meta (`SceneAssetRegistry.HARVEST_KIND_META`) recording whether it yields **wood** or **stone**. `WorldBuilder` stamps it on the scenery it scatters (trees + bushes → wood, rocks → stone) and `BuildModeController._stamp_harvest_kind()` stamps it on hand-placed props from the catalogue entry's `harvest` field, so both classify uniformly. Trees, bushes (plain, thorn and berry) chop as **wood**; rocks mine as **stone**. Other props carry no `harvest_kind` and can't be harvested.
 - **Matching only.** Each harvest tool entry carries its own `harvest` kind plus a `yield_item`. `_harvest_target_under_cursor(kind)` resolves the deletable object under the cursor (reusing `_deletable_root()`) but returns it only when its `harvest_kind` matches the tool's — so the axe ignores rocks and the pickaxe ignores trees/bushes. A non-matching object isn't highlighted, which doubles as a "wrong tool" affordance.
 - **Highlight + preview.** Matching objects are tinted with a **translucent green** highlight (`_harvest_material`, alpha `Color(0.3, 1, 0.4, 0.5)`) rather than the delete tool's red, so harvesting reads distinctly from deletion. `_active_highlight_material()` picks the colour by tool. While hovering, the build status line **previews the exact yield** ("Left-click harvests +N Wood").
-- **Left-click** removes the object (via the shared `_remove_target()`, so scenery removals persist exactly like Delete's) **and** grants the object's **growth-unit count** of `yield_item` to the inventory (`InventoryManager.add_item`) — 50% scale = 1 unit … 250% = 5, exactly the previewed amount. A green **"+N Item" toast** (`_flash_harvest`) flashes on the build HUD on each successful harvest.
+- **Left-click** removes the object (via the shared `_remove_target()`, so scenery removals persist exactly like Delete's) **and** grants the object's **growth-unit count** of `yield_item` to the inventory (`InventoryManager.add_item`) — 50% scale = 1 unit … 500% = 10, exactly the previewed amount. A green **"+N Item" toast** (`_flash_harvest`) flashes on the build HUD on each successful harvest.
+- **Per-object yield override.** A prop whose catalogue entry carries its own `yield_item` (the ore / gem mineral rocks) is stamped with `SceneAssetRegistry.YIELD_ITEM_META` at spawn; the harvest tool (and its hover preview) grant THAT item instead of the tool's default — so the pickaxe mines `iron_ore` from an iron rock and plain `stone` from a base rock.
 - Because harvesting routes removal through the same `_deleted_world_ids` bookkeeping as Delete, harvesting a piece of `WorldBuilder` scenery persists through "Save to Core" the same way a deletion does.
 
 ## Procedural NPC Spawning
@@ -453,6 +458,79 @@ spawning rather than the en-masse vegetation scatter the flowers use.
   hand-placeable in build mode (where, like every placed prop, the gameplay script is stripped — the
   gatherable behaviour lives on the `WorldBuilder`-placed copies).
 
+## Biomes, Minerals & Food
+
+"Zone", "territory" and "biome" are the same thing — `ZoneData.Territory` ids. The original
+five zones wear biome display names (Parking Lot → **Badlands**, The Capitol → **City**,
+Murkwater Marsh → **Bog**, Trashfighter Highlands → **Highlands**, Pinefrost Mountain →
+**Frost Mountains**; enum identifiers and int values are unchanged — they are save keys),
+and four new biomes join the enum (append-only): **Ancient Forest**, **Desert**, **Tundra**,
+**Meadow**. The finite map's 3×3 cell grid still places only the original five; the new
+biomes appear via the zone painter and everywhere on the infinite biome map.
+
+- **BiomeData** (`ff27/scripts/procgen/biome_data.gd`) holds each biome's generation
+  parameters: `blend_hardness` (0 = melts gently into neighbours, 1 = abrupt border),
+  `base_height` + `height_amplitude` + `hill_frequency` (per-biome terrain deformation),
+  `ground_color`, `roster_weight`, `grape_item`, `urban` (City scatters sparse street props),
+  and `tree_mature_chance` (the Ancient Forest sows >half its tall trees fully grown — level
+  10). WHAT spawns stays in `ZoneProfiles`' layer tables; BiomeData never duplicates them.
+- **Growth is 1–10 units** (`SceneAssetRegistry.GROWTH_UNITS_MAX` = 10, 50% scale per unit →
+  fully grown is 500%); the unit count IS the harvest yield, for rocks exactly as for plants.
+- **Minerals layer.** Every biome's profile carries `LAYER_MINERALS`: the **base rock**
+  (in every biome), one or two **ore rocks** and the biome's **gem rocks**. Ores: iron
+  (Badlands, Ancient Forest), copper (Highlands, City, Ancient Forest), tin (Bog, Meadow),
+  silver (Frost Mountains, Tundra), **gold (Desert)**. Gems: quartz, amethyst, onyx, emerald,
+  ruby, sapphire, opal, diamond, spread per biome. The **Ancient Forest doubles ore AND gem**
+  densities, the **Tundra doubles gems**, the **Meadow doubles berries and flowers**.
+  Minerals scatter through the same succession machinery (they cluster like veins, grow/scale
+  like everything else) and — like all scatter — **never spawn on paths**.
+- **Rock meshes.** Rocks are faceted low-poly icosahedra (`RockMeshBuilder`, ~20 tris, flat
+  normals, 3 cached variants) rather than the old BoxMesh. Ore/gem rocks share one
+  `rock_mineral.tscn` whose blobs are tinted per mineral (`mineral_color`; `gem_cut` switches
+  nugget → crystal). `RockMeshBuilder.dress()` is called by every spawn seam (scatter, build
+  placement/restore/ghost/thumbnail, chunk scatter); the `.tscn` placeholders keep an
+  undressed instance visible as a graceful fallback.
+- **Desert rules:** only cactus (`fruit_tree_cactus`, picked for `cactus_fruit`) in the
+  fruit-tree layer and thorn bushes in the bush layer. **Tundra:** nothing taller than a
+  bush. **Meadow:** few, sparse trees; mostly bushes/vines/flowers/grass.
+- **FOOD category.** `ItemDatabase.Category.FOOD` holds all harvested edibles — berries,
+  tree fruit, grapes, nuts, grain, mushrooms, herbs (own inventory filter chip). Wood, stone,
+  ores, gems and crystals stay MATERIAL. `vine_fruit` remains defined as a legacy id for old
+  save inventories; vines now grant the per-biome grape items.
+
+## Infinite Biome Map (Endless Overworld)
+
+A separate map mode — **Infinite Map Test** on the main menu, `infinite_<seed>` ids — beside
+the finite proc map test. Proper biome generation: a flat plane, biomes painted on in
+freeform organic shapes, THEN height derived from the painted biome's own variables.
+
+- **BiomeMap** (`procgen/biome_map.gd`): domain-warped cellular noise paints one biome per
+  warped cell blob (weighted by `roster_weight`); `biome_weights_at` blends a 3×3 kernel with
+  each biome's `blend_hardness` sharpening its falloff (City snaps, Meadow feathers);
+  `height_at` = Σ weight × (base_height + fbm(hill_frequency) × height_amplitude). All
+  functions are **pure on (seed, world position)** — never feed per-chunk state into terrain
+  shape — so chunk seams match by construction.
+- **RoadNetwork** (`procgen/road_network.gd`): one hash-jittered waypoint per 512-unit
+  region, linked E/S by hash chance → a deterministic road web; `path_mask_at` mirrors the
+  finite path mask (ground darkens, NOTHING scatters on roads — minerals included). ~35% of
+  regions carry a dungeon portal (`idungeon_<seed>_<index>` ids — same generated dungeon
+  content, but the return portal routes back to the infinite map).
+- **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks (24×24 quads) stream in a
+  2-ring window around the player (≤ 25 live), one build per frame, freed behind; heights are
+  sampled with a one-vertex margin so border normals match the neighbour chunk exactly.
+  `ChunkScatter` deterministically emulates the succession sim per chunk (mature-biased
+  units, per-species patch noise for clustering, the same `ZoneProfiles` spawn tables,
+  ≤ 140 rows/chunk) plus pre-grown vine links and sparse City street props. `ChunkTerrain`
+  extends `TerrainGenerator` but builds nothing — it answers the shell's terrain queries
+  (`sample_territory` → biome, `get_height_at`, `sample_path`) from the pure functions, so
+  fog, zone HUD and territory tracking work unmodified through `MapContext`.
+- **Spawn**: always the world centre (origin), whatever biome or border is painted there.
+- **v1 limitations** (by design): chunks regenerate on revisit — harvests, deletions and
+  build placements are not persisted on this map; no live `VegetationGrowth`/`VineSystem`
+  ticking (the scatter spawns age-varied, vines pre-grown); returning from a region dungeon
+  lands at the world-centre spawn; infinite-map terrain edits are unsupported (the
+  `ChunkTerrain` edit surface safely no-ops).
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.
@@ -491,9 +569,10 @@ Efficiency Standards"); the enforcement points here are:
   `DayNightCycle`'s day fog-density floor (0.0025) and the zone profiles' fog density
   scales (keep ≥ 0.5; `ZoneProfiles`, edited in the Zone tab) are tuned against the cull
   radius; retune them together.
-- **Scatter density knobs.** The succession sim's `GLOBAL_CAP` (3,600 simulated plants) and
-  per-layer `LAYER_BUCKET_CAPS` (`VegetationSuccession`), plus each species' `density` in its
-  zone profile. Sun **shadows stay disabled**
+- **Scatter density knobs.** The succession sim's `GLOBAL_CAP` (5,400 simulated plants —
+  raised 50% by the vegetation-density initiative; record fresh Measure Scene Costs numbers
+  with any further change) and per-layer `LAYER_BUCKET_CAPS` (`VegetationSuccession`), plus
+  each species' `density` in its zone profile. Sun **shadows stay disabled**
   (`DayNightCycle._resolve_environment`), fog stays exponential depth fog (never
   volumetric), and the static `Environment` properties (tonemap, adjustments, glow
   constants) are applied once per environment resolve (`_apply_static_environment`), not

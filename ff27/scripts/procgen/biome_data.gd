@@ -1,0 +1,124 @@
+## BiomeData — the per-biome generation parameters behind the painted biome map.
+## "Biome" and "zone"/"territory" are the same thing: entries are keyed by
+## ZoneData.Territory, so the biome map, fog, zone profiles (vegetation + minerals
+## spawn tables) and the zone HUD all speak one vocabulary.
+##
+## What lives here (and what doesn't):
+##   • Terrain painting/shaping for the infinite biome map — base_height,
+##     height_amplitude (how strongly this biome deforms the flat plane),
+##     hill_frequency (broad rolling vs. tight crags), ground_color, and
+##     blend_hardness (0 = melts gently into neighbours, 1 = abrupt border) used by
+##     BiomeMap for both colour and height blending.
+##   • roster_weight — how much of the infinite world the biome claims.
+##   • grape_item — which grape variety this biome's vines bear (VineSystem reads it).
+##   • urban — City-style biomes scatter sparse urban props instead of woodland.
+##   • tree_mature_chance — chance a scattered tall tree spawns fully grown (level 10);
+##     the Ancient Forest's "over half its trees are fully grown" rule.
+## WHAT spawns (species, weights, densities — including each biome's ore and gem
+## tables) stays in ZoneProfiles' layer tables; this file never duplicates them.
+class_name BiomeData
+
+## Fallback grape for vines growing outside any mapped biome.
+const DEFAULT_GRAPE: StringName = &"wild_grapes"
+
+const BIOMES: Dictionary = {
+	# Badlands (was the Parking Lot): cracked flats, hard border against neighbours.
+	ZoneData.Territory.PARKING_LOT: {
+		"blend_hardness": 0.8,
+		"base_height": 4.0, "height_amplitude": 12.0, "hill_frequency": 1.2,
+		"ground_color": Color(0.42, 0.38, 0.33),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 0.8, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# City (was The Capitol): flat-ish paved patches with an abrupt edge.
+	ZoneData.Territory.THE_CAPITOL: {
+		"blend_hardness": 0.9,
+		"base_height": 6.0, "height_amplitude": 8.0, "hill_frequency": 0.6,
+		"ground_color": Color(0.5, 0.45, 0.4),
+		"grape_item": &"imperial_grapes",
+		"roster_weight": 0.7, "urban": true, "tree_mature_chance": 0.0,
+	},
+	# Bog (was Murkwater Marsh): low, near-flat, oozes gently into its neighbours.
+	ZoneData.Territory.MURKWATER_MARSH: {
+		"blend_hardness": 0.25,
+		"base_height": -2.0, "height_amplitude": 6.0, "hill_frequency": 0.7,
+		"ground_color": Color(0.25, 0.3, 0.22),
+		"grape_item": &"bog_grapes",
+		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# Highlands (was Trashfighter Highlands): properly hilly, soft borders.
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
+		"blend_hardness": 0.35,
+		"base_height": 14.0, "height_amplitude": 45.0, "hill_frequency": 1.0,
+		"ground_color": Color(0.3, 0.45, 0.22),
+		"grape_item": &"highland_grapes",
+		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# Frost Mountains (was Pinefrost Mountain): tall and steep, rising abruptly.
+	ZoneData.Territory.PINEFROST_MOUNTAIN: {
+		"blend_hardness": 0.7,
+		"base_height": 30.0, "height_amplitude": 90.0, "hill_frequency": 1.3,
+		"ground_color": Color(0.55, 0.6, 0.65),
+		"grape_item": &"frost_grapes",
+		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# Ancient Forest: medium hilly; over half its tall trees spawn fully grown.
+	ZoneData.Territory.ANCIENT_FOREST: {
+		"blend_hardness": 0.5,
+		"base_height": 10.0, "height_amplitude": 35.0, "hill_frequency": 1.0,
+		"ground_color": Color(0.18, 0.32, 0.16),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,
+	},
+	# Desert: almost flat (lightly hilly), cactus and thorn scrub, gold underfoot.
+	ZoneData.Territory.DESERT: {
+		"blend_hardness": 0.5,
+		"base_height": 5.0, "height_amplitude": 10.0, "hill_frequency": 0.9,
+		"ground_color": Color(0.8, 0.7, 0.45),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# Tundra: mostly flat, nothing taller than a bush, gem-rich ground.
+	ZoneData.Territory.TUNDRA: {
+		"blend_hardness": 0.3,
+		"base_height": 8.0, "height_amplitude": 8.0, "hill_frequency": 0.8,
+		"ground_color": Color(0.6, 0.66, 0.6),
+		"grape_item": &"frost_grapes",
+		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
+	},
+	# Meadow: mostly flat, few sparse trees, berries and flowers everywhere.
+	ZoneData.Territory.MEADOW: {
+		"blend_hardness": 0.2,
+		"base_height": 5.0, "height_amplitude": 8.0, "hill_frequency": 0.8,
+		"ground_color": Color(0.4, 0.6, 0.28),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 1.1, "urban": false, "tree_mature_chance": 0.0,
+	},
+}
+
+
+## The parameter block for `territory`, or an empty Dictionary for an unknown one.
+static func params(territory: int) -> Dictionary:
+	return BIOMES.get(territory, {})
+
+
+## How abruptly `territory` borders its neighbours (0 gentle … 1 hard).
+static func blend_hardness(territory: int) -> float:
+	return float(params(territory).get("blend_hardness", 0.5))
+
+
+## The grape item id a vine bears in `territory` (DEFAULT_GRAPE when unmapped).
+static func grape_item(territory: int) -> StringName:
+	return StringName(params(territory).get("grape_item", DEFAULT_GRAPE))
+
+
+## Chance a scattered tall tree in `territory` spawns fully grown (level 10).
+static func tree_mature_chance(territory: int) -> float:
+	return float(params(territory).get("tree_mature_chance", 0.0))
+
+
+## All biome territory ids, in stable (sorted) order.
+static func all_biomes() -> Array:
+	var ids: Array = BIOMES.keys()
+	ids.sort()
+	return ids

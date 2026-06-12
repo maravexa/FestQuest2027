@@ -70,6 +70,26 @@ mesh = SubResource("fruit_mesh")
 material_override = SubResource("fruit_mat")
 mesh = SubResource("fruit_mesh")
 
+[node name="Fruit6" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit7" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit8" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit9" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit10" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
 [node name="InteractionArea" type="Area3D" parent="."]
 collision_layer = 0
 collision_mask = 1

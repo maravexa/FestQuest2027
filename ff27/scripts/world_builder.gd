@@ -45,7 +45,7 @@ var _terrain: TerrainGenerator
 ## plants + 100 fast-forwarded days of clustered seed spread — see _build_vegetation);
 ## its density/cluster knobs live in each territory's zone profile (ZoneProfiles) and
 ## its candidate/cap constants on VegetationSuccession. Sizes span the whole growth-unit
-## range (SceneAssetRegistry, 1–5 units = 50%–250% scale) and the size tells the player
+## range (SceneAssetRegistry, 1–10 units = 50%–500% scale) and the size tells the player
 ## the exact harvest yield.
 ## NOTE: changing the succession constants (or the seed) reshuffles the deterministic
 ## scatter, so persisted build-mode deletions of scattered plants re-resolve to different
@@ -689,8 +689,8 @@ func spawn_nut_pickup(pos: Vector3) -> void:
 
 
 ## Instantiates one vegetation prop by catalogue id at `pos`, with a random yaw (from the
-## caller's `rng`) and a size of `growth_units` whole growth units (1 unit = 50% scale … 5 =
-## 250%), stamped with its harvest kind so the axe / pickaxe treat it like any scenery —
+## caller's `rng`) and a size of `growth_units` whole growth units (1 unit = 50% scale … 10 =
+## 500%), stamped with its harvest kind so the axe / pickaxe treat it like any scenery —
 ## plus its species + vegetation layer so the runtime seed spread, nut drops and vine
 ## system can classify it without registry walks. Added as a direct child of this node and
 ## tracked in _veg_nodes so a regeneration can clear it. `ephemeral` marks a runtime sprout
@@ -721,9 +721,16 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+	# Mineral rocks yield their ore / gem instead of the pickaxe's default stone.
+	var yield_override: String = String(entry.get("yield_item", ""))
+	if yield_override != "":
+		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
 	if ephemeral:
 		inst.set_meta(WORLD_OBJECT_ID_META, -1)
 	_anchor_to_ground(inst, pos)
+	# Rocks get their faceted mesh (and mineral blob tint) from the shared builder —
+	# after anchoring, so the mesh variant can derive from the final position.
+	RockMeshBuilder.dress(inst, entry)
 	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
 	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)

@@ -58,6 +58,9 @@ func _build_ui() -> void:
 
 	var procgen_btn: Button = _add_button(column, "Procedural Map Test")
 	procgen_btn.pressed.connect(_on_procedural_pressed)
+
+	var infinite_btn: Button = _add_button(column, "Infinite Map Test")
+	infinite_btn.pressed.connect(_on_infinite_pressed)
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
@@ -138,10 +141,19 @@ func _on_enter_overworld_pressed() -> void:
 
 
 func _on_procedural_pressed() -> void:
-	var text: String = _seed_input.text.strip_edges()
-	var seed_value: int = int(text) if text.is_valid_int() else (randi() % 1000000000)
-	OverworldBootParams.initial_map_id = StringName("procgen_%d" % seed_value)
+	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_overworld_id(_seed_from_input())
 	_start_overworld()
+
+
+func _on_infinite_pressed() -> void:
+	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_infinite_id(_seed_from_input())
+	_start_overworld()
+
+
+## The seed field's value, or a random seed when it's blank.
+func _seed_from_input() -> int:
+	var text: String = _seed_input.text.strip_edges()
+	return int(text) if text.is_valid_int() else (randi() % 1000000000)
 
 
 func _start_overworld() -> void:

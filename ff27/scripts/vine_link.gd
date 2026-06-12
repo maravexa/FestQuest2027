@@ -2,16 +2,20 @@ class_name VineLink
 extends Interactable
 
 ## One wild vine strung between two host plants (VineSystem decides where vines grow;
-## this script is the link itself). The scene holds a unit-length stalk and five fruit
+## this script is the link itself). The scene holds a unit-length stalk and ten fruit
 ## spheres; VineSystem stretches the stalk between the hosts' anchor points and the
-## link's level (1–5) decides how many fruit show — and how many vine_fruit an [E]
+## link's level (1–10) decides how many fruit show — and how many grapes an [E]
 ## harvest grants. Fruit regrows after a cooldown, like a berry bush.
 
 ## Seconds before the fruit grows back after a harvest.
 @export var respawn_seconds: float = 90.0
 
-## The link's growth level (1–5): the fruit count, the harvest yield, both.
+## The link's growth level (1–10): the fruit count, the harvest yield, both.
 var level: int = 1
+
+## The grape item this vine bears — set by VineSystem from the biome owning the link's
+## midpoint at creation (BiomeData.grape_item). Wild grapes when nobody says otherwise.
+var grape_item: StringName = BiomeData.DEFAULT_GRAPE
 
 var _has_fruit: bool = true
 
@@ -39,7 +43,7 @@ func _on_body_entered(body: Node3D) -> void:
 
 ## Sets the link's level: more fruit on the stalk, bigger harvest.
 func set_level(new_level: int) -> void:
-	level = clampi(new_level, 1, 5)
+	level = clampi(new_level, 1, 10)
 	_apply_fruit_visibility()
 	refresh_harvest_prompt()
 
@@ -75,7 +79,7 @@ func _on_interact() -> void:
 	prompt_label.visible = false
 
 	# The yield IS the link's level — exactly what the prompt previewed.
-	InventoryManager.add_item("vine_fruit", level)
+	InventoryManager.add_item(String(grape_item), level)
 	_flash_message("+%d %s" % [level, _item_name()])
 
 	interaction_started.emit(self)
@@ -109,8 +113,8 @@ func refresh_harvest_prompt() -> void:
 
 
 func _item_name() -> String:
-	var item: Dictionary = ItemDatabase.get_item("vine_fruit")
-	return item.get("name", "Vine Fruit")
+	var item: Dictionary = ItemDatabase.get_item(String(grape_item))
+	return item.get("name", "Grapes")
 
 
 func _flash_message(text: String) -> void:

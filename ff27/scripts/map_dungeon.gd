@@ -45,7 +45,13 @@ func _build_spawn_points() -> void:
 
 func _ready() -> void:
 	var portal: Portal = PORTAL_SCENE.instantiate() as Portal
-	portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
+	# Region dungeons entered from the infinite overworld route home to it; the
+	# infinite map has no FromDungeon markers, so the named-spawn lookup falls back to
+	# its DefaultSpawn at the world centre (a documented v1 limitation).
+	if ProceduralMapRegistry.is_infinite_dungeon_id(map_id):
+		portal.target_map_id = ProceduralMapRegistry.make_infinite_id(_seed_value)
+	else:
+		portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
 	portal.target_spawn = StringName("FromDungeon%d" % _index)
 	add_child(portal)
 	portal.position = MapGenerator.dungeon_return_portal_point(_seed_value, _index) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
