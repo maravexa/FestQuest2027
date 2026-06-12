@@ -189,6 +189,80 @@ func _build_terrain(chunk: Node3D, coords: Vector2i) -> void:
 	body.add_child(col)
 	chunk.add_child(body)
 
+	# Flood the low ground with each biome's surface water (reusing the height grid above).
+	_build_water(chunk, coords, heights, grid_side, spacing, origin_x, origin_z)
+
+
+## Shared translucent water material (vertex colour carries each biome's water tint +
+## opacity). Unshaded and two-sided so it's cheap and readable from above or below; built
+## lazily so it exists once across every chunk.
+static var _water_material: StandardMaterial3D = null
+
+static func _get_water_material() -> StandardMaterial3D:
+	if _water_material == null:
+		_water_material = StandardMaterial3D.new()
+		_water_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_water_material.vertex_color_use_as_albedo = true
+		_water_material.albedo_color = Color.WHITE
+	return _water_material
+
+
+## Builds the chunk's water surface: for every ground quad whose biome carries surface water
+## and whose terrain dips below that biome's flat water level, a translucent quad is laid at
+## the water level (terrain pokes through at the shoreline). The heights are the SAME margin
+## grid the ground mesh was built from (grid index 1 = chunk vertex 0), so no re-sampling.
+## Pure per-position biome lookups keep the water heights identical across chunk seams.
+func _build_water(chunk: Node3D, _coords: Vector2i, heights: PackedFloat32Array,
+		grid_side: int, spacing: float, origin_x: float, origin_z: float) -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any: bool = false
+	for iz in range(CHUNK_RES):
+		for ix in range(CHUNK_RES):
+			var cx: float = origin_x + (float(ix) + 0.5) * spacing
+			var cz: float = origin_z + (float(iz) + 0.5) * spacing
+			var biome: int = BiomeMap.biome_at(seed_value, cx, cz)
+			if not BiomeData.has_water(biome):
+				continue
+			var wl: float = BiomeData.water_level(biome)
+			var gx: int = ix + 1
+			var gz: int = iz + 1
+			var h00: float = heights[gz * grid_side + gx]
+			var h10: float = heights[gz * grid_side + gx + 1]
+			var h01: float = heights[(gz + 1) * grid_side + gx]
+			var h11: float = heights[(gz + 1) * grid_side + gx + 1]
+			# Only flood where the ground actually sits below the water line.
+			if minf(minf(h00, h10), minf(h01, h11)) >= wl:
+				continue
+			any = true
+			var color: Color = BiomeData.water_color(biome)
+			var x0: float = origin_x + float(ix) * spacing
+			var z0: float = origin_z + float(iz) * spacing
+			var x1: float = x0 + spacing
+			var z1: float = z0 + spacing
+			var a: Vector3 = Vector3(x0, wl, z0)
+			var b: Vector3 = Vector3(x1, wl, z0)
+			var c: Vector3 = Vector3(x0, wl, z1)
+			var d: Vector3 = Vector3(x1, wl, z1)
+			# Two clockwise-wound triangles per quad (matches the ground winding). set_color /
+			# set_normal apply to the NEXT vertex, so they're set before each add_vertex.
+			for v: Vector3 in [a, b, d, a, d, c]:
+				st.set_color(color)
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+	if not any:
+		return
+	var water_mesh: ArrayMesh = st.commit()
+	water_mesh.surface_set_material(0, _get_water_material())
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = water_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_to_group(ProfilerGroups.TERRAIN)
+	chunk.add_child(mi)
+
 
 ## Slope rock + altitude snow + road dirt over the blended biome colour — the same
 ## treatment the finite map paints, driven by pure world-position inputs.
