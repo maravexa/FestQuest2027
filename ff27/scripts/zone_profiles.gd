@@ -97,6 +97,12 @@ static func defaults() -> Dictionary:
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.45, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.65, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_frostcap", 1.0, 0.25, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_silver", 0.7, 0.25, 0.6),
+				_entry(&"rock_gem_sapphire", 0.3, 0.12, 0.7),
+				_entry(&"rock_gem_diamond", 0.15, 0.08, 0.7),
+			],
 		}),
 		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: _profile(Color(0.5, 0.7, 0.4), 0.5, {
 			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.75, 0.3)],
@@ -111,6 +117,11 @@ static func defaults() -> Dictionary:
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.45, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.65, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_scrapcap", 1.0, 0.25, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_copper", 0.7, 0.25, 0.6),
+				_entry(&"rock_gem_emerald", 0.3, 0.12, 0.7),
+			],
 		}),
 		ZoneData.Territory.MURKWATER_MARSH: _profile(Color(0.4, 0.5, 0.6), 3.0, {
 			LAYER_TALL_TREES: [_entry(&"tree_willow", 1.0, 0.75, 0.3)],
@@ -125,14 +136,112 @@ static func defaults() -> Dictionary:
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_marsh", 1.0, 0.65, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_bog_glowshroom", 1.0, 0.25, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_tin", 0.7, 0.25, 0.6),
+				_entry(&"rock_gem_opal", 0.3, 0.12, 0.7),
+				_entry(&"rock_gem_onyx", 0.25, 0.1, 0.7),
+			],
 		}),
-		# The built-up zones grow only their signature flower (no trees / bushes), so a
-		# painted vegetation patch sprinkles blooms and nothing else — same as before.
+		# The built-up zones grow only their signature flower (no trees / bushes) plus
+		# the mineral rocks every biome carries.
 		ZoneData.Territory.THE_CAPITOL: _profile(Color(0.8, 0.6, 0.4), 1.0, {
 			LAYER_FLOWERS: [_entry(&"flower_imperial_poppy", 1.0, 0.6, 0.8)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.4, 0.5),
+				_entry(&"rock_ore_copper", 0.6, 0.2, 0.6),
+				_entry(&"rock_gem_amethyst", 0.3, 0.12, 0.7),
+			],
 		}),
 		ZoneData.Territory.PARKING_LOT: _profile(Color(0.7, 0.7, 0.65), 1.0, {
 			LAYER_FLOWERS: [_entry(&"flower_crackweed_bloom", 1.0, 0.6, 0.8)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_iron", 0.7, 0.25, 0.6),
+				_entry(&"rock_gem_quartz", 0.3, 0.12, 0.7),
+				_entry(&"rock_gem_onyx", 0.25, 0.1, 0.7),
+			],
+		}),
+		# ── The new biomes ────────────────────────────────────────────────────────
+		# Ancient Forest: dense old-growth canopy (BiomeData.tree_mature_chance makes
+		# over half its tall trees spawn fully grown) with DOUBLED ore and gem density.
+		ZoneData.Territory.ANCIENT_FOREST: _profile(Color(0.4, 0.55, 0.35), 1.6, {
+			LAYER_TALL_TREES: [
+				_entry(&"tree_oak", 1.0, 0.9, 0.35),
+				_entry(&"tree_willow", 0.7, 0.85, 0.35),
+				_entry(&"tree_pine", 0.5, 0.8, 0.35),
+			],
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6)],
+			LAYER_BUSHES: [
+				_entry(&"bush_plain", 1.0, 0.75, 0.55),
+				_entry(&"bush_blackberry", 0.7, 0.6, 0.75),
+				_entry(&"bush_thorn", 0.5, 0.6, 0.55),
+			],
+			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.5, 0.7)],
+			LAYER_FLOWERS: [_entry(&"flower_marsh_orchid", 1.0, 0.45, 0.8)],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.5, 0.65)],
+			LAYER_FUNGUS: [_entry(&"mushroom_bog_glowshroom", 1.0, 0.3, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_iron", 0.7, 0.5, 0.6),
+				_entry(&"rock_ore_copper", 0.7, 0.5, 0.6),
+				_entry(&"rock_gem_emerald", 0.3, 0.25, 0.7),
+				_entry(&"rock_gem_amethyst", 0.3, 0.25, 0.7),
+			],
+		}),
+		# Desert: ONLY cactus (fruit-tree layer) and spiky thorn bushes — plus gold.
+		ZoneData.Territory.DESERT: _profile(Color(0.9, 0.8, 0.6), 0.6, {
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_cactus", 1.0, 0.5, 0.4)],
+			LAYER_BUSHES: [_entry(&"bush_thorn", 1.0, 0.6, 0.5)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_gold", 0.6, 0.25, 0.6),
+				_entry(&"rock_gem_ruby", 0.3, 0.12, 0.7),
+				_entry(&"rock_gem_quartz", 0.3, 0.12, 0.7),
+			],
+		}),
+		# Tundra: nothing taller than a bush — bushes onward only — with DOUBLED gems.
+		ZoneData.Territory.TUNDRA: _profile(Color(0.8, 0.88, 0.95), 0.8, {
+			LAYER_BUSHES: [
+				_entry(&"bush_plain", 1.0, 0.6, 0.55),
+				_entry(&"bush_redberry", 0.8, 0.6, 0.75),
+			],
+			LAYER_HERBS: [_entry(&"herb_wintermint", 1.0, 0.5, 0.7)],
+			LAYER_FLOWERS: [_entry(&"flower_frostbloom", 1.0, 0.5, 0.8)],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.3, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.6, 0.65)],
+			LAYER_FUNGUS: [_entry(&"mushroom_frostcap", 1.0, 0.25, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_silver", 0.7, 0.25, 0.6),
+				_entry(&"rock_gem_diamond", 0.3, 0.16, 0.7),
+				_entry(&"rock_gem_quartz", 0.3, 0.25, 0.7),
+			],
+		}),
+		# Meadow: a few far-flung trees and very sparse tree growth; mostly bushes,
+		# vines and small stuff — with DOUBLED berries and DOUBLED flowers.
+		ZoneData.Territory.MEADOW: _profile(Color(0.7, 0.85, 0.6), 0.6, {
+			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.15, 0.2)],
+			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6)],
+			LAYER_BUSHES: [
+				_entry(&"bush_blackberry", 1.0, 1.0, 0.75),
+				_entry(&"bush_redberry", 1.0, 1.0, 0.75),
+				_entry(&"bush_plain", 0.8, 0.75, 0.55),
+			],
+			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.6, 0.7)],
+			LAYER_FLOWERS: [
+				_entry(&"flower_highland_marigold", 1.0, 1.0, 0.8),
+				_entry(&"flower_marsh_orchid", 0.4, 0.5, 0.8),
+			],
+			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
+			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.75, 0.65)],
+			LAYER_FUNGUS: [_entry(&"mushroom_scrapcap", 1.0, 0.25, 0.9)],
+			LAYER_MINERALS: [
+				_entry(&"rock", 1.0, 0.5, 0.5),
+				_entry(&"rock_ore_tin", 0.6, 0.2, 0.6),
+				_entry(&"rock_gem_opal", 0.25, 0.1, 0.7),
+			],
 		}),
 	}
 

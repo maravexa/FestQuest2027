@@ -160,7 +160,13 @@ func _sow_pioneers() -> void:
 					continue
 				if not _try_occupy(layer, pos):
 					continue
-				_append_plant(pos, 1, layer, float(entry.get("cluster", 0.5)), StringName(entry.get("asset_id", &"")))
+				# Old-growth biomes (BiomeData.tree_mature_chance — the Ancient Forest)
+				# sow some of their tall trees already fully grown.
+				var units: int = 1
+				if layer == ZoneProfiles.LAYER_TALL_TREES \
+						and _rng.randf() < BiomeData.tree_mature_chance(territory):
+					units = SceneAssetRegistry.GROWTH_UNITS_MAX
+				_append_plant(pos, units, layer, float(entry.get("cluster", 0.5)), StringName(entry.get("asset_id", &"")))
 
 
 ## Phase 2 — one macro-step of fast-forwarded time: every plant existing at the start of

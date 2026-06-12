@@ -201,6 +201,9 @@ func _create_link(a: Node3D, b: Node3D, level: int) -> void:
 	var node: VineLink = VINE_LINK_SCENE.instantiate() as VineLink
 	if node == null:
 		return
+	# The biome owning the link's midpoint decides which grape variety it bears.
+	node.grape_item = BiomeData.grape_item(
+		ZoneData.territory_at((a.global_position + b.global_position) * 0.5))
 	add_child(node)
 	node.set_level(level)
 	WorldBuilder.apply_distance_culling(node, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)

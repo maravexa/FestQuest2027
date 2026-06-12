@@ -192,6 +192,9 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"fruit_tree_apple", "name": "Apple Tree", "scene": "res://ff27/scenes/props/fruit_tree_apple.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"fruit_tree_frostplum", "name": "Frostplum Tree", "scene": "res://ff27/scenes/props/fruit_tree_frostplum.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"fruit_tree_bogfig", "name": "Bogfig Tree", "scene": "res://ff27/scenes/props/fruit_tree_bogfig.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	# The desert's "fruit tree": a saguaro-style cactus picked for cactus fruit ([E] via
+	# HarvestableBush) and choppable for wood like the orchard trees.
+	{"id": &"fruit_tree_cactus", "name": "Cactus", "scene": "res://ff27/scenes/props/fruit_tree_cactus.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	# Herbs — small pickable plants ([E] via HarvestableFlower with an herb item id).
 	# Vegetation layer 4 (Herbs); no harvest kind, the axe/pickaxe ignore them.
 	{"id": &"herb_wintermint", "name": "Wintermint", "scene": "res://ff27/scenes/props/herb_wintermint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},

@@ -13,6 +13,10 @@ extends Interactable
 ## The link's growth level (1–10): the fruit count, the harvest yield, both.
 var level: int = 1
 
+## The grape item this vine bears — set by VineSystem from the biome owning the link's
+## midpoint at creation (BiomeData.grape_item). Wild grapes when nobody says otherwise.
+var grape_item: StringName = BiomeData.DEFAULT_GRAPE
+
 var _has_fruit: bool = true
 
 @onready var stalk: MeshInstance3D = $Stalk
@@ -75,7 +79,7 @@ func _on_interact() -> void:
 	prompt_label.visible = false
 
 	# The yield IS the link's level — exactly what the prompt previewed.
-	InventoryManager.add_item("vine_fruit", level)
+	InventoryManager.add_item(String(grape_item), level)
 	_flash_message("+%d %s" % [level, _item_name()])
 
 	interaction_started.emit(self)
@@ -109,8 +113,8 @@ func refresh_harvest_prompt() -> void:
 
 
 func _item_name() -> String:
-	var item: Dictionary = ItemDatabase.get_item("vine_fruit")
-	return item.get("name", "Vine Fruit")
+	var item: Dictionary = ItemDatabase.get_item(String(grape_item))
+	return item.get("name", "Grapes")
 
 
 func _flash_message(text: String) -> void:
