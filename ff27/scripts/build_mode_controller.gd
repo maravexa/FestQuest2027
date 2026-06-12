@@ -58,6 +58,11 @@ const HARVEST_KIND_META: StringName = SceneAssetRegistry.HARVEST_KIND_META
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
 const NPC_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_NPC
+## Functional placements (portals, spawn markers) sit under the "Travel" tab, keep their
+## scripts, and carry per-placement config in EXTRA_META (persisted as BuildPlacement.extra).
+const FUNCTIONAL_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_FUNCTIONAL
+## Meta key stamping a functional placement's config (a portal's target, a spawn's name).
+const EXTRA_META: StringName = &"build_extra"
 ## Sculpt + delete tools file under the palette's "Terrain" tab. Everything without a
 ## category defaults to the "Objects" tab and is stripped to decor on placement.
 const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
@@ -154,6 +159,9 @@ var _custom_paint_color: Color = Color.WHITE
 ## Mask-overlay cycle driven by the G key: 0 = tool-driven only, 1 = vegetation,
 ## 2 = path, 3 = both. Lets the painted layers be inspected with any tool selected.
 var _overlay_cycle: int = 0
+## The destination the next placed portal travels to, chosen from the target dialog that
+## opens when the portal asset is selected: {"target_map_id": String, "target_spawn": String}.
+var _pending_portal_target: Dictionary = {}
 
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
@@ -183,9 +191,11 @@ var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
 var _save_button: Button = null
 ## The "Maps" travel panel: lists authored maps, the current procedural map's dungeons, and
-## the "new procedural / blank map" starters. Rebuilt every time it opens.
+## the "new procedural / blank map" starters. Rebuilt every time it opens. The same panel
+## chrome doubles as the portal target chooser (retitled per use).
 var _maps_layer: CanvasLayer = null
 var _maps_list: VBoxContainer = null
+var _maps_title: Label = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
@@ -615,6 +625,12 @@ func _is_npc(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("category", &"") == NPC_CATEGORY
 
 
+## True when the asset at `index` is a functional placement (portal / spawn marker) —
+## placed like a prop but keeps its script, configured from a per-placement extra dict.
+func _is_functional(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("category", &"") == FUNCTIONAL_CATEGORY
+
+
 ## Applies one frame of terrain deformation under the cursor. `direction` is +1 to raise
 ## the ground (left mouse) or -1 to carve it down (right mouse).
 func _sculpt_at_cursor(delta: float, direction: float) -> void:
@@ -884,9 +900,10 @@ func _flash_harvest(amount: int, item_id: String) -> void:
 
 
 ## Casts through the cursor and walks up from whatever the ray hits to the deletable
-## root that owns it. Returns null over bare terrain or empty space.
+## root that owns it. Returns null over bare terrain or empty space. Areas are included
+## so Area3D-rooted placements (portals) can be hovered and removed too.
 func _delete_target_under_cursor() -> Node3D:
-	var hit: Dictionary = _raycast_terrain()
+	var hit: Dictionary = _raycast_terrain(true)
 	if hit.is_empty():
 		return null
 	return _deletable_root(hit.get("collider") as Node)
@@ -1368,6 +1385,13 @@ func _try_place() -> void:
 		# NPCs keep their NPCInteractable script and are configured for their guild
 		# (set before add_child so _ready paints the right colours) — a real villager.
 		_configure_npc(inst, ASSETS[_selected_index])
+	elif _is_functional(_selected_index):
+		# Functional placements (portal / spawn marker) keep their scripts and are
+		# configured from the pending target / an auto-generated spawn name. The config
+		# is stamped so "Save to Core" persists it per placement.
+		var extra: Dictionary = _functional_extra_for(_selected_index)
+		_configure_functional(inst, extra)
+		inst.set_meta(EXTRA_META, extra)
 	else:
 		# Placed assets are decoration: drop any gameplay script (e.g. the chest's
 		# terminal/save logic) so build mode never spawns half-configured terminals.
@@ -1410,6 +1434,43 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 		inst.set_meta(HARVEST_KIND_META, kind)
 
 
+## The per-placement config for the functional asset about to be placed: the pending
+## portal target (with a safe default), or the next free auto spawn name.
+func _functional_extra_for(index: int) -> Dictionary:
+	var id: StringName = StringName(ASSETS[index].id)
+	if id == &"portal":
+		if _pending_portal_target.is_empty():
+			return {"target_map_id": "festival", "target_spawn": ""}
+		return _pending_portal_target.duplicate()
+	if id == &"spawn_marker":
+		return {"spawn_name": _next_spawn_name()}
+	return {}
+
+
+## Applies a functional placement's config to its live instance (before it enters the
+## tree, so its _ready sees the final values).
+func _configure_functional(inst: Node3D, extra: Dictionary) -> void:
+	if inst is Portal:
+		var portal: Portal = inst as Portal
+		portal.target_map_id = StringName(str(extra.get("target_map_id", "festival")))
+		portal.target_spawn = StringName(str(extra.get("target_spawn", "")))
+	elif inst is SpawnMarker:
+		(inst as SpawnMarker).spawn_name = StringName(str(extra.get("spawn_name", "Custom")))
+
+
+## The next free auto name for a placed spawn marker ("Custom1", "Custom2", …).
+func _next_spawn_name() -> String:
+	var taken: Dictionary = {}
+	for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+		var marker: SpawnMarker = node as SpawnMarker
+		if marker:
+			taken[String(marker.spawn_name)] = true
+	var n: int = 1
+	while taken.has("Custom%d" % n):
+		n += 1
+	return "Custom%d" % n
+
+
 ## Configures a freshly-instantiated NPC from its catalogue entry. Mirrors how
 ## WorldBuilder sets up the authored NPCs: assign the exported properties BEFORE the
 ## node enters the tree so NPCInteractable._ready() tints it to its guild and wires
@@ -1423,8 +1484,9 @@ func _configure_npc(inst: Node3D, entry: Dictionary) -> void:
 	inst.dialogue_tree_id = ""
 
 
-## Casts from the camera through the cursor onto the terrain.
-func _raycast_terrain() -> Dictionary:
+## Casts from the camera through the cursor onto the terrain. `include_areas` lets the
+## delete tool also hit Area3D-rooted placements (portals), which plain body rays pass through.
+func _raycast_terrain(include_areas: bool = false) -> Dictionary:
 	if _camera == null:
 		return {}
 	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
@@ -1432,6 +1494,7 @@ func _raycast_terrain() -> Dictionary:
 	var to: Vector3 = from + _camera.project_ray_normal(mouse_pos) * 2000.0
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = TERRAIN_MASK
+	query.collide_with_areas = include_areas
 	if _player:
 		var exclude: Array[RID] = [_player.get_rid()]
 		query.exclude = exclude
@@ -1888,9 +1951,11 @@ func _build_ui() -> void:
 	var terrain_veg_grid := _make_palette_grid()
 	var terrain_path_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
+	var functional_grid := _make_palette_grid()
 	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
 	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
+	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
@@ -1906,6 +1971,8 @@ func _build_ui() -> void:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
+			FUNCTIONAL_CATEGORY:
+				functional_grid.add_child(_build_palette_cell(i))
 			_:
 				objects_grid.add_child(_build_palette_cell(i))
 
@@ -2024,6 +2091,9 @@ func _on_asset_selected(index: int) -> void:
 	_palette_layer.visible = false
 	_rebuild_ghost()
 	_update_status()
+	# Selecting the portal asset opens its destination chooser before placing.
+	if _is_functional(index) and StringName(ASSETS[index].id) == &"portal":
+		_open_portal_target_panel()
 
 
 func _update_status() -> void:
@@ -2054,6 +2124,11 @@ func _update_status() -> void:
 		_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name).to_upper(), what]
 	else:
 		var name_text: String = ASSETS[_selected_index].name
+		if _is_functional(_selected_index) and StringName(ASSETS[_selected_index].id) == &"portal":
+			name_text += "  →  %s" % str(_pending_portal_target.get("target_map_id", "festival"))
+			var spawn_hint: String = str(_pending_portal_target.get("target_spawn", ""))
+			if spawn_hint != "":
+				name_text += " / " + spawn_hint
 		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
 
 
@@ -2086,12 +2161,12 @@ func _build_maps_panel() -> void:
 	vbox.add_theme_constant_override("separation", 8)
 	panel.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "Maps — travel & create"
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", Color.WHITE)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
+	_maps_title = Label.new()
+	_maps_title.text = "Maps — travel & create"
+	_maps_title.add_theme_font_size_override("font_size", 22)
+	_maps_title.add_theme_color_override("font_color", Color.WHITE)
+	_maps_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_maps_title)
 
 	_maps_list = VBoxContainer.new()
 	_maps_list.add_theme_constant_override("separation", 6)
@@ -2105,6 +2180,7 @@ func _open_maps_panel() -> void:
 	if _maps_layer == null:
 		return
 	_palette_layer.visible = false
+	_maps_title.text = "Maps — travel & create"
 	for child: Node in _maps_list.get_children():
 		child.queue_free()
 
@@ -2158,6 +2234,54 @@ func _add_action_entry(label: String, action: Callable) -> void:
 	button.add_theme_font_size_override("font_size", 16)
 	button.pressed.connect(action)
 	_maps_list.add_child(button)
+
+
+## Opens the portal target chooser (the maps panel chrome, retitled): pick the destination
+## map — or a spawn marker placed on the current map — for the portal about to be placed.
+func _open_portal_target_panel() -> void:
+	if _maps_layer == null:
+		return
+	_palette_layer.visible = false
+	_maps_title.text = "Portal destination"
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+
+	var current: StringName = _current_map_id()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router:
+		for id: Variant in router.map_scenes:
+			var map_id: StringName = StringName(id)
+			_add_action_entry("→  %s" % String(id).capitalize(),
+				func() -> void: _choose_portal_target(map_id, &""))
+	if ProceduralMapRegistry.is_procedural_id(current):
+		_add_action_entry("→  %s (this map's spawn)" % String(current),
+			func() -> void: _choose_portal_target(current, &""))
+	# Spawn markers placed on this map make in-map teleports (or precise arrivals) possible.
+	for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+		var marker: SpawnMarker = node as SpawnMarker
+		if marker:
+			var spawn: StringName = marker.spawn_name
+			_add_action_entry("→  This map — spawn point \"%s\"" % String(spawn),
+				func() -> void: _choose_portal_target(current, spawn))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("Cancel", _cancel_portal_target)
+
+	_maps_layer.visible = true
+
+
+## Cancel on the portal target chooser: deselect the portal asset entirely.
+func _cancel_portal_target() -> void:
+	_maps_layer.visible = false
+	_selected_index = -1
+	_clear_ghost()
+	_update_status()
+
+
+## Locks in the pending portal destination and returns to placing.
+func _choose_portal_target(map_id: StringName, spawn_name: StringName) -> void:
+	_pending_portal_target = {"target_map_id": String(map_id), "target_spawn": String(spawn_name)}
+	_maps_layer.visible = false
+	_update_status()
 
 
 ## Swaps to `map_id` through MapRouter. Build mode stays engaged; _on_map_changed rebinds
@@ -2230,6 +2354,7 @@ func _collect_placements() -> Array:
 			"position": node.global_position,
 			"rotation": node.rotation,
 			"scale": float(node.get_meta(SCALE_META, 1.0)),
+			"extra": node.get_meta(EXTRA_META, {}),
 		})
 	return out
 
@@ -2255,6 +2380,7 @@ func _save_layout_resource(placements: Array) -> bool:
 		entry.position = p.position
 		entry.rotation = p.rotation
 		entry.scale_mult = float(p.get("scale", 1.0))
+		entry.extra = p.get("extra", {})
 		layout.placements.append(entry)
 
 	# Capture any terrain the sculpt tool has deformed so it ships with the layout.
@@ -2298,6 +2424,7 @@ func _save_layout_json(placements: Array) -> bool:
 			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
 			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
 			"scale": float(p.get("scale", 1.0)),
+			"extra": p.get("extra", {}),
 		})
 
 	var data: Dictionary = {"placements": arr}
@@ -2423,7 +2550,7 @@ func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void
 	for placement: BuildPlacement in layout.placements:
 		if placement == null:
 			continue
-		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult, anchor_placements)
+		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult, anchor_placements, placement.extra)
 
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	for id: int in layout.deleted_world_ids:
@@ -2453,11 +2580,14 @@ func _restore_from_json() -> bool:
 			continue
 		var pos: Dictionary = entry.get("position", {})
 		var rot: Dictionary = entry.get("rotation", {})
+		var extra_v: Variant = entry.get("extra", {})
 		_spawn_restored(
 			StringName(entry.get("id", "")),
 			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
 			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
 			float(entry.get("scale", 1.0)),
+			false,
+			extra_v if extra_v is Dictionary else {},
 		)
 
 	if _terrain and ("terrain" in data) and (data.terrain is Dictionary):
@@ -2504,11 +2634,11 @@ func _restore_from_json() -> bool:
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
-## mirroring runtime placement (props stripped to decor, NPCs kept + reconfigured,
-## id re-stamped for future saves). `anchor` seats the object on the terrain surface
-## instead of trusting the stored Y — used for generated placements, whose positions
-## carry no authored height.
-func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0, anchor: bool = false) -> void:
+## mirroring runtime placement (props stripped to decor, NPCs and functional placements
+## kept + reconfigured, id re-stamped for future saves). `anchor` seats the object on the
+## terrain surface instead of trusting the stored Y — used for generated placements, whose
+## positions carry no authored height.
+func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0, anchor: bool = false, extra: Dictionary = {}) -> void:
 	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
 		push_warning("BuildModeController: unknown saved asset id '%s'" % String(asset_id))
@@ -2516,9 +2646,12 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	var inst: Node3D = _instantiate_asset(index, scale_mult)
 	if inst == null:
 		return
-	# NPCs keep + configure their script (a working villager); everything else is decor.
+	# NPCs and functional placements keep + configure their scripts; everything else is decor.
 	if _is_npc(index):
 		_configure_npc(inst, ASSETS[index])
+	elif _is_functional(index):
+		_configure_functional(inst, extra)
+		inst.set_meta(EXTRA_META, extra)
 	else:
 		inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)

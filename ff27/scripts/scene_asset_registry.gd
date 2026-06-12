@@ -155,6 +155,14 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"path_paint", "name": "Path", "tool": TOOL_PATH, "path_value": 1.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"path_clear", "name": "Clear Path", "tool": TOOL_PATH, "path_value": 0.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
+	# ── Functional placements (Travel tab) ──────────────────────────────────────
+	# Spawned like props but KEEP their gameplay scripts, configured from a per-placement
+	# `extra` dictionary: a placed portal really travels (its destination is picked from a
+	# target dialog when the asset is selected), a placed spawn marker is a real named spawn
+	# that portals can target.
+	{"id": &"portal", "name": "Portal", "scene": "res://ff27/scenes/portal.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
+	{"id": &"spawn_marker", "name": "Spawn Point", "scene": "res://ff27/scenes/props/spawn_marker.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
+
 	# ── NPCs ─────────────────────────────────────────────────────────────────
 	# Placed like props but, unlike props, they KEEP their NPCInteractable script so the
 	# spawned character is a real, talk-to-able villager. All share the one npc.tscn body

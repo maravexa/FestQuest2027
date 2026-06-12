@@ -16,3 +16,9 @@ extends Resource
 ## Uniform scale multiplier applied on top of the asset's catalogue base scale, so the
 ## same prop can be placed in bigger or smaller variations. 1.0 = the catalogue size.
 @export var scale_mult: float = 1.0
+
+@export_group("Configuration")
+## Per-placement config for functional assets (CATEGORY_FUNCTIONAL): a portal's
+## {"target_map_id", "target_spawn"}, a spawn marker's {"spawn_name"}. Empty for plain
+## decor placements.
+@export var extra: Dictionary = {}
