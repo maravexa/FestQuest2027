@@ -1,4 +1,6 @@
-## BuildModeController — a lightweight in-world editor for the FF27 overworld.
+## BuildModeController — the Dev Menu, a lightweight in-world editor for the FF27
+## overworld. (Renamed from "Build Menu" in the UI only — every internal identifier,
+## meta key and save path keeps its build_* name, since those are save keys.)
 ##
 ## Toggled with the B key. While active the mouse is freed so the player can:
 ##   • Tab          → open/close the asset palette (a grid of square previews)
@@ -47,6 +49,10 @@ const VEGETATION_TOOL_ID: StringName = SceneAssetRegistry.TOOL_VEGETATION
 ## where the mask is set, so this tool defines where path villagers may appear (the global path
 ## table defines who, regardless of zone).
 const PATH_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PATH
+## Zone painter: hard-sets the Zone tab's selected territory onto the terrain's territory
+## mask (Hold Left), fine-tuning the biome borders that fog and the vegetation scatter
+## follow. Carries no scene; the zone_clear entry paints -1 (inherit the cell grid).
+const ZONE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_ZONE
 ## Harvest tool (axe / pickaxe): like Delete, removes the object under the cursor on
 ## left-click — but only when its harvest kind matches the tool's — and grants the tool's
 ## yield_item to the inventory. Carries no scene; acts on existing objects.
@@ -67,6 +73,8 @@ const EXTRA_META: StringName = &"build_extra"
 ## category defaults to the "Objects" tab and is stripped to decor on placement.
 const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
 const OBJECT_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_OBJECT
+## The harvest tools (axe / pickaxe) file under their own "Harvest" tab.
+const HARVEST_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_HARVEST
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -181,6 +189,13 @@ var _veg_stroke_active: bool = false
 ## stroke ends the world's path NPCs are regenerated from the edited mask, so the regeneration cost
 ## is paid once per stroke rather than every painted frame (mirrors _veg_stroke_active).
 var _path_stroke_active: bool = false
+## True while a zone brush stroke is in progress (left button held with the Zone painter). When
+## the stroke ends the vegetation is regenerated (species follow the repainted borders) and the
+## local fog refreshes, so both costs are paid once per stroke (mirrors _veg_stroke_active).
+var _zone_stroke_active: bool = false
+## The territory the Zone painter brushes, chosen from the Dev Menu Zone tab's selector
+## (mirrors how _custom_paint_color feeds the Custom Color swatch).
+var _zone_paint_territory: int = ZoneData.Territory.PARKING_LOT
 
 var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
@@ -200,6 +215,14 @@ var _maps_title: Label = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
+
+## The always-on performance HUD overlay, toggled from the Performance tab. Created
+## lazily on first toggle and parented to this controller (which lives in the persistent
+## shell), so it survives map swaps and stays visible after leaving dev mode.
+var _perf_hud: PerfHud = null
+## Live FPS readout on the Performance tab, refreshed at 4 Hz while the palette is open.
+var _perf_fps_label: Label = null
+var _perf_refresh_accum: float = 0.0
 
 var _ghost_material: StandardMaterial3D = null
 
@@ -221,8 +244,8 @@ var _harvest_material: StandardMaterial3D = null
 var _deleted_world_ids: Dictionary = {}
 
 ## Undo / redo (Ctrl+Z / Ctrl+Y). Each entry is a Dictionary describing one edit:
-##   {"kind": &"heights"|&"colors"|&"veg"|&"path", "before": ..., "after": ...} — a brush
-##     stroke, captured as full-array snapshots at stroke start / end;
+##   {"kind": &"heights"|&"colors"|&"veg"|&"path"|&"territory", "before": ..., "after": ...} —
+##     a brush stroke, captured as full-array snapshots at stroke start / end;
 ##   {"kind": &"place", "node": Node3D} — a placement (undo detaches it, redo re-attaches);
 ##   {"kind": &"remove", "node": Node3D, "world_id": int, "to_world": bool} — a delete /
 ##     harvest (removed nodes are DETACHED, not freed, so undo can resurrect the exact node;
@@ -319,6 +342,8 @@ func _on_map_changed() -> void:
 	_terrain = ctx.terrain
 	_world_builder = ctx.world_builder
 	_deleted_world_ids.clear()
+	# Zone-profile edits are per map, like the masks — drop them with the outgoing map.
+	ZoneProfiles.clear_runtime()
 	# History references the outgoing map's nodes and terrain — drop it (freeing any
 	# detached nodes it still owns).
 	_clear_undo_history()
@@ -455,6 +480,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
+	# Keep the Performance tab's live readout fresh while the palette is open.
+	if _palette_layer.visible:
+		_refresh_perf_tab(delta)
 	# The delete and harvest tools highlight the object under the cursor instead of a
 	# ghost prop.
 	if _is_delete(_selected_index) or _is_harvest(_selected_index):
@@ -516,6 +544,19 @@ func _process(delta: float) -> void:
 			_path_stroke_active = false
 			_end_stroke(&"path")
 			_regenerate_path_npcs()
+	elif _is_zone(_selected_index):
+		# Paint the territory mask while held; once the stroke ends, regenerate the vegetation
+		# (species follow the repainted borders) and refresh the fog where the player stands.
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _zone_stroke_active:
+				_zone_stroke_active = true
+				_begin_stroke(&"territory")
+			_paint_zone_at_cursor()
+		elif _zone_stroke_active:
+			_zone_stroke_active = false
+			_end_stroke(&"territory")
+			_regenerate_vegetation()
+			_refresh_local_fog()
 
 
 ## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
@@ -582,12 +623,26 @@ func _path_value_of(index: int) -> float:
 	return float(ASSETS[index].get("path_value", 1.0))
 
 
-## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation or path). All share
-## the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and the
-## "no prop placement on left-click" path.
+## True when the asset at `index` is a zone brush — it has no scene and hard-sets a
+## territory id onto the terrain's territory mask instead of spawning a prop.
+func _is_zone(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == ZONE_TOOL_ID
+
+
+## The territory id a zone brush paints: -1 (inherit the cell grid) for the clear entry,
+## else the Zone tab's selected territory.
+func _zone_value_of(index: int) -> int:
+	if index >= 0 and bool(ASSETS[index].get("zone_clear", false)):
+		return -1
+	return _zone_paint_territory
+
+
+## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation, path or zone). All
+## share the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and
+## the "no prop placement on left-click" path.
 func _is_brush(index: int) -> bool:
 	return _is_sculpt(index) or _is_flatten(index) or _is_smooth(index) or _is_paint(index) \
-			or _is_vegetation(index) or _is_path(index)
+			or _is_vegetation(index) or _is_path(index) or _is_zone(index)
 
 
 ## The swatch colour a paint tool brushes onto the terrain. The "Custom Color" swatch reads
@@ -739,6 +794,50 @@ func _update_path_overlay() -> void:
 	if _terrain:
 		_terrain.set_path_overlay_visible(
 			_is_path(_selected_index) or _overlay_cycle >= 2)
+
+
+## Applies one frame of the Zone painter under the cursor: hard-sets the selected territory
+## (or -1 for the clear entry) onto every territory-mask vertex inside the brush radius.
+## Categorical — no falloff or strength; the vegetation regenerates when the stroke ends.
+func _paint_zone_at_cursor() -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.paint_territory(hit.position, _brush_radius, _zone_value_of(_selected_index))
+
+
+## Shows the terrain's territory overlay while a Zone brush is selected, hides it otherwise.
+func _update_zone_overlay() -> void:
+	if _terrain:
+		_terrain.set_territory_overlay_visible(_is_zone(_selected_index))
+
+
+## Re-reads the fog for the territory the player is standing in — called after a zone-paint
+## stroke (or a Zone tab fog edit) so a repainted border under the player applies live.
+func _refresh_local_fog() -> void:
+	if _player == null:
+		return
+	var territory: int = ZoneData.territory_at(_player.global_position)
+	if territory < 0:
+		return
+	var day_night: Node = get_tree().get_first_node_in_group("day_night")
+	if day_night and day_night.has_method("refresh_zone_fog"):
+		day_night.refresh_zone_fog(territory)
+
+
+## Selects the Zone painter with `territory` loaded into its brush — the Zone tab's
+## "Paint zone borders" button routes here.
+func select_zone_paint(territory: int) -> void:
+	_zone_paint_territory = territory
+	var index: int = _asset_index_by_id(&"zone_paint")
+	if index < 0:
+		return
+	_selected_index = index
+	_palette_layer.visible = false
+	_rebuild_ghost()
+	_update_status()
 
 
 func _adjust_brush_radius(amount: float) -> void:
@@ -1028,6 +1127,11 @@ func _flush_active_strokes() -> void:
 		_path_stroke_active = false
 		_end_stroke(&"path")
 		_regenerate_path_npcs()
+	if _zone_stroke_active:
+		_zone_stroke_active = false
+		_end_stroke(&"territory")
+		_regenerate_vegetation()
+		_refresh_local_fog()
 	if _height_stroke_active:
 		_end_height_stroke()
 	if _paint_stroke_active:
@@ -1067,7 +1171,7 @@ func _end_stroke(kind: StringName) -> void:
 	_stroke_before = null
 
 
-## A copy of the terrain array `kind` edits (heights / colors / veg / path).
+## A copy of the terrain array `kind` edits (heights / colors / veg / path / territory).
 func _stroke_snapshot(kind: StringName) -> Variant:
 	match kind:
 		&"heights":
@@ -1078,6 +1182,8 @@ func _stroke_snapshot(kind: StringName) -> Variant:
 			return _terrain.get_vegetation_mask()
 		&"path":
 			return _terrain.get_path_mask()
+		&"territory":
+			return _terrain.get_territory_mask()
 	return null
 
 
@@ -1154,6 +1260,10 @@ func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
 		&"path":
 			_terrain.apply_path_mask(state, _terrain.get_sculpt_resolution())
 			_regenerate_path_npcs()
+		&"territory":
+			_terrain.apply_territory_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_vegetation()
+			_refresh_local_fog()
 		_:
 			return false
 	return true
@@ -1228,6 +1338,7 @@ func _exit_build_mode() -> void:
 	if _terrain:
 		_terrain.set_vegetation_overlay_visible(false)
 		_terrain.set_path_overlay_visible(false)
+		_terrain.set_territory_overlay_visible(false)
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1248,9 +1359,10 @@ func _rebuild_ghost() -> void:
 	_clear_ghost()
 	# Leaving (or re-entering) the delete tool drops any lingering red highlight.
 	_clear_delete_hover()
-	# Show the vegetation / path mask overlay only while its brush is selected.
+	# Show the vegetation / path / territory mask overlay only while its brush is selected.
 	_update_veg_overlay()
 	_update_path_overlay()
+	_update_zone_overlay()
 	if _selected_index < 0:
 		return
 	# The delete and harvest tools have no ghost — they highlight the live object under
@@ -1268,6 +1380,8 @@ func _rebuild_ghost() -> void:
 	if inst == null:
 		return
 	_make_ghostly(inst)
+	# The ghost previews the exact final seat, so it carries the asset's pin offset too.
+	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_ghost = inst
 	_ghost.visible = false
@@ -1299,6 +1413,8 @@ func _make_brush_ghost() -> Node3D:
 		inst.material_override = _make_paint_ghost_material(_veg_ghost_color(_selected_index))
 	elif _is_path(_selected_index):
 		inst.material_override = _make_paint_ghost_material(_path_ghost_color(_selected_index))
+	elif _is_zone(_selected_index):
+		inst.material_override = _make_paint_ghost_material(_zone_ghost_color(_selected_index))
 	else:
 		inst.material_override = _ghost_material
 	_scale_brush_ghost_node(inst)
@@ -1313,6 +1429,15 @@ func _veg_ghost_color(index: int) -> Color:
 ## The footprint-ghost colour for a path brush: tan when painting a path, red when clearing.
 func _path_ghost_color(index: int) -> Color:
 	return Color(0.85, 0.7, 0.4) if _path_value_of(index) >= 0.5 else Color(0.9, 0.3, 0.2)
+
+
+## The footprint-ghost colour for a zone brush: the painted territory's colour, or red
+## for the clear entry.
+func _zone_ghost_color(index: int) -> Color:
+	var territory: int = _zone_value_of(index)
+	if territory < 0:
+		return Color(0.9, 0.3, 0.2)
+	return ZoneData.TERRITORY_COLORS.get(territory, Color.WHITE)
 
 
 ## Builds a translucent, unshaded material in the paint swatch colour for the paint
@@ -1422,6 +1547,7 @@ func _try_place() -> void:
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	inst.set_meta(SCALE_META, _place_scale)
 	_stamp_harvest_kind(inst, _selected_index)
+	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
@@ -1451,6 +1577,15 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 	var kind: StringName = StringName(ASSETS[index].get("harvest", &""))
 	if kind != &"":
 		inst.set_meta(HARVEST_KIND_META, kind)
+
+
+## Stamps an asset's pin_offset (how far it sinks below its computed ground seat — the
+## portals bury their ring's lower arc) so _anchor_to_ground applies it now AND on every
+## re-anchor after a terrain edit. No-op for assets without one.
+func _stamp_pin_offset(inst: Node3D, index: int) -> void:
+	var pin: float = float(ASSETS[index].get("pin_offset", 0.0))
+	if pin != 0.0:
+		inst.set_meta(SceneAssetRegistry.PIN_OFFSET_META, pin)
 
 
 ## The per-placement config for the functional asset about to be placed: the pending
@@ -1536,7 +1671,10 @@ func _anchor_to_ground(node: Node3D, ground_pos: Vector3) -> void:
 	var local: AABB = _local_visual_aabb(node)
 	var bottom_edge: float = local.position.y * node.scale.y
 	var ground_y: float = _highest_ground_under(ground_pos.x, ground_pos.z, local, node.scale, ground_pos.y)
-	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge, ground_pos.z)
+	# Assets stamped with a pin offset (portals) sink that far below their computed seat,
+	# burying their visual bottom so nothing can pass underneath.
+	var pin: float = float(node.get_meta(SceneAssetRegistry.PIN_OFFSET_META, 0.0)) * node.scale.y
+	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge - pin, ground_pos.z)
 
 
 ## Highest terrain height sampled across an object's footprint, centred on world (cx, cz).
@@ -1731,6 +1869,19 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		veg_mat.albedo_color = Color(0.2, 0.8, 0.3) if float(entry.get("veg_value", 1.0)) >= 0.5 else Color(0.8, 0.3, 0.25)
 		veg_tile.material_override = veg_mat
 		return veg_tile
+
+	# A zone brush shows a flat tile: violet for painting a territory (the live colour
+	# tracks the Zone tab's selection at brush time), red for clearing back to the grid.
+	if entry.get("tool", &"") == ZONE_TOOL_ID:
+		var zone_tile := MeshInstance3D.new()
+		var zone_box := BoxMesh.new()
+		zone_box.size = Vector3(1.0, 0.16, 1.0)
+		zone_tile.mesh = zone_box
+		var zone_mat := StandardMaterial3D.new()
+		zone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		zone_mat.albedo_color = Color(0.55, 0.4, 0.85) if not bool(entry.get("zone_clear", false)) else Color(0.8, 0.3, 0.25)
+		zone_tile.material_override = zone_mat
+		return zone_tile
 
 	# A path brush shows a flat tile: tan for painting a path, red for clearing.
 	if entry.get("tool", &"") == PATH_TOOL_ID:
@@ -1951,35 +2102,44 @@ func _build_ui() -> void:
 	_build_maps_panel()
 
 	var title := Label.new()
-	title.text = "Build Menu — choose an asset"
+	title.text = "Dev Menu — choose an asset"
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
-	# Three tabs: "Objects" (props), "Terrain" (sculpt + delete tools) and "NPCs". Each
-	# cell still binds its global ASSETS index, so selection, placement and
-	# serialisation are unaffected by the grouping — only which tab a cell is filed
-	# under depends on its category. Each tab's grid is wrapped in a ScrollContainer so
-	# a long asset list scrolls inside a compact panel instead of inflating its size.
+	# Tabs: "Objects" (props, sectioned by subtype), "Terrain" (sculpt + paint tools),
+	# "Harvest" (axe / pickaxe), "NPCs", "Travel" (portals + spawn markers), "Zone" (the
+	# zone editor) and "Performance" (debug-draw toggles + perf HUD). Each asset cell still
+	# binds its global ASSETS index, so selection, placement and serialisation are
+	# unaffected by the grouping — only which tab a cell is filed under depends on its
+	# category. Each tab's grid is wrapped in a ScrollContainer so a long asset list
+	# scrolls inside a compact panel instead of inflating its size.
 	var tabs := TabContainer.new()
 	tabs.add_theme_font_size_override("font_size", 16)
 	# Focus-less so the Tab key (which now toggles the palette) is never consumed by the
 	# tab bar's focus navigation and falls through to _unhandled_input.
 	tabs.focus_mode = Control.FOCUS_NONE
-	# The Terrain tab is split into two labelled sections: the sculpt/level/delete tools,
-	# and a dedicated "Ground Paint" section of colour swatches.
-	var objects_grid := _make_palette_grid()
+	# The Objects tab is split into three labelled sections (Decorations / Vegetation /
+	# Stone); the Terrain tab into four (sculpt tools / ground paint / vegetation / paths).
+	var deco_grid := _make_palette_grid()
+	var veg_objects_grid := _make_palette_grid()
+	var stone_grid := _make_palette_grid()
 	var terrain_tools_grid := _make_palette_grid()
 	var terrain_paint_grid := _make_palette_grid()
 	var terrain_veg_grid := _make_palette_grid()
 	var terrain_path_grid := _make_palette_grid()
+	var terrain_zone_grid := _make_palette_grid()
+	var harvest_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
 	var functional_grid := _make_palette_grid()
-	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
-	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid))
+	tabs.add_child(_wrap_objects_scroll(deco_grid, veg_objects_grid, stone_grid))
+	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid, terrain_zone_grid))
+	tabs.add_child(_wrap_palette_scroll(harvest_grid, "Harvest"))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
+	tabs.add_child(_build_zone_tab())
+	tabs.add_child(_build_performance_tab())
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
@@ -1989,22 +2149,38 @@ func _build_ui() -> void:
 					terrain_veg_grid.add_child(_build_palette_cell(i))
 				elif _is_path(i):
 					terrain_path_grid.add_child(_build_palette_cell(i))
+				elif _is_zone(i):
+					terrain_zone_grid.add_child(_build_palette_cell(i))
 				elif _is_paint(i) or _is_eyedropper(i):
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
+			HARVEST_CATEGORY:
+				harvest_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
 			FUNCTIONAL_CATEGORY:
 				functional_grid.add_child(_build_palette_cell(i))
 			_:
-				objects_grid.add_child(_build_palette_cell(i))
+				match _subtype_of(i):
+					SceneAssetRegistry.SUBTYPE_VEGETATION:
+						veg_objects_grid.add_child(_build_palette_cell(i))
+					SceneAssetRegistry.SUBTYPE_STONE:
+						stone_grid.add_child(_build_palette_cell(i))
+					_:
+						deco_grid.add_child(_build_palette_cell(i))
 
 
-## The build-menu tab an asset files under, read straight from its catalogue entry.
+## The dev-menu tab an asset files under, read straight from its catalogue entry.
 ## Defaults to Objects for entries that declare no category.
 func _category_of(index: int) -> StringName:
 	return StringName(ASSETS[index].get("category", OBJECT_CATEGORY))
+
+
+## The Objects-tab section an asset files under (decoration / vegetation / stone).
+## Defaults to decoration for entries that declare no subtype.
+func _subtype_of(index: int) -> StringName:
+	return StringName(ASSETS[index].get("subtype", SceneAssetRegistry.SUBTYPE_DECORATION))
 
 
 ## One palette page: a grid of asset cells laid out in PALETTE_COLUMNS columns.
@@ -2029,11 +2205,11 @@ func _wrap_palette_scroll(grid: GridContainer, tab_name: String) -> ScrollContai
 	return scroll
 
 
-## The Terrain tab: a single scroll holding four labelled sections — the sculpt/level/delete
-## tools, the "Ground Paint" colour swatches, the "Vegetation" painter brushes, and the "Paths"
-## painter brushes — stacked in a column with dividers. The scroll is named "Terrain" so the
-## TabContainer titles the tab from it.
-func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, veg_grid: GridContainer, path_grid: GridContainer) -> ScrollContainer:
+## The Terrain tab: a single scroll holding five labelled sections — the sculpt/level/delete
+## tools, the "Ground Paint" colour swatches, the "Vegetation" painter brushes, the "Paths"
+## painter brushes, and the "Zones" border painter — stacked in a column with dividers. The
+## scroll is named "Terrain" so the TabContainer titles the tab from it.
+func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, veg_grid: GridContainer, path_grid: GridContainer, zone_grid: GridContainer) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = "Terrain"
 	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
@@ -2053,9 +2229,164 @@ func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, 
 	col.add_child(HSeparator.new())
 	col.add_child(_make_section_header("Paths"))
 	col.add_child(path_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Zones (territory borders — pick the territory on the Zone tab)"))
+	col.add_child(zone_grid)
 
 	scroll.add_child(col)
 	return scroll
+
+
+## The Objects tab: a single scroll holding three labelled sections — "Decorations"
+## (props), "Vegetation" (plants) and "Stone" (rocks) — stacked in a column with
+## dividers, mirroring the Terrain tab's layout. The scroll is named "Objects" so the
+## TabContainer titles the tab from it.
+func _wrap_objects_scroll(deco_grid: GridContainer, veg_grid: GridContainer, stone_grid: GridContainer) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Objects"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	col.add_child(_make_section_header("Decorations"))
+	col.add_child(deco_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Vegetation"))
+	col.add_child(veg_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Stone"))
+	col.add_child(stone_grid)
+
+	scroll.add_child(col)
+	return scroll
+
+
+## The Zone tab: the live zone editor (ZoneTabPanel) — per-territory fog settings, the
+## 8-layer vegetation tables with weight / density / cluster controls, the zone border
+## painter trigger, and a regenerate button that re-runs the succession scatter.
+func _build_zone_tab() -> ScrollContainer:
+	var panel := ZoneTabPanel.new()
+	panel.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	panel.setup(self)
+	return panel
+
+
+## Applies the Zone tab's table edits to the world: re-scatters the vegetation from the
+## edited profiles (deterministic — also exactly what the next launch builds) and
+## refreshes the fog where the player stands.
+func apply_zone_profile_edits() -> void:
+	_regenerate_vegetation()
+	_refresh_local_fog()
+
+
+## Re-reads the fog for the player's current territory — the Zone tab calls this after a
+## fog edit so the change shows live when the player stands in the edited territory.
+func refresh_zone_fog_live() -> void:
+	_refresh_local_fog()
+
+
+## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS
+## readout, and the switch for the always-on PerfHud overlay. Unlike the pause menu's
+## Performance panel this rides along during normal editing — and the debug-draw mode is
+## deliberately NOT reset when dev mode closes, so overdraw / wireframe can be inspected
+## while playing. (Opening and closing Pause → Performance still resets it.)
+func _build_performance_tab() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Performance"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 10)
+	scroll.add_child(col)
+
+	col.add_child(_make_section_header("Render Debug View"))
+	var dd_row := HBoxContainer.new()
+	dd_row.add_theme_constant_override("separation", 10)
+	col.add_child(dd_row)
+	_add_perf_debug_draw_button(dd_row, "Normal", Viewport.DEBUG_DRAW_DISABLED)
+	_add_perf_debug_draw_button(dd_row, "Overdraw", Viewport.DEBUG_DRAW_OVERDRAW)
+	_add_perf_debug_draw_button(dd_row, "Wireframe", Viewport.DEBUG_DRAW_WIREFRAME)
+	# Wireframe debug draw only generates wireframes for meshes created after this flag is
+	# set — set it as the tab is built so as much of the scene as possible can show it.
+	RenderingServer.set_debug_generate_wireframes(true)
+
+	var dd_note := Label.new()
+	dd_note.text = "Debug draw modes are limited on the Compatibility renderer — if the view doesn't\nchange, the mode is unsupported here. The chosen mode stays on after leaving dev mode."
+	dd_note.add_theme_font_size_override("font_size", 12)
+	dd_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	col.add_child(dd_note)
+
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Live Stats"))
+
+	_perf_fps_label = Label.new()
+	_perf_fps_label.text = "FPS: —"
+	_perf_fps_label.add_theme_font_size_override("font_size", 16)
+	_perf_fps_label.add_theme_color_override("font_color", Color.WHITE)
+	col.add_child(_perf_fps_label)
+
+	var hud_toggle := CheckButton.new()
+	hud_toggle.text = "Show performance HUD (FPS, frame time, draw calls…)"
+	hud_toggle.add_theme_font_size_override("font_size", 15)
+	hud_toggle.focus_mode = Control.FOCUS_NONE
+	hud_toggle.toggled.connect(_on_perf_hud_toggled)
+	col.add_child(hud_toggle)
+
+	var hud_note := Label.new()
+	hud_note.text = "The HUD stays pinned top-right after leaving dev mode. For full attribution\n(per-category GPU costs), use Pause → Performance → Measure Scene Costs."
+	hud_note.add_theme_font_size_override("font_size", 12)
+	hud_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	col.add_child(hud_note)
+
+	return scroll
+
+
+## One debug-draw mode button on the Performance tab. Mirrors the pause-menu panel's
+## buttons, but the chosen mode is left in place when dev mode closes.
+func _add_perf_debug_draw_button(row: HBoxContainer, text: String, mode: Viewport.DebugDraw) -> void:
+	var btn := Button.new()
+	btn.text = text
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(_set_debug_draw.bind(mode))
+	row.add_child(btn)
+
+
+func _set_debug_draw(mode: Viewport.DebugDraw) -> void:
+	var vp: Viewport = get_viewport()
+	if vp:
+		vp.debug_draw = mode
+
+
+## Shows or hides the always-on performance HUD overlay, creating it on first use.
+func _on_perf_hud_toggled(pressed: bool) -> void:
+	if _perf_hud == null:
+		if not pressed:
+			return
+		_perf_hud = PerfHud.new()
+		add_child(_perf_hud)
+	_perf_hud.set_hud_visible(pressed)
+
+
+## Refreshes the Performance tab's FPS readout at 4 Hz while the palette is open.
+func _refresh_perf_tab(delta: float) -> void:
+	if _perf_fps_label == null:
+		return
+	_perf_refresh_accum += delta
+	if _perf_refresh_accum < 0.25:
+		return
+	_perf_refresh_accum = 0.0
+	var fps: float = Performance.get_monitor(Performance.TIME_FPS)
+	_perf_fps_label.text = "FPS: %.0f   •   Frame: %.2f ms   •   Draw calls: %d   •   Primitives: %d" % [
+		fps,
+		1000.0 / maxf(1.0, fps),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+	]
 
 
 ## A small section heading used inside a palette tab to separate its groups of cells.
@@ -2129,7 +2460,7 @@ func _update_status() -> void:
 	if _status_label == null:
 		return
 	if _selected_index < 0:
-		_status_label.text = "BUILD MODE  •  Tab: palette  •  Space: fly  •  MMB-drag: look  •  B: exit"
+		_status_label.text = "DEV MODE  •  Tab: palette  •  Space: fly  •  MMB-drag: look  •  B: exit"
 	elif _is_sculpt(_selected_index):
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
@@ -2146,6 +2477,10 @@ func _update_status() -> void:
 	elif _is_path(_selected_index):
 		var path_verb: String = "paint path" if _path_value_of(_selected_index) >= 0.5 else "clear path"
 		_status_label.text = "PATHS — %s  •  Hold Left: %s  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), path_verb, int(_brush_radius)]
+	elif _is_zone(_selected_index):
+		var zone_territory: int = _zone_value_of(_selected_index)
+		var zone_what: String = String(ZoneData.TERRITORY_NAMES.get(zone_territory, "?")) if zone_territory >= 0 else "back to grid"
+		_status_label.text = "ZONE PAINTER — %s  •  Hold Left: paint borders  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [zone_what, int(_brush_radius)]
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	elif _is_harvest(_selected_index):
@@ -2170,7 +2505,7 @@ func _update_status() -> void:
 			elif fid == &"portal_red":
 				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
 				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
-		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
 
 
 # ── Maps panel ────────────────────────────────────────────────────────────────
@@ -2472,6 +2807,14 @@ func _save_layout_resource(placements: Array) -> bool:
 		layout.path_mask = _terrain.get_path_mask()
 		layout.path_resolution = _terrain.get_sculpt_resolution()
 
+	# Capture any painted territory borders (Zone painter) so they ship with the layout.
+	if _terrain and _terrain.has_territory_edits():
+		layout.territory_mask = _terrain.get_territory_mask()
+		layout.territory_resolution = _terrain.get_sculpt_resolution()
+
+	# Capture any zone-profile edits (Zone tab) so they ship with the layout.
+	layout.zone_profiles = ZoneProfiles.get_runtime_if_edited()
+
 	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
 	layout.deleted_world_ids = _deleted_world_ids_array()
 
@@ -2544,6 +2887,22 @@ func _save_layout_json(placements: Array) -> bool:
 			"mask": path_mask_arr,
 		}
 
+	# Persist the painted territory borders as a flat array of per-vertex territory ids.
+	if _terrain and _terrain.has_territory_edits():
+		var territory_mask_data: PackedInt32Array = _terrain.get_territory_mask()
+		var territory_arr: Array = []
+		for v: int in territory_mask_data:
+			territory_arr.append(v)
+		data["territory"] = {
+			"resolution": _terrain.get_sculpt_resolution(),
+			"mask": territory_arr,
+		}
+
+	# Persist any zone-profile edits (Zone tab) as a JSON-safe block.
+	var edited_profiles: Dictionary = ZoneProfiles.get_runtime_if_edited()
+	if not edited_profiles.is_empty():
+		data["zone_profiles"] = ZoneProfiles.serialize_json(edited_profiles)
+
 	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
 	if not _deleted_world_ids.is_empty():
 		var del_arr: Array = []
@@ -2578,11 +2937,27 @@ func _restore_layout() -> void:
 		var generated: BuildLayout = ProceduralMapRegistry.layout_for(_current_map_id())
 		if generated:
 			_apply_layout(generated, true)
+	# Layouts saved before pin offsets existed stored portals at their old (floating) seat.
+	# Saved transforms are otherwise authoritative, but pinned assets re-anchor so the sink
+	# applies retroactively — done after the whole restore so the terrain edits (which the
+	# JSON path applies after placements) are already in.
+	_reanchor_pinned_placements()
 	# If the world has already finished building (e.g. a late restore), re-scatter its vegetation
 	# and path NPCs from the just-restored masks (regenerate_vegetation rebuilds both scatter
 	# layers). Before the initial build this is a no-op — that build reads the restored masks
 	# directly.
 	_regenerate_vegetation()
+
+
+## Re-seats every restored placement carrying a pin offset (portals) onto the terrain,
+## applying the sink to layouts saved before pin offsets existed.
+func _reanchor_pinned_placements() -> void:
+	if _spawn_root == null:
+		return
+	for child: Node in _spawn_root.get_children():
+		if child is Node3D and child.has_meta(SceneAssetRegistry.PIN_OFFSET_META):
+			var node: Node3D = child as Node3D
+			_anchor_to_ground(node, node.global_position)
 
 
 ## Spawns the placements stored in the committed BuildLayout .tres. False when no layout
@@ -2615,6 +2990,12 @@ func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void
 
 	if _terrain and layout.path_mask.size() > 0:
 		_terrain.apply_path_mask(layout.path_mask, layout.path_resolution)
+
+	if _terrain and layout.territory_mask.size() > 0:
+		_terrain.apply_territory_mask(layout.territory_mask, layout.territory_resolution)
+
+	if not layout.zone_profiles.is_empty():
+		ZoneProfiles.set_runtime(layout.zone_profiles)
 
 	for placement: BuildPlacement in layout.placements:
 		if placement == null:
@@ -2695,6 +3076,18 @@ func _restore_from_json() -> bool:
 			path_mask[i] = float(raw_path_mask[i])
 		_terrain.apply_path_mask(path_mask, int(pdata2.get("resolution", 0)))
 
+	if _terrain and ("territory" in data) and (data.territory is Dictionary):
+		var tdata2: Dictionary = data.territory
+		var raw_territory: Array = tdata2.get("mask", [])
+		var territory_mask := PackedInt32Array()
+		territory_mask.resize(raw_territory.size())
+		for i: int in range(raw_territory.size()):
+			territory_mask[i] = int(raw_territory[i])
+		_terrain.apply_territory_mask(territory_mask, int(tdata2.get("resolution", 0)))
+
+	if ("zone_profiles" in data) and (data.zone_profiles is Dictionary):
+		ZoneProfiles.set_runtime(ZoneProfiles.deserialize_json(data.zone_profiles))
+
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
 		for id_v: Variant in data.deleted_world_objects:
@@ -2726,6 +3119,7 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	inst.set_meta(SCALE_META, scale_mult)
 	_stamp_harvest_kind(inst, index)
+	_stamp_pin_offset(inst, index)
 	_spawn_root.add_child(inst)
 	inst.rotation = rotation
 	if anchor:

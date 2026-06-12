@@ -155,6 +155,17 @@ const TERRITORY_NAMES: Dictionary = {
 	Territory.PINEFROST_MOUNTAIN: "Pinefrost Mountain"
 }
 
+## Display colour per territory — used by the zone painter's overlay / thumbnails and
+## the Zone tab. (Cell colours in CELLS vary per cell; these are the canonical one-per-
+## territory swatches.)
+const TERRITORY_COLORS: Dictionary = {
+	Territory.PARKING_LOT: Color(0.35, 0.35, 0.32),
+	Territory.THE_CAPITOL: Color(0.7, 0.3, 0.1),
+	Territory.MURKWATER_MARSH: Color(0.3, 0.15, 0.5),
+	Territory.TRASHFIGHTER_HIGHLANDS: Color(0.15, 0.45, 0.1),
+	Territory.PINEFROST_MOUNTAIN: Color(0.1, 0.2, 0.6),
+}
+
 const GUILD_NAMES: Dictionary = {
 	Guild.IMPERIAL_LEGION: "Imperial Legion",
 	Guild.MAGES_GUILD: "Mages Guild",
@@ -321,6 +332,21 @@ static func get_cell_from_position(pos: Vector3) -> int:
 	# row = 3 - that value (row 3 = north, row 1 = south).
 	var row: int = clampi(3 - int(-pos.z / cell_span), 1, 3)
 	return (row - 1) * 3 + col
+
+## The territory owning world position `pos`, for everything territory-FLAVOURED (fog,
+## vegetation scatter, zone HUD): the terrain's painted territory mask wins where set
+## (the Zone painter's fine-tuned borders), else the position's cell decides. -1 when
+## out of bounds. Cell IDENTITY (gates, connections, progression, visits) deliberately
+## ignores the mask and stays grid-based — repainting borders can't break progression.
+static func territory_at(pos: Vector3) -> int:
+	if MapContext.instance and MapContext.instance.terrain:
+		var painted: int = MapContext.instance.terrain.sample_territory(pos.x, pos.z)
+		if painted >= 0:
+			return painted
+	var cell_id: int = get_cell_from_position(pos)
+	if cell_id == -1:
+		return -1
+	return cells()[cell_id].territory
 
 ## Returns the highest cell elevation in world-space (after HEIGHT_SCALE is
 ## applied). Consumers that need to cover the full vertical extent of the

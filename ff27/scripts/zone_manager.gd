@@ -11,6 +11,11 @@ var current_cell: int = ZoneData.SPAWN_CELL
 var visited_cells: Array[int] = [ZoneData.SPAWN_CELL]
 var shortcut_unlocked: bool = false
 
+## The territory the player currently stands in, sampled through ZoneData.territory_at —
+## so the Zone painter's repainted borders drive fog / HUD flavour, while cell tracking
+## (progression, gates, visits) above stays strictly grid-based. -1 until first sampled.
+var _current_territory: int = -1
+
 var _player: CharacterBody3D
 
 func _ready() -> void:
@@ -37,14 +42,26 @@ func _on_map_changed() -> void:
 	current_cell = ZoneData.spawn_cell()
 	visited_cells = [current_cell]
 	shortcut_unlocked = false
+	_current_territory = -1
 	if new_cells.has(current_cell):
 		var territory: ZoneData.Territory = new_cells[current_cell].territory
+		_current_territory = territory
 		territory_changed.emit(territory, territory)
 	cell_changed.emit(current_cell, current_cell)
 
 func _physics_process(_delta: float) -> void:
 	if not _player:
 		return
+
+	# Territory flavour (fog, zone HUD) follows the SAMPLED territory — the painted
+	# territory mask first, the cell grid where unpainted — so the Zone painter's
+	# fine-tuned borders apply the moment the player crosses them.
+	var sampled_territory: int = ZoneData.territory_at(_player.global_position)
+	if sampled_territory >= 0 and sampled_territory != _current_territory:
+		# Territory ids ARE the enum values, so the ints emit cleanly into the typed signal.
+		var old_territory: int = _current_territory if _current_territory >= 0 else sampled_territory
+		_current_territory = sampled_territory
+		territory_changed.emit(old_territory, sampled_territory)
 
 	var detected_cell: int = ZoneData.get_cell_from_position(_player.global_position)
 	if detected_cell < 1 or detected_cell > 9:
@@ -56,8 +73,6 @@ func _physics_process(_delta: float) -> void:
 
 func _on_player_entered_cell(new_cell: int) -> void:
 	var old_cell: int = current_cell
-	var old_territory: ZoneData.Territory = ZoneData.cells()[old_cell].territory
-	var new_territory: ZoneData.Territory = ZoneData.cells()[new_cell].territory
 
 	current_cell = new_cell
 
@@ -67,6 +82,3 @@ func _on_player_entered_cell(new_cell: int) -> void:
 			shortcut_unlocked = true
 
 	cell_changed.emit(old_cell, new_cell)
-
-	if new_territory != old_territory:
-		territory_changed.emit(old_territory, new_territory)

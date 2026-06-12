@@ -113,27 +113,13 @@ const PHASES: Array[Dictionary] = [
 	},
 ]
 
-## Zone fog tint colors — multiplied with base fog color per territory.
-const ZONE_FOG_TINTS: Dictionary = {
-	ZoneData.Territory.PARKING_LOT: Color(0.7, 0.7, 0.65),
-	ZoneData.Territory.THE_CAPITOL: Color(0.8, 0.6, 0.4),
-	ZoneData.Territory.MURKWATER_MARSH: Color(0.4, 0.5, 0.6),
-	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: Color(0.5, 0.7, 0.4),
-	ZoneData.Territory.PINEFROST_MOUNTAIN: Color(0.6, 0.7, 0.9),
-}
-
-## Per-territory fog density multipliers, applied on top of the time-of-day
-## baseline density. Density and reach are inversely related: a higher
-## multiplier brings the fog *closer* (denser); a lower multiplier pushes it
-## *farther* away. Territories not listed keep the baseline (1.0).
-## The minimum is floored at 0.5: thinner than that and the vegetation cull
-## boundary (WorldBuilder.VEG_VISIBILITY_RANGE) sits in clear air, so distant
-## plants would visibly pop instead of fading behind haze.
-const ZONE_FOG_DENSITY_SCALE: Dictionary = {
-	ZoneData.Territory.MURKWATER_MARSH: 3.0,     # 3× closer / denser
-	ZoneData.Territory.PINEFROST_MOUNTAIN: 0.5,  # 2× farther away
-	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: 0.5,
-}
+# Per-territory fog tints and density multipliers live in ZoneProfiles (the editable
+# zone-profile store behind the Dev Menu's Zone tab); the defaults there reproduce the
+# constants that used to sit here. Density and reach are inversely related: a higher
+# multiplier brings the fog *closer* (denser); a lower one pushes it *farther* away.
+# Keep multipliers at or above 0.5 — thinner and the vegetation cull boundary
+# (WorldBuilder.VEG_VISIBILITY_RANGE) sits in clear air, so distant plants would
+# visibly pop instead of fading behind haze.
 
 
 func _ready() -> void:
@@ -431,10 +417,15 @@ func _emit_phase_if_changed() -> void:
 
 
 func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
-	if new_territory in ZONE_FOG_TINTS:
-		_target_zone_fog_tint = ZONE_FOG_TINTS[new_territory]
-	# Zones without an explicit entry fall back to the baseline (1.0) density.
-	_target_zone_fog_density_scale = ZONE_FOG_DENSITY_SCALE.get(new_territory, 1.0)
+	refresh_zone_fog(new_territory)
+
+
+## Re-reads `territory`'s fog tint + density scale from the (possibly just-edited) zone
+## profiles and eases toward them. Called on territory changes and by the Zone tab so a
+## fog edit applies live while the player stands in the edited territory.
+func refresh_zone_fog(territory: int) -> void:
+	_target_zone_fog_tint = ZoneProfiles.fog_tint(territory)
+	_target_zone_fog_density_scale = ZoneProfiles.fog_density_scale(territory)
 
 
 ## Recursively find a child node of a specific class.
