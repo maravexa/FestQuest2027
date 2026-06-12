@@ -34,7 +34,9 @@ func _enter_tree() -> void:
 		definition = ProceduralMapRegistry.definition_for(map_id)
 	if definition:
 		display_name = definition.display_name
-	_portal_points = MapGenerator.portal_points(_seed_value, definition)
+	# A blank canvas has no generated terrain shape and no dungeons — just an empty plane.
+	_portal_points = [] if ProceduralMapRegistry.is_blank_id(map_id) \
+			else MapGenerator.portal_points(_seed_value, definition)
 	_build_spawn_points()
 	super._enter_tree()
 
@@ -49,7 +51,14 @@ func _build_spawn_points() -> void:
 
 	var spawn: Marker3D = Marker3D.new()
 	spawn.name = "DefaultSpawn"
-	spawn.position = MapGenerator.spawn_point(_seed_value, definition) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	var spawn_pos: Vector3
+	if ProceduralMapRegistry.is_blank_id(map_id):
+		# The blank canvas is a flat plane at y = 0 — spawn at its centre.
+		var half: float = TerrainGenerator.WORLD_SIZE * 0.5
+		spawn_pos = Vector3(half, 0.0, -half)
+	else:
+		spawn_pos = MapGenerator.spawn_point(_seed_value, definition)
+	spawn.position = spawn_pos + Vector3(0.0, GROUND_CLEARANCE, 0.0)
 	points.add_child(spawn)
 	default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")
 

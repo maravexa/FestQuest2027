@@ -14,6 +14,7 @@ class_name ProceduralMapRegistry
 
 const OVERWORLD_PREFIX: String = "procgen"
 const DUNGEON_PREFIX: String = "dungeon"
+const BLANK_PREFIX: String = "blank"
 
 static var _definitions: Dictionary = {}
 static var _layouts: Dictionary = {}
@@ -27,13 +28,21 @@ static func make_dungeon_id(seed_value: int, index: int) -> StringName:
 	return StringName("%s_%d_%d" % [DUNGEON_PREFIX, seed_value, index])
 
 
+static func make_blank_id(seed_value: int) -> StringName:
+	return StringName("%s_%d" % [BLANK_PREFIX, seed_value])
+
+
 static func is_procedural_id(map_id: StringName) -> bool:
 	var prefix: String = String(map_id).get_slice("_", 0)
-	return prefix == OVERWORLD_PREFIX or prefix == DUNGEON_PREFIX
+	return prefix == OVERWORLD_PREFIX or prefix == DUNGEON_PREFIX or prefix == BLANK_PREFIX
 
 
 static func is_dungeon_id(map_id: StringName) -> bool:
 	return String(map_id).get_slice("_", 0) == DUNGEON_PREFIX
+
+
+static func is_blank_id(map_id: StringName) -> bool:
+	return String(map_id).get_slice("_", 0) == BLANK_PREFIX
 
 
 ## The generation seed encoded in a procedural map id.
@@ -54,6 +63,8 @@ static func definition_for(map_id: StringName) -> MapDefinition:
 	var def: MapDefinition = null
 	if is_dungeon_id(map_id):
 		def = MapGenerator.build_dungeon_definition(parse_seed(map_id), parse_dungeon_index(map_id))
+	elif is_blank_id(map_id):
+		def = MapGenerator.build_blank_definition(parse_seed(map_id))
 	elif is_procedural_id(map_id):
 		def = MapGenerator.build_overworld_definition(parse_seed(map_id))
 	if def:
@@ -71,6 +82,8 @@ static func layout_for(map_id: StringName) -> BuildLayout:
 	var layout: BuildLayout = null
 	if is_dungeon_id(map_id):
 		layout = MapGenerator.build_dungeon_layout(parse_seed(map_id), parse_dungeon_index(map_id))
+	elif is_blank_id(map_id):
+		layout = MapGenerator.build_blank_layout()
 	elif is_procedural_id(map_id):
 		var def: MapDefinition = definition_for(map_id)
 		if def:

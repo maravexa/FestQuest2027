@@ -182,6 +182,10 @@ var _harvest_toast_tween: Tween = null
 var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
 var _save_button: Button = null
+## The "Maps" travel panel: lists authored maps, the current procedural map's dungeons, and
+## the "new procedural / blank map" starters. Rebuilt every time it opens.
+var _maps_layer: CanvasLayer = null
+var _maps_list: VBoxContainer = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
@@ -1176,6 +1180,8 @@ func _enter_build_mode() -> void:
 
 func _exit_build_mode() -> void:
 	_palette_layer.visible = false
+	if _maps_layer:
+		_maps_layer.visible = false
 	_ui_layer.visible = false
 	# A stroke in progress when build mode is toggled off still gets its world update
 	# (and its undo entry).
@@ -1192,6 +1198,8 @@ func _exit_build_mode() -> void:
 
 
 func _toggle_palette() -> void:
+	if _maps_layer:
+		_maps_layer.visible = false
 	_palette_layer.visible = not _palette_layer.visible
 	if _palette_layer.visible and _ghost:
 		_ghost.visible = false
@@ -1843,6 +1851,18 @@ func _build_ui() -> void:
 	_save_button.pressed.connect(_on_save_to_core_pressed)
 	vbox.add_child(_save_button)
 
+	# "Maps…" opens the travel panel: jump between maps to edit, or start a fresh
+	# procedural / blank map without leaving build mode.
+	var maps_button := Button.new()
+	maps_button.text = "🗺  Maps…"
+	maps_button.tooltip_text = "Travel between maps, or start a new procedural / blank map"
+	maps_button.add_theme_font_size_override("font_size", 18)
+	maps_button.focus_mode = Control.FOCUS_NONE
+	maps_button.pressed.connect(_open_maps_panel)
+	vbox.add_child(maps_button)
+
+	_build_maps_panel()
+
 	var title := Label.new()
 	title.text = "Build Menu — choose an asset"
 	title.add_theme_font_size_override("font_size", 22)
@@ -2035,6 +2055,122 @@ func _update_status() -> void:
 	else:
 		var name_text: String = ASSETS[_selected_index].name
 		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+
+
+# ── Maps panel ────────────────────────────────────────────────────────────────
+
+## Builds the (hidden) travel panel chrome once; its map list is rebuilt on every open.
+func _build_maps_panel() -> void:
+	_maps_layer = CanvasLayer.new()
+	_maps_layer.name = "BuildMapsPanel"
+	_maps_layer.visible = false
+	add_child(_maps_layer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maps_layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.08, 0.08, 0.12, 0.96)
+	panel_style.border_color = Color(0.3, 0.7, 0.85, 0.9)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(10)
+	panel_style.set_content_margin_all(18)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Maps — travel & create"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	_maps_list = VBoxContainer.new()
+	_maps_list.add_theme_constant_override("separation", 6)
+	vbox.add_child(_maps_list)
+
+
+## Opens the travel panel, rebuilding its list from the live map registry: the authored
+## maps, the current procedural map's dungeons (or its parent overworld from inside a
+## dungeon), and the new-map starters.
+func _open_maps_panel() -> void:
+	if _maps_layer == null:
+		return
+	_palette_layer.visible = false
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+
+	var current: StringName = _current_map_id()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router:
+		for id: Variant in router.map_scenes:
+			_add_map_entry(StringName(id), String(id).capitalize(), current)
+	if ProceduralMapRegistry.is_procedural_id(current) and not ProceduralMapRegistry.is_dungeon_id(current):
+		_add_map_entry(current, "%s (current)" % String(current), current)
+		if not ProceduralMapRegistry.is_blank_id(current):
+			var def: MapDefinition = ProceduralMapRegistry.definition_for(current)
+			var seed_value: int = ProceduralMapRegistry.parse_seed(current)
+			var count: int = MapGenerator.portal_points(seed_value, def).size() if def else 0
+			for i in range(count):
+				_add_map_entry(ProceduralMapRegistry.make_dungeon_id(seed_value, i), "Dungeon %d" % (i + 1), current)
+	elif ProceduralMapRegistry.is_dungeon_id(current):
+		_add_map_entry(current, "%s (current)" % String(current), current)
+		var parent_id: StringName = ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
+		_add_map_entry(parent_id, "Back to %s" % String(parent_id), current)
+
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("✨  New procedural map (random seed)",
+		func() -> void: _travel_to(ProceduralMapRegistry.make_overworld_id(randi() % 1000000000)))
+	_add_action_entry("⬜  New blank map (flat canvas)",
+		func() -> void: _travel_to(ProceduralMapRegistry.make_blank_id(randi() % 1000000000)))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("Close", func() -> void: _maps_layer.visible = false)
+
+	_maps_layer.visible = true
+
+
+## Adds one travel button to the maps list; the current map's entry is shown disabled.
+func _add_map_entry(map_id: StringName, label: String, current: StringName) -> void:
+	var button := Button.new()
+	button.text = label
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	if map_id == current:
+		button.disabled = true
+	else:
+		button.pressed.connect(func() -> void: _travel_to(map_id))
+	_maps_list.add_child(button)
+
+
+## Adds a non-travel action button (new map / close) to the maps list.
+func _add_action_entry(label: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = label
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	button.pressed.connect(action)
+	_maps_list.add_child(button)
+
+
+## Swaps to `map_id` through MapRouter. Build mode stays engaged; _on_map_changed rebinds
+## the tools to the incoming map and restores (or generates) its layout.
+func _travel_to(map_id: StringName) -> void:
+	_maps_layer.visible = false
+	_flush_active_strokes()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router == null:
+		push_warning("BuildModeController: no MapRouter found — cannot travel.")
+		return
+	router.load_map(map_id)
+	_update_status()
 
 
 # ── Persistence (Save to Core) ──────────────────────────────────────────────────

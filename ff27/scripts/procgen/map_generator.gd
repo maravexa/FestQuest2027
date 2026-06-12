@@ -271,6 +271,49 @@ static func portal_points(seed_value: int, def: MapDefinition) -> Array[Vector3]
 	return points
 
 
+# ── Blank canvas ─────────────────────────────────────────────────────────────────
+
+## A flat, empty starting canvas ("New blank map" in the build-mode map picker): a single
+## grassland territory at elevation 0 with full adjacency. The companion blank layout
+## zeroes the vegetation / path masks so nothing scatters until the builder paints it.
+static func build_blank_definition(seed_value: int) -> MapDefinition:
+	var def: MapDefinition = MapDefinition.new()
+	def.display_name = "Blank Canvas #%d" % seed_value
+	var cells: Dictionary = {}
+	for row in range(1, 4):
+		for col in range(1, 4):
+			cells[(row - 1) * 3 + col] = {
+				"territory": ZoneData.Territory.TRASHFIGHTER_HIGHLANDS,
+				"elevation": 0.0,
+				"grid_row": row,
+				"grid_col": col,
+				"guild_hq": null,
+				"display_name": "Blank Canvas",
+				"color": Color(0.3, 0.5, 0.22),
+			}
+	def.cells = cells
+	def.connections = _full_grid_connections()
+	def.blocked_shortcuts = {}
+	def.spawn_cell = 5
+	return def
+
+
+## The blank canvas layout: untouched plane, no placements. The masks are zeroed
+## explicitly — the zone-inherited default would otherwise scatter vegetation across
+## the whole plane.
+static func build_blank_layout() -> BuildLayout:
+	var layout: BuildLayout = BuildLayout.new()
+	var res: int = TerrainGenerator.RESOLUTION
+	var n: int = res + 1
+	var zeros: PackedFloat32Array = PackedFloat32Array()
+	zeros.resize(n * n)
+	layout.vegetation_mask = zeros
+	layout.vegetation_resolution = res
+	layout.path_mask = zeros.duplicate()
+	layout.path_resolution = res
+	return layout
+
+
 # ── Dungeon generation ───────────────────────────────────────────────────────────
 
 ## The (flat, single-territory) zone layout for a dungeon. Elevation 0 everywhere — the

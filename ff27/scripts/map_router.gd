@@ -32,6 +32,7 @@ signal map_load_completed(map_id: StringName)
 const PROCEDURAL_SCENES: Dictionary = {
 	&"procgen": "res://ff27/scenes/maps/map_procedural.tscn",
 	&"dungeon": "res://ff27/scenes/maps/map_dungeon.tscn",
+	&"blank": "res://ff27/scenes/maps/map_procedural.tscn",
 }
 
 ## Id of the map currently loaded under the container.
