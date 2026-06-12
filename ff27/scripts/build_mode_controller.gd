@@ -2263,19 +2263,28 @@ func _wrap_objects_scroll(deco_grid: GridContainer, veg_grid: GridContainer, sto
 	return scroll
 
 
-## The Zone tab: the zone editor (per-territory vegetation layer tables, fog settings
-## and the zone border painter). Placeholder until the editor lands.
+## The Zone tab: the live zone editor (ZoneTabPanel) — per-territory fog settings, the
+## 8-layer vegetation tables with weight / density / cluster controls, the zone border
+## painter trigger, and a regenerate button that re-runs the succession scatter.
 func _build_zone_tab() -> ScrollContainer:
-	var scroll := ScrollContainer.new()
-	scroll.name = "Zone"
-	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var note := Label.new()
-	note.text = "Zone editor coming online…"
-	note.add_theme_font_size_override("font_size", 15)
-	note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
-	scroll.add_child(note)
-	return scroll
+	var panel := ZoneTabPanel.new()
+	panel.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	panel.setup(self)
+	return panel
+
+
+## Applies the Zone tab's table edits to the world: re-scatters the vegetation from the
+## edited profiles (deterministic — also exactly what the next launch builds) and
+## refreshes the fog where the player stands.
+func apply_zone_profile_edits() -> void:
+	_regenerate_vegetation()
+	_refresh_local_fog()
+
+
+## Re-reads the fog for the player's current territory — the Zone tab calls this after a
+## fog edit so the change shows live when the player stands in the edited territory.
+func refresh_zone_fog_live() -> void:
+	_refresh_local_fog()
 
 
 ## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS
