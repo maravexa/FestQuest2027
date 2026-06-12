@@ -10,8 +10,12 @@
 ##   name      String      — label shown in the palette.
 ##   scene     String      — res:// path to the PackedScene (omit for tools).
 ##   scale     float       — uniform scale applied on spawn, matching WorldBuilder.
-##   category  StringName  — which build-menu tab the entry files under
-##                           (&"object", &"terrain", or &"npc"; defaults to object).
+##   category  StringName  — which dev-menu tab the entry files under
+##                           (&"object", &"terrain", &"harvest_tab", &"npc" or
+##                           &"functional"; defaults to object).
+##   subtype   StringName  — Objects-tab entries only: which labelled section of the tab
+##                           the entry files under (&"decoration", &"vegetation" or
+##                           &"stone"; defaults to decoration). Purely presentational.
 ##   tool      StringName  — present only for tools (sculpt / delete / paint); these
 ##                           carry no scene and act on the world instead of spawning a prop.
 ##   paint_color Color     — paint-tool only: the ground colour this swatch brushes onto
@@ -26,7 +30,7 @@
 class_name SceneAssetRegistry
 extends RefCounted
 
-## Build-menu tab buckets. The build menu reads `category` to decide which tab a
+## Dev-menu tab buckets. The dev menu reads `category` to decide which tab a
 ## cell lives under; selection, placement and serialisation are keyed on `id`, so the
 ## grouping is purely presentational.
 const CATEGORY_OBJECT: StringName = &"object"
@@ -36,6 +40,15 @@ const CATEGORY_NPC: StringName = &"npc"
 ## per-placement `extra` config (a portal's destination, a spawn point's name) so map
 ## connections are authorable from inside build mode.
 const CATEGORY_FUNCTIONAL: StringName = &"functional"
+## The harvest tools (axe / pickaxe) file under their own "Harvest" tab.
+const CATEGORY_HARVEST: StringName = &"harvest_tab"
+
+## Objects-tab subtypes: which labelled section of the "Objects" tab an entry files
+## under. Like `category` the grouping is purely presentational — entries without a
+## `subtype` default to decoration.
+const SUBTYPE_DECORATION: StringName = &"decoration"
+const SUBTYPE_VEGETATION: StringName = &"vegetation"
+const SUBTYPE_STONE: StringName = &"stone"
 
 ## Tool ids. A tool entry has no `scene`; the build controller dispatches on `tool`.
 const TOOL_SCULPT: StringName = &"sculpt"
@@ -101,10 +114,10 @@ static func growth_mult_for(units: int) -> float:
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
-	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE},
+	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE},
 	{"id": &"bench", "name": "Bench", "scene": "res://ff27/scenes/props/bench.tscn", "scale": 1.0},
 	{"id": &"market_stall", "name": "Market Stall", "scene": "res://ff27/scenes/props/market_stall.tscn", "scale": 1.0},
 	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
@@ -112,31 +125,31 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"chest", "name": "Treasure Chest", "scene": "res://ff27/scenes/terminals/normal_chest.tscn", "scale": 1.5},
 	# Bushes — previously only scattered by WorldBuilder; now hand-placeable too. All bushes
 	# (plain, thorn and berry) harvest as wood.
-	{"id": &"bush_plain", "name": "Bush", "scene": "res://ff27/scenes/props/bush_plain.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"bush_thorn", "name": "Thorn Bush", "scene": "res://ff27/scenes/props/bush_thorn.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"bush_blueberry", "name": "Blueberry Bush", "scene": "res://ff27/scenes/props/bush_blueberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"bush_blackberry", "name": "Blackberry Bush", "scene": "res://ff27/scenes/props/bush_blackberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"bush_redberry", "name": "Redberry Bush", "scene": "res://ff27/scenes/props/bush_redberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
-	{"id": &"bush_purpleberry", "name": "Purpleberry Bush", "scene": "res://ff27/scenes/props/bush_purpleberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD},
+	{"id": &"bush_plain", "name": "Bush", "scene": "res://ff27/scenes/props/bush_plain.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_thorn", "name": "Thorn Bush", "scene": "res://ff27/scenes/props/bush_thorn.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_blueberry", "name": "Blueberry Bush", "scene": "res://ff27/scenes/props/bush_blueberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_blackberry", "name": "Blackberry Bush", "scene": "res://ff27/scenes/props/bush_blackberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_redberry", "name": "Redberry Bush", "scene": "res://ff27/scenes/props/bush_redberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_purpleberry", "name": "Purpleberry Bush", "scene": "res://ff27/scenes/props/bush_purpleberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	# Flowers — one uniquely-coloured bloom per territory. Like berry bushes they are both
 	# hand-placeable here and scattered by WorldBuilder via each zone's vegetation table. They
 	# carry no harvest kind (the axe/pickaxe ignore them); their own HarvestableFlower script
 	# grants the flower item on an [E] interaction instead.
-	{"id": &"flower_frostbloom", "name": "Frostbloom", "scene": "res://ff27/scenes/props/flower_frostbloom.tscn", "scale": 1.0},
-	{"id": &"flower_imperial_poppy", "name": "Imperial Poppy", "scene": "res://ff27/scenes/props/flower_imperial_poppy.tscn", "scale": 1.0},
-	{"id": &"flower_marsh_orchid", "name": "Marsh Orchid", "scene": "res://ff27/scenes/props/flower_marsh_orchid.tscn", "scale": 1.0},
-	{"id": &"flower_highland_marigold", "name": "Highland Marigold", "scene": "res://ff27/scenes/props/flower_highland_marigold.tscn", "scale": 1.0},
-	{"id": &"flower_crackweed_bloom", "name": "Crackweed Bloom", "scene": "res://ff27/scenes/props/flower_crackweed_bloom.tscn", "scale": 1.0},
+	{"id": &"flower_frostbloom", "name": "Frostbloom", "scene": "res://ff27/scenes/props/flower_frostbloom.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_imperial_poppy", "name": "Imperial Poppy", "scene": "res://ff27/scenes/props/flower_imperial_poppy.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_marsh_orchid", "name": "Marsh Orchid", "scene": "res://ff27/scenes/props/flower_marsh_orchid.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_highland_marigold", "name": "Highland Marigold", "scene": "res://ff27/scenes/props/flower_highland_marigold.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_crackweed_bloom", "name": "Crackweed Bloom", "scene": "res://ff27/scenes/props/flower_crackweed_bloom.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	# Mushrooms — one uniquely-coloured cluster per territory. Unlike flowers (scattered by the
 	# vegetation mask) these are placed one-per-zone via the mushroom spawn table (see
 	# ZoneData.MUSHROOM_SPAWN_TABLES + WorldBuilder._build_mushrooms), mirroring how NPCs spawn.
 	# They are also hand-placeable here. Like flowers they carry no harvest kind (the axe/pickaxe
 	# ignore them); their HarvestableMushroom script grants the mushroom item on an [E] gather.
-	{"id": &"mushroom_frostcap", "name": "Frostcap", "scene": "res://ff27/scenes/props/mushroom_frostcap.tscn", "scale": 1.0},
-	{"id": &"mushroom_imperial_toadstool", "name": "Imperial Toadstool", "scene": "res://ff27/scenes/props/mushroom_imperial_toadstool.tscn", "scale": 1.0},
-	{"id": &"mushroom_bog_glowshroom", "name": "Bog Glowshroom", "scene": "res://ff27/scenes/props/mushroom_bog_glowshroom.tscn", "scale": 1.0},
-	{"id": &"mushroom_scrapcap", "name": "Scrapcap", "scene": "res://ff27/scenes/props/mushroom_scrapcap.tscn", "scale": 1.0},
-	{"id": &"mushroom_concrete_morel", "name": "Concrete Morel", "scene": "res://ff27/scenes/props/mushroom_concrete_morel.tscn", "scale": 1.0},
+	{"id": &"mushroom_frostcap", "name": "Frostcap", "scene": "res://ff27/scenes/props/mushroom_frostcap.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"mushroom_imperial_toadstool", "name": "Imperial Toadstool", "scene": "res://ff27/scenes/props/mushroom_imperial_toadstool.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"mushroom_bog_glowshroom", "name": "Bog Glowshroom", "scene": "res://ff27/scenes/props/mushroom_bog_glowshroom.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"mushroom_scrapcap", "name": "Scrapcap", "scene": "res://ff27/scenes/props/mushroom_scrapcap.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"mushroom_concrete_morel", "name": "Concrete Morel", "scene": "res://ff27/scenes/props/mushroom_concrete_morel.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 
 	# ── Terrain tools ────────────────────────────────────────────────────────
 	# Tools rather than props: instead of spawning a scene they deform the terrain or
@@ -148,8 +161,9 @@ const ASSETS: Array[Dictionary] = [
 	# Harvest tools: remove a matching-kind object and grant its resource. The axe chops
 	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields the
 	# object's growth-unit count (50% scale = 1 unit … 250% = 5), previewed while hovering.
-	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "scale": 1.0, "category": CATEGORY_TERRAIN},
-	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "scale": 1.0, "category": CATEGORY_TERRAIN},
+	# They file under their own "Harvest" tab.
+	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "scale": 1.0, "category": CATEGORY_HARVEST},
+	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "scale": 1.0, "category": CATEGORY_HARVEST},
 
 	# ── Ground paint ───────────────────────────────────────────────────────────
 	# Paint tools rather than props: each brushes its swatch colour onto the terrain's

@@ -1,4 +1,6 @@
-## BuildModeController — a lightweight in-world editor for the FF27 overworld.
+## BuildModeController — the Dev Menu, a lightweight in-world editor for the FF27
+## overworld. (Renamed from "Build Menu" in the UI only — every internal identifier,
+## meta key and save path keeps its build_* name, since those are save keys.)
 ##
 ## Toggled with the B key. While active the mouse is freed so the player can:
 ##   • Tab          → open/close the asset palette (a grid of square previews)
@@ -67,6 +69,8 @@ const EXTRA_META: StringName = &"build_extra"
 ## category defaults to the "Objects" tab and is stripped to decor on placement.
 const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
 const OBJECT_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_OBJECT
+## The harvest tools (axe / pickaxe) file under their own "Harvest" tab.
+const HARVEST_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_HARVEST
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -200,6 +204,14 @@ var _maps_title: Label = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
+
+## The always-on performance HUD overlay, toggled from the Performance tab. Created
+## lazily on first toggle and parented to this controller (which lives in the persistent
+## shell), so it survives map swaps and stays visible after leaving dev mode.
+var _perf_hud: PerfHud = null
+## Live FPS readout on the Performance tab, refreshed at 4 Hz while the palette is open.
+var _perf_fps_label: Label = null
+var _perf_refresh_accum: float = 0.0
 
 var _ghost_material: StandardMaterial3D = null
 
@@ -455,6 +467,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
+	# Keep the Performance tab's live readout fresh while the palette is open.
+	if _palette_layer.visible:
+		_refresh_perf_tab(delta)
 	# The delete and harvest tools highlight the object under the cursor instead of a
 	# ghost prop.
 	if _is_delete(_selected_index) or _is_harvest(_selected_index):
@@ -1951,35 +1966,43 @@ func _build_ui() -> void:
 	_build_maps_panel()
 
 	var title := Label.new()
-	title.text = "Build Menu — choose an asset"
+	title.text = "Dev Menu — choose an asset"
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
-	# Three tabs: "Objects" (props), "Terrain" (sculpt + delete tools) and "NPCs". Each
-	# cell still binds its global ASSETS index, so selection, placement and
-	# serialisation are unaffected by the grouping — only which tab a cell is filed
-	# under depends on its category. Each tab's grid is wrapped in a ScrollContainer so
-	# a long asset list scrolls inside a compact panel instead of inflating its size.
+	# Tabs: "Objects" (props, sectioned by subtype), "Terrain" (sculpt + paint tools),
+	# "Harvest" (axe / pickaxe), "NPCs", "Travel" (portals + spawn markers), "Zone" (the
+	# zone editor) and "Performance" (debug-draw toggles + perf HUD). Each asset cell still
+	# binds its global ASSETS index, so selection, placement and serialisation are
+	# unaffected by the grouping — only which tab a cell is filed under depends on its
+	# category. Each tab's grid is wrapped in a ScrollContainer so a long asset list
+	# scrolls inside a compact panel instead of inflating its size.
 	var tabs := TabContainer.new()
 	tabs.add_theme_font_size_override("font_size", 16)
 	# Focus-less so the Tab key (which now toggles the palette) is never consumed by the
 	# tab bar's focus navigation and falls through to _unhandled_input.
 	tabs.focus_mode = Control.FOCUS_NONE
-	# The Terrain tab is split into two labelled sections: the sculpt/level/delete tools,
-	# and a dedicated "Ground Paint" section of colour swatches.
-	var objects_grid := _make_palette_grid()
+	# The Objects tab is split into three labelled sections (Decorations / Vegetation /
+	# Stone); the Terrain tab into four (sculpt tools / ground paint / vegetation / paths).
+	var deco_grid := _make_palette_grid()
+	var veg_objects_grid := _make_palette_grid()
+	var stone_grid := _make_palette_grid()
 	var terrain_tools_grid := _make_palette_grid()
 	var terrain_paint_grid := _make_palette_grid()
 	var terrain_veg_grid := _make_palette_grid()
 	var terrain_path_grid := _make_palette_grid()
+	var harvest_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
 	var functional_grid := _make_palette_grid()
-	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
+	tabs.add_child(_wrap_objects_scroll(deco_grid, veg_objects_grid, stone_grid))
 	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid))
+	tabs.add_child(_wrap_palette_scroll(harvest_grid, "Harvest"))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
+	tabs.add_child(_build_zone_tab())
+	tabs.add_child(_build_performance_tab())
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
@@ -1993,18 +2016,32 @@ func _build_ui() -> void:
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
+			HARVEST_CATEGORY:
+				harvest_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
 			FUNCTIONAL_CATEGORY:
 				functional_grid.add_child(_build_palette_cell(i))
 			_:
-				objects_grid.add_child(_build_palette_cell(i))
+				match _subtype_of(i):
+					SceneAssetRegistry.SUBTYPE_VEGETATION:
+						veg_objects_grid.add_child(_build_palette_cell(i))
+					SceneAssetRegistry.SUBTYPE_STONE:
+						stone_grid.add_child(_build_palette_cell(i))
+					_:
+						deco_grid.add_child(_build_palette_cell(i))
 
 
-## The build-menu tab an asset files under, read straight from its catalogue entry.
+## The dev-menu tab an asset files under, read straight from its catalogue entry.
 ## Defaults to Objects for entries that declare no category.
 func _category_of(index: int) -> StringName:
 	return StringName(ASSETS[index].get("category", OBJECT_CATEGORY))
+
+
+## The Objects-tab section an asset files under (decoration / vegetation / stone).
+## Defaults to decoration for entries that declare no subtype.
+func _subtype_of(index: int) -> StringName:
+	return StringName(ASSETS[index].get("subtype", SceneAssetRegistry.SUBTYPE_DECORATION))
 
 
 ## One palette page: a grid of asset cells laid out in PALETTE_COLUMNS columns.
@@ -2056,6 +2093,149 @@ func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, 
 
 	scroll.add_child(col)
 	return scroll
+
+
+## The Objects tab: a single scroll holding three labelled sections — "Decorations"
+## (props), "Vegetation" (plants) and "Stone" (rocks) — stacked in a column with
+## dividers, mirroring the Terrain tab's layout. The scroll is named "Objects" so the
+## TabContainer titles the tab from it.
+func _wrap_objects_scroll(deco_grid: GridContainer, veg_grid: GridContainer, stone_grid: GridContainer) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Objects"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	col.add_child(_make_section_header("Decorations"))
+	col.add_child(deco_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Vegetation"))
+	col.add_child(veg_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Stone"))
+	col.add_child(stone_grid)
+
+	scroll.add_child(col)
+	return scroll
+
+
+## The Zone tab: the zone editor (per-territory vegetation layer tables, fog settings
+## and the zone border painter). Placeholder until the editor lands.
+func _build_zone_tab() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Zone"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var note := Label.new()
+	note.text = "Zone editor coming online…"
+	note.add_theme_font_size_override("font_size", 15)
+	note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	scroll.add_child(note)
+	return scroll
+
+
+## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS
+## readout, and the switch for the always-on PerfHud overlay. Unlike the pause menu's
+## Performance panel this rides along during normal editing — and the debug-draw mode is
+## deliberately NOT reset when dev mode closes, so overdraw / wireframe can be inspected
+## while playing. (Opening and closing Pause → Performance still resets it.)
+func _build_performance_tab() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Performance"
+	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 10)
+	scroll.add_child(col)
+
+	col.add_child(_make_section_header("Render Debug View"))
+	var dd_row := HBoxContainer.new()
+	dd_row.add_theme_constant_override("separation", 10)
+	col.add_child(dd_row)
+	_add_perf_debug_draw_button(dd_row, "Normal", Viewport.DEBUG_DRAW_DISABLED)
+	_add_perf_debug_draw_button(dd_row, "Overdraw", Viewport.DEBUG_DRAW_OVERDRAW)
+	_add_perf_debug_draw_button(dd_row, "Wireframe", Viewport.DEBUG_DRAW_WIREFRAME)
+	# Wireframe debug draw only generates wireframes for meshes created after this flag is
+	# set — set it as the tab is built so as much of the scene as possible can show it.
+	RenderingServer.set_debug_generate_wireframes(true)
+
+	var dd_note := Label.new()
+	dd_note.text = "Debug draw modes are limited on the Compatibility renderer — if the view doesn't\nchange, the mode is unsupported here. The chosen mode stays on after leaving dev mode."
+	dd_note.add_theme_font_size_override("font_size", 12)
+	dd_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	col.add_child(dd_note)
+
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Live Stats"))
+
+	_perf_fps_label = Label.new()
+	_perf_fps_label.text = "FPS: —"
+	_perf_fps_label.add_theme_font_size_override("font_size", 16)
+	_perf_fps_label.add_theme_color_override("font_color", Color.WHITE)
+	col.add_child(_perf_fps_label)
+
+	var hud_toggle := CheckButton.new()
+	hud_toggle.text = "Show performance HUD (FPS, frame time, draw calls…)"
+	hud_toggle.add_theme_font_size_override("font_size", 15)
+	hud_toggle.focus_mode = Control.FOCUS_NONE
+	hud_toggle.toggled.connect(_on_perf_hud_toggled)
+	col.add_child(hud_toggle)
+
+	var hud_note := Label.new()
+	hud_note.text = "The HUD stays pinned top-right after leaving dev mode. For full attribution\n(per-category GPU costs), use Pause → Performance → Measure Scene Costs."
+	hud_note.add_theme_font_size_override("font_size", 12)
+	hud_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	col.add_child(hud_note)
+
+	return scroll
+
+
+## One debug-draw mode button on the Performance tab. Mirrors the pause-menu panel's
+## buttons, but the chosen mode is left in place when dev mode closes.
+func _add_perf_debug_draw_button(row: HBoxContainer, text: String, mode: Viewport.DebugDraw) -> void:
+	var btn := Button.new()
+	btn.text = text
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(_set_debug_draw.bind(mode))
+	row.add_child(btn)
+
+
+func _set_debug_draw(mode: Viewport.DebugDraw) -> void:
+	var vp: Viewport = get_viewport()
+	if vp:
+		vp.debug_draw = mode
+
+
+## Shows or hides the always-on performance HUD overlay, creating it on first use.
+func _on_perf_hud_toggled(pressed: bool) -> void:
+	if _perf_hud == null:
+		if not pressed:
+			return
+		_perf_hud = PerfHud.new()
+		add_child(_perf_hud)
+	_perf_hud.set_hud_visible(pressed)
+
+
+## Refreshes the Performance tab's FPS readout at 4 Hz while the palette is open.
+func _refresh_perf_tab(delta: float) -> void:
+	if _perf_fps_label == null:
+		return
+	_perf_refresh_accum += delta
+	if _perf_refresh_accum < 0.25:
+		return
+	_perf_refresh_accum = 0.0
+	var fps: float = Performance.get_monitor(Performance.TIME_FPS)
+	_perf_fps_label.text = "FPS: %.0f   •   Frame: %.2f ms   •   Draw calls: %d   •   Primitives: %d" % [
+		fps,
+		1000.0 / maxf(1.0, fps),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+	]
 
 
 ## A small section heading used inside a palette tab to separate its groups of cells.
@@ -2129,7 +2309,7 @@ func _update_status() -> void:
 	if _status_label == null:
 		return
 	if _selected_index < 0:
-		_status_label.text = "BUILD MODE  •  Tab: palette  •  Space: fly  •  MMB-drag: look  •  B: exit"
+		_status_label.text = "DEV MODE  •  Tab: palette  •  Space: fly  •  MMB-drag: look  •  B: exit"
 	elif _is_sculpt(_selected_index):
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
@@ -2170,7 +2350,7 @@ func _update_status() -> void:
 			elif fid == &"portal_red":
 				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
 				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
-		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
 
 
 # ── Maps panel ────────────────────────────────────────────────────────────────
