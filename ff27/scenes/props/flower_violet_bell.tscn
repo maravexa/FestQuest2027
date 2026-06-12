@@ -1,0 +1,165 @@
+[gd_scene load_steps=13 format=3 uid="uid://flower_violet_bell_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Script" path="res://ff27/scripts/harvestable_flower.gd" id="2"]
+
+[sub_resource type="ShaderMaterial" id="stem_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.25, 0.5, 0.2, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="CylinderMesh" id="stem_mesh"]
+radial_segments = 10
+top_radius = 0.03
+bottom_radius = 0.045
+height = 0.55
+
+[sub_resource type="ShaderMaterial" id="leaf_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.2, 0.42, 0.16, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="leaf_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.11
+height = 0.06
+
+[sub_resource type="ShaderMaterial" id="center_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.96, 0.85, 0.35, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="center_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.1
+height = 0.12
+
+[sub_resource type="ShaderMaterial" id="petal_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.55, 0.32, 0.78, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="petal_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.14
+height = 0.1
+
+[sub_resource type="CylinderShape3D" id="col"]
+radius = 0.2
+height = 0.6
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 2.0
+
+[node name="FlowerVioletBell" type="StaticBody3D"]
+script = ExtResource("2")
+flower_item_id = "violet_bell"
+harvest_min = 1
+harvest_max = 2
+respawn_seconds = 60.0
+
+[node name="Stem" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.275, 0)
+material_override = SubResource("stem_mat")
+mesh = SubResource("stem_mesh")
+
+[node name="Leaf1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.12, 0.18, 0.05)
+material_override = SubResource("leaf_mat")
+mesh = SubResource("leaf_mesh")
+
+[node name="Leaf2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.11, 0.16, -0.06)
+material_override = SubResource("leaf_mat")
+mesh = SubResource("leaf_mesh")
+
+[node name="Blossom" type="Node3D" parent="."]
+
+[node name="Center" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.63, 0)
+material_override = SubResource("center_mat")
+mesh = SubResource("center_mesh")
+
+[node name="Petal1" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.16, 0.6, 0)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="Petal2" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.08, 0.6, 0.139)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="Petal3" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.08, 0.6, 0.139)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="Petal4" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.16, 0.6, 0)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="Petal5" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.08, 0.6, -0.139)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="Petal6" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.08, 0.6, -0.139)
+material_override = SubResource("petal_mat")
+mesh = SubResource("petal_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+shape = SubResource("col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2

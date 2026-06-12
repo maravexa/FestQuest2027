@@ -106,14 +106,25 @@ static func defaults() -> Dictionary:
 		}),
 		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: _profile(Color(0.5, 0.7, 0.4), 0.5, {
 			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.75, 0.3)],
-			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6)],
+			LAYER_FRUIT_TREES: [
+				_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6),
+				_entry(&"fruit_tree_pear", 0.8, 0.4, 0.6),
+				_entry(&"fruit_tree_plum", 0.7, 0.38, 0.6),
+			],
 			LAYER_BUSHES: [
 				_entry(&"bush_blackberry", 1.0, 0.75, 0.75),
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
 				_entry(&"bush_thorn", 1.0, 0.75, 0.55),
 			],
-			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.5, 0.7)],
-			LAYER_FLOWERS: [_entry(&"flower_highland_marigold", 1.0, 0.6, 0.8)],
+			LAYER_HERBS: [
+				_entry(&"herb_sagebrush", 1.0, 0.5, 0.7),
+				_entry(&"herb_rosemary", 0.9, 0.5, 0.7),
+				_entry(&"herb_thyme", 0.8, 0.5, 0.7),
+			],
+			LAYER_FLOWERS: [
+				_entry(&"flower_highland_marigold", 1.0, 0.6, 0.8),
+				_entry(&"flower_goldcup", 0.8, 0.55, 0.8),
+			],
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.45, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.65, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_scrapcap", 1.0, 0.25, 0.9)],
@@ -131,8 +142,15 @@ static func defaults() -> Dictionary:
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
 				_entry(&"bush_purpleberry", 1.0, 0.75, 0.75),
 			],
-			LAYER_HERBS: [_entry(&"herb_marshroot", 1.0, 0.5, 0.7)],
-			LAYER_FLOWERS: [_entry(&"flower_marsh_orchid", 1.0, 0.6, 0.8)],
+			LAYER_HERBS: [
+				_entry(&"herb_marshroot", 1.0, 0.5, 0.7),
+				_entry(&"herb_leeks", 0.8, 0.5, 0.7),
+				_entry(&"herb_onion", 0.7, 0.45, 0.7),
+			],
+			LAYER_FLOWERS: [
+				_entry(&"flower_marsh_orchid", 1.0, 0.6, 0.8),
+				_entry(&"flower_violet_bell", 0.7, 0.45, 0.8),
+			],
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_marsh", 1.0, 0.65, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_bog_glowshroom", 1.0, 0.25, 0.9)],
@@ -146,7 +164,10 @@ static func defaults() -> Dictionary:
 		# The built-up zones grow only their signature flower (no trees / bushes) plus
 		# the mineral rocks every biome carries.
 		ZoneData.Territory.THE_CAPITOL: _profile(Color(0.8, 0.6, 0.4), 1.0, {
-			LAYER_FLOWERS: [_entry(&"flower_imperial_poppy", 1.0, 0.6, 0.8)],
+			LAYER_FLOWERS: [
+				_entry(&"flower_imperial_poppy", 1.0, 0.6, 0.8),
+				_entry(&"flower_crimson_rose", 0.7, 0.45, 0.8),
+			],
 			LAYER_MINERALS: [
 				_entry(&"rock", 1.0, 0.4, 0.5),
 				_entry(&"rock_ore_copper", 0.6, 0.2, 0.6),
@@ -171,14 +192,26 @@ static func defaults() -> Dictionary:
 				_entry(&"tree_willow", 0.7, 0.85, 0.35),
 				_entry(&"tree_pine", 0.5, 0.8, 0.35),
 			],
-			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6)],
+			LAYER_FRUIT_TREES: [
+				_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6),
+				_entry(&"fruit_tree_cherry", 0.8, 0.4, 0.6),
+				_entry(&"fruit_tree_plum", 0.7, 0.38, 0.6),
+			],
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
 				_entry(&"bush_blackberry", 0.7, 0.6, 0.75),
 				_entry(&"bush_thorn", 0.5, 0.6, 0.55),
 			],
-			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.5, 0.7)],
-			LAYER_FLOWERS: [_entry(&"flower_marsh_orchid", 1.0, 0.45, 0.8)],
+			LAYER_HERBS: [
+				_entry(&"herb_sagebrush", 1.0, 0.5, 0.7),
+				_entry(&"herb_mint", 0.8, 0.5, 0.7),
+				_entry(&"herb_basil", 0.7, 0.45, 0.7),
+			],
+			LAYER_FLOWERS: [
+				_entry(&"flower_marsh_orchid", 1.0, 0.45, 0.8),
+				_entry(&"flower_violet_bell", 0.7, 0.4, 0.8),
+				_entry(&"flower_azure_star", 0.6, 0.4, 0.8),
+			],
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.5, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_bog_glowshroom", 1.0, 0.3, 0.9)],
@@ -192,8 +225,13 @@ static func defaults() -> Dictionary:
 		}),
 		# Desert: ONLY cactus (fruit-tree layer) and spiky thorn bushes — plus gold.
 		ZoneData.Territory.DESERT: _profile(Color(0.9, 0.8, 0.6), 0.6, {
-			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_cactus", 1.0, 0.5, 0.4)],
+			LAYER_FRUIT_TREES: [
+				_entry(&"fruit_tree_cactus", 1.0, 0.5, 0.4),
+				_entry(&"fruit_tree_orange", 0.5, 0.3, 0.5),
+				_entry(&"fruit_tree_mango", 0.3, 0.2, 0.5),
+			],
 			LAYER_BUSHES: [_entry(&"bush_thorn", 1.0, 0.6, 0.5)],
+			LAYER_HERBS: [_entry(&"herb_rosemary", 1.0, 0.4, 0.6)],
 			LAYER_MINERALS: [
 				_entry(&"rock", 1.0, 0.5, 0.5),
 				_entry(&"rock_ore_gold", 0.6, 0.25, 0.6),
@@ -207,8 +245,14 @@ static func defaults() -> Dictionary:
 				_entry(&"bush_plain", 1.0, 0.6, 0.55),
 				_entry(&"bush_redberry", 0.8, 0.6, 0.75),
 			],
-			LAYER_HERBS: [_entry(&"herb_wintermint", 1.0, 0.5, 0.7)],
-			LAYER_FLOWERS: [_entry(&"flower_frostbloom", 1.0, 0.5, 0.8)],
+			LAYER_HERBS: [
+				_entry(&"herb_wintermint", 1.0, 0.5, 0.7),
+				_entry(&"herb_mint", 0.7, 0.45, 0.7),
+			],
+			LAYER_FLOWERS: [
+				_entry(&"flower_frostbloom", 1.0, 0.5, 0.8),
+				_entry(&"flower_azure_star", 0.7, 0.45, 0.8),
+			],
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.3, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.6, 0.65)],
 			LAYER_FUNGUS: [_entry(&"mushroom_frostcap", 1.0, 0.25, 0.9)],
@@ -223,16 +267,34 @@ static func defaults() -> Dictionary:
 		# vines and small stuff — with DOUBLED berries and DOUBLED flowers.
 		ZoneData.Territory.MEADOW: _profile(Color(0.7, 0.85, 0.6), 0.6, {
 			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.15, 0.2)],
-			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6)],
+			LAYER_FRUIT_TREES: [
+				_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6),
+				_entry(&"fruit_tree_cherry", 0.9, 0.3, 0.6),
+				_entry(&"fruit_tree_pear", 0.8, 0.28, 0.6),
+				_entry(&"fruit_tree_plum", 0.8, 0.28, 0.6),
+				_entry(&"fruit_tree_peach", 0.6, 0.25, 0.6),
+				_entry(&"fruit_tree_orange", 0.5, 0.22, 0.6),
+				_entry(&"fruit_tree_mango", 0.25, 0.15, 0.6),
+			],
 			LAYER_BUSHES: [
 				_entry(&"bush_blackberry", 1.0, 1.0, 0.75),
 				_entry(&"bush_redberry", 1.0, 1.0, 0.75),
 				_entry(&"bush_plain", 0.8, 0.75, 0.55),
 			],
-			LAYER_HERBS: [_entry(&"herb_sagebrush", 1.0, 0.6, 0.7)],
+			LAYER_HERBS: [
+				_entry(&"herb_sagebrush", 1.0, 0.6, 0.7),
+				_entry(&"herb_basil", 0.9, 0.55, 0.7),
+				_entry(&"herb_mint", 0.8, 0.55, 0.7),
+				_entry(&"herb_thyme", 0.8, 0.55, 0.7),
+				_entry(&"herb_onion", 0.7, 0.5, 0.7),
+				_entry(&"herb_leeks", 0.6, 0.5, 0.7),
+			],
 			LAYER_FLOWERS: [
 				_entry(&"flower_highland_marigold", 1.0, 1.0, 0.8),
 				_entry(&"flower_marsh_orchid", 0.4, 0.5, 0.8),
+				_entry(&"flower_goldcup", 1.0, 0.9, 0.8),
+				_entry(&"flower_coral_aster", 0.8, 0.7, 0.8),
+				_entry(&"flower_azure_star", 0.6, 0.6, 0.8),
 			],
 			LAYER_VINES: [_entry(VINE_SPECIES, 1.0, 0.6, 0.7)],
 			LAYER_GRASS: [_entry(&"grass_tuft_meadow", 1.0, 0.75, 0.65)],

@@ -186,6 +186,13 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"flower_marsh_orchid", "name": "Marsh Orchid", "scene": "res://ff27/scenes/props/flower_marsh_orchid.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"flower_highland_marigold", "name": "Highland Marigold", "scene": "res://ff27/scenes/props/flower_highland_marigold.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"flower_crackweed_bloom", "name": "Crackweed Bloom", "scene": "res://ff27/scenes/props/flower_crackweed_bloom.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	# Five extra wildflower colours, scattered through the biomes' flower tables alongside the
+	# signature blooms. Picked via HarvestableFlower for their (MATERIAL) petals.
+	{"id": &"flower_goldcup", "name": "Goldcup", "scene": "res://ff27/scenes/props/flower_goldcup.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_violet_bell", "name": "Violet Bell", "scene": "res://ff27/scenes/props/flower_violet_bell.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_coral_aster", "name": "Coral Aster", "scene": "res://ff27/scenes/props/flower_coral_aster.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_azure_star", "name": "Azure Star", "scene": "res://ff27/scenes/props/flower_azure_star.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"flower_crimson_rose", "name": "Crimson Rose", "scene": "res://ff27/scenes/props/flower_crimson_rose.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	# Fruit trees — short orchard trees harvested like bushes ([E] picks the fruit via
 	# HarvestableBush with a fruit item id; the axe also chops them for wood). One per
 	# natural territory, scattered as vegetation layer 2 (Fruit Trees).
@@ -195,11 +202,26 @@ const ASSETS: Array[Dictionary] = [
 	# The desert's "fruit tree": a saguaro-style cactus picked for cactus fruit ([E] via
 	# HarvestableBush) and choppable for wood like the orchard trees.
 	{"id": &"fruit_tree_cactus", "name": "Cactus", "scene": "res://ff27/scenes/props/fruit_tree_cactus.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	# Additional orchard fruit trees — picked for their fruit ([E] via HarvestableBush) and
+	# choppable for wood like the others. Distributed across the temperate biomes' fruit-tree tables.
+	{"id": &"fruit_tree_plum", "name": "Plum Tree", "scene": "res://ff27/scenes/props/fruit_tree_plum.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_peach", "name": "Peach Tree", "scene": "res://ff27/scenes/props/fruit_tree_peach.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_pear", "name": "Pear Tree", "scene": "res://ff27/scenes/props/fruit_tree_pear.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_cherry", "name": "Cherry Tree", "scene": "res://ff27/scenes/props/fruit_tree_cherry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_orange", "name": "Orange Tree", "scene": "res://ff27/scenes/props/fruit_tree_orange.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"fruit_tree_mango", "name": "Mango Tree", "scene": "res://ff27/scenes/props/fruit_tree_mango.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	# Herbs — small pickable plants ([E] via HarvestableFlower with an herb item id).
 	# Vegetation layer 4 (Herbs); no harvest kind, the axe/pickaxe ignore them.
 	{"id": &"herb_wintermint", "name": "Wintermint", "scene": "res://ff27/scenes/props/herb_wintermint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"herb_sagebrush", "name": "Sagebrush", "scene": "res://ff27/scenes/props/herb_sagebrush.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"herb_marshroot", "name": "Marshroot", "scene": "res://ff27/scenes/props/herb_marshroot.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	# Culinary herbs — small pickable plants ([E] via HarvestableFlower with a HERB item id).
+	{"id": &"herb_mint", "name": "Mint", "scene": "res://ff27/scenes/props/herb_mint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_thyme", "name": "Thyme", "scene": "res://ff27/scenes/props/herb_thyme.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_rosemary", "name": "Rosemary", "scene": "res://ff27/scenes/props/herb_rosemary.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_onion", "name": "Onion", "scene": "res://ff27/scenes/props/herb_onion.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_leeks", "name": "Leeks", "scene": "res://ff27/scenes/props/herb_leeks.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"herb_basil", "name": "Basil", "scene": "res://ff27/scenes/props/herb_basil.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	# Grass tufts — picked for grain ([E] via HarvestableFlower). Vegetation layer 7 (Grass).
 	{"id": &"grass_tuft_meadow", "name": "Meadow Grass", "scene": "res://ff27/scenes/props/grass_tuft_meadow.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"grass_tuft_marsh", "name": "Marsh Grass", "scene": "res://ff27/scenes/props/grass_tuft_marsh.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
