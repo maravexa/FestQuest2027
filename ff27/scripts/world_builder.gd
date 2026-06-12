@@ -121,12 +121,17 @@ func _ready() -> void:
 	_rng.seed = 42
 	_runtime_veg_rng.randomize()
 	_terrain = get_parent().get_node_or_null("TerrainGenerator")
-	# The growth ticker lives BESIDE this node (a sibling under the map root), never as a
-	# child — children carry positional build-order ids that an extra sibling would shift.
+	# The growth ticker and the vine system live BESIDE this node (siblings under the map
+	# root), never as children — children carry positional build-order ids that an extra
+	# sibling would shift.
 	var growth: VegetationGrowth = VegetationGrowth.new()
 	growth.name = "VegetationGrowth"
 	growth.world_builder = self
 	get_parent().add_child.call_deferred(growth)
+	var vines: VineSystem = VineSystem.new()
+	vines.name = "VineSystem"
+	vines.world_builder = self
+	get_parent().add_child.call_deferred(vines)
 	call_deferred("_build_world")
 
 
@@ -155,6 +160,9 @@ func _build_world() -> void:
 	_build_path_npcs()
 	_stamp_world_objects()
 	_world_built = true
+	# Vines string between the freshly scattered plants (their links live under the
+	# VineSystem sibling, so build-order ids here are untouched).
+	_rebuild_vine_links()
 	world_built.emit()
 
 
@@ -231,6 +239,12 @@ func _anchor_to_ground(node: Node3D, world_pos: Vector3) -> void:
 ## ticker, whose rescaled plants change their visual bounds every growth pass.
 func reanchor(node: Node3D) -> void:
 	_anchor_to_ground(node, node.global_position)
+
+
+## Public read of an object's merged visual AABB (the VineSystem anchors its links a
+## little over half way up each host's bounds).
+func visual_bounds(root: Node3D) -> AABB:
+	return _get_visual_bounds(root)
 
 
 ## Merged AABB of all MeshInstance3D descendants, expressed in `root`'s local space
@@ -833,7 +847,17 @@ func _regenerate_scatter() -> void:
 	_build_vegetation()
 	_build_path_npcs()
 	_stamp_world_objects()
+	# The old vine links pointed at the just-freed plants; regrow them on the new scatter.
+	_rebuild_vine_links()
 	world_built.emit()
+
+
+## Asks the VineSystem sibling (when present) to regrow its links over the current
+## scatter — after the initial build and after every regeneration.
+func _rebuild_vine_links() -> void:
+	var vine_system: Node = get_tree().get_first_node_in_group("vine_system")
+	if vine_system and vine_system.has_method("build_initial_links"):
+		vine_system.call("build_initial_links")
 
 
 ## Frees and forgets every node in a scatter list (vegetation or path NPCs), so it can be rebuilt

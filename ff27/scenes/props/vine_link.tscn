@@ -1,0 +1,94 @@
+[gd_scene load_steps=7 format=3 uid="uid://vine_link_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Script" path="res://ff27/scripts/vine_link.gd" id="2"]
+
+[sub_resource type="ShaderMaterial" id="stalk_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.24, 0.4, 0.18, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="CylinderMesh" id="stalk_mesh"]
+radial_segments = 6
+top_radius = 0.06
+bottom_radius = 0.06
+height = 1.0
+
+[sub_resource type="ShaderMaterial" id="fruit_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.75, 0.45, 0.2, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="fruit_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.11
+height = 0.22
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 3.0
+
+[node name="VineLink" type="StaticBody3D"]
+collision_layer = 0
+script = ExtResource("2")
+
+[node name="Stalk" type="MeshInstance3D" parent="."]
+material_override = SubResource("stalk_mat")
+mesh = SubResource("stalk_mesh")
+
+[node name="Fruit" type="Node3D" parent="."]
+
+[node name="Fruit1" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit2" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit3" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit4" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit5" type="MeshInstance3D" parent="Fruit"]
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2
