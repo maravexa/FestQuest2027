@@ -1173,7 +1173,7 @@ func _on_match_ended(result: String) -> void:
 		_opponent_guild,
 		match_manager.current_turn,
 		match_manager.board_state,
-		match_manager.match_stats,
+		match_manager.get_match_stats(),
 		doubloons_won,
 		is_campaign_mode,
 		campaign_tier,

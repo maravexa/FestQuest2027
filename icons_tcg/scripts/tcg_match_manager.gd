@@ -112,48 +112,14 @@ var _turn_time_left: float = 0.0
 ## True while the clock is actively counting down (reset each turn, cleared once it forces an end).
 var _turn_timing_active: bool = false
 
-## Match statistics for post-game display.
-var match_stats: Dictionary = {
-	"player_damage_dealt": 0,
-	"opponent_damage_dealt": 0,
-	"player_creatures_spawned": 0,
-	"opponent_creatures_spawned": 0,
-	"player_specials_used": 0,
-	"opponent_specials_used": 0,
-	"total_turns": 0,
-	# Lifetime-stat detail (folded into StatsMgr at match end). Damage broken out by
-	# ElementType (enum int) and creatures slain broken out by Rarity / CardClass (enum int),
-	# split into the player's kills (enemy) and the player's losses (ally).
-	"player_damage_by_element": {},
-	"opponent_damage_by_element": {},
-	"enemy_slain_by_rarity": {},
-	"enemy_slain_by_class": {},
-	"ally_slain_by_rarity": {},
-	"ally_slain_by_class": {},
-	# Elemental effects applied (by ElementType int): inflicted on enemies vs taken by the player.
-	"elements_inflicted": {},
-	"elements_taken": {},
-	# Creatures raised from a graveyard, split into the player's own raises (ally) and the
-	# opponent's raises (enemy), each broken out by Rarity / CardClass int — mirrors slain.
-	"enemy_resurrected_by_rarity": {},
-	"enemy_resurrected_by_class": {},
-	"ally_resurrected_by_rarity": {},
-	"ally_resurrected_by_class": {},
-	# Total HP healed onto the player's own creatures, and total HP damage the player's own
-	# creatures prevented through resistances/immunities.
-	"player_healing": 0,
-	"player_damage_resisted": 0,
-	# Gear the player equipped, keyed by gear subclass (lower-case string → count).
-	"gear_equipped_by_subclass": {},
-	# Dodges, stuns (in turns lost), and gear steals, each split into the player's side (self)
-	# and the opponent's side (enemy). See the Special section of the Stats screen.
-	"dodges_self": 0,
-	"dodges_enemy": 0,
-	"stuns_self": 0,
-	"stuns_enemy": 0,
-	"steals_self": 0,
-	"steals_enemy": 0,
-}
+## Match statistics for post-game display (typed; see TCGMatchStats).
+var stats: TCGMatchStats = TCGMatchStats.new()
+
+## Dictionary snapshot of the match statistics, with the legacy key spelling.
+## External consumers (post-game screen, StatsMgr fold, tournament flow, LAN
+## conclude payload) read through here — never reach into `stats` directly.
+func get_match_stats() -> Dictionary:
+	return stats.to_dict()
 
 # ---------------------------------------------------------------------------
 # Waiting for player input
@@ -194,36 +160,7 @@ func setup_match(
 	is_player_turn = player_goes_first
 	active_spawn_points = 0
 	active_specials_played = 0
-	match_stats = {
-		"player_damage_dealt": 0,
-		"opponent_damage_dealt": 0,
-		"player_creatures_spawned": 0,
-		"opponent_creatures_spawned": 0,
-		"player_specials_used": 0,
-		"opponent_specials_used": 0,
-		"total_turns": 0,
-		"player_damage_by_element": {},
-		"opponent_damage_by_element": {},
-		"enemy_slain_by_rarity": {},
-		"enemy_slain_by_class": {},
-		"ally_slain_by_rarity": {},
-		"ally_slain_by_class": {},
-		"elements_inflicted": {},
-		"elements_taken": {},
-		"enemy_resurrected_by_rarity": {},
-		"enemy_resurrected_by_class": {},
-		"ally_resurrected_by_rarity": {},
-		"ally_resurrected_by_class": {},
-		"player_healing": 0,
-		"player_damage_resisted": 0,
-		"gear_equipped_by_subclass": {},
-		"dodges_self": 0,
-		"dodges_enemy": 0,
-		"stuns_self": 0,
-		"stuns_enemy": 0,
-		"steals_self": 0,
-		"steals_enemy": 0,
-	}
+	stats = TCGMatchStats.new()
 
 	board_state = TCGBoardState.new()
 
@@ -317,7 +254,7 @@ func _begin_turn() -> void:
 		return
 
 	current_turn += 1
-	match_stats["total_turns"] = current_turn
+	stats.total_turns = current_turn
 	if current_turn > Constants.TCG_MAX_TURNS:
 		_end_match("defeat")
 		return
@@ -620,10 +557,7 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 		return false
 
 	# Tally the equip by gear subclass for the Special section of the Stats screen (player only).
-	var gear_subclass: String = gear_card.definition.subclass.to_lower()
-	if gear_subclass != "":
-		var by_subclass: Dictionary = match_stats["gear_equipped_by_subclass"]
-		by_subclass[gear_subclass] = int(by_subclass.get(gear_subclass, 0)) + 1
+	stats.record_gear_equipped(gear_card.definition.subclass.to_lower())
 
 	return true
 
@@ -661,7 +595,7 @@ func _do_spawn(
 		return false
 	hand.remove_at(hand_index)
 	active_spawn_points -= card.get_spawn_cost()
-	match_stats["player_creatures_spawned" if side else "opponent_creatures_spawned"] += 1
+	stats.record_spawn(side)
 	creature_spawned.emit(card, target_row, slot)
 	return true
 
@@ -764,7 +698,7 @@ func _resolve_special_play(
 	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
 	_count_resurrections(results)
 	# A Steal special is a steal performed by the casting side.
-	match_stats["steals_self" if side else "steals_enemy"] += int(results.get("stolen_gear_names", []).size())
+	stats.record_steals_for_side(side, int(results.get("stolen_gear_names", []).size()))
 
 	# Splash/chain visuals (e.g. Chain Lightning) — emit BEFORE any death so the primary
 	# target is still on the board when the UI captures arrow positions (mirrors Mara).
@@ -804,7 +738,7 @@ func _resolve_special_play(
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
-	match_stats["player_specials_used" if side else "opponent_specials_used"] += 1
+	stats.record_special_used(side)
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, results)
 	return results
@@ -1788,12 +1722,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	_record_resisted(target, resisted_total)
 
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
-	if attacker.controller_is_player:
-		match_stats["player_damage_dealt"] += dealt
-		_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
-	else:
-		match_stats["opponent_damage_dealt"] += dealt
-		_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
+	stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
 	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
 	var _active_ability: CardAbility = attacker.get_active_ability()
@@ -1967,12 +1896,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		splash_result["keyword_events"] = []
 
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
-		if attacker.controller_is_player:
-			match_stats["player_damage_dealt"] += dealt
-			_record_damage_by_element(match_stats["player_damage_by_element"], attack_element, dealt)
-		else:
-			match_stats["opponent_damage_dealt"] += dealt
-			_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
+		stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
 		# 50% chance to apply 1 element stack to adjacent target
 		if attack_element in Constants.STACKING_ELEMENTS and randf() < Constants.SPLASH_STACK_CHANCE:
@@ -2423,107 +2347,36 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	board_state.move_to_graveyard(card)
 	creature_killed.emit(card)
 
-## Folds a creature's death into the per-match slain tallies, once per creature. Opponent-
-## controlled deaths are the player's kills ("enemy"); player-controlled deaths are the player's
-## losses ("ally"). Each is bucketed by Rarity and by CardClass; only ICON / MINION are counted.
+# Thin delegates into TCGMatchStats — kept so the ~40 internal call sites
+# stay short; the tallying semantics live on the stats object.
+
 func _record_creature_slain(card: TCGCardInstance) -> void:
-	if card.slain_counted or card.definition == null:
-		return
-	var card_class: int = card.definition.card_class
-	if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
-		return
-	card.slain_counted = true
-	var rarity: int = card.definition.rarity
-	if card.controller_is_player:
-		_bump_stat(match_stats["ally_slain_by_rarity"], rarity)
-		_bump_stat(match_stats["ally_slain_by_class"], card_class)
-	else:
-		_bump_stat(match_stats["enemy_slain_by_rarity"], rarity)
-		_bump_stat(match_stats["enemy_slain_by_class"], card_class)
-
-## Adds positive damage to a {ElementType(int) → total} bucket. No-op for non-positive amounts.
-func _record_damage_by_element(bucket: Dictionary, element: Constants.ElementType, amount: int) -> void:
-	if amount <= 0:
-		return
-	bucket[int(element)] = int(bucket.get(int(element), 0)) + amount
-
-## Increments a {key(int) → count} bucket by one.
-func _bump_stat(bucket: Dictionary, key: int) -> void:
-	bucket[key] = int(bucket.get(key, 0)) + 1
+	stats.record_creature_slain(card)
 
 ## Single chokepoint for "an elemental effect landed on a creature": tallies it for the Stats
-## screen (by element, split into effects inflicted on enemies vs taken by the player) and then
-## emits element_stack_applied for the UI. Every stack application routes through here.
+## screen and then emits element_stack_applied for the UI. Every stack application routes
+## through here.
 func _emit_element_stack(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
-	if target.controller_is_player:
-		_bump_stat(match_stats["elements_taken"], int(element))
-	else:
-		_bump_stat(match_stats["elements_inflicted"], int(element))
+	stats.record_element_effect(target, element)
 	element_stack_applied.emit(target, element, new_count)
 
-## Records HP healed onto the player's own creatures (positive amounts only) toward lifetime
-## healing. No-op for the opponent's creatures or non-positive amounts.
 func _record_healing(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
-		match_stats["player_healing"] += amount
+	stats.record_healing(card, amount)
 
-## Records HP damage prevented by the player's own creatures' resistances/immunities (positive
-## amounts only) toward lifetime damage resisted. No-op for the opponent's creatures.
 func _record_resisted(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
-		match_stats["player_damage_resisted"] += amount
+	stats.record_resisted(card, amount)
 
-## Tallies creatures raised from a graveyard. A resolver result reports "resurrect" and lists the
-## raised creature(s) — now on the resurrector's board — in targets_hit. Each raised creature is
-## bucketed by Rarity and CardClass and split by side: a player-controlled raise is the player's
-## own ("ally"); an opponent-controlled raise is the opponent's ("enemy"). Mirrors slain tallies.
 func _count_resurrections(results: Dictionary) -> void:
-	if results.get("special_effect", "") != "resurrect":
-		return
-	for hit: Dictionary in results.get("targets_hit", []):
-		var creature: TCGCardInstance = hit.get("creature")
-		if creature == null or creature.definition == null:
-			continue
-		var card_class: int = creature.definition.card_class
-		if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
-			continue
-		if board_state.find_card_position(creature).is_empty():
-			continue
-		var rarity: int = creature.definition.rarity
-		if creature.controller_is_player:
-			_bump_stat(match_stats["ally_resurrected_by_rarity"], rarity)
-			_bump_stat(match_stats["ally_resurrected_by_class"], card_class)
-		else:
-			_bump_stat(match_stats["enemy_resurrected_by_rarity"], rarity)
-			_bump_stat(match_stats["enemy_resurrected_by_class"], card_class)
+	stats.count_resurrections(results, board_state)
 
-## Records a dodge for the Stats screen. A player-controlled dodger counts as "self"; an
-## opponent-controlled dodger counts as "enemy".
 func _record_dodge(dodger: TCGCardInstance) -> void:
-	if dodger != null and dodger.controller_is_player:
-		match_stats["dodges_self"] += 1
-	else:
-		match_stats["dodges_enemy"] += 1
+	stats.record_dodge(dodger)
 
-## Records a stun for the Stats screen, measured in turns lost. A player-controlled victim counts
-## as "self"; an opponent-controlled victim counts as "enemy".
 func _record_stun(victim: TCGCardInstance, turns: int = 1) -> void:
-	if turns <= 0:
-		return
-	if victim != null and victim.controller_is_player:
-		match_stats["stuns_self"] += turns
-	else:
-		match_stats["stuns_enemy"] += turns
+	stats.record_stun(victim, turns)
 
-## Records a gear steal for the Stats screen. A player-controlled thief counts as "self"; an
-## opponent-controlled thief counts as "enemy".
 func _record_steal(thief: TCGCardInstance, count: int = 1) -> void:
-	if count <= 0:
-		return
-	if thief != null and thief.controller_is_player:
-		match_stats["steals_self"] += count
-	else:
-		match_stats["steals_enemy"] += count
+	stats.record_steal(thief, count)
 
 func _cleanup_dead_creatures() -> void:
 	for is_player: bool in [true, false]:

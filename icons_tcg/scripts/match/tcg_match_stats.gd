@@ -1,0 +1,245 @@
+## TCGMatchStats — typed per-match statistics for post-game display and
+## lifetime-stat folding. Replaces the untyped match_stats Dictionary that
+## lived on TCGMatchManager: every counter is a typed field with a recording
+## method, and to_dict() reproduces the exact legacy key spelling for the
+## Dictionary consumers (StatsMgr.record_match_stats, PostGameController,
+## the LAN conclude payload, and _flip_stats_for_player's player_/opponent_
+## key-prefix swap).
+class_name TCGMatchStats
+extends RefCounted
+
+var player_damage_dealt: int = 0
+var opponent_damage_dealt: int = 0
+var player_creatures_spawned: int = 0
+var opponent_creatures_spawned: int = 0
+var player_specials_used: int = 0
+var opponent_specials_used: int = 0
+var total_turns: int = 0
+# Lifetime-stat detail (folded into StatsMgr at match end). Damage broken out
+# by ElementType (enum int) and creatures slain broken out by Rarity /
+# CardClass (enum int), split into the player's kills (enemy) and losses (ally).
+var player_damage_by_element: Dictionary = {}
+var opponent_damage_by_element: Dictionary = {}
+var enemy_slain_by_rarity: Dictionary = {}
+var enemy_slain_by_class: Dictionary = {}
+var ally_slain_by_rarity: Dictionary = {}
+var ally_slain_by_class: Dictionary = {}
+# Elemental effects applied (by ElementType int): inflicted on enemies vs taken by the player.
+var elements_inflicted: Dictionary = {}
+var elements_taken: Dictionary = {}
+# Creatures raised from a graveyard, split and bucketed like the slain tallies.
+var enemy_resurrected_by_rarity: Dictionary = {}
+var enemy_resurrected_by_class: Dictionary = {}
+var ally_resurrected_by_rarity: Dictionary = {}
+var ally_resurrected_by_class: Dictionary = {}
+# Total HP healed onto the player's own creatures, and total HP damage the
+# player's own creatures prevented through resistances/immunities.
+var player_healing: int = 0
+var player_damage_resisted: int = 0
+# Gear the player equipped, keyed by gear subclass (lower-case string → count).
+var gear_equipped_by_subclass: Dictionary = {}
+# Dodges, stuns (in turns lost), and gear steals, split into the player's
+# side (self) and the opponent's side (enemy).
+var dodges_self: int = 0
+var dodges_enemy: int = 0
+var stuns_self: int = 0
+var stuns_enemy: int = 0
+var steals_self: int = 0
+var steals_enemy: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Recording
+# ---------------------------------------------------------------------------
+
+## Records landed damage: side total plus the per-element bucket.
+func record_damage_dealt(attacker_is_player: bool, element: Constants.ElementType, dealt: int) -> void:
+	if attacker_is_player:
+		player_damage_dealt += dealt
+		_record_damage_by_element(player_damage_by_element, element, dealt)
+	else:
+		opponent_damage_dealt += dealt
+		_record_damage_by_element(opponent_damage_by_element, element, dealt)
+
+
+## Records a creature spawn for the given side (true = player).
+func record_spawn(side: bool) -> void:
+	if side:
+		player_creatures_spawned += 1
+	else:
+		opponent_creatures_spawned += 1
+
+
+## Records a special card play for the given side (true = player).
+func record_special_used(side: bool) -> void:
+	if side:
+		player_specials_used += 1
+	else:
+		opponent_specials_used += 1
+
+
+## Records gear steals attributed directly to a side (e.g. Steal specials).
+func record_steals_for_side(side: bool, count: int) -> void:
+	if count <= 0:
+		return
+	if side:
+		steals_self += count
+	else:
+		steals_enemy += count
+
+
+## Folds a creature's death into the per-match slain tallies, once per
+## creature. Opponent-controlled deaths are the player's kills ("enemy");
+## player-controlled deaths are the player's losses ("ally"). Bucketed by
+## Rarity and CardClass; only ICON / MINION are counted.
+func record_creature_slain(card: TCGCardInstance) -> void:
+	if card.slain_counted or card.definition == null:
+		return
+	var card_class: int = card.definition.card_class
+	if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
+		return
+	card.slain_counted = true
+	var rarity: int = card.definition.rarity
+	if card.controller_is_player:
+		_bump(ally_slain_by_rarity, rarity)
+		_bump(ally_slain_by_class, card_class)
+	else:
+		_bump(enemy_slain_by_rarity, rarity)
+		_bump(enemy_slain_by_class, card_class)
+
+
+## Tallies creatures raised from a graveyard. A resolver result reports
+## "resurrect" and lists the raised creature(s) — now on the resurrector's
+## board — in targets_hit. Bucketed by Rarity and CardClass and split by
+## side, mirroring the slain tallies. board_state is needed to confirm the
+## raised creature actually landed on the board.
+func count_resurrections(results: Dictionary, board_state: TCGBoardState) -> void:
+	if results.get("special_effect", "") != "resurrect":
+		return
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null or creature.definition == null:
+			continue
+		var card_class: int = creature.definition.card_class
+		if card_class != Constants.CardClass.ICON and card_class != Constants.CardClass.MINION:
+			continue
+		if board_state.find_card_position(creature).is_empty():
+			continue
+		var rarity: int = creature.definition.rarity
+		if creature.controller_is_player:
+			_bump(ally_resurrected_by_rarity, rarity)
+			_bump(ally_resurrected_by_class, card_class)
+		else:
+			_bump(enemy_resurrected_by_rarity, rarity)
+			_bump(enemy_resurrected_by_class, card_class)
+
+
+## Tallies an elemental effect landing on a creature: inflicted on enemies vs
+## taken by the player, keyed by ElementType int.
+func record_element_effect(target: TCGCardInstance, element: Constants.ElementType) -> void:
+	if target.controller_is_player:
+		_bump(elements_taken, int(element))
+	else:
+		_bump(elements_inflicted, int(element))
+
+
+## Records HP healed onto the player's own creatures (positive amounts only)
+## toward lifetime healing. No-op for the opponent's creatures.
+func record_healing(card: TCGCardInstance, amount: int) -> void:
+	if amount > 0 and card.controller_is_player:
+		player_healing += amount
+
+
+## Records HP damage prevented by the player's own creatures' resistances /
+## immunities (positive amounts only). No-op for the opponent's creatures.
+func record_resisted(card: TCGCardInstance, amount: int) -> void:
+	if amount > 0 and card.controller_is_player:
+		player_damage_resisted += amount
+
+
+## Tallies a player gear equip by subclass for the Stats screen (player only).
+func record_gear_equipped(gear_subclass: String) -> void:
+	if gear_subclass == "":
+		return
+	gear_equipped_by_subclass[gear_subclass] = int(gear_equipped_by_subclass.get(gear_subclass, 0)) + 1
+
+
+## Records a dodge. A player-controlled dodger counts as "self".
+func record_dodge(dodger: TCGCardInstance) -> void:
+	if dodger != null and dodger.controller_is_player:
+		dodges_self += 1
+	else:
+		dodges_enemy += 1
+
+
+## Records a stun, measured in turns lost. A player-controlled victim counts as "self".
+func record_stun(victim: TCGCardInstance, turns: int = 1) -> void:
+	if turns <= 0:
+		return
+	if victim != null and victim.controller_is_player:
+		stuns_self += turns
+	else:
+		stuns_enemy += turns
+
+
+## Records a gear steal. A player-controlled thief counts as "self".
+func record_steal(thief: TCGCardInstance, count: int = 1) -> void:
+	if count <= 0:
+		return
+	if thief != null and thief.controller_is_player:
+		steals_self += count
+	else:
+		steals_enemy += count
+
+
+# ---------------------------------------------------------------------------
+# Export
+# ---------------------------------------------------------------------------
+
+## Snapshot as a Dictionary with the exact legacy key spelling. Consumed by
+## StatsMgr, PostGameController, and serialized into the LAN conclude payload
+## (where _flip_stats_for_player swaps the player_/opponent_ prefixes and
+## _self/_enemy suffixes — key names must never drift).
+func to_dict() -> Dictionary:
+	return {
+		"player_damage_dealt": player_damage_dealt,
+		"opponent_damage_dealt": opponent_damage_dealt,
+		"player_creatures_spawned": player_creatures_spawned,
+		"opponent_creatures_spawned": opponent_creatures_spawned,
+		"player_specials_used": player_specials_used,
+		"opponent_specials_used": opponent_specials_used,
+		"total_turns": total_turns,
+		"player_damage_by_element": player_damage_by_element,
+		"opponent_damage_by_element": opponent_damage_by_element,
+		"enemy_slain_by_rarity": enemy_slain_by_rarity,
+		"enemy_slain_by_class": enemy_slain_by_class,
+		"ally_slain_by_rarity": ally_slain_by_rarity,
+		"ally_slain_by_class": ally_slain_by_class,
+		"elements_inflicted": elements_inflicted,
+		"elements_taken": elements_taken,
+		"enemy_resurrected_by_rarity": enemy_resurrected_by_rarity,
+		"enemy_resurrected_by_class": enemy_resurrected_by_class,
+		"ally_resurrected_by_rarity": ally_resurrected_by_rarity,
+		"ally_resurrected_by_class": ally_resurrected_by_class,
+		"player_healing": player_healing,
+		"player_damage_resisted": player_damage_resisted,
+		"gear_equipped_by_subclass": gear_equipped_by_subclass,
+		"dodges_self": dodges_self,
+		"dodges_enemy": dodges_enemy,
+		"stuns_self": stuns_self,
+		"stuns_enemy": stuns_enemy,
+		"steals_self": steals_self,
+		"steals_enemy": steals_enemy,
+	}
+
+
+## Adds positive damage to a {ElementType(int) → total} bucket.
+static func _record_damage_by_element(bucket: Dictionary, element: Constants.ElementType, amount: int) -> void:
+	if amount <= 0:
+		return
+	bucket[int(element)] = int(bucket.get(int(element), 0)) + amount
+
+
+## Increments a {key(int) → count} bucket by one.
+static func _bump(bucket: Dictionary, key: int) -> void:
+	bucket[key] = int(bucket.get(key, 0)) + 1
