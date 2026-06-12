@@ -1443,13 +1443,10 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	var element: Constants.ElementType = attacker.get_active_element()
 	var raw: int = attacker.get_effective_attack()
 
-	# Steps 4-5: attacker offensive modifiers
-	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		raw = int(ceil(float(raw) * Constants.DMG_MULT_UNDEAD_BANE))
-	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		raw = int(ceil(float(raw) * Constants.DMG_MULT_BEAST_WHISPERER))
-	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		raw += Constants.DMG_BONUS_BOUNTY_HUNTER
+	# Steps 4-5: attacker offensive modifiers — shared with the commit path
+	# via DamagePipeline; this preview context discards the keyword events.
+	var scratch_events: Array[Dictionary] = []
+	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
 
 	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
 	# amount is capped at the target's missing HP to match _resolve_heal_attack.
@@ -1543,27 +1540,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# result so the UI can float "resist" text alongside the damage number.
 	var resisted_total: int = 0
 
-	# Step 4: UNDEAD_BANE — +50% damage to undead
-	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		effective_damage = int(ceil(float(effective_damage) * Constants.DMG_MULT_UNDEAD_BANE))
-		keyword_events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
-
-	# Step 4b: BEAST_WHISPERER — +50% damage to Beasts
-	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		effective_damage = int(ceil(float(effective_damage) * Constants.DMG_MULT_BEAST_WHISPERER))
-		keyword_events.append({"keyword": "BEAST_WHISPERER", "text": "BEAST_WHISPERER: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
-
-	# Step 5: BOUNTY_HUNTER — +1 damage to Icons
-	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		effective_damage += Constants.DMG_BONUS_BOUNTY_HUNTER
-		keyword_events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
-
-	# Step 6: HIGH_HEAT — target resists fire (50% damage, floored)
-	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
-		var before_high_heat: int = effective_damage
-		effective_damage = int(effective_damage * Constants.RESIST_MULT_HIGH_HEAT)
-		resisted_total += before_high_heat - effective_damage
-		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
+	# Steps 4-5: attacker offensive modifiers (UNDEAD_BANE / BEAST_WHISPERER /
+	# BOUNTY_HUNTER) — shared with preview_attack via DamagePipeline.
+	effective_damage = DamagePipeline.offense_modifiers(attacker, target, effective_damage, keyword_events)
 
 	# Step 7: POISON — ROTBORN transmutes the hit into healing; other UNDEAD are immune (zero
 	# damage, no stacks). Poison only affects the living.
@@ -1605,12 +1584,6 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		attack_resolved.emit(attacker, target, immune_result)
 		return
 
-	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
-	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		var before_undead_phys: int = effective_damage
-		effective_damage = int(effective_damage * Constants.RESIST_MULT_UNDEAD_PHYSICAL)
-		resisted_total += before_undead_phys - effective_damage
-
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
 	# a friendly OR enemy creature during combat) but, instead of healing, it strips negative
 	# token stacks. Intercept before the HEAL branches so no heal/damage is applied.
@@ -1641,72 +1614,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		effective_damage = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
-	# Step 8d: RESIST — elemental: reduce incoming damage if the attack element matches the creature's
-	# resist element (e.g. "Resist Storm", or "50% Physical Resistance" on a physical hit, melee or
-	# ranged). Works for RESIST from creature abilities and from equipped gear.
-	var resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST")
-	if resist_ability != null and resist_ability.element == attack_element and effective_damage > 0:
-		var reduced: int = int(effective_damage * (1.0 - resist_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%.0f%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			Constants.ElementType.keys()[attack_element],
-			resist_ability.resist_percent * 100.0,
-			effective_damage, reduced,
-		]})
-		resisted_total += effective_damage - reduced
-		effective_damage = reduced
-
-	# Step 8d-ter: RESIST_ALL — flat all-element damage reduction (e.g. Enchanted Earth Corset's "50%
-	# damage resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY
-	# element by resist_percent. Works for RESIST_ALL from creature abilities and equipped gear.
-	var resist_all_ability: CardAbility = _find_keyword_ability(target, &"RESIST_ALL")
-	if resist_all_ability != null and effective_damage > 0:
-		var ra_reduced: int = int(effective_damage * (1.0 - resist_all_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
-			target.definition.card_name,
-			resist_all_ability.resist_percent * 100.0,
-			effective_damage, ra_reduced,
-		]})
-		resisted_total += effective_damage - ra_reduced
-		effective_damage = ra_reduced
-
-	# Step 8d-bis: RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved") — halve melee attacks of
-	# ANY element, and only melee: ranged/spell hits and specials pass through. This is the fix for the
-	# old conflation where the melee-halve was modelled as a physical-ELEMENT RESIST and so wrongly
-	# reduced ranged physical hits too.
-	var melee_resist_ability: CardAbility = _find_keyword_ability(target, &"RESIST_MELEE")
-	if melee_resist_ability != null and _is_melee_attack(attacker) and effective_damage > 0:
-		var mr_reduced: int = int(effective_damage * (1.0 - melee_resist_ability.resist_percent))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%.0f%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			melee_resist_ability.resist_percent * 100.0,
-			effective_damage, mr_reduced,
-		]})
-		resisted_total += effective_damage - mr_reduced
-		effective_damage = mr_reduced
-
-	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
-	# Stack immunity for these elements is enforced separately in apply_element_stack().
-	if target.has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS and effective_damage > 0:
-		var antidote_reduced: int = int(effective_damage * Constants.RESIST_MULT_ANTIDOTE)
-		keyword_events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
-			target.definition.card_name,
-			Constants.ElementType.keys()[attack_element],
-			effective_damage, antidote_reduced,
-		]})
-		resisted_total += effective_damage - antidote_reduced
-		effective_damage = antidote_reduced
-
-	# Step 8f: Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
-	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and effective_damage > 0:
-		var resist_reduced: int = int(effective_damage * (1.0 - target.damage_resist_buff_pct))
-		keyword_events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
-			target.definition.card_name,
-			target.damage_resist_buff_pct * 100.0,
-			effective_damage, resist_reduced,
-		]})
-		resisted_total += effective_damage - resist_reduced
-		effective_damage = resist_reduced
+	# Steps 6 + 8 + 8d-8f: target-side resistance chain (HIGH_HEAT, undead
+	# physical, RESIST, RESIST_ALL, RESIST_MELEE, ANTIDOTE, resist buff) —
+	# shared with previews/specials via DamagePipeline. The immunity early
+	# returns above pre-empt it entirely.
+	var defense: Dictionary = DamagePipeline.defense_modifiers(
+		target, attack_element, effective_damage, _is_melee_attack(attacker), keyword_events
+	)
+	resisted_total += int(defense["resisted"])
+	effective_damage = int(defense["damage"])
 
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
