@@ -721,9 +721,16 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+	# Mineral rocks yield their ore / gem instead of the pickaxe's default stone.
+	var yield_override: String = String(entry.get("yield_item", ""))
+	if yield_override != "":
+		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
 	if ephemeral:
 		inst.set_meta(WORLD_OBJECT_ID_META, -1)
 	_anchor_to_ground(inst, pos)
+	# Rocks get their faceted mesh (and mineral blob tint) from the shared builder —
+	# after anchoring, so the mesh variant can derive from the final position.
+	RockMeshBuilder.dress(inst, entry)
 	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
 	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)

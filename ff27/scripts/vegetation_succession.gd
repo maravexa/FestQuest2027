@@ -66,9 +66,10 @@ const MASK_MIN: float = 0.05
 
 ## Layer-competition occupancy: per BUCKET_SIZE×BUCKET_SIZE world-unit bucket, at most
 ## LAYER_BUCKET_CAPS[layer] plants of that layer may stand (all of the layer's species
-## compete for those slots). Trees cap low (big, spaced out); grass caps high.
+## compete for those slots). Trees cap low (big, spaced out); grass caps high. The last
+## entry is the minerals layer (rocks + ore / gem rocks) — sparse, like trees.
 const BUCKET_SIZE: float = 16.0
-const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6]
+const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6, 3]
 
 ## Hard ceiling on the simulated plant count — the scattered-vegetation share of the
 ## instances/map budget (mushroom placements, NPCs and vine links sit on top). Raised

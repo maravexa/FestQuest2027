@@ -25,21 +25,23 @@
 ## painted terrain masks.
 class_name ZoneProfiles
 
-## The 8 vegetation layers, in canonical order. Multiple species may share a layer
+## The 9 scatter layers, in canonical order. Multiple species may share a layer
 ## (bush + berry bush); they compete for the layer's local capacity, so whichever
 ## saturates an area first locks the other out of it.
 const LAYER_TALL_TREES: int = 0    # canopy trees; drop nut pickups when fully grown
 const LAYER_FRUIT_TREES: int = 1   # short fruit trees, harvested like bushes
-const LAYER_BUSHES: int = 2        # bushes + berry bushes (and the rocks that read as scrub)
+const LAYER_BUSHES: int = 2        # bushes + berry bushes
 const LAYER_HERBS: int = 3         # small harvestable herbs
 const LAYER_FLOWERS: int = 4       # flowers
 const LAYER_VINES: int = 5         # vines — grow ON layer 0–2 plants, not from the ground
 const LAYER_GRASS: int = 6         # grass tufts, harvested for grain
 const LAYER_FUNGUS: int = 7        # mushrooms
-const LAYER_COUNT: int = 8
+const LAYER_MINERALS: int = 8      # rocks + ore / gem rocks — mined, and they "grow" too
+const LAYER_COUNT: int = 9
 
 const LAYER_NAMES: Array[String] = [
 	"Tall Trees", "Fruit Trees", "Bushes", "Herbs", "Flowers", "Vines", "Grass", "Fungus",
+	"Minerals",
 ]
 
 ## The pseudo-species id used by LAYER_VINES entries. Vines have no ground-scattered

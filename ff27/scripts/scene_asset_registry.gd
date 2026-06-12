@@ -101,6 +101,11 @@ const HARVEST_KIND_META: StringName = &"harvest_kind"
 ## instance, so re-anchoring after terrain edits keeps the object sunk by the same amount.
 const PIN_OFFSET_META: StringName = &"pin_offset"
 
+## Meta key carrying a PROP's per-object harvest yield item (from its entry's yield_item
+## field). When set, the harvest tools grant THIS item instead of the tool's own
+## yield_item — how an ore rock mined with the pickaxe yields iron_ore rather than stone.
+const YIELD_ITEM_META: StringName = &"yield_item"
+
 ## Meta key recording a scattered plant's current size multiplier (its "age"). Stamped at
 ## spawn with the randomised starting size, then advanced by VegetationGrowth as the plant
 ## slowly grows toward full size. Harvest yields scale with it: bigger vegetation gives more.
@@ -139,7 +144,26 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
-	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE},
+	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true},
+	# Mineral rocks — the base rock body with ore nuggets / cut gems embedded in it. All
+	# share one scene; RockMeshBuilder.dress() (called by every spawn seam) assigns the
+	# faceted rock mesh and tints the blobs from mineral_color (gem_cut switches the blob
+	# mesh from nugget to crystal). Mined with the pickaxe like the base rock, but their
+	# yield_item overrides the tool's: an ore rock yields its ore, a gem rock its gem.
+	# Scattered by each biome's minerals layer (ZoneProfiles.LAYER_MINERALS).
+	{"id": &"rock_ore_iron", "name": "Iron Ore Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "iron_ore", "mineral_color": Color(0.48, 0.36, 0.32)},
+	{"id": &"rock_ore_copper", "name": "Copper Ore Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "copper_ore", "mineral_color": Color(0.72, 0.45, 0.25)},
+	{"id": &"rock_ore_tin", "name": "Tin Ore Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "tin_ore", "mineral_color": Color(0.66, 0.67, 0.7)},
+	{"id": &"rock_ore_silver", "name": "Silver Ore Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "silver_ore", "mineral_color": Color(0.85, 0.87, 0.92)},
+	{"id": &"rock_ore_gold", "name": "Gold Ore Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "gold_ore", "mineral_color": Color(0.95, 0.78, 0.2)},
+	{"id": &"rock_gem_quartz", "name": "Quartz Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "quartz", "gem_cut": true, "mineral_color": Color(0.88, 0.85, 0.8)},
+	{"id": &"rock_gem_amethyst", "name": "Amethyst Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "amethyst", "gem_cut": true, "mineral_color": Color(0.6, 0.3, 0.85)},
+	{"id": &"rock_gem_onyx", "name": "Onyx Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "onyx", "gem_cut": true, "mineral_color": Color(0.12, 0.1, 0.14)},
+	{"id": &"rock_gem_emerald", "name": "Emerald Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "emerald", "gem_cut": true, "mineral_color": Color(0.1, 0.75, 0.35)},
+	{"id": &"rock_gem_ruby", "name": "Ruby Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "ruby", "gem_cut": true, "mineral_color": Color(0.85, 0.1, 0.2)},
+	{"id": &"rock_gem_sapphire", "name": "Sapphire Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "sapphire", "gem_cut": true, "mineral_color": Color(0.15, 0.3, 0.9)},
+	{"id": &"rock_gem_opal", "name": "Opal Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "opal", "gem_cut": true, "mineral_color": Color(0.9, 0.75, 0.85)},
+	{"id": &"rock_gem_diamond", "name": "Diamond Rock", "scene": "res://ff27/scenes/props/rock_mineral.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true, "yield_item": "diamond", "gem_cut": true, "mineral_color": Color(0.92, 0.97, 1.0)},
 	{"id": &"bench", "name": "Bench", "scene": "res://ff27/scenes/props/bench.tscn", "scale": 1.0},
 	{"id": &"market_stall", "name": "Market Stall", "scene": "res://ff27/scenes/props/market_stall.tscn", "scale": 1.0},
 	{"id": &"lantern_post", "name": "Lantern Post", "scene": "res://ff27/scenes/props/lantern_post.tscn", "scale": 1.0},
