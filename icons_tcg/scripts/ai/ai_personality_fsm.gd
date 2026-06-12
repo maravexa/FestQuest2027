@@ -30,8 +30,8 @@ static func check_flip(
 	if condition == null:
 		return current_mode
 
-	# Evaluate the board condition.
-	var triggered: bool = _evaluate_condition(condition, board_state)
+	# Evaluate the board condition — semantics live on BoardCondition itself.
+	var triggered: bool = condition.evaluate(board_state)
 
 	if triggered and current_mode == personality.mode:
 		# Flip to secondary.
@@ -41,29 +41,3 @@ static func check_flip(
 		return personality.mode
 
 	return current_mode
-
-## Evaluates a BoardCondition against the TCGBoardState.
-static func _evaluate_condition(condition: BoardCondition, board_state: TCGBoardState) -> bool:
-	var is_self: bool = (condition.target == "self")
-	# "self" = AI side = not player.
-	var side: bool = not is_self  # is_player perspective
-
-	match condition.condition_type:
-		&"hp_below":
-			var total_hp: int = board_state.get_total_board_hp(not side)
-			return float(total_hp) < condition.threshold
-		&"cards_remaining":
-			var count: int = board_state.get_board_count(not side)
-			return float(count) <= condition.threshold
-		&"score_delta":
-			var own_adv: float = AIEvaluator.evaluate_board_advantage(board_state, not side)
-			if is_self:
-				return own_adv < condition.threshold
-			else:
-				return own_adv > condition.threshold
-		&"board_count_above":
-			var count: int = board_state.get_board_count(not side)
-			return float(count) >= condition.threshold
-		_:
-			push_warning("AIPersonalityFSM: unknown condition type '%s'" % condition.condition_type)
-			return false

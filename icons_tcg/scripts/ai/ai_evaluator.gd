@@ -3,6 +3,17 @@
 class_name AIEvaluator
 extends RefCounted
 
+## Threat score shared by target selection, board evaluation, and special
+## targeting: attack weighted double relative to remaining HP. Single source
+## of truth — this formula was previously copy-pasted in three places.
+static func calculate_threat_score(
+	creature: TCGCardInstance,
+	attack_weight: float = 2.0,
+	hp_weight: float = 1.0
+) -> float:
+	return float(creature.get_effective_attack()) * attack_weight + float(creature.current_hp) * hp_weight
+
+
 ## Evaluates the overall board advantage for a given side.
 ## Positive = advantage, negative = disadvantage.
 ## Accounts for creature state (sleeping creatures contribute less).
@@ -15,7 +26,7 @@ static func evaluate_board_advantage(board_state: TCGBoardState, is_player_persp
 static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float:
 	var total: float = 0.0
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
-		var card_score: float = float(card.get_effective_attack()) * 2.0 + float(card.current_hp)
+		var card_score: float = calculate_threat_score(card)
 		# Creature state modifiers
 		match card.creature_state:
 			Constants.CreatureState.PORTAL:
@@ -44,26 +55,22 @@ static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float
 	return total
 
 ## Evaluates a single card's value given the board state and personality mode.
-## Considers summoning sickness and spawn cost.
+## Considers summoning sickness and spawn cost. Per-mode weights come from
+## the AIPersonalityProfile registry.
 static func evaluate_card_value(
 	card: TCGCardInstance,
 	board_state: TCGBoardState,
 	mode: Constants.AIPersonalityMode
 ) -> float:
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(mode)
 	var base: float = float(card.current_attack + card.current_defense + card.current_hp) / 3.0
 
-	match mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			base += float(card.current_attack) * 1.5
-		Constants.AIPersonalityMode.DEFENSIVE:
-			base += float(card.current_defense + card.current_hp) * 0.8
-		Constants.AIPersonalityMode.CONTROL:
-			base += float(card.current_defense) * 0.5
-		Constants.AIPersonalityMode.ATTRITION:
-			base += float(card.current_hp) * 1.0
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			var enemy_count: int = board_state.get_board_count(not card.controller_is_player)
-			base += float(enemy_count) * 2.0
+	base += float(card.current_attack) * profile.value_attack_weight
+	base += float(card.current_defense) * profile.value_defense_weight
+	base += float(card.current_hp) * profile.value_hp_weight
+	if profile.value_enemy_count_weight != 0.0:
+		var enemy_count: int = board_state.get_board_count(not card.controller_is_player)
+		base += float(enemy_count) * profile.value_enemy_count_weight
 
 	# Speed contributes to combat turns
 	base += float(card.current_speed) * 1.0

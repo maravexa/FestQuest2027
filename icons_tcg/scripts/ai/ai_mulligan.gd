@@ -27,30 +27,14 @@ static func evaluate_hand(
 		kept.append(scored[i]["index"])
 	return kept
 
-## Scores a single card for mulligan evaluation based on personality mode.
-## Now considers spawn cost and summoning sickness.
+## Scores a single card for mulligan evaluation. Per-mode stat weights and the
+## ICON adjustment come from the AIPersonalityProfile registry; the
+## spawn-cost and card-class adjustments below are mode-independent.
 static func _score_card_for_mulligan(card: TCGCardInstance, mode: Constants.AIPersonalityMode) -> float:
-	var base: float = 0.0
-
-	match mode:
-		Constants.AIPersonalityMode.ALL_IN:
-			# Keep cheap minions for fast aggro. Penalize Icons (slow to activate).
-			base = float(card.current_attack) * 2.0 - float(card.current_hp) * 0.3
-		Constants.AIPersonalityMode.DEFENSIVE:
-			# Keep high-health defenders.
-			base = float(card.current_defense + card.current_hp) * 1.5
-		Constants.AIPersonalityMode.CONTROL:
-			# Prefer Icons (high value), tolerate sickness.
-			base = float(card.current_attack + card.current_defense * 2 + card.current_hp) / 3.0
-		Constants.AIPersonalityMode.ATTRITION:
-			# Balanced curve — favor mid-range stats.
-			var total: float = float(card.current_attack + card.current_defense + card.current_hp)
-			base = total / 3.0
-		Constants.AIPersonalityMode.COUNTERSTEAL:
-			# Keep utility cards, low-attack is fine. Penalize expensive spawns.
-			base = float(card.current_defense + card.current_hp) * 1.0 - float(card.current_attack) * 0.5
-		_:
-			base = float(card.current_attack + card.current_defense + card.current_hp) / 3.0
+	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(mode)
+	var base: float = float(card.current_attack) * profile.mull_attack_weight \
+		+ float(card.current_defense) * profile.mull_defense_weight \
+		+ float(card.current_hp) * profile.mull_hp_weight
 
 	# Spawn cost awareness: cheap cards are better for opening
 	var spawn_cost: int = card.get_spawn_cost()
@@ -62,11 +46,8 @@ static func _score_card_for_mulligan(card: TCGCardInstance, mode: Constants.AIPe
 	# Card class awareness
 	match card.definition.card_class:
 		Constants.CardClass.ICON:
-			# Icons have 2-turn sickness, penalize in aggressive modes
-			if mode == Constants.AIPersonalityMode.ALL_IN:
-				base -= 3.0
-			elif mode == Constants.AIPersonalityMode.CONTROL:
-				base += 2.0  # Control wants Icons
+			# Icons have 2-turn sickness — aggressive modes penalize, control rewards
+			base += profile.mull_icon_adjust
 		Constants.CardClass.GEAR:
 			# Gear needs creatures first — less useful in opening
 			base -= 1.5
