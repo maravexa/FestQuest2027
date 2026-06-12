@@ -159,9 +159,9 @@ is paused, so every number is live for the scene behind the menu. Three sections
   open, so meshes created earlier may need a scene reload to show. Closing the panel
   always resets the mode.
 
-## Build Mode (B hotkey)
+## Dev Menu (B hotkey)
 
-`BuildModeController` is a lightweight in-world editor toggled with **B**. The mouse is freed; **Tab** opens/closes the asset palette, left-click acts on the world. (Tab replaced the old right-click palette toggle so the sculpt tool's right-click can lower terrain — see below.) A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
+`BuildModeController` is the **Dev Menu** — an in-world editor toggled with **B**. (Renamed from "Build Menu" in the UI only: every internal identifier, meta key and save path keeps its `build_*` name, since those are save keys.) The mouse is freed; **Tab** opens/closes the asset palette, left-click acts on the world. (Tab replaced the old right-click palette toggle so the sculpt tool's right-click can lower terrain — see below.) A translucent ghost previews placement. Placements are persisted by "Save to Core": in the editor it authors the committable `res://ff27/data/build_layout.tres` (`BuildLayout` resource); at runtime it writes `user://build_mode_layout.json`. The user layout overrides the authored baseline on startup.
 
 ### Placement scale ( [ / ] )
 
@@ -173,15 +173,19 @@ Build mode no longer locks the view to a fixed angle. Because the cursor is free
 
 ### Ground-pinning on slopes & after terrain edits
 
-Placed objects are seated by `_anchor_to_ground`, which samples the terrain height across the object's whole footprint (a `FOOTPRINT_SAMPLES`² grid, via `TerrainGenerator.get_height_at`) and rests the object's bottom on the **highest** sampled height. This models a body settling under **gravity** that is also **buoyed** out of the ground: the highest point under the footprint is the first surface a falling object contacts (so a floating object is pulled down onto the ground) and is the point that must clear the surface for nothing to stay buried (so a submerged object is lifted back to the surface). Seating at the *lowest* point instead — the previous behaviour — let raised terrain bulge up through the object so it read as submerged, and left it floating over dug-out hollows; the highest-point rule fixes both. `get_height_at` bilinearly samples the *deformed* vertex grid (base elevation + live sculpt offsets), i.e. the exact surface that is drawn. After any sculpt/flatten edit the controller calls `_reanchor_all_placements(center, radius)` so every object over the edited patch re-settles onto the reshaped ground instead of clipping into it or floating. This covers **both** hand-placed build-mode objects (children of `_spawn_root`, stamped `ASSET_ID_META`) **and** the procedurally built default scenery (children of `WorldBuilder`, stamped `WORLD_OBJECT_ID_META` — trees, rocks, buildings, NPCs, terminals, …), so the default world reacts to terrain edits exactly like hand-placed props. Re-anchoring is culled to objects whose footprint overlaps the brush (an axis-aligned `center ± (radius + footprint half-extent)` test, exact for the flatten square and generous for the sculpt circle), so untouched parts of the map never shift and the cost stays bounded regardless of object count.
+Placed objects are seated by `_anchor_to_ground`, which samples the terrain height across the object's whole footprint (a `FOOTPRINT_SAMPLES`² grid, via `TerrainGenerator.get_height_at`) and rests the object's bottom on the **highest** sampled height. This models a body settling under **gravity** that is also **buoyed** out of the ground: the highest point under the footprint is the first surface a falling object contacts (so a floating object is pulled down onto the ground) and is the point that must clear the surface for nothing to stay buried (so a submerged object is lifted back to the surface). Seating at the *lowest* point instead — the previous behaviour — let raised terrain bulge up through the object so it read as submerged, and left it floating over dug-out hollows; the highest-point rule fixes both. `get_height_at` bilinearly samples the *deformed* vertex grid (base elevation + live sculpt offsets), i.e. the exact surface that is drawn. After any sculpt/flatten edit the controller calls `_reanchor_all_placements(center, radius)` so every object over the edited patch re-settles onto the reshaped ground instead of clipping into it or floating. This covers **both** hand-placed build-mode objects (children of `_spawn_root`, stamped `ASSET_ID_META`) **and** the procedurally built default scenery (children of `WorldBuilder`, stamped `WORLD_OBJECT_ID_META` — trees, rocks, buildings, NPCs, terminals, …), so the default world reacts to terrain edits exactly like hand-placed props. Re-anchoring is culled to objects whose footprint overlaps the brush (an axis-aligned `center ± (radius + footprint half-extent)` test, exact for the flatten square and generous for the sculpt circle), so untouched parts of the map never shift and the cost stays bounded regardless of object count. Assets can declare a `pin_offset` in the registry — how far they sink BELOW their computed seat (stamped as `PIN_OFFSET_META`, applied in both anchor chokepoints so sculpt re-anchoring keeps the sink). The portals carry 1.0 so their ring's lower arc buries and the membrane reaches the ground — nothing can walk underneath them any more; layouts saved before the offset existed re-anchor their pinned placements once on restore.
 
-### Palette tabs (Objects / Terrain / NPCs)
+### Palette tabs (Objects / Terrain / Harvest / NPCs / Travel / Zone / Performance)
 
-The Tab-toggled palette is a `TabContainer` with three tabs. Every cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
+The Tab-toggled palette is a `TabContainer`. Every asset cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
 
-- **Objects** — the props (barrel, trees, rock, bench, etc.).
-- **Terrain** — the Terrain Sculpt, Plane Normalizer, and Delete tools (`"category": &"terrain"`), plus dedicated **Ground Paint**, **Vegetation**, and **Paths** sections (see below). The tab content is a single scroll holding four labelled sections — *Sculpt Tools*, *Ground Paint*, *Vegetation*, and *Paths* — separated by dividers (`BuildModeController._wrap_terrain_scroll`); a cell files under Vegetation when `_is_vegetation`, Paths when `_is_path`, Ground Paint when `_is_paint`, otherwise under Sculpt Tools.
+- **Objects** — the props, sectioned by the registry's presentational `subtype` field: **Decorations** (barrel, bench, lantern post, …; the default), **Vegetation** (all the plants), and **Stone** (the rock).
+- **Terrain** — the Terrain Sculpt, Plane Normalizer, Smooth and Delete tools (`"category": &"terrain"`), plus dedicated **Ground Paint**, **Vegetation**, **Paths**, and **Zones** sections (see below); a cell files under Vegetation when `_is_vegetation`, Paths when `_is_path`, Zones when `_is_zone`, Ground Paint when `_is_paint`, otherwise under Sculpt Tools.
+- **Harvest** — the axe and pickaxe (`"category": &"harvest_tab"`; moved out of Terrain).
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
+- **Travel** — the portals and spawn markers (`"category": &"functional"`).
+- **Zone** — the zone editor (`ZoneTabPanel`): per-territory fog tint + density scale, the editable 8-layer vegetation tables (species / weight / density / cluster sliders), the zone border painter trigger, and a deterministic "Regenerate vegetation" button. Edits live in `ZoneProfiles` and persist through Save to Core.
+- **Performance** — debug-draw toggles (Normal / Overdraw / Wireframe; deliberately NOT reset when dev mode closes, so the modes can be inspected during play), a live FPS readout, and the switch for the always-on **PerfHud** overlay (top-right: FPS, frame/GPU/CPU times, draw calls, primitives, objects, video memory, node count at 4 Hz). The pause menu's Performance panel remains the full profiler (Measure Scene Costs).
 
 ### NPC spawning
 
@@ -216,12 +220,28 @@ The **Terrain** tab's **Ground Paint** section holds one swatch per ground colou
 
 ### Vegetation painter & procedural vegetation
 
-Trees, bushes, berry bushes, flowers and rocks are **not hand-placed** — they are procedurally
-scattered by `WorldBuilder._build_vegetation()` wherever a per-vertex **vegetation mask** on
-the terrain says they may grow, with each spawn's species chosen from the owning zone's
-**vegetation table**. This makes biomes composable: the painted mask defines *where*
-vegetation grows; the zone table (`ZoneData.VEGETATION_TABLES`, keyed by `Territory`, optionally
-overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
+Trees, bushes, berry bushes, flowers, herbs, grass and rocks are **not hand-placed** — they
+are generated by `WorldBuilder._build_vegetation()` wherever a per-vertex **vegetation mask**
+on the terrain says they may grow, with each spawn's species chosen from the owning
+territory's **zone profile** (`ZoneProfiles`, editable in the Dev Menu's Zone tab). This makes
+biomes composable: the painted mask defines *where* vegetation grows; the profile's 8-layer
+table defines *what* (and how densely / how clustered). The legacy
+`ZoneData.VEGETATION_TABLES` constants remain only as the source the profile defaults were
+derived from.
+
+- **The 8 layers.** Every territory's profile carries one species table per vegetation layer
+  (`ZoneProfiles.LAYER_*`): **1 Tall Trees** (drop nut pickups when fully grown), **2 Fruit
+  Trees** (short orchard trees harvested like bushes — `[E]` picks apples / frostplums /
+  bogfigs; the axe still chops them for wood), **3 Bushes** (+ the rocks that read as scrub),
+  **4 Herbs** (`[E]`-picked wintermint / sagebrush / marshroot), **5 Flowers**, **6 Vines**
+  (grown ON layer-1–3 plants — see the vine system below), **7 Grass** (tufts picked for
+  grain), and **8 Fungus** (the mushrooms). Each layer entry is
+  `{asset_id, weight, density, cluster}`: weight = share of the layer, density = how much of
+  the species grows, cluster (0–1) = how tightly its seeds land (the Zone tab's "Space out ↔
+  Cluster" slider). Multiple species can share a layer and **compete** for its local
+  capacity — each 16×16-unit bucket holds a capped count per layer
+  (`VegetationSuccession.LAYER_BUCKET_CAPS`), so once plain bushes saturate an area, berry
+  bushes can't move in there (and vice versa).
 
 - **Flowers.** Each territory has one uniquely-coloured signature flower in its vegetation table
   (Frostbloom / Imperial Poppy / Marsh Orchid / Highland Marigold / Crackweed Bloom). Like berry
@@ -245,27 +265,46 @@ overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
   brush is selected a translucent green **overlay** (`TerrainGenerator`'s `VegetationOverlay`,
   alpha = mask) shows the painted layer. The scattered vegetation is **regenerated once per
   brush stroke** (on mouse-release / tool-switch / build-mode exit), not every frame.
-- **The scatter.** `_build_vegetation()` tries candidates on a dense jittered grid
-  (`VEG_SPACING = 1.4` world units × `WORLD_SCALE` — retuned from the 0.7 experiment after GPU
-  profiling; `VEG_DENSITY` is a second, finer knob that scales the spawn probability without
-  moving candidate positions); each survives only where the mask permits (the mask value acts
-  as a spawn probability so painted edges thin out) and off the path corridors, then picks a
-  species from the local zone's table. Every spawn gets a **random whole growth-unit size**
-  (`SceneAssetRegistry`: 1 unit = 50% scale … 5 units = 250%, so the size disparity reads at a
-  glance and IS the harvest yield), is stamped with its harvest kind so the axe/pickaxe and the
-  Delete tool treat it like any scenery, and gets **distance culling**
-  (`WorldBuilder.apply_distance_culling`: `visibility_range_end` on every mesh and label,
-  `VEG_VISIBILITY_RANGE` = 200 world units) so the renderer skips far plants entirely — the
-  pop is hidden inside the depth fog, whose day-phase density floor is tuned against the cull
-  radius (see `DayNightCycle.PHASES`). `VegetationGrowth` advances every plant one unit — and
-  sprouts fresh 1-unit plants — twice per day/night cycle, integrating
-  `DayNightCycle.time_changed` so the time controls (speed / skips / pause) drive growth too
-  (culling ranges are camera-distance based, so growth rescales never need them reapplied). It
-  is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so its
-  build-order ids occupy the tail of the range — a regeneration only reshuffles that tail,
-  leaving every other object's id (and thus persisted deletions) stable. (Changing
-  `VEG_SPACING` reshuffles that tail too, so persisted deletions of scattered plants
-  re-resolve — the same accepted behavior as repainting the mask.)
+- **Pioneer succession (the generator).** `VegetationSuccession` builds the scatter the way a
+  real field greens over: a sparse jittered grid of **pioneer** candidates per layer
+  (`PIONEER_SPACING` = 60 world units, gated by the mask, path corridors and each species'
+  profile density), then **~100 days fast-forwarded** in 20 macro-steps. Each simulated plant
+  grows toward full size (coin-flip per event, batched per step) and keeps seeding level-1
+  offspring of its own species within its **cluster radius** (cluster 1.0 → within ~4 units of
+  the parent; 0.0 → flung out to ~40 — big trees space out, berry bushes thicket up); the
+  offspring grow up and seed in turn. The result: dense pockets of fully grown vegetation
+  around the pioneers, thinning into younger, sparser tendrils at the edges. Offspring are
+  rejected by the mask, paths, the territory profile (painted zone borders stop a species'
+  spread) and the per-layer bucket competition; a hard `GLOBAL_CAP` (3,600 plants) bounds the
+  whole scatter inside the instance budget. The sim is pure data and **deterministic** for a
+  given seed + masks + profiles, so regenerations and the next launch reproduce the same
+  world. Every spawned plant carries its growth-unit size (`SceneAssetRegistry`: 1 unit = 50%
+  scale … 5 = 250%; the size IS the harvest yield), its harvest kind, its species + layer
+  (`VEG_ASSET_META` / `VEG_LAYER_META`), and **distance culling**
+  (`WorldBuilder.apply_distance_culling`, `VEG_VISIBILITY_RANGE` = 200 world units) — the cull
+  pop hides inside the depth fog, whose day-phase density floor is tuned against the cull
+  radius (see `DayNightCycle.PHASES`). The scatter still spawns **last** so its build-order
+  ids occupy the tail of the range — a regeneration only reshuffles that tail, leaving every
+  other object's id (and thus persisted deletions) stable. (Changing the succession constants
+  or seed reshuffles that tail too — the same accepted behavior as repainting the mask.)
+- **Runtime growth & seed spread.** `VegetationGrowth` continues the simulation live, twice
+  per day/night cycle (integrating `DayNightCycle.time_changed`, so the time controls drive
+  it): each plant **rolls** `GROWTH_CHANCE` to gain one unit (an unlucky plant waits for the
+  next check), rolls `SPREAD_CHANCE_PER_UNIT × units` to seed one offspring inside its cluster
+  radius (`WorldBuilder.try_spawn_offspring` re-applies all the succession gates, including
+  live-plant bucket competition and the `GLOBAL_CAP`), and fully grown **tall trees roll nut
+  drops** (`WorldBuilder.spawn_nut_pickup` — a one-shot `[E]` pickup that despawns untouched
+  after ~2 cycles). Runtime sprouts/nuts are ambience: world-object id −1, never persisted.
+- **The vine system.** Vines grow ON the vegetation, not from the ground. `VineSystem` (a
+  WorldBuilder sibling, like `VegetationGrowth`) sprouts a vine on any layer-1–3 plant at
+  growth level 3+ (double chance once fully grown; chance scaled by the profile's vines-layer
+  density) and strings a **link** to the nearest other eligible plant within reach (reach
+  shortened by the vines-layer cluster value). Links level 1→5 on the growth clock, showing
+  one more fruit sphere per level — `VineLink`'s `[E]` harvest grants `vine_fruit × level`
+  and regrows like a berry bush. Links re-stretch when their hosts rescale and **wither**
+  when a host is harvested or deleted. The initial pass after world build is deterministic
+  (seeded); links live under the VineSystem node (never under WorldBuilder — build-order ids)
+  and are never persisted.
 - **Persistence.** The mask round-trips through the same build-layout pipeline as the sculpt
   offsets and ground paint: `BuildLayout.vegetation_mask` / `vegetation_resolution` in the
   `.tres`, or a `"vegetation"` block (`resolution` + a flat per-vertex value array) in the user
@@ -312,6 +351,32 @@ the zone beneath it.
   (`resolution` + a flat per-vertex value array) in the user JSON; restored via
   `TerrainGenerator.apply_path_mask()`.
 
+### Zone painter & zone profiles
+
+Each territory's *flavour* — fog tint, fog density scale, and the 8-layer vegetation table —
+lives in an editable **zone profile** (`ZoneProfiles`; defaults reproduce the old constants,
+so an untouched profile behaves exactly like the pre-editor world). The Dev Menu's **Zone
+tab** (`ZoneTabPanel`) edits the live store; `DayNightCycle` reads fog through it and the
+succession scatter reads the layer tables.
+
+- **The zone painter** fine-tunes the biome *borders*: a categorical per-vertex **territory
+  mask** on `TerrainGenerator` (`paint_territory` hard-sets ids with no falloff — ids don't
+  blend; `sample_territory` reads the nearest vertex; −1 = inherit the 3×3 cell grid). The
+  *Zone Painter* / *Clear Zone Paint* brushes sit in the Terrain tab's **Zones** section; the
+  Zone tab's "Paint zone borders" button arms the painter with the selected territory. While
+  the painter is selected a territory-coloured overlay shows the painted borders.
+- **Flavour only.** `ZoneData.territory_at(pos)` consults the painted mask first, the cell
+  grid where unpainted — and only territory-*flavoured* systems read it: fog (`ZoneManager`
+  emits `territory_changed` from the sampled territory), the zone HUD, and the vegetation
+  scatter. Cell **identity** (gates, connections, progression, visits) deliberately stays
+  grid-based, so repainting borders can never break progression.
+- **Persistence.** Both the territory mask (`BuildLayout.territory_mask` /
+  `territory_resolution`, or a `"territory"` JSON block) and edited zone profiles
+  (`BuildLayout.zone_profiles`, or a `"zone_profiles"` JSON block) round-trip through the
+  build-layout pipeline; empty = unchanged, so old layouts load identically. A zone-paint
+  stroke lands one undo entry (kind `&"territory"`), regenerates the vegetation and
+  refreshes the local fog.
+
 ### Delete tool
 
 The **Terrain** tab also includes a **Delete** tool (shown as a red X icon) for removing objects from the overworld. Like the brush tools it carries no scene — it acts on existing objects instead of spawning one. It removes **two kinds** of object: hand-placed build-mode props *and* the procedural scenery `WorldBuilder` scatters (trees, rocks, buildings, gates, …):
@@ -323,7 +388,7 @@ The **Terrain** tab also includes a **Delete** tool (shown as a red X icon) for 
 
 ### Harvest tools (axe / pickaxe)
 
-The **Terrain** tab also includes two **harvest** tools — **Harvest Wood** (an axe icon) and **Harvest Stone** (a pickaxe icon). They behave like the Delete tool — no scene, no ghost, hover-highlight-then-click on the object under the cursor — but instead of merely removing the object they *gather a resource* from it, and they only act on a matching kind of object.
+The **Harvest** tab holds the two **harvest** tools — **Harvest Wood** (an axe icon) and **Harvest Stone** (a pickaxe icon). They behave like the Delete tool — no scene, no ghost, hover-highlight-then-click on the object under the cursor — but instead of merely removing the object they *gather a resource* from it, and they only act on a matching kind of object.
 
 - **Harvestable kinds.** Every harvestable object carries a `harvest_kind` meta (`SceneAssetRegistry.HARVEST_KIND_META`) recording whether it yields **wood** or **stone**. `WorldBuilder` stamps it on the scenery it scatters (trees + bushes → wood, rocks → stone) and `BuildModeController._stamp_harvest_kind()` stamps it on hand-placed props from the catalogue entry's `harvest` field, so both classify uniformly. Trees, bushes (plain, thorn and berry) chop as **wood**; rocks mine as **stone**. Other props carry no `harvest_kind` and can't be harvested.
 - **Matching only.** Each harvest tool entry carries its own `harvest` kind plus a `yield_item`. `_harvest_target_under_cursor(kind)` resolves the deletable object under the cursor (reusing `_deletable_root()`) but returns it only when its `harvest_kind` matches the tool's — so the axe ignores rocks and the pickaxe ignores trees/bushes. A non-matching object isn't highlighted, which doubles as a "wrong tool" affordance.
@@ -423,10 +488,12 @@ Efficiency Standards"); the enforcement points here are:
   (`VEG_VISIBILITY_RANGE` = 200 world units for vegetation/mushrooms,
   `NPC_VISIBILITY_RANGE` = 300 for path NPCs). Fade modes are disabled (the toon
   ShaderMaterial doesn't dither), so the pop is hidden by the depth fog —
-  `DayNightCycle`'s day fog-density floor (0.0025) and the `ZONE_FOG_DENSITY_SCALE`
-  minimum (0.5) are tuned against the cull radius; retune them together.
-- **Scatter density knobs.** `VEG_SPACING` (candidate grid pitch, 1.4) and `VEG_DENSITY`
-  (spawn-probability multiplier, 1.0). Sun **shadows stay disabled**
+  `DayNightCycle`'s day fog-density floor (0.0025) and the zone profiles' fog density
+  scales (keep ≥ 0.5; `ZoneProfiles`, edited in the Zone tab) are tuned against the cull
+  radius; retune them together.
+- **Scatter density knobs.** The succession sim's `GLOBAL_CAP` (3,600 simulated plants) and
+  per-layer `LAYER_BUCKET_CAPS` (`VegetationSuccession`), plus each species' `density` in its
+  zone profile. Sun **shadows stay disabled**
   (`DayNightCycle._resolve_environment`), fog stays exponential depth fog (never
   volumetric), and the static `Environment` properties (tonemap, adjustments, glow
   constants) are applied once per environment resolve (`_apply_static_environment`), not
