@@ -1283,6 +1283,8 @@ func _rebuild_ghost() -> void:
 	if inst == null:
 		return
 	_make_ghostly(inst)
+	# The ghost previews the exact final seat, so it carries the asset's pin offset too.
+	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_ghost = inst
 	_ghost.visible = false
@@ -1437,6 +1439,7 @@ func _try_place() -> void:
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	inst.set_meta(SCALE_META, _place_scale)
 	_stamp_harvest_kind(inst, _selected_index)
+	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
@@ -1466,6 +1469,15 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 	var kind: StringName = StringName(ASSETS[index].get("harvest", &""))
 	if kind != &"":
 		inst.set_meta(HARVEST_KIND_META, kind)
+
+
+## Stamps an asset's pin_offset (how far it sinks below its computed ground seat — the
+## portals bury their ring's lower arc) so _anchor_to_ground applies it now AND on every
+## re-anchor after a terrain edit. No-op for assets without one.
+func _stamp_pin_offset(inst: Node3D, index: int) -> void:
+	var pin: float = float(ASSETS[index].get("pin_offset", 0.0))
+	if pin != 0.0:
+		inst.set_meta(SceneAssetRegistry.PIN_OFFSET_META, pin)
 
 
 ## The per-placement config for the functional asset about to be placed: the pending
@@ -1551,7 +1563,10 @@ func _anchor_to_ground(node: Node3D, ground_pos: Vector3) -> void:
 	var local: AABB = _local_visual_aabb(node)
 	var bottom_edge: float = local.position.y * node.scale.y
 	var ground_y: float = _highest_ground_under(ground_pos.x, ground_pos.z, local, node.scale, ground_pos.y)
-	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge, ground_pos.z)
+	# Assets stamped with a pin offset (portals) sink that far below their computed seat,
+	# burying their visual bottom so nothing can pass underneath.
+	var pin: float = float(node.get_meta(SceneAssetRegistry.PIN_OFFSET_META, 0.0)) * node.scale.y
+	node.global_position = Vector3(ground_pos.x, ground_y - bottom_edge - pin, ground_pos.z)
 
 
 ## Highest terrain height sampled across an object's footprint, centred on world (cx, cz).
@@ -2758,11 +2773,27 @@ func _restore_layout() -> void:
 		var generated: BuildLayout = ProceduralMapRegistry.layout_for(_current_map_id())
 		if generated:
 			_apply_layout(generated, true)
+	# Layouts saved before pin offsets existed stored portals at their old (floating) seat.
+	# Saved transforms are otherwise authoritative, but pinned assets re-anchor so the sink
+	# applies retroactively — done after the whole restore so the terrain edits (which the
+	# JSON path applies after placements) are already in.
+	_reanchor_pinned_placements()
 	# If the world has already finished building (e.g. a late restore), re-scatter its vegetation
 	# and path NPCs from the just-restored masks (regenerate_vegetation rebuilds both scatter
 	# layers). Before the initial build this is a no-op — that build reads the restored masks
 	# directly.
 	_regenerate_vegetation()
+
+
+## Re-seats every restored placement carrying a pin offset (portals) onto the terrain,
+## applying the sink to layouts saved before pin offsets existed.
+func _reanchor_pinned_placements() -> void:
+	if _spawn_root == null:
+		return
+	for child: Node in _spawn_root.get_children():
+		if child is Node3D and child.has_meta(SceneAssetRegistry.PIN_OFFSET_META):
+			var node: Node3D = child as Node3D
+			_anchor_to_ground(node, node.global_position)
 
 
 ## Spawns the placements stored in the committed BuildLayout .tres. False when no layout
@@ -2906,6 +2937,7 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	inst.set_meta(SCALE_META, scale_mult)
 	_stamp_harvest_kind(inst, index)
+	_stamp_pin_offset(inst, index)
 	_spawn_root.add_child(inst)
 	inst.rotation = rotation
 	if anchor:

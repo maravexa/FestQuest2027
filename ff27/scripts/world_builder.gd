@@ -227,7 +227,10 @@ func _anchor_to_ground(node: Node3D, world_pos: Vector3) -> void:
 	# AABB is in the object's local space; node.scale.y converts the bottom edge
 	# into world units. (Yaw-only rotation, used everywhere here, preserves Y.)
 	var bottom_edge: float = _get_visual_bounds(node).position.y * node.scale.y
-	node.position = Vector3(world_pos.x, ground_y - bottom_edge, world_pos.z)
+	# Assets stamped with a pin offset (portals) sink that far below their computed seat —
+	# the same rule build mode's anchor applies, so both anchors agree.
+	var pin: float = float(node.get_meta(SceneAssetRegistry.PIN_OFFSET_META, 0.0)) * node.scale.y
+	node.position = Vector3(world_pos.x, ground_y - bottom_edge - pin, world_pos.z)
 
 
 ## Re-seats `node` on the terrain at its current XZ. Public for the VegetationGrowth

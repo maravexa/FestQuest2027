@@ -26,6 +26,11 @@
 ##   yield_item StringName  — harvest-tool only: the inventory item id granted per
 ##                           harvested object. The amount is the object's growth-unit
 ##                           count (see GROWTH_UNIT_SCALE below).
+##   pin_offset float      — optional: how far (in pre-scale local units) the object is
+##                           sunk BELOW its computed ground seat when anchored. Used by
+##                           assets whose visual bottom must bury into the terrain — the
+##                           portals sink so their ring straddles the ground and nobody
+##                           can walk underneath the membrane.
 ##   guild / barks         — NPC-only: drives guild colour + cycling dialogue.
 class_name SceneAssetRegistry
 extends RefCounted
@@ -86,6 +91,10 @@ const HARVEST_STONE: StringName = &"stone"
 ## procedural scenery WorldBuilder scatters — recording its harvest kind so the harvest tools
 ## can classify the object under the cursor without a scene/registry lookup.
 const HARVEST_KIND_META: StringName = &"harvest_kind"
+
+## Meta key carrying an asset's pin_offset (see the entry-field doc above) on its placed
+## instance, so re-anchoring after terrain edits keeps the object sunk by the same amount.
+const PIN_OFFSET_META: StringName = &"pin_offset"
 
 ## Meta key recording a scattered plant's current size multiplier (its "age"). Stamped at
 ## spawn with the randomised starting size, then advanced by VegetationGrowth as the plant
@@ -200,10 +209,14 @@ const ASSETS: Array[Dictionary] = [
 	# `extra` dictionary: a placed portal really travels (its destination is picked from a
 	# target dialog when the asset is selected), a placed spawn marker is a real named spawn
 	# that portals can target.
-	{"id": &"portal", "name": "Portal", "scene": "res://ff27/scenes/portal.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
+	# Both portals sink 1.0 unit below their computed seat (pin_offset): their ring torus
+	# (centre local Y=1.6, outer radius 1.5) otherwise rests its lowest arc ON the surface,
+	# leaving a gap under the membrane (bottom at local Y≈0.4) that the player could walk
+	# through without triggering. Sinking 1.0 buries the lower arc and grounds the membrane.
+	{"id": &"portal", "name": "Portal", "scene": "res://ff27/scenes/portal.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL, "pin_offset": 1.0},
 	# The red portal teleports WITHIN the current map (to a named spawn point) instead of
 	# routing to another map — an intra-map shortcut next to the blue inter-map portal.
-	{"id": &"portal_red", "name": "Red Portal (intra-map)", "scene": "res://ff27/scenes/portal_red.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
+	{"id": &"portal_red", "name": "Red Portal (intra-map)", "scene": "res://ff27/scenes/portal_red.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL, "pin_offset": 1.0},
 	{"id": &"spawn_marker", "name": "Spawn Point", "scene": "res://ff27/scenes/props/spawn_marker.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
 
 	# ── NPCs ─────────────────────────────────────────────────────────────────
