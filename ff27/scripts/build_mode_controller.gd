@@ -331,6 +331,8 @@ func _on_map_changed() -> void:
 	_terrain = ctx.terrain
 	_world_builder = ctx.world_builder
 	_deleted_world_ids.clear()
+	# Zone-profile edits are per map, like the masks — drop them with the outgoing map.
+	ZoneProfiles.clear_runtime()
 	# History references the outgoing map's nodes and terrain — drop it (freeing any
 	# detached nodes it still owns).
 	_clear_undo_history()
@@ -2667,6 +2669,9 @@ func _save_layout_resource(placements: Array) -> bool:
 		layout.path_mask = _terrain.get_path_mask()
 		layout.path_resolution = _terrain.get_sculpt_resolution()
 
+	# Capture any zone-profile edits (Zone tab) so they ship with the layout.
+	layout.zone_profiles = ZoneProfiles.get_runtime_if_edited()
+
 	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
 	layout.deleted_world_ids = _deleted_world_ids_array()
 
@@ -2738,6 +2743,11 @@ func _save_layout_json(placements: Array) -> bool:
 			"resolution": _terrain.get_sculpt_resolution(),
 			"mask": path_mask_arr,
 		}
+
+	# Persist any zone-profile edits (Zone tab) as a JSON-safe block.
+	var edited_profiles: Dictionary = ZoneProfiles.get_runtime_if_edited()
+	if not edited_profiles.is_empty():
+		data["zone_profiles"] = ZoneProfiles.serialize_json(edited_profiles)
 
 	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
 	if not _deleted_world_ids.is_empty():
@@ -2827,6 +2837,9 @@ func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void
 	if _terrain and layout.path_mask.size() > 0:
 		_terrain.apply_path_mask(layout.path_mask, layout.path_resolution)
 
+	if not layout.zone_profiles.is_empty():
+		ZoneProfiles.set_runtime(layout.zone_profiles)
+
 	for placement: BuildPlacement in layout.placements:
 		if placement == null:
 			continue
@@ -2905,6 +2918,9 @@ func _restore_from_json() -> bool:
 		for i: int in range(raw_path_mask.size()):
 			path_mask[i] = float(raw_path_mask[i])
 		_terrain.apply_path_mask(path_mask, int(pdata2.get("resolution", 0)))
+
+	if ("zone_profiles" in data) and (data.zone_profiles is Dictionary):
+		ZoneProfiles.set_runtime(ZoneProfiles.deserialize_json(data.zone_profiles))
 
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):

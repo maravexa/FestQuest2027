@@ -42,3 +42,9 @@ extends Resource
 ## mask was never painted (paths start empty — wholly painter-driven).
 @export var path_mask: PackedFloat32Array = PackedFloat32Array()
 @export var path_resolution: int = 0
+
+## Zone profiles edited in the Dev Menu's Zone tab (territory int -> profile Dictionary;
+## see ZoneProfiles for the shape: fog tint/density + the 8-layer vegetation tables).
+## Empty when the profiles were never edited away from their defaults, so old layouts
+## load unchanged.
+@export var zone_profiles: Dictionary = {}
