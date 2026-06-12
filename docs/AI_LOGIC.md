@@ -9,7 +9,23 @@
 - ATTRITION: slow grind, healing, outlast opponent
 - COUNTERSTEAL: reactive, LOOT-focused, exploit enemy weaknesses
 
+All per-mode decision tuning (stance rule, target rule, card-value and
+mulligan weights, spawn/gear/potion/special adjustments) lives in
+`AIPersonalityProfile` (`shared/types/ai_personality_profile.gd`); the five
+canonical profiles are defined in its `for_mode()` registry. Tune a
+personality there — the decision code in `ai_controller.gd`,
+`ai_evaluator.gd`, `ai_mulligan.gd`, and `ai_play_scorer.gd` only reads the
+profile. The shared threat formula is `AIEvaluator.calculate_threat_score()`
+(attack×2 + HP). Split-personality flip conditions are evaluated by
+`BoardCondition.evaluate()`; `AIPersonalityFSM` delegates to it.
+
 ## Deck Analysis (AIDeckAnalyzer)
+
+> **Implementation status: NOT YET BUILT.** This section and Synergy
+> Detection below are the design spec for a future pass. Today only
+> MOMENTUM-aware targeting and FORMATION-aware placement exist;
+> `AIOpponentEstimator` records observed plays but its estimates are not
+> yet consumed by the scorers.
 
 Run once at match start. Scans full deck to produce a profile:
 - element_vector: {ElementType: float} — distribution of attack elements
@@ -81,8 +97,8 @@ DIRECT, RANGED, MOMENTUM, BURN_ON_HIT, DODGE_50, REFLECT_MELEE, PARRY, ELEMENTAL
 - **RESIST** — elemental damage resistance: reduces incoming damage by `resist_percent` when the attack's element matches the ability's `element` (e.g. "Resist Storm"; a default-`element` PHYSICAL ability like "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged). Combat pipeline step 8d + `resolve_incoming_damage`.
 - **RESIST_MELEE** — Tall Stage / DJ Booth ("Melee DMG halved"): reduces **melee** attacks of ANY element by `resist_percent`, and only melee — ranged/spell hits and specials/splash are unaffected. Kept separate from a physical-element RESIST so a melee-halve never wrongly reduces ranged physical damage. Combat pipeline step 8d-bis; `resolve_incoming_damage` honours it under its `is_melee` flag so the hover preview matches.
 - **Element `stack_count`** (CardAbility field, default 1) — number of stacks an on-hit proc applies. Arch Mage Mara / Fire Mage Mik / Ice Mage Ram set it to 2.
-- **GRAVE_ROB** (Conjure Minion) — a combat action: instead of attacking an enemy, the creature may "attack the opponent's graveyard" (highlighted purple; click it). Spends one combat turn to raise the strongest creature from the opponent's graveyard under your control as Undead — the same logic path as the Grave Robbing special (`SpecialResolver.resolve_graveyard_attack`). AI auto-conjures while the player's graveyard holds a raisable creature.
-- **RECYCLE** — a combat action mirroring GRAVE_ROB, but it returns a card from EITHER graveyard to the recycler's HAND (instead of raising a creature onto the board) and scopes to GEAR cards only — SPECIAL cards are not recyclable. Click a highlighted graveyard to spend one combat turn; gated by hand space (`SpecialResolver.resolve_graveyard_recycle` / `can_receive_recycled_card`). Carried on a class ability (the Trashfighter Recyclers) or a defense ability (Mages Guild's Enchanter Luke "Recharge"). AI recycles only when it has no enemy creature targets, preferring the player's graveyard.
+- **GRAVE_ROB** (Conjure Minion) — a combat action: instead of attacking an enemy, the creature may "attack the opponent's graveyard" (highlighted purple; click it). Spends one combat turn to raise the strongest creature from the opponent's graveyard under your control as Undead — the same logic path as the Grave Robbing special (`GraveyardResolver.resolve_graveyard_attack`). AI auto-conjures while the player's graveyard holds a raisable creature.
+- **RECYCLE** — a combat action mirroring GRAVE_ROB, but it returns a card from EITHER graveyard to the recycler's HAND (instead of raising a creature onto the board) and scopes to GEAR cards only — SPECIAL cards are not recyclable. Click a highlighted graveyard to spend one combat turn; gated by hand space (`GraveyardResolver.resolve_graveyard_recycle` / `can_receive_recycled_card`). Carried on a class ability (the Trashfighter Recyclers) or a defense ability (Mages Guild's Enchanter Luke "Recharge"). AI recycles only when it has no enemy creature targets, preferring the player's graveyard.
 - **REUSE** — the stronger RECYCLE. Functions identically but recycles GEAR **and** SPECIAL cards. Carried on Recycler Julia's "Re-use" defense ability. A creature with REUSE always operates at the wider scope (keyword detection is stance-independent, matching GRAVE_ROB).
 - **UNTARGETABLE** — while active, nothing may be aimed at the carrier: no attacks, no single-target specials/splash, and no gear (friendly or hostile), enforced via `TCGCardInstance.is_untargetable()` (`has_active_stance_keyword(&"UNTARGETABLE")`, so it's stance-gated when carried on a stance ability). `can_be_targeted()` folds it into the attack-targeting path; the special/gear request chokepoints (`request_play_special` / `request_equip_gear` / `request_use_consumable`) and both the player UI highlights and AI play scorers drop untargetable creatures. Carried on Scraphopper's **Burrow** defense ability, so it applies only in DEFENSE stance. The board renders an "UNTARGETABLE" grey overlay (same treatment as STUNNED). AoE / face specials still resolve over the side (they aren't aimed at a specific card).
   - **Sleeping Icons are untargetable too.** `is_untargetable()` also returns true for any **Icon** that isn't yet `AWAKE` — i.e. throughout its summoning sickness (the PORTAL turn, then the SLEEPING turn). So an Icon can't be sniped (by attacks, specials, or gear) until it wakes; only once `AWAKE` does it become a valid target. **Minions stay targetable while sleeping** (they only sit in SLEEPING for one turn anyway). This reuses every UNTARGETABLE enforcement seam above, so no separate plumbing is needed. Like other untargetable creatures, a sleeping Icon doesn't *block* — if it's the only defender, attacks route to the player's face (this already happened during the PORTAL turn; the change just extends it through SLEEPING).
