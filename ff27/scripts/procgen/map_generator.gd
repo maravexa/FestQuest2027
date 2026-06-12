@@ -688,7 +688,10 @@ static func _dungeon_placements(seed_value: int, index: int, rooms: Array[Rect2i
 	var out: Array[BuildPlacement] = []
 	for r in range(rooms.size()):
 		var room: Rect2i = rooms[r]
-		out.append(_placement(&"lantern_post", _vert_to_world(room.get_center(), step), rng.randf() * TAU, 1.0))
+		# Room 0's centre is the player spawn — keep its lantern off to the side.
+		var lantern_pos: Vector3 = _random_in_room(room, rng, step) if r == 0 \
+				else _vert_to_world(room.get_center(), step)
+		out.append(_placement(&"lantern_post", lantern_pos, rng.randf() * TAU, 1.0))
 		var rock_count: int = rng.randi() % 3
 		for _i in range(rock_count):
 			out.append(_placement(&"rock", _random_in_room(room, rng, step), rng.randf() * TAU, rng.randf_range(0.7, 1.3)))
