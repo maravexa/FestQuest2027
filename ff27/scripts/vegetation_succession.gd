@@ -68,12 +68,14 @@ const MASK_MIN: float = 0.05
 ## LAYER_BUCKET_CAPS[layer] plants of that layer may stand (all of the layer's species
 ## compete for those slots). Trees cap low (big, spaced out); grass caps high.
 const BUCKET_SIZE: float = 16.0
-const LAYER_BUCKET_CAPS: Array[int] = [2, 2, 6, 6, 6, 0, 8, 4]
+const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6]
 
 ## Hard ceiling on the simulated plant count — the scattered-vegetation share of the
-## ≤ ~4,000 instances/map budget (mushroom placements, NPCs and vine links sit on top).
-## Raise only with fresh Pause → Performance "Measure Scene Costs" numbers.
-const GLOBAL_CAP: int = 3600
+## instances/map budget (mushroom placements, NPCs and vine links sit on top). Raised
+## 50% (3600 → 5400) with the vegetation-density initiative; this exceeds the old
+## ≤ ~4,000 guidance, so any PR touching these numbers MUST record fresh Pause →
+## Performance "Measure Scene Costs" draw-call / triangle / GPU-ms numbers.
+const GLOBAL_CAP: int = 5400
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator = null

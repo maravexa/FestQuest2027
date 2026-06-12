@@ -113,21 +113,22 @@ const GROWTH_MULT_META: StringName = &"growth_mult"
 const VEG_ASSET_META: StringName = &"veg_asset_id"
 const VEG_LAYER_META: StringName = &"veg_layer"
 
-## Growth is measured in whole "units" (1–5). A plant's size multiplier is its unit count
+## Growth is measured in whole "units" (1–10). A plant's size multiplier is its unit count
 ## times GROWTH_UNIT_SCALE, so the size disparity reads at a glance:
-##   1 unit → 50% scale, 2 → 100%, 3 → 150%, 4 → 200%, 5 → 250%.
+##   1 unit → 50% scale, 2 → 100%, 3 → 150% … 10 → 500%.
 ## Harvest yields equal the unit count, so the harvest preview can promise an exact amount.
+## Applies to ALL scattered scenery — vegetation and rocks alike.
 const GROWTH_UNIT_SCALE: float = 0.5
 const GROWTH_UNITS_MIN: int = 1
-const GROWTH_UNITS_MAX: int = 5
+const GROWTH_UNITS_MAX: int = 10
 
 
-## The whole-unit growth level (1–5) a size multiplier represents.
+## The whole-unit growth level (1–10) a size multiplier represents.
 static func growth_units_for(mult: float) -> int:
 	return clampi(int(round(mult / GROWTH_UNIT_SCALE)), GROWTH_UNITS_MIN, GROWTH_UNITS_MAX)
 
 
-## The size multiplier a whole-unit growth level represents (1 → 0.5×, … 5 → 2.5×).
+## The size multiplier a whole-unit growth level represents (1 → 0.5×, … 10 → 5.0×).
 static func growth_mult_for(units: int) -> float:
 	return float(clampi(units, GROWTH_UNITS_MIN, GROWTH_UNITS_MAX)) * GROWTH_UNIT_SCALE
 
@@ -195,7 +196,7 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	# Harvest tools: remove a matching-kind object and grant its resource. The axe chops
 	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields the
-	# object's growth-unit count (50% scale = 1 unit … 250% = 5), previewed while hovering.
+	# object's growth-unit count (50% scale = 1 unit … 500% = 10), previewed while hovering.
 	# They file under their own "Harvest" tab.
 	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "scale": 1.0, "category": CATEGORY_HARVEST},
 	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "scale": 1.0, "category": CATEGORY_HARVEST},

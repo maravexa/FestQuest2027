@@ -1,5 +1,5 @@
 ## VegetationGrowth — advances the procedurally scattered vegetation and mushrooms through
-## whole growth units (SceneAssetRegistry: 1 unit = 50% scale … 5 units = 250%), in step
+## whole growth units (SceneAssetRegistry: 1 unit = 50% scale … 10 units = 500%), in step
 ## with the day/night cycle, so the world reads as living growth rather than a static prop
 ## set. Harvest yields equal a plant's unit count, so a grown plant literally gives more.
 ##

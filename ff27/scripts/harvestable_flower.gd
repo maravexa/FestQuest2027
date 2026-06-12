@@ -84,7 +84,7 @@ func refresh_harvest_prompt() -> void:
 		prompt_label.text = prompt_text
 
 
-## Yield in whole units, read straight from the plant's size: 50% scale = 1 unit … 250% = 5.
+## Yield in whole units, read straight from the plant's size: 50% scale = 1 unit … 500% = 10.
 func _harvest_units() -> int:
 	return SceneAssetRegistry.growth_units_for(_growth_mult())
 

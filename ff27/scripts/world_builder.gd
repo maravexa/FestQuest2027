@@ -45,7 +45,7 @@ var _terrain: TerrainGenerator
 ## plants + 100 fast-forwarded days of clustered seed spread — see _build_vegetation);
 ## its density/cluster knobs live in each territory's zone profile (ZoneProfiles) and
 ## its candidate/cap constants on VegetationSuccession. Sizes span the whole growth-unit
-## range (SceneAssetRegistry, 1–5 units = 50%–250% scale) and the size tells the player
+## range (SceneAssetRegistry, 1–10 units = 50%–500% scale) and the size tells the player
 ## the exact harvest yield.
 ## NOTE: changing the succession constants (or the seed) reshuffles the deterministic
 ## scatter, so persisted build-mode deletions of scattered plants re-resolve to different
@@ -689,8 +689,8 @@ func spawn_nut_pickup(pos: Vector3) -> void:
 
 
 ## Instantiates one vegetation prop by catalogue id at `pos`, with a random yaw (from the
-## caller's `rng`) and a size of `growth_units` whole growth units (1 unit = 50% scale … 5 =
-## 250%), stamped with its harvest kind so the axe / pickaxe treat it like any scenery —
+## caller's `rng`) and a size of `growth_units` whole growth units (1 unit = 50% scale … 10 =
+## 500%), stamped with its harvest kind so the axe / pickaxe treat it like any scenery —
 ## plus its species + vegetation layer so the runtime seed spread, nut drops and vine
 ## system can classify it without registry walks. Added as a direct child of this node and
 ## tracked in _veg_nodes so a regeneration can clear it. `ephemeral` marks a runtime sprout

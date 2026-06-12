@@ -943,7 +943,7 @@ func _try_harvest() -> void:
 
 	var entry: Dictionary = ASSETS[_selected_index]
 	var item_id: String = String(entry.get("yield_item", ""))
-	# The yield IS the object's growth-unit count (50% scale = 1 unit … 250% = 5) — exactly
+	# The yield IS the object's growth-unit count (50% scale = 1 unit … 500% = 10) — exactly
 	# the amount the hover status previewed.
 	var amount: int = SceneAssetRegistry.growth_units_for(_growth_mult_of(target))
 	if item_id != "" and amount > 0:

@@ -2,15 +2,15 @@ class_name VineLink
 extends Interactable
 
 ## One wild vine strung between two host plants (VineSystem decides where vines grow;
-## this script is the link itself). The scene holds a unit-length stalk and five fruit
+## this script is the link itself). The scene holds a unit-length stalk and ten fruit
 ## spheres; VineSystem stretches the stalk between the hosts' anchor points and the
-## link's level (1–5) decides how many fruit show — and how many vine_fruit an [E]
+## link's level (1–10) decides how many fruit show — and how many grapes an [E]
 ## harvest grants. Fruit regrows after a cooldown, like a berry bush.
 
 ## Seconds before the fruit grows back after a harvest.
 @export var respawn_seconds: float = 90.0
 
-## The link's growth level (1–5): the fruit count, the harvest yield, both.
+## The link's growth level (1–10): the fruit count, the harvest yield, both.
 var level: int = 1
 
 var _has_fruit: bool = true
@@ -39,7 +39,7 @@ func _on_body_entered(body: Node3D) -> void:
 
 ## Sets the link's level: more fruit on the stalk, bigger harvest.
 func set_level(new_level: int) -> void:
-	level = clampi(new_level, 1, 5)
+	level = clampi(new_level, 1, 10)
 	_apply_fruit_visibility()
 	refresh_harvest_prompt()
 
