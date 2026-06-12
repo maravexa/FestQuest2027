@@ -58,9 +58,10 @@ func _physics_process(_delta: float) -> void:
 	# fine-tuned borders apply the moment the player crosses them.
 	var sampled_territory: int = ZoneData.territory_at(_player.global_position)
 	if sampled_territory >= 0 and sampled_territory != _current_territory:
+		# Territory ids ARE the enum values, so the ints emit cleanly into the typed signal.
 		var old_territory: int = _current_territory if _current_territory >= 0 else sampled_territory
 		_current_territory = sampled_territory
-		territory_changed.emit(old_territory as ZoneData.Territory, sampled_territory as ZoneData.Territory)
+		territory_changed.emit(old_territory, sampled_territory)
 
 	var detected_cell: int = ZoneData.get_cell_from_position(_player.global_position)
 	if detected_cell < 1 or detected_cell > 9:

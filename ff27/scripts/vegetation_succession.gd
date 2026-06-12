@@ -34,7 +34,8 @@ extends RefCounted
 const SIM_DAYS: int = 100
 const EVENTS_PER_DAY: int = 2
 const MACRO_STEPS: int = 20
-const EVENTS_PER_STEP: int = SIM_DAYS * EVENTS_PER_DAY / MACRO_STEPS  # 10
+## SIM_DAYS × EVENTS_PER_DAY ÷ MACRO_STEPS — keep the four constants consistent.
+const EVENTS_PER_STEP: int = 10
 
 ## Per growth event a plant has a coin-flip chance to gain one unit; per macro-step that
 ## is ~Binomial(EVENTS_PER_STEP, ½), approximated as a uniform 3–7 unit gain. Shared
