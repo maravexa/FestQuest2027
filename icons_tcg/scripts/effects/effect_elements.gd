@@ -44,9 +44,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	# HIGH_HEAT: fire tick damage is halved (floored)
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
-		var burn_damage: int = 1
+		var burn_damage: int = Constants.BURN_TICK_DAMAGE
 		if creature.has_keyword(&"HIGH_HEAT"):
-			burn_damage = int(burn_damage * 0.5)
+			burn_damage = int(burn_damage * Constants.RESIST_MULT_HIGH_HEAT)
 		if burn_damage > 0:
 			var result: Dictionary = creature.take_damage(burn_damage)
 			results["fire"] = {
@@ -76,9 +76,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"max_hp_drained": old_max - creature.max_hp,
 		}
 
-	# FROST: if stacks >= 3 → freeze creature (skip combat next turn)
+	# FROST: if stacks >= FROST_FREEZE_THRESHOLD → freeze creature (skip combat next turn)
 	var frost_stacks: int = creature.element_stacks.get(Constants.ElementType.FROST, 0)
-	if frost_stacks >= 3:
+	if frost_stacks >= Constants.FROST_FREEZE_THRESHOLD:
 		creature.is_frozen = true
 		results["frost"] = {
 			"stacks": frost_stacks,
@@ -88,7 +88,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	# STORM: shock chance = stacks * 15% → stun if procs
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
-		var shock_chance: int = storm_stacks * 15
+		var shock_chance: int = storm_stacks * Constants.STORM_SHOCK_PCT_PER_STACK
 		var stunned: bool = randi() % 100 < shock_chance
 		if stunned:
 			creature.is_stunned = true
@@ -111,9 +111,9 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 	if poison_stacks <= 0:
 		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
-	# ROTBORN: transmute poison into healing — +1 HP per tick instead of taking damage.
+	# ROTBORN: transmute poison into healing — the tick damage becomes HP instead.
 	if creature.transmutes_poison():
-		var healed: int = mini(1, maxi(0, creature.max_hp - creature.current_hp))
+		var healed: int = mini(Constants.POISON_TICK_DAMAGE, maxi(0, creature.max_hp - creature.current_hp))
 		if healed > 0:
 			creature.current_hp += healed
 		return {"stacks": poison_stacks, "hp_lost": 0, "killed": false, "healed": healed}
@@ -123,7 +123,7 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 		creature.element_stacks.erase(Constants.ElementType.POISON)
 		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
-	var result: Dictionary = creature.take_true_damage(1)
+	var result: Dictionary = creature.take_true_damage(Constants.POISON_TICK_DAMAGE)
 	return {
 		"stacks": poison_stacks,
 		"hp_lost": result["hp_lost"],

@@ -164,19 +164,19 @@ func _build_detail_vbox() -> VBoxContainer:
 	stats_area.add_child(stats_row)
 
 	_hp_stat = _make_stat_label()
-	_hp_stat.add_theme_color_override("font_color", Color("#22CC22"))
+	_hp_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.hp)
 	stats_row.add_child(_hp_stat)
 
 	_dmg_stat = _make_stat_label()
-	_dmg_stat.add_theme_color_override("font_color", Color("#CC2222"))
+	_dmg_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.dmg)
 	stats_row.add_child(_dmg_stat)
 
 	_shd_stat = _make_stat_label()
-	_shd_stat.add_theme_color_override("font_color", Color("#4488FF"))
+	_shd_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.shd)
 	stats_row.add_child(_shd_stat)
 
 	_spd_stat = _make_stat_label()
-	_spd_stat.add_theme_color_override("font_color", Color("#AA44FF"))
+	_spd_stat.add_theme_color_override("font_color", Constants.STAT_COLORS.spd)
 	stats_row.add_child(_spd_stat)
 
 	# Sub-labels row: dim gray labels (HP, DMG, SHD, SPD)

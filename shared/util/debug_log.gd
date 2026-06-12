@@ -1,0 +1,29 @@
+## DebugLog — gated diagnostic logger.
+## Coding standard bans bare print() in committed code; route stdout
+## diagnostics through here instead. Output must land on stdout (not
+## push_warning) so an exported binary launched from a terminal shows it.
+## Each diagnostic family has its own gate so it can be silenced with a
+## one-line flip once its investigation is closed.
+class_name DebugLog
+
+
+## Gate for the persistence diagnostics ([PERSIST-DIAG] family in
+## ProfileMgr / CardCollectionMgr / CurrencyMgr). Flip to false once the
+## persistence root cause is closed.
+const PERSIST_DIAG_ENABLED: bool = true
+
+## Gate for the card-database load diagnostics ([DIAG] family in
+## CardDatabase). Flip to false once the card-loading root cause is closed.
+const CARDDB_DIAG_ENABLED: bool = true
+
+
+## Persistence diagnostics. Message should carry its own [PERSIST-DIAG] tag.
+static func persist(msg: String) -> void:
+	if PERSIST_DIAG_ENABLED:
+		print(msg)
+
+
+## Card-database load diagnostics. Message should carry its own [DIAG] tag.
+static func carddb(msg: String) -> void:
+	if CARDDB_DIAG_ENABLED:
+		print(msg)

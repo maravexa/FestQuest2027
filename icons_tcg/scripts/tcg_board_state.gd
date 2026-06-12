@@ -9,6 +9,11 @@ const BACK_ROW_SIZE: int = Constants.BACK_ROW_SIZE
 
 # ---------------------------------------------------------------------------
 # Player side
+#
+# Board rows are deliberately untyped Arrays: each element is either null
+# (empty slot) or a TCGCardInstance (occupied slot). Godot's typed arrays
+# cannot express per-element nullability (Array[TCGCardInstance] forbids
+# null entries), so the rows stay untyped — do not "fix" this by typing them.
 # ---------------------------------------------------------------------------
 var player_front_row: Array = []  ## Size FRONT_ROW_SIZE, entries are TCGCardInstance or null
 var player_back_row: Array = []   ## Size BACK_ROW_SIZE, entries are TCGCardInstance or null

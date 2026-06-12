@@ -37,7 +37,7 @@ func _ready() -> void:
 	# Loading a save slot calls deserialize(), which replaces this.
 	# [PERSIST-DIAG] Confirm whether load is even attempted in the export. If has_profile()
 	# is false here, _load_from_disk() is skipped and the collection stays empty.
-	print("[PERSIST-DIAG] CardCollectionMgr._ready — has_profile=%s" % str(_profile().has_profile()))
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr._ready — has_profile=%s" % str(_profile().has_profile()))
 	if _profile().has_profile():
 		_load_from_disk()
 
@@ -177,15 +177,15 @@ func _save_to_disk() -> void:
 	# [PERSIST-DIAG] Trigger confirmation: every mutator (add_card/remove_card/grant/deserialize)
 	# funnels here, so this entry line proves the save trigger fired. Logs the gate + size.
 	var has_prof: bool = _profile().has_profile()
-	print("[PERSIST-DIAG] CardCollectionMgr._save_to_disk ENTRY — suspend=%s has_profile=%s unique_cards=%d" % [str(_suspend_autosave), str(has_prof), get_unique_card_count()])
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr._save_to_disk ENTRY — suspend=%s has_profile=%s unique_cards=%d" % [str(_suspend_autosave), str(has_prof), get_unique_card_count()])
 	if _suspend_autosave or not has_prof:
-		print("[PERSIST-DIAG] CardCollectionMgr._save_to_disk SKIPPED — suspend=%s has_profile=%s; write will NOT land" % [str(_suspend_autosave), str(has_prof)])
+		DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr._save_to_disk SKIPPED — suspend=%s has_profile=%s; write will NOT land" % [str(_suspend_autosave), str(has_prof)])
 		return
 	var path: String = _profile().get_profile_path(COLLECTION_FILE)
-	print("[PERSIST-DIAG] CardCollectionMgr save path='%s' abs='%s'" % [path, ProjectSettings.globalize_path(path)])
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr save path='%s' abs='%s'" % [path, ProjectSettings.globalize_path(path)])
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		print("[PERSIST-DIAG] CardCollectionMgr FileAccess.open(WRITE) returned null — open_error=%d" % FileAccess.get_open_error())
+		DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr FileAccess.open(WRITE) returned null — open_error=%d" % FileAccess.get_open_error())
 		push_warning("CardCollectionMgr: cannot write collection to profile dir")
 		return
 	file.store_string(JSON.stringify(serialize(), "\t"))
@@ -193,7 +193,7 @@ func _save_to_disk() -> void:
 	# [PERSIST-DIAG] Confirm the explicit close ran and the bytes actually landed.
 	var landed: bool = FileAccess.file_exists(path)
 	var nbytes: int = FileAccess.get_file_as_bytes(path).size() if landed else -1
-	print("[PERSIST-DIAG] CardCollectionMgr wrote+closed — file_exists=%s size=%d" % [str(landed), nbytes])
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr wrote+closed — file_exists=%s size=%d" % [str(landed), nbytes])
 
 ## Public recovery entry point: re-reads this profile's collection.json from disk and notifies
 ## listeners via collection_reloaded. Used by the Settings → Refresh Profile button (and as a
@@ -208,19 +208,19 @@ func reload_from_disk() -> void:
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(COLLECTION_FILE)
 	# [PERSIST-DIAG] Show the exact resolved read path and whether the file is found.
-	print("[PERSIST-DIAG] CardCollectionMgr._load_from_disk ENTRY — path='%s' abs='%s' file_exists=%s" % [path, ProjectSettings.globalize_path(path), str(FileAccess.file_exists(path))])
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr._load_from_disk ENTRY — path='%s' abs='%s' file_exists=%s" % [path, ProjectSettings.globalize_path(path), str(FileAccess.file_exists(path))])
 	if not FileAccess.file_exists(path):
-		print("[PERSIST-DIAG] CardCollectionMgr load: file absent → keeping empty collection")
+		DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr load: file absent → keeping empty collection")
 		return
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		print("[PERSIST-DIAG] CardCollectionMgr FileAccess.open(READ) returned null — open_error=%d" % FileAccess.get_open_error())
+		DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr FileAccess.open(READ) returned null — open_error=%d" % FileAccess.get_open_error())
 		push_warning("CardCollectionMgr: cannot read collection from profile dir")
 		return
 	var text: String = file.get_as_text()
 	file.close()
 	# [PERSIST-DIAG] Raw on-disk bytes actually read back (truncated to first 512 chars).
-	print("[PERSIST-DIAG] CardCollectionMgr load raw(<=512)='%s'" % text.substr(0, 512))
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr load raw(<=512)='%s'" % text.substr(0, 512))
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
 		owned_cards.clear()
@@ -228,4 +228,4 @@ func _load_from_disk() -> void:
 		for key: String in owned.keys():
 			owned_cards[StringName(key)] = owned[key]
 	# [PERSIST-DIAG] Parsed collection size actually applied to runtime state.
-	print("[PERSIST-DIAG] CardCollectionMgr load applied — unique_cards=%d" % get_unique_card_count())
+	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr load applied — unique_cards=%d" % get_unique_card_count())

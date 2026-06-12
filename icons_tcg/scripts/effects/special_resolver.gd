@@ -739,7 +739,7 @@ static func get_special_preview(
 
 		if base_damage > 0:
 			# SPLASH adjacency (non-primary) lands floor(primary/2); the primary takes the full hit.
-			var raw: int = int(base_damage / 2.0) if (is_splash and creature != hovered) else base_damage
+			var raw: int = int(base_damage * Constants.SPLASH_FRACTION) if (is_splash and creature != hovered) else base_damage
 			if profile.get("true_damage", false):
 				# True damage bypasses shields/resistances (assassinate is physical, not poison, so no
 				# ROTBORN transmute applies) — show it straight.
@@ -1214,7 +1214,7 @@ static func _steal_gear(
 	if all_gear.is_empty():
 		return
 
-	var steal_chances: Array[float] = [1.0, 0.5, 0.1]
+	var steal_chances: Array[float] = Constants.GEAR_STEAL_CHANCES
 	var hand: Array[TCGCardInstance] = board_state.get_hand(is_player)
 
 	for i: int in range(mini(all_gear.size(), steal_chances.size())):

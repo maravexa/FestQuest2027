@@ -98,6 +98,54 @@ const DECK_RULES: Dictionary = {
 }
 
 # ---------------------------------------------------------------------------
+# Combat tuning — single source of truth for the TCG combat pipeline's damage
+# and heal multipliers, proc chances, and element tick values. Consumed by
+# TCGMatchManager, TCGCardInstance.resolve_incoming_damage, EffectElements,
+# and SpecialResolver. Balance here, never inline.
+# Damage reductions keep step-wise int-truncation semantics: int(x * MULT).
+# ---------------------------------------------------------------------------
+## UNDEAD_BANE — damage multiplier vs undead targets (applied with ceil).
+const DMG_MULT_UNDEAD_BANE: float = 1.5
+## BEAST_WHISPERER — damage multiplier vs Beast-subclass targets (applied with ceil).
+const DMG_MULT_BEAST_WHISPERER: float = 1.5
+## BOUNTY_HUNTER — flat bonus damage vs Icons.
+const DMG_BONUS_BOUNTY_HUNTER: int = 1
+## HEAL element vs undead — reversed-heal damage multiplier (applied with ceil).
+const HEAL_VS_UNDEAD_MULT: float = 1.5
+## CHEF_MASTERY — heal amount multiplier (also doubles the reversed-heal base vs undead).
+const CHEF_MASTERY_HEAL_MULT: int = 2
+## HIGH_HEAT — fraction of fire damage that still lands (50% resist, floored).
+const RESIST_MULT_HIGH_HEAT: float = 0.5
+## Undead innate physical resistance — fraction of physical damage that lands.
+const RESIST_MULT_UNDEAD_PHYSICAL: float = 0.5
+## ANTIDOTE — fraction of Fire/Poison/Frost damage that lands.
+const RESIST_MULT_ANTIDOTE: float = 0.5
+## SPLASH — fraction of the primary hit dealt/healed to each adjacent target (floored).
+const SPLASH_FRACTION: float = 0.5
+## SPLASH — chance to apply 1 element stack to each adjacent target.
+const SPLASH_STACK_CHANCE: float = 0.5
+## PICKPOCKET — chance to steal one random equipped gear from the attacker.
+const PICKPOCKET_STEAL_CHANCE: float = 0.5
+## LOOT — per-gear chance to steal each equipped gear on kill.
+const LOOT_STEAL_CHANCE: float = 0.5
+## Stun chance for PHYSICAL element hits (percentage 0–100).
+const PHYSICAL_STUN_CHANCE_PCT: int = 10
+## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
+const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
+## FROST — stacks required to freeze a creature (skips combat next turn).
+const FROST_FREEZE_THRESHOLD: int = 3
+## STORM — shock (stun) chance percentage per storm stack.
+const STORM_SHOCK_PCT_PER_STACK: int = 15
+## FIRE — burn tick damage per END phase (HIGH_HEAT halves it, floored).
+const BURN_TICK_DAMAGE: int = 1
+## POISON — true-damage tick per END phase (ROTBORN transmutes the tick into healing).
+const POISON_TICK_DAMAGE: int = 1
+## Opening hand size dealt at match start.
+const TCG_OPENING_HAND_SIZE: int = 5
+## Maximum turns before the match is force-ended.
+const TCG_MAX_TURNS: int = 50
+
+# ---------------------------------------------------------------------------
 # Keywords (StringName array — not an enum, these will grow)
 # ---------------------------------------------------------------------------
 const KEYWORDS: Array[StringName] = [

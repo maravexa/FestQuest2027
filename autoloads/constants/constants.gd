@@ -107,6 +107,29 @@ const DECK_RULES                = _TCG.DECK_RULES
 const KEYWORDS                  = _TCG.KEYWORDS
 const ALL_KEYWORDS              = _TCG.ALL_KEYWORDS
 
+# Combat tuning (re-exported from tcg_constants.gd) — balance values for the
+# TCG damage pipeline. See tcg_constants.gd for per-constant documentation.
+const DMG_MULT_UNDEAD_BANE      = _TCG.DMG_MULT_UNDEAD_BANE
+const DMG_MULT_BEAST_WHISPERER  = _TCG.DMG_MULT_BEAST_WHISPERER
+const DMG_BONUS_BOUNTY_HUNTER   = _TCG.DMG_BONUS_BOUNTY_HUNTER
+const HEAL_VS_UNDEAD_MULT       = _TCG.HEAL_VS_UNDEAD_MULT
+const CHEF_MASTERY_HEAL_MULT    = _TCG.CHEF_MASTERY_HEAL_MULT
+const RESIST_MULT_HIGH_HEAT     = _TCG.RESIST_MULT_HIGH_HEAT
+const RESIST_MULT_UNDEAD_PHYSICAL = _TCG.RESIST_MULT_UNDEAD_PHYSICAL
+const RESIST_MULT_ANTIDOTE      = _TCG.RESIST_MULT_ANTIDOTE
+const SPLASH_FRACTION           = _TCG.SPLASH_FRACTION
+const SPLASH_STACK_CHANCE       = _TCG.SPLASH_STACK_CHANCE
+const PICKPOCKET_STEAL_CHANCE   = _TCG.PICKPOCKET_STEAL_CHANCE
+const LOOT_STEAL_CHANCE         = _TCG.LOOT_STEAL_CHANCE
+const PHYSICAL_STUN_CHANCE_PCT  = _TCG.PHYSICAL_STUN_CHANCE_PCT
+const GEAR_STEAL_CHANCES        = _TCG.GEAR_STEAL_CHANCES
+const FROST_FREEZE_THRESHOLD    = _TCG.FROST_FREEZE_THRESHOLD
+const STORM_SHOCK_PCT_PER_STACK = _TCG.STORM_SHOCK_PCT_PER_STACK
+const BURN_TICK_DAMAGE          = _TCG.BURN_TICK_DAMAGE
+const POISON_TICK_DAMAGE        = _TCG.POISON_TICK_DAMAGE
+const TCG_OPENING_HAND_SIZE     = _TCG.TCG_OPENING_HAND_SIZE
+const TCG_MAX_TURNS             = _TCG.TCG_MAX_TURNS
+
 # ---------------------------------------------------------------------------
 # Static helper: resolve_heal_multiplier
 # Returns the effect multiplier for (effect_type, target_living_type).

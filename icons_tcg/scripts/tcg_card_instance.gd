@@ -433,10 +433,10 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	var dmg: int = raw_damage
 	# HIGH_HEAT — 50% fire damage
 	if has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
-		dmg = int(dmg * 0.5)
+		dmg = int(dmg * Constants.RESIST_MULT_HIGH_HEAT)
 	# UNDEAD physical resistance — 50% physical damage
 	if is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		dmg = int(dmg * 0.5)
+		dmg = int(dmg * Constants.RESIST_MULT_UNDEAD_PHYSICAL)
 	# RESIST keyword — elemental: reduce damage when the attack element matches the resist element.
 	var resist_ability: CardAbility = find_ability_with_keyword(&"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element:
@@ -456,7 +456,7 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 			dmg = int(dmg * (1.0 - melee_resist.resist_percent))
 	# ANTIDOTE — 50% reduction to Fire / Poison / Frost
 	if has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS:
-		dmg = int(dmg * 0.5)
+		dmg = int(dmg * Constants.RESIST_MULT_ANTIDOTE)
 	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces every element.
 	if damage_resist_buff_active and damage_resist_buff_pct > 0.0:
 		dmg = int(dmg * (1.0 - damage_resist_buff_pct))

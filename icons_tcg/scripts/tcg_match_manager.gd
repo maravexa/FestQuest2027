@@ -72,7 +72,10 @@ var board_state: TCGBoardState = null
 ## AI controller for the opponent.
 var ai_controller: AIController = AIController.new()
 
-## Season filter for this match.
+## Season filter for this match — informational only. Season filtering happens
+## at the READ boundary (the caller composes both decks from
+## CardCollectionMgr.get_available_cards(seasons) before setup_match); the
+## match engine itself is season-agnostic and never filters by this value.
 var season_filter: Array = []
 
 ## Per-turn resources.
@@ -151,14 +154,6 @@ var match_stats: Dictionary = {
 	"steals_self": 0,
 	"steals_enemy": 0,
 }
-
-## Opening hand size.
-const OPENING_HAND_SIZE: int = 5
-## Maximum turns before forced end.
-const MAX_TURNS: int = 50
-
-## Stun chance for PHYSICAL element hits (percentage).
-const PHYSICAL_STUN_CHANCE: int = 10
 
 # ---------------------------------------------------------------------------
 # Waiting for player input
@@ -270,8 +265,8 @@ func start_match() -> void:
 	# Deal opening hands — no deckout penalty if deck is smaller than hand size.
 	push_warning("TCGMatchManager: player deck size = %d, opponent deck size = %d" % [
 		board_state.player_deck.size(), board_state.opponent_deck.size()])
-	board_state.draw_cards(true, OPENING_HAND_SIZE, false)
-	board_state.draw_cards(false, OPENING_HAND_SIZE, false)
+	board_state.draw_cards(true, Constants.TCG_OPENING_HAND_SIZE, false)
+	board_state.draw_cards(false, Constants.TCG_OPENING_HAND_SIZE, false)
 
 	# Mulligan phase.
 	match_state = MatchState.MULLIGAN
@@ -323,7 +318,7 @@ func _begin_turn() -> void:
 
 	current_turn += 1
 	match_stats["total_turns"] = current_turn
-	if current_turn > MAX_TURNS:
+	if current_turn > Constants.TCG_MAX_TURNS:
 		_end_match("defeat")
 		return
 
@@ -1576,18 +1571,18 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 
 	# Steps 4-5: attacker offensive modifiers
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		raw = int(ceil(float(raw) * 1.5))
+		raw = int(ceil(float(raw) * Constants.DMG_MULT_UNDEAD_BANE))
 	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		raw = int(ceil(float(raw) * 1.5))
+		raw = int(ceil(float(raw) * Constants.DMG_MULT_BEAST_WHISPERER))
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		raw += 1
+		raw += Constants.DMG_BONUS_BOUNTY_HUNTER
 
 	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
 	# amount is capped at the target's missing HP to match _resolve_heal_attack.
 	if element == Constants.ElementType.HEAL and not target.is_undead():
 		var heal_amount: int = raw
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= 2
+			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
 		return {
@@ -1600,8 +1595,8 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	if element == Constants.ElementType.HEAL and target.is_undead():
 		var base_dmg: int = raw
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= 2
-		raw = int(ceil(float(base_dmg) * 1.5))
+			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
+		raw = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
 
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
@@ -1669,23 +1664,23 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Step 4: UNDEAD_BANE — +50% damage to undead
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		effective_damage = int(ceil(float(effective_damage) * 1.5))
+		effective_damage = int(ceil(float(effective_damage) * Constants.DMG_MULT_UNDEAD_BANE))
 		keyword_events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
 
 	# Step 4b: BEAST_WHISPERER — +50% damage to Beasts
 	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
-		effective_damage = int(ceil(float(effective_damage) * 1.5))
+		effective_damage = int(ceil(float(effective_damage) * Constants.DMG_MULT_BEAST_WHISPERER))
 		keyword_events.append({"keyword": "BEAST_WHISPERER", "text": "BEAST_WHISPERER: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
 
 	# Step 5: BOUNTY_HUNTER — +1 damage to Icons
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		effective_damage += 1
+		effective_damage += Constants.DMG_BONUS_BOUNTY_HUNTER
 		keyword_events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
 
 	# Step 6: HIGH_HEAT — target resists fire (50% damage, floored)
 	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
 		var before_high_heat: int = effective_damage
-		effective_damage = int(effective_damage * 0.5)
+		effective_damage = int(effective_damage * Constants.RESIST_MULT_HIGH_HEAT)
 		resisted_total += before_high_heat - effective_damage
 		keyword_events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
@@ -1732,7 +1727,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 8: Undead physical resistance — 50% damage from PHYSICAL
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		var before_undead_phys: int = effective_damage
-		effective_damage = int(effective_damage * 0.5)
+		effective_damage = int(effective_damage * Constants.RESIST_MULT_UNDEAD_PHYSICAL)
 		resisted_total += before_undead_phys - effective_damage
 
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
@@ -1749,7 +1744,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attack_element == Constants.ElementType.HEAL and not target.is_undead():
 		var heal_amount: int = effective_damage
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= 2
+			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal amount!" % attacker.definition.card_name})
 		_resolve_heal_attack(attacker, target, heal_amount, keyword_events)
 		attacker.combat_turns_remaining -= 1
@@ -1760,9 +1755,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if attack_element == Constants.ElementType.HEAL and target.is_undead():
 		var base_dmg: int = effective_damage
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= 2
+			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
-		effective_damage = int(ceil(float(base_dmg) * 1.5))
+		effective_damage = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
 	# Step 8d: RESIST — elemental: reduce incoming damage if the attack element matches the creature's
@@ -1812,7 +1807,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 8e: ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
 	# Stack immunity for these elements is enforced separately in apply_element_stack().
 	if target.has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS and effective_damage > 0:
-		var antidote_reduced: int = int(effective_damage * 0.5)
+		var antidote_reduced: int = int(effective_damage * Constants.RESIST_MULT_ANTIDOTE)
 		keyword_events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
@@ -1864,7 +1859,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
-		if randi() % 100 < PHYSICAL_STUN_CHANCE:
+		if randi() % 100 < Constants.PHYSICAL_STUN_CHANCE_PCT:
 			target.is_stunned = true
 			_record_stun(target)
 			creature_stunned.emit(target)
@@ -1992,7 +1987,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## Deals floor(effective_damage/2) to each alive adjacent creature in the same row.
 ## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
-	var splash_damage: int = int(effective_damage / 2.0)
+	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
+	var splash_damage: int = int(effective_damage * Constants.SPLASH_FRACTION)
 	if splash_damage <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -2025,7 +2021,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			_record_damage_by_element(match_stats["opponent_damage_by_element"], attack_element, dealt)
 
 		# 50% chance to apply 1 element stack to adjacent target
-		if attack_element in Constants.STACKING_ELEMENTS and randf() < 0.5:
+		if attack_element in Constants.STACKING_ELEMENTS and randf() < Constants.SPLASH_STACK_CHANCE:
 			adj.apply_element_stack(attack_element, 1)
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			_emit_element_stack(adj, attack_element, stack_count)
@@ -2039,7 +2035,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 ## Resolves SPLASH healing to creatures adjacent to the primary heal target.
 ## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
 func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInstance, heal_amount: int) -> void:
-	var splash_heal: int = int(heal_amount / 2.0)
+	var splash_heal: int = int(heal_amount * Constants.SPLASH_FRACTION)
 	if splash_heal <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -2260,7 +2256,7 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 ## 50% chance to steal one random equipped gear from the attacker into the defender's hand.
 ## strip_gear() reverses the gear's stat bonuses on the attacker before the card moves to hand.
 func _resolve_pickpocket(defender: TCGCardInstance, attacker: TCGCardInstance, keyword_events: Array[Dictionary]) -> void:
-	if randf() >= 0.5:
+	if randf() >= Constants.PICKPOCKET_STEAL_CHANCE:
 		return
 	var gear_slots: Array[TCGCardInstance] = []
 	if attacker.equipped_weapon != null:
@@ -2292,7 +2288,7 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 		if gear == null:
 			continue
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if randf() < 0.5:
+		if randf() < Constants.LOOT_STEAL_CHANCE:
 			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
 			attacker_hand.append(gear_card)
 			_record_steal(attacker)

@@ -17,8 +17,8 @@ func _ready() -> void:
 	instance.creature_state = Constants.CreatureState.AWAKE
 	instance.combat_turns_remaining = 3
 
-	print("TEST: Created: ", instance.definition.card_name)
-	print("TEST: Initial stance: ", instance.stance)
+	push_warning("TEST: Created: ", instance.definition.card_name)
+	push_warning("TEST: Initial stance: ", instance.stance)
 
 	# Toggle stance 100 times — does it crash?
 	for i: int in range(100):
@@ -27,5 +27,5 @@ func _ready() -> void:
 		else:
 			instance.switch_stance(Constants.Stance.ATTACK)
 
-	print("TEST: Toggled 100 times, final stance: ", instance.stance)
-	print("TEST PASSED — stance toggle itself is safe (crash is in visual update chain)")
+	push_warning("TEST: Toggled 100 times, final stance: ", instance.stance)
+	push_warning("TEST PASSED — stance toggle itself is safe (crash is in visual update chain)")
