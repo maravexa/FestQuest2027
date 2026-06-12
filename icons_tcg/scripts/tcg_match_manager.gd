@@ -1438,22 +1438,8 @@ func _choose_heal_element_target(
 ## Non-destructively predicts the outcome of attacker hitting target, for the hover
 ## damage preview. Mirrors the DETERMINISTIC resistance steps of _resolve_attack
 ## (steps 3-8f) without applying anything and without RNG (DODGE and stun are not
-## predicted). Returns:
-##   {
-##     element: Constants.ElementType,  # the attack element (for tracer color)
-##     is_heal: bool,                   # true = this would heal the target
-##     immune: bool,                    # true = fully negated (ROTBORN/FIRE_IMMUNE/MECH heal)
-##     damage: int,                     # full post-resist damage (drives SPLASH math)
-##     dealt: int,                      # damage actually landed on the target (capped at shield+HP,
-##                                      #   or the capped heal amount); used for the heal tracer and
-##                                      #   as the primary attack tracer only when MOMENTUM carries the
-##                                      #   overkill onward. Otherwise the tracer shows `damage` (the
-##                                      #   full post-resist punch, including wasted overkill).
-##     resisted: int,                   # damage prevented by resistances (0 if none)
-##     kills: bool,                     # true if damage would drop the target to 0 HP
-##     overkill: int,                   # leftover damage past the target's shield+HP (for momentum)
-##   }
-func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dictionary:
+## predicted). Field semantics are documented on AttackPreview.
+func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> AttackPreview:
 	var element: Constants.ElementType = attacker.get_active_element()
 	var raw: int = attacker.get_effective_attack()
 
@@ -1473,11 +1459,7 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
-		return {
-			"element": element, "is_heal": true, "immune": mech_immune,
-			"damage": capped_heal, "dealt": capped_heal, "resisted": 0,
-			"kills": false, "overkill": 0,
-		}
+		return _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
 
 	# Step 8c: HEAL vs undead deals 150% true damage
 	if element == Constants.ElementType.HEAL and target.is_undead():
@@ -1497,17 +1479,10 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	# the square/tracer green and shows a "+N" number rather than a red "no effect" hit.
 	if resolved.get("heal", 0) > 0:
 		var transmuted_heal: int = mini(int(resolved["heal"]), maxi(0, target.max_hp - target.current_hp))
-		return {
-			"element": element, "is_heal": true, "immune": false,
-			"damage": transmuted_heal, "dealt": transmuted_heal, "resisted": 0,
-			"kills": false, "overkill": 0,
-		}
+		return _make_preview(element, true, false, transmuted_heal, transmuted_heal, 0, false, 0)
 
 	if resolved.get("immune", false):
-		return {
-			"element": element, "is_heal": false, "immune": true,
-			"damage": 0, "dealt": 0, "resisted": raw, "kills": false, "overkill": 0,
-		}
+		return _make_preview(element, false, true, 0, 0, raw, false, 0)
 
 	var final_dmg: int = resolved.get("damage", 0)
 	var resisted: int = maxi(0, raw - final_dmg)
@@ -1515,11 +1490,29 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Dicti
 	var dealt: int = mini(final_dmg, pool)
 	var kills: bool = pool > 0 and final_dmg >= pool
 	var overkill: int = maxi(0, final_dmg - pool)
-	return {
-		"element": element, "is_heal": false, "immune": false,
-		"damage": final_dmg, "dealt": dealt, "resisted": resisted,
-		"kills": kills, "overkill": overkill,
-	}
+	return _make_preview(element, false, false, final_dmg, dealt, resisted, kills, overkill)
+
+## Builds an AttackPreview (positional field assignment helper for preview_attack).
+static func _make_preview(
+	element: Constants.ElementType,
+	is_heal: bool,
+	immune: bool,
+	damage: int,
+	dealt: int,
+	resisted: int,
+	kills: bool,
+	overkill: int
+) -> AttackPreview:
+	var preview: AttackPreview = AttackPreview.new()
+	preview.element = element
+	preview.is_heal = is_heal
+	preview.immune = immune
+	preview.damage = damage
+	preview.dealt = dealt
+	preview.resisted = resisted
+	preview.kills = kills
+	preview.overkill = overkill
+	return preview
 
 ## Resolves a single attack from attacker to target following the keyword pipeline.
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →

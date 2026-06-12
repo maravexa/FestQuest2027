@@ -3051,8 +3051,8 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
 		return
 
-	var preview: Dictionary = match_manager.preview_attack(attacker, target)
-	var element: Constants.ElementType = preview["element"]
+	var preview: AttackPreview = match_manager.preview_attack(attacker, target)
+	var element: Constants.ElementType = preview.element
 	var arrows: Array[Dictionary] = []
 	# Per-creature hit list, parallel to the tracers: drives the red/green square highlights and
 	# the large floating preview numbers. Each: { creature, pos, amount, is_heal }.
@@ -3061,12 +3061,12 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# Heals use the green HEAL color and show the capped (over-heal-trimmed) amount;
 	# immune hits draw a 0-damage line (the overlay omits the number) so the player
 	# still sees "no effect". This also covers ROTBORN transmuting poison into healing.
-	if preview.get("is_heal", false):
+	if preview.is_heal:
 		arrows.append({
 			"from_global": attacker_pos, "to_global": target_pos,
-			"damage": preview["dealt"], "element": Constants.ElementType.HEAL,
+			"damage": preview.dealt, "element": Constants.ElementType.HEAL,
 		})
-		hits.append({"creature": target, "pos": target_pos, "amount": preview["dealt"], "is_heal": true})
+		hits.append({"creature": target, "pos": target_pos, "amount": preview.dealt, "is_heal": true})
 		_apply_hover_preview(arrows, hits)
 		return
 
@@ -3075,17 +3075,17 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# keep the primary tracer capped to the killing amount (the hops below show where the
 	# rest lands); without a chain the overkill is simply wasted.
 	var momentum_chain: Array[Dictionary] = []
-	if attacker.has_keyword(&"MOMENTUM") and preview.get("kills", false) and preview.get("overkill", 0) > 0:
+	if attacker.has_keyword(&"MOMENTUM") and preview.kills and preview.overkill > 0:
 		var killed_pos: Dictionary = match_manager.board_state.find_card_position(target)
 		momentum_chain = EffectMomentum.preview_chain(
-			attacker, target, preview["overkill"], match_manager.board_state, killed_pos
+			attacker, target, preview.overkill, match_manager.board_state, killed_pos
 		)
 
 	# Primary tracer. Show the full post-resist damage including wasted overkill so a low
 	# number reads as resistance (a real reduction) rather than the target merely being low
 	# on HP — an attack of 6 into a 2-HP creature shows 6, not 2. The exception is a MOMENTUM
 	# chain, which consumes the overkill onward, so its primary stays capped to what lands here.
-	var primary_damage: int = preview["dealt"] if not momentum_chain.is_empty() else preview["damage"]
+	var primary_damage: int = preview.dealt if not momentum_chain.is_empty() else preview.damage
 	arrows.append({
 		"from_global": attacker_pos, "to_global": target_pos,
 		"damage": primary_damage, "element": element,
@@ -3094,9 +3094,9 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 
 	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
 	# SPLASH derives from the full post-resist damage, not the capped landed amount.
-	var full_dmg: int = preview["damage"]
+	var full_dmg: int = preview.damage
 	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
-		var splash_damage: int = int(full_dmg / 2.0)
+		var splash_damage: int = int(full_dmg * Constants.SPLASH_FRACTION)
 		if splash_damage > 0:
 			for adj: TCGCardInstance in match_manager.board_state.get_adjacent_creatures(target):
 				var adj_pos: Vector2 = _game_board.get_card_global_center(adj)
