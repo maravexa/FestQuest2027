@@ -525,11 +525,41 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   (`sample_territory` → biome, `get_height_at`, `sample_path`) from the pure functions, so
   fog, zone HUD and territory tracking work unmodified through `MapContext`.
 - **Spawn**: always the world centre (origin), whatever biome or border is painted there.
+- **Per-biome surface water** (`ChunkManager._build_water`): each chunk lays a translucent
+  water mesh over ground quads whose biome has a `water_level` (BiomeData) and whose terrain
+  dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
+  desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; other
+  biomes dry. Water levels scale with the height preset (`BiomeMap.active_base_scale`).
+- **Sky & weather** (shell, persists across maps): `SkyClouds` drifts a fog-tinted cloud
+  layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
+  (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first
+  pass ahead of a real weather sim.
 - **v1 limitations** (by design): chunks regenerate on revisit — harvests, deletions and
   build placements are not persisted on this map; no live `VegetationGrowth`/`VineSystem`
   ticking (the scatter spawns age-varied, vines pre-grown); returning from a region dungeon
   lands at the world-centre spawn; infinite-map terrain edits are unsupported (the
   `ChunkTerrain` edit surface safely no-ops).
+
+### Map Maker (Dev Menu → Maps → Map Maker)
+
+Designs a brand-new infinite biome world and either travels there or drops a portal to it.
+
+- **MapGenConfig** (`procgen/map_gen_config.gd`): the authorable params — seed, a terrain
+  **height preset** (Superflat → Flat → Normal → Hilly → Extreme, scaling every biome's base
+  height + noise amplitude), a **biome size preset** (Small → Normal → Large → XL → XXL,
+  scaling `BiomeMap.REGION_FREQUENCY`), and a **biome on/off mask** (which biomes the roster
+  may paint). It encodes into the map id: a default config keeps the plain `infinite_<seed>`
+  (byte-identical to old maps); a custom one appends a dot-separated token →
+  `infinite_<seed>_<height>.<size>.<mask-hex>`. Everything re-derives from the id, so a save
+  reconstructs the exact world after a restart (same philosophy as the rest of the procedural
+  pipeline). `BiomeMap.set_active_config` (called by `InfiniteMap` from its id on load) shapes
+  generation; the config gates the roster, the cell frequency and the height scaling.
+- **UI**: reuses the Maps panel chrome — cycle the seed/height/size, toggle each biome, then
+  **Travel there now** or **Spawn a portal in front of me** (the portal is stamped like any
+  hand-placed portal, so Save-to-Core persists it and Delete/Ctrl+Z remove it).
+- **Limitation**: a custom config's region dungeons reconstruct the parent's "back" portal as
+  the plain `infinite_<seed>` (the config token isn't threaded through the `idungeon_*` id),
+  so returning from a region dungeon lands in the default-config version of that seed.
 
 ## Terminal Interaction
 

@@ -23,6 +23,10 @@ func _enter_tree() -> void:
 		map_id = ProceduralMapRegistry.make_infinite_id(0)
 	_seed_value = ProceduralMapRegistry.parse_seed(map_id)
 	display_name = "Endless Biomes %d" % _seed_value
+	# Install this map's generation config (biome roster + height/size presets, decoded from
+	# the id) BEFORE any child reads the seed, so BiomeMap shapes the world to it. A plain
+	# `infinite_<seed>` id decodes to the default config (every biome, normal shape).
+	BiomeMap.set_active_config(ProceduralMapRegistry.parse_infinite_config(map_id))
 	# Children read the seed in their _ready, which runs after this.
 	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
 	(get_node("ChunkManager") as ChunkManager).seed_value = _seed_value

@@ -53,6 +53,30 @@ static var _cell_noise: FastNoiseLite = null
 static var _hill_noise: FastNoiseLite = null
 static var _roster: Array = []
 
+## The active map's generation config (biome roster + height/size presets), set by InfiniteMap
+## from its map id when it loads. Null = the default config (every biome, normal shape) — so
+## the plain `infinite_<seed>` maps generate exactly as before.
+static var _active_config: MapGenConfig = null
+
+
+## Installs the active generation config (and forces the cached noise/roster to rebuild for
+## it). Called by InfiniteMap before its chunk children read the seed.
+static func set_active_config(config: MapGenConfig) -> void:
+	_active_config = config
+	_ready_for_seed = false
+
+
+## The active config, or a fresh default when none is set.
+static func _cfg() -> MapGenConfig:
+	return _active_config if _active_config != null else MapGenConfig.new(_seed_cached)
+
+
+## The active height preset's base-height multiplier (1.0 by default). Water levels scale by
+## this so the surface water tracks the (preset-scaled) terrain — superflat worlds drain dry,
+## exaggerated ones flood their deeper valleys.
+static func active_base_scale() -> float:
+	return _cfg().base_scale()
+
 
 static func _ensure(seed_value: int) -> void:
 	if _ready_for_seed and _seed_cached == seed_value:
@@ -60,16 +84,20 @@ static func _ensure(seed_value: int) -> void:
 	_seed_cached = seed_value
 	_ready_for_seed = true
 
+	# Biome size preset scales the cell frequency (bigger cells = lower frequency); the warp
+	# scales with the cell size so the coastlines stay equally organic at any biome size.
+	var size_mult: float = _cfg().size_freq_mult()
+
 	_cell_noise = FastNoiseLite.new()
 	_cell_noise.noise_type = FastNoiseLite.TYPE_CELLULAR
 	_cell_noise.seed = seed_value
-	_cell_noise.frequency = REGION_FREQUENCY
+	_cell_noise.frequency = REGION_FREQUENCY * size_mult
 	_cell_noise.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
 	_cell_noise.cellular_return_type = FastNoiseLite.RETURN_CELL_VALUE
 	_cell_noise.domain_warp_enabled = true
 	_cell_noise.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
-	_cell_noise.domain_warp_amplitude = WARP_AMPLITUDE
-	_cell_noise.domain_warp_frequency = REGION_FREQUENCY * 1.6
+	_cell_noise.domain_warp_amplitude = WARP_AMPLITUDE / size_mult
+	_cell_noise.domain_warp_frequency = REGION_FREQUENCY * size_mult * 1.6
 
 	_hill_noise = FastNoiseLite.new()
 	_hill_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -82,12 +110,20 @@ static func _ensure(seed_value: int) -> void:
 	_hill_noise.fractal_octaves = 3
 	_hill_noise.fractal_gain = 0.45
 
-	# Weighted roster: each biome appears roster_weight×10 times, so the cellular cell
-	# value indexes biomes proportionally to their claim on the world.
+	# Weighted roster: each ENABLED biome appears roster_weight×10 times, so the cellular cell
+	# value indexes biomes proportionally to their claim on the world. The config's biome mask
+	# selects which biomes may appear (the map-maker's add/remove-biomes control).
+	var cfg: MapGenConfig = _cfg()
 	_roster = []
 	for territory: int in BiomeData.all_biomes():
+		if not cfg.biome_enabled(territory):
+			continue
 		var copies: int = maxi(1, int(round(float(BiomeData.params(territory).get("roster_weight", 1.0)) * 10.0)))
 		for _i in range(copies):
+			_roster.append(territory)
+	# A roster can never be empty (a world with no biomes paints nothing) — fall back to all.
+	if _roster.is_empty():
+		for territory: int in BiomeData.all_biomes():
 			_roster.append(territory)
 
 
@@ -136,12 +172,16 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 ## biome_weights_at call for height AND colour.
 static func _height_for_weights(seed_value: int, x: float, z: float, weights: Dictionary) -> float:
 	_ensure(seed_value)
+	# Height preset scales every biome's base height and noise amplitude (superflat → extreme).
+	var cfg: MapGenConfig = _cfg()
+	var base_scale: float = cfg.base_scale()
+	var amp_scale: float = cfg.amp_scale()
 	var h: float = 0.0
 	for b: int in weights:
 		var p: Dictionary = BiomeData.params(b)
 		var hf: float = float(p.get("hill_frequency", 1.0))
 		var n: float = _hill_noise.get_noise_2d(x * hf, z * hf)
-		h += float(weights[b]) * (float(p.get("base_height", 5.0)) + n * float(p.get("height_amplitude", 10.0)))
+		h += float(weights[b]) * (float(p.get("base_height", 5.0)) * base_scale + n * float(p.get("height_amplitude", 10.0)) * amp_scale)
 	return h
 
 

@@ -226,7 +226,9 @@ func _build_water(chunk: Node3D, _coords: Vector2i, heights: PackedFloat32Array,
 			var biome: int = BiomeMap.biome_at(seed_value, cx, cz)
 			if not BiomeData.has_water(biome):
 				continue
-			var wl: float = BiomeData.water_level(biome)
+			# Scale the water line by the map's height preset so it tracks the (preset-scaled)
+			# terrain — superflat worlds drain, exaggerated ones flood deeper.
+			var wl: float = BiomeData.water_level(biome) * BiomeMap.active_base_scale()
 			var gx: int = ix + 1
 			var gz: int = iz + 1
 			var h00: float = heights[gz * grid_side + gx]

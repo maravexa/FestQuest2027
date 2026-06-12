@@ -42,6 +42,23 @@ static func make_infinite_id(seed_value: int) -> StringName:
 	return StringName("%s_%d" % [INFINITE_PREFIX, seed_value])
 
 
+## The infinite-map id carrying a custom generation config (the map-maker's output). A
+## default config encodes no token, so this returns the plain `infinite_<seed>` form and
+## existing maps stay byte-identical. See MapGenConfig for the token grammar.
+static func make_infinite_id_for(config: MapGenConfig) -> StringName:
+	var token: String = config.to_token()
+	if token.is_empty():
+		return make_infinite_id(config.seed_value)
+	return StringName("%s_%d_%s" % [INFINITE_PREFIX, config.seed_value, token])
+
+
+## Decodes the MapGenConfig carried by an infinite-map id (seed in slice 1, the optional
+## config token in slice 2). A plain `infinite_<seed>` yields the default config.
+static func parse_infinite_config(map_id: StringName) -> MapGenConfig:
+	var token: String = String(map_id).get_slice("_", 2)
+	return MapGenConfig.from_token(parse_seed(map_id), token)
+
+
 static func make_infinite_dungeon_id(seed_value: int, index: int) -> StringName:
 	return StringName("%s_%d_%d" % [INFINITE_DUNGEON_PREFIX, seed_value, index])
 
