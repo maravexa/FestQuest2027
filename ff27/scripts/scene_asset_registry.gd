@@ -19,8 +19,9 @@
 ##   harvest   StringName  — on a PROP: which harvest kind it yields when chopped/mined
 ##                           (HARVEST_WOOD / HARVEST_STONE). On a HARVEST TOOL: which kind
 ##                           of object it can harvest. Absent on everything else.
-##   yield_item / yield_amount — harvest-tool only: the inventory item id granted per
-##                           harvested object and how many of it.
+##   yield_item StringName  — harvest-tool only: the inventory item id granted per
+##                           harvested object. The amount is the object's growth-unit
+##                           count (see GROWTH_UNIT_SCALE below).
 ##   guild / barks         — NPC-only: drives guild colour + cycling dialogue.
 class_name SceneAssetRegistry
 extends RefCounted
@@ -78,6 +79,25 @@ const HARVEST_KIND_META: StringName = &"harvest_kind"
 ## slowly grows toward full size. Harvest yields scale with it: bigger vegetation gives more.
 const GROWTH_MULT_META: StringName = &"growth_mult"
 
+## Growth is measured in whole "units" (1–5). A plant's size multiplier is its unit count
+## times GROWTH_UNIT_SCALE, so the size disparity reads at a glance:
+##   1 unit → 50% scale, 2 → 100%, 3 → 150%, 4 → 200%, 5 → 250%.
+## Harvest yields equal the unit count, so the harvest preview can promise an exact amount.
+const GROWTH_UNIT_SCALE: float = 0.5
+const GROWTH_UNITS_MIN: int = 1
+const GROWTH_UNITS_MAX: int = 5
+
+
+## The whole-unit growth level (1–5) a size multiplier represents.
+static func growth_units_for(mult: float) -> int:
+	return clampi(int(round(mult / GROWTH_UNIT_SCALE)), GROWTH_UNITS_MIN, GROWTH_UNITS_MAX)
+
+
+## The size multiplier a whole-unit growth level represents (1 → 0.5×, … 5 → 2.5×).
+static func growth_mult_for(units: int) -> float:
+	return float(clampi(units, GROWTH_UNITS_MIN, GROWTH_UNITS_MAX)) * GROWTH_UNIT_SCALE
+
+
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
@@ -126,9 +146,10 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"terrain_smooth", "name": "Smooth Terrain", "tool": TOOL_SMOOTH, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"delete", "name": "Delete", "tool": TOOL_DELETE, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	# Harvest tools: remove a matching-kind object and grant its resource. The axe chops
-	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields 2 items.
-	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "yield_amount": 2, "scale": 1.0, "category": CATEGORY_TERRAIN},
-	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "yield_amount": 2, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	# wood (trees + bushes); the pickaxe mines stone (rocks). Each harvest yields the
+	# object's growth-unit count (50% scale = 1 unit … 250% = 5), previewed while hovering.
+	{"id": &"harvest_wood", "name": "Harvest Wood (Axe)", "tool": TOOL_HARVEST, "harvest": HARVEST_WOOD, "yield_item": "wood", "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"harvest_stone", "name": "Harvest Stone (Pickaxe)", "tool": TOOL_HARVEST, "harvest": HARVEST_STONE, "yield_item": "stone", "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── Ground paint ───────────────────────────────────────────────────────────
 	# Paint tools rather than props: each brushes its swatch colour onto the terrain's
@@ -166,6 +187,9 @@ const ASSETS: Array[Dictionary] = [
 	# target dialog when the asset is selected), a placed spawn marker is a real named spawn
 	# that portals can target.
 	{"id": &"portal", "name": "Portal", "scene": "res://ff27/scenes/portal.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
+	# The red portal teleports WITHIN the current map (to a named spawn point) instead of
+	# routing to another map — an intra-map shortcut next to the blue inter-map portal.
+	{"id": &"portal_red", "name": "Red Portal (intra-map)", "scene": "res://ff27/scenes/portal_red.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
 	{"id": &"spawn_marker", "name": "Spawn Point", "scene": "res://ff27/scenes/props/spawn_marker.tscn", "scale": 1.0, "category": CATEGORY_FUNCTIONAL},
 
 	# ── NPCs ─────────────────────────────────────────────────────────────────

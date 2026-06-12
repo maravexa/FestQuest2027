@@ -9,7 +9,9 @@ extends Interactable
 
 ## Item granted on harvest. Must exist in ItemDatabase.
 @export var mushroom_item_id: String = "imperial_toadstool"
-## Inclusive range of mushrooms yielded per harvest.
+## Legacy yield bounds — the yield is now the cluster's growth-unit count (see
+## _harvest_units), which the prompt previews exactly. Kept only so existing scenes
+## that override them still load cleanly.
 @export var harvest_min: int = 1
 @export var harvest_max: int = 2
 ## Seconds before the mushrooms grow back after a harvest.
@@ -23,7 +25,7 @@ var _has_mushrooms: bool = true
 
 func _ready() -> void:
 	super._ready()
-	prompt_text = "[E] Gather %s" % _item_name()
+	refresh_harvest_prompt()
 	message_label.visible = false
 
 
@@ -34,7 +36,7 @@ func _on_body_entered(body: Node3D) -> void:
 	if body is CharacterBody3D:
 		is_player_nearby = true
 		if interaction_enabled:
-			prompt_label.text = prompt_text
+			refresh_harvest_prompt()
 			prompt_label.visible = true
 
 
@@ -50,10 +52,8 @@ func _harvest() -> void:
 	mushrooms_node.visible = false
 	prompt_label.visible = false
 
-	var amount: int = harvest_min if harvest_max <= harvest_min else randi_range(harvest_min, harvest_max)
-	# Bigger clusters yield more: scale by the growth multiplier stamped at spawn (and
-	# advanced over time by VegetationGrowth), or the build-mode placement scale.
-	amount = maxi(1, int(round(float(amount) * _growth_mult())))
+	# The yield IS the cluster's growth-unit count — exactly what the prompt previewed.
+	var amount: int = _harvest_units()
 	InventoryManager.add_item(mushroom_item_id, amount)
 	_flash_message("+%d %s" % [amount, _item_name()])
 
@@ -70,9 +70,23 @@ func _regrow() -> void:
 	_has_mushrooms = true
 	interaction_enabled = true
 	mushrooms_node.visible = true
+	refresh_harvest_prompt()
 	if is_player_nearby:
-		prompt_label.text = prompt_text
 		prompt_label.visible = true
+
+
+## Rebuilds the prompt so it previews the exact yield ("[E] Gather Mushrooms (+2)") — a
+## promise, not an estimate, since the yield is the unit count. Public so VegetationGrowth
+## can refresh the readout when a growth pass resizes this cluster.
+func refresh_harvest_prompt() -> void:
+	prompt_text = "[E] Gather %s (+%d)" % [_item_name(), _harvest_units()]
+	if prompt_label:
+		prompt_label.text = prompt_text
+
+
+## Yield in whole units, read straight from the cluster's size: 50% scale = 1 unit … 250% = 5.
+func _harvest_units() -> int:
+	return SceneAssetRegistry.growth_units_for(_growth_mult())
 
 
 ## This cluster's size multiplier for yield scaling: growth meta (scattered spawns), else
