@@ -1,0 +1,51 @@
+## DungeonMap — the generic map scene every procedural dungeon mini-map loads into.
+##
+## MapRouter stamps the requested map_id (dungeon_<seed>_<index>) onto this node before it
+## enters the tree. The flat single-territory MapDefinition resolves here (PlazaMap pattern);
+## the carved rooms-and-corridors BuildLayout — canyon walls, floor paint, sparse vegetation,
+## corridor path mask, dressing — is applied by BuildModeController's restore path, so the
+## dungeon is hand-editable in build mode and persists per dungeon id like any map.
+##
+## One return portal stands in the spawn room, sending the player back to the parent
+## overworld's FromDungeon<index> marker (created beside the entry portal).
+class_name DungeonMap
+extends OverworldMap
+
+const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
+const GROUND_CLEARANCE: float = 2.0
+
+var _seed_value: int = 0
+var _index: int = 0
+
+
+func _enter_tree() -> void:
+	if map_id == &"" or not ProceduralMapRegistry.is_dungeon_id(map_id):
+		push_warning("DungeonMap: no dungeon map_id set — falling back to dungeon_0_0.")
+		map_id = ProceduralMapRegistry.make_dungeon_id(0, 0)
+	_seed_value = ProceduralMapRegistry.parse_seed(map_id)
+	_index = ProceduralMapRegistry.parse_dungeon_index(map_id)
+	if definition == null:
+		definition = ProceduralMapRegistry.definition_for(map_id)
+	if definition:
+		display_name = definition.display_name
+	_build_spawn_points()
+	super._enter_tree()
+
+
+func _build_spawn_points() -> void:
+	var points: Node3D = Node3D.new()
+	points.name = "SpawnPoints"
+	add_child(points)
+	var spawn: Marker3D = Marker3D.new()
+	spawn.name = "DefaultSpawn"
+	spawn.position = MapGenerator.dungeon_spawn_point(_seed_value, _index) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	points.add_child(spawn)
+	default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")
+
+
+func _ready() -> void:
+	var portal: Portal = PORTAL_SCENE.instantiate() as Portal
+	portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
+	portal.target_spawn = StringName("FromDungeon%d" % _index)
+	add_child(portal)
+	portal.position = MapGenerator.dungeon_return_portal_point(_seed_value, _index) + Vector3(0.0, GROUND_CLEARANCE, 0.0)

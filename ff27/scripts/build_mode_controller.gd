@@ -1818,14 +1818,21 @@ func _save_layout_json(placements: Array) -> bool:
 
 ## Recreates saved objects at startup. From the editor the committed .tres is the
 ## authoritative source; at runtime the player's user:// layout (if any) overrides
-## the authored .tres baseline.
+## the authored .tres baseline. A procedural map with no saved layout yet falls back
+## to its generated baseline (ProceduralMapRegistry) — saved layouts are complete
+## snapshots, so the first "Save to Core" fully supersedes regeneration.
 func _restore_layout() -> void:
+	var restored: bool = false
 	if _is_editor():
-		_restore_from_resource()
+		restored = _restore_from_resource()
 	elif FileAccess.file_exists(_layout_json_path()):
-		_restore_from_json()
+		restored = _restore_from_json()
 	else:
-		_restore_from_resource()
+		restored = _restore_from_resource()
+	if not restored and ProceduralMapRegistry.is_procedural_id(_current_map_id()):
+		var generated: BuildLayout = ProceduralMapRegistry.layout_for(_current_map_id())
+		if generated:
+			_apply_layout(generated, true)
 	# If the world has already finished building (e.g. a late restore), re-scatter its vegetation
 	# and path NPCs from the just-restored masks (regenerate_vegetation rebuilds both scatter
 	# layers). Before the initial build this is a no-op — that build reads the restored masks
@@ -1833,20 +1840,25 @@ func _restore_layout() -> void:
 	_regenerate_vegetation()
 
 
-## Spawns the placements stored in the committed BuildLayout .tres.
-func _restore_from_resource() -> void:
+## Spawns the placements stored in the committed BuildLayout .tres. False when no layout
+## file exists (or it fails to load), so the caller can fall back to a generated baseline.
+func _restore_from_resource() -> bool:
 	var res_path: String = _layout_res_path()
 	if not ResourceLoader.exists(res_path):
-		return
+		return false
 	var layout: BuildLayout = load(res_path) as BuildLayout
 	if layout == null:
 		push_warning("BuildModeController: could not load layout " + res_path)
-		return
-	for placement: BuildPlacement in layout.placements:
-		if placement == null:
-			continue
-		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult)
+		return false
+	_apply_layout(layout)
+	return true
 
+
+## Applies a BuildLayout to the live world: terrain data first (height offsets, paint,
+## vegetation / path masks), then placements — so when `anchor_placements` is set (generated
+## layouts, whose positions carry no authored height) every object seats onto the already-
+## deformed terrain. Saved layouts store absolute transforms and restore with anchoring off.
+func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void:
 	if _terrain and layout.terrain_offsets.size() > 0:
 		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
 
@@ -1859,27 +1871,33 @@ func _restore_from_resource() -> void:
 	if _terrain and layout.path_mask.size() > 0:
 		_terrain.apply_path_mask(layout.path_mask, layout.path_resolution)
 
+	for placement: BuildPlacement in layout.placements:
+		if placement == null:
+			continue
+		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult, anchor_placements)
+
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	for id: int in layout.deleted_world_ids:
 		_deleted_world_ids[id] = true
 
 
-## Spawns the placements stored in the player's user:// JSON layout.
-func _restore_from_json() -> void:
+## Spawns the placements stored in the player's user:// JSON layout. False when the file
+## is missing or unreadable, so the caller can fall back to a generated baseline.
+func _restore_from_json() -> bool:
 	var json_path: String = _layout_json_path()
 	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
-		return
+		return false
 	var text: String = file.get_as_text()
 	file.close()
 
 	var json: JSON = JSON.new()
 	if json.parse(text) != OK:
 		push_warning("BuildModeController: could not parse layout " + json_path)
-		return
+		return false
 	var data: Variant = json.data
 	if not (data is Dictionary) or not ("placements" in data):
-		return
+		return false
 
 	for entry: Variant in data.placements:
 		if not (entry is Dictionary):
@@ -1933,12 +1951,15 @@ func _restore_from_json() -> void:
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
 		for id_v: Variant in data.deleted_world_objects:
 			_deleted_world_ids[int(id_v)] = true
+	return true
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
 ## mirroring runtime placement (props stripped to decor, NPCs kept + reconfigured,
-## id re-stamped for future saves).
-func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0) -> void:
+## id re-stamped for future saves). `anchor` seats the object on the terrain surface
+## instead of trusting the stored Y — used for generated placements, whose positions
+## carry no authored height.
+func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0, anchor: bool = false) -> void:
 	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
 		push_warning("BuildModeController: unknown saved asset id '%s'" % String(asset_id))
@@ -1955,8 +1976,11 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	inst.set_meta(SCALE_META, scale_mult)
 	_stamp_harvest_kind(inst, index)
 	_spawn_root.add_child(inst)
-	inst.global_position = position
 	inst.rotation = rotation
+	if anchor:
+		_anchor_to_ground(inst, position)
+	else:
+		inst.global_position = position
 
 
 func _asset_index_by_id(id: Variant) -> int:

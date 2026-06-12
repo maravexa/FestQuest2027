@@ -20,6 +20,13 @@ signal world_built
 ## the build already finished) apply persisted deletions immediately instead of waiting.
 var _world_built: bool = false
 
+## Which content profile this map builds. &"full" spawns the festival's authored content
+## (landmarks, guild offices, gates, props, paths, NPCs, shopkeepers, terminals) plus the
+## map-agnostic layers; &"scatter" — used by the procedural map scenes — skips the authored
+## content, keeping only what derives from the active MapDefinition and the painted masks
+## (one mushroom per cell + the vegetation / path-NPC scatter).
+@export var profile: StringName = &"full"
+
 ## Uniform scale applied to all buildings (landmarks + guild offices). Their scene
 ## origins sit at the base (y=0), so scaling grows them upward from the ground.
 const BUILDING_SCALE: float = 3.0
@@ -99,15 +106,22 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	await get_tree().physics_frame
-	_build_landmarks()
-	_build_guild_offices()
-	_build_gates()
-	_build_props()
-	_build_paths()
-	_build_npcs()
-	_build_mushrooms()
-	_build_shopkeepers()
-	_build_terminals()
+	# The authored content below hardcodes festival coordinates and rosters, so only the
+	# &"full" profile builds it. Mushrooms derive from the active MapDefinition, so the
+	# &"scatter" profile keeps them — placed in the same build-order slot (before the
+	# scatter tail) so each profile's world-object ids stay deterministic.
+	if profile == &"full":
+		_build_landmarks()
+		_build_guild_offices()
+		_build_gates()
+		_build_props()
+		_build_paths()
+		_build_npcs()
+		_build_mushrooms()
+		_build_shopkeepers()
+		_build_terminals()
+	else:
+		_build_mushrooms()
 	# Vegetation and path NPCs are scattered last so their build-order ids occupy the tail of the
 	# index range; a regeneration only reshuffles that tail (always rebuilt in this same order —
 	# vegetation then path NPCs — see _regenerate_scatter), leaving every other object's id stable.

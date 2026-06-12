@@ -1,0 +1,669 @@
+## MapGenerator — deterministic procedural map authoring.
+##
+## Produces exactly the two data structures the hand-authoring workflow edits: a MapDefinition
+## (the 3×3 zone layout the ground plane inherits its base colours / elevations from) and a
+## BuildLayout (terrain deformation, ground paint, vegetation mask, path mask, placements).
+## Because the output is the same data build mode edits and "Save to Core" persists, a
+## generated map is immediately hand-finishable in build mode — the generator automates the
+## first pass of the authoring flow, it never invents a parallel format.
+##
+## The generated steps mirror the manual flow:
+##   (b) deform the ground plane        → terrain_offsets   (noise FBM)
+##   (c) base zone colours / elevations → MapDefinition     (rng territories per cell)
+##   (d) paint the second colour layer  → terrain_paint_colors (altitude / slope / path bake)
+##   (e) define vegetation zones        → vegetation_mask   (noise, damped by slope / snow)
+##   (f) define path zones              → path_mask         (corridors connecting the POIs)
+##   (g) place dressing assets          → placements        (around spawn + portals)
+##
+## Everything is static and derived purely from an integer seed (plus a dungeon index for the
+## mini-maps), so the same seed always reproduces the same map — across sessions and across
+## save/load. The seed travels inside the map id; see ProceduralMapRegistry.
+class_name MapGenerator
+
+
+## Vertical reach of the shape noise in world units. Stays well inside
+## TerrainGenerator.SCULPT_OFFSET_LIMIT (300) so hand sculpting keeps headroom on top.
+const SHAPE_AMPLITUDE: float = 90.0
+## Half-width of a generated path corridor in world units (vertex spacing is 25).
+const PATH_HALF_WIDTH: float = 45.0
+## Ground colours blended over the zone base during the paint bake.
+const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
+const SAND_COLOR: Color = Color(0.82, 0.72, 0.52)
+const ROCK_COLOR: Color = Color(0.45, 0.43, 0.4)
+const PATH_COLOR: Color = Color(0.55, 0.45, 0.3)
+## Slope (rise/run of the deformed surface) where rock shading starts / saturates.
+const ROCK_SLOPE_MIN: float = 0.5
+const ROCK_SLOPE_MAX: float = 1.1
+
+## Portal scattering bounds (world units).
+const PORTAL_EDGE_MARGIN: float = 150.0
+const PORTAL_MIN_SPACING: float = 250.0
+const PORTAL_MIN_FROM_SPAWN: float = 300.0
+
+## RNG salts — every subsystem draws from its own stream so generation stays deterministic
+## regardless of which queries run (or in what order).
+const _SALT_LAYOUT: int = 1
+const _SALT_PORTALS: int = 3
+const _SALT_PLACEMENTS: int = 4
+const _SALT_PATH_EXTRAS: int = 5
+const _SALT_DUNGEON_LAYOUT: int = 11
+const _SALT_DUNGEON_DRESSING: int = 12
+
+## Overworld territory pool (natural biomes weighted heavier than the built-up ones) and the
+## per-territory base colour / authored-elevation band (pre-HEIGHT_SCALE, matching ZoneData).
+const _TERRITORY_POOL: Array = [
+	ZoneData.Territory.PINEFROST_MOUNTAIN,
+	ZoneData.Territory.PINEFROST_MOUNTAIN,
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS,
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS,
+	ZoneData.Territory.MURKWATER_MARSH,
+	ZoneData.Territory.MURKWATER_MARSH,
+	ZoneData.Territory.THE_CAPITOL,
+	ZoneData.Territory.PARKING_LOT,
+]
+const _TERRITORY_COLORS: Dictionary = {
+	ZoneData.Territory.PINEFROST_MOUNTAIN: Color(0.1, 0.2, 0.6),
+	ZoneData.Territory.THE_CAPITOL: Color(0.6, 0.15, 0.15),
+	ZoneData.Territory.PARKING_LOT: Color(0.35, 0.35, 0.32),
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: Color(0.15, 0.45, 0.1),
+	ZoneData.Territory.MURKWATER_MARSH: Color(0.3, 0.15, 0.5),
+}
+const _TERRITORY_ELEVATIONS: Dictionary = {
+	ZoneData.Territory.MURKWATER_MARSH: Vector2(0.0, 4.0),
+	ZoneData.Territory.PARKING_LOT: Vector2(2.0, 8.0),
+	ZoneData.Territory.THE_CAPITOL: Vector2(6.0, 12.0),
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: Vector2(10.0, 16.0),
+	ZoneData.Territory.PINEFROST_MOUNTAIN: Vector2(14.0, 20.0),
+}
+
+## Dungeon carving parameters, in vertex-grid units (TerrainGenerator.RESOLUTION = 48 quads,
+## one vertex every WORLD_SIZE/48 = 25 world units).
+const DUNGEON_WALL_HEIGHT: float = 60.0
+const _DUNGEON_MARGIN: int = 6        # verts kept solid around the carved area
+const _DUNGEON_CORRIDOR_W: int = 3    # corridor width in verts (3 → a 50u flat strip)
+const _DUNGEON_FLOOR_COLOR: Color = Color(0.25, 0.24, 0.28)
+const _DUNGEON_WALL_COLOR: Color = Color(0.12, 0.12, 0.16)
+const _DUNGEON_TERRITORIES: Array = [
+	ZoneData.Territory.MURKWATER_MARSH,
+	ZoneData.Territory.PINEFROST_MOUNTAIN,
+]
+
+
+# ── Overworld generation ─────────────────────────────────────────────────────────
+
+## The 3×3 zone layout for an overworld seed. Exactly the shape ZoneData's built-in layout
+## uses (TerrainGenerator and the zone systems are hard-wired to a 9-cell grid), with rng
+## territories, elevations and base colours per cell. map_id is left blank for the caller
+## (ProceduralMapRegistry) to stamp.
+static func build_overworld_definition(seed_value: int) -> MapDefinition:
+	var rng: RandomNumberGenerator = _rng(seed_value, _SALT_LAYOUT)
+	var def: MapDefinition = MapDefinition.new()
+	def.display_name = "Uncharted Lands #%d" % seed_value
+	var cells: Dictionary = {}
+	for row in range(1, 4):
+		for col in range(1, 4):
+			var cell_id: int = (row - 1) * 3 + col
+			var territory: int = _TERRITORY_POOL[rng.randi() % _TERRITORY_POOL.size()]
+			var band: Vector2 = _TERRITORY_ELEVATIONS[territory]
+			cells[cell_id] = {
+				"territory": territory,
+				"elevation": rng.randf_range(band.x, band.y),
+				"grid_row": row,
+				"grid_col": col,
+				"guild_hq": null,
+				"display_name": String(ZoneData.TERRITORY_NAMES[territory]),
+				"color": _TERRITORY_COLORS[territory],
+			}
+	def.cells = cells
+	def.connections = _full_grid_connections()
+	def.blocked_shortcuts = {}
+	def.spawn_cell = _lowest_cell(cells)
+	return def
+
+
+## The generated BuildLayout for an overworld seed: every array the build editor edits,
+## pre-filled so the map loads ready to play and ready to hand-finish.
+static func build_overworld_layout(seed_value: int, def: MapDefinition) -> BuildLayout:
+	var layout: BuildLayout = BuildLayout.new()
+	var res: int = TerrainGenerator.RESOLUTION
+	var n: int = res + 1
+	var step: float = TerrainGenerator.WORLD_SIZE / float(res)
+
+	var elev_grid: Array = _elevation_grid(def)
+	var color_grid: Array = _color_grid_of(def)
+	var shape: FastNoiseLite = _shape_noise(seed_value)
+	var veg_noise: FastNoiseLite = _make_noise(seed_value + 101, 0.004, 3)
+	var tint_noise: FastNoiseLite = _make_noise(seed_value + 202, 0.0012, 2)
+
+	# (b) Deform the plane: FBM noise on top of the zone-elevation bilinear base.
+	var offsets: PackedFloat32Array = PackedFloat32Array()
+	offsets.resize(n * n)
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	heights.resize(n * n)
+	var min_h: float = INF
+	var max_h: float = -INF
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var x: float = float(xi) * step
+			var z: float = -float(zi) * step
+			var off: float = shape.get_noise_2d(x, z) * SHAPE_AMPLITUDE
+			offsets[i] = off
+			var h: float = _bilinear_value(elev_grid, x, z) + off
+			heights[i] = h
+			min_h = minf(min_h, h)
+			max_h = maxf(max_h, h)
+	layout.terrain_offsets = offsets
+	layout.terrain_resolution = res
+
+	var slopes: PackedFloat32Array = _slopes_of(heights, n, step)
+
+	# (f) Path zones: corridors connecting the points of interest (spawn → each portal, plus
+	# a couple of wandering legs), stamped with a smooth falloff. Computed before paint and
+	# vegetation so both layers can react to where the paths run.
+	var spawn: Vector3 = spawn_point(seed_value, def)
+	var portals: Array[Vector3] = portal_points(seed_value, def)
+	var segments: Array = _path_segments(seed_value, def, spawn, portals)
+	var path_mask: PackedFloat32Array = PackedFloat32Array()
+	path_mask.resize(n * n)
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var pos: Vector3 = Vector3(float(xi) * step, 0.0, -float(zi) * step)
+			var dist: float = _min_segment_dist(pos, segments)
+			var t: float = clampf(1.0 - dist / PATH_HALF_WIDTH, 0.0, 1.0)
+			path_mask[i] = t * t * (3.0 - 2.0 * t)
+	layout.path_mask = path_mask
+	layout.path_resolution = res
+
+	# (d) Paint layer: zone base colour + hue jitter, rock on steep slopes, snow above the
+	# snow line, sand in the lowest band, and dirt where the paths run.
+	var snow_line: float = lerpf(min_h, max_h, 0.78)
+	var sand_line: float = lerpf(min_h, max_h, 0.12)
+	var colors: PackedColorArray = PackedColorArray()
+	colors.resize(n * n)
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var x: float = float(xi) * step
+			var z: float = -float(zi) * step
+			var c: Color = _bilinear_color(color_grid, x, z)
+			var tint: float = tint_noise.get_noise_2d(x, z) * 0.06
+			c = Color(clampf(c.r + tint, 0.0, 1.0), clampf(c.g + tint, 0.0, 1.0), clampf(c.b + tint, 0.0, 1.0))
+			var slope: float = slopes[i]
+			if slope > ROCK_SLOPE_MIN:
+				var rockiness: float = clampf((slope - ROCK_SLOPE_MIN) / (ROCK_SLOPE_MAX - ROCK_SLOPE_MIN), 0.0, 1.0)
+				c = c.lerp(ROCK_COLOR, rockiness * 0.7)
+			var h: float = heights[i]
+			if h > snow_line:
+				c = c.lerp(SNOW_COLOR, clampf((h - snow_line) / maxf(max_h - snow_line, 0.001), 0.0, 1.0) * 0.85)
+			elif h < sand_line:
+				c = c.lerp(SAND_COLOR, clampf((sand_line - h) / maxf(sand_line - min_h, 0.001), 0.0, 1.0) * 0.7)
+			c = c.lerp(PATH_COLOR, path_mask[i] * 0.85)
+			colors[i] = c
+	layout.terrain_paint_colors = colors
+	layout.terrain_paint_resolution = res
+
+	# (e) Vegetation zones: noise-thresholded coverage, thinned on cliffs and above the snow
+	# line, cleared along paths. WorldBuilder scatters species from each zone's table.
+	var veg: PackedFloat32Array = PackedFloat32Array()
+	veg.resize(n * n)
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var x: float = float(xi) * step
+			var z: float = -float(zi) * step
+			var v: float = clampf((veg_noise.get_noise_2d(x, z) * 0.5 + 0.5 - 0.38) / 0.27, 0.0, 1.0)
+			if slopes[i] > 0.6:
+				v *= clampf(1.0 - (slopes[i] - 0.6), 0.0, 1.0)
+			if heights[i] > snow_line:
+				v *= 0.25
+			v *= 1.0 - path_mask[i]
+			veg[i] = v
+	layout.vegetation_mask = veg
+	layout.vegetation_resolution = res
+
+	# (g) Dressing placements around the points of interest. Heights are left at 0 — the
+	# build controller anchors generated placements onto the deformed terrain on restore.
+	layout.placements = _overworld_placements(seed_value, spawn, portals)
+	return layout
+
+
+## The deformed surface height (zone bilinear base + shape noise) at world (x, z) for an
+## overworld seed — the same value the generated terrain renders, computed without a terrain
+## node so map scripts can seat spawn points and portals before the mesh exists.
+static func surface_height(seed_value: int, def: MapDefinition, x: float, z: float) -> float:
+	var base: float = _bilinear_value(_elevation_grid(def), x, z)
+	return base + _shape_noise(seed_value).get_noise_2d(x, z) * SHAPE_AMPLITUDE
+
+
+## The player spawn point for an overworld seed: the spawn cell's centre, seated on the
+## generated surface.
+static func spawn_point(seed_value: int, def: MapDefinition) -> Vector3:
+	var cell: Dictionary = def.cells[def.spawn_cell]
+	var xz: Vector2 = _cell_center_xz(cell)
+	return Vector3(xz.x, surface_height(seed_value, def, xz.x, xz.y), xz.y)
+
+
+## 2–4 dungeon-portal spots for an overworld seed: spread out, away from the map edges and
+## the spawn, each seated on the generated surface. Index order is the dungeon index.
+static func portal_points(seed_value: int, def: MapDefinition) -> Array[Vector3]:
+	var rng: RandomNumberGenerator = _rng(seed_value, _SALT_PORTALS)
+	var count: int = 2 + rng.randi() % 3
+	var world: float = TerrainGenerator.WORLD_SIZE
+	var spawn_xz: Vector2 = _cell_center_xz(def.cells[def.spawn_cell])
+	var points: Array[Vector3] = []
+	var attempts: int = 0
+	while points.size() < count and attempts < 80:
+		attempts += 1
+		var x: float = rng.randf_range(PORTAL_EDGE_MARGIN, world - PORTAL_EDGE_MARGIN)
+		var z: float = -rng.randf_range(PORTAL_EDGE_MARGIN, world - PORTAL_EDGE_MARGIN)
+		if Vector2(x, z).distance_to(spawn_xz) < PORTAL_MIN_FROM_SPAWN:
+			continue
+		var too_close: bool = false
+		for p: Vector3 in points:
+			if Vector2(x, z).distance_to(Vector2(p.x, p.z)) < PORTAL_MIN_SPACING:
+				too_close = true
+				break
+		if too_close:
+			continue
+		points.append(Vector3(x, surface_height(seed_value, def, x, z), z))
+	return points
+
+
+# ── Dungeon generation ───────────────────────────────────────────────────────────
+
+## The (flat, single-territory) zone layout for a dungeon. Elevation 0 everywhere — the
+## dungeon's shape lives entirely in the layout's terrain offsets (canyon walls).
+static func build_dungeon_definition(seed_value: int, index: int) -> MapDefinition:
+	var rng: RandomNumberGenerator = _dungeon_rng(seed_value, index, _SALT_DUNGEON_LAYOUT)
+	var territory: int = _DUNGEON_TERRITORIES[rng.randi() % _DUNGEON_TERRITORIES.size()]
+	var color: Color = _TERRITORY_COLORS[territory].darkened(0.55)
+	var def: MapDefinition = MapDefinition.new()
+	def.display_name = "Dungeon %d of #%d" % [index + 1, seed_value]
+	var cells: Dictionary = {}
+	for row in range(1, 4):
+		for col in range(1, 4):
+			cells[(row - 1) * 3 + col] = {
+				"territory": territory,
+				"elevation": 0.0,
+				"grid_row": row,
+				"grid_col": col,
+				"guild_hq": null,
+				"display_name": String(ZoneData.TERRITORY_NAMES[territory]),
+				"color": color,
+			}
+	def.cells = cells
+	def.connections = _full_grid_connections()
+	def.blocked_shortcuts = {}
+	def.spawn_cell = 5
+	return def
+
+
+## The generated BuildLayout for a dungeon: rooms + corridors carved out of a raised plane.
+## Floor vertices stay at 0; everything else rises DUNGEON_WALL_HEIGHT, forming canyon walls
+## too steep to climb. All of it is ordinary build-layout data, so dungeons are hand-editable
+## in build mode and persist per dungeon id like any map.
+static func build_dungeon_layout(seed_value: int, index: int) -> BuildLayout:
+	var layout: BuildLayout = BuildLayout.new()
+	var res: int = TerrainGenerator.RESOLUTION
+	var n: int = res + 1
+	var step: float = TerrainGenerator.WORLD_SIZE / float(res)
+
+	var rooms: Array[Rect2i] = _dungeon_rooms(seed_value, index)
+	var floor_flags: PackedByteArray = PackedByteArray()
+	floor_flags.resize(n * n)
+	var corridor_flags: PackedByteArray = PackedByteArray()
+	corridor_flags.resize(n * n)
+	for room: Rect2i in rooms:
+		_mark_rect(floor_flags, n, room)
+	for r in range(rooms.size() - 1):
+		_mark_corridor(floor_flags, corridor_flags, n, rooms[r].get_center(), rooms[r + 1].get_center())
+
+	var tint_noise: FastNoiseLite = _make_noise(seed_value * 31 + index + 909, 0.01, 2)
+	var veg_noise: FastNoiseLite = _make_noise(seed_value * 31 + index + 707, 0.012, 2)
+
+	var offsets: PackedFloat32Array = PackedFloat32Array()
+	offsets.resize(n * n)
+	var colors: PackedColorArray = PackedColorArray()
+	colors.resize(n * n)
+	var veg: PackedFloat32Array = PackedFloat32Array()
+	veg.resize(n * n)
+	var path_mask: PackedFloat32Array = PackedFloat32Array()
+	path_mask.resize(n * n)
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var is_floor: bool = floor_flags[i] != 0
+			offsets[i] = 0.0 if is_floor else DUNGEON_WALL_HEIGHT
+			var c: Color = _DUNGEON_FLOOR_COLOR if is_floor else _DUNGEON_WALL_COLOR
+			var tint: float = tint_noise.get_noise_2d(float(xi) * step, -float(zi) * step) * 0.05
+			colors[i] = Color(clampf(c.r + tint, 0.0, 1.0), clampf(c.g + tint, 0.0, 1.0), clampf(c.b + tint, 0.0, 1.0))
+			if is_floor and veg_noise.get_noise_2d(float(xi) * step, -float(zi) * step) > 0.55:
+				veg[i] = 0.8
+			if corridor_flags[i] != 0:
+				path_mask[i] = 0.6
+	layout.terrain_offsets = offsets
+	layout.terrain_resolution = res
+	layout.terrain_paint_colors = colors
+	layout.terrain_paint_resolution = res
+	layout.vegetation_mask = veg
+	layout.vegetation_resolution = res
+	layout.path_mask = path_mask
+	layout.path_resolution = res
+
+	layout.placements = _dungeon_placements(seed_value, index, rooms, step)
+	return layout
+
+
+## The player spawn for a dungeon: the centre of the first carved room (floor sits at y = 0).
+static func dungeon_spawn_point(seed_value: int, index: int) -> Vector3:
+	var rooms: Array[Rect2i] = _dungeon_rooms(seed_value, index)
+	var c: Vector2i = rooms[0].get_center()
+	return _vert_to_world(c, TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION))
+
+
+## Where the dungeon's return portal stands: inside the spawn room, a couple of vertices east
+## of the spawn so arriving players never materialise inside the trigger.
+static func dungeon_return_portal_point(seed_value: int, index: int) -> Vector3:
+	var rooms: Array[Rect2i] = _dungeon_rooms(seed_value, index)
+	var room: Rect2i = rooms[0]
+	var c: Vector2i = room.get_center()
+	var px: int = mini(c.x + 2, room.position.x + room.size.x - 1)
+	return _vert_to_world(Vector2i(px, c.y), TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION))
+
+
+# ── Internal: shared helpers ─────────────────────────────────────────────────────
+
+## A deterministic RNG stream for (seed, salt).
+static func _rng(seed_value: int, salt: int) -> RandomNumberGenerator:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = seed_value * 1000003 + salt
+	return rng
+
+
+## A deterministic RNG stream for a dungeon (seed, index, salt).
+static func _dungeon_rng(seed_value: int, index: int, salt: int) -> RandomNumberGenerator:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = seed_value * 1000003 + (index + 1) * 8191 + salt
+	return rng
+
+
+## The FBM noise shaping an overworld seed's terrain.
+static func _shape_noise(seed_value: int) -> FastNoiseLite:
+	return _make_noise(seed_value, 0.0025, 4)
+
+
+static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> FastNoiseLite:
+	var noise: FastNoiseLite = FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = octaves
+	noise.frequency = frequency
+	noise.seed = noise_seed
+	return noise
+
+
+## Full 3×3 grid adjacency (every cell connects to its orthogonal neighbours).
+static func _full_grid_connections() -> Dictionary:
+	var connections: Dictionary = {}
+	for row in range(1, 4):
+		for col in range(1, 4):
+			var cell_id: int = (row - 1) * 3 + col
+			var neighbours: Array = []
+			if col > 1:
+				neighbours.append(cell_id - 1)
+			if col < 3:
+				neighbours.append(cell_id + 1)
+			if row > 1:
+				neighbours.append(cell_id - 3)
+			if row < 3:
+				neighbours.append(cell_id + 3)
+			connections[cell_id] = neighbours
+	return connections
+
+
+static func _lowest_cell(cells: Dictionary) -> int:
+	var lowest_id: int = 1
+	var lowest_e: float = INF
+	for cell_id: int in cells:
+		var e: float = float(cells[cell_id].elevation)
+		if e < lowest_e:
+			lowest_e = e
+			lowest_id = cell_id
+	return lowest_id
+
+
+## World-space XZ centre of a cell, mirroring ZoneData.get_cell_center without reading the
+## ACTIVE map's cells (generation runs before the map is registered).
+static func _cell_center_xz(cell: Dictionary) -> Vector2:
+	var x: float = ((3.0 - float(cell.grid_col)) * ZoneData.BASE_CELL_SPAN + ZoneData.BASE_CELL_OFFSET) * ZoneData.WORLD_SCALE
+	var z: float = (-(3.0 - float(cell.grid_row)) * ZoneData.BASE_CELL_SPAN - ZoneData.BASE_CELL_OFFSET) * ZoneData.WORLD_SCALE
+	return Vector2(x, z)
+
+
+## 3×3 world-elevation grid [t][s] from a definition (t 0 = north row 3, s 0 = west col 3),
+## mirroring TerrainGenerator._build_zone_grids.
+static func _elevation_grid(def: MapDefinition) -> Array:
+	var grid: Array = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+	for cell_id: int in def.cells:
+		var cell: Dictionary = def.cells[cell_id]
+		grid[3 - int(cell.grid_row)][3 - int(cell.grid_col)] = float(cell.elevation) * ZoneData.HEIGHT_SCALE
+	return grid
+
+
+## 3×3 base-colour grid [t][s] from a definition.
+static func _color_grid_of(def: MapDefinition) -> Array:
+	var grid: Array = [[Color(), Color(), Color()], [Color(), Color(), Color()], [Color(), Color(), Color()]]
+	for cell_id: int in def.cells:
+		var cell: Dictionary = def.cells[cell_id]
+		grid[3 - int(cell.grid_row)][3 - int(cell.grid_col)] = cell.color
+	return grid
+
+
+## Continuous (s, t) grid coords for world (x, z): cell centres sit at s/t 0, 1, 2.
+static func _grid_st(x: float, z: float) -> Vector2:
+	var first: float = ZoneData.BASE_CELL_OFFSET * ZoneData.WORLD_SCALE
+	var spacing: float = ZoneData.BASE_CELL_SPAN * ZoneData.WORLD_SCALE
+	var s: float = clampf((x - first) / spacing, 0.0, 2.0)
+	var t: float = clampf((-z - first) / spacing, 0.0, 2.0)
+	return Vector2(s, t)
+
+
+## Bilinear sample of a 3×3 float grid at world (x, z), matching TerrainGenerator's blend.
+static func _bilinear_value(grid: Array, x: float, z: float) -> float:
+	var st: Vector2 = _grid_st(x, z)
+	var si: int = clampi(int(st.x), 0, 1)
+	var ti: int = clampi(int(st.y), 0, 1)
+	var sf: float = st.x - float(si)
+	var tf: float = st.y - float(ti)
+	return lerpf(
+		lerpf(grid[ti][si], grid[ti][si + 1], sf),
+		lerpf(grid[ti + 1][si], grid[ti + 1][si + 1], sf), tf)
+
+
+## Bilinear sample of a 3×3 colour grid at world (x, z).
+static func _bilinear_color(grid: Array, x: float, z: float) -> Color:
+	var st: Vector2 = _grid_st(x, z)
+	var si: int = clampi(int(st.x), 0, 1)
+	var ti: int = clampi(int(st.y), 0, 1)
+	var sf: float = st.x - float(si)
+	var tf: float = st.y - float(ti)
+	var c0: Color = (grid[ti][si] as Color).lerp(grid[ti][si + 1], sf)
+	var c1: Color = (grid[ti + 1][si] as Color).lerp(grid[ti + 1][si + 1], sf)
+	return c0.lerp(c1, tf)
+
+
+## Per-vertex slope (rise/run) of a height field, from forward differences.
+static func _slopes_of(heights: PackedFloat32Array, n: int, step: float) -> PackedFloat32Array:
+	var slopes: PackedFloat32Array = PackedFloat32Array()
+	slopes.resize(heights.size())
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var dx: float = 0.0
+			var dz: float = 0.0
+			if xi < n - 1:
+				dx = absf(heights[i + 1] - heights[i])
+			if zi < n - 1:
+				dz = absf(heights[i + n] - heights[i])
+			slopes[i] = maxf(dx, dz) / step
+	return slopes
+
+
+## XZ distance from `pos` to the nearest of `segments` ([a: Vector3, b: Vector3] pairs).
+static func _min_segment_dist(pos: Vector3, segments: Array) -> float:
+	var best: float = INF
+	for seg: Array in segments:
+		best = minf(best, _point_to_segment_dist_xz(pos, seg[0], seg[1]))
+	return best
+
+
+static func _point_to_segment_dist_xz(point: Vector3, seg_a: Vector3, seg_b: Vector3) -> float:
+	var px: float = point.x - seg_a.x
+	var pz: float = point.z - seg_a.z
+	var dx: float = seg_b.x - seg_a.x
+	var dz: float = seg_b.z - seg_a.z
+	var len_sq: float = dx * dx + dz * dz
+	if len_sq < 0.001:
+		return sqrt(px * px + pz * pz)
+	var t: float = clampf((px * dx + pz * dz) / len_sq, 0.0, 1.0)
+	var proj_x: float = dx * t - px
+	var proj_z: float = dz * t - pz
+	return sqrt(proj_x * proj_x + proj_z * proj_z)
+
+
+# ── Internal: overworld pieces ───────────────────────────────────────────────────
+
+## The corridor polylines feeding the path mask: spawn → each portal, plus 1–2 wandering
+## legs from the spawn to random cell centres so paths exist beyond the POI spokes.
+static func _path_segments(seed_value: int, def: MapDefinition, spawn: Vector3, portals: Array[Vector3]) -> Array:
+	var segments: Array = []
+	for p: Vector3 in portals:
+		segments.append([spawn, p])
+	var rng: RandomNumberGenerator = _rng(seed_value, _SALT_PATH_EXTRAS)
+	var extra_count: int = 1 + rng.randi() % 2
+	var cell_ids: Array = def.cells.keys()
+	cell_ids.sort()
+	var from: Vector3 = spawn
+	for _i in range(extra_count):
+		var cell: Dictionary = def.cells[cell_ids[rng.randi() % cell_ids.size()]]
+		var xz: Vector2 = _cell_center_xz(cell)
+		var to: Vector3 = Vector3(xz.x, 0.0, xz.y)
+		segments.append([from, to])
+		from = to
+	return segments
+
+
+## Dressing placements around the spawn and each portal: a signpost and lanterns mark the
+## spawn; lanterns, rocks and the odd barrel mark portal clearings. Y stays 0 — generated
+## placements are anchored onto the deformed terrain when the layout is applied.
+static func _overworld_placements(seed_value: int, spawn: Vector3, portals: Array[Vector3]) -> Array[BuildPlacement]:
+	var rng: RandomNumberGenerator = _rng(seed_value, _SALT_PLACEMENTS)
+	var out: Array[BuildPlacement] = []
+	out.append(_placement(&"sign_post", _offset_xz(spawn, rng, 25.0, 40.0), rng.randf() * TAU, 1.0))
+	out.append(_placement(&"lantern_post", _offset_xz(spawn, rng, 30.0, 50.0), rng.randf() * TAU, 1.0))
+	out.append(_placement(&"lantern_post", _offset_xz(spawn, rng, 30.0, 50.0), rng.randf() * TAU, 1.0))
+	for p: Vector3 in portals:
+		out.append(_placement(&"lantern_post", _offset_xz(p, rng, 25.0, 40.0), rng.randf() * TAU, 1.0))
+		out.append(_placement(&"rock", _offset_xz(p, rng, 40.0, 70.0), rng.randf() * TAU, rng.randf_range(0.8, 1.4)))
+		out.append(_placement(&"rock", _offset_xz(p, rng, 40.0, 70.0), rng.randf() * TAU, rng.randf_range(0.8, 1.4)))
+		if rng.randf() < 0.5:
+			out.append(_placement(&"barrel", _offset_xz(p, rng, 30.0, 55.0), rng.randf() * TAU, 1.0))
+	return out
+
+
+static func _placement(asset_id: StringName, position: Vector3, yaw: float, scale_mult: float) -> BuildPlacement:
+	var p: BuildPlacement = BuildPlacement.new()
+	p.asset_id = asset_id
+	p.position = position
+	p.rotation = Vector3(0.0, yaw, 0.0)
+	p.scale_mult = scale_mult
+	return p
+
+
+## A point a ring-distance away from `center` on the XZ plane (y zeroed).
+static func _offset_xz(center: Vector3, rng: RandomNumberGenerator, min_dist: float, max_dist: float) -> Vector3:
+	var angle: float = rng.randf() * TAU
+	var dist: float = rng.randf_range(min_dist, max_dist)
+	return Vector3(center.x + cos(angle) * dist, 0.0, center.z + sin(angle) * dist)
+
+
+# ── Internal: dungeon pieces ─────────────────────────────────────────────────────
+
+## The carved rooms for a dungeon, as vertex-grid rects. Rooms may overlap (overlaps merge
+## into larger caverns). Index 0 is the spawn room.
+static func _dungeon_rooms(seed_value: int, index: int) -> Array[Rect2i]:
+	var rng: RandomNumberGenerator = _dungeon_rng(seed_value, index, _SALT_DUNGEON_LAYOUT)
+	var res: int = TerrainGenerator.RESOLUTION
+	var count: int = 4 + rng.randi() % 4
+	var rooms: Array[Rect2i] = []
+	for _i in range(count):
+		var w: int = 5 + rng.randi() % 4
+		var h: int = 5 + rng.randi() % 4
+		var x: int = _DUNGEON_MARGIN + rng.randi() % maxi(res - 2 * _DUNGEON_MARGIN - w, 1)
+		var y: int = _DUNGEON_MARGIN + rng.randi() % maxi(res - 2 * _DUNGEON_MARGIN - h, 1)
+		rooms.append(Rect2i(x, y, w, h))
+	return rooms
+
+
+## Marks a room rect as floor.
+static func _mark_rect(floor_flags: PackedByteArray, n: int, rect: Rect2i) -> void:
+	for y in range(rect.position.y, rect.position.y + rect.size.y):
+		for x in range(rect.position.x, rect.position.x + rect.size.x):
+			if x >= 0 and x < n and y >= 0 and y < n:
+				floor_flags[y * n + x] = 1
+
+
+## Carves an L-shaped corridor between two room centres (horizontal leg first), marking the
+## vertices as both floor and corridor.
+static func _mark_corridor(floor_flags: PackedByteArray, corridor_flags: PackedByteArray, n: int, from: Vector2i, to: Vector2i) -> void:
+	var half: int = _DUNGEON_CORRIDOR_W / 2
+	var x0: int = mini(from.x, to.x)
+	var x1: int = maxi(from.x, to.x)
+	for x in range(x0, x1 + 1):
+		for off in range(-half, _DUNGEON_CORRIDOR_W - half):
+			_mark_floor_corridor(floor_flags, corridor_flags, n, x, from.y + off)
+	var y0: int = mini(from.y, to.y)
+	var y1: int = maxi(from.y, to.y)
+	for y in range(y0, y1 + 1):
+		for off in range(-half, _DUNGEON_CORRIDOR_W - half):
+			_mark_floor_corridor(floor_flags, corridor_flags, n, to.x + off, y)
+
+
+static func _mark_floor_corridor(floor_flags: PackedByteArray, corridor_flags: PackedByteArray, n: int, x: int, y: int) -> void:
+	if x < 0 or x >= n or y < 0 or y >= n:
+		return
+	floor_flags[y * n + x] = 1
+	corridor_flags[y * n + x] = 1
+
+
+## Dungeon dressing: a lantern per room, scattered rocks, and 1–2 treasure chests in rooms
+## other than the spawn room.
+static func _dungeon_placements(seed_value: int, index: int, rooms: Array[Rect2i], step: float) -> Array[BuildPlacement]:
+	var rng: RandomNumberGenerator = _dungeon_rng(seed_value, index, _SALT_DUNGEON_DRESSING)
+	var out: Array[BuildPlacement] = []
+	for r in range(rooms.size()):
+		var room: Rect2i = rooms[r]
+		out.append(_placement(&"lantern_post", _vert_to_world(room.get_center(), step), rng.randf() * TAU, 1.0))
+		var rock_count: int = rng.randi() % 3
+		for _i in range(rock_count):
+			out.append(_placement(&"rock", _random_in_room(room, rng, step), rng.randf() * TAU, rng.randf_range(0.7, 1.3)))
+	if rooms.size() > 1:
+		var chest_count: int = 1 + rng.randi() % 2
+		for _i in range(chest_count):
+			var room_idx: int = 1 + rng.randi() % (rooms.size() - 1)
+			out.append(_placement(&"chest", _random_in_room(rooms[room_idx], rng, step), rng.randf() * TAU, 1.0))
+	return out
+
+
+## A random world position inside a room rect, one vertex in from the walls.
+static func _random_in_room(room: Rect2i, rng: RandomNumberGenerator, step: float) -> Vector3:
+	var x: int = room.position.x + 1 + rng.randi() % maxi(room.size.x - 2, 1)
+	var y: int = room.position.y + 1 + rng.randi() % maxi(room.size.y - 2, 1)
+	return _vert_to_world(Vector2i(x, y), step)
+
+
+## World position of vertex-grid coords (x east, y south): x = ix*step, z = -iy*step, y = 0.
+static func _vert_to_world(v: Vector2i, step: float) -> Vector3:
+	return Vector3(float(v.x) * step, 0.0, -float(v.y) * step)

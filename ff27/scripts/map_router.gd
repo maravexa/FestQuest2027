@@ -24,6 +24,16 @@ signal map_load_completed(map_id: StringName)
 	&"plaza": "res://ff27/scenes/maps/map_plaza.tscn",
 }
 
+## Scene fallbacks for procedurally generated maps, keyed by id prefix (the token before the
+## first "_"): any "procgen_<seed>" id loads the generic procedural overworld scene and any
+## "dungeon_<seed>_<index>" id the generic dungeon scene. The generation seed travels inside
+## the map id itself (see ProceduralMapRegistry), so these resolve after a process restart
+## (e.g. FF27SaveManager re-routing a procgen save) with no runtime registration step.
+const PROCEDURAL_SCENES: Dictionary = {
+	&"procgen": "res://ff27/scenes/maps/map_procedural.tscn",
+	&"dungeon": "res://ff27/scenes/maps/map_dungeon.tscn",
+}
+
 ## Id of the map currently loaded under the container.
 var current_map_id: StringName = &""
 
@@ -41,17 +51,27 @@ func register_map_scene(map_id: StringName, scene_path: String) -> void:
 	map_scenes[map_id] = scene_path
 
 
+## Resolves a map_id to its scene path: authored ids first, then the procedural prefix
+## fallback. Empty string when the id is unknown either way.
+func _scene_path_for(map_id: StringName) -> String:
+	if map_scenes.has(map_id):
+		return map_scenes[map_id]
+	var prefix: StringName = StringName(String(map_id).get_slice("_", 0))
+	return PROCEDURAL_SCENES.get(prefix, "")
+
+
 ## Swaps to map_id, seating the player at spawn_name (or the map's default spawn). Safe to
 ## call from gameplay. No-ops with a warning on a bad id or misconfiguration.
 func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
-	if not map_scenes.has(map_id):
+	var scene_path: String = _scene_path_for(map_id)
+	if scene_path.is_empty():
 		push_warning("MapRouter: unknown map_id '%s'" % map_id)
 		return
 	var container: Node = get_node_or_null(map_container_path)
 	if container == null:
 		push_warning("MapRouter: map_container_path is unset or invalid")
 		return
-	var scene: PackedScene = load(map_scenes[map_id]) as PackedScene
+	var scene: PackedScene = load(scene_path) as PackedScene
 	if scene == null:
 		push_warning("MapRouter: could not load scene for '%s'" % map_id)
 		return
@@ -67,6 +87,10 @@ func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
 	# Instance the new map. add_child runs its _enter_tree (re-registering with MapContext)
 	# and _ready (terrain build) synchronously, so the map is live below before we continue.
 	var new_map: OverworldMap = scene.instantiate() as OverworldMap
+	# Generic procedural scenes ship with a blank map_id; stamp the requested id before the
+	# map enters the tree so its _enter_tree can derive the generation seed from it.
+	if new_map.map_id == &"":
+		new_map.map_id = map_id
 	container.add_child(new_map)
 	current_map_id = map_id
 
