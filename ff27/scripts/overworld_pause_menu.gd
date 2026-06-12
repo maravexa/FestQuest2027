@@ -3,15 +3,16 @@
 ## Controls button swaps the menu out for the OverworldControlsPanel (key-rebinding); backing out of
 ## that returns here.
 ##
-## Emits `resume_requested` (Resume button, or Esc while the main menu is showing) and
-## `quit_requested` (Quit to Desktop button); the OverworldController owns what those mean (unpause /
-## show the quit confirmation). The Controls sub-screen is handled internally and never bothers the
+## Emits `resume_requested` (Resume button, or Esc while the main menu is showing),
+## `main_menu_requested` (Quit to Main Menu button), and `quit_requested` (Quit to Desktop button);
+## the OverworldController owns what those mean (unpause / leave / show the quit confirmation). The Controls sub-screen is handled internally and never bothers the
 ## controller. Built in code and hosted on the pause CanvasLayer (PROCESS_MODE_ALWAYS) so it keeps
 ## running while the game tree is paused.
 class_name OverworldPauseMenu
 extends Control
 
 signal resume_requested
+signal main_menu_requested
 signal quit_requested
 
 ## Set true by the controller while the quit confirmation is showing on top, so this menu stops
@@ -75,6 +76,13 @@ func _build_ui() -> void:
 	MenuStyle.style_menu_button(controls_button, 18, 280, 48)
 	controls_button.pressed.connect(_on_controls)
 	vbox.add_child(controls_button)
+
+	var main_menu_button := Button.new()
+	main_menu_button.text = "Quit to Main Menu"
+	MenuStyle.style_menu_button(main_menu_button, 18, 280, 48)
+	MenuStyle.style_back_button(main_menu_button)
+	main_menu_button.pressed.connect(func() -> void: main_menu_requested.emit())
+	vbox.add_child(main_menu_button)
 
 	var quit_button := Button.new()
 	quit_button.text = "Quit to Desktop"

@@ -20,6 +20,13 @@ signal world_built
 ## the build already finished) apply persisted deletions immediately instead of waiting.
 var _world_built: bool = false
 
+## Which content profile this map builds. &"full" spawns the festival's authored content
+## (landmarks, guild offices, gates, props, paths, NPCs, shopkeepers, terminals) plus the
+## map-agnostic layers; &"scatter" — used by the procedural map scenes — skips the authored
+## content, keeping only what derives from the active MapDefinition and the painted masks
+## (one mushroom per cell + the vegetation / path-NPC scatter).
+@export var profile: StringName = &"full"
+
 ## Uniform scale applied to all buildings (landmarks + guild offices). Their scene
 ## origins sit at the base (y=0), so scaling grows them upward from the ground.
 const BUILDING_SCALE: float = 3.0
@@ -94,20 +101,33 @@ func _ready() -> void:
 	add_to_group("world_builder")
 	_rng.seed = 42
 	_terrain = get_parent().get_node_or_null("TerrainGenerator")
+	# The growth ticker lives BESIDE this node (a sibling under the map root), never as a
+	# child — children carry positional build-order ids that an extra sibling would shift.
+	var growth: VegetationGrowth = VegetationGrowth.new()
+	growth.name = "VegetationGrowth"
+	growth.world_builder = self
+	get_parent().add_child.call_deferred(growth)
 	call_deferred("_build_world")
 
 
 func _build_world() -> void:
 	await get_tree().physics_frame
-	_build_landmarks()
-	_build_guild_offices()
-	_build_gates()
-	_build_props()
-	_build_paths()
-	_build_npcs()
-	_build_mushrooms()
-	_build_shopkeepers()
-	_build_terminals()
+	# The authored content below hardcodes festival coordinates and rosters, so only the
+	# &"full" profile builds it. Mushrooms derive from the active MapDefinition, so the
+	# &"scatter" profile keeps them — placed in the same build-order slot (before the
+	# scatter tail) so each profile's world-object ids stay deterministic.
+	if profile == &"full":
+		_build_landmarks()
+		_build_guild_offices()
+		_build_gates()
+		_build_props()
+		_build_paths()
+		_build_npcs()
+		_build_mushrooms()
+		_build_shopkeepers()
+		_build_terminals()
+	else:
+		_build_mushrooms()
 	# Vegetation and path NPCs are scattered last so their build-order ids occupy the tail of the
 	# index range; a regeneration only reshuffles that tail (always rebuilt in this same order —
 	# vegetation then path NPCs — see _regenerate_scatter), leaving every other object's id stable.
@@ -174,6 +194,12 @@ func _anchor_to_ground(node: Node3D, world_pos: Vector3) -> void:
 	# into world units. (Yaw-only rotation, used everywhere here, preserves Y.)
 	var bottom_edge: float = _get_visual_bounds(node).position.y * node.scale.y
 	node.position = Vector3(world_pos.x, ground_y - bottom_edge, world_pos.z)
+
+
+## Re-seats `node` on the terrain at its current XZ. Public for the VegetationGrowth
+## ticker, whose rescaled plants change their visual bounds every growth pass.
+func reanchor(node: Node3D) -> void:
+	_anchor_to_ground(node, node.global_position)
 
 
 ## Merged AABB of all MeshInstance3D descendants, expressed in `root`'s local space
@@ -544,8 +570,12 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3) -> void:
 		return
 	inst.rotation.y = _veg_rng.randf() * TAU
 	var base_scale: float = float(entry.get("scale", 1.0))
-	var s: float = base_scale * _veg_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	# The starting size doubles as the plant's age: VegetationGrowth advances it toward
+	# VEG_SCALE_MAX over time, and harvest yields scale with it (bigger gives more).
+	var growth_mult: float = _veg_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	var s: float = base_scale * growth_mult
 	inst.scale = Vector3(s, s, s)
+	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
@@ -627,7 +657,11 @@ func _spawn_mushroom(asset_id: StringName, pos: Vector3) -> void:
 		return
 	inst.rotation.y = _mushroom_rng.randf() * TAU
 	var base_scale: float = float(entry.get("scale", 1.0))
-	inst.scale = Vector3(base_scale, base_scale, base_scale)
+	# Mushrooms spawn at varied ages too, and keep growing like the scattered vegetation.
+	var growth_mult: float = _mushroom_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	var s: float = base_scale * growth_mult
+	inst.scale = Vector3(s, s, s)
+	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	_anchor_to_ground(inst, pos)
 	add_child(inst)
 
@@ -666,11 +700,14 @@ func _regenerate_scatter() -> void:
 
 
 ## Frees and forgets every node in a scatter list (vegetation or path NPCs), so it can be rebuilt
-## from a fresh, deterministic scatter.
+## from a fresh, deterministic scatter. A node may already be detached (build mode parks deleted
+## objects outside the tree for undo), so only remove it from its actual parent.
 func _free_scatter_nodes(nodes: Array[Node3D]) -> void:
 	for node: Node3D in nodes:
 		if is_instance_valid(node):
-			remove_child(node)
+			var parent: Node = node.get_parent()
+			if parent:
+				parent.remove_child(node)
 			node.queue_free()
 	nodes.clear()
 

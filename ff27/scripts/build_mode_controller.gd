@@ -26,9 +26,15 @@ const SCULPT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SCULPT
 ## Plane Normalizer tool: levels the terrain across a flat square footprint under the
 ## cursor (Hold Left), easing every vertex in the square toward the cursor's height.
 const FLATTEN_TOOL_ID: StringName = SceneAssetRegistry.TOOL_FLATTEN
+## Smoothing brush: eases each vertex toward its neighbours' average height (Hold Left),
+## melting sharp sculpt edges into rounded slopes.
+const SMOOTH_TOOL_ID: StringName = SceneAssetRegistry.TOOL_SMOOTH
 ## Delete tool: highlights the object under the cursor in translucent red and removes it
 ## on left-click. Carries no scene — it acts on existing placements and world scenery.
 const DELETE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_DELETE
+## Eyedropper: left-click samples the painted ground colour under the cursor into the
+## custom swatch, then selects the Custom Color paint entry ready to brush it.
+const EYEDROPPER_TOOL_ID: StringName = SceneAssetRegistry.TOOL_EYEDROPPER
 ## Ground-paint tool: brushes a swatch colour onto the terrain's vertex colours (Hold
 ## Left). Carries no scene; the swatch colour comes from each entry's paint_color.
 const PAINT_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PAINT
@@ -52,6 +58,11 @@ const HARVEST_KIND_META: StringName = SceneAssetRegistry.HARVEST_KIND_META
 ## Catalogue entries carrying this category sit under the palette's "NPCs" tab and,
 ## once placed, keep their NPCInteractable script so they are real, talkable NPCs.
 const NPC_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_NPC
+## Functional placements (portals, spawn markers) sit under the "Travel" tab, keep their
+## scripts, and carry per-placement config in EXTRA_META (persisted as BuildPlacement.extra).
+const FUNCTIONAL_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_FUNCTIONAL
+## Meta key stamping a functional placement's config (a portal's target, a spawn's name).
+const EXTRA_META: StringName = &"build_extra"
 ## Sculpt + delete tools file under the palette's "Terrain" tab. Everything without a
 ## category defaults to the "Objects" tab and is stripped to decor on placement.
 const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
@@ -73,6 +84,19 @@ const VEG_PAINT_STRENGTH: float = 8.0
 ## Path-mask convergence rate: a per-second blend weight toward the brush's coverage value (scaled
 ## by frame delta, then clamped to 0–1), so a held brush settles in well under 1s.
 const PATH_PAINT_STRENGTH: float = 8.0
+## Smooth-brush convergence rate: a per-second lerp factor toward each vertex's
+## neighbour-average height (scaled by frame delta, then clamped to 0–1).
+const SMOOTH_STRENGTH: float = 4.0
+
+## Brush strength multiplier (Shift+Scroll with any brush selected): scales every brush's
+## per-second strength so heavy reshaping and delicate touch-ups use the same tools.
+const STRENGTH_MULT_MIN: float = 0.25
+const STRENGTH_MULT_MAX: float = 4.0
+const STRENGTH_MULT_STEP: float = 1.25
+
+## Placement yaw step per Z / X press (Shift = fine step), in degrees.
+const PLACE_ROTATE_STEP_DEG: float = 15.0
+const PLACE_ROTATE_FINE_DEG: float = 5.0
 
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
@@ -125,6 +149,19 @@ var _ghost: Node3D = null
 ## Current placement scale multiplier, adjusted with the [ and ] keys. Applied to the
 ## ghost preview and stamped on each placement so its size variation is persisted.
 var _place_scale: float = 1.0
+## Current placement yaw (radians), stepped with Z / X. Applied to the ghost preview and
+## stamped on each placement; persists across placements so rows of props line up.
+var _place_rotation: float = 0.0
+## Current brush strength multiplier (Shift+Scroll), applied to every brush's strength.
+var _strength_mult: float = 1.0
+## The colour the eyedropper last sampled; brushed by the "Custom Color" paint swatch.
+var _custom_paint_color: Color = Color.WHITE
+## Mask-overlay cycle driven by the G key: 0 = tool-driven only, 1 = vegetation,
+## 2 = path, 3 = both. Lets the painted layers be inspected with any tool selected.
+var _overlay_cycle: int = 0
+## The destination the next placed portal travels to, chosen from the target dialog that
+## opens when the portal asset is selected: {"target_map_id": String, "target_spawn": String}.
+var _pending_portal_target: Dictionary = {}
 
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
@@ -153,6 +190,12 @@ var _harvest_toast_tween: Tween = null
 var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
 var _save_button: Button = null
+## The "Maps" travel panel: lists authored maps, the current procedural map's dungeons, and
+## the "new procedural / blank map" starters. Rebuilt every time it opens. The same panel
+## chrome doubles as the portal target chooser (retitled per use).
+var _maps_layer: CanvasLayer = null
+var _maps_list: VBoxContainer = null
+var _maps_title: Label = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
@@ -175,6 +218,25 @@ var _harvest_material: StandardMaterial3D = null
 ## id -> true). Persisted by "Save to Core" and replayed in `_on_world_built` after the
 ## world regenerates, so deleted scenery stays gone across restarts.
 var _deleted_world_ids: Dictionary = {}
+
+## Undo / redo (Ctrl+Z / Ctrl+Y). Each entry is a Dictionary describing one edit:
+##   {"kind": &"heights"|&"colors"|&"veg"|&"path", "before": ..., "after": ...} — a brush
+##     stroke, captured as full-array snapshots at stroke start / end;
+##   {"kind": &"place", "node": Node3D} — a placement (undo detaches it, redo re-attaches);
+##   {"kind": &"remove", "node": Node3D, "world_id": int, "to_world": bool} — a delete /
+##     harvest (removed nodes are DETACHED, not freed, so undo can resurrect the exact node;
+##     world_id ≥ 0 marks WorldBuilder scenery whose persisted-deletion flag toggles too).
+## Capped at UNDO_LIMIT; cleared (and detached nodes freed for real) on a map swap.
+const UNDO_LIMIT: int = 40
+var _undo_stack: Array[Dictionary] = []
+var _redo_stack: Array[Dictionary] = []
+## True while a sculpt / flatten / smooth (heights) or ground-paint (colors) stroke is in
+## progress, mirroring _veg_stroke_active so each stroke lands one undo entry.
+var _height_stroke_active: bool = false
+var _paint_stroke_active: bool = false
+## The array snapshot taken at the start of the in-progress brush stroke (only one brush
+## stroke can be active at a time).
+var _stroke_before: Variant = null
 
 
 func _ready() -> void:
@@ -256,6 +318,9 @@ func _on_map_changed() -> void:
 	_terrain = ctx.terrain
 	_world_builder = ctx.world_builder
 	_deleted_world_ids.clear()
+	# History references the outgoing map's nodes and terrain — drop it (freeing any
+	# detached nodes it still owns).
+	_clear_undo_history()
 
 	# The old _spawn_root went away with the old map; make a fresh one under the new map.
 	_spawn_root = Node3D.new()
@@ -279,7 +344,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
 		return
 
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B:
+	# Remappable toggle (KeybindManager seeds B). is_action_pressed ignores key echo.
+	if event.is_action_pressed(&"build_toggle"):
 		_toggle_build_mode()
 		get_viewport().set_input_as_handled()
 		return
@@ -301,9 +367,43 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the brush and delete tools spawn nothing to scale.
 	if event is InputEventKey and event.pressed and not event.echo \
 			and (event.keycode == KEY_BRACKETLEFT or event.keycode == KEY_BRACKETRIGHT):
-		if _selected_index >= 0 and not _is_brush(_selected_index) and not _is_delete(_selected_index) \
-				and not _is_harvest(_selected_index):
+		if _is_placeable(_selected_index):
 			_adjust_place_scale(PLACE_SCALE_STEP if event.keycode == KEY_BRACKETRIGHT else 1.0 / PLACE_SCALE_STEP)
+		get_viewport().set_input_as_handled()
+		return
+
+	# Z / X rotate the object about to be placed (Shift = fine steps). Ctrl is excluded so
+	# Ctrl+Z stays undo. Remappable via KeybindManager.
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed \
+			and not _palette_layer.visible \
+			and (event.is_action(&"build_rotate_left") or event.is_action(&"build_rotate_right")):
+		if _is_placeable(_selected_index):
+			var step: float = deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG)
+			_adjust_place_rotation(step if event.is_action(&"build_rotate_left") else -step)
+		get_viewport().set_input_as_handled()
+		return
+
+	# Ctrl+Z undoes the last edit; Ctrl+Y (or Ctrl+Shift+Z) redoes it. (The rotate block
+	# above excludes Ctrl-modified keys, so a Ctrl+Z never also rotates.)
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed:
+		if event.keycode == KEY_Z and not event.shift_pressed:
+			_flush_active_strokes()
+			_undo()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
+			_redo()
+			get_viewport().set_input_as_handled()
+			return
+
+	# G cycles the mask overlays (vegetation / path / both / off) regardless of which tool
+	# is selected, so the painted layers can be inspected while sculpting or placing.
+	if event is InputEventKey and event.pressed and not event.echo and not _palette_layer.visible \
+			and event.is_action(&"build_overlay_cycle"):
+		_overlay_cycle = (_overlay_cycle + 1) % 4
+		_update_veg_overlay()
+		_update_path_overlay()
+		_update_status()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -315,28 +415,37 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not _palette_layer.visible:
 					# The brush tools (sculpt / flatten) are driven continuously from
 					# _process while the button is held; delete removes the hovered
-					# object; props place on press.
+					# object; the eyedropper samples; props place on press.
 					if _is_delete(_selected_index):
 						_try_delete()
 					elif _is_harvest(_selected_index):
 						_try_harvest()
+					elif _is_eyedropper(_selected_index):
+						_sample_color_under_cursor()
 					elif not _is_brush(_selected_index):
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# With a brush tool: grow the brush. Otherwise: zoom the camera in so the
-				# (isometric) view can be dialled in for editing. With the palette open the
-				# wheel is left alone so its asset list can scroll.
+				# With a brush tool: grow the brush (Shift: raise its strength instead).
+				# Otherwise: zoom the camera in so the (isometric) view can be dialled in
+				# for editing. With the palette open the wheel is left alone so its asset
+				# list can scroll.
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
-						_adjust_brush_radius(BRUSH_RADIUS_STEP)
+						if event.shift_pressed:
+							_adjust_strength_mult(STRENGTH_MULT_STEP)
+						else:
+							_adjust_brush_radius(BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(-1)
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
-						_adjust_brush_radius(-BRUSH_RADIUS_STEP)
+						if event.shift_pressed:
+							_adjust_strength_mult(1.0 / STRENGTH_MULT_STEP)
+						else:
+							_adjust_brush_radius(-BRUSH_RADIUS_STEP)
 					else:
 						_zoom_camera(1)
 					get_viewport().set_input_as_handled()
@@ -357,30 +466,54 @@ func _process(delta: float) -> void:
 	if _is_sculpt(_selected_index):
 		# Left raises the ground; right lowers it (Valheim-style raise vs pickaxe).
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_begin_height_stroke()
 			_sculpt_at_cursor(delta, 1.0)
 		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_begin_height_stroke()
 			_sculpt_at_cursor(delta, -1.0)
-	elif _is_flatten(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_flatten_at_cursor(delta)
-	elif _is_paint(_selected_index) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_paint_at_cursor(delta)
+		elif _height_stroke_active:
+			_end_height_stroke()
+	elif _is_flatten(_selected_index) or _is_smooth(_selected_index):
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_begin_height_stroke()
+			if _is_flatten(_selected_index):
+				_flatten_at_cursor(delta)
+			else:
+				_smooth_at_cursor(delta)
+		elif _height_stroke_active:
+			_end_height_stroke()
+	elif _is_paint(_selected_index):
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _paint_stroke_active:
+				_paint_stroke_active = true
+				_begin_stroke(&"colors")
+			_paint_at_cursor(delta)
+		elif _paint_stroke_active:
+			_paint_stroke_active = false
+			_end_stroke(&"colors")
 	elif _is_vegetation(_selected_index):
 		# Paint the vegetation mask while held; regenerate the scattered vegetation once the
 		# stroke ends so the world reflects the edited mask without rebuilding every frame.
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _veg_stroke_active:
+				_veg_stroke_active = true
+				_begin_stroke(&"veg")
 			_paint_vegetation_at_cursor(delta)
-			_veg_stroke_active = true
 		elif _veg_stroke_active:
 			_veg_stroke_active = false
+			_end_stroke(&"veg")
 			_regenerate_vegetation()
 	elif _is_path(_selected_index):
 		# Paint the path mask while held; regenerate the scattered path NPCs once the stroke ends
 		# so the world reflects the edited mask without rebuilding every frame (mirrors vegetation).
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _path_stroke_active:
+				_path_stroke_active = true
+				_begin_stroke(&"path")
 			_paint_path_at_cursor(delta)
-			_path_stroke_active = true
 		elif _path_stroke_active:
 			_path_stroke_active = false
+			_end_stroke(&"path")
 			_regenerate_path_npcs()
 
 
@@ -394,6 +527,24 @@ func _is_sculpt(index: int) -> bool:
 ## across a square footprint under the cursor.
 func _is_flatten(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("tool", &"") == FLATTEN_TOOL_ID
+
+
+## True when the asset at `index` is the smoothing brush — eases vertices toward their
+## neighbours' average height instead of spawning a prop.
+func _is_smooth(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == SMOOTH_TOOL_ID
+
+
+## True when the asset at `index` is the eyedropper — left-click samples the painted
+## ground colour under the cursor instead of spawning a prop.
+func _is_eyedropper(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == EYEDROPPER_TOOL_ID
+
+
+## True when the asset at `index` spawns a prop/NPC on click (i.e. it is not one of the
+## tools). Scale ([ / ]) and rotation (Z / X) only apply to these.
+func _is_placeable(index: int) -> bool:
+	return index >= 0 and not ASSETS[index].has("tool")
 
 
 ## True when the asset at `index` is a ground-paint swatch — it has no scene and brushes
@@ -430,18 +581,22 @@ func _path_value_of(index: int) -> float:
 	return float(ASSETS[index].get("path_value", 1.0))
 
 
-## True for any terrain brush (sculpt, flatten, paint, vegetation or path). All share the cursor
-## footprint ghost, the scroll-wheel brush sizing, and the "no prop placement on left-click"
-## path.
+## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation or path). All share
+## the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and the
+## "no prop placement on left-click" path.
 func _is_brush(index: int) -> bool:
-	return _is_sculpt(index) or _is_flatten(index) or _is_paint(index) or _is_vegetation(index) or _is_path(index)
+	return _is_sculpt(index) or _is_flatten(index) or _is_smooth(index) or _is_paint(index) \
+			or _is_vegetation(index) or _is_path(index)
 
 
-## The swatch colour a paint tool brushes onto the terrain. White when the entry carries
-## no paint_color (shouldn't happen for a paint tool, but keeps callers total).
+## The swatch colour a paint tool brushes onto the terrain. The "Custom Color" swatch reads
+## the live eyedropper-sampled colour instead of its catalogue placeholder. White when the
+## entry carries no paint_color (shouldn't happen for a paint tool, but keeps callers total).
 func _paint_color_of(index: int) -> Color:
 	if index < 0:
 		return Color.WHITE
+	if bool(ASSETS[index].get("custom_color", false)):
+		return _custom_paint_color
 	return ASSETS[index].get("paint_color", Color.WHITE)
 
 
@@ -470,6 +625,12 @@ func _is_npc(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("category", &"") == NPC_CATEGORY
 
 
+## True when the asset at `index` is a functional placement (portal / spawn marker) —
+## placed like a prop but keeps its script, configured from a per-placement extra dict.
+func _is_functional(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("category", &"") == FUNCTIONAL_CATEGORY
+
+
 ## Applies one frame of terrain deformation under the cursor. `direction` is +1 to raise
 ## the ground (left mouse) or -1 to carve it down (right mouse).
 func _sculpt_at_cursor(delta: float, direction: float) -> void:
@@ -478,7 +639,7 @@ func _sculpt_at_cursor(delta: float, direction: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * delta)
+	_terrain.sculpt(hit.position, _brush_radius, direction * BRUSH_STRENGTH * _strength_mult * delta)
 	# Reshaping the ground would otherwise clip objects into it or leave them floating —
 	# re-seat every object over the sculpted patch (placements AND default scenery).
 	_reanchor_all_placements(hit.position, _brush_radius)
@@ -493,9 +654,22 @@ func _flatten_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * delta)
+	_terrain.flatten(hit.position, _brush_radius, hit.position.y, FLATTEN_STRENGTH * _strength_mult * delta)
 	# Keep every object (placements AND default scenery) seated on the levelled pad
 	# rather than clipped or floating.
+	_reanchor_all_placements(hit.position, _brush_radius)
+
+
+## Applies one frame of the smoothing brush under the cursor: eases each in-radius vertex
+## toward its neighbours' average height, rounding off sharp sculpt edges.
+func _smooth_at_cursor(delta: float) -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.smooth(hit.position, _brush_radius, SMOOTH_STRENGTH * _strength_mult * delta)
+	# Smoothing reshapes the ground like sculpting — keep everything seated on it.
 	_reanchor_all_placements(hit.position, _brush_radius)
 
 
@@ -508,7 +682,7 @@ func _paint_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * delta)
+	_terrain.paint(hit.position, _brush_radius, _paint_color_of(_selected_index), PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Applies one frame of the Vegetation painter under the cursor: eases the terrain's
@@ -521,7 +695,7 @@ func _paint_vegetation_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint_vegetation(hit.position, _brush_radius, _veg_value_of(_selected_index), VEG_PAINT_STRENGTH * delta)
+	_terrain.paint_vegetation(hit.position, _brush_radius, _veg_value_of(_selected_index), VEG_PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Asks the world to re-scatter its vegetation from the (edited) mask. No-op when the world
@@ -532,10 +706,11 @@ func _regenerate_vegetation() -> void:
 
 
 ## Shows the terrain's vegetation mask overlay while a Vegetation brush is selected (so the
-## painted layer is visible), hides it otherwise.
+## painted layer is visible) or the G-key overlay cycle requests it, hides it otherwise.
 func _update_veg_overlay() -> void:
 	if _terrain:
-		_terrain.set_vegetation_overlay_visible(_is_vegetation(_selected_index))
+		_terrain.set_vegetation_overlay_visible(
+			_is_vegetation(_selected_index) or _overlay_cycle == 1 or _overlay_cycle == 3)
 
 
 ## Applies one frame of the Path painter under the cursor: eases the terrain's path mask inside the
@@ -547,7 +722,7 @@ func _paint_path_at_cursor(delta: float) -> void:
 	var hit: Dictionary = _raycast_terrain()
 	if hit.is_empty():
 		return
-	_terrain.paint_path(hit.position, _brush_radius, _path_value_of(_selected_index), PATH_PAINT_STRENGTH * delta)
+	_terrain.paint_path(hit.position, _brush_radius, _path_value_of(_selected_index), PATH_PAINT_STRENGTH * _strength_mult * delta)
 
 
 ## Asks the world to re-scatter its path NPCs from the (edited) path mask. No-op when the world
@@ -557,16 +732,47 @@ func _regenerate_path_npcs() -> void:
 		_world_builder.regenerate_path_npcs()
 
 
-## Shows the terrain's path mask overlay while a Path brush is selected (so the painted layer is
-## visible), hides it otherwise.
+## Shows the terrain's path mask overlay while a Path brush is selected (so the painted layer
+## is visible) or the G-key overlay cycle requests it, hides it otherwise.
 func _update_path_overlay() -> void:
 	if _terrain:
-		_terrain.set_path_overlay_visible(_is_path(_selected_index))
+		_terrain.set_path_overlay_visible(
+			_is_path(_selected_index) or _overlay_cycle >= 2)
 
 
 func _adjust_brush_radius(amount: float) -> void:
 	_brush_radius = clampf(_brush_radius + amount, BRUSH_RADIUS_MIN, BRUSH_RADIUS_MAX)
 	_scale_brush_ghost()
+	_update_status()
+
+
+## Multiplies the brush strength by `factor` (clamped) and refreshes the status readout.
+func _adjust_strength_mult(factor: float) -> void:
+	_strength_mult = clampf(_strength_mult * factor, STRENGTH_MULT_MIN, STRENGTH_MULT_MAX)
+	_update_status()
+
+
+## Steps the placement yaw by `delta_rad`, spinning the live ghost to match.
+func _adjust_place_rotation(delta_rad: float) -> void:
+	_place_rotation = wrapf(_place_rotation + delta_rad, 0.0, TAU)
+	if _ghost and _is_placeable(_selected_index):
+		_ghost.rotation.y = _place_rotation
+	_update_status()
+
+
+## Eyedropper click: sample the painted ground colour under the cursor into the custom
+## swatch, then jump straight to the Custom Color paint entry so it is ready to brush.
+func _sample_color_under_cursor() -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_custom_paint_color = _terrain.sample_color_at(hit.position.x, hit.position.z)
+	var custom_index: int = _asset_index_by_id(&"paint_custom")
+	if custom_index >= 0:
+		_selected_index = custom_index
+		_rebuild_ghost()
 	_update_status()
 
 
@@ -638,21 +844,42 @@ func _try_harvest() -> void:
 	var entry: Dictionary = ASSETS[_selected_index]
 	var item_id: String = String(entry.get("yield_item", ""))
 	var amount: int = int(entry.get("yield_amount", 2))
+	# Bigger vegetation yields more: scale the base amount by the target's growth multiplier
+	# (scattered plants) or its placement scale (hand-placed props).
+	amount = maxi(1, int(round(float(amount) * _growth_mult_of(target))))
 	if item_id != "" and amount > 0:
 		InventoryManager.add_item(item_id, amount)
 		_flash_harvest(amount, item_id)
 
 
-## Removes `target`, dropping any highlight bookkeeping first so we never touch the freed
+## Removes `target`, dropping any highlight bookkeeping first so we never touch the removed
 ## node's materials, and recording the removal when it is WorldBuilder scenery so it stays
-## gone across restarts. Shared by the delete and harvest tools.
+## gone across restarts. Shared by the delete and harvest tools. The node is DETACHED rather
+## than freed so Ctrl+Z can resurrect it; it is freed for real when the undo history forgets
+## it (overflow, a new edit clearing the redo stack, or a map swap).
 func _remove_target(target: Node3D) -> void:
 	if target == _delete_hover:
 		_delete_hover = null
 		_delete_saved_materials.clear()
+	var world_id: int = -1
 	if target.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
-		_deleted_world_ids[int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))] = true
-	target.queue_free()
+		world_id = int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))
+		_deleted_world_ids[world_id] = true
+	var to_world: bool = target.get_parent() == _world_builder
+	# WorldBuilder ids are positional (stamped by child index), so an undo must re-insert
+	# the node where it came from — record its index before detaching.
+	var child_index: int = target.get_index()
+	_detach_node(target)
+	_push_undo({"kind": &"remove", "node": target, "world_id": world_id, "to_world": to_world, "child_index": child_index})
+
+
+## A target's size multiplier for yield scaling: its growth meta (scattered vegetation,
+## advanced over time by VegetationGrowth), else its placement scale (hand-placed props),
+## else 1.0.
+func _growth_mult_of(target: Node3D) -> float:
+	if target.has_meta(SceneAssetRegistry.GROWTH_MULT_META):
+		return float(target.get_meta(SceneAssetRegistry.GROWTH_MULT_META))
+	return float(target.get_meta(SCALE_META, 1.0))
 
 
 ## The deletable object under the cursor, but only when its harvest kind matches `kind`.
@@ -685,9 +912,10 @@ func _flash_harvest(amount: int, item_id: String) -> void:
 
 
 ## Casts through the cursor and walks up from whatever the ray hits to the deletable
-## root that owns it. Returns null over bare terrain or empty space.
+## root that owns it. Returns null over bare terrain or empty space. Areas are included
+## so Area3D-rooted placements (portals) can be hovered and removed too.
 func _delete_target_under_cursor() -> Node3D:
-	var hit: Dictionary = _raycast_terrain()
+	var hit: Dictionary = _raycast_terrain(true)
 	if hit.is_empty():
 		return null
 	return _deletable_root(hit.get("collider") as Node)
@@ -779,6 +1007,187 @@ func _build_harvest_material() -> void:
 	_harvest_material.albedo_color = Color(0.3, 1.0, 0.4, 0.5)
 
 
+# ── Undo / redo ───────────────────────────────────────────────────────────────
+
+## Ends any in-progress brush strokes, applying their world updates and landing their undo
+## entries. Called when the stroke would otherwise dangle: tool switch, build-mode exit, or
+## an undo request mid-stroke.
+func _flush_active_strokes() -> void:
+	if _veg_stroke_active:
+		_veg_stroke_active = false
+		_end_stroke(&"veg")
+		_regenerate_vegetation()
+	if _path_stroke_active:
+		_path_stroke_active = false
+		_end_stroke(&"path")
+		_regenerate_path_npcs()
+	if _height_stroke_active:
+		_end_height_stroke()
+	if _paint_stroke_active:
+		_paint_stroke_active = false
+		_end_stroke(&"colors")
+
+
+## Starts a heights stroke (sculpt / flatten / smooth share the height-offset array) if one
+## isn't already running.
+func _begin_height_stroke() -> void:
+	if not _height_stroke_active:
+		_height_stroke_active = true
+		_begin_stroke(&"heights")
+
+
+func _end_height_stroke() -> void:
+	_height_stroke_active = false
+	_end_stroke(&"heights")
+
+
+## Snapshots the array a brush stroke is about to edit, so the stroke's undo entry can
+## restore the exact pre-stroke state.
+func _begin_stroke(kind: StringName) -> void:
+	if _terrain == null:
+		return
+	_stroke_before = _stroke_snapshot(kind)
+
+
+## Lands the undo entry for a finished brush stroke. Skipped when the stroke changed
+## nothing (e.g. a click that missed the terrain).
+func _end_stroke(kind: StringName) -> void:
+	if _terrain == null or _stroke_before == null:
+		return
+	var after: Variant = _stroke_snapshot(kind)
+	if after != _stroke_before:
+		_push_undo({"kind": kind, "before": _stroke_before, "after": after})
+	_stroke_before = null
+
+
+## A copy of the terrain array `kind` edits (heights / colors / veg / path).
+func _stroke_snapshot(kind: StringName) -> Variant:
+	match kind:
+		&"heights":
+			return _terrain.get_height_offsets()
+		&"colors":
+			return _terrain.get_vertex_colors()
+		&"veg":
+			return _terrain.get_vegetation_mask()
+		&"path":
+			return _terrain.get_path_mask()
+	return null
+
+
+## Records an edit on the undo stack. Any pending redo entries are dropped (their detached
+## nodes freed for real) — a new edit forks history, exactly like a text editor.
+func _push_undo(entry: Dictionary) -> void:
+	_undo_stack.append(entry)
+	if _undo_stack.size() > UNDO_LIMIT:
+		_drop_history_entry(_undo_stack.pop_front())
+	for stale: Dictionary in _redo_stack:
+		_drop_history_entry(stale)
+	_redo_stack.clear()
+
+
+func _undo() -> void:
+	while not _undo_stack.is_empty():
+		var entry: Dictionary = _undo_stack.pop_back()
+		if _apply_history_entry(entry, true):
+			_redo_stack.append(entry)
+			return
+
+
+func _redo() -> void:
+	while not _redo_stack.is_empty():
+		var entry: Dictionary = _redo_stack.pop_back()
+		if _apply_history_entry(entry, false):
+			_undo_stack.append(entry)
+			return
+
+
+## Applies one history entry in the undo (`undoing` = true) or redo direction. False when
+## the entry has gone stale (its node was freed by a scatter regeneration or map teardown),
+## letting the caller skip to the next entry.
+func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
+	var kind: StringName = entry.kind
+	if kind == &"place" or kind == &"remove":
+		var node: Node3D = entry.get("node") as Node3D
+		if node == null or not is_instance_valid(node):
+			return false
+		var removing: bool = (kind == &"place") == undoing
+		if removing:
+			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
+				_deleted_world_ids[int(entry.world_id)] = true
+			if node == _delete_hover:
+				_delete_hover = null
+				_delete_saved_materials.clear()
+			_detach_node(node)
+		else:
+			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
+				_deleted_world_ids.erase(int(entry.world_id))
+			var parent: Node = _world_builder if bool(entry.get("to_world", false)) else _spawn_root
+			if parent == null or not is_instance_valid(parent):
+				return false
+			parent.add_child(node)
+			# Re-seat the node at its original child index so WorldBuilder's positional
+			# (build-order) ids stay consistent across a later re-stamp.
+			var child_index: int = int(entry.get("child_index", -1))
+			if child_index >= 0 and child_index < parent.get_child_count():
+				parent.move_child(node, child_index)
+		return true
+
+	if _terrain == null:
+		return false
+	var state: Variant = entry.before if undoing else entry.after
+	match kind:
+		&"heights":
+			_terrain.apply_height_offsets(state, _terrain.get_sculpt_resolution())
+			_reanchor_whole_map()
+		&"colors":
+			_terrain.apply_vertex_colors(state, _terrain.get_sculpt_resolution())
+		&"veg":
+			_terrain.apply_vegetation_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_vegetation()
+		&"path":
+			_terrain.apply_path_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_path_npcs()
+		_:
+			return false
+	return true
+
+
+## Detaches a node from the tree without freeing it, so undo history can resurrect it.
+func _detach_node(node: Node3D) -> void:
+	var parent: Node = node.get_parent()
+	if parent:
+		parent.remove_child(node)
+
+
+## Frees the detached node a dropped history entry still owns (if any). A node with no
+## parent is reachable only through the history, so dropping the entry would leak it.
+func _drop_history_entry(entry: Dictionary) -> void:
+	var node: Node3D = entry.get("node") as Node3D
+	if node and is_instance_valid(node) and node.get_parent() == null:
+		node.queue_free()
+
+
+## Clears the whole undo history, freeing any detached nodes it still owns. Called on a map
+## swap — the entries reference the outgoing map's nodes and terrain.
+func _clear_undo_history() -> void:
+	for entry: Dictionary in _undo_stack:
+		_drop_history_entry(entry)
+	for entry: Dictionary in _redo_stack:
+		_drop_history_entry(entry)
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_stroke_before = null
+	_height_stroke_active = false
+	_paint_stroke_active = false
+
+
+## Re-seats every object on the terrain across the whole map — used after an undo/redo
+## restores a height array, where the edit's original brush location is unknown.
+func _reanchor_whole_map() -> void:
+	var half: float = TerrainGenerator.WORLD_SIZE * 0.5
+	_reanchor_all_placements(Vector3(half, 0.0, -half), TerrainGenerator.WORLD_SIZE)
+
+
 # ── Mode toggle ───────────────────────────────────────────────────────────────
 
 func _toggle_build_mode() -> void:
@@ -800,16 +1209,15 @@ func _enter_build_mode() -> void:
 
 func _exit_build_mode() -> void:
 	_palette_layer.visible = false
+	if _maps_layer:
+		_maps_layer.visible = false
 	_ui_layer.visible = false
-	# A vegetation / path stroke in progress when build mode is toggled off still gets its world update.
-	if _veg_stroke_active:
-		_veg_stroke_active = false
-		_regenerate_vegetation()
-	if _path_stroke_active:
-		_path_stroke_active = false
-		_regenerate_path_npcs()
+	# A stroke in progress when build mode is toggled off still gets its world update
+	# (and its undo entry).
+	_flush_active_strokes()
 	_clear_ghost()
 	_clear_delete_hover()
+	_overlay_cycle = 0
 	if _terrain:
 		_terrain.set_vegetation_overlay_visible(false)
 		_terrain.set_path_overlay_visible(false)
@@ -819,6 +1227,8 @@ func _exit_build_mode() -> void:
 
 
 func _toggle_palette() -> void:
+	if _maps_layer:
+		_maps_layer.visible = false
 	_palette_layer.visible = not _palette_layer.visible
 	if _palette_layer.visible and _ghost:
 		_ghost.visible = false
@@ -837,8 +1247,8 @@ func _rebuild_ghost() -> void:
 	if _selected_index < 0:
 		return
 	# The delete and harvest tools have no ghost — they highlight the live object under
-	# the cursor instead.
-	if _is_delete(_selected_index) or _is_harvest(_selected_index):
+	# the cursor instead. The eyedropper samples on click and needs no preview either.
+	if _is_delete(_selected_index) or _is_harvest(_selected_index) or _is_eyedropper(_selected_index):
 		return
 	# The brush tools preview their footprint instead of a prop: a dome for the sculpt
 	# brush, a flat square slab for the Plane Normalizer.
@@ -851,6 +1261,7 @@ func _rebuild_ghost() -> void:
 	if inst == null:
 		return
 	_make_ghostly(inst)
+	inst.rotation.y = _place_rotation
 	_ghost = inst
 	_ghost.visible = false
 	_spawn_root.add_child(_ghost)
@@ -986,6 +1397,13 @@ func _try_place() -> void:
 		# NPCs keep their NPCInteractable script and are configured for their guild
 		# (set before add_child so _ready paints the right colours) — a real villager.
 		_configure_npc(inst, ASSETS[_selected_index])
+	elif _is_functional(_selected_index):
+		# Functional placements (portal / spawn marker) keep their scripts and are
+		# configured from the pending target / an auto-generated spawn name. The config
+		# is stamped so "Save to Core" persists it per placement.
+		var extra: Dictionary = _functional_extra_for(_selected_index)
+		_configure_functional(inst, extra)
+		inst.set_meta(EXTRA_META, extra)
 	else:
 		# Placed assets are decoration: drop any gameplay script (e.g. the chest's
 		# terminal/save logic) so build mode never spawns half-configured terminals.
@@ -997,8 +1415,10 @@ func _try_place() -> void:
 	inst.set_meta(ASSET_ID_META, ASSETS[_selected_index].id)
 	inst.set_meta(SCALE_META, _place_scale)
 	_stamp_harvest_kind(inst, _selected_index)
+	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
 	_anchor_to_ground(inst, hit.position)
+	_push_undo({"kind": &"place", "node": inst})
 
 
 ## Instantiates the catalogue asset at `index`, scaled to its base size times
@@ -1026,6 +1446,43 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 		inst.set_meta(HARVEST_KIND_META, kind)
 
 
+## The per-placement config for the functional asset about to be placed: the pending
+## portal target (with a safe default), or the next free auto spawn name.
+func _functional_extra_for(index: int) -> Dictionary:
+	var id: StringName = StringName(ASSETS[index].id)
+	if id == &"portal":
+		if _pending_portal_target.is_empty():
+			return {"target_map_id": "festival", "target_spawn": ""}
+		return _pending_portal_target.duplicate()
+	if id == &"spawn_marker":
+		return {"spawn_name": _next_spawn_name()}
+	return {}
+
+
+## Applies a functional placement's config to its live instance (before it enters the
+## tree, so its _ready sees the final values).
+func _configure_functional(inst: Node3D, extra: Dictionary) -> void:
+	if inst is Portal:
+		var portal: Portal = inst as Portal
+		portal.target_map_id = StringName(str(extra.get("target_map_id", "festival")))
+		portal.target_spawn = StringName(str(extra.get("target_spawn", "")))
+	elif inst is SpawnMarker:
+		(inst as SpawnMarker).spawn_name = StringName(str(extra.get("spawn_name", "Custom")))
+
+
+## The next free auto name for a placed spawn marker ("Custom1", "Custom2", …).
+func _next_spawn_name() -> String:
+	var taken: Dictionary = {}
+	for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+		var marker: SpawnMarker = node as SpawnMarker
+		if marker:
+			taken[String(marker.spawn_name)] = true
+	var n: int = 1
+	while taken.has("Custom%d" % n):
+		n += 1
+	return "Custom%d" % n
+
+
 ## Configures a freshly-instantiated NPC from its catalogue entry. Mirrors how
 ## WorldBuilder sets up the authored NPCs: assign the exported properties BEFORE the
 ## node enters the tree so NPCInteractable._ready() tints it to its guild and wires
@@ -1039,8 +1496,9 @@ func _configure_npc(inst: Node3D, entry: Dictionary) -> void:
 	inst.dialogue_tree_id = ""
 
 
-## Casts from the camera through the cursor onto the terrain.
-func _raycast_terrain() -> Dictionary:
+## Casts from the camera through the cursor onto the terrain. `include_areas` lets the
+## delete tool also hit Area3D-rooted placements (portals), which plain body rays pass through.
+func _raycast_terrain(include_areas: bool = false) -> Dictionary:
 	if _camera == null:
 		return {}
 	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
@@ -1048,6 +1506,7 @@ func _raycast_terrain() -> Dictionary:
 	var to: Vector3 = from + _camera.project_ray_normal(mouse_pos) * 2000.0
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = TERRAIN_MASK
+	query.collide_with_areas = include_areas
 	if _player:
 		var exclude: Array[RID] = [_player.get_rid()]
 		query.exclude = exclude
@@ -1191,6 +1650,44 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		slab_mat.albedo_color = Color(0.55, 0.85, 0.6)
 		slab.material_override = slab_mat
 		return slab
+
+	# The smoothing brush shows a low rounded mound — a softened hill.
+	if entry.get("tool", &"") == SMOOTH_TOOL_ID:
+		var mound := MeshInstance3D.new()
+		var dome := SphereMesh.new()
+		dome.radius = 0.6
+		dome.height = 0.6
+		mound.mesh = dome
+		var mound_mat := StandardMaterial3D.new()
+		mound_mat.albedo_color = Color(0.55, 0.75, 0.85)
+		mound.material_override = mound_mat
+		return mound
+
+	# The eyedropper shows a tilted pipette: a slim shaft with a darker tip.
+	if entry.get("tool", &"") == EYEDROPPER_TOOL_ID:
+		var dropper := Node3D.new()
+		var shaft := MeshInstance3D.new()
+		var shaft_box := BoxMesh.new()
+		shaft_box.size = Vector3(0.18, 1.2, 0.18)
+		shaft.mesh = shaft_box
+		var shaft_mat := StandardMaterial3D.new()
+		shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shaft_mat.albedo_color = Color(0.8, 0.82, 0.88)
+		shaft.material_override = shaft_mat
+		shaft.rotation_degrees = Vector3(0.0, 0.0, 30.0)
+		dropper.add_child(shaft)
+		var tip := MeshInstance3D.new()
+		var tip_box := BoxMesh.new()
+		tip_box.size = Vector3(0.16, 0.3, 0.16)
+		tip.mesh = tip_box
+		var tip_mat := StandardMaterial3D.new()
+		tip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tip_mat.albedo_color = Color(0.25, 0.55, 0.95)
+		tip.material_override = tip_mat
+		tip.position = Vector3(0.36, -0.62, 0.0)
+		tip.rotation_degrees = Vector3(0.0, 0.0, 30.0)
+		dropper.add_child(tip)
+		return dropper
 
 	# The delete tool shows a red X built from two crossed bars.
 	if entry.get("tool", &"") == DELETE_TOOL_ID:
@@ -1429,6 +1926,18 @@ func _build_ui() -> void:
 	_save_button.pressed.connect(_on_save_to_core_pressed)
 	vbox.add_child(_save_button)
 
+	# "Maps…" opens the travel panel: jump between maps to edit, or start a fresh
+	# procedural / blank map without leaving build mode.
+	var maps_button := Button.new()
+	maps_button.text = "🗺  Maps…"
+	maps_button.tooltip_text = "Travel between maps, or start a new procedural / blank map"
+	maps_button.add_theme_font_size_override("font_size", 18)
+	maps_button.focus_mode = Control.FOCUS_NONE
+	maps_button.pressed.connect(_open_maps_panel)
+	vbox.add_child(maps_button)
+
+	_build_maps_panel()
+
 	var title := Label.new()
 	title.text = "Build Menu — choose an asset"
 	title.add_theme_font_size_override("font_size", 22)
@@ -1454,9 +1963,11 @@ func _build_ui() -> void:
 	var terrain_veg_grid := _make_palette_grid()
 	var terrain_path_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
+	var functional_grid := _make_palette_grid()
 	tabs.add_child(_wrap_palette_scroll(objects_grid, "Objects"))
 	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
+	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
@@ -1466,12 +1977,14 @@ func _build_ui() -> void:
 					terrain_veg_grid.add_child(_build_palette_cell(i))
 				elif _is_path(i):
 					terrain_path_grid.add_child(_build_palette_cell(i))
-				elif _is_paint(i):
+				elif _is_paint(i) or _is_eyedropper(i):
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
 					terrain_tools_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
+			FUNCTIONAL_CATEGORY:
+				functional_grid.add_child(_build_palette_cell(i))
 			_:
 				objects_grid.add_child(_build_palette_cell(i))
 
@@ -1584,17 +2097,15 @@ func _build_palette_cell(index: int) -> Control:
 
 
 func _on_asset_selected(index: int) -> void:
-	# Flush an in-progress vegetation / path stroke before switching tools so its edit is applied.
-	if _veg_stroke_active:
-		_veg_stroke_active = false
-		_regenerate_vegetation()
-	if _path_stroke_active:
-		_path_stroke_active = false
-		_regenerate_path_npcs()
+	# Flush an in-progress stroke before switching tools so its edit (and undo entry) lands.
+	_flush_active_strokes()
 	_selected_index = index
 	_palette_layer.visible = false
 	_rebuild_ghost()
 	_update_status()
+	# Selecting the portal asset opens its destination chooser before placing.
+	if _is_functional(index) and StringName(ASSETS[index].id) == &"portal":
+		_open_portal_target_panel()
 
 
 func _update_status() -> void:
@@ -1606,8 +2117,12 @@ func _update_status() -> void:
 		_status_label.text = "TERRAIN SCULPT  •  Hold Left: raise  •  Hold Right: lower  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
 	elif _is_flatten(_selected_index):
 		_status_label.text = "PLANE NORMALIZER  •  Hold Left: flatten to cursor height  •  Scroll: square size (%d)  •  Tab: palette  •  B: exit" % int(_brush_radius)
+	elif _is_smooth(_selected_index):
+		_status_label.text = "SMOOTH TERRAIN  •  Hold Left: smooth  •  Scroll: brush size (%d)  •  Shift+Scroll: strength (×%.2f)  •  Tab: palette  •  B: exit" % [int(_brush_radius), _strength_mult]
+	elif _is_eyedropper(_selected_index):
+		_status_label.text = "EYEDROPPER  •  Left-click: sample ground colour into the Custom swatch  •  Tab: palette  •  B: exit"
 	elif _is_paint(_selected_index):
-		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius)]
+		_status_label.text = "GROUND PAINT — %s  •  Hold Left: paint  •  Scroll: brush size (%d)  •  Shift+Scroll: strength (×%.2f)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), int(_brush_radius), _strength_mult]
 	elif _is_vegetation(_selected_index):
 		var veg_verb: String = "plant" if _veg_value_of(_selected_index) >= 0.5 else "clear"
 		_status_label.text = "VEGETATION — %s  •  Hold Left: %s  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), veg_verb, int(_brush_radius)]
@@ -1621,7 +2136,177 @@ func _update_status() -> void:
 		_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name).to_upper(), what]
 	else:
 		var name_text: String = ASSETS[_selected_index].name
-		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Left-click: place  •  Space: fly  •  MMB-drag: look  •  Tab: palette  •  B: exit" % [name_text, _place_scale]
+		if _is_functional(_selected_index) and StringName(ASSETS[_selected_index].id) == &"portal":
+			name_text += "  →  %s" % str(_pending_portal_target.get("target_map_id", "festival"))
+			var spawn_hint: String = str(_pending_portal_target.get("target_spawn", ""))
+			if spawn_hint != "":
+				name_text += " / " + spawn_hint
+		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+
+
+# ── Maps panel ────────────────────────────────────────────────────────────────
+
+## Builds the (hidden) travel panel chrome once; its map list is rebuilt on every open.
+func _build_maps_panel() -> void:
+	_maps_layer = CanvasLayer.new()
+	_maps_layer.name = "BuildMapsPanel"
+	_maps_layer.visible = false
+	add_child(_maps_layer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maps_layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.08, 0.08, 0.12, 0.96)
+	panel_style.border_color = Color(0.3, 0.7, 0.85, 0.9)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(10)
+	panel_style.set_content_margin_all(18)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+
+	_maps_title = Label.new()
+	_maps_title.text = "Maps — travel & create"
+	_maps_title.add_theme_font_size_override("font_size", 22)
+	_maps_title.add_theme_color_override("font_color", Color.WHITE)
+	_maps_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_maps_title)
+
+	_maps_list = VBoxContainer.new()
+	_maps_list.add_theme_constant_override("separation", 6)
+	vbox.add_child(_maps_list)
+
+
+## Opens the travel panel, rebuilding its list from the live map registry: the authored
+## maps, the current procedural map's dungeons (or its parent overworld from inside a
+## dungeon), and the new-map starters.
+func _open_maps_panel() -> void:
+	if _maps_layer == null:
+		return
+	_palette_layer.visible = false
+	_maps_title.text = "Maps — travel & create"
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+
+	var current: StringName = _current_map_id()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router:
+		for id: Variant in router.map_scenes:
+			_add_map_entry(StringName(id), String(id).capitalize(), current)
+	if ProceduralMapRegistry.is_procedural_id(current) and not ProceduralMapRegistry.is_dungeon_id(current):
+		_add_map_entry(current, "%s (current)" % String(current), current)
+		if not ProceduralMapRegistry.is_blank_id(current):
+			var def: MapDefinition = ProceduralMapRegistry.definition_for(current)
+			var seed_value: int = ProceduralMapRegistry.parse_seed(current)
+			var count: int = MapGenerator.portal_points(seed_value, def).size() if def else 0
+			for i in range(count):
+				_add_map_entry(ProceduralMapRegistry.make_dungeon_id(seed_value, i), "Dungeon %d" % (i + 1), current)
+	elif ProceduralMapRegistry.is_dungeon_id(current):
+		_add_map_entry(current, "%s (current)" % String(current), current)
+		var parent_id: StringName = ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
+		_add_map_entry(parent_id, "Back to %s" % String(parent_id), current)
+
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("✨  New procedural map (random seed)",
+		func() -> void: _travel_to(ProceduralMapRegistry.make_overworld_id(randi() % 1000000000)))
+	_add_action_entry("⬜  New blank map (flat canvas)",
+		func() -> void: _travel_to(ProceduralMapRegistry.make_blank_id(randi() % 1000000000)))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("Close", func() -> void: _maps_layer.visible = false)
+
+	_maps_layer.visible = true
+
+
+## Adds one travel button to the maps list; the current map's entry is shown disabled.
+func _add_map_entry(map_id: StringName, label: String, current: StringName) -> void:
+	var button := Button.new()
+	button.text = label
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	if map_id == current:
+		button.disabled = true
+	else:
+		button.pressed.connect(func() -> void: _travel_to(map_id))
+	_maps_list.add_child(button)
+
+
+## Adds a non-travel action button (new map / close) to the maps list.
+func _add_action_entry(label: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = label
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 16)
+	button.pressed.connect(action)
+	_maps_list.add_child(button)
+
+
+## Opens the portal target chooser (the maps panel chrome, retitled): pick the destination
+## map — or a spawn marker placed on the current map — for the portal about to be placed.
+func _open_portal_target_panel() -> void:
+	if _maps_layer == null:
+		return
+	_palette_layer.visible = false
+	_maps_title.text = "Portal destination"
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+
+	var current: StringName = _current_map_id()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router:
+		for id: Variant in router.map_scenes:
+			var map_id: StringName = StringName(id)
+			_add_action_entry("→  %s" % String(id).capitalize(),
+				func() -> void: _choose_portal_target(map_id, &""))
+	if ProceduralMapRegistry.is_procedural_id(current):
+		_add_action_entry("→  %s (this map's spawn)" % String(current),
+			func() -> void: _choose_portal_target(current, &""))
+	# Spawn markers placed on this map make in-map teleports (or precise arrivals) possible.
+	for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+		var marker: SpawnMarker = node as SpawnMarker
+		if marker:
+			var spawn: StringName = marker.spawn_name
+			_add_action_entry("→  This map — spawn point \"%s\"" % String(spawn),
+				func() -> void: _choose_portal_target(current, spawn))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("Cancel", _cancel_portal_target)
+
+	_maps_layer.visible = true
+
+
+## Cancel on the portal target chooser: deselect the portal asset entirely.
+func _cancel_portal_target() -> void:
+	_maps_layer.visible = false
+	_selected_index = -1
+	_clear_ghost()
+	_update_status()
+
+
+## Locks in the pending portal destination and returns to placing.
+func _choose_portal_target(map_id: StringName, spawn_name: StringName) -> void:
+	_pending_portal_target = {"target_map_id": String(map_id), "target_spawn": String(spawn_name)}
+	_maps_layer.visible = false
+	_update_status()
+
+
+## Swaps to `map_id` through MapRouter. Build mode stays engaged; _on_map_changed rebinds
+## the tools to the incoming map and restores (or generates) its layout.
+func _travel_to(map_id: StringName) -> void:
+	_maps_layer.visible = false
+	_flush_active_strokes()
+	var router: MapRouter = get_tree().get_first_node_in_group("map_router") as MapRouter
+	if router == null:
+		push_warning("BuildModeController: no MapRouter found — cannot travel.")
+		return
+	router.load_map(map_id)
+	_update_status()
 
 
 # ── Persistence (Save to Core) ──────────────────────────────────────────────────
@@ -1681,6 +2366,7 @@ func _collect_placements() -> Array:
 			"position": node.global_position,
 			"rotation": node.rotation,
 			"scale": float(node.get_meta(SCALE_META, 1.0)),
+			"extra": node.get_meta(EXTRA_META, {}),
 		})
 	return out
 
@@ -1706,6 +2392,7 @@ func _save_layout_resource(placements: Array) -> bool:
 		entry.position = p.position
 		entry.rotation = p.rotation
 		entry.scale_mult = float(p.get("scale", 1.0))
+		entry.extra = p.get("extra", {})
 		layout.placements.append(entry)
 
 	# Capture any terrain the sculpt tool has deformed so it ships with the layout.
@@ -1749,6 +2436,7 @@ func _save_layout_json(placements: Array) -> bool:
 			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
 			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
 			"scale": float(p.get("scale", 1.0)),
+			"extra": p.get("extra", {}),
 		})
 
 	var data: Dictionary = {"placements": arr}
@@ -1818,14 +2506,21 @@ func _save_layout_json(placements: Array) -> bool:
 
 ## Recreates saved objects at startup. From the editor the committed .tres is the
 ## authoritative source; at runtime the player's user:// layout (if any) overrides
-## the authored .tres baseline.
+## the authored .tres baseline. A procedural map with no saved layout yet falls back
+## to its generated baseline (ProceduralMapRegistry) — saved layouts are complete
+## snapshots, so the first "Save to Core" fully supersedes regeneration.
 func _restore_layout() -> void:
+	var restored: bool = false
 	if _is_editor():
-		_restore_from_resource()
+		restored = _restore_from_resource()
 	elif FileAccess.file_exists(_layout_json_path()):
-		_restore_from_json()
+		restored = _restore_from_json()
 	else:
-		_restore_from_resource()
+		restored = _restore_from_resource()
+	if not restored and ProceduralMapRegistry.is_procedural_id(_current_map_id()):
+		var generated: BuildLayout = ProceduralMapRegistry.layout_for(_current_map_id())
+		if generated:
+			_apply_layout(generated, true)
 	# If the world has already finished building (e.g. a late restore), re-scatter its vegetation
 	# and path NPCs from the just-restored masks (regenerate_vegetation rebuilds both scatter
 	# layers). Before the initial build this is a no-op — that build reads the restored masks
@@ -1833,20 +2528,25 @@ func _restore_layout() -> void:
 	_regenerate_vegetation()
 
 
-## Spawns the placements stored in the committed BuildLayout .tres.
-func _restore_from_resource() -> void:
+## Spawns the placements stored in the committed BuildLayout .tres. False when no layout
+## file exists (or it fails to load), so the caller can fall back to a generated baseline.
+func _restore_from_resource() -> bool:
 	var res_path: String = _layout_res_path()
 	if not ResourceLoader.exists(res_path):
-		return
+		return false
 	var layout: BuildLayout = load(res_path) as BuildLayout
 	if layout == null:
 		push_warning("BuildModeController: could not load layout " + res_path)
-		return
-	for placement: BuildPlacement in layout.placements:
-		if placement == null:
-			continue
-		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult)
+		return false
+	_apply_layout(layout)
+	return true
 
+
+## Applies a BuildLayout to the live world: terrain data first (height offsets, paint,
+## vegetation / path masks), then placements — so when `anchor_placements` is set (generated
+## layouts, whose positions carry no authored height) every object seats onto the already-
+## deformed terrain. Saved layouts store absolute transforms and restore with anchoring off.
+func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void:
 	if _terrain and layout.terrain_offsets.size() > 0:
 		_terrain.apply_height_offsets(layout.terrain_offsets, layout.terrain_resolution)
 
@@ -1859,38 +2559,47 @@ func _restore_from_resource() -> void:
 	if _terrain and layout.path_mask.size() > 0:
 		_terrain.apply_path_mask(layout.path_mask, layout.path_resolution)
 
+	for placement: BuildPlacement in layout.placements:
+		if placement == null:
+			continue
+		_spawn_restored(placement.asset_id, placement.position, placement.rotation, placement.scale_mult, anchor_placements, placement.extra)
+
 	# Queue persisted scenery removals; replayed by _on_world_built once WorldBuilder runs.
 	for id: int in layout.deleted_world_ids:
 		_deleted_world_ids[id] = true
 
 
-## Spawns the placements stored in the player's user:// JSON layout.
-func _restore_from_json() -> void:
+## Spawns the placements stored in the player's user:// JSON layout. False when the file
+## is missing or unreadable, so the caller can fall back to a generated baseline.
+func _restore_from_json() -> bool:
 	var json_path: String = _layout_json_path()
 	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
-		return
+		return false
 	var text: String = file.get_as_text()
 	file.close()
 
 	var json: JSON = JSON.new()
 	if json.parse(text) != OK:
 		push_warning("BuildModeController: could not parse layout " + json_path)
-		return
+		return false
 	var data: Variant = json.data
 	if not (data is Dictionary) or not ("placements" in data):
-		return
+		return false
 
 	for entry: Variant in data.placements:
 		if not (entry is Dictionary):
 			continue
 		var pos: Dictionary = entry.get("position", {})
 		var rot: Dictionary = entry.get("rotation", {})
+		var extra_v: Variant = entry.get("extra", {})
 		_spawn_restored(
 			StringName(entry.get("id", "")),
 			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
 			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
 			float(entry.get("scale", 1.0)),
+			false,
+			extra_v if extra_v is Dictionary else {},
 		)
 
 	if _terrain and ("terrain" in data) and (data.terrain is Dictionary):
@@ -1933,12 +2642,15 @@ func _restore_from_json() -> void:
 	if ("deleted_world_objects" in data) and (data.deleted_world_objects is Array):
 		for id_v: Variant in data.deleted_world_objects:
 			_deleted_world_ids[int(id_v)] = true
+	return true
 
 
 ## Shared restore step: instantiate `asset_id` and drop it at the saved transform,
-## mirroring runtime placement (props stripped to decor, NPCs kept + reconfigured,
-## id re-stamped for future saves).
-func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0) -> void:
+## mirroring runtime placement (props stripped to decor, NPCs and functional placements
+## kept + reconfigured, id re-stamped for future saves). `anchor` seats the object on the
+## terrain surface instead of trusting the stored Y — used for generated placements, whose
+## positions carry no authored height.
+func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3, scale_mult: float = 1.0, anchor: bool = false, extra: Dictionary = {}) -> void:
 	var index: int = _asset_index_by_id(asset_id)
 	if index < 0:
 		push_warning("BuildModeController: unknown saved asset id '%s'" % String(asset_id))
@@ -1946,17 +2658,23 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	var inst: Node3D = _instantiate_asset(index, scale_mult)
 	if inst == null:
 		return
-	# NPCs keep + configure their script (a working villager); everything else is decor.
+	# NPCs and functional placements keep + configure their scripts; everything else is decor.
 	if _is_npc(index):
 		_configure_npc(inst, ASSETS[index])
+	elif _is_functional(index):
+		_configure_functional(inst, extra)
+		inst.set_meta(EXTRA_META, extra)
 	else:
 		inst.set_script(null)
 	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
 	inst.set_meta(SCALE_META, scale_mult)
 	_stamp_harvest_kind(inst, index)
 	_spawn_root.add_child(inst)
-	inst.global_position = position
 	inst.rotation = rotation
+	if anchor:
+		_anchor_to_ground(inst, position)
+	else:
+		inst.global_position = position
 
 
 func _asset_index_by_id(id: Variant) -> int:

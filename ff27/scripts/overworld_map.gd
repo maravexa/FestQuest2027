@@ -37,6 +37,8 @@ func _exit_tree() -> void:
 
 ## World transform for a named spawn point (a child of SpawnPoints), or the default spawn
 ## when the name is empty or not found. Used by the map router to seat the player on arrival.
+## Hand-placed SpawnMarkers (build mode's Travel tab) are checked after the authored
+## SpawnPoints, so portals can target spawns authored entirely in-game.
 func get_spawn(spawn_name: StringName = &"") -> Transform3D:
 	if spawn_name != &"":
 		var points: Node = get_node_or_null("SpawnPoints")
@@ -44,6 +46,12 @@ func get_spawn(spawn_name: StringName = &"") -> Transform3D:
 			var marker: Node3D = points.get_node_or_null(String(spawn_name)) as Node3D
 			if marker:
 				return marker.global_transform
+		for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+			var placed: SpawnMarker = node as SpawnMarker
+			if placed and placed.spawn_name == spawn_name and is_ancestor_of(placed):
+				# Markers sit on the ground; lift the arrival so the player never starts
+				# embedded in the surface.
+				return placed.global_transform.translated(Vector3(0.0, 2.0, 0.0))
 	return get_default_spawn()
 
 

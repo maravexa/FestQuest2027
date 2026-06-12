@@ -313,6 +313,70 @@ func flatten(center: Vector3, half_extent: float, target_y: float, strength: flo
 	if changed:
 		_rebuild_surface()
 
+## Smooths the terrain around world position `center` within `radius` (world units): each
+## in-range vertex's deformed height eases toward the average of its 4 grid neighbours'
+## deformed heights by `strength` (0–1, a per-call lerp factor), scaled by the brush's
+## smoothstep falloff — so a held brush melts sharp sculpt edges into rounded slopes.
+## Works in offset space (clamped like sculpt) and rebuilds mesh + collision.
+func smooth(center: Vector3, radius: float, strength: float) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var s: float = clampf(strength, 0.0, 1.0)
+	if s <= 0.0:
+		return
+	var verts_per_side: int = RESOLUTION + 1
+	# Snapshot the current deformed heights so every vertex reads stable neighbours.
+	var deformed: PackedFloat32Array = PackedFloat32Array()
+	deformed.resize(_base_positions.size())
+	for i in range(_base_positions.size()):
+		deformed[i] = _base_positions[i].y + _height_offsets[i]
+	var changed: bool = false
+	for z_idx in range(verts_per_side):
+		for x_idx in range(verts_per_side):
+			var i: int = z_idx * verts_per_side + x_idx
+			var base: Vector3 = _base_positions[i]
+			var dx: float = base.x - center.x
+			var dz: float = base.z - center.z
+			var dist: float = sqrt(dx * dx + dz * dz)
+			if dist > radius:
+				continue
+			var sum: float = 0.0
+			var count: int = 0
+			if x_idx > 0:
+				sum += deformed[i - 1]
+				count += 1
+			if x_idx < verts_per_side - 1:
+				sum += deformed[i + 1]
+				count += 1
+			if z_idx > 0:
+				sum += deformed[i - verts_per_side]
+				count += 1
+			if z_idx < verts_per_side - 1:
+				sum += deformed[i + verts_per_side]
+				count += 1
+			if count == 0:
+				continue
+			var t: float = 1.0 - dist / radius
+			var falloff: float = t * t * (3.0 - 2.0 * t)
+			var desired: float = clampf(sum / float(count) - base.y, -SCULPT_OFFSET_LIMIT, SCULPT_OFFSET_LIMIT)
+			var updated: float = lerpf(_height_offsets[i], desired, s * falloff)
+			if updated != _height_offsets[i]:
+				_height_offsets[i] = updated
+				changed = true
+	if changed:
+		_rebuild_surface()
+
+## The live painted colour at the vertex nearest world (x, z) — what the build-mode
+## eyedropper samples into its custom swatch.
+func sample_color_at(x: float, z: float) -> Color:
+	if _vertex_colors.is_empty():
+		return Color.WHITE
+	var verts_per_side: int = RESOLUTION + 1
+	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	var xi: int = clampi(int(round(x / cell)), 0, RESOLUTION)
+	var zi: int = clampi(int(round(-z / cell)), 0, RESOLUTION)
+	return _vertex_colors[zi * verts_per_side + xi]
+
 ## Brushes `color` onto the terrain's vertex colours around world position `center`
 ## within `radius` (world units). `strength` is a 0–1 per-call blend weight; combined
 ## with a smoothstep falloff (full at the centre, easing to nothing at the rim) each

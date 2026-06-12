@@ -50,6 +50,9 @@ func _harvest() -> void:
 	prompt_label.visible = false
 
 	var amount: int = harvest_min if harvest_max <= harvest_min else randi_range(harvest_min, harvest_max)
+	# Bigger bushes yield more: scale by the growth multiplier stamped at spawn (and
+	# advanced over time by VegetationGrowth), or the build-mode placement scale.
+	amount = maxi(1, int(round(float(amount) * _growth_mult())))
 	InventoryManager.add_item(berry_item_id, amount)
 	_flash_message("+%d %s" % [amount, _item_name()])
 
@@ -69,6 +72,14 @@ func _regrow() -> void:
 	if is_player_nearby:
 		prompt_label.text = prompt_text
 		prompt_label.visible = true
+
+
+## This plant's size multiplier for yield scaling: growth meta (scattered spawns), else
+## build-placement scale, else 1.0 (authored default size).
+func _growth_mult() -> float:
+	if has_meta(SceneAssetRegistry.GROWTH_MULT_META):
+		return float(get_meta(SceneAssetRegistry.GROWTH_MULT_META))
+	return float(get_meta(&"build_scale_mult", 1.0))
 
 
 func _item_name() -> String:

@@ -60,6 +60,33 @@ func _ready() -> void:
 		await get_tree().create_timer(0.5).timeout
 		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
 
+	# Apply any start mode the main menu requested (Continue / specific map / procedural seed).
+	_apply_boot_params()
+
+
+## Applies main-menu boot requests (OverworldBootParams): restore the autosave ("Continue") or
+## swap to a requested starting map. Reads the mailbox once per overworld boot, then clears it.
+func _apply_boot_params() -> void:
+	if not OverworldBootParams.has_request():
+		return
+	var requested_map: StringName = OverworldBootParams.initial_map_id
+	var load_requested: bool = OverworldBootParams.auto_load_save
+	OverworldBootParams.clear()
+
+	if load_requested and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
+		# The save records which map the player was on; load_game re-routes to it itself.
+		await get_tree().create_timer(0.5).timeout
+		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
+		return
+
+	if requested_map != &"":
+		var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
+		if router == null:
+			push_warning("OverworldController: boot params set but MapRouter not found.")
+			return
+		if router.current_map_id != requested_map:
+			router.load_map(requested_map)
+
 ## Positions the persistent player at the active map's default spawn. The player node lives
 ## in the shell (it is reused across maps), while the spawn point travels with the map, so a
 ## map swap (later) repositions the player through this same path.
@@ -151,6 +178,7 @@ func _open_pause() -> void:
 		_pause_menu = OverworldPauseMenu.new()
 		_pause_menu.process_mode = Node.PROCESS_MODE_ALWAYS
 		_pause_menu.resume_requested.connect(_on_pause_resume)
+		_pause_menu.main_menu_requested.connect(_on_pause_main_menu)
 		_pause_menu.quit_requested.connect(_on_pause_quit_requested)
 		_pause_layer.add_child(_pause_menu)
 
@@ -170,6 +198,15 @@ func _on_pause_resume() -> void:
 	if _pause_menu != null:
 		_pause_menu.visible = false
 	Input.mouse_mode = _mouse_mode_before_pause
+
+
+## Quit to Main Menu: persist progress, unpause, and return to the title screen. The overworld
+## scene (and everything in it) is freed by the scene change; the menu re-frees the cursor itself.
+func _on_pause_main_menu() -> void:
+	_paused = false
+	get_tree().paused = false
+	FF27SaveManager.auto_save()
+	get_tree().change_scene_to_file("res://ff27/scenes/main_menu.tscn")
 
 
 ## Quit to Desktop: raise the gold-framed confirmation over the pause menu before exiting. The pause
