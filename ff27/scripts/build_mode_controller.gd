@@ -1028,9 +1028,11 @@ func _delete_target_under_cursor() -> Node3D:
 
 ## Climbs the tree from `node` to the removable object that owns the hit collider, or
 ## null when the hit isn't deletable (bare terrain or the boundary walls, whose ancestor
-## is the unstamped TerrainGenerator). Two kinds of object qualify:
+## is the unstamped TerrainGenerator). Three kinds of object qualify:
 ##   • a build-mode placement — a direct child of `_spawn_root` stamped ASSET_ID_META;
-##   • WorldBuilder scenery — a direct child of `_world_builder` stamped WORLD_OBJECT_ID_META.
+##   • WorldBuilder scenery — a direct child of `_world_builder` stamped WORLD_OBJECT_ID_META;
+##   • infinite-map chunk scenery — a scattered prop parented under a per-chunk root
+##     beneath a ChunkManager (no WorldBuilder exists on that map). See _is_chunk_scenery.
 func _deletable_root(node: Node) -> Node3D:
 	var current: Node = node
 	while current != null:
@@ -1040,8 +1042,25 @@ func _deletable_root(node: Node) -> Node3D:
 				return current as Node3D
 			if parent == _world_builder and current.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
 				return current as Node3D
+			if _is_chunk_scenery(current as Node3D):
+				return current as Node3D
 		current = current.get_parent()
 	return null
+
+
+## True when `node` is a piece of scattered scenery on the infinite chunked biome map: a
+## prop (carrying its scatter/harvest metadata) parented directly under a per-chunk root,
+## whose own parent is the ChunkManager. That map has no WorldBuilder, so the two checks
+## above never match it — without this the delete and harvest tools can't touch trees or
+## rocks there. Chunks regenerate on revisit, so these removals are not persisted (mirroring
+## the finite map's runtime-sprouted, id -1 scenery).
+func _is_chunk_scenery(node: Node3D) -> bool:
+	if node == null:
+		return false
+	if not (node.has_meta(SceneAssetRegistry.HARVEST_KIND_META) or node.has_meta(SceneAssetRegistry.VEG_ASSET_META)):
+		return false
+	var chunk: Node = node.get_parent()
+	return chunk != null and chunk.get_parent() is ChunkManager
 
 
 ## Replays persisted scenery deletions once WorldBuilder finishes (re)generating the

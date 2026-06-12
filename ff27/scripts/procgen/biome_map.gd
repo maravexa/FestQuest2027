@@ -22,13 +22,17 @@
 ##                        treatment, which the chunk mesh builder applies).
 class_name BiomeMap
 
-## Average biome blob size in world units (cellular cell size = 1 / frequency).
-const REGION_FREQUENCY: float = 1.0 / 380.0
+## Average biome blob size in world units (cellular cell size = 1 / frequency). Sized so
+## each biome is ~5× larger than the original 380u cells, so the player spends much longer
+## crossing a single biome. WARP_AMPLITUDE and BLEND_SAMPLE_SPACING scale up with it so the
+## organic coastlines and border feathering stay proportional at the new scale.
+const REGION_FREQUENCY: float = 1.0 / 1900.0
 ## Domain warp bends the cell borders into organic coastlines instead of straight
-## Voronoi walls.
-const WARP_AMPLITUDE: float = 110.0
-## Radius of the 3×3 blend kernel — the widest a soft biome border can feather.
-const BLEND_SAMPLE_SPACING: float = 22.0
+## Voronoi walls. Scaled with the cell size (≈0.29 × cell) to keep borders equally wavy.
+const WARP_AMPLITUDE: float = 550.0
+## Radius of the 3×3 blend kernel — the widest a soft biome border can feather. Widened
+## with the larger cells so soft biomes still melt over a visible band, not a hard seam.
+const BLEND_SAMPLE_SPACING: float = 60.0
 ## Base frequency of the shared hill noise (each biome scales it by hill_frequency).
 const HILL_FREQUENCY: float = 0.004
 ## How strongly blend_hardness sharpens a biome's border falloff (weight exponent).
@@ -72,7 +76,11 @@ static func _ensure(seed_value: int) -> void:
 	_hill_noise.seed = seed_value + 7
 	_hill_noise.frequency = HILL_FREQUENCY
 	_hill_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_hill_noise.fractal_octaves = 4
+	# 3 octaves (was 4) with a softer gain: the finest 4th octave's wavelength was close to
+	# the chunk vertex spacing (~8u), so it aliased into single-vertex spikes. Dropping it and
+	# easing the high-octave gain rolls the terrain into smoother, less jagged slopes.
+	_hill_noise.fractal_octaves = 3
+	_hill_noise.fractal_gain = 0.45
 
 	# Weighted roster: each biome appears roster_weight×10 times, so the cellular cell
 	# value indexes biomes proportionally to their claim on the world.

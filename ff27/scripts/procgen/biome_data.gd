@@ -49,7 +49,7 @@ const BIOMES: Dictionary = {
 	# Highlands (was Trashfighter Highlands): properly hilly, soft borders.
 	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
 		"blend_hardness": 0.35,
-		"base_height": 14.0, "height_amplitude": 45.0, "hill_frequency": 1.0,
+		"base_height": 16.0, "height_amplitude": 36.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.3, 0.45, 0.22),
 		"grape_item": &"highland_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
@@ -57,7 +57,7 @@ const BIOMES: Dictionary = {
 	# Frost Mountains (was Pinefrost Mountain): tall and steep, rising abruptly.
 	ZoneData.Territory.PINEFROST_MOUNTAIN: {
 		"blend_hardness": 0.7,
-		"base_height": 30.0, "height_amplitude": 90.0, "hill_frequency": 1.3,
+		"base_height": 38.0, "height_amplitude": 70.0, "hill_frequency": 1.1,
 		"ground_color": Color(0.55, 0.6, 0.65),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -65,7 +65,7 @@ const BIOMES: Dictionary = {
 	# Ancient Forest: medium hilly; over half its tall trees spawn fully grown.
 	ZoneData.Territory.ANCIENT_FOREST: {
 		"blend_hardness": 0.5,
-		"base_height": 10.0, "height_amplitude": 35.0, "hill_frequency": 1.0,
+		"base_height": 12.0, "height_amplitude": 28.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.18, 0.32, 0.16),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,

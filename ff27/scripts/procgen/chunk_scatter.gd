@@ -20,11 +20,16 @@
 ## across all loaded chunks inside the scattered-instance budget.
 class_name ChunkScatter
 
-## Hard per-chunk row cap: ≈ 25 loaded chunks × this ≤ the scatter budget.
-const CHUNK_CAP: int = 140
+## Hard per-chunk row cap: ≈ 25 loaded chunks × this ≤ the scatter budget. Raised from 140
+## to make room for the ~5× denser minerals layer (see LAYER_SPACINGS) — since minerals
+## scatter LAST, a tighter cap would have simply trimmed the extra rocks back off. Every
+## scattered instance is distance-culled at VEG range, so the per-frame draw cost is bounded
+## by the cull radius, not this total. (Re-run Pause → Performance → Measure Scene Costs.)
+const CHUNK_CAP: int = 220
 ## Candidate-grid spacing (world units) per scatter layer, index = ZoneProfiles.LAYER_*.
-## Vines are 0 (grown between hosts afterwards, not ground-scattered).
-const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 26.0]
+## Vines are 0 (grown between hosts afterwards, not ground-scattered). The minerals layer
+## (index 8) drops from 26 → 12 so its candidate grid is ~4.7× denser — "5× as many rocks".
+const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 12.0]
 ## Candidates jitter by this fraction of their grid spacing.
 const JITTER: float = 0.45
 ## Road coverage above this rejects a candidate (matches the succession MASK_MIN idea).

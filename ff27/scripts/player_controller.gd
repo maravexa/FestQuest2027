@@ -9,6 +9,9 @@ extends CharacterBody3D
 const MOVE_SPEED: float = 7.0
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
 const GRAVITY: float = 9.8
+## Jump take-off speed, tuned so the apex (v²/2g) clears the character's full standing
+## height (~1.8m: body capsule + head). v = sqrt(2 · GRAVITY · 1.8) ≈ 5.94.
+const JUMP_VELOCITY: float = 5.95
 
 # Character rotation
 const ROTATION_SPEED: float = 10.0        # lerp factor for character turning
@@ -271,6 +274,10 @@ func _physics_process(delta: float) -> void:
 	# Gravity
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
+	# Jump: only from the ground (no double / air jumps), and not while a menu owns input.
+	# Build-mode fly handles Space itself (and returns above), so there's no collision.
+	elif Input.is_action_just_pressed("jump"):
+		velocity.y = JUMP_VELOCITY
 
 	# Read WASD / arrows (shared with the fly path).
 	var input_dir := _read_move_input()
