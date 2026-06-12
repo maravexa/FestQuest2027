@@ -5,10 +5,14 @@
 [ext_resource type="Material" path="res://ff27/materials/emissive_terminal.tres" id="3_fallback_emissive"]
 
 [sub_resource type="CapsuleMesh" id="body_mesh"]
+radial_segments = 10
+rings = 4
 radius = 0.25
 height = 1.4
 
 [sub_resource type="SphereMesh" id="head_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.2
 height = 0.4
 
@@ -16,10 +20,14 @@ height = 0.4
 size = Vector3(0.08, 0.08, 0.15)
 
 [sub_resource type="CapsuleMesh" id="arm_mesh"]
+radial_segments = 10
+rings = 4
 radius = 0.08
 height = 0.55
 
 [sub_resource type="SphereMesh" id="guild_indicator_mesh"]
+radial_segments = 8
+rings = 4
 radius = 0.12
 height = 0.24
 

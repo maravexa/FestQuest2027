@@ -42,14 +42,33 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator
 
 ## Vegetation scatter tuning. Candidates are tried on a jittered grid `VEG_SPACING` world
-## units apart (a tenth of the old 7.0 spacing — 100× the candidate density, so masked areas
-## read as thick growth instead of sparse dots); each spawns only where the terrain's painted
-## vegetation mask says it may (probabilistically, so painted edges thin out naturally).
-## Sizes vary across the whole growth-unit range (SceneAssetRegistry, 1–5 units = 50%–250%
-## scale) to read as different ages — and the size tells the player the exact harvest yield.
-const VEG_SPACING: float = 0.7          # * WORLD_SCALE — distance between scatter candidates
+## units apart (25× the original 7.0 spacing's candidate density — retuned down from the
+## 100× experiment after GPU profiling, which still reads as thick growth without drowning
+## the renderer); each spawns only where the terrain's painted vegetation mask says it may
+## (probabilistically, so painted edges thin out naturally). Sizes vary across the whole
+## growth-unit range (SceneAssetRegistry, 1–5 units = 50%–250% scale) to read as different
+## ages — and the size tells the player the exact harvest yield.
+## NOTE: changing VEG_SPACING reshuffles the deterministic scatter, so persisted build-mode
+## deletions of scattered plants re-resolve to different plants (same accepted behavior as
+## repainting the vegetation mask — see _regenerate_scatter).
+const VEG_SPACING: float = 1.4          # * WORLD_SCALE — distance between scatter candidates
 const VEG_JITTER: float = 0.45          # fraction of spacing each candidate is randomly nudged
 const VEG_MASK_MIN: float = 0.05        # below this mask value a candidate is skipped outright
+## Global spawn-probability multiplier on top of the painted mask value (mirrors
+## PATH_NPC_DENSITY). A finer knob than VEG_SPACING: halving it halves the plant count
+## without reshuffling candidate positions. Validate changes with Pause → Performance.
+const VEG_DENSITY: float = 1.0
+
+## Visual cull distances for scattered content, in world units. Beyond `*_VISIBILITY_RANGE`
+## (plus a hysteresis margin so instances at the boundary don't flicker) the renderer skips
+## an instance entirely. The pop is softened by the depth fog — DayNightCycle's day-phase
+## fog_density keyframe is tuned so the cull boundary sits inside the fog haze; retune them
+## together. The range is camera-to-instance distance, so growth rescales never need the
+## culling reapplied. Path NPCs cull farther out than foliage: they're sparse and humanoid,
+## so a nearer pop would be noticed.
+const VEG_VISIBILITY_RANGE: float = 200.0
+const NPC_VISIBILITY_RANGE: float = 300.0
+const VEG_VISIBILITY_MARGIN: float = 20.0
 
 ## A dedicated RNG for vegetation, seeded independently of `_rng` so the deterministic
 ## vegetation layout never shifts when other (non-vegetation) placement counts change, and so
@@ -245,6 +264,24 @@ func _collect_meshes(node: Node) -> Array[MeshInstance3D]:
 	return meshes
 
 
+## Applies distance culling to every GeometryInstance3D at or below `root` — the
+## MeshInstance3Ds and the billboard Label3Ds (prompt/message labels) alike. Past
+## `range_end` (+ `margin` hysteresis) the renderer skips the instance entirely, which is
+## what keeps a many-thousand-instance scatter affordable on the Compatibility renderer.
+## Fade is left disabled: the dithered fade modes rely on standard-material dithering the
+## props' custom toon ShaderMaterial doesn't implement, so the cull is a hard pop — hidden
+## by the depth fog (see VEG_VISIBILITY_RANGE).
+static func apply_distance_culling(root: Node3D, range_end: float, margin: float) -> void:
+	if root is GeometryInstance3D:
+		var geo: GeometryInstance3D = root
+		geo.visibility_range_end = range_end
+		geo.visibility_range_end_margin = margin
+		geo.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	for child: Node in root.get_children():
+		if child is Node3D:
+			apply_distance_culling(child, range_end, margin)
+
+
 ## Transform mapping `descendant`'s local space into `root`'s local space, by
 ## accumulating every transform from the descendant up to (but not including) root.
 func _relative_transform(root: Node3D, descendant: Node3D) -> Transform3D:
@@ -281,6 +318,7 @@ func _place_building(scene_path: String, cell_id: int, offset: Vector3, rot_y: f
 	instance.rotation.y = rot_y
 	instance.scale = Vector3.ONE * BUILDING_SCALE * scale_mult
 	_anchor_to_ground(instance, world_pos)
+	instance.add_to_group(ProfilerGroups.BUILDINGS)
 	add_child(instance)
 
 
@@ -326,6 +364,7 @@ func _build_guild_offices() -> void:
 		office.scale = Vector3.ONE * BUILDING_SCALE
 		_anchor_to_ground(office, office_xz)
 
+		office.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(office)
 
 		# Tint the main room material
@@ -393,6 +432,7 @@ func _build_gates() -> void:
 		gate.requires_hack = hack_required
 		gate.save_id = "gate_%d_to_%d" % [from_cell, to_cell]
 
+		gate.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(gate)
 
 		# Apply style-specific materials
@@ -476,6 +516,7 @@ func _build_props() -> void:
 				barrel.rotation.y = _rng.randf() * TAU
 				barrel.scale = Vector3.ONE * 1.5
 				_anchor_to_ground(barrel, pos)
+				barrel.add_to_group(ProfilerGroups.PROPS)
 				add_child(barrel)
 
 		# Benches — near center
@@ -485,6 +526,7 @@ func _build_props() -> void:
 				var bench: Node3D = bench_scene.instantiate()
 				bench.rotation.y = _rng.randf() * TAU
 				_anchor_to_ground(bench, pos)
+				bench.add_to_group(ProfilerGroups.PROPS)
 				add_child(bench)
 
 		# Stalls — only in capitol cells
@@ -494,6 +536,7 @@ func _build_props() -> void:
 				var stall_inst: Node3D = stall_scene.instantiate()
 				stall_inst.rotation.y = _rng.randf() * TAU
 				_anchor_to_ground(stall_inst, pos)
+				stall_inst.add_to_group(ProfilerGroups.PROPS)
 				add_child(stall_inst)
 
 		# Lanterns — along paths and near buildings
@@ -502,6 +545,7 @@ func _build_props() -> void:
 			for pos: Vector3 in positions:
 				var lantern: Node3D = lantern_scene.instantiate()
 				_anchor_to_ground(lantern, pos)
+				lantern.add_to_group(ProfilerGroups.PROPS)
 				add_child(lantern)
 				# Set lantern color to match zone guild
 				_tint_lantern(lantern, cell_id)
@@ -513,6 +557,7 @@ func _build_props() -> void:
 			for pos: Vector3 in positions:
 				var sign_inst: Node3D = sign_scene.instantiate()
 				_anchor_to_ground(sign_inst, pos)
+				sign_inst.add_to_group(ProfilerGroups.PROPS)
 				add_child(sign_inst)
 				_tint_sign(sign_inst, cell_id)
 
@@ -551,8 +596,9 @@ func _build_vegetation() -> void:
 			var mask: float = _terrain.sample_vegetation(cx, cz)
 			if mask <= VEG_MASK_MIN:
 				continue
-			# Soft edges: a partially-painted vertex spawns probabilistically.
-			if _veg_rng.randf() > mask:
+			# Soft edges: a partially-painted vertex spawns probabilistically. VEG_DENSITY
+			# scales the whole layer's spawn chance without moving candidate positions.
+			if _veg_rng.randf() > mask * VEG_DENSITY:
 				continue
 			var pos: Vector3 = Vector3(cx, 0.0, cz)
 			if _is_on_path_corridor(pos):
@@ -592,7 +638,7 @@ func spawn_new_vegetation(count: int) -> void:
 		var cx: float = _runtime_veg_rng.randf_range(0.0, world)
 		var cz: float = -_runtime_veg_rng.randf_range(0.0, world)
 		var mask: float = _terrain.sample_vegetation(cx, cz)
-		if mask <= VEG_MASK_MIN or _runtime_veg_rng.randf() > mask:
+		if mask <= VEG_MASK_MIN or _runtime_veg_rng.randf() > mask * VEG_DENSITY:
 			continue
 		var pos: Vector3 = Vector3(cx, 0.0, cz)
 		if _is_on_path_corridor(pos):
@@ -639,6 +685,8 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	if ephemeral:
 		inst.set_meta(WORLD_OBJECT_ID_META, -1)
 	_anchor_to_ground(inst, pos)
+	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
+	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)
 	_veg_nodes.append(inst)
 
@@ -723,6 +771,8 @@ func _spawn_mushroom(asset_id: StringName, pos: Vector3) -> void:
 	inst.scale = Vector3(s, s, s)
 	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	_anchor_to_ground(inst, pos)
+	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
+	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)
 
 
@@ -836,6 +886,8 @@ func _spawn_path_npc(npc_def: Dictionary, pos: Vector3) -> void:
 	npc.guild = npc_def.get("guild", ZoneData.Guild.SHADOW_LEGION)
 	npc.barks = PackedStringArray(npc_def.get("barks", []))
 	npc.dialogue_tree_id = ""
+	apply_distance_culling(npc, NPC_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
+	npc.add_to_group(ProfilerGroups.NPCS)
 	add_child(npc)
 	_path_npc_nodes.append(npc)
 
@@ -1029,6 +1081,7 @@ func _create_path_strip(cell_a: int, cell_b: int, width: float, is_stone: bool) 
 		mesh_inst.position = mid
 		mesh_inst.rotation.y = atan2(dir_norm.x, dir_norm.z)
 
+		mesh_inst.add_to_group(ProfilerGroups.PROPS)
 		add_child(mesh_inst)
 
 
@@ -1100,6 +1153,7 @@ func _build_shopkeepers() -> void:
 		shopkeeper.guild = shop_def.guild
 		shopkeeper.barks = PackedStringArray(shop_def.barks)
 
+		shopkeeper.add_to_group(ProfilerGroups.NPCS)
 		add_child(shopkeeper)
 		shopkeeper.add_to_group("saveable_npc")
 
@@ -1130,6 +1184,7 @@ func _build_card_tables() -> void:
 		_anchor_to_ground(inst, world_pos)
 		inst.guild_affiliation = def.guild
 		_apply_card_table_materials(inst, def.guild)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
 
 
@@ -1163,6 +1218,7 @@ func _build_crafting_benches() -> void:
 		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
 		_anchor_to_ground(inst, world_pos)
 		_apply_crafting_bench_materials(inst)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
 
 
@@ -1199,6 +1255,7 @@ func _build_chests() -> void:
 		inst.loot_table.assign(def.loot)
 		inst.save_id = "chest_cell%d" % def.cell
 		_apply_chest_materials(inst, def.cell)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
 
 
@@ -1248,6 +1305,7 @@ func _build_access_points() -> void:
 		inst.loot_table.assign(def.loot)
 		inst.save_id = "ap_cell%d" % def.cell
 		_apply_access_point_materials(inst)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
 
 

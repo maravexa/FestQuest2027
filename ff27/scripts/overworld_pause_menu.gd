@@ -1,7 +1,8 @@
 ## OverworldPauseMenu — the Overworld's Escape menu. A gold-framed panel (shared MenuStyle popup
-## chrome) over a dimmed full-screen catcher, offering Resume, Controls, and Quit to Desktop. The
-## Controls button swaps the menu out for the OverworldControlsPanel (key-rebinding); backing out of
-## that returns here.
+## chrome) over a dimmed full-screen catcher, offering Resume, Controls, Performance, and Quit to
+## Desktop. The Controls button swaps the menu out for the OverworldControlsPanel (key-rebinding)
+## and the Performance button for the OverworldPerformancePanel (live render stats + scene-cost
+## profiler); backing out of either returns here.
 ##
 ## Emits `resume_requested` (Resume button, or Esc while the main menu is showing),
 ## `main_menu_requested` (Quit to Main Menu button), and `quit_requested` (Quit to Desktop button);
@@ -21,6 +22,7 @@ var input_blocked: bool = false
 
 var _menu_root: Control = null
 var _controls_panel: OverworldControlsPanel = null
+var _performance_panel: OverworldPerformancePanel = null
 var _resume_button: Button = null
 
 func _init() -> void:
@@ -77,6 +79,12 @@ func _build_ui() -> void:
 	controls_button.pressed.connect(_on_controls)
 	vbox.add_child(controls_button)
 
+	var performance_button := Button.new()
+	performance_button.text = "Performance"
+	MenuStyle.style_menu_button(performance_button, 18, 280, 48)
+	performance_button.pressed.connect(_on_performance)
+	vbox.add_child(performance_button)
+
 	var main_menu_button := Button.new()
 	main_menu_button.text = "Quit to Main Menu"
 	MenuStyle.style_menu_button(main_menu_button, 18, 280, 48)
@@ -96,11 +104,18 @@ func _build_ui() -> void:
 	add_child(_controls_panel)
 	_controls_panel.back_requested.connect(_on_controls_back)
 
-## Shows the pause menu from its top-level state: main menu visible, controls hidden, Resume focused.
+	# --- Performance sub-screen (hidden until opened) ---
+	_performance_panel = OverworldPerformancePanel.new()
+	add_child(_performance_panel)
+	_performance_panel.back_requested.connect(_on_performance_back)
+
+## Shows the pause menu from its top-level state: main menu visible, sub-screens hidden,
+## Resume focused.
 func popup() -> void:
 	input_blocked = false
 	visible = true
 	_controls_panel.visible = false
+	_performance_panel.close()
 	_menu_root.visible = true
 	_resume_button.grab_focus.call_deferred()
 
@@ -113,13 +128,22 @@ func _on_controls_back() -> void:
 	_menu_root.visible = true
 	_resume_button.grab_focus.call_deferred()
 
-## Esc resumes — but only from the main menu. While the Controls sub-screen is up it owns Esc (to
-## cancel a pending rebind or back out), and while the quit confirmation is showing the dialog owns
-## it (input_blocked).
+func _on_performance() -> void:
+	_menu_root.visible = false
+	_performance_panel.open()
+
+func _on_performance_back() -> void:
+	_performance_panel.close()
+	_menu_root.visible = true
+	_resume_button.grab_focus.call_deferred()
+
+## Esc resumes — but only from the main menu. While the Controls or Performance sub-screen is up
+## it owns Esc (to cancel a pending rebind / back out), and while the quit confirmation is showing
+## the dialog owns it (input_blocked).
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or input_blocked:
 		return
-	if _controls_panel.visible:
+	if _controls_panel.visible or _performance_panel.visible:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()

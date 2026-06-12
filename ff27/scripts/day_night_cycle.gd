@@ -88,7 +88,10 @@ const PHASES: Array[Dictionary] = [
 		"sun_color": Color(1.0, 0.95, 0.8),
 		"sun_energy": 1.0,
 		"fog_color": Color(0.75, 0.7, 0.6),
-		"fog_density": 0.0016,
+		# Floor tuned against WorldBuilder.VEG_VISIBILITY_RANGE: the scattered vegetation
+		# pops out of rendering at that distance, and this density keeps the cull boundary
+		# inside the day haze so the pop reads as fog, not vanishing plants. Retune together.
+		"fog_density": 0.0025,
 		"sky_top": Color(0.3, 0.5, 0.9),
 		"sky_horizon": Color(0.7, 0.75, 0.8),
 		"ambient_color": Color(0.7, 0.7, 0.75),
@@ -119,14 +122,17 @@ const ZONE_FOG_TINTS: Dictionary = {
 	ZoneData.Territory.PINEFROST_MOUNTAIN: Color(0.6, 0.7, 0.9),
 }
 
-## Per-territory volumetric fog density multipliers, applied on top of the
-## time-of-day baseline density. Density and reach are inversely related: a
-## higher multiplier brings the fog *closer* (denser); a lower multiplier pushes
-## it *farther* away. Territories not listed keep the baseline (1.0).
+## Per-territory fog density multipliers, applied on top of the time-of-day
+## baseline density. Density and reach are inversely related: a higher
+## multiplier brings the fog *closer* (denser); a lower multiplier pushes it
+## *farther* away. Territories not listed keep the baseline (1.0).
+## The minimum is floored at 0.5: thinner than that and the vegetation cull
+## boundary (WorldBuilder.VEG_VISIBILITY_RANGE) sits in clear air, so distant
+## plants would visibly pop instead of fading behind haze.
 const ZONE_FOG_DENSITY_SCALE: Dictionary = {
-	ZoneData.Territory.MURKWATER_MARSH: 3.0,               # 3× closer / denser
-	ZoneData.Territory.PINEFROST_MOUNTAIN: 0.5,            # 2× farther away
-	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: 1.0 / 3.0,  # 3× farther away
+	ZoneData.Territory.MURKWATER_MARSH: 3.0,     # 3× closer / denser
+	ZoneData.Territory.PINEFROST_MOUNTAIN: 0.5,  # 2× farther away
+	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: 0.5,
 }
 
 
@@ -169,6 +175,8 @@ func _resolve_environment() -> void:
 	if sun_light:
 		# Disable shadows per performance budget.
 		sun_light.shadow_enabled = false
+
+	_apply_static_environment()
 
 
 ## A map swap may bring a different environment; re-resolve and re-apply the current time.
@@ -292,6 +300,38 @@ func _update_sun() -> void:
 	sun_light.light_energy = props["sun_energy"]
 
 
+## Writes the Environment properties that never vary with the time of day. Applied once
+## per environment resolve (startup / map swap) rather than every physics frame — the
+## per-frame _update_environment only touches the genuinely time-varying properties.
+func _apply_static_environment() -> void:
+	if not world_env or not world_env.environment:
+		return
+	var env: Environment = world_env.environment
+
+	env.fog_sun_scatter = 0.3
+
+	# Glow/bloom constants (intensity varies per phase and stays in _update_environment).
+	env.glow_bloom = 0.3
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 1.0
+	# Enable only the two cheapest levels for performance.
+	env.set_glow_level(0, true)
+	env.set_glow_level(1, true)
+	for i: int in range(2, 7):
+		env.set_glow_level(i, false)
+
+	# Tonemap (nice-to-have, may not fully work on Compatibility).
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 1.0
+
+	# Adjustments.
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.9
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.05
+
+
 func _update_environment() -> void:
 	if not world_env or not world_env.environment:
 		return
@@ -309,7 +349,6 @@ func _update_environment() -> void:
 			base_fog.b * _zone_fog_tint.b
 		)
 		env.fog_density = props["fog_density"] * _zone_fog_density_scale
-		env.fog_sun_scatter = 0.3
 
 	# Sky — update ProceduralSkyMaterial if available.
 	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
@@ -321,28 +360,10 @@ func _update_environment() -> void:
 	env.ambient_light_color = props["ambient_color"]
 	env.ambient_light_energy = props["ambient_energy"]
 
-	# Glow/bloom.
+	# Glow intensity varies with the phase keyframes; the rest of the glow setup is
+	# static (see _apply_static_environment).
 	env.glow_enabled = true
 	env.glow_intensity = props["glow_intensity"]
-	env.glow_bloom = 0.3
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.glow_hdr_threshold = 1.0
-	# Enable only levels 1 and 2 for performance.
-	env.set_glow_level(0, true)
-	env.set_glow_level(1, true)
-	for i: int in range(2, 7):
-		env.set_glow_level(i, false)
-
-	# Tonemap (nice-to-have, may not fully work on Compatibility).
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 1.0
-
-	# Adjustments.
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.9
-	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.05
 
 
 ## Returns interpolated properties between the two nearest phase keyframes.
