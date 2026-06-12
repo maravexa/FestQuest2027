@@ -1,0 +1,133 @@
+[gd_scene load_steps=10 format=3 uid="uid://fruit_tree_pear_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Script" path="res://ff27/scripts/harvestable_bush.gd" id="2"]
+
+[sub_resource type="ShaderMaterial" id="trunk_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.36, 0.26, 0.15, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="CylinderMesh" id="trunk_mesh"]
+radial_segments = 10
+top_radius = 0.12
+bottom_radius = 0.18
+height = 1.2
+
+[sub_resource type="ShaderMaterial" id="canopy_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.3, 0.45, 0.2, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="canopy_mesh"]
+radial_segments = 12
+rings = 6
+radius = 0.95
+height = 1.5
+
+[sub_resource type="ShaderMaterial" id="fruit_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.74, 0.79, 0.34, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="fruit_mesh"]
+radial_segments = 8
+rings = 4
+radius = 0.13
+height = 0.26
+
+[sub_resource type="CylinderShape3D" id="col"]
+radius = 0.45
+height = 2.3
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 2.2
+
+[node name="FruitTreePear" type="StaticBody3D"]
+script = ExtResource("2")
+berry_item_id = "pear"
+harvest_min = 1
+harvest_max = 3
+respawn_seconds = 70.0
+
+[node name="Trunk" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+material_override = SubResource("trunk_mat")
+mesh = SubResource("trunk_mesh")
+
+[node name="Canopy" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.75, 0)
+material_override = SubResource("canopy_mat")
+mesh = SubResource("canopy_mesh")
+
+[node name="Berries" type="Node3D" parent="."]
+
+[node name="Fruit1" type="MeshInstance3D" parent="Berries"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7, 1.5, 0.4)
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit2" type="MeshInstance3D" parent="Berries"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 1.65, 0.5)
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit3" type="MeshInstance3D" parent="Berries"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 1.95, -0.55)
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit4" type="MeshInstance3D" parent="Berries"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, 1.4, -0.45)
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="Fruit5" type="MeshInstance3D" parent="Berries"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, 2.25, 0.35)
+material_override = SubResource("fruit_mat")
+mesh = SubResource("fruit_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.15, 0)
+shape = SubResource("col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.9, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2

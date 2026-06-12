@@ -34,6 +34,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"move_left",           "label": "Move Left",             "category": "Movement",   "default": KEY_A},
 	{"action": &"move_right",          "label": "Move Right",            "category": "Movement",   "default": KEY_D},
 	{"action": &"sprint",              "label": "Sprint",                "category": "Movement",   "default": KEY_SHIFT},
+	{"action": &"jump",                "label": "Jump",                  "category": "Movement",   "default": KEY_SPACE},
 	{"action": &"toggle_camera_mode",  "label": "Cycle Camera View",     "category": "Camera",     "default": KEY_V},
 	{"action": &"camera_rotate_left",  "label": "Rotate Camera Left",    "category": "Camera",     "default": UNBOUND},
 	{"action": &"camera_rotate_right", "label": "Rotate Camera Right",   "category": "Camera",     "default": UNBOUND},

@@ -208,6 +208,51 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	"goldcup": {
+		"name": "Goldcup",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A cheerful golden-cupped bloom that opens with the sun. Common in meadows, beloved by every guild's dye-makers.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"violet_bell": {
+		"name": "Violet Bell",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A nodding purple bell-flower that chimes faintly in the wind, or so the Bards insist. Prized for ink.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"coral_aster": {
+		"name": "Coral Aster",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "A warm coral aster with a sunburst of narrow petals. The Gourmet Guild floats them in summer punch.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"azure_star": {
+		"name": "Azure Star",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A vivid blue star-flower that holds its colour even when dried. The Mages Guild grinds the petals into pigment.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"crimson_rose": {
+		"name": "Crimson Rose",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.RARE,
+		"description": "A deep crimson rose, velvet-petalled and thorn-stemmed. The Imperial Legion lays them at the Capitol's victory arch.",
+		"value": 8,
+		"stackable": true,
+		"max_stack": 99
+	},
 
 	# --- Mushrooms (one per territory, gathered from harvestable clusters) ---
 	"frostcap": {
@@ -284,6 +329,60 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	"plum": {
+		"name": "Plum",
+		"category": Category.FOOD,
+		"rarity": Rarity.COMMON,
+		"description": "A deep-violet plum, taut-skinned and dripping with juice. A Gourmet Guild orchard staple.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"peach": {
+		"name": "Peach",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A blushing, fuzz-skinned peach warmed by the sun. Sweet enough to make a Bard forget the next verse.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"pear": {
+		"name": "Pear",
+		"category": Category.FOOD,
+		"rarity": Rarity.COMMON,
+		"description": "A pale green pear, grainy and honeyed. Keeps for weeks in a cool cellar.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"cherry": {
+		"name": "Cherries",
+		"category": Category.FOOD,
+		"rarity": Rarity.COMMON,
+		"description": "A handful of glossy red cherries from a slender orchard tree. Gone almost as fast as they're picked.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"orange": {
+		"name": "Orange",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A bright citrus orange, peel pebbled and fragrant. The Gourmet Guild candies the rind.",
+		"value": 4,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"mango": {
+		"name": "Mango",
+		"category": Category.FOOD,
+		"rarity": Rarity.RARE,
+		"description": "A golden tropical mango, lush and resinous-sweet. A rare prize this far from the warm coasts.",
+		"value": 9,
+		"stackable": true,
+		"max_stack": 99
+	},
 
 	# --- Herbs (picked from small wild herbs) ---
 	"wintermint": {
@@ -313,6 +412,66 @@ const ITEMS: Dictionary = {
 		"rarity": Rarity.UNCOMMON,
 		"description": "A pungent root herb pulled from the soft ground of Murkwater Marsh. Potent in tinctures; toughens the hide against harm.",
 		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"mint": {
+		"name": "Mint",
+		"category": Category.HERB,
+		"herb_effect": "regen",
+		"rarity": Rarity.COMMON,
+		"description": "Bright cool-scented mint. Steeped or chewed, it settles the stomach and keeps a body knitting itself back together.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"thyme": {
+		"name": "Thyme",
+		"category": Category.HERB,
+		"herb_effect": "regen",
+		"rarity": Rarity.COMMON,
+		"description": "A low, woody thyme with a warm earthy bite. The Gourmet Guild can't cook without it.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"rosemary": {
+		"name": "Rosemary",
+		"category": Category.HERB,
+		"herb_effect": "vigor",
+		"rarity": Rarity.COMMON,
+		"description": "A spiky, resinous rosemary sprig. Sharpens the senses and puts iron in the legs for a long march.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"onion": {
+		"name": "Onion",
+		"category": Category.HERB,
+		"herb_effect": "vigor",
+		"rarity": Rarity.COMMON,
+		"description": "A papery-skinned bulb onion, green tops and all. Pungent raw; the backbone of every honest stew.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"leeks": {
+		"name": "Leeks",
+		"category": Category.HERB,
+		"herb_effect": "resist",
+		"rarity": Rarity.COMMON,
+		"description": "A bundle of tall pale leeks. Mild and oniony, they fortify a broth — and the one who drinks it.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
+	"basil": {
+		"name": "Basil",
+		"category": Category.HERB,
+		"herb_effect": "regen",
+		"rarity": Rarity.COMMON,
+		"description": "Fragrant broad-leaf basil. The Bards College says a sprig behind the ear steadies the nerves before a show.",
+		"value": 3,
 		"stackable": true,
 		"max_stack": 99
 	},

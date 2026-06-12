@@ -172,6 +172,11 @@ var _overlay_cycle: int = 0
 ## opens when the portal asset is selected: {"target_map_id": String, "target_spawn": String}.
 var _pending_portal_target: Dictionary = {}
 
+## The work-in-progress generation config edited in the Map Maker sub-panel (Dev Menu → Maps
+## → Map Maker). Lazily created; its controls mutate it in place and rebuild the panel. When
+## the player commits, it is encoded into an `infinite_<seed>_<token>` map id.
+var _map_maker_config: MapGenConfig = null
+
 var _player: CharacterBody3D = null
 var _camera: Camera3D = null
 var _spawn_root: Node3D = null
@@ -1028,9 +1033,11 @@ func _delete_target_under_cursor() -> Node3D:
 
 ## Climbs the tree from `node` to the removable object that owns the hit collider, or
 ## null when the hit isn't deletable (bare terrain or the boundary walls, whose ancestor
-## is the unstamped TerrainGenerator). Two kinds of object qualify:
+## is the unstamped TerrainGenerator). Three kinds of object qualify:
 ##   • a build-mode placement — a direct child of `_spawn_root` stamped ASSET_ID_META;
-##   • WorldBuilder scenery — a direct child of `_world_builder` stamped WORLD_OBJECT_ID_META.
+##   • WorldBuilder scenery — a direct child of `_world_builder` stamped WORLD_OBJECT_ID_META;
+##   • infinite-map chunk scenery — a scattered prop parented under a per-chunk root
+##     beneath a ChunkManager (no WorldBuilder exists on that map). See _is_chunk_scenery.
 func _deletable_root(node: Node) -> Node3D:
 	var current: Node = node
 	while current != null:
@@ -1040,8 +1047,25 @@ func _deletable_root(node: Node) -> Node3D:
 				return current as Node3D
 			if parent == _world_builder and current.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
 				return current as Node3D
+			if _is_chunk_scenery(current as Node3D):
+				return current as Node3D
 		current = current.get_parent()
 	return null
+
+
+## True when `node` is a piece of scattered scenery on the infinite chunked biome map: a
+## prop (carrying its scatter/harvest metadata) parented directly under a per-chunk root,
+## whose own parent is the ChunkManager. That map has no WorldBuilder, so the two checks
+## above never match it — without this the delete and harvest tools can't touch trees or
+## rocks there. Chunks regenerate on revisit, so these removals are not persisted (mirroring
+## the finite map's runtime-sprouted, id -1 scenery).
+func _is_chunk_scenery(node: Node3D) -> bool:
+	if node == null:
+		return false
+	if not (node.has_meta(SceneAssetRegistry.HARVEST_KIND_META) or node.has_meta(SceneAssetRegistry.VEG_ASSET_META)):
+		return false
+	var chunk: Node = node.get_parent()
+	return chunk != null and chunk.get_parent() is ChunkManager
 
 
 ## Replays persisted scenery deletions once WorldBuilder finishes (re)generating the
@@ -2640,6 +2664,7 @@ func _open_maps_panel() -> void:
 		_add_map_entry(parent_id, "Back to %s" % String(parent_id), current)
 
 	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("🛠  Map Maker (design a biome world)…", _open_map_maker_panel)
 	_add_action_entry("✨  New procedural map (random seed)",
 		func() -> void: _travel_to(ProceduralMapRegistry.make_overworld_id(randi() % 1000000000)))
 	_add_action_entry("⬜  New blank map (flat canvas)",
@@ -2648,6 +2673,155 @@ func _open_maps_panel() -> void:
 	_add_action_entry("Close", func() -> void: _maps_layer.visible = false)
 
 	_maps_layer.visible = true
+
+
+## Opens the Map Maker: a config editor for a brand-new infinite biome world. Reuses the
+## maps-panel chrome (retitled), rebuilt after every edit so the controls always reflect the
+## live config. The player tunes the seed, terrain-height preset, biome size and which biomes
+## may appear, then either travels straight there or drops a portal to it in front of them.
+func _open_map_maker_panel() -> void:
+	if _maps_layer == null:
+		return
+	if _map_maker_config == null:
+		_map_maker_config = MapGenConfig.new(randi() % 1000000000)
+	_palette_layer.visible = false
+	_maps_title.text = "Map Maker — design a biome world"
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+	var cfg: MapGenConfig = _map_maker_config
+
+	# Every control is a named method bound per row (no multi-line lambdas / loop-variable
+	# captures), so each button does exactly one well-defined thing.
+	_add_action_entry("🎲  Seed: %d   (click to reroll)" % cfg.seed_value, _maker_reroll_seed)
+	_add_action_entry("⛰  Terrain height: %s" % MapGenConfig.HEIGHT_NAMES[cfg.height_preset], _maker_cycle_height)
+	_add_action_entry("🌐  Biome size: %s" % MapGenConfig.SIZE_NAMES[cfg.size_preset], _maker_cycle_size)
+
+	_maps_list.add_child(HSeparator.new())
+	_add_maps_info_label("Biomes (click to add / remove):")
+	for territory: int in BiomeData.all_biomes():
+		var on: bool = cfg.biome_enabled(territory)
+		var biome_name: String = String(ZoneData.TERRITORY_NAMES.get(territory, "Biome %d" % territory))
+		_add_action_entry("%s  %s" % ["☑" if on else "☐", biome_name], _toggle_maker_biome.bind(territory))
+
+	_maps_list.add_child(HSeparator.new())
+	var map_id: StringName = ProceduralMapRegistry.make_infinite_id_for(cfg)
+	_add_action_entry("🌀  Spawn a portal to this world in front of me", _maker_spawn_portal.bind(map_id))
+	_add_action_entry("➡  Travel to this world now", _travel_to.bind(map_id))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("‹  Back to Maps", _open_maps_panel)
+
+	_maps_layer.visible = true
+
+
+## Rerolls the Map Maker's seed and rebuilds the panel.
+func _maker_reroll_seed() -> void:
+	if _map_maker_config:
+		_map_maker_config.seed_value = randi() % 1000000000
+		_open_map_maker_panel()
+
+
+## Cycles the terrain-height preset (Superflat → … → Extreme → wrap) and rebuilds the panel.
+func _maker_cycle_height() -> void:
+	if _map_maker_config:
+		_map_maker_config.height_preset = (_map_maker_config.height_preset + 1) % MapGenConfig.HEIGHT_NAMES.size()
+		_open_map_maker_panel()
+
+
+## Cycles the biome-size preset (Small → … → XXL → wrap) and rebuilds the panel.
+func _maker_cycle_size() -> void:
+	if _map_maker_config:
+		_map_maker_config.size_preset = (_map_maker_config.size_preset + 1) % MapGenConfig.SIZE_NAMES.size()
+		_open_map_maker_panel()
+
+
+## Drops a portal to the designed world in front of the player and closes the panel.
+func _maker_spawn_portal(map_id: StringName) -> void:
+	_spawn_portal_to(map_id)
+	if _maps_layer:
+		_maps_layer.visible = false
+
+
+## Toggles a biome on/off in the Map Maker config and rebuilds the panel (bound per row).
+func _toggle_maker_biome(territory: int) -> void:
+	if _map_maker_config:
+		_map_maker_config.toggle_biome(territory)
+		_open_map_maker_panel()
+
+
+## Adds a plain (non-interactive) caption row to the maps list.
+func _add_maps_info_label(text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+	_maps_list.add_child(label)
+
+
+## Drops a configured inter-map portal to `map_id` a few metres in front of the player,
+## seated on the ground. Stamped exactly like a hand-placed portal, so "Save to Core"
+## persists it and the delete tool / Ctrl+Z can remove it. This is the Map Maker's commit
+## that doesn't whisk the player away — they walk into the portal when ready.
+func _spawn_portal_to(map_id: StringName) -> void:
+	var index: int = _asset_index_by_id(&"portal")
+	if index < 0 or _player == null or _spawn_root == null:
+		return
+	var inst: Node3D = _instantiate_asset(index, 1.0)
+	if inst == null:
+		return
+	var extra: Dictionary = {"target_map_id": String(map_id), "target_spawn": ""}
+	_configure_functional(inst, extra)
+	inst.set_meta(EXTRA_META, extra)
+	inst.set_meta(ASSET_ID_META, ASSETS[index].id)
+	inst.set_meta(SCALE_META, 1.0)
+	_stamp_pin_offset(inst, index)
+	_spawn_root.add_child(inst)
+	var pos: Vector3 = _portal_drop_position()
+	_anchor_to_ground(inst, pos)
+	_push_undo({"kind": &"place", "node": inst})
+	_flash_build_toast("Portal placed → %s" % String(map_id))
+
+
+## A point ~5m in front of the player (camera-relative, flattened), seated on the ground.
+func _portal_drop_position() -> Vector3:
+	var p: Vector3 = _player.global_position
+	var fwd: Vector3 = Vector3.FORWARD
+	if _camera:
+		fwd = -_camera.global_basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+	var x: float = p.x + fwd.x * 5.0
+	var z: float = p.z + fwd.z * 5.0
+	return Vector3(x, _ground_y_at(x, z, p.y), z)
+
+
+## Ground height at (x, z) via a straight-down physics ray (works on both the finite terrain
+## and the infinite chunked terrain, which share physics layer 1). Falls back to `fallback`.
+func _ground_y_at(x: float, z: float, fallback: float) -> float:
+	if _player == null:
+		return fallback
+	var space: PhysicsDirectSpaceState3D = _player.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(Vector3(x, fallback + 300.0, z), Vector3(x, fallback - 300.0, z))
+	query.collision_mask = TERRAIN_MASK
+	query.exclude = [_player.get_rid()]
+	var hit: Dictionary = space.intersect_ray(query)
+	return float(hit.position.y) if not hit.is_empty() else fallback
+
+
+## Flashes a transient message on the build HUD (reuses the harvest toast label/tween).
+func _flash_build_toast(text: String) -> void:
+	if _harvest_toast == null:
+		return
+	_harvest_toast.text = text
+	_harvest_toast.visible = true
+	_harvest_toast.modulate.a = 1.0
+	if _harvest_toast_tween != null and _harvest_toast_tween.is_valid():
+		_harvest_toast_tween.kill()
+	_harvest_toast_tween = create_tween()
+	_harvest_toast_tween.tween_interval(1.4)
+	_harvest_toast_tween.tween_property(_harvest_toast, "modulate:a", 0.0, 0.6)
+	_harvest_toast_tween.tween_callback(func() -> void: _harvest_toast.visible = false)
 
 
 ## Adds one travel button to the maps list; the current map's entry is shown disabled.

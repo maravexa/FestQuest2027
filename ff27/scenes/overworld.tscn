@@ -10,6 +10,8 @@
 [ext_resource type="Script" path="res://ff27/scripts/map_context.gd" id="15_mapcontext"]
 [ext_resource type="PackedScene" uid="uid://dmapfestival27a" path="res://ff27/scenes/maps/map_festival.tscn" id="16_map"]
 [ext_resource type="Script" path="res://ff27/scripts/map_router.gd" id="17_maprouter"]
+[ext_resource type="Script" path="res://ff27/scripts/sky_clouds.gd" id="18_clouds"]
+[ext_resource type="Script" path="res://ff27/scripts/weather_system.gd" id="19_weather"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.3, 0.5, 0.9, 1)
@@ -61,6 +63,12 @@ environment = SubResource("Environment_env")
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="Environment" unique_id=1444877154]
 transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 60, 30, -60)
 light_color = Color(1, 0.95, 0.8, 1)
+
+[node name="SkyClouds" type="Node3D" parent="Environment"]
+script = ExtResource("18_clouds")
+
+[node name="WeatherSystem" type="Node3D" parent="Environment"]
+script = ExtResource("19_weather")
 
 [node name="MapContainer" type="Node3D" parent="." unique_id=84780422]
 

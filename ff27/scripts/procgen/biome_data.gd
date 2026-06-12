@@ -38,26 +38,30 @@ const BIOMES: Dictionary = {
 		"grape_item": &"imperial_grapes",
 		"roster_weight": 0.7, "urban": true, "tree_mature_chance": 0.0,
 	},
-	# Bog (was Murkwater Marsh): low, near-flat, oozes gently into its neighbours.
+	# Bog (was Murkwater Marsh): low, near-flat, oozes gently into its neighbours. Dark,
+	# near-opaque swamp water sits high over its terrain, drowning most of the biome.
 	ZoneData.Territory.MURKWATER_MARSH: {
 		"blend_hardness": 0.25,
 		"base_height": -2.0, "height_amplitude": 6.0, "hill_frequency": 0.7,
 		"ground_color": Color(0.25, 0.3, 0.22),
 		"grape_item": &"bog_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
+		"water_level": 0.5, "water_color": Color(0.1, 0.16, 0.12, 0.96),
 	},
 	# Highlands (was Trashfighter Highlands): properly hilly, soft borders.
+	# Highlands: properly hilly, soft borders; random ponds and lakes fill the valleys.
 	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
 		"blend_hardness": 0.35,
-		"base_height": 14.0, "height_amplitude": 45.0, "hill_frequency": 1.0,
+		"base_height": 16.0, "height_amplitude": 36.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.3, 0.45, 0.22),
 		"grape_item": &"highland_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
+		"water_level": 6.0, "water_color": Color(0.2, 0.42, 0.6, 0.75),
 	},
 	# Frost Mountains (was Pinefrost Mountain): tall and steep, rising abruptly.
 	ZoneData.Territory.PINEFROST_MOUNTAIN: {
 		"blend_hardness": 0.7,
-		"base_height": 30.0, "height_amplitude": 90.0, "hill_frequency": 1.3,
+		"base_height": 38.0, "height_amplitude": 70.0, "hill_frequency": 1.1,
 		"ground_color": Color(0.55, 0.6, 0.65),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -65,18 +69,20 @@ const BIOMES: Dictionary = {
 	# Ancient Forest: medium hilly; over half its tall trees spawn fully grown.
 	ZoneData.Territory.ANCIENT_FOREST: {
 		"blend_hardness": 0.5,
-		"base_height": 10.0, "height_amplitude": 35.0, "hill_frequency": 1.0,
+		"base_height": 12.0, "height_amplitude": 28.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.18, 0.32, 0.16),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,
 	},
-	# Desert: almost flat (lightly hilly), cactus and thorn scrub, gold underfoot.
+	# Desert: almost flat (lightly hilly), cactus and thorn scrub, gold underfoot. Only the
+	# deepest pockets hold water — sparse oases.
 	ZoneData.Territory.DESERT: {
 		"blend_hardness": 0.5,
 		"base_height": 5.0, "height_amplitude": 10.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.8, 0.7, 0.45),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
+		"water_level": -1.0, "water_color": Color(0.25, 0.6, 0.72, 0.72),
 	},
 	# Tundra: mostly flat, nothing taller than a bush, gem-rich ground.
 	ZoneData.Territory.TUNDRA: {
@@ -86,15 +92,37 @@ const BIOMES: Dictionary = {
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
 	},
-	# Meadow: mostly flat, few sparse trees, berries and flowers everywhere.
+	# Meadow: mostly flat, few sparse trees, berries and flowers everywhere; the low spots
+	# pool into occasional ponds and small lakes.
 	ZoneData.Territory.MEADOW: {
 		"blend_hardness": 0.2,
 		"base_height": 5.0, "height_amplitude": 8.0, "hill_frequency": 0.8,
 		"ground_color": Color(0.4, 0.6, 0.28),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.1, "urban": false, "tree_mature_chance": 0.0,
+		"water_level": 1.5, "water_color": Color(0.24, 0.5, 0.66, 0.75),
 	},
 }
+
+## Sentinel water level meaning "this biome has no surface water".
+const NO_WATER: float = -1.0e9
+
+
+## True when `territory` has surface water (a water_level was authored for it).
+static func has_water(territory: int) -> bool:
+	return params(territory).has("water_level")
+
+
+## The flat surface-water height for `territory` (NO_WATER when it has none). Terrain that
+## dips below this level is flooded by the chunk water mesh.
+static func water_level(territory: int) -> float:
+	return float(params(territory).get("water_level", NO_WATER))
+
+
+## The (RGBA, alpha = opacity) water tint for `territory`. Bog water is near-opaque; the
+## clearer biomes let the bottom show through.
+static func water_color(territory: int) -> Color:
+	return params(territory).get("water_color", Color(0.2, 0.45, 0.6, 0.75))
 
 
 ## The parameter block for `territory`, or an empty Dictionary for an unknown one.
