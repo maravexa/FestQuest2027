@@ -606,10 +606,11 @@ func _build_vegetation() -> void:
 			var pos: Vector3 = Vector3(cx, 0.0, cz)
 			if _is_on_path_corridor(pos):
 				continue
-			var cell_id: int = ZoneData.get_cell_from_position(pos)
-			if cell_id == -1:
+			# territory_at honours the Zone painter's repainted borders (falling back to
+			# the cell grid), so the species follow the painted biome boundaries.
+			var territory: int = ZoneData.territory_at(pos)
+			if territory < 0:
 				continue
-			var territory: int = ZoneData.cells()[cell_id].territory
 			var table: Array = tables.get(territory, [])
 			if table.is_empty():
 				continue
@@ -646,10 +647,10 @@ func spawn_new_vegetation(count: int) -> void:
 		var pos: Vector3 = Vector3(cx, 0.0, cz)
 		if _is_on_path_corridor(pos):
 			continue
-		var cell_id: int = ZoneData.get_cell_from_position(pos)
-		if cell_id == -1:
+		var territory: int = ZoneData.territory_at(pos)
+		if territory < 0:
 			continue
-		var table: Array = tables.get(ZoneData.cells()[cell_id].territory, [])
+		var table: Array = tables.get(territory, [])
 		if table.is_empty():
 			continue
 		var asset_id: StringName = table[_runtime_veg_rng.randi() % table.size()]

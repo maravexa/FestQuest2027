@@ -66,6 +66,19 @@ var _path_mask: PackedFloat32Array = PackedFloat32Array()
 var _path_overlay: MeshInstance3D = null
 var _path_overlay_material: StandardMaterial3D = null
 
+## Per-vertex territory override mask painted by the build-mode Zone painter: a
+## ZoneData.Territory id where painted, -1 where the vertex inherits its territory from
+## the 3×3 cell grid. Categorical (ids don't blend), so the brush hard-sets values with
+## no falloff and sampling reads the NEAREST vertex. ZoneData.territory_at consults this
+## first — fog and the vegetation scatter follow painted borders, while cell identity
+## (gates, connections, progression) stays grid-based. Persisted through the
+## build-layout pipeline like the other masks.
+var _territory_mask: PackedInt32Array = PackedInt32Array()
+## Overlay visualising the painted territories (each in its territory colour) while the
+## Zone painter is active. Mirrors the vegetation overlay's lifecycle.
+var _territory_overlay: MeshInstance3D = null
+var _territory_overlay_material: StandardMaterial3D = null
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
@@ -125,6 +138,10 @@ func _generate_terrain() -> void:
 	_base_path_mask.resize(_base_positions.size())
 	_base_path_mask.fill(0.0)
 	_path_mask = _base_path_mask.duplicate()
+	# The zone painter starts with every vertex inheriting its territory from the cell grid.
+	_territory_mask = PackedInt32Array()
+	_territory_mask.resize(_base_positions.size())
+	_territory_mask.fill(-1)
 
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
@@ -141,6 +158,7 @@ func _generate_terrain() -> void:
 	_rebuild_surface()
 	_build_veg_overlay()
 	_build_path_overlay()
+	_build_territory_overlay()
 
 ## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
 ## current _height_offsets. Runs once at startup and after every sculpt edit; both
@@ -664,6 +682,121 @@ func _rebuild_path_overlay() -> void:
 			st.add_index(bl)
 			st.add_index(br)
 	_path_overlay.mesh = st.commit()
+
+# ── Territory mask (zone painter) ──────────────────────────────────────────────────
+#
+# Mirrors the vegetation / path masks above but stores a CATEGORICAL value: the
+# ZoneData.Territory id each painted vertex belongs to, or -1 to inherit the 3×3 cell
+# grid. Territory ids don't blend, so the brush hard-sets every in-radius vertex (no
+# smoothstep falloff) and sampling reads the nearest vertex (no bilinear interpolation).
+# ZoneData.territory_at consults this mask first, so painting redraws the biome borders
+# that fog and the vegetation scatter follow — without touching cell-based progression.
+
+## Paints `territory` (a ZoneData.Territory id, or -1 to clear back to the grid) onto
+## every vertex within `radius` of `center`. Rebuilds the overlay, not the surface.
+func paint_territory(center: Vector3, radius: float, territory: int) -> void:
+	if radius <= 0.0 or _base_positions.is_empty():
+		return
+	var changed: bool = false
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var dx: float = base.x - center.x
+		var dz: float = base.z - center.z
+		if dx * dx + dz * dz > radius * radius:
+			continue
+		if _territory_mask[i] != territory:
+			_territory_mask[i] = territory
+			changed = true
+	if changed:
+		_rebuild_territory_overlay()
+
+## The painted territory id at world position (x, z), from the NEAREST vertex — or -1
+## where the position inherits its territory from the cell grid. ZoneData.territory_at
+## wraps this with the grid fallback.
+func sample_territory(x: float, z: float) -> int:
+	if _territory_mask.is_empty():
+		return -1
+	var verts_per_side: int = RESOLUTION + 1
+	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	var xi: int = clampi(int(round(x / cell)), 0, RESOLUTION)
+	var zi: int = clampi(int(round(-z / cell)), 0, RESOLUTION)
+	return _territory_mask[zi * verts_per_side + xi]
+
+## True when any vertex carries a painted territory override. Lets the save pipeline
+## skip writing an untouched mask.
+func has_territory_edits() -> bool:
+	for v: int in _territory_mask:
+		if v != -1:
+			return true
+	return false
+
+## Returns a copy of the live territory mask for persistence.
+func get_territory_mask() -> PackedInt32Array:
+	return _territory_mask.duplicate()
+
+## Restores a previously saved territory mask and rebuilds the overlay. Mismatched data
+## (different grid size) is ignored with a warning rather than corrupting the mask.
+func apply_territory_mask(mask: PackedInt32Array, resolution: int) -> void:
+	if _base_positions.is_empty():
+		return
+	if resolution != RESOLUTION or mask.size() != _territory_mask.size():
+		push_warning("TerrainGenerator: saved territory mask doesn't match current grid — ignoring.")
+		return
+	_territory_mask = mask.duplicate()
+	_rebuild_territory_overlay()
+
+## Shows or hides the territory overlay (the build-mode Zone painter toggles it).
+## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface.
+func set_territory_overlay_visible(visible_state: bool) -> void:
+	if _territory_overlay == null:
+		return
+	if visible_state:
+		_rebuild_territory_overlay()
+	_territory_overlay.visible = visible_state
+
+## Builds the (initially hidden) territory overlay mesh instance and its material.
+func _build_territory_overlay() -> void:
+	_territory_overlay_material = StandardMaterial3D.new()
+	_territory_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_territory_overlay_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_territory_overlay_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_territory_overlay_material.vertex_color_use_as_albedo = true
+	_territory_overlay_material.albedo_color = Color.WHITE
+	_territory_overlay = MeshInstance3D.new()
+	_territory_overlay.name = "TerritoryOverlay"
+	_territory_overlay.material_override = _territory_overlay_material
+	_territory_overlay.visible = false
+	add_child(_territory_overlay)
+	_rebuild_territory_overlay()
+
+## Rebuilds the overlay mesh from the current mask: painted vertices wear their
+## territory's colour, inherited (-1) vertices are fully transparent. Sits a touch above
+## the path overlay (+0.4 vs +0.35) so the three overlays never z-fight.
+func _rebuild_territory_overlay() -> void:
+	if _territory_overlay == null or _base_positions.is_empty():
+		return
+	var verts_per_side: int = RESOLUTION + 1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(_base_positions.size()):
+		var base: Vector3 = _base_positions[i]
+		var territory: int = _territory_mask[i]
+		var tint: Color = ZoneData.TERRITORY_COLORS.get(territory, Color.WHITE)
+		st.set_color(Color(tint.r, tint.g, tint.b, 0.5 if territory >= 0 else 0.0))
+		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.4, base.z))
+	for z_idx in range(RESOLUTION):
+		for x_idx in range(RESOLUTION):
+			var tl: int = z_idx * verts_per_side + x_idx
+			var tr: int = tl + 1
+			var bl: int = (z_idx + 1) * verts_per_side + x_idx
+			var br: int = bl + 1
+			st.add_index(tl)
+			st.add_index(bl)
+			st.add_index(tr)
+			st.add_index(tr)
+			st.add_index(bl)
+			st.add_index(br)
+	_territory_overlay.mesh = st.commit()
 
 ## True when the terrain's vertex colours have been painted away from the procedural
 ## baseline. Lets the save pipeline skip writing an unchanged colour array.

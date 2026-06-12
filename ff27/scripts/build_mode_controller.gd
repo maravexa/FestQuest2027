@@ -49,6 +49,10 @@ const VEGETATION_TOOL_ID: StringName = SceneAssetRegistry.TOOL_VEGETATION
 ## where the mask is set, so this tool defines where path villagers may appear (the global path
 ## table defines who, regardless of zone).
 const PATH_TOOL_ID: StringName = SceneAssetRegistry.TOOL_PATH
+## Zone painter: hard-sets the Zone tab's selected territory onto the terrain's territory
+## mask (Hold Left), fine-tuning the biome borders that fog and the vegetation scatter
+## follow. Carries no scene; the zone_clear entry paints -1 (inherit the cell grid).
+const ZONE_TOOL_ID: StringName = SceneAssetRegistry.TOOL_ZONE
 ## Harvest tool (axe / pickaxe): like Delete, removes the object under the cursor on
 ## left-click — but only when its harvest kind matches the tool's — and grants the tool's
 ## yield_item to the inventory. Carries no scene; acts on existing objects.
@@ -185,6 +189,13 @@ var _veg_stroke_active: bool = false
 ## stroke ends the world's path NPCs are regenerated from the edited mask, so the regeneration cost
 ## is paid once per stroke rather than every painted frame (mirrors _veg_stroke_active).
 var _path_stroke_active: bool = false
+## True while a zone brush stroke is in progress (left button held with the Zone painter). When
+## the stroke ends the vegetation is regenerated (species follow the repainted borders) and the
+## local fog refreshes, so both costs are paid once per stroke (mirrors _veg_stroke_active).
+var _zone_stroke_active: bool = false
+## The territory the Zone painter brushes, chosen from the Dev Menu Zone tab's selector
+## (mirrors how _custom_paint_color feeds the Custom Color swatch).
+var _zone_paint_territory: int = ZoneData.Territory.PARKING_LOT
 
 var _ui_layer: CanvasLayer = null
 var _status_label: Label = null
@@ -233,8 +244,8 @@ var _harvest_material: StandardMaterial3D = null
 var _deleted_world_ids: Dictionary = {}
 
 ## Undo / redo (Ctrl+Z / Ctrl+Y). Each entry is a Dictionary describing one edit:
-##   {"kind": &"heights"|&"colors"|&"veg"|&"path", "before": ..., "after": ...} — a brush
-##     stroke, captured as full-array snapshots at stroke start / end;
+##   {"kind": &"heights"|&"colors"|&"veg"|&"path"|&"territory", "before": ..., "after": ...} —
+##     a brush stroke, captured as full-array snapshots at stroke start / end;
 ##   {"kind": &"place", "node": Node3D} — a placement (undo detaches it, redo re-attaches);
 ##   {"kind": &"remove", "node": Node3D, "world_id": int, "to_world": bool} — a delete /
 ##     harvest (removed nodes are DETACHED, not freed, so undo can resurrect the exact node;
@@ -533,6 +544,19 @@ func _process(delta: float) -> void:
 			_path_stroke_active = false
 			_end_stroke(&"path")
 			_regenerate_path_npcs()
+	elif _is_zone(_selected_index):
+		# Paint the territory mask while held; once the stroke ends, regenerate the vegetation
+		# (species follow the repainted borders) and refresh the fog where the player stands.
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if not _zone_stroke_active:
+				_zone_stroke_active = true
+				_begin_stroke(&"territory")
+			_paint_zone_at_cursor()
+		elif _zone_stroke_active:
+			_zone_stroke_active = false
+			_end_stroke(&"territory")
+			_regenerate_vegetation()
+			_refresh_local_fog()
 
 
 ## True when the asset at `index` is the terrain-sculpt tool — it has no scene and
@@ -599,12 +623,26 @@ func _path_value_of(index: int) -> float:
 	return float(ASSETS[index].get("path_value", 1.0))
 
 
-## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation or path). All share
-## the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and the
-## "no prop placement on left-click" path.
+## True when the asset at `index` is a zone brush — it has no scene and hard-sets a
+## territory id onto the terrain's territory mask instead of spawning a prop.
+func _is_zone(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("tool", &"") == ZONE_TOOL_ID
+
+
+## The territory id a zone brush paints: -1 (inherit the cell grid) for the clear entry,
+## else the Zone tab's selected territory.
+func _zone_value_of(index: int) -> int:
+	if index >= 0 and bool(ASSETS[index].get("zone_clear", false)):
+		return -1
+	return _zone_paint_territory
+
+
+## True for any terrain brush (sculpt, flatten, smooth, paint, vegetation, path or zone). All
+## share the cursor footprint ghost, the scroll-wheel brush sizing / Shift-scroll strength, and
+## the "no prop placement on left-click" path.
 func _is_brush(index: int) -> bool:
 	return _is_sculpt(index) or _is_flatten(index) or _is_smooth(index) or _is_paint(index) \
-			or _is_vegetation(index) or _is_path(index)
+			or _is_vegetation(index) or _is_path(index) or _is_zone(index)
 
 
 ## The swatch colour a paint tool brushes onto the terrain. The "Custom Color" swatch reads
@@ -756,6 +794,50 @@ func _update_path_overlay() -> void:
 	if _terrain:
 		_terrain.set_path_overlay_visible(
 			_is_path(_selected_index) or _overlay_cycle >= 2)
+
+
+## Applies one frame of the Zone painter under the cursor: hard-sets the selected territory
+## (or -1 for the clear entry) onto every territory-mask vertex inside the brush radius.
+## Categorical — no falloff or strength; the vegetation regenerates when the stroke ends.
+func _paint_zone_at_cursor() -> void:
+	if _terrain == null:
+		return
+	var hit: Dictionary = _raycast_terrain()
+	if hit.is_empty():
+		return
+	_terrain.paint_territory(hit.position, _brush_radius, _zone_value_of(_selected_index))
+
+
+## Shows the terrain's territory overlay while a Zone brush is selected, hides it otherwise.
+func _update_zone_overlay() -> void:
+	if _terrain:
+		_terrain.set_territory_overlay_visible(_is_zone(_selected_index))
+
+
+## Re-reads the fog for the territory the player is standing in — called after a zone-paint
+## stroke (or a Zone tab fog edit) so a repainted border under the player applies live.
+func _refresh_local_fog() -> void:
+	if _player == null:
+		return
+	var territory: int = ZoneData.territory_at(_player.global_position)
+	if territory < 0:
+		return
+	var day_night: Node = get_tree().get_first_node_in_group("day_night")
+	if day_night and day_night.has_method("refresh_zone_fog"):
+		day_night.refresh_zone_fog(territory)
+
+
+## Selects the Zone painter with `territory` loaded into its brush — the Zone tab's
+## "Paint zone borders" button routes here.
+func select_zone_paint(territory: int) -> void:
+	_zone_paint_territory = territory
+	var index: int = _asset_index_by_id(&"zone_paint")
+	if index < 0:
+		return
+	_selected_index = index
+	_palette_layer.visible = false
+	_rebuild_ghost()
+	_update_status()
 
 
 func _adjust_brush_radius(amount: float) -> void:
@@ -1045,6 +1127,11 @@ func _flush_active_strokes() -> void:
 		_path_stroke_active = false
 		_end_stroke(&"path")
 		_regenerate_path_npcs()
+	if _zone_stroke_active:
+		_zone_stroke_active = false
+		_end_stroke(&"territory")
+		_regenerate_vegetation()
+		_refresh_local_fog()
 	if _height_stroke_active:
 		_end_height_stroke()
 	if _paint_stroke_active:
@@ -1084,7 +1171,7 @@ func _end_stroke(kind: StringName) -> void:
 	_stroke_before = null
 
 
-## A copy of the terrain array `kind` edits (heights / colors / veg / path).
+## A copy of the terrain array `kind` edits (heights / colors / veg / path / territory).
 func _stroke_snapshot(kind: StringName) -> Variant:
 	match kind:
 		&"heights":
@@ -1095,6 +1182,8 @@ func _stroke_snapshot(kind: StringName) -> Variant:
 			return _terrain.get_vegetation_mask()
 		&"path":
 			return _terrain.get_path_mask()
+		&"territory":
+			return _terrain.get_territory_mask()
 	return null
 
 
@@ -1171,6 +1260,10 @@ func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
 		&"path":
 			_terrain.apply_path_mask(state, _terrain.get_sculpt_resolution())
 			_regenerate_path_npcs()
+		&"territory":
+			_terrain.apply_territory_mask(state, _terrain.get_sculpt_resolution())
+			_regenerate_vegetation()
+			_refresh_local_fog()
 		_:
 			return false
 	return true
@@ -1245,6 +1338,7 @@ func _exit_build_mode() -> void:
 	if _terrain:
 		_terrain.set_vegetation_overlay_visible(false)
 		_terrain.set_path_overlay_visible(false)
+		_terrain.set_territory_overlay_visible(false)
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(false)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1265,9 +1359,10 @@ func _rebuild_ghost() -> void:
 	_clear_ghost()
 	# Leaving (or re-entering) the delete tool drops any lingering red highlight.
 	_clear_delete_hover()
-	# Show the vegetation / path mask overlay only while its brush is selected.
+	# Show the vegetation / path / territory mask overlay only while its brush is selected.
 	_update_veg_overlay()
 	_update_path_overlay()
+	_update_zone_overlay()
 	if _selected_index < 0:
 		return
 	# The delete and harvest tools have no ghost — they highlight the live object under
@@ -1318,6 +1413,8 @@ func _make_brush_ghost() -> Node3D:
 		inst.material_override = _make_paint_ghost_material(_veg_ghost_color(_selected_index))
 	elif _is_path(_selected_index):
 		inst.material_override = _make_paint_ghost_material(_path_ghost_color(_selected_index))
+	elif _is_zone(_selected_index):
+		inst.material_override = _make_paint_ghost_material(_zone_ghost_color(_selected_index))
 	else:
 		inst.material_override = _ghost_material
 	_scale_brush_ghost_node(inst)
@@ -1332,6 +1429,15 @@ func _veg_ghost_color(index: int) -> Color:
 ## The footprint-ghost colour for a path brush: tan when painting a path, red when clearing.
 func _path_ghost_color(index: int) -> Color:
 	return Color(0.85, 0.7, 0.4) if _path_value_of(index) >= 0.5 else Color(0.9, 0.3, 0.2)
+
+
+## The footprint-ghost colour for a zone brush: the painted territory's colour, or red
+## for the clear entry.
+func _zone_ghost_color(index: int) -> Color:
+	var territory: int = _zone_value_of(index)
+	if territory < 0:
+		return Color(0.9, 0.3, 0.2)
+	return ZoneData.TERRITORY_COLORS.get(territory, Color.WHITE)
 
 
 ## Builds a translucent, unshaded material in the paint swatch colour for the paint
@@ -1764,6 +1870,19 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		veg_tile.material_override = veg_mat
 		return veg_tile
 
+	# A zone brush shows a flat tile: violet for painting a territory (the live colour
+	# tracks the Zone tab's selection at brush time), red for clearing back to the grid.
+	if entry.get("tool", &"") == ZONE_TOOL_ID:
+		var zone_tile := MeshInstance3D.new()
+		var zone_box := BoxMesh.new()
+		zone_box.size = Vector3(1.0, 0.16, 1.0)
+		zone_tile.mesh = zone_box
+		var zone_mat := StandardMaterial3D.new()
+		zone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		zone_mat.albedo_color = Color(0.55, 0.4, 0.85) if not bool(entry.get("zone_clear", false)) else Color(0.8, 0.3, 0.25)
+		zone_tile.material_override = zone_mat
+		return zone_tile
+
 	# A path brush shows a flat tile: tan for painting a path, red for clearing.
 	if entry.get("tool", &"") == PATH_TOOL_ID:
 		var path_tile := MeshInstance3D.new()
@@ -2010,11 +2129,12 @@ func _build_ui() -> void:
 	var terrain_paint_grid := _make_palette_grid()
 	var terrain_veg_grid := _make_palette_grid()
 	var terrain_path_grid := _make_palette_grid()
+	var terrain_zone_grid := _make_palette_grid()
 	var harvest_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
 	var functional_grid := _make_palette_grid()
 	tabs.add_child(_wrap_objects_scroll(deco_grid, veg_objects_grid, stone_grid))
-	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid))
+	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid, terrain_zone_grid))
 	tabs.add_child(_wrap_palette_scroll(harvest_grid, "Harvest"))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
 	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
@@ -2029,6 +2149,8 @@ func _build_ui() -> void:
 					terrain_veg_grid.add_child(_build_palette_cell(i))
 				elif _is_path(i):
 					terrain_path_grid.add_child(_build_palette_cell(i))
+				elif _is_zone(i):
+					terrain_zone_grid.add_child(_build_palette_cell(i))
 				elif _is_paint(i) or _is_eyedropper(i):
 					terrain_paint_grid.add_child(_build_palette_cell(i))
 				else:
@@ -2083,11 +2205,11 @@ func _wrap_palette_scroll(grid: GridContainer, tab_name: String) -> ScrollContai
 	return scroll
 
 
-## The Terrain tab: a single scroll holding four labelled sections — the sculpt/level/delete
-## tools, the "Ground Paint" colour swatches, the "Vegetation" painter brushes, and the "Paths"
-## painter brushes — stacked in a column with dividers. The scroll is named "Terrain" so the
-## TabContainer titles the tab from it.
-func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, veg_grid: GridContainer, path_grid: GridContainer) -> ScrollContainer:
+## The Terrain tab: a single scroll holding five labelled sections — the sculpt/level/delete
+## tools, the "Ground Paint" colour swatches, the "Vegetation" painter brushes, the "Paths"
+## painter brushes, and the "Zones" border painter — stacked in a column with dividers. The
+## scroll is named "Terrain" so the TabContainer titles the tab from it.
+func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, veg_grid: GridContainer, path_grid: GridContainer, zone_grid: GridContainer) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = "Terrain"
 	scroll.custom_minimum_size = Vector2(PALETTE_VIEW_WIDTH, PALETTE_VIEW_HEIGHT)
@@ -2107,6 +2229,9 @@ func _wrap_terrain_scroll(tools_grid: GridContainer, paint_grid: GridContainer, 
 	col.add_child(HSeparator.new())
 	col.add_child(_make_section_header("Paths"))
 	col.add_child(path_grid)
+	col.add_child(HSeparator.new())
+	col.add_child(_make_section_header("Zones (territory borders — pick the territory on the Zone tab)"))
+	col.add_child(zone_grid)
 
 	scroll.add_child(col)
 	return scroll
@@ -2343,6 +2468,10 @@ func _update_status() -> void:
 	elif _is_path(_selected_index):
 		var path_verb: String = "paint path" if _path_value_of(_selected_index) >= 0.5 else "clear path"
 		_status_label.text = "PATHS — %s  •  Hold Left: %s  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name), path_verb, int(_brush_radius)]
+	elif _is_zone(_selected_index):
+		var zone_territory: int = _zone_value_of(_selected_index)
+		var zone_what: String = String(ZoneData.TERRITORY_NAMES.get(zone_territory, "?")) if zone_territory >= 0 else "back to grid"
+		_status_label.text = "ZONE PAINTER — %s  •  Hold Left: paint borders  •  Scroll: brush size (%d)  •  Tab: palette  •  B: exit" % [zone_what, int(_brush_radius)]
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	elif _is_harvest(_selected_index):
@@ -2669,6 +2798,11 @@ func _save_layout_resource(placements: Array) -> bool:
 		layout.path_mask = _terrain.get_path_mask()
 		layout.path_resolution = _terrain.get_sculpt_resolution()
 
+	# Capture any painted territory borders (Zone painter) so they ship with the layout.
+	if _terrain and _terrain.has_territory_edits():
+		layout.territory_mask = _terrain.get_territory_mask()
+		layout.territory_resolution = _terrain.get_sculpt_resolution()
+
 	# Capture any zone-profile edits (Zone tab) so they ship with the layout.
 	layout.zone_profiles = ZoneProfiles.get_runtime_if_edited()
 
@@ -2742,6 +2876,17 @@ func _save_layout_json(placements: Array) -> bool:
 		data["path"] = {
 			"resolution": _terrain.get_sculpt_resolution(),
 			"mask": path_mask_arr,
+		}
+
+	# Persist the painted territory borders as a flat array of per-vertex territory ids.
+	if _terrain and _terrain.has_territory_edits():
+		var territory_mask_data: PackedInt32Array = _terrain.get_territory_mask()
+		var territory_arr: Array = []
+		for v: int in territory_mask_data:
+			territory_arr.append(v)
+		data["territory"] = {
+			"resolution": _terrain.get_sculpt_resolution(),
+			"mask": territory_arr,
 		}
 
 	# Persist any zone-profile edits (Zone tab) as a JSON-safe block.
@@ -2837,6 +2982,9 @@ func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void
 	if _terrain and layout.path_mask.size() > 0:
 		_terrain.apply_path_mask(layout.path_mask, layout.path_resolution)
 
+	if _terrain and layout.territory_mask.size() > 0:
+		_terrain.apply_territory_mask(layout.territory_mask, layout.territory_resolution)
+
 	if not layout.zone_profiles.is_empty():
 		ZoneProfiles.set_runtime(layout.zone_profiles)
 
@@ -2918,6 +3066,15 @@ func _restore_from_json() -> bool:
 		for i: int in range(raw_path_mask.size()):
 			path_mask[i] = float(raw_path_mask[i])
 		_terrain.apply_path_mask(path_mask, int(pdata2.get("resolution", 0)))
+
+	if _terrain and ("territory" in data) and (data.territory is Dictionary):
+		var tdata2: Dictionary = data.territory
+		var raw_territory: Array = tdata2.get("mask", [])
+		var territory_mask := PackedInt32Array()
+		territory_mask.resize(raw_territory.size())
+		for i: int in range(raw_territory.size()):
+			territory_mask[i] = int(raw_territory[i])
+		_terrain.apply_territory_mask(territory_mask, int(tdata2.get("resolution", 0)))
 
 	if ("zone_profiles" in data) and (data.zone_profiles is Dictionary):
 		ZoneProfiles.set_runtime(ZoneProfiles.deserialize_json(data.zone_profiles))

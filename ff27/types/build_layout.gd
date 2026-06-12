@@ -43,6 +43,13 @@ extends Resource
 @export var path_mask: PackedFloat32Array = PackedFloat32Array()
 @export var path_resolution: int = 0
 
+## Per-vertex territory overrides painted with the Dev Menu's Zone painter (a
+## ZoneData.Territory id per vertex, -1 = inherit the cell grid), plus the grid
+## resolution. Applied to TerrainGenerator on restore; fog and the vegetation scatter
+## follow the painted borders. Empty when the borders were never repainted.
+@export var territory_mask: PackedInt32Array = PackedInt32Array()
+@export var territory_resolution: int = 0
+
 ## Zone profiles edited in the Dev Menu's Zone tab (territory int -> profile Dictionary;
 ## see ZoneProfiles for the shape: fog tint/density + the 8-layer vegetation tables).
 ## Empty when the profiles were never edited away from their defaults, so old layouts

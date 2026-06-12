@@ -82,6 +82,11 @@ const TOOL_VEGETATION: StringName = &"vegetation"
 ## set, choosing each from one global table (NPCData.path_table) regardless of zone — so painting
 ## defines WHERE path villagers may appear and the global table defines WHO.
 const TOOL_PATH: StringName = &"path"
+## Zone painter: hard-sets a territory id onto the terrain's territory mask, redrawing
+## the biome borders that fog and the vegetation scatter follow (cell-based progression
+## is untouched). The painted territory comes from the Dev Menu Zone tab's selector;
+## the entry flagged zone_clear paints -1, restoring the cell grid's territory.
+const TOOL_ZONE: StringName = &"zone_paint"
 
 ## Harvest kinds. Stamped on harvestable props (via HARVEST_KIND_META) and carried by the
 ## harvest tools so a tool only acts on objects of its matching kind.
@@ -203,6 +208,14 @@ const ASSETS: Array[Dictionary] = [
 	# They file under the "Terrain" tab's own "Paths" section.
 	{"id": &"path_paint", "name": "Path", "tool": TOOL_PATH, "path_value": 1.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
 	{"id": &"path_clear", "name": "Clear Path", "tool": TOOL_PATH, "path_value": 0.0, "scale": 1.0, "category": CATEGORY_TERRAIN},
+
+	# ── Zone painter ───────────────────────────────────────────────────────────
+	# Paint tools rather than props: zone_paint hard-sets the Zone tab's selected
+	# territory onto the terrain's territory mask (fine-tuning the biome borders that fog
+	# and the vegetation scatter follow); zone_clear restores the cell grid's territory.
+	# They file under the "Terrain" tab's own "Zones" section.
+	{"id": &"zone_paint", "name": "Zone Painter", "tool": TOOL_ZONE, "scale": 1.0, "category": CATEGORY_TERRAIN},
+	{"id": &"zone_clear", "name": "Clear Zone Paint", "tool": TOOL_ZONE, "zone_clear": true, "scale": 1.0, "category": CATEGORY_TERRAIN},
 
 	# ── Functional placements (Travel tab) ──────────────────────────────────────
 	# Spawned like props but KEEP their gameplay scripts, configured from a per-placement
