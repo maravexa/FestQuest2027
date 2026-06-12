@@ -27,3 +27,15 @@ static func persist(msg: String) -> void:
 static func carddb(msg: String) -> void:
 	if CARDDB_DIAG_ENABLED:
 		print(msg)
+
+
+## Gate for the Performance panel's scene-cost dumps ([PERF] family in
+## OverworldPerformancePanel), so a measure run can be copy-pasted from the
+## terminal into a PR description.
+const PERF_DIAG_ENABLED: bool = true
+
+
+## Performance measurements. Message should carry its own [PERF] tag.
+static func perf(msg: String) -> void:
+	if PERF_DIAG_ENABLED:
+		print(msg)

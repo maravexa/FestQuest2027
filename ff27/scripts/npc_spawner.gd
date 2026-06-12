@@ -100,6 +100,7 @@ func _spawn_npc(host: Node3D, cell_id: int, npc_def: Dictionary, anchor_to_groun
 	npc.guild = npc_def.get("guild", ZoneData.Guild.SHADOW_LEGION)
 	npc.barks = PackedStringArray(npc_def.get("barks", []))
 	npc.dialogue_tree_id = String(npc_def.get("dialogue_tree_id", ""))
+	npc.add_to_group(ProfilerGroups.NPCS)
 	host.add_child(npc)
 
 

@@ -128,6 +128,7 @@ func _generate_terrain() -> void:
 
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
+	_mesh_instance.add_to_group(ProfilerGroups.TERRAIN)
 	add_child(_mesh_instance)
 
 	var static_body := StaticBody3D.new()
