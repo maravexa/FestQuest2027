@@ -106,6 +106,13 @@ const PIN_OFFSET_META: StringName = &"pin_offset"
 ## slowly grows toward full size. Harvest yields scale with it: bigger vegetation gives more.
 const GROWTH_MULT_META: StringName = &"growth_mult"
 
+## Meta keys recording a scattered plant's species (catalogue id) and vegetation layer
+## (ZoneProfiles.LAYER_*), stamped by WorldBuilder at spawn so the runtime seed spread,
+## nut drops and vine system can classify a plant without registry walks. Save keys —
+## never rename once shipped.
+const VEG_ASSET_META: StringName = &"veg_asset_id"
+const VEG_LAYER_META: StringName = &"veg_layer"
+
 ## Growth is measured in whole "units" (1–5). A plant's size multiplier is its unit count
 ## times GROWTH_UNIT_SCALE, so the size disparity reads at a glance:
 ##   1 unit → 50% scale, 2 → 100%, 3 → 150%, 4 → 200%, 5 → 250%.
