@@ -591,13 +591,8 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	elif card.definition.card_class == Constants.CardClass.MINION:
 		target_row = Constants.BoardRow.FRONT
 
-	if not board_state.place_creature(card, target_row, slot, true):
+	if not _do_spawn(card, hand, hand_index, target_row, slot, true):
 		return false
-
-	hand.remove_at(hand_index)
-	active_spawn_points -= cost
-	match_stats["player_creatures_spawned"] += 1
-	creature_spawned.emit(card, target_row, slot)
 	ai_controller.record_opponent_play(card)
 	return true
 
@@ -621,25 +616,8 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	if target_creature.is_untargetable():
 		return false
 
-	# Capture any existing potion before it is overwritten — potions can be re-equipped
-	# once per turn, so the displaced one must be moved to the graveyard.
-	var displaced_potion: TCGCardInstance = null
-	if gear_card.definition.subclass.to_lower() == "potion":
-		displaced_potion = target_creature.equipped_consumable
-
-	if not target_creature.equip_gear(gear_card):
+	if not _do_equip(gear_card, hand, hand_index, target_creature):
 		return false
-
-	if displaced_potion != null:
-		board_state.move_to_graveyard(displaced_potion)
-
-	hand.remove_at(hand_index)
-	gear_equipped.emit(target_creature, gear_card)
-
-	# Offensive consumables (POISON-element potions, e.g. Health Poison) are consumed on
-	# equip rather than persisting on the target — handled in one shared place so the player
-	# and AI equip paths stay in lockstep.
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
 
 	# Tally the equip by gear subclass for the Special section of the Stats screen (player only).
 	var gear_subclass: String = gear_card.definition.subclass.to_lower()
@@ -666,6 +644,51 @@ func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_
 		_emit_element_stack(target_creature, Constants.ElementType.POISON, poison_count)
 		target_creature.equipped_consumable = null
 		board_state.move_to_graveyard(gear_card)
+
+## Shared spawn tail for the player request, AI play arm, and remote-apply
+## paths: place the creature, remove it from `hand`, deduct spawn points,
+## tally side-keyed stats, and emit creature_spawned. Returns false when
+## placement failed (nothing mutated). Callers keep their own guards.
+func _do_spawn(
+	card: TCGCardInstance,
+	hand: Array[TCGCardInstance],
+	hand_index: int,
+	target_row: Constants.BoardRow,
+	slot: int,
+	side: bool
+) -> bool:
+	if not board_state.place_creature(card, target_row, slot, side):
+		return false
+	hand.remove_at(hand_index)
+	active_spawn_points -= card.get_spawn_cost()
+	match_stats["player_creatures_spawned" if side else "opponent_creatures_spawned"] += 1
+	creature_spawned.emit(card, target_row, slot)
+	return true
+
+## Shared equip tail for the player request, AI play arm, and remote-apply
+## paths: capture a displaced potion before it is overwritten (potions can be
+## re-equipped once per turn, so the displaced one must be graveyarded),
+## equip, remove from `hand`, emit gear_equipped, and consume offensive
+## potions. Returns false when equip_gear refused (nothing mutated). The
+## gear_equipped_by_subclass tally is player-only and stays in
+## request_equip_gear.
+func _do_equip(
+	gear_card: TCGCardInstance,
+	hand: Array[TCGCardInstance],
+	hand_index: int,
+	target_creature: TCGCardInstance
+) -> bool:
+	var displaced_potion: TCGCardInstance = null
+	if gear_card.definition.subclass.to_lower() == "potion":
+		displaced_potion = target_creature.equipped_consumable
+	if not target_creature.equip_gear(gear_card):
+		return false
+	if displaced_potion != null:
+		board_state.move_to_graveyard(displaced_potion)
+	hand.remove_at(hand_index)
+	gear_equipped.emit(target_creature, gear_card)
+	_consume_offensive_potion_if_needed(target_creature, gear_card)
+	return true
 
 ## Player request: use a consumable from hand on a creature.
 func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -> bool:
@@ -717,13 +740,31 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 	if special_inst != null and special_inst.is_untargetable():
 		return false
 
-	# Resolve through the special resolver
-	var results: Dictionary = SpecialResolver.resolve_special(
-		special_card, target as TCGCardInstance, board_state, true
-	)
+	# Resolve through the shared tail (player path surfaces element-stack pips).
+	_resolve_special_play(special_card, special_inst, true, true, hand, hand_index)
+	return true
+
+## Shared resolution tail for playing a special card — used by the player
+## request path (request_play_special), the AI play arm, and
+## apply_remote_special. Resolves the special, tallies side-keyed stats,
+## emits splash visuals BEFORE deaths so the UI captures arrow positions,
+## processes hits and deaths, removes the card from `hand`, and finishes with
+## graveyard + special_played. Callers perform their own guards (phase, card
+## class, untargetable target, specials-per-turn cap).
+## emit_element_stacks: only the local player path surfaces element-stack
+## pips on hit targets — the AI and remote paths historically do not.
+func _resolve_special_play(
+	special_card: TCGCardInstance,
+	target: TCGCardInstance,
+	side: bool,
+	emit_element_stacks: bool,
+	hand: Array[TCGCardInstance],
+	hand_index: int
+) -> Dictionary:
+	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
 	_count_resurrections(results)
-	# A Steal special cast by the player is a steal performed by the player's side.
-	match_stats["steals_self"] += int(results.get("stolen_gear_names", []).size())
+	# A Steal special is a steal performed by the casting side.
+	match_stats["steals_self" if side else "steals_enemy"] += int(results.get("stolen_gear_names", []).size())
 
 	# Splash/chain visuals (e.g. Chain Lightning) — emit BEFORE any death so the primary
 	# target is still on the board when the UI captures arrow positions (mirrors Mara).
@@ -746,13 +787,14 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 		# Emit attack_resolved for damage hits so UI/logging picks them up
 		if hit.has("damage"):
 			attack_resolved.emit(special_card, creature, hit_result)
-		# Emit element stacks if applied
-		var element: Constants.ElementType = Constants.ElementType.MAGIC
-		var special_ability: CardAbility = special_card.definition.get_special_ability()
-		if special_ability:
-			element = special_ability.element
-		if element in Constants.STACKING_ELEMENTS and hit.has("damage"):
-			_emit_element_stack(creature, element, creature.element_stacks.get(element, 0))
+		# Emit element stacks if applied (local player path only)
+		if emit_element_stacks and hit.has("damage"):
+			var element: Constants.ElementType = Constants.ElementType.MAGIC
+			var special_ability: CardAbility = special_card.definition.get_special_ability()
+			if special_ability:
+				element = special_ability.element
+			if element in Constants.STACKING_ELEMENTS:
+				_emit_element_stack(creature, element, creature.element_stacks.get(element, 0))
 
 	# Handle splash-target deaths after their arrows have captured positions.
 	for splash: Dictionary in results.get("splash_pattern", []):
@@ -762,10 +804,10 @@ func request_play_special(hand_index: int, target: Variant = null) -> bool:
 
 	hand.remove_at(hand_index)
 	active_specials_played += 1
-	match_stats["player_specials_used"] += 1
+	match_stats["player_specials_used" if side else "opponent_specials_used"] += 1
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, results)
-	return true
+	return results
 
 
 ## Player request: end the play phase and advance to combat.
@@ -806,11 +848,10 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				if board_state.place_creature(card, target_row, slot, false):
-					ai_hand.remove_at(idx)
-					active_spawn_points -= cost
-					match_stats["opponent_creatures_spawned"] += 1
-				creature_spawned.emit(card, target_row, slot)
+				if not _do_spawn(card, ai_hand, idx, target_row, slot, false):
+					# Historical quirk preserved exactly: the AI arm has always emitted
+					# creature_spawned even when placement failed. Fix in its own commit.
+					creature_spawned.emit(card, target_row, slot)
 			"equip":
 				var target_creature: TCGCardInstance = action.get("target")
 				if target_creature == null:
@@ -822,18 +863,8 @@ func _run_ai_play_phase() -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				# Mirror request_equip_gear: a potion displaces any potion already in the slot
-				# (e.g. an offensive Health Poison landing on an enemy that holds a potion).
-				var displaced_potion: TCGCardInstance = null
-				if card.definition.subclass.to_lower() == "potion":
-					displaced_potion = target_creature.equipped_consumable
-				if target_creature.equip_gear(card):
-					ai_hand.remove_at(idx)
-					if displaced_potion != null:
-						board_state.move_to_graveyard(displaced_potion)
-					gear_equipped.emit(target_creature, card)
-					# Health Poison etc. are consumed on equip — same path as the player.
-					_consume_offensive_potion_if_needed(target_creature, card)
+				# Shared tail mirrors request_equip_gear (displaced potion, consume-on-equip).
+				_do_equip(card, ai_hand, idx, target_creature)
 			"special":
 				if active_specials_played >= 1:
 					continue
@@ -846,39 +877,7 @@ func _run_ai_play_phase() -> void:
 				# at an untargetable creature (AoE / face specials carry a null target).
 				if special_target != null and special_target.is_untargetable():
 					continue
-				var special_results: Dictionary = SpecialResolver.resolve_special(
-					card, special_target, board_state, false
-				)
-				_count_resurrections(special_results)
-				# A Steal special cast by the AI is a steal performed by the opponent's side.
-				match_stats["steals_enemy"] += int(special_results.get("stolen_gear_names", []).size())
-				# Splash/chain visuals — emit before deaths so positions stay valid (mirrors Mara).
-				for splash: Dictionary in special_results.get("splash_pattern", []):
-					var ai_splash_target: TCGCardInstance = splash.get("splash_target")
-					if ai_splash_target == null:
-						continue
-					splash_resolved.emit(card, splash.get("primary_target"), ai_splash_target, splash.get("result", {}))
-				for hit: Dictionary in special_results.get("targets_hit", []):
-					var hit_creature: TCGCardInstance = hit.get("creature")
-					if hit_creature == null:
-						continue
-					var hit_result: Dictionary = hit.get("result", {})
-					if hit_result.get("killed", false):
-						# Capture board position BEFORE death removes the creature — same pattern as momentum.
-						hit_result["pre_death_pos"] = board_state.find_card_position(hit_creature)
-						_handle_creature_death(hit_creature)
-					if hit.has("damage"):
-						attack_resolved.emit(card, hit_creature, hit_result)
-				# Handle splash-target deaths after their arrows have captured positions.
-				for splash: Dictionary in special_results.get("splash_pattern", []):
-					var ai_splash_target2: TCGCardInstance = splash.get("splash_target")
-					if ai_splash_target2 != null and splash.get("result", {}).get("killed", false):
-						_handle_creature_death(ai_splash_target2)
-				ai_hand.remove_at(idx)
-				active_specials_played += 1
-				match_stats["opponent_specials_used"] += 1
-				board_state.move_to_graveyard(card)
-				special_played.emit(card, special_results)
+				_resolve_special_play(card, special_target, false, false, ai_hand, idx)
 
 	_execute_combat_phase()
 
@@ -1145,13 +1144,7 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
 	if card.definition.card_class == Constants.CardClass.ICON:
 		target_row = Constants.BoardRow.BACK
-	if not board_state.place_creature(card, target_row, slot, side):
-		return false
-	hand.remove_at(hand_index)
-	active_spawn_points -= cost
-	match_stats["player_creatures_spawned" if side else "opponent_creatures_spawned"] += 1
-	creature_spawned.emit(card, target_row, slot)
-	return true
+	return _do_spawn(card, hand, hand_index, target_row, slot, side)
 
 ## Remote opponent equips a gear card from its hand onto a board creature. Mirrors
 ## request_equip_gear / the AI "equip" action for the `false` side.
@@ -1166,17 +1159,7 @@ func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bo
 	var gear_card: TCGCardInstance = hand[hand_index]
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
-	var displaced_potion: TCGCardInstance = null
-	if gear_card.definition.subclass.to_lower() == "potion":
-		displaced_potion = target_creature.equipped_consumable
-	if not target_creature.equip_gear(gear_card):
-		return false
-	if displaced_potion != null:
-		board_state.move_to_graveyard(displaced_potion)
-	hand.remove_at(hand_index)
-	gear_equipped.emit(target_creature, gear_card)
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
-	return true
+	return _do_equip(gear_card, hand, hand_index, target_creature)
 
 ## Remote opponent plays a special card. `target` may be null for untargeted specials. Mirrors
 ## the AI "special" block for the `false` side.
@@ -1193,36 +1176,7 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance) -> bool:
 	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
 		return false
 
-	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
-	_count_resurrections(results)
-	match_stats["steals_self" if side else "steals_enemy"] += int(results.get("stolen_gear_names", []).size())
-
-	# Splash/chain visuals — emit before deaths so positions stay valid (mirrors the AI path).
-	for splash: Dictionary in results.get("splash_pattern", []):
-		var splash_target: TCGCardInstance = splash.get("splash_target")
-		if splash_target == null:
-			continue
-		splash_resolved.emit(special_card, splash.get("primary_target"), splash_target, splash.get("result", {}))
-	for hit: Dictionary in results.get("targets_hit", []):
-		var creature: TCGCardInstance = hit.get("creature")
-		if creature == null:
-			continue
-		var hit_result: Dictionary = hit.get("result", {})
-		if hit_result.get("killed", false):
-			hit_result["pre_death_pos"] = board_state.find_card_position(creature)
-			_handle_creature_death(creature)
-		if hit.has("damage"):
-			attack_resolved.emit(special_card, creature, hit_result)
-	for splash: Dictionary in results.get("splash_pattern", []):
-		var splash_target2: TCGCardInstance = splash.get("splash_target")
-		if splash_target2 != null and splash.get("result", {}).get("killed", false):
-			_handle_creature_death(splash_target2)
-
-	hand.remove_at(hand_index)
-	active_specials_played += 1
-	match_stats["player_specials_used" if side else "opponent_specials_used"] += 1
-	board_state.move_to_graveyard(special_card)
-	special_played.emit(special_card, results)
+	_resolve_special_play(special_card, target, side, false, hand, hand_index)
 	return true
 
 ## Remote opponent ends its PLAY phase, advancing to COMBAT.
