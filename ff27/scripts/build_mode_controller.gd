@@ -2592,7 +2592,10 @@ func _open_maps_panel() -> void:
 				_add_map_entry(ProceduralMapRegistry.make_dungeon_id(seed_value, i), "Dungeon %d" % (i + 1), current)
 	elif ProceduralMapRegistry.is_dungeon_id(current):
 		_add_map_entry(current, "%s (current)" % String(current), current)
-		var parent_id: StringName = ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
+		# Region dungeons (idungeon) belong to the infinite overworld, not procgen.
+		var parent_id: StringName = ProceduralMapRegistry.make_infinite_id(ProceduralMapRegistry.parse_seed(current)) \
+				if ProceduralMapRegistry.is_infinite_dungeon_id(current) \
+				else ProceduralMapRegistry.make_overworld_id(ProceduralMapRegistry.parse_seed(current))
 		_add_map_entry(parent_id, "Back to %s" % String(parent_id), current)
 
 	_maps_list.add_child(HSeparator.new())

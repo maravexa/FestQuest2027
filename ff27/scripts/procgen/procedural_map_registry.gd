@@ -1,8 +1,12 @@
 ## ProceduralMapRegistry — the id grammar and cache for procedurally generated maps.
 ##
 ## Procedural map ids carry their own generation parameters:
-##   procgen_<seed>            — a generated overworld
+##   procgen_<seed>            — a generated (finite) overworld
 ##   dungeon_<seed>_<index>    — the index-th dungeon mini-map attached to that overworld
+##   infinite_<seed>           — the endless chunked biome overworld (InfiniteMap)
+##   idungeon_<seed>_<index>   — a region dungeon entered FROM the infinite overworld
+##                               (same generated dungeon content; the distinct prefix
+##                               routes the return portal back to the infinite map)
 ##
 ## Everything re-derives from the id string, so a procedural map referenced by a save file
 ## (FF27SaveManager records the active map_id and routes it back through MapRouter on load)
@@ -15,6 +19,8 @@ class_name ProceduralMapRegistry
 const OVERWORLD_PREFIX: String = "procgen"
 const DUNGEON_PREFIX: String = "dungeon"
 const BLANK_PREFIX: String = "blank"
+const INFINITE_PREFIX: String = "infinite"
+const INFINITE_DUNGEON_PREFIX: String = "idungeon"
 
 static var _definitions: Dictionary = {}
 static var _layouts: Dictionary = {}
@@ -32,17 +38,41 @@ static func make_blank_id(seed_value: int) -> StringName:
 	return StringName("%s_%d" % [BLANK_PREFIX, seed_value])
 
 
+static func make_infinite_id(seed_value: int) -> StringName:
+	return StringName("%s_%d" % [INFINITE_PREFIX, seed_value])
+
+
+static func make_infinite_dungeon_id(seed_value: int, index: int) -> StringName:
+	return StringName("%s_%d_%d" % [INFINITE_DUNGEON_PREFIX, seed_value, index])
+
+
+## NOTE: the plain infinite overworld is deliberately NOT "procedural" here — it has
+## no MapDefinition / BuildLayout (chunks generate themselves), so the finite-map
+## pipelines (definition_for, layout restore, the build-mode dungeon list) must not
+## claim it. Its dungeons ARE procedural: they reuse the generated dungeon content.
 static func is_procedural_id(map_id: StringName) -> bool:
 	var prefix: String = String(map_id).get_slice("_", 0)
-	return prefix == OVERWORLD_PREFIX or prefix == DUNGEON_PREFIX or prefix == BLANK_PREFIX
+	return prefix == OVERWORLD_PREFIX or prefix == DUNGEON_PREFIX or prefix == BLANK_PREFIX \
+			or prefix == INFINITE_DUNGEON_PREFIX
 
 
+## True for BOTH dungeon flavours — finite-overworld dungeons and infinite-overworld
+## region dungeons share the same generated content and dungeon map scene.
 static func is_dungeon_id(map_id: StringName) -> bool:
-	return String(map_id).get_slice("_", 0) == DUNGEON_PREFIX
+	var prefix: String = String(map_id).get_slice("_", 0)
+	return prefix == DUNGEON_PREFIX or prefix == INFINITE_DUNGEON_PREFIX
 
 
 static func is_blank_id(map_id: StringName) -> bool:
 	return String(map_id).get_slice("_", 0) == BLANK_PREFIX
+
+
+static func is_infinite_id(map_id: StringName) -> bool:
+	return String(map_id).get_slice("_", 0) == INFINITE_PREFIX
+
+
+static func is_infinite_dungeon_id(map_id: StringName) -> bool:
+	return String(map_id).get_slice("_", 0) == INFINITE_DUNGEON_PREFIX
 
 
 ## The generation seed encoded in a procedural map id.

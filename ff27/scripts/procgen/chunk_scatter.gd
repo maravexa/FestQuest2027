@@ -1,0 +1,170 @@
+## ChunkScatter — the deterministic per-chunk stand-in for the finite map's global
+## succession simulation (VegetationSuccession), which cannot chunk: its offspring
+## cross chunk borders and its RNG stream spans the whole map. Instead each chunk
+## scatters independently from a hash of (seed, chunk coords), emulating what ~100
+## fast-forwarded days of succession PRODUCE — mature-biased growth levels and patchy,
+## clustered stands — rather than simulating them.
+##
+## Per layer, a jittered candidate grid is gated by:
+##   • the road mask (nothing — vegetation OR ores/gems — spawns on paths),
+##   • the biome owning the candidate (ZoneProfiles.layer_entries spawn tables, the
+##     same tables the finite map uses — including each biome's minerals layer),
+##   • a per-species low-frequency "patch" noise standing in for succession's seed
+##     clustering (the species' cluster value tightens the patches), and
+##   • the species' density as a spawn probability.
+## Growth units draw mature-biased (the world has been growing a while); the Ancient
+## Forest's tree_mature_chance forces its share of level-10 tall trees. Urban biomes
+## (City) additionally scatter sparse street props.
+##
+## Rows are pure data; ChunkManager spawns them. A per-chunk cap keeps the live total
+## across all loaded chunks inside the scattered-instance budget.
+class_name ChunkScatter
+
+## Hard per-chunk row cap: ≈ 25 loaded chunks × this ≤ the scatter budget.
+const CHUNK_CAP: int = 140
+## Candidate-grid spacing (world units) per scatter layer, index = ZoneProfiles.LAYER_*.
+## Vines are 0 (grown between hosts afterwards, not ground-scattered).
+const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 26.0]
+## Candidates jitter by this fraction of their grid spacing.
+const JITTER: float = 0.45
+## Road coverage above this rejects a candidate (matches the succession MASK_MIN idea).
+const PATH_MASK_MAX: float = 0.05
+## Patch noise: a candidate inside a patch (noise above threshold) spawns at the
+## species' full density; outside it only a thin loner chance survives.
+const PATCH_THRESHOLD: float = 0.55
+const LONER_CHANCE_SCALE: float = 0.15
+## Patch size by cluster value: cluster 1.0 = tight thickets, 0.0 = broad drifts.
+const PATCH_SIZE_NEAR: float = 18.0
+const PATCH_SIZE_FAR: float = 60.0
+
+## Urban street props for urban biomes (City): sparse, fixed-size, non-harvestable.
+const URBAN_PROPS: Array[StringName] = [&"lantern_post", &"barrel", &"bench", &"market_stall"]
+const URBAN_SPACING: float = 30.0
+const URBAN_CHANCE: float = 0.22
+## Layer tag for urban prop rows (no growth, no harvest — plain decor).
+const LAYER_URBAN_PROP: int = -1
+
+## Per-species patch-noise cache (seed × species → FastNoiseLite).
+static var _patch_noise: Dictionary = {}
+
+
+## Generates the scatter rows for chunk (cx, cz) of `chunk_size` world units:
+##   {asset_id: StringName, layer: int, pos: Vector3 (y = 0), units: int}
+## Deterministic for (seed_value, cx, cz); rows never depend on neighbouring chunks.
+static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (seed_value * 73856093) ^ (cx * 19349663) ^ (cz * 83492791)
+	var origin_x: float = float(cx) * chunk_size
+	var origin_z: float = float(cz) * chunk_size
+
+	for layer in range(ZoneProfiles.LAYER_COUNT):
+		if layer == ZoneProfiles.LAYER_VINES:
+			continue
+		var spacing: float = LAYER_SPACINGS[layer] if layer < LAYER_SPACINGS.size() else 0.0
+		if spacing <= 0.0:
+			continue
+		var steps: int = int(chunk_size / spacing)
+		for ix in range(steps):
+			for iz in range(steps):
+				if rows.size() >= CHUNK_CAP:
+					return rows
+				var x: float = origin_x + (float(ix) + 0.5) * spacing + rng.randf_range(-1.0, 1.0) * spacing * JITTER
+				var z: float = origin_z + (float(iz) + 0.5) * spacing + rng.randf_range(-1.0, 1.0) * spacing * JITTER
+				# Nothing spawns on the roads — vegetation and minerals alike.
+				if RoadNetwork.path_mask_at(seed_value, x, z) > PATH_MASK_MAX:
+					continue
+				var biome: int = BiomeMap.biome_at(seed_value, x, z)
+				var entry: Dictionary = _pick_species(rng, ZoneProfiles.layer_entries(biome, layer))
+				if entry.is_empty():
+					continue
+				var sid: StringName = StringName(entry.get("asset_id", &""))
+				var density: float = float(entry.get("density", 0.5))
+				var cluster: float = float(entry.get("cluster", 0.5))
+				# Patchiness stands in for succession clustering: dense inside a
+				# species' patches, the odd loner outside them.
+				var inside_patch: bool = _patch_value(seed_value, sid, cluster, x, z) > PATCH_THRESHOLD
+				var chance: float = density if inside_patch else density * LONER_CHANCE_SCALE
+				if rng.randf() > chance:
+					continue
+				rows.append({
+					"asset_id": sid,
+					"layer": layer,
+					"pos": Vector3(x, 0.0, z),
+					"units": _roll_units(rng, layer, biome),
+				})
+
+	_append_urban_props(rows, rng, seed_value, origin_x, origin_z, chunk_size)
+	return rows
+
+
+## Mature-biased growth roll (the best of two draws ≈ what the fast-forward produces),
+## with the biome's tree_mature_chance forcing fully grown tall trees (Ancient Forest).
+static func _roll_units(rng: RandomNumberGenerator, layer: int, biome: int) -> int:
+	if layer == ZoneProfiles.LAYER_TALL_TREES \
+			and rng.randf() < BiomeData.tree_mature_chance(biome):
+		return SceneAssetRegistry.GROWTH_UNITS_MAX
+	var a: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+	var b: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+	return maxi(a, b)
+
+
+## Weighted species pick from a layer table ({} when the table is empty) — the same
+## normalised-weight selection the succession sim uses.
+static func _pick_species(rng: RandomNumberGenerator, entries: Array) -> Dictionary:
+	if entries.is_empty():
+		return {}
+	var total: float = 0.0
+	for entry: Dictionary in entries:
+		total += maxf(0.0, float(entry.get("weight", 1.0)))
+	if total <= 0.0:
+		return {}
+	var r: float = rng.randf() * total
+	for entry: Dictionary in entries:
+		r -= maxf(0.0, float(entry.get("weight", 1.0)))
+		if r <= 0.0:
+			return entry
+	return entries[entries.size() - 1]
+
+
+## The species' patch-noise value (0–1) at (x, z). One cached noise per species; the
+## species' cluster value sets the patch size (frequency), so berry thickets clump
+## tight while lone trees drift over broad patches.
+static func _patch_value(seed_value: int, sid: StringName, cluster: float, x: float, z: float) -> float:
+	var key: String = "%d_%s" % [seed_value, String(sid)]
+	var noise: FastNoiseLite = _patch_noise.get(key)
+	if noise == null:
+		noise = FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		noise.seed = seed_value ^ String(sid).hash()
+		noise.frequency = 1.0 / lerpf(PATCH_SIZE_FAR, PATCH_SIZE_NEAR, clampf(cluster, 0.0, 1.0))
+		_patch_noise[key] = noise
+	return noise.get_noise_2d(x, z) * 0.5 + 0.5
+
+
+## Sparse street props for urban biomes (the City's "sparse urban patches"): a coarse
+## jittered grid, skipping roads, only where the candidate lands in an urban biome.
+static func _append_urban_props(rows: Array[Dictionary], rng: RandomNumberGenerator,
+		seed_value: int, origin_x: float, origin_z: float, chunk_size: float) -> void:
+	var steps: int = int(chunk_size / URBAN_SPACING)
+	for ix in range(steps):
+		for iz in range(steps):
+			if rows.size() >= CHUNK_CAP:
+				return
+			var x: float = origin_x + (float(ix) + 0.5) * URBAN_SPACING + rng.randf_range(-1.0, 1.0) * URBAN_SPACING * JITTER
+			var z: float = origin_z + (float(iz) + 0.5) * URBAN_SPACING + rng.randf_range(-1.0, 1.0) * URBAN_SPACING * JITTER
+			var roll: float = rng.randf()
+			var pick: int = rng.randi() % URBAN_PROPS.size()
+			if roll > URBAN_CHANCE:
+				continue
+			if RoadNetwork.path_mask_at(seed_value, x, z) > PATH_MASK_MAX:
+				continue
+			var biome: int = BiomeMap.biome_at(seed_value, x, z)
+			if not bool(BiomeData.params(biome).get("urban", false)):
+				continue
+			rows.append({
+				"asset_id": URBAN_PROPS[pick],
+				"layer": LAYER_URBAN_PROP,
+				"pos": Vector3(x, 0.0, z),
+				"units": 2,
+			})

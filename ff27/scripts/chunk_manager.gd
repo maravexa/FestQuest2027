@@ -1,0 +1,352 @@
+## ChunkManager — streams the infinite biome map as square terrain chunks around the
+## player: build ahead, free behind, never hold more than a small window.
+##
+## Each chunk is fully deterministic from (seed, chunk coords): a terrain mesh built
+## from the pure BiomeMap height/colour functions (heights are sampled on a grid with
+## a one-vertex margin, so border vertices AND their finite-difference normals match
+## the neighbouring chunk exactly — seamless by construction), a trimesh collision
+## mirroring it, the ChunkScatter rows (vegetation + minerals + urban props), chunk-
+## local vine links, and any region dungeon portals that land inside the chunk.
+##
+## Budget: ≤ (2·LOAD_RADIUS+1)² live chunks × ChunkScatter.CHUNK_CAP scattered
+## instances, every one distance-culled at VEG range so the fog hides the pop, and one
+## terrain mesh + one collision body per chunk. One chunk is built per frame from a
+## distance-sorted queue (the ring around the spawn builds synchronously in _ready so
+## the player never falls through unloaded ground).
+##
+## v1 limitations (by design, documented in docs/FESTQUEST_2027.md): chunks regenerate
+## on revisit — harvested objects, build placements and runtime growth are not
+## persisted here, and there is no live VegetationGrowth ticking (the scatter spawns
+## age-varied instead).
+class_name ChunkManager
+extends Node3D
+
+const CHUNK_SIZE: float = 192.0
+const CHUNK_RES: int = 24
+## Chunks are loaded within this ring around the player's chunk and freed beyond the
+## unload ring (the gap stops thrashing at borders). 2 rings ⇒ ≤ 25 live chunks; the
+## 200-unit vegetation cull range sits inside 1.5 chunks, so pops hide in the fog.
+const LOAD_RADIUS: int = 2
+const UNLOAD_RADIUS: int = 3
+const BUILDS_PER_FRAME: int = 1
+## Rings built synchronously before the player first moves (spawn safety).
+const INITIAL_SYNC_RADIUS: int = 1
+
+const GROUND_CLEARANCE: float = 2.5
+const MAX_VINES_PER_CHUNK: int = 3
+const VINE_HOST_REACH: float = 18.0
+
+## Ground colour treatment (mirrors the finite map's paint pass).
+const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
+const SNOW_START: float = 70.0
+const SNOW_SPAN: float = 25.0
+const ROCK_COLOR: Color = Color(0.45, 0.43, 0.4)
+const PATH_COLOR: Color = Color(0.55, 0.45, 0.3)
+const PATH_PAINT_STRENGTH: float = 0.85
+
+const TERRAIN_MATERIAL: Material = preload("res://ff27/materials/toon_terrain.tres")
+const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
+const VINE_LINK_SCENE: PackedScene = preload("res://ff27/scenes/props/vine_link.tscn")
+
+## The infinite map's generation seed. Set by InfiniteMap before children ready.
+var seed_value: int = 0
+
+var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
+var _build_queue: Array[Vector2i] = []
+var _scene_cache: Dictionary = {}     # res path -> PackedScene
+
+
+func _ready() -> void:
+	# The spawn ring must exist before the player's first physics frame.
+	for cz in range(-INITIAL_SYNC_RADIUS, INITIAL_SYNC_RADIUS + 1):
+		for cx in range(-INITIAL_SYNC_RADIUS, INITIAL_SYNC_RADIUS + 1):
+			_build_chunk(Vector2i(cx, cz))
+
+
+func _physics_process(_delta: float) -> void:
+	var player: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
+	if player == null:
+		return
+	var center: Vector2i = _chunk_of(player.global_position)
+	_refresh_queue(center)
+	for _i in range(BUILDS_PER_FRAME):
+		if _build_queue.is_empty():
+			break
+		_build_chunk(_build_queue.pop_front())
+	_unload_far_chunks(center)
+
+
+static func _chunk_of(pos: Vector3) -> Vector2i:
+	return Vector2i(int(floor(pos.x / CHUNK_SIZE)), int(floor(pos.z / CHUNK_SIZE)))
+
+
+## Queues every missing chunk inside the load ring, nearest first.
+func _refresh_queue(center: Vector2i) -> void:
+	_build_queue.clear()
+	for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
+		for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
+			var coords: Vector2i = center + Vector2i(dx, dz)
+			if not _chunks.has(coords):
+				_build_queue.append(coords)
+	var c: Vector2i = center
+	_build_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (a - c).length_squared() < (b - c).length_squared())
+
+
+func _unload_far_chunks(center: Vector2i) -> void:
+	var stale: Array = []
+	for coords: Vector2i in _chunks:
+		var d: Vector2i = coords - center
+		if absi(d.x) > UNLOAD_RADIUS or absi(d.y) > UNLOAD_RADIUS:
+			stale.append(coords)
+	for coords: Vector2i in stale:
+		_chunks[coords].queue_free()
+		_chunks.erase(coords)
+
+
+# ── Chunk construction ───────────────────────────────────────────────────────────
+
+func _build_chunk(coords: Vector2i) -> void:
+	if _chunks.has(coords):
+		return
+	var chunk: Node3D = Node3D.new()
+	chunk.name = "Chunk_%d_%d" % [coords.x, coords.y]
+	add_child(chunk)
+	_chunks[coords] = chunk
+	_build_terrain(chunk, coords)
+	_build_scatter(chunk, coords)
+	_build_portals(chunk, coords)
+
+
+## Builds the chunk's ground mesh + trimesh collision. Heights are sampled on a grid
+## with a one-vertex margin so border normals use the same neighbour heights the
+## adjacent chunk sees — vertices and shading both line up across the seam.
+func _build_terrain(chunk: Node3D, coords: Vector2i) -> void:
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var spacing: float = CHUNK_SIZE / float(CHUNK_RES)
+	var grid_side: int = CHUNK_RES + 3  # vertices + 1 margin on each side
+	var verts_per_side: int = CHUNK_RES + 1
+
+	# Heights over the margin grid (index [gz * grid_side + gx], grid index 1 = chunk
+	# vertex 0), and colours for the interior vertices.
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	heights.resize(grid_side * grid_side)
+	var colors: PackedColorArray = PackedColorArray()
+	colors.resize(verts_per_side * verts_per_side)
+	for gz in range(grid_side):
+		for gx in range(grid_side):
+			var x: float = origin_x + float(gx - 1) * spacing
+			var z: float = origin_z + float(gz - 1) * spacing
+			var weights: Dictionary = BiomeMap.biome_weights_at(seed_value, x, z)
+			heights[gz * grid_side + gx] = BiomeMap._height_for_weights(seed_value, x, z, weights)
+			if gx >= 1 and gx <= CHUNK_RES + 1 and gz >= 1 and gz <= CHUNK_RES + 1:
+				colors[(gz - 1) * verts_per_side + (gx - 1)] = BiomeMap._color_for_weights(weights)
+
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(verts_per_side):
+		for ix in range(verts_per_side):
+			var gx: int = ix + 1
+			var gz: int = iz + 1
+			var x: float = origin_x + float(ix) * spacing
+			var z: float = origin_z + float(iz) * spacing
+			var h: float = heights[gz * grid_side + gx]
+			# Central-difference normal from the margin grid — identical for the
+			# matching border vertex of the neighbouring chunk.
+			var dhdx: float = (heights[gz * grid_side + gx + 1] - heights[gz * grid_side + gx - 1]) / (2.0 * spacing)
+			var dhdz: float = (heights[(gz + 1) * grid_side + gx] - heights[(gz - 1) * grid_side + gx]) / (2.0 * spacing)
+			var normal: Vector3 = Vector3(-dhdx, 1.0, -dhdz).normalized()
+			st.set_color(_treated_color(colors[iz * verts_per_side + ix], h, normal, x, z))
+			st.set_normal(normal)
+			st.add_vertex(Vector3(x, h, z))
+	# Two clockwise-wound triangles per quad (Godot front face = clockwise).
+	for iz in range(CHUNK_RES):
+		for ix in range(CHUNK_RES):
+			var a: int = iz * verts_per_side + ix
+			var b: int = a + 1
+			var c: int = (iz + 1) * verts_per_side + ix
+			var d: int = c + 1
+			st.add_index(a)
+			st.add_index(b)
+			st.add_index(d)
+			st.add_index(a)
+			st.add_index(d)
+			st.add_index(c)
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, TERRAIN_MATERIAL)
+
+	var mesh_instance: MeshInstance3D = MeshInstance3D.new()
+	mesh_instance.name = "Ground"
+	mesh_instance.mesh = mesh
+	mesh_instance.add_to_group(ProfilerGroups.TERRAIN)
+	chunk.add_child(mesh_instance)
+
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = "GroundBody"
+	var col: CollisionShape3D = CollisionShape3D.new()
+	col.shape = mesh.create_trimesh_shape()
+	body.add_child(col)
+	chunk.add_child(body)
+
+
+## Slope rock + altitude snow + road dirt over the blended biome colour — the same
+## treatment the finite map paints, driven by pure world-position inputs.
+func _treated_color(base: Color, height: float, normal: Vector3, x: float, z: float) -> Color:
+	var c: Color = base
+	var slope: float = 1.0 - normal.y
+	if slope > 0.18:
+		c = c.lerp(ROCK_COLOR, clampf((slope - 0.18) / 0.2, 0.0, 1.0) * 0.8)
+	if height > SNOW_START:
+		c = c.lerp(SNOW_COLOR, clampf((height - SNOW_START) / SNOW_SPAN, 0.0, 1.0))
+	var path: float = RoadNetwork.path_mask_at(seed_value, x, z)
+	if path > 0.0:
+		c = c.lerp(PATH_COLOR, path * PATH_PAINT_STRENGTH)
+	return c
+
+
+# ── Scatter ──────────────────────────────────────────────────────────────────────
+
+func _build_scatter(chunk: Node3D, coords: Vector2i) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (seed_value * 16777619) ^ (coords.x * 19349663) ^ (coords.y * 83492791)
+	var rows: Array[Dictionary] = ChunkScatter.generate(seed_value, coords.x, coords.y, CHUNK_SIZE)
+	var hosts: Array[Node3D] = []
+	for row: Dictionary in rows:
+		var inst: Node3D = _spawn_row(chunk, row, rng)
+		if inst == null:
+			continue
+		var layer: int = int(row.layer)
+		if layer >= ZoneProfiles.LAYER_TALL_TREES and layer <= ZoneProfiles.LAYER_BUSHES \
+				and int(row.units) >= VineSystem.HOST_MIN_UNITS:
+			hosts.append(inst)
+	_build_vines(chunk, hosts, rng)
+
+
+## Spawns one scatter row, mirroring WorldBuilder._spawn_vegetation: registry scene,
+## growth scale + metas, harvest/yield stamping, rock dressing, culling, profiler tag.
+func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator) -> Node3D:
+	var asset_id: StringName = StringName(row.asset_id)
+	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
+	if entry.is_empty() or not entry.has("scene"):
+		push_warning("ChunkManager: scatter asset '%s' has no scene" % String(asset_id))
+		return null
+	var scene: PackedScene = _load_scene(String(entry.scene))
+	if scene == null:
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	var pos: Vector3 = row.pos
+	pos.y = BiomeMap.height_at(seed_value, pos.x, pos.z)
+	inst.rotation.y = rng.randf() * TAU
+	var layer: int = int(row.layer)
+	var base_scale: float = float(entry.get("scale", 1.0))
+	if layer >= 0:
+		var growth_mult: float = SceneAssetRegistry.growth_mult_for(int(row.units))
+		var s: float = base_scale * growth_mult
+		inst.scale = Vector3(s, s, s)
+		inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
+		inst.set_meta(SceneAssetRegistry.VEG_ASSET_META, asset_id)
+		inst.set_meta(SceneAssetRegistry.VEG_LAYER_META, layer)
+	else:
+		inst.scale = Vector3.ONE * base_scale
+	var harvest: StringName = StringName(entry.get("harvest", &""))
+	if harvest != &"":
+		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+	var yield_override: String = String(entry.get("yield_item", ""))
+	if yield_override != "":
+		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
+	inst.position = pos
+	RockMeshBuilder.dress(inst, entry)
+	WorldBuilder.apply_distance_culling(inst, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	inst.add_to_group(ProfilerGroups.VEGETATION if layer >= 0 else ProfilerGroups.PROPS)
+	chunk.add_child(inst)
+	return inst
+
+
+## Pre-grown vine links between qualifying hosts inside the chunk (no live VineSystem
+## here — the scatter ships established vines instead). The biome at the link midpoint
+## decides the grape variety, exactly like the finite map.
+func _build_vines(chunk: Node3D, hosts: Array[Node3D], rng: RandomNumberGenerator) -> void:
+	var created: int = 0
+	for i in range(hosts.size()):
+		if created >= MAX_VINES_PER_CHUNK:
+			return
+		if rng.randf() > 0.35:
+			continue
+		var host: Node3D = hosts[i]
+		var partner: Node3D = null
+		var best_sq: float = VINE_HOST_REACH * VINE_HOST_REACH
+		for j in range(hosts.size()):
+			if j == i:
+				continue
+			var d_sq: float = host.position.distance_squared_to(hosts[j].position)
+			if d_sq < best_sq:
+				best_sq = d_sq
+				partner = hosts[j]
+		if partner == null:
+			continue
+		var link: VineLink = VINE_LINK_SCENE.instantiate() as VineLink
+		if link == null:
+			return
+		var mid: Vector3 = (host.position + partner.position) * 0.5
+		link.grape_item = BiomeData.grape_item(BiomeMap.biome_at(seed_value, mid.x, mid.z))
+		chunk.add_child(link)
+		link.set_level(rng.randi_range(1, SceneAssetRegistry.GROWTH_UNITS_MAX))
+		link.set_endpoints(_vine_anchor(host), _vine_anchor(partner))
+		WorldBuilder.apply_distance_culling(link, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+		link.add_to_group(ProfilerGroups.VEGETATION)
+		created += 1
+
+
+## A host's vine anchor: a little over half way up its visual bounds, like VineSystem.
+func _vine_anchor(host: Node3D) -> Vector3:
+	var top: float = 0.0
+	for mi: Node in host.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance: MeshInstance3D = mi as MeshInstance3D
+		if mesh_instance and mesh_instance.mesh:
+			top = maxf(top, mesh_instance.position.y + mesh_instance.mesh.get_aabb().end.y)
+	return host.position + Vector3(0.0, maxf(0.6, top * host.scale.y * 0.55), 0.0)
+
+
+# ── Dungeon portals ──────────────────────────────────────────────────────────────
+
+## Drops any region portals whose position lands inside this chunk. Regions are far
+## larger than chunks, so checking the chunk's region and its neighbours covers every
+## portal that could fall here; the inside-bounds test keeps each portal owned by
+## exactly one chunk.
+func _build_portals(chunk: Node3D, coords: Vector2i) -> void:
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var center_region: Vector2i = RoadNetwork.region_of(origin_x + CHUNK_SIZE * 0.5, origin_z + CHUNK_SIZE * 0.5)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var rx: int = center_region.x + dx
+			var rz: int = center_region.y + dz
+			var pos: Vector2 = RoadNetwork.portal_in_region(seed_value, rx, rz)
+			if pos == Vector2.INF:
+				continue
+			if pos.x < origin_x or pos.x >= origin_x + CHUNK_SIZE \
+					or pos.y < origin_z or pos.y >= origin_z + CHUNK_SIZE:
+				continue
+			var portal: Portal = PORTAL_SCENE.instantiate() as Portal
+			if portal == null:
+				continue
+			portal.target_map_id = ProceduralMapRegistry.make_infinite_dungeon_id(
+				seed_value, RoadNetwork.portal_dungeon_index(rx, rz))
+			portal.target_spawn = &"DefaultSpawn"
+			chunk.add_child(portal)
+			portal.position = Vector3(pos.x,
+				BiomeMap.height_at(seed_value, pos.x, pos.y) + GROUND_CLEARANCE, pos.y)
+
+
+func _load_scene(path: String) -> PackedScene:
+	if _scene_cache.has(path):
+		return _scene_cache[path]
+	var scene: PackedScene = load(path) as PackedScene
+	if scene == null:
+		push_warning("ChunkManager: could not load scene " + path)
+		return null
+	_scene_cache[path] = scene
+	return scene
