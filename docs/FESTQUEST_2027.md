@@ -76,6 +76,12 @@ map that reuses the same terrain/world-builder but supplies a **code-built recol
 `MapDefinition`** (teal ground) so the swap is unmistakable, with a portal back to `festival`.
 Walk through a ring to swap; the HUD, compass, day/night, and player controller stay synced.
 
+A **red variant** (`scenes/portal_red.tscn`, registry id `portal_red`) sets `Portal.intra_map`:
+instead of routing to another map it **teleports the player to `target_spawn` on the current
+map** (`OverworldMap.get_spawn`, so it accepts authored SpawnPoints children and hand-placed
+SpawnMarkers; empty = the default spawn) — no reload, no map swap. In build mode the red
+portal's destination chooser lists only this map's spawn points.
+
 ### Legacy script layout
 
 ```
@@ -101,8 +107,8 @@ CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement r
 Three camera modes form a playlist cycled with **V** (`toggle_camera_mode` input action): **Orbit → RTS → Birds-eye → Orbit**.
 
 - **Orbit** (default): the third-person hybrid camera described above — free mouse-look with pitch clamping, scroll-zoom, and auto-center after sustained steady movement.
-- **RTS / isometric**: a fixed overhead angle (`RTS_PITCH = -45°`) pulled wide (`RTS_DISTANCE = 24m`), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works. Auto-center is disabled.
-- **Birds-eye (full map)**: a map-locked, straight-down (`BIRDS_EYE_PITCH = -90°`) **orthographic** camera for large-scale terraforming. Unlike the two follow-cam modes it does **not** follow the player — `_apply_birds_eye_camera` (run each physics frame) parks it `BIRDS_EYE_ALTITUDE` (1000m) above the centre of the world and sets the orthographic span so the entire terrain is framed at once (`BIRDS_EYE_SIZE_FULL = TerrainGenerator.WORLD_SIZE × 1.15`). The straight-down ortho projection makes the build cursor's downward ray map 1:1 onto world X/Z, so build-mode sculpting reaches anywhere on the map without flying around. Scroll-zoom tightens/widens the span (`_birds_eye_size`, clamped `BIRDS_EYE_SIZE_MIN`..`BIRDS_EYE_SIZE_FULL`) to inspect a region; mouse-look is suspended. The player can still walk/fly underneath the locked view.
+- **RTS / isometric**: a fixed overhead angle (`RTS_PITCH = -45°`) pulled wide (`RTS_DISTANCE = 24m` on entry), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works, multiplicatively (`RTS_ZOOM_FACTOR`) against its own wide clamps (`RTS_DISTANCE_MIN = 1m` … `RTS_DISTANCE_MAX = 600m`) so the view reaches both a tight close-up and a most-of-the-map survey. Auto-center is disabled.
+- **Birds-eye (full map)**: a map-locked, straight-down (`BIRDS_EYE_PITCH = -90°`) **orthographic** camera for large-scale terraforming. Unlike the two follow-cam modes it does **not** follow the player — `_apply_birds_eye_camera` (run each physics frame) parks it `BIRDS_EYE_ALTITUDE` (1000m) above the centre of the world and sets the orthographic span so the entire terrain is framed at once (`BIRDS_EYE_SIZE_FULL = TerrainGenerator.WORLD_SIZE × 1.15`). The straight-down ortho projection makes the build cursor's downward ray map 1:1 onto world X/Z, so build-mode sculpting reaches anywhere on the map without flying around. Scroll-zoom tightens/widens the span multiplicatively (`BIRDS_EYE_ZOOM_FACTOR`, clamped `BIRDS_EYE_SIZE_MIN = 10`..`BIRDS_EYE_SIZE_FULL`) — close enough to inspect single props; mouse-look is suspended. The player can still walk/fly underneath the locked view.
 
 The **camera_rotate_left** / **camera_rotate_right** actions orbit the camera left / right around the player at a steady rate while held (`_apply_keyboard_camera_rotation`, `CAMERA_KEY_ROTATE_SPEED` rad/sec) — a keyboard alternative to mouse-look that works in the orbit and RTS views (it is the only way to turn the otherwise mouse-look-suppressed RTS camera; the map-locked birds-eye view ignores it). They **ship unbound**: the old hard-wired **Q/E** collided with Interact (E) and the CyberGIRL tab keys (Q/E), so the player opts in by binding them in the pause menu's Controls panel (see below). A left-rotate matches a left-drag (increasing gimbal yaw), a right-rotate a right-drag; a keyboard turn defers auto-center just as mouse-look does. Build mode is excluded (it runs its own MIDDLE-drag look and reserves keys for fly controls).
 
@@ -206,12 +212,16 @@ overridden per-map via `MapDefinition.vegetation_tables`) defines *what*.
   brush is selected a translucent green **overlay** (`TerrainGenerator`'s `VegetationOverlay`,
   alpha = mask) shows the painted layer. The scattered vegetation is **regenerated once per
   brush stroke** (on mouse-release / tool-switch / build-mode exit), not every frame.
-- **The scatter.** `_build_vegetation()` tries candidates on a jittered grid; each survives
-  only where the mask permits (the mask value acts as a spawn probability so painted edges
-  thin out) and off the path corridors, then picks a species from the local zone's table.
-  Every spawn gets a **random size** between `VEG_SCALE_MIN`/`VEG_SCALE_MAX` (varying ages) and
-  is stamped with its harvest kind, so the axe/pickaxe and the Delete tool treat it like any
-  scenery. It is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so
+- **The scatter.** `_build_vegetation()` tries candidates on a dense jittered grid
+  (`VEG_SPACING = 0.7` world units × `WORLD_SCALE`); each survives only where the mask permits
+  (the mask value acts as a spawn probability so painted edges thin out) and off the path
+  corridors, then picks a species from the local zone's table. Every spawn gets a **random
+  whole growth-unit size** (`SceneAssetRegistry`: 1 unit = 50% scale … 5 units = 250%, so the
+  size disparity reads at a glance and IS the harvest yield) and is stamped with its harvest
+  kind, so the axe/pickaxe and the Delete tool treat it like any scenery. `VegetationGrowth`
+  advances every plant one unit — and sprouts fresh 1-unit plants — twice per day/night cycle,
+  integrating `DayNightCycle.time_changed` so the time controls (speed / skips / pause) drive
+  growth too. It is deterministic for a given mask (dedicated `_veg_rng`), scattered **last** so
   its build-order ids occupy the tail of the range — a regeneration only reshuffles that tail,
   leaving every other object's id (and thus persisted deletions) stable.
 - **Persistence.** The mask round-trips through the same build-layout pipeline as the sculpt
@@ -274,9 +284,9 @@ The **Terrain** tab also includes a **Delete** tool (shown as a red X icon) for 
 The **Terrain** tab also includes two **harvest** tools — **Harvest Wood** (an axe icon) and **Harvest Stone** (a pickaxe icon). They behave like the Delete tool — no scene, no ghost, hover-highlight-then-click on the object under the cursor — but instead of merely removing the object they *gather a resource* from it, and they only act on a matching kind of object.
 
 - **Harvestable kinds.** Every harvestable object carries a `harvest_kind` meta (`SceneAssetRegistry.HARVEST_KIND_META`) recording whether it yields **wood** or **stone**. `WorldBuilder` stamps it on the scenery it scatters (trees + bushes → wood, rocks → stone) and `BuildModeController._stamp_harvest_kind()` stamps it on hand-placed props from the catalogue entry's `harvest` field, so both classify uniformly. Trees, bushes (plain, thorn and berry) chop as **wood**; rocks mine as **stone**. Other props carry no `harvest_kind` and can't be harvested.
-- **Matching only.** Each harvest tool entry carries its own `harvest` kind plus a `yield_item` / `yield_amount`. `_harvest_target_under_cursor(kind)` resolves the deletable object under the cursor (reusing `_deletable_root()`) but returns it only when its `harvest_kind` matches the tool's — so the axe ignores rocks and the pickaxe ignores trees/bushes. A non-matching object isn't highlighted, which doubles as a "wrong tool" affordance.
-- **Highlight.** Matching objects are tinted with a **translucent green** highlight (`_harvest_material`, alpha `Color(0.3, 1, 0.4, 0.5)`) rather than the delete tool's red, so harvesting reads distinctly from deletion. `_active_highlight_material()` picks the colour by tool.
-- **Left-click** removes the object (via the shared `_remove_target()`, so scenery removals persist exactly like Delete's) **and** grants `yield_amount` of `yield_item` to the inventory (`InventoryManager.add_item`). Both axe and pickaxe yield **2** items per object (`wood` / `stone`, defined in `ItemDatabase`). A green **"+N Item" toast** (`_flash_harvest`) flashes on the build HUD on each successful harvest.
+- **Matching only.** Each harvest tool entry carries its own `harvest` kind plus a `yield_item`. `_harvest_target_under_cursor(kind)` resolves the deletable object under the cursor (reusing `_deletable_root()`) but returns it only when its `harvest_kind` matches the tool's — so the axe ignores rocks and the pickaxe ignores trees/bushes. A non-matching object isn't highlighted, which doubles as a "wrong tool" affordance.
+- **Highlight + preview.** Matching objects are tinted with a **translucent green** highlight (`_harvest_material`, alpha `Color(0.3, 1, 0.4, 0.5)`) rather than the delete tool's red, so harvesting reads distinctly from deletion. `_active_highlight_material()` picks the colour by tool. While hovering, the build status line **previews the exact yield** ("Left-click harvests +N Wood").
+- **Left-click** removes the object (via the shared `_remove_target()`, so scenery removals persist exactly like Delete's) **and** grants the object's **growth-unit count** of `yield_item` to the inventory (`InventoryManager.add_item`) — 50% scale = 1 unit … 250% = 5, exactly the previewed amount. A green **"+N Item" toast** (`_flash_harvest`) flashes on the build HUD on each successful harvest.
 - Because harvesting routes removal through the same `_deleted_world_ids` bookkeeping as Delete, harvesting a piece of `WorldBuilder` scenery persists through "Save to Core" the same way a deletion does.
 
 ## Procedural NPC Spawning

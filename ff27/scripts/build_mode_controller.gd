@@ -101,13 +101,14 @@ const PLACE_ROTATE_FINE_DEG: float = 5.0
 ## Terrain (and previously-placed props) live on physics layer 1 — the placement
 ## ray only cares about that layer.
 const TERRAIN_MASK: int = 1
-const THUMB_SIZE: int = 72
-const PALETTE_COLUMNS: int = 4
-## The palette's scrollable asset area is capped to this size so the whole menu can
-## stay compact: any tab with more cells than fit simply scrolls instead of forcing
-## the panel (and its minimum size) to grow to hold them all.
-const PALETTE_VIEW_WIDTH: int = 360
-const PALETTE_VIEW_HEIGHT: int = 280
+const THUMB_SIZE: int = 96
+const PALETTE_COLUMNS: int = 8
+## The palette's scrollable asset area is capped to this size: any tab with more cells than
+## fit simply scrolls instead of forcing the panel (and its minimum size) to grow to hold
+## them all. Sized to claim a good chunk of the 1920×1080 frame (roughly half of it once the
+## title / buttons / margins are added) without ever covering the whole screen.
+const PALETTE_VIEW_WIDTH: int = 920
+const PALETTE_VIEW_HEIGHT: int = 600
 
 ## Where hand-placed layouts are persisted, keyed by map id ("%s") so each map keeps its
 ## own placements. This lives in user:// so it survives game restarts (res:// is read-only
@@ -843,10 +844,9 @@ func _try_harvest() -> void:
 
 	var entry: Dictionary = ASSETS[_selected_index]
 	var item_id: String = String(entry.get("yield_item", ""))
-	var amount: int = int(entry.get("yield_amount", 2))
-	# Bigger vegetation yields more: scale the base amount by the target's growth multiplier
-	# (scattered plants) or its placement scale (hand-placed props).
-	amount = maxi(1, int(round(float(amount) * _growth_mult_of(target))))
+	# The yield IS the object's growth-unit count (50% scale = 1 unit … 250% = 5) — exactly
+	# the amount the hover status previewed.
+	var amount: int = SceneAssetRegistry.growth_units_for(_growth_mult_of(target))
 	if item_id != "" and amount > 0:
 		InventoryManager.add_item(item_id, amount)
 		_flash_harvest(amount, item_id)
@@ -864,7 +864,10 @@ func _remove_target(target: Node3D) -> void:
 	var world_id: int = -1
 	if target.has_meta(WorldBuilder.WORLD_OBJECT_ID_META):
 		world_id = int(target.get_meta(WorldBuilder.WORLD_OBJECT_ID_META))
-		_deleted_world_ids[world_id] = true
+		# Runtime-sprouted vegetation is stamped -1: removable like scenery, but never
+		# recorded — its positional id would mean a different object on the next launch.
+		if world_id >= 0:
+			_deleted_world_ids[world_id] = true
 	var to_world: bool = target.get_parent() == _world_builder
 	# WorldBuilder ids are positional (stamped by child index), so an undo must re-insert
 	# the node where it came from — record its index before detaching.
@@ -960,6 +963,10 @@ func _set_delete_hover(target: Node3D) -> void:
 	_delete_hover = target
 	if _delete_hover:
 		_apply_delete_highlight(_delete_hover)
+	# The harvest status line previews the hovered object's exact yield — refresh it as
+	# the hover target changes (including to nothing).
+	if _is_harvest(_selected_index):
+		_update_status()
 
 
 ## Stashes each mesh's current material_override and replaces it with the active tool's
@@ -1447,12 +1454,17 @@ func _stamp_harvest_kind(inst: Node3D, index: int) -> void:
 
 
 ## The per-placement config for the functional asset about to be placed: the pending
-## portal target (with a safe default), or the next free auto spawn name.
+## portal target (with a safe default), or the next free auto spawn name. The red portal's
+## map id is recorded for completeness but ignored at runtime (it teleports intra-map).
 func _functional_extra_for(index: int) -> Dictionary:
 	var id: StringName = StringName(ASSETS[index].id)
 	if id == &"portal":
 		if _pending_portal_target.is_empty():
 			return {"target_map_id": "festival", "target_spawn": ""}
+		return _pending_portal_target.duplicate()
+	if id == &"portal_red":
+		if _pending_portal_target.is_empty():
+			return {"target_map_id": String(_current_map_id()), "target_spawn": ""}
 		return _pending_portal_target.duplicate()
 	if id == &"spawn_marker":
 		return {"spawn_name": _next_spawn_name()}
@@ -2103,9 +2115,14 @@ func _on_asset_selected(index: int) -> void:
 	_palette_layer.visible = false
 	_rebuild_ghost()
 	_update_status()
-	# Selecting the portal asset opens its destination chooser before placing.
-	if _is_functional(index) and StringName(ASSETS[index].id) == &"portal":
-		_open_portal_target_panel()
+	# Selecting a portal asset opens its destination chooser before placing: any map (or
+	# spawn) for the blue inter-map portal, this map's spawn points for the red intra-map one.
+	if _is_functional(index):
+		match StringName(ASSETS[index].id):
+			&"portal":
+				_open_portal_target_panel()
+			&"portal_red":
+				_open_red_portal_target_panel()
 
 
 func _update_status() -> void:
@@ -2132,15 +2149,27 @@ func _update_status() -> void:
 	elif _is_delete(_selected_index):
 		_status_label.text = "DELETE  •  Hover an object (red)  •  Left-click: remove  •  Tab: palette  •  B: exit"
 	elif _is_harvest(_selected_index):
-		var what: String = "rock" if _harvest_kind_of(_selected_index) == SceneAssetRegistry.HARVEST_STONE else "tree or bush"
-		_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [String(ASSETS[_selected_index].name).to_upper(), what]
+		var tool_name: String = String(ASSETS[_selected_index].name).to_upper()
+		if _delete_hover and is_instance_valid(_delete_hover):
+			# Preview the exact yield of the hovered object: its growth-unit count.
+			var units: int = SceneAssetRegistry.growth_units_for(_growth_mult_of(_delete_hover))
+			var item: Dictionary = ItemDatabase.get_item(String(ASSETS[_selected_index].get("yield_item", "")))
+			_status_label.text = "%s  •  Left-click harvests +%d %s  •  Tab: palette  •  B: exit" % [tool_name, units, String(item.get("name", "items"))]
+		else:
+			var what: String = "rock" if _harvest_kind_of(_selected_index) == SceneAssetRegistry.HARVEST_STONE else "tree or bush"
+			_status_label.text = "%s  •  Hover a %s (green)  •  Left-click: harvest  •  Tab: palette  •  B: exit" % [tool_name, what]
 	else:
 		var name_text: String = ASSETS[_selected_index].name
-		if _is_functional(_selected_index) and StringName(ASSETS[_selected_index].id) == &"portal":
-			name_text += "  →  %s" % str(_pending_portal_target.get("target_map_id", "festival"))
-			var spawn_hint: String = str(_pending_portal_target.get("target_spawn", ""))
-			if spawn_hint != "":
-				name_text += " / " + spawn_hint
+		if _is_functional(_selected_index):
+			var fid: StringName = StringName(ASSETS[_selected_index].id)
+			if fid == &"portal":
+				name_text += "  →  %s" % str(_pending_portal_target.get("target_map_id", "festival"))
+				var spawn_hint: String = str(_pending_portal_target.get("target_spawn", ""))
+				if spawn_hint != "":
+					name_text += " / " + spawn_hint
+			elif fid == &"portal_red":
+				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
+				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
 		_status_label.text = "BUILD MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
 
 
@@ -2274,6 +2303,34 @@ func _open_portal_target_panel() -> void:
 		if marker:
 			var spawn: StringName = marker.spawn_name
 			_add_action_entry("→  This map — spawn point \"%s\"" % String(spawn),
+				func() -> void: _choose_portal_target(current, spawn))
+	_maps_list.add_child(HSeparator.new())
+	_add_action_entry("Cancel", _cancel_portal_target)
+
+	_maps_layer.visible = true
+
+
+## Opens the red (intra-map) portal's destination chooser: this map's default spawn, plus
+## any hand-placed spawn markers. Same panel chrome as the inter-map chooser, but no other
+## maps are offered — the red portal teleports within the map it stands on.
+func _open_red_portal_target_panel() -> void:
+	if _maps_layer == null:
+		return
+	_palette_layer.visible = false
+	# Drop any destination left over from the blue portal — it may point at another map.
+	_pending_portal_target = {}
+	_maps_title.text = "Red portal destination (this map)"
+	for child: Node in _maps_list.get_children():
+		child.queue_free()
+
+	var current: StringName = _current_map_id()
+	_add_action_entry("→  This map's default spawn",
+		func() -> void: _choose_portal_target(current, &""))
+	for node: Node in get_tree().get_nodes_in_group("spawn_marker"):
+		var marker: SpawnMarker = node as SpawnMarker
+		if marker:
+			var spawn: StringName = marker.spawn_name
+			_add_action_entry("→  Spawn point \"%s\"" % String(spawn),
 				func() -> void: _choose_portal_target(current, spawn))
 	_maps_list.add_child(HSeparator.new())
 	_add_action_entry("Cancel", _cancel_portal_target)

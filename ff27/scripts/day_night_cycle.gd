@@ -8,11 +8,28 @@ extends Node
 @export var cycle_duration: float = 600.0  ## Seconds for one full day (10 minutes).
 @export var start_time: float = 0.3  ## 0.0–1.0, start at morning (0.3 = mid-morning).
 @export var paused: bool = false
+## Time speed multiplier applied on top of cycle_duration: 2.0 makes the day pass twice as
+## fast, 0.5 at half speed. Drive it through set_time_scale (which clamps).
+@export var time_scale: float = 1.0
 
 var time_of_day: float = 0.3  ## 0.0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk.
 
 signal time_changed(time_of_day: float)
 signal phase_changed(phase_name: String)
+
+## Clamps for the time-speed multiplier (set_time_scale).
+const TIME_SCALE_MIN: float = 0.0625
+const TIME_SCALE_MAX: float = 32.0
+## In-game hours per full cycle, the unit skip_hours() works in.
+const HOURS_PER_CYCLE: float = 24.0
+## Skip-to targets (skip_to_phase): the sunrise, the mid-day sun, the sunset, and the
+## middle-of-the-night moon at its peak.
+const SKIP_TARGETS: Dictionary = {
+	&"morning": 0.25,
+	&"noon": 0.5,
+	&"evening": 0.75,
+	&"midnight": 0.0,
+}
 
 ## Node references — assigned in _ready from the scene tree.
 var sun_light: DirectionalLight3D
@@ -33,7 +50,7 @@ var _target_zone_fog_density_scale: float = 1.0
 
 ## DEBUG — remove before release
 var _fog_enabled: bool = true
-var _debug_time_presets: Array[float] = [0.25, 0.5, 0.75, 0.0]  # dawn, noon, dusk, midnight
+var _debug_skip_order: Array[StringName] = [&"morning", &"noon", &"evening", &"midnight"]
 var _debug_preset_idx: int = 0
 
 ## Phase keyframe structure.
@@ -165,9 +182,7 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		return
 
-	time_of_day += delta / cycle_duration
-	if time_of_day >= 1.0:
-		time_of_day -= 1.0
+	time_of_day = fposmod(time_of_day + delta * time_scale / cycle_duration, 1.0)
 
 	_update_sun()
 	_update_environment()
@@ -182,21 +197,79 @@ func _physics_process(delta: float) -> void:
 	time_changed.emit(time_of_day)
 
 
+# ── Time controls ────────────────────────────────────────────────────────────────
+#
+# The public API for manipulating game time, used by gameplay and exercised from the
+# DEBUG keys below: a speed multiplier, an hour skip, skip-to-phase presets, and pause.
+
+## Sets the time speed multiplier (clamped): 1.0 = normal, 2.0 = double speed, 0.5 = half.
+func set_time_scale(scale_value: float) -> void:
+	time_scale = clampf(scale_value, TIME_SCALE_MIN, TIME_SCALE_MAX)
+
+
+## Pauses / resumes the passage of time. The sun holds still, and so does anything that
+## integrates this cycle's time_changed signal (vegetation growth).
+func set_time_paused(value: bool) -> void:
+	paused = value
+
+
+func toggle_time_paused() -> void:
+	paused = not paused
+
+
+## Skips `hours` in-game hours forward (one full day/night cycle = HOURS_PER_CYCLE).
+## Non-positive values are ignored — time only moves forward. Note: time_changed only
+## carries a clock position, so listeners integrating elapsed time see a skip modulo one
+## day (a +24h skip lands on the same clock time and reads as zero elapsed).
+func skip_hours(hours: float) -> void:
+	if hours <= 0.0:
+		return
+	_jump_to(time_of_day + hours / HOURS_PER_CYCLE)
+
+
+## Jumps forward to a named time of day: &"morning" (the sunrise), &"noon" (mid-day),
+## &"evening" (the sunset) or &"midnight" (the moon's peak). Always lands on the NEXT
+## occurrence, so skipping to "morning" at noon rolls through the coming night.
+func skip_to_phase(phase: StringName) -> void:
+	if not SKIP_TARGETS.has(phase):
+		push_warning("DayNightCycle: unknown skip target '%s'" % String(phase))
+		return
+	_jump_to(SKIP_TARGETS[phase])
+
+
+## Lands the clock on `target` (wrapped into [0, 1)) and refreshes everything driven by it.
+## time_changed is emitted with the new time, so listeners that integrate elapsed time
+## (vegetation growth) see the skipped span as having passed rather than missing it.
+func _jump_to(target: float) -> void:
+	time_of_day = fposmod(target, 1.0)
+	_update_sun()
+	_update_environment()
+	_emit_phase_if_changed()
+	time_changed.emit(time_of_day)
+
+
 # DEBUG — remove before release
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_T:  # Cycle time presets: dawn, noon, dusk, midnight
-				time_of_day = _debug_time_presets[_debug_preset_idx]
-				_debug_preset_idx = (_debug_preset_idx + 1) % _debug_time_presets.size()
-				_update_sun()
-				_update_environment()
-				_emit_phase_if_changed()
-				time_changed.emit(time_of_day)
-				push_warning("DayNightCycle DEBUG: time jumped to %.2f (%s)" % [time_of_day, _get_phase_name()])
-			KEY_Y:  # Toggle cycle pause
-				paused = not paused
+			KEY_T:  # Skip to the next preset: morning, noon, evening, midnight
+				var phase: StringName = _debug_skip_order[_debug_preset_idx]
+				_debug_preset_idx = (_debug_preset_idx + 1) % _debug_skip_order.size()
+				skip_to_phase(phase)
+				push_warning("DayNightCycle DEBUG: skipped to %s (%.2f)" % [String(phase), time_of_day])
+			KEY_Y:  # Toggle time pause
+				toggle_time_paused()
 				push_warning("DayNightCycle DEBUG: paused = %s" % str(paused))
+			KEY_MINUS:  # Halve time speed
+				set_time_scale(time_scale * 0.5)
+				push_warning("DayNightCycle DEBUG: time_scale = %sx" % str(time_scale))
+			KEY_EQUAL:  # Double time speed
+				set_time_scale(time_scale * 2.0)
+				push_warning("DayNightCycle DEBUG: time_scale = %sx" % str(time_scale))
+			KEY_H:  # Skip 1 in-game hour forward (Shift: 6 hours)
+				var hours: float = 6.0 if event.shift_pressed else 1.0
+				skip_hours(hours)
+				push_warning("DayNightCycle DEBUG: skipped %.0fh to %.2f (%s)" % [hours, time_of_day, _get_phase_name()])
 			KEY_G:  # Toggle fog
 				_fog_enabled = not _fog_enabled
 				if world_env and world_env.environment:

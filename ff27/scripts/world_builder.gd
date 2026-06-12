@@ -42,14 +42,14 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator
 
 ## Vegetation scatter tuning. Candidates are tried on a jittered grid `VEG_SPACING` world
-## units apart; each spawns only where the terrain's painted vegetation mask says it may
-## (probabilistically, so painted edges thin out naturally). Sizes vary between the scale
-## bounds to read as vegetation of differing ages.
-const VEG_SPACING: float = 7.0          # * WORLD_SCALE — distance between scatter candidates
+## units apart (a tenth of the old 7.0 spacing — 100× the candidate density, so masked areas
+## read as thick growth instead of sparse dots); each spawns only where the terrain's painted
+## vegetation mask says it may (probabilistically, so painted edges thin out naturally).
+## Sizes vary across the whole growth-unit range (SceneAssetRegistry, 1–5 units = 50%–250%
+## scale) to read as different ages — and the size tells the player the exact harvest yield.
+const VEG_SPACING: float = 0.7          # * WORLD_SCALE — distance between scatter candidates
 const VEG_JITTER: float = 0.45          # fraction of spacing each candidate is randomly nudged
 const VEG_MASK_MIN: float = 0.05        # below this mask value a candidate is skipped outright
-const VEG_SCALE_MIN: float = 0.6        # smallest size multiplier (youngest growth)
-const VEG_SCALE_MAX: float = 1.5        # largest size multiplier (oldest growth)
 
 ## A dedicated RNG for vegetation, seeded independently of `_rng` so the deterministic
 ## vegetation layout never shifts when other (non-vegetation) placement counts change, and so
@@ -62,6 +62,12 @@ var _veg_nodes: Array[Node3D] = []
 ## Cache of loaded vegetation PackedScenes, keyed by res:// path, so a regeneration doesn't
 ## reload the same scene repeatedly.
 var _veg_scene_cache: Dictionary = {}
+
+## RNG for the vegetation that sprouts DURING play (VegetationGrowth asks for fresh 1-unit
+## plants twice per day/night cycle). Randomised, not seeded: runtime sprouts are ephemeral
+## ambience — they are never persisted, so they don't need the deterministic layout the
+## build-time scatter gets from _veg_rng.
+var _runtime_veg_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 ## Mushroom placement. Unlike vegetation (scattered en masse from the painted mask) mushrooms are
 ## placed ONE-per-zone like NPCs: one mushroom per cell, its species drawn from the cell's territory
@@ -100,6 +106,7 @@ func _ready() -> void:
 	# terrain and world builder travel together inside the map, so it survives the split.
 	add_to_group("world_builder")
 	_rng.seed = 42
+	_runtime_veg_rng.randomize()
 	_terrain = get_parent().get_node_or_null("TerrainGenerator")
 	# The growth ticker lives BESIDE this node (a sibling under the map root), never as a
 	# child — children carry positional build-order ids that an extra sibling would shift.
@@ -156,12 +163,20 @@ func is_world_built() -> bool:
 
 
 func _get_terrain_height(world_pos: Vector3) -> float:
+	# Sample the terrain's own deformed vertex grid rather than physics-raycasting for the
+	# ground. Physics layer 1 holds the props and harvestables as well as the terrain, so a
+	# downward ray could land on another object's collider — or, when re-anchoring a plant
+	# after a growth rescale, on the plant's OWN collider, seating its bottom at its previous
+	# top and ratcheting it upward pass after pass until it floated above the player's head.
+	# The vertex-grid sample is the ground plane by definition (base elevation + sculpt
+	# offsets, the exact data the rendered mesh is built from), so objects pin to it exactly.
+	if _terrain:
+		return _terrain.get_height_at(world_pos.x, world_pos.z)
+	# Fallback (no terrain sibling): raycast the world. The ray must start ABOVE the tallest
+	# terrain and end BELOW the lowest, or it begins underground on the elevated zones and
+	# misses entirely — falling back to the caller's y and leaving objects floating
+	# (buildings) or sunk (props).
 	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	# The ray must start ABOVE the tallest terrain and end BELOW the lowest, or it
-	# begins underground on the elevated zones and misses entirely — falling back to
-	# the caller's y and leaving objects floating (buildings) or sunk (props). Terrain
-	# spans y=0 to get_max_elevation() once HEIGHT_SCALE is applied, so derive the
-	# bounds from that with generous margins rather than hard-coding ±100.
 	var ray_top: float = ZoneData.get_max_elevation() + 100.0
 	var ray_bottom: float = -100.0
 	var ray_origin: Vector3 = Vector3(world_pos.x, ray_top, world_pos.z)
@@ -550,14 +565,56 @@ func _build_vegetation() -> void:
 			if table.is_empty():
 				continue
 			var asset_id: StringName = table[_veg_rng.randi() % table.size()]
-			_spawn_vegetation(asset_id, pos)
+			var units: int = _veg_rng.randi_range(
+				SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+			_spawn_vegetation(asset_id, pos, units, _veg_rng)
 
 
-## Instantiates one vegetation prop by catalogue id at `pos`, with a random yaw and a random
-## size between the scale bounds (varying ages), stamped with its harvest kind so the axe /
-## pickaxe treat it like any scenery. Added as a direct child of this node and tracked in
-## _veg_nodes so a regeneration can clear it.
-func _spawn_vegetation(asset_id: StringName, pos: Vector3) -> void:
+## Sprouts up to `count` fresh 1-unit plants at random mask-permitted spots, called by
+## VegetationGrowth twice per day/night cycle so harvested ground slowly re-greens. The
+## sprouts are runtime ambience, not part of the deterministic build-time scatter: they use
+## the randomised _runtime_veg_rng and are stamped with world-object id -1, which keeps them
+## harvestable / deletable in build mode without ever persisting a (positional, and therefore
+## meaningless next launch) deletion id. No-op before the initial world build finishes.
+func spawn_new_vegetation(count: int) -> void:
+	if _terrain == null or not _world_built or count <= 0:
+		return
+	var tables: Dictionary = ZoneData.vegetation_tables()
+	if tables.is_empty():
+		return
+	var world: float = TerrainGenerator.WORLD_SIZE
+	var sprouted: int = 0
+	# Random candidates may land outside the mask; allow a bounded number of misses so a
+	# sparsely-masked map never spins here.
+	var attempts: int = count * 12
+	while sprouted < count and attempts > 0:
+		attempts -= 1
+		var cx: float = _runtime_veg_rng.randf_range(0.0, world)
+		var cz: float = -_runtime_veg_rng.randf_range(0.0, world)
+		var mask: float = _terrain.sample_vegetation(cx, cz)
+		if mask <= VEG_MASK_MIN or _runtime_veg_rng.randf() > mask:
+			continue
+		var pos: Vector3 = Vector3(cx, 0.0, cz)
+		if _is_on_path_corridor(pos):
+			continue
+		var cell_id: int = ZoneData.get_cell_from_position(pos)
+		if cell_id == -1:
+			continue
+		var table: Array = tables.get(ZoneData.cells()[cell_id].territory, [])
+		if table.is_empty():
+			continue
+		var asset_id: StringName = table[_runtime_veg_rng.randi() % table.size()]
+		_spawn_vegetation(asset_id, pos, SceneAssetRegistry.GROWTH_UNITS_MIN, _runtime_veg_rng, true)
+		sprouted += 1
+
+
+## Instantiates one vegetation prop by catalogue id at `pos`, with a random yaw (from the
+## caller's `rng`) and a size of `growth_units` whole growth units (1 unit = 50% scale … 5 =
+## 250%), stamped with its harvest kind so the axe / pickaxe treat it like any scenery.
+## Added as a direct child of this node and tracked in _veg_nodes so a regeneration can clear
+## it. `ephemeral` marks a runtime sprout (see spawn_new_vegetation): it is stamped with
+## world-object id -1 immediately, since it spawns after _stamp_world_objects already ran.
+func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rng: RandomNumberGenerator, ephemeral: bool = false) -> void:
 	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
 	if entry.is_empty() or not entry.has("scene"):
 		push_warning("WorldBuilder: vegetation asset '%s' has no scene" % String(asset_id))
@@ -568,17 +625,19 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3) -> void:
 	var inst: Node3D = scene.instantiate() as Node3D
 	if inst == null:
 		return
-	inst.rotation.y = _veg_rng.randf() * TAU
+	inst.rotation.y = rng.randf() * TAU
 	var base_scale: float = float(entry.get("scale", 1.0))
-	# The starting size doubles as the plant's age: VegetationGrowth advances it toward
-	# VEG_SCALE_MAX over time, and harvest yields scale with it (bigger gives more).
-	var growth_mult: float = _veg_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	# The starting size doubles as the plant's age: VegetationGrowth advances it one unit at
+	# a time toward GROWTH_UNITS_MAX, and the harvest yield IS the unit count.
+	var growth_mult: float = SceneAssetRegistry.growth_mult_for(growth_units)
 	var s: float = base_scale * growth_mult
 	inst.scale = Vector3(s, s, s)
 	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+	if ephemeral:
+		inst.set_meta(WORLD_OBJECT_ID_META, -1)
 	_anchor_to_ground(inst, pos)
 	add_child(inst)
 	_veg_nodes.append(inst)
@@ -658,7 +717,8 @@ func _spawn_mushroom(asset_id: StringName, pos: Vector3) -> void:
 	inst.rotation.y = _mushroom_rng.randf() * TAU
 	var base_scale: float = float(entry.get("scale", 1.0))
 	# Mushrooms spawn at varied ages too, and keep growing like the scattered vegetation.
-	var growth_mult: float = _mushroom_rng.randf_range(VEG_SCALE_MIN, VEG_SCALE_MAX)
+	var growth_mult: float = SceneAssetRegistry.growth_mult_for(_mushroom_rng.randi_range(
+		SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX))
 	var s: float = base_scale * growth_mult
 	inst.scale = Vector3(s, s, s)
 	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)

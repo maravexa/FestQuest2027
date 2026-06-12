@@ -77,10 +77,16 @@ const _TERRITORY_ELEVATIONS: Dictionary = {
 }
 
 ## Dungeon carving parameters, in vertex-grid units (TerrainGenerator.RESOLUTION = 48 quads,
-## one vertex every WORLD_SIZE/48 = 25 world units).
+## one vertex every WORLD_SIZE/48 = 25 world units). Dungeons are MINI maps: the carved
+## rooms-and-corridors footprint is packed into a small central window covering ~5% of the
+## map's area — 20× smaller than the old layout, which let rooms roam the whole plane — so
+## a dungeon reads as a compact pocket rather than a second overworld.
 const DUNGEON_WALL_HEIGHT: float = 60.0
 const _DUNGEON_MARGIN: int = 6        # verts kept solid around the carved area
-const _DUNGEON_CORRIDOR_W: int = 3    # corridor width in verts (3 → a 50u flat strip)
+const _DUNGEON_CORRIDOR_W: int = 2    # corridor width in verts (2 → a 25u flat strip)
+## Linear fraction of the vertex grid the carved dungeon may occupy. ≈ sqrt(5%), so the
+## dungeon window covers about a twentieth of the map's area.
+const _DUNGEON_SPAN_FRACTION: float = 0.22
 const _DUNGEON_FLOOR_COLOR: Color = Color(0.25, 0.24, 0.28)
 const _DUNGEON_WALL_COLOR: Color = Color(0.12, 0.12, 0.16)
 const _DUNGEON_TERRITORIES: Array = [
@@ -634,18 +640,23 @@ static func _offset_xz(center: Vector3, rng: RandomNumberGenerator, min_dist: fl
 
 # ── Internal: dungeon pieces ─────────────────────────────────────────────────────
 
-## The carved rooms for a dungeon, as vertex-grid rects. Rooms may overlap (overlaps merge
-## into larger caverns). Index 0 is the spawn room.
+## The carved rooms for a dungeon, as vertex-grid rects packed into the small central
+## dungeon window (_DUNGEON_SPAN_FRACTION of the grid per axis). Rooms may overlap
+## (overlaps merge into larger caverns). Index 0 is the spawn room. Rooms are at least
+## 3 verts wide so each keeps a real flat interior at this scale and the return portal
+## (spawn-room centre + 2 verts, clamped) never collapses onto the spawn vertex.
 static func _dungeon_rooms(seed_value: int, index: int) -> Array[Rect2i]:
 	var rng: RandomNumberGenerator = _dungeon_rng(seed_value, index, _SALT_DUNGEON_LAYOUT)
 	var res: int = TerrainGenerator.RESOLUTION
-	var count: int = 4 + rng.randi() % 4
+	var window: int = maxi(int(round(float(res) * _DUNGEON_SPAN_FRACTION)), 8)
+	var start: int = maxi((res - window) / 2, _DUNGEON_MARGIN)
+	var count: int = 3 + rng.randi() % 3
 	var rooms: Array[Rect2i] = []
 	for _i in range(count):
-		var w: int = 5 + rng.randi() % 4
-		var h: int = 5 + rng.randi() % 4
-		var x: int = _DUNGEON_MARGIN + rng.randi() % maxi(res - 2 * _DUNGEON_MARGIN - w, 1)
-		var y: int = _DUNGEON_MARGIN + rng.randi() % maxi(res - 2 * _DUNGEON_MARGIN - h, 1)
+		var w: int = 3 + rng.randi() % 2
+		var h: int = 3 + rng.randi() % 2
+		var x: int = start + rng.randi() % maxi(window - w, 1)
+		var y: int = start + rng.randi() % maxi(window - h, 1)
 		rooms.append(Rect2i(x, y, w, h))
 	return rooms
 
@@ -688,13 +699,16 @@ static func _dungeon_placements(seed_value: int, index: int, rooms: Array[Rect2i
 	var out: Array[BuildPlacement] = []
 	for r in range(rooms.size()):
 		var room: Rect2i = rooms[r]
-		# Room 0's centre is the player spawn — keep its lantern off to the side.
-		var lantern_pos: Vector3 = _random_in_room(room, rng, step) if r == 0 \
+		# Room 0's centre is the player spawn — nudge its lantern half a step off the spawn
+		# (the mini rooms are small enough that a random spot could land directly on it).
+		var lantern_pos: Vector3 = (_vert_to_world(room.get_center(), step) + Vector3(step * 0.5, 0.0, -step * 0.5)) if r == 0 \
 				else _vert_to_world(room.get_center(), step)
 		out.append(_placement(&"lantern_post", lantern_pos, rng.randf() * TAU, 1.0))
-		var rock_count: int = rng.randi() % 3
-		for _i in range(rock_count):
-			out.append(_placement(&"rock", _random_in_room(room, rng, step), rng.randf() * TAU, rng.randf_range(0.7, 1.3)))
+		# Rocks skip the spawn room so the tiny arrival floor stays clear.
+		if r > 0:
+			var rock_count: int = rng.randi() % 3
+			for _i in range(rock_count):
+				out.append(_placement(&"rock", _random_in_room(room, rng, step), rng.randf() * TAU, rng.randf_range(0.7, 1.3)))
 	if rooms.size() > 1:
 		var chest_count: int = 1 + rng.randi() % 2
 		for _i in range(chest_count):
@@ -703,11 +717,15 @@ static func _dungeon_placements(seed_value: int, index: int, rooms: Array[Rect2i
 	return out
 
 
-## A random world position inside a room rect, one vertex in from the walls.
+## A random world position inside a room's flat interior, inset half a step from the walls.
+## Continuous rather than vertex-snapped: the mini rooms only span a few vertices, so
+## snapping would funnel every placement onto the same one or two spots. A room's floor
+## verts run [position, position + size - 1], so the flat surface spans (size - 1) steps
+## and the inset interior (size - 2) of them.
 static func _random_in_room(room: Rect2i, rng: RandomNumberGenerator, step: float) -> Vector3:
-	var x: int = room.position.x + 1 + rng.randi() % maxi(room.size.x - 2, 1)
-	var y: int = room.position.y + 1 + rng.randi() % maxi(room.size.y - 2, 1)
-	return _vert_to_world(Vector2i(x, y), step)
+	var fx: float = (float(room.position.x) + 0.5 + rng.randf() * maxf(float(room.size.x) - 2.0, 0.0)) * step
+	var fz: float = (float(room.position.y) + 0.5 + rng.randf() * maxf(float(room.size.y) - 2.0, 0.0)) * step
+	return Vector3(fx, 0.0, -fz)
 
 
 ## World position of vertex-grid coords (x east, y south): x = ix*step, z = -iy*step, y = 0.

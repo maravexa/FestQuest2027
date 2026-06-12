@@ -34,8 +34,14 @@ const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (ca
 # RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
 # pull-back, mouse-look suppressed — pans with the player like a strategy game. The
 # shallower angle lets the view see further along the map, which helps when editing.
+# Zooming is multiplicative (a constant ratio per scroll tick) with its own, much wider
+# clamps than the orbit camera: in to an over-the-shoulder close-up, out far enough to
+# survey most of the map from the isometric angle.
 const RTS_PITCH: float = -45.0              # degrees, fixed isometric look-down angle
-const RTS_DISTANCE: float = 24.0            # meters, wide overhead pull-back for an editing overview
+const RTS_DISTANCE: float = 24.0            # meters, default overhead pull-back on entering the mode
+const RTS_DISTANCE_MIN: float = 1.0         # closest isometric zoom — tight on the player
+const RTS_DISTANCE_MAX: float = 600.0       # furthest isometric zoom — half the world span away
+const RTS_ZOOM_FACTOR: float = 1.25         # multiplicative distance change per scroll tick
 
 # Birds-eye full-map mode — the third entry in the V-key view playlist. A straight-down
 # orthographic camera parked over the centre of the world, framing the whole terrain at
@@ -45,8 +51,10 @@ const RTS_DISTANCE: float = 24.0            # meters, wide overhead pull-back fo
 const BIRDS_EYE_PITCH: float = -90.0                          # degrees, straight down
 const BIRDS_EYE_ALTITUDE: float = 1000.0                      # meters above the ground plane, clear of peak terrain
 const BIRDS_EYE_SIZE_FULL: float = TerrainGenerator.WORLD_SIZE * 1.15  # ortho span that frames the whole map + margin
-const BIRDS_EYE_SIZE_MIN: float = 200.0                       # tightest ortho span — scrolled in to inspect a region
-const BIRDS_EYE_SIZE_STEP: float = 80.0                       # ortho span change per scroll tick
+const BIRDS_EYE_SIZE_MIN: float = 10.0                        # tightest ortho span — close enough to inspect single props
+# Span change per scroll tick is multiplicative — a fixed step can't serve both the
+# full-map and close-up ends of the (now much wider) zoom range.
+const BIRDS_EYE_ZOOM_FACTOR: float = 1.25
 
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
@@ -505,12 +513,23 @@ func _process_fly(delta: float) -> void:
 ## or +1 to zoom out (further). Public so build mode can drive the zoom while it owns the
 ## mouse and suppresses the normal handler. In ORBIT/RTS this changes the follow-cam
 ## distance; in BIRDS_EYE it tightens/widens the orthographic span over the map instead.
+## The two overhead modes zoom multiplicatively against their own (much wider) clamps,
+## so each tick stays meaningful from full-map framing down to a close-up.
 func adjust_camera_zoom(direction: int) -> void:
 	if _camera_mode == CameraMode.BIRDS_EYE:
+		var span_factor: float = BIRDS_EYE_ZOOM_FACTOR if direction > 0 else 1.0 / BIRDS_EYE_ZOOM_FACTOR
 		_birds_eye_size = clampf(
-			_birds_eye_size + float(direction) * BIRDS_EYE_SIZE_STEP,
+			_birds_eye_size * span_factor,
 			BIRDS_EYE_SIZE_MIN,
 			BIRDS_EYE_SIZE_FULL
+		)
+		return
+	if _camera_mode == CameraMode.RTS:
+		var dist_factor: float = RTS_ZOOM_FACTOR if direction > 0 else 1.0 / RTS_ZOOM_FACTOR
+		_target_camera_distance = clampf(
+			_target_camera_distance * dist_factor,
+			RTS_DISTANCE_MIN,
+			RTS_DISTANCE_MAX
 		)
 		return
 	_target_camera_distance = clampf(
