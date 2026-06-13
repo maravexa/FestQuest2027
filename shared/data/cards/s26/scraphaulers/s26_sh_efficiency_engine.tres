@@ -5,16 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Efficiency Boost"
-description = "While equipped: RETROFIT grants +2 HP per death instead of +1."
-keyword = &"RETROFIT"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Efficiency Engine"
+description = "+1 SPD. The wearer heals 2 HP per turn."
+keyword = &"REGENERATE"
+damage_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -23,20 +17,16 @@ card_name = "Efficiency Engine"
 season = 1
 rarity = 2
 card_class = 2
-subclass = "Weapon"
+subclass = "Amulet"
 faction = 10
 living_type = 0
 hp = 0
 attack = 0
 defense = 0
-speed = 0
-keywords = Array[StringName]([&"RETROFIT"])
+speed = 1
+keywords = Array[StringName]([&"REGENERATE"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
-unlock_source = &""
 creature_tag = &"s26_sh_efficiency_engine"
-art_battle = null
-art_thumbnail = null
-flavor_text = "Maximize throughput. Minimize waste."
-original_csv_id = ""
+flavor_text = "Maximize throughput. Minimize waste. Especially the crew."
