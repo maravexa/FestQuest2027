@@ -5,42 +5,24 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Chain Slam"
-description = "PHYSICAL damage. When taking damage: gain 1 Shield."
-keyword = &""
+ability_name = "Chain Hook"
+description = "Melee FROST damage, 50% chance to apply 1 frost pip."
 damage_modifier = 1
-shield_modifier = 1
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+element = 2
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Deep Salvage"
-description = "SALVAGE: take from either graveyard. RETROFIT: when max HP increases, also gain +1 DEF."
-keyword = &"SALVAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Wet Suit"
+description = "+1 SHD."
+shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "High Heat"
+description = "Fire Resistant (half fire damage, fire stacks still apply)"
+keyword = &"HIGH_HEAT"
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -49,20 +31,16 @@ card_name = "Chain Diver"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Chain Diver"
+subclass = "Firefighter"
 faction = 10
 living_type = 0
-hp = 2
-attack = 1
+hp = 3
+attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"SALVAGE", &"RETROFIT"])
+keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_sh_chain_diver"
-art_battle = null
-art_thumbnail = null
-flavor_text = "The deeper he dives, the harder he gets to move."
-original_csv_id = ""
+flavor_text = "The deeper he dives, the colder the water he hauls up to drown the flames."

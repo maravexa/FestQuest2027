@@ -5,42 +5,27 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Storm Rush"
-description = "STORM damage. When Elemental Scrapper activates: gain +1 SPD for 2 turns."
-keyword = &"ELEMENTAL_SCRAPPER"
-damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 1
+ability_name = "Bucket Run"
+description = "Ranged FROST damage, 50% chance to apply 1 frost pip."
+damage_modifier = 1
 attack_type = 1
-element = 1
-elemental_chance = 100
-elemental_resistances = Array[int]([])
+element = 2
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Runner Salvage"
-description = "SALVAGE: take from either graveyard. ELEMENTAL_SCRAPPER passive active."
-keyword = &"SALVAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 1
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Quick Feet"
+description = "30% chance to dodge. +1 SHD."
+keyword = &"DODGE"
+shield_modifier = 1
+dodge_chance = 0.3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "High Heat"
+description = "Fire Resistant (half fire damage, fire stacks still apply)"
+keyword = &"HIGH_HEAT"
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -49,20 +34,16 @@ card_name = "Current Runner"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Current Runner"
+subclass = "Firefighter"
 faction = 10
 living_type = 0
 hp = 2
 attack = 1
 defense = 1
-speed = 1
-keywords = Array[StringName]([&"SALVAGE", &"ELEMENTAL_SCRAPPER"])
+speed = 2
+keywords = Array[StringName]([&"HIGH_HEAT", &"DODGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_sh_current_runner"
-art_battle = null
-art_thumbnail = null
-flavor_text = "Fast enough to outrun what she scavenged."
-original_csv_id = ""
+flavor_text = "Fast enough to outrun the fire. Fast enough to beat it back, too."

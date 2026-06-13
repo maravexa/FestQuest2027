@@ -5,42 +5,21 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Brawler's Punch"
-description = "PHYSICAL damage to target."
-keyword = &""
-damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Barnacle Fist"
+description = "Melee PHYSICAL damage."
+damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Salvage Scavenge"
-description = "SALVAGE: take Gear from either graveyard. RETROFIT passive: gain +1 max HP per any card death on board."
-keyword = &"SALVAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Crusty Hide"
+description = "+1 SHD."
+shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Recycle"
+description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+keyword = &"RECYCLE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -49,20 +28,16 @@ card_name = "Barnacle Brawler"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Barnacle Brawler"
+subclass = "Salvager"
 faction = 10
 living_type = 0
-hp = 2
-attack = 1
+hp = 3
+attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"SALVAGE", &"RETROFIT"])
+keywords = Array[StringName]([&"RECYCLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_sh_barnacle_brawler"
-art_battle = null
-art_thumbnail = null
-flavor_text = "He started small. Everything that died made him bigger."
-original_csv_id = ""
+flavor_text = "He started small. Everything the raiders left behind made him bigger."
