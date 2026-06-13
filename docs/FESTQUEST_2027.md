@@ -102,6 +102,52 @@ ff27/
 
 CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. move_speed=5.0, mouse_sensitivity=0.003. Direction indicator (green cone at feet). Input disable/enable via set_input_enabled().
 
+The same controller is reused by every overworld map under the persistent shell, so these
+behaviours are identical on the festival, plaza, and infinite maps.
+
+### Vitals: sprint, jump, crouch & casting
+
+The controller spends the `PlayerVitals` pools (the HUD's green stamina / blue magic bars react
+automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
+
+- **Sprint drains stamina.** Holding `sprint` while moving spends `SPRINT_STAMINA_DRAIN`/sec on
+  foot. When the stamina pool hits empty you drop back to a walk until it regenerates. Riding a
+  horse works the same way — a gallop (`MOUNT_SPRINT_MULT`) spends the rider's stamina at
+  `MOUNT_SPRINT_STAMINA_DRAIN`/sec and falls back to a canter (`MOUNT_WALK_MULT`) when empty. The
+  spend is accumulated (`_spend_sprint_stamina`) so fractional per-frame costs aren't truncated.
+- **Jump costs stamina.** A ground jump spends `JUMP_STAMINA_COST`; the jump only fires when the
+  pool can afford it (`PlayerVitals.spend_stamina` spends nothing and returns false otherwise).
+- **Crouch** (`crouch` action, default Ctrl): squashes the player model to `CROUCH_MODEL_SCALE`
+  (half height, dropped by `CROUCH_MODEL_DROP` so the feet stay grounded) and halves move speed
+  (`CROUCH_SPEED_MULT`). Crouch always overrides sprint, is on-foot only, and is forced off when
+  mounting so the squash never fights the horse-seat model lift.
+- **Cast spell** (`cast_spell` action, default Q): spends `SPELL_MAGIC_COST` magic, fizzling when
+  the pool is too low. The spell effect itself is a **stub** (`_try_cast_spell`) — spending magic
+  now makes the blue pool live and testable; the projectile/buff is wired in a later pass.
+
+All four actions are rebindable through `KeybindManager` (Movement / World categories).
+
+### Wearable equipment & the player avatar
+
+The humanoid body is built by the shared **`PlayerAvatar`** (`ff27/scripts/player_avatar.gd`,
+static builder) rather than inline in the controller, so the live overworld player and the
+CyberGIRL inventory's 3D preview render the exact same model. `PlayerAvatar.build_humanoid()`
+builds the body/head/arms plus six named attachment-point nodes (`RightHand`, `LeftHand`, `Head`,
+`Chest`, `Neck`, `Back`); `apply_loadout(model_root, equipped)` (re)builds the low-poly equipment
+meshes mounted on those points.
+
+- **`EquipmentData`** (`ff27/scripts/equipment_database.gd`) is the pure-data catalogue mapping each
+  wearable `item_id` → slot (`WEAPON`/`OFFHAND`/`HELMET`/`ARMOR`/`AMULET`/`QUIVER`) + attachment
+  point. Seven pieces ship: **sword** and **hunting bow** (right hand, shared WEAPON slot — one or
+  the other), **shield** (left hand), **helmet** (head), **leather armor** (chest), **Mara's
+  amulet** (a blue necklace at the neck), and **arrow quiver** (back). Each also exists in
+  `ItemDatabase` under `Category.EQUIPMENT`, so it lists/buys/sells like any item.
+- **`EquipmentMgr`** (autoload, `autoloads/equipment_manager.gd`) holds the equipped state — one
+  item per slot — and emits `loadout_changed`. The live `PlayerController` and the inventory preview
+  both listen and re-skin their avatars, so equipping in the menu updates the character in the world.
+  Visual-only for now (no stats yet). Serialized into the FF27 save by `FF27SaveManager`
+  (`save_data["equipment"]`).
+
 ### Swimming & water
 
 The player wades and swims through surface water. `WaterSurface` (`ff27/scripts/water_surface.gd`)
@@ -151,7 +197,7 @@ Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their p
 
 The overworld's player-facing input actions are seeded and made rebindable by the **`KeybindManager`** autoload (`autoloads/keybind_manager.gd`), registered right after `Constants` so every action exists before the overworld scene's `_ready`. `KeybindManager.ACTIONS` is the authored list (id, label, category, default keycode); on startup it seeds the defaults into the `InputMap`, then overlays per-user overrides loaded from `user://settings/keybinds.json` (`{ "<action>": <keycode> }`, `0` = Unbound). Bindings are stored **globally** (a device preference), not per profile, so they survive profile switches and a fresh first-run.
 
-The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
+The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift, `jump` Space, `crouch` Ctrl), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I, `cast_spell` Q), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
 
 The **Controls** sub-screen (`OverworldControlsPanel`) lists every action grouped by category with a button showing its current key. Clicking a button enters "listening" mode and the next key press commits the rebind (Esc cancels). One key per action: if the chosen key already belongs to another managed action, `KeybindManager.rebind` **unbinds that other action first** (no double-assignment; the displaced row updates to "Unbound" via the `binding_changed` signal and a status note appears). "Reset to Defaults" restores the whole list. All edits go through `KeybindManager`, which re-applies the `InputMap` and re-saves on every change.
 

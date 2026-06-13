@@ -1,0 +1,319 @@
+## PlayerAvatar — the shared low-poly humanoid + its wearable equipment, built in code.
+##
+## One place builds the overworld player's body so the live player (PlayerController's
+## PlayerModel) and the inventory 3D loadout preview look identical. The body is the same
+## capsule/sphere humanoid PlayerController used to build inline; this also adds named
+## attachment-point nodes (RightHand / LeftHand / Head / Chest / Neck / Back) that wearable
+## equipment meshes mount onto.
+##
+## `apply_loadout(model_root, equipped)` (re)builds the equipment meshes to match an equipped
+## dictionary ({ slot_int: item_id }) — used by both the live player (on EquipmentMgr's
+## loadout_changed) and the preview. The meshes themselves are simple primitives kept within
+## the overworld scene budget (explicit low tessellation, ≤ a handful of MeshInstance3Ds each).
+##
+## Pure builder: static methods only, no autoload/scene-tree assumptions, so it works inside a
+## SubViewport world just as well as in the live overworld.
+class_name PlayerAvatar
+
+## The toon material the humanoid skin uses (shared, never mutated). Equipment colours are
+## duplicates of it via _toon().
+const _SKIN_MAT: ShaderMaterial = preload("res://ff27/materials/toon_player.tres")
+
+## Name given to each equipment mesh subtree so apply_loadout can find and clear it.
+const EQUIP_NODE: StringName = &"EquipMesh"
+
+## The attachment points build_humanoid creates and apply_loadout clears between rebuilds.
+const ATTACH_POINTS: Array[StringName] = [
+	&"RightHand", &"LeftHand", &"Head", &"Chest", &"Neck", &"Back",
+]
+
+# Equipment palette (toon-shaded).
+const _STEEL: Color = Color(0.72, 0.74, 0.80)
+const _DARK_STEEL: Color = Color(0.40, 0.42, 0.48)
+const _WOOD: Color = Color(0.45, 0.30, 0.16)
+const _LEATHER: Color = Color(0.50, 0.32, 0.18)
+const _CHAIN_BLUE: Color = Color(0.32, 0.50, 0.85)
+const _GEM_BLUE: Color = Color(0.20, 0.55, 1.00)
+const _STRING: Color = Color(0.85, 0.82, 0.70)
+const _FLETCH: Color = Color(0.80, 0.30, 0.25)
+
+
+## Builds the humanoid body (body, head, nose indicator, two arms) plus the six attachment-point
+## nodes under `model_root`. Mirrors the mesh PlayerController used to build inline. Call once.
+static func build_humanoid(model_root: Node3D) -> void:
+	var skin_mat: ShaderMaterial = _SKIN_MAT
+	var dark_mat: ShaderMaterial = _toon(Color(0.3, 0.3, 0.3))
+
+	# Body — centered at the model origin (capsule center).
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	var body_mesh := CapsuleMesh.new()
+	body_mesh.radius = 0.25
+	body_mesh.height = 1.2
+	body_mesh.radial_segments = 10
+	body_mesh.rings = 4
+	body.mesh = body_mesh
+	body.material_override = skin_mat
+	model_root.add_child(body)
+
+	# Head — sphere above the body.
+	var head := MeshInstance3D.new()
+	head.name = "Head"
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.2
+	head_mesh.height = 0.4
+	head_mesh.radial_segments = 10
+	head_mesh.rings = 5
+	head.mesh = head_mesh
+	head.material_override = skin_mat
+	head.position = Vector3(0.0, 0.8, 0.0)
+	model_root.add_child(head)
+
+	# Nose indicator — small box on the front of the head, pointing in local -Z (forward).
+	var nose := MeshInstance3D.new()
+	nose.name = "NoseIndicator"
+	var nose_mesh := BoxMesh.new()
+	nose_mesh.size = Vector3(0.08, 0.08, 0.15)
+	nose.mesh = nose_mesh
+	nose.material_override = dark_mat
+	nose.position = Vector3(0.0, 0.8, -0.25)
+	model_root.add_child(nose)
+
+	# Shared arm mesh.
+	var arm_mesh := CapsuleMesh.new()
+	arm_mesh.radius = 0.08
+	arm_mesh.height = 0.55
+	arm_mesh.radial_segments = 8
+	arm_mesh.rings = 3
+
+	var left_arm := MeshInstance3D.new()
+	left_arm.name = "LeftArm"
+	left_arm.mesh = arm_mesh
+	left_arm.material_override = skin_mat
+	left_arm.position = Vector3(-0.35, 0.1, 0.0)
+	left_arm.rotation_degrees = Vector3(0.0, 0.0, 20.0)
+	model_root.add_child(left_arm)
+
+	var right_arm := MeshInstance3D.new()
+	right_arm.name = "RightArm"
+	right_arm.mesh = arm_mesh
+	right_arm.material_override = skin_mat
+	right_arm.position = Vector3(0.35, 0.1, 0.0)
+	right_arm.rotation_degrees = Vector3(0.0, 0.0, -20.0)
+	model_root.add_child(right_arm)
+
+	# Attachment points — empty Node3Ds equipment meshes mount onto. Positioned at the matching
+	# body location (hands at the arm tips, head over the head sphere, etc.).
+	_add_attach(model_root, &"RightHand", Vector3(0.46, -0.16, 0.02))
+	_add_attach(model_root, &"LeftHand", Vector3(-0.46, -0.16, 0.02))
+	_add_attach(model_root, &"Head", Vector3(0.0, 0.80, 0.0))
+	_add_attach(model_root, &"Chest", Vector3(0.0, 0.05, 0.0))
+	_add_attach(model_root, &"Neck", Vector3(0.0, 0.58, 0.0))
+	_add_attach(model_root, &"Back", Vector3(0.0, 0.20, 0.20))
+
+
+## (Re)builds the equipment meshes under `model_root` to match `equipped` ({ slot_int: item_id }).
+## Clears any previously-attached equipment first, so calling it again fully resyncs the loadout.
+## Safe to call on a model with no attachment points (older / partial builds) — it no-ops those.
+static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
+	if model_root == null:
+		return
+	# Clear existing equipment from every attachment point.
+	for attach_name: StringName in ATTACH_POINTS:
+		var ap: Node = model_root.get_node_or_null(NodePath(String(attach_name)))
+		if ap == null:
+			continue
+		var existing: Node = ap.get_node_or_null(NodePath(String(EQUIP_NODE)))
+		if existing != null:
+			existing.free()
+	# Attach the current loadout.
+	for slot_key: Variant in equipped:
+		var item_id: String = str(equipped[slot_key])
+		var attach_name: StringName = EquipmentData.attach_for(item_id)
+		if attach_name == &"":
+			continue
+		var ap: Node = model_root.get_node_or_null(NodePath(String(attach_name)))
+		if ap == null:
+			continue
+		var visual: Node3D = _build_equipment_visual(item_id)
+		if visual == null:
+			continue
+		visual.name = String(EQUIP_NODE)
+		ap.add_child(visual)
+
+
+# ── Internal builders ───────────────────────────────────────────────────────────────────
+
+static func _add_attach(model_root: Node3D, attach_name: StringName, pos: Vector3) -> void:
+	var node := Node3D.new()
+	node.name = String(attach_name)
+	node.position = pos
+	model_root.add_child(node)
+
+
+## A duplicate of the toon skin material with a custom albedo (so equipment shares the player's
+## flat-shaded look). Duplicated per build — equipment changes are infrequent.
+static func _toon(color: Color) -> ShaderMaterial:
+	var mat: ShaderMaterial = _SKIN_MAT.duplicate() as ShaderMaterial
+	mat.set_shader_parameter("albedo_color", color)
+	return mat
+
+
+static func _box(size: Vector3, pos: Vector3, mat: ShaderMaterial, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	return mi
+
+
+static func _cyl(radius: float, height: float, radial: int, pos: Vector3, mat: ShaderMaterial, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = radial
+	mesh.rings = 1
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	return mi
+
+
+static func _sphere(radius: float, radial: int, rings: int, pos: Vector3, mat: ShaderMaterial) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = radial
+	mesh.rings = rings
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	return mi
+
+
+## Builds the 3D mesh subtree for a wearable item, oriented for its attachment point. Returns a
+## Node3D root (named by the caller) or null for an unknown id.
+static func _build_equipment_visual(item_id: String) -> Node3D:
+	match item_id:
+		"sword":
+			return _build_sword()
+		"shield":
+			return _build_shield()
+		"helmet":
+			return _build_helmet()
+		"leather_armor":
+			return _build_leather_armor()
+		"maras_amulet":
+			return _build_amulet()
+		"hunting_bow":
+			return _build_bow()
+		"arrow_quiver":
+			return _build_quiver()
+	return null
+
+
+## Sword — held in the right hand, blade pointing up.
+static func _build_sword() -> Node3D:
+	var root := Node3D.new()
+	var steel: ShaderMaterial = _toon(_STEEL)
+	var dark: ShaderMaterial = _toon(_DARK_STEEL)
+	var wood: ShaderMaterial = _toon(_WOOD)
+	root.add_child(_box(Vector3(0.05, 0.6, 0.012), Vector3(0.0, 0.36, 0.0), steel))    # blade
+	root.add_child(_box(Vector3(0.22, 0.04, 0.04), Vector3(0.0, 0.06, 0.0), dark))     # crossguard
+	root.add_child(_cyl(0.025, 0.14, 6, Vector3(0.0, -0.03, 0.0), wood))               # grip
+	root.add_child(_sphere(0.03, 6, 4, Vector3(0.0, -0.11, 0.0), dark))                # pommel
+	return root
+
+
+## Shield — strapped to the left hand, face toward the model's front (-Z).
+static func _build_shield() -> Node3D:
+	var root := Node3D.new()
+	var wood: ShaderMaterial = _toon(_WOOD)
+	var dark: ShaderMaterial = _toon(_DARK_STEEL)
+	root.position = Vector3(0.0, 0.12, 0.0)
+	root.add_child(_box(Vector3(0.34, 0.46, 0.04), Vector3(0.0, 0.0, -0.04), wood))    # board
+	root.add_child(_sphere(0.07, 8, 4, Vector3(0.0, 0.0, -0.08), dark))                # boss
+	return root
+
+
+## Helmet — a domed great-helm over the head, with a dark visor slit at the front.
+static func _build_helmet() -> Node3D:
+	var root := Node3D.new()
+	var steel: ShaderMaterial = _toon(_STEEL)
+	var dark: ShaderMaterial = _toon(Color(0.12, 0.12, 0.14))
+	root.add_child(_sphere(0.255, 10, 6, Vector3(0.0, 0.02, 0.0), steel))              # dome
+	root.add_child(_box(Vector3(0.30, 0.04, 0.04), Vector3(0.0, 0.0, -0.235), dark))   # visor slit
+	return root
+
+
+## Leather armor — a cuirass capsule enveloping the torso.
+static func _build_leather_armor() -> Node3D:
+	var root := Node3D.new()
+	var leather: ShaderMaterial = _toon(_LEATHER)
+	var dark: ShaderMaterial = _toon(Color(0.30, 0.20, 0.10))
+	var torso := MeshInstance3D.new()
+	var mesh := CapsuleMesh.new()
+	mesh.radius = 0.30
+	mesh.height = 0.9
+	mesh.radial_segments = 10
+	mesh.rings = 4
+	torso.mesh = mesh
+	torso.material_override = leather
+	root.add_child(torso)
+	root.add_child(_box(Vector3(0.64, 0.07, 0.64), Vector3(0.0, -0.28, 0.0), dark))    # belt
+	return root
+
+
+## Mara's Amulet — a simple blue necklace: a thin ring around the neck with a blue gem pendant.
+static func _build_amulet() -> Node3D:
+	var root := Node3D.new()
+	var chain: ShaderMaterial = _toon(_CHAIN_BLUE)
+	var gem: ShaderMaterial = _toon(_GEM_BLUE)
+
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.18
+	torus.outer_radius = 0.22
+	torus.rings = 16
+	torus.ring_segments = 6
+	ring.mesh = torus
+	ring.material_override = chain
+	root.add_child(ring)                                                              # ring (hole along Y)
+
+	root.add_child(_sphere(0.045, 6, 4, Vector3(0.0, -0.14, -0.17), gem))             # pendant gem
+	return root
+
+
+## Hunting bow — held vertically in the right hand: a riser, two angled limbs, and a string.
+static func _build_bow() -> Node3D:
+	var root := Node3D.new()
+	var wood: ShaderMaterial = _toon(_WOOD)
+	var string: ShaderMaterial = _toon(_STRING)
+	root.add_child(_box(Vector3(0.035, 0.22, 0.035), Vector3(0.0, 0.0, 0.0), wood))                       # riser/grip
+	root.add_child(_box(Vector3(0.028, 0.42, 0.028), Vector3(0.0, 0.30, 0.05), wood, Vector3(20.0, 0.0, 0.0)))   # upper limb
+	root.add_child(_box(Vector3(0.028, 0.42, 0.028), Vector3(0.0, -0.30, 0.05), wood, Vector3(-20.0, 0.0, 0.0))) # lower limb
+	root.add_child(_box(Vector3(0.006, 0.92, 0.006), Vector3(0.0, 0.0, -0.07), string))                   # string
+	return root
+
+
+## Arrow quiver — a leather tube on the back with a few fletched arrows poking out the top.
+static func _build_quiver() -> Node3D:
+	var root := Node3D.new()
+	var leather: ShaderMaterial = _toon(_LEATHER)
+	var shaft: ShaderMaterial = _toon(Color(0.55, 0.40, 0.22))
+	var fletch: ShaderMaterial = _toon(_FLETCH)
+	# Tube tilted slightly so it reads as slung over the shoulder.
+	root.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+	root.add_child(_cyl(0.075, 0.42, 8, Vector3(0.0, 0.0, 0.0), leather))             # tube
+	var offsets: Array[float] = [-0.045, 0.0, 0.045]
+	for ox: float in offsets:
+		root.add_child(_box(Vector3(0.01, 0.34, 0.01), Vector3(ox, 0.32, 0.0), shaft))    # arrow shaft
+		root.add_child(_box(Vector3(0.03, 0.06, 0.004), Vector3(ox, 0.46, 0.0), fletch))  # fletching
+	return root

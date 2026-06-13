@@ -25,6 +25,20 @@ const GRAVITY: float = 18.0
 const FALL_GRAVITY_MULT: float = 1.6
 const JUMP_VELOCITY: float = 7.2
 
+# Vital costs — sprinting and jumping spend stamina; casting spends magic. When a pool runs dry
+# the action is gated: you drop from a sprint back to a walk, and a jump / cast simply won't fire
+# (PlayerVitals.spend_* spends nothing and returns false when the pool is short).
+const SPRINT_STAMINA_DRAIN: float = 22.0       # stamina/sec while sprinting on foot
+const MOUNT_SPRINT_STAMINA_DRAIN: float = 20.0 # stamina/sec while the horse gallops (rider's pool)
+const JUMP_STAMINA_COST: int = 15              # stamina per jump
+const SPELL_MAGIC_COST: int = 20               # magic per spell cast (stub effect, expanded later)
+
+# Crouch — half height, half speed. The model is squashed to CROUCH_MODEL_SCALE and dropped by
+# CROUCH_MODEL_DROP so the feet stay on the ground rather than lifting toward the squash pivot.
+const CROUCH_SPEED_MULT: float = 0.5
+const CROUCH_MODEL_SCALE: float = 0.5
+const CROUCH_MODEL_DROP: float = -0.3
+
 # Character rotation
 const ROTATION_SPEED: float = 10.0        # lerp factor for character turning
 
@@ -114,6 +128,8 @@ var _swimming: bool = false               # water too deep to stand — buoyant 
 var _was_swimming: bool = false           # tracks the swim→land transition to restore physics
 var _water_surface_y: float = 0.0         # world Y of the water surface under the player
 var _breath_accum: float = 0.0            # fractional underwater drain carried between frames
+var _sprint_accum: float = 0.0            # fractional sprint-stamina spend carried between frames
+var _crouching: bool = false              # crouch pose active (half height, half speed)
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -150,65 +166,19 @@ func _ready() -> void:
 
 	_build_humanoid_mesh()
 
+	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
+	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
+	EquipmentMgr.loadout_changed.connect(_refresh_equipment)
+	_refresh_equipment()
+
 func _build_humanoid_mesh() -> void:
-	var skin_mat: ShaderMaterial = preload("res://ff27/materials/toon_player.tres")
+	# Body + attachment points are built by the shared PlayerAvatar so the live overworld player
+	# and the CyberGIRL inventory 3D preview render the exact same humanoid.
+	PlayerAvatar.build_humanoid(player_model)
 
-	var dark_mat: ShaderMaterial = preload("res://ff27/materials/toon_player.tres").duplicate() as ShaderMaterial
-	dark_mat.set_shader_parameter("albedo_color", Color(0.3, 0.3, 0.3))
-
-	# Body — centered at CharacterBody3D origin (capsule center)
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var body_mesh := CapsuleMesh.new()
-	body_mesh.radius = 0.25
-	body_mesh.height = 1.2
-	body.mesh = body_mesh
-	body.material_override = skin_mat
-	player_model.add_child(body)
-
-	# Head — sphere above body
-	var head := MeshInstance3D.new()
-	head.name = "Head"
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.2
-	head_mesh.height = 0.4
-	head.mesh = head_mesh
-	head.material_override = skin_mat
-	head.position = Vector3(0.0, 0.8, 0.0)
-	player_model.add_child(head)
-
-	# Nose indicator — small box on front of head, points in local -Z (forward)
-	var nose := MeshInstance3D.new()
-	nose.name = "NoseIndicator"
-	var nose_mesh := BoxMesh.new()
-	nose_mesh.size = Vector3(0.08, 0.08, 0.15)
-	nose.mesh = nose_mesh
-	nose.material_override = dark_mat
-	nose.position = Vector3(0.0, 0.8, -0.25)
-	player_model.add_child(nose)
-
-	# Shared arm mesh
-	var arm_mesh := CapsuleMesh.new()
-	arm_mesh.radius = 0.08
-	arm_mesh.height = 0.55
-
-	# Left arm
-	var left_arm := MeshInstance3D.new()
-	left_arm.name = "LeftArm"
-	left_arm.mesh = arm_mesh
-	left_arm.material_override = skin_mat
-	left_arm.position = Vector3(-0.35, 0.1, 0.0)
-	left_arm.rotation_degrees = Vector3(0.0, 0.0, 20.0)
-	player_model.add_child(left_arm)
-
-	# Right arm
-	var right_arm := MeshInstance3D.new()
-	right_arm.name = "RightArm"
-	right_arm.mesh = arm_mesh
-	right_arm.material_override = skin_mat
-	right_arm.position = Vector3(0.35, 0.1, 0.0)
-	right_arm.rotation_degrees = Vector3(0.0, 0.0, -20.0)
-	player_model.add_child(right_arm)
+## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
+func _refresh_equipment() -> void:
+	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped())
 
 func _unhandled_input(event: InputEvent) -> void:
 	# V toggles the top-down isometric RTS camera. Handled before the build-mode guard
@@ -253,6 +223,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_mount(_nearby_horse)
 			get_viewport().set_input_as_handled()
 			return
+
+	# Cast a spell: spends magic (stub effect — wired in a later pass). Consumed here so the key
+	# press doesn't fall through to the camera handlers below.
+	if event.is_action_pressed("cast_spell"):
+		_try_cast_spell()
+		get_viewport().set_input_as_handled()
+		return
 
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -346,15 +323,20 @@ func _physics_process(delta: float) -> void:
 		PlayerVitals.set_regen_suppressed(false)
 		_breath_accum = 0.0
 
+	# Crouch: half height + half speed. Skipped while mounted (and forced off on mount) so the
+	# squash/drop never fights the horse-seat model lift. Driven by the held crouch action.
+	_update_crouch(Input.is_action_pressed("crouch") and _mounted_horse == null)
+
 	# Gravity — falling pulls harder than rising (FALL_GRAVITY_MULT) so the jump doesn't float.
 	if not is_on_floor():
 		var g := GRAVITY
 		if velocity.y < 0.0:
 			g *= FALL_GRAVITY_MULT
 		velocity.y -= g * delta
-	# Jump: only from the ground (no double / air jumps), and not while a menu owns input.
-	# Build-mode fly handles Space itself (and returns above), so there's no collision.
-	elif Input.is_action_just_pressed("jump"):
+	# Jump: only from the ground (no double / air jumps), and spends stamina — no jump when the
+	# pool is too low (spend_stamina spends nothing and returns false). Build-mode fly handles
+	# Space itself (and returns above), so there's no collision.
+	elif Input.is_action_just_pressed("jump") and PlayerVitals.spend_stamina(JUMP_STAMINA_COST):
 		velocity.y = JUMP_VELOCITY
 
 	# Read WASD / arrows (shared with the fly path).
@@ -372,13 +354,29 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed. While
-		# mounted, the horse moves at MOUNT_WALK_MULT× the base speed (MOUNT_SPRINT_MULT× sprinting).
+		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed — but
+		# sprinting burns stamina, and once the pool is empty (or while crouched) you drop back to
+		# a walk. While mounted the horse gallops at MOUNT_SPRINT_MULT× (vs MOUNT_WALK_MULT× at a
+		# walk), the gallop spending the rider's stamina the same way.
+		var wants_sprint := Input.is_action_pressed("sprint")
+		var can_sprint := wants_sprint and not _crouching and PlayerVitals.current_stamina > 0
 		var speed := MOVE_SPEED
 		if _mounted_horse != null:
-			speed = MOVE_SPEED * (MOUNT_SPRINT_MULT if Input.is_action_pressed("sprint") else MOUNT_WALK_MULT)
-		elif Input.is_action_pressed("sprint"):
+			if can_sprint:
+				speed = MOVE_SPEED * MOUNT_SPRINT_MULT
+				_spend_sprint_stamina(MOUNT_SPRINT_STAMINA_DRAIN, delta)
+			else:
+				speed = MOVE_SPEED * MOUNT_WALK_MULT
+				_sprint_accum = 0.0
+		elif can_sprint:
 			speed *= SPRINT_MULTIPLIER
+			_spend_sprint_stamina(SPRINT_STAMINA_DRAIN, delta)
+		else:
+			_sprint_accum = 0.0
+
+		# Crouching halves speed (applied after sprint so it always wins). On foot only.
+		if _crouching and _mounted_horse == null:
+			speed *= CROUCH_SPEED_MULT
 
 		# Wading through shallow water drags the player down to a slow walk.
 		if _in_water and _mounted_horse == null:
@@ -415,6 +413,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 		_steady_move_timer = 0.0
 		_auto_center_active = false
+		_sprint_accum = 0.0
 
 	# Apply auto-center rotation separately
 	if _auto_center_active:
@@ -572,6 +571,35 @@ func _read_move_input() -> Vector2:
 	if Input.is_action_pressed("move_right") or Input.is_action_pressed("ui_right"):
 		input_dir.x += 1.0
 	return input_dir.normalized()
+
+
+## Spends sprint stamina at `rate` per second, carrying the fractional remainder between frames so
+## a small per-frame cost isn't lost to int truncation. Drives both on-foot sprinting and the horse
+## gallop; the caller gates this on having stamina to spend.
+func _spend_sprint_stamina(rate: float, delta: float) -> void:
+	_sprint_accum += rate * delta
+	var whole: int = int(_sprint_accum)
+	if whole > 0:
+		_sprint_accum -= float(whole)
+		PlayerVitals.spend_stamina(whole)
+
+
+## Applies or clears the crouch pose: squashes the player model to half height and drops it so the
+## feet stay on the ground, and records the state so the movement code halves the speed. No-op when
+## the state is unchanged.
+func _update_crouch(want_crouch: bool) -> void:
+	if want_crouch == _crouching:
+		return
+	_crouching = want_crouch
+	player_model.scale.y = CROUCH_MODEL_SCALE if want_crouch else 1.0
+	player_model.position.y = CROUCH_MODEL_DROP if want_crouch else 0.0
+
+
+## Casts a spell: spends a fixed chunk of magic, fizzling (spending nothing) when the pool is too
+## low. Stub — the spell's projectile / buff effect lands in a later pass; spending magic now makes
+## the blue pool live and drives the HUD's magic bar.
+func _try_cast_spell() -> void:
+	PlayerVitals.spend_magic(SPELL_MAGIC_COST)
 
 
 ## Gravity-free flight step (build mode only). Movement is relative to the full camera
@@ -795,6 +823,9 @@ func is_mounted() -> bool:
 func _mount(horse: Node3D) -> void:
 	if _mounted_horse != null or horse == null or not is_instance_valid(horse):
 		return
+	# Stand up before mounting so the crouch squash/drop doesn't fight the horse-seat model lift.
+	if _crouching:
+		_update_crouch(false)
 	_mounted_horse = horse
 	player_model.position.y += MOUNT_MODEL_LIFT
 	if horse.has_method("on_mounted"):
