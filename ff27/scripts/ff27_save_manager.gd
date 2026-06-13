@@ -85,6 +85,8 @@ func save_game(slot: String) -> bool:
 	save_data["zone_manager"] = _save_zone_manager()
 	save_data["day_night"] = _save_day_night()
 	save_data["world_objects"] = _save_world_objects()
+	# Per-chunk interaction deltas for the streamed infinite map (harvested/destroyed scatter).
+	save_data["chunk_state"] = ChunkStateStore.serialize()
 	save_data["map"] = _save_map()
 	save_data["cooking"] = CookingManager.serialize()
 	save_data["crafting"] = CraftingManager.serialize()
@@ -153,6 +155,10 @@ func load_game(slot: String) -> bool:
 
 	if "inventory" in save_data:
 		_load_inventory(save_data.inventory)
+
+	# Restore chunk interaction deltas BEFORE the deferred map switch, so the infinite map's
+	# chunks skip the removed scatter rows the first time they build.
+	ChunkStateStore.deserialize(save_data.get("chunk_state", {}))
 
 	if "cooking" in save_data:
 		CookingManager.deserialize(save_data.cooking)
@@ -470,6 +476,9 @@ func new_game() -> void:
 	InventoryManager.clear_inventory()
 	InventoryManager.add_item("gold_coin", 50)
 	InventoryManager.add_item("health_potion", 3)
+
+	# Forget every recorded chunk interaction so a new game's infinite map regenerates whole.
+	ChunkStateStore.clear()
 
 	# Reset cooking/crafting knowledge to defaults and restore the player to full health.
 	CookingManager.deserialize({})
