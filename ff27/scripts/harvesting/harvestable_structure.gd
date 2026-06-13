@@ -52,6 +52,9 @@ var _drop_table: DropTable = DropTable.new()
 var _inventory_adapter: HarvestInventoryAdapter = HarvestInventoryAdapter.new()
 var _lod_accum: float = 0.0
 var _showing_lod: bool = false
+## The single live fade tween for the floating "+N" message. Reused (killed + remade) per
+## harvest so rapid gathering never piles up one tween per gather.
+var _msg_tween: Tween = null
 
 
 func _ready() -> void:
@@ -260,10 +263,12 @@ func _flash_message(text: String) -> void:
 	message_label.text = text
 	message_label.visible = true
 	message_label.modulate.a = 1.0
-	var tween: Tween = create_tween()
-	tween.tween_interval(1.2)
-	tween.tween_property(message_label, "modulate:a", 0.0, 0.8)
-	tween.tween_callback(func() -> void: message_label.visible = false)
+	if _msg_tween != null and _msg_tween.is_valid():
+		_msg_tween.kill()
+	_msg_tween = create_tween()
+	_msg_tween.tween_interval(1.2)
+	_msg_tween.tween_property(message_label, "modulate:a", 0.0, 0.8)
+	_msg_tween.tween_callback(func() -> void: message_label.visible = false)
 
 
 # ── LOD ──────────────────────────────────────────────────────────────────────

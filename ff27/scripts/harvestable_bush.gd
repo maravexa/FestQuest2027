@@ -17,6 +17,9 @@ extends Interactable
 @export var respawn_seconds: float = 60.0
 
 var _has_berries: bool = true
+## The single live fade tween for the floating "+N" message, reused per harvest so rapid
+## gathering never accumulates one tween per gather.
+var _msg_tween: Tween = null
 
 @onready var berries_node: Node3D = $Berries
 @onready var message_label: Label3D = $MessageLabel
@@ -105,7 +108,9 @@ func _flash_message(text: String) -> void:
 	message_label.text = text
 	message_label.visible = true
 	message_label.modulate.a = 1.0
-	var tween: Tween = create_tween()
-	tween.tween_interval(1.5)
-	tween.tween_property(message_label, "modulate:a", 0.0, 0.8)
-	tween.tween_callback(func() -> void: message_label.visible = false)
+	if _msg_tween != null and _msg_tween.is_valid():
+		_msg_tween.kill()
+	_msg_tween = create_tween()
+	_msg_tween.tween_interval(1.5)
+	_msg_tween.tween_property(message_label, "modulate:a", 0.0, 0.8)
+	_msg_tween.tween_callback(func() -> void: message_label.visible = false)

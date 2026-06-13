@@ -79,6 +79,17 @@ var _veg_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## disturbing the rest of the world. They are also direct children of this node (stamped with
 ## WORLD_OBJECT_ID_META) so the build-mode Delete / harvest tools treat them like any scenery.
 var _veg_nodes: Array[Node3D] = []
+## Live count of scattered vegetation in the tree, maintained incrementally (++ in
+## _spawn_vegetation, -- on each plant's tree_exiting) so count_scattered() is O(1) instead
+## of walking _veg_nodes. Tracks every spawn (incl. ephemeral sprouts), matching the old scan.
+var _veg_live_count: int = 0
+## Layer-competition occupancy ledger: (layer, bucket) key int -> live plant count — the
+## runtime mirror of VegetationSuccession._buckets, kept in step with _veg_live_count so
+## _layer_saturated() reads one entry instead of scanning. Only layer >= 0 plants are tracked.
+var _veg_buckets: Dictionary = {}
+## True only while _regenerate_scatter tears down the old scatter; suppresses the burst of
+## tree_exiting decrements (the ledger is zeroed wholesale in _build_vegetation instead).
+var _veg_resetting: bool = false
 ## Cache of loaded vegetation PackedScenes, keyed by res:// path, so a regeneration doesn't
 ## reload the same scene repeatedly.
 var _veg_scene_cache: Dictionary = {}
@@ -693,6 +704,10 @@ func _build_props() -> void:
 ## doesn't touch either RNG, so the scatter is identical either way.
 func _build_vegetation(spread: bool = false) -> void:
 	_veg_nodes.clear()
+	# Zero the ledger in lockstep with the node list so the two never drift; _spawn_vegetation
+	# rebuilds both from the fresh scatter below.
+	_veg_live_count = 0
+	_veg_buckets.clear()
 	if _terrain == null:
 		return
 	# The sim consumes its own seeded RNG; _veg_rng (re-seeded here) supplies the spawn
@@ -714,11 +729,7 @@ func _build_vegetation(spread: bool = false) -> void:
 ## tree). The runtime seed spread caps against this so play can never grow the world past
 ## the succession sim's instance budget.
 func count_scattered() -> int:
-	var count: int = 0
-	for node: Node3D in _veg_nodes:
-		if is_instance_valid(node) and node.is_inside_tree():
-			count += 1
-	return count
+	return _veg_live_count
 
 
 ## Attempts to sprout one level-1 offspring of `asset_id` (vegetation layer `layer`) at
@@ -775,27 +786,27 @@ func _runtime_water_ok(layer: int, territory: int, pos: Vector3) -> bool:
 
 
 ## True when `layer` already holds its bucket cap of live plants in the competition cell
-## around `pos` — the runtime mirror of the succession sim's bucket rule, counted against
-## the live children (a window centred on the seed rather than the sim's aligned grid;
-## equivalent saturation behaviour, no bookkeeping to keep in sync).
+## under `pos` — the runtime mirror of the succession sim's bucket rule, now read from the
+## maintained occupancy ledger in O(1). Uses the SAME aligned grid as the sim (via
+## _veg_bucket_key) rather than the old seed-centred window scan, so runtime competition
+## matches world-gen exactly with no per-attempt walk of the live plant list.
 func _layer_saturated(layer: int, pos: Vector3) -> bool:
 	if layer < 0 or layer >= VegetationSuccession.LAYER_BUCKET_CAPS.size():
 		return true
 	var cap: int = VegetationSuccession.LAYER_BUCKET_CAPS[layer]
 	if cap <= 0:
 		return true
-	var half: float = VegetationSuccession.BUCKET_SIZE * 0.5
-	var count: int = 0
-	for node: Node3D in _veg_nodes:
-		if not is_instance_valid(node) or not node.is_inside_tree():
-			continue
-		if int(node.get_meta(SceneAssetRegistry.VEG_LAYER_META, -1)) != layer:
-			continue
-		if absf(node.global_position.x - pos.x) <= half and absf(node.global_position.z - pos.z) <= half:
-			count += 1
-			if count >= cap:
-				return true
-	return false
+	var key: int = _veg_bucket_key(layer, pos)
+	return int(_veg_buckets.get(key, 0)) >= cap
+
+
+## Stable int key for (layer, bucket-under-pos) — formula identical to
+## VegetationSuccession._bucket_key so a runtime sprout shares the bucket the sim would have
+## used. z is negative in world space; both indices are packed after the layer.
+func _veg_bucket_key(layer: int, pos: Vector3) -> int:
+	var bx: int = int(pos.x / VegetationSuccession.BUCKET_SIZE)
+	var bz: int = int(-pos.z / VegetationSuccession.BUCKET_SIZE)
+	return (layer * 1000 + bz) * 1000 + bx
 
 
 ## The nut pickup dropped near fully grown tall trees (VegetationGrowth rolls the drops).
@@ -870,6 +881,33 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)
 	_veg_nodes.append(inst)
+	# Feed the O(1) ledger. Key off the spawn `pos` (matching the sim's frame and stable
+	# across growth, which only re-seats Y). tree_exiting decrements the same key when the
+	# plant is harvested/freed; layerless plants (-1) count toward the total but no bucket.
+	_veg_live_count += 1
+	if layer >= 0:
+		var key: int = _veg_bucket_key(layer, pos)
+		_veg_buckets[key] = int(_veg_buckets.get(key, 0)) + 1
+		inst.tree_exiting.connect(_on_veg_exiting.bind(key))
+	else:
+		inst.tree_exiting.connect(_on_veg_exiting.bind(-1))
+
+
+## Decrements the live count and bucket ledger when a scattered plant leaves the tree
+## (harvest queue_free, or a build-mode delete detach). Bound with the plant's spawn-time
+## bucket key (-1 = layerless). Suppressed during a full regen (_veg_resetting), which zeroes
+## the ledger wholesale; counts are floored at 0 so a stray double-fire can't go negative.
+func _on_veg_exiting(key: int) -> void:
+	if _veg_resetting:
+		return
+	_veg_live_count = maxi(_veg_live_count - 1, 0)
+	if key < 0:
+		return
+	var count: int = int(_veg_buckets.get(key, 0))
+	if count <= 1:
+		_veg_buckets.erase(key)
+	else:
+		_veg_buckets[key] = count - 1
 
 
 ## Loads (and caches) a vegetation PackedScene by res:// path.
@@ -984,7 +1022,11 @@ func regenerate_path_npcs() -> void:
 func _regenerate_scatter() -> void:
 	if not _world_built:
 		return
+	# Freeing the old scatter fires a tree_exiting per plant; suppress the decrements while
+	# we're about to zero and rebuild the ledger wholesale in _build_vegetation.
+	_veg_resetting = true
 	_free_scatter_nodes(_veg_nodes)
+	_veg_resetting = false
 	_free_scatter_nodes(_path_npc_nodes)
 	_build_vegetation()
 	_build_path_npcs()
