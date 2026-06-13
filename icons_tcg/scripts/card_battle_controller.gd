@@ -2351,7 +2351,17 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 	if creature == null or creature not in _attack_toggles:
 		return  # Not a valid attacker
 
-	# Toggle
+	# A creature with a non-damage ability that actually has somewhere to use it (an injured ally to
+	# mend, a graveyard to conjure / recycle from) is SELECTED so the player can direct that action —
+	# or send it at the face — rather than just toggling its attack. The face-tracer preview is torn
+	# down while it's being directed; it rebuilds afterward through _check_arrow_preview_transition.
+	if _creature_has_nondamage_ability(creature) and _attacker_has_ally_or_graveyard_action(creature):
+		_clear_attack_arrows()
+		_game_board.clear_all_highlights()
+		_select_attacker(creature)
+		return
+
+	# Plain attacker (or an ability creature with no action available) — toggle ON/OFF.
 	_attack_toggles[creature] = not _attack_toggles[creature]
 	var is_on: bool = _attack_toggles[creature]
 
@@ -2363,14 +2373,19 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 	_refresh_attack_selection_highlights()
 	_draw_attack_arrows()
 
-## Applies highlights for all creatures during attack selection based on toggle state.
+## Applies highlights for all creatures during attack selection based on toggle state. A creature
+## with a non-damage ability keeps its blue "has_ability" flag for the whole preview (regardless of
+## its attack toggle) so the player can see it can still heal / conjure / recycle this turn; plain
+## attackers paint yellow "attackable" while toggled ON.
 func _refresh_attack_selection_highlights() -> void:
 	for creature: TCGCardInstance in _attack_toggles.keys():
 		if not creature.is_alive():
 			continue
-		if _attack_toggles[creature]:
+		if _creature_has_nondamage_ability(creature):
+			_game_board.highlight_valid_targets([creature], "has_ability")
+		elif _attack_toggles[creature]:
 			_game_board.highlight_valid_targets([creature], "attackable")
-		# OFF creatures get no highlight (default/neutral appearance)
+		# Plain OFF creatures get no highlight (default/neutral appearance)
 
 func _get_remaining_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
@@ -2389,10 +2404,13 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
 	selected_attacker = null
 	_attack_toggles.clear()
 
-	# Default all surviving creatures to attack ON
+	# Default plain attackers to attack ON (their face tracers show immediately). HEAL-ability
+	# creatures default OFF: their heal is the point, and the End-Phase direct-attack path likewise
+	# excludes HEAL element — the player can still click one to mend an ally or toggle/select it onto
+	# the face. GRAVE_ROB / RECYCLE creatures keep a normal damage attack, so they default ON.
 	for creature: TCGCardInstance in attackers:
 		if creature.is_alive():
-			_attack_toggles[creature] = true
+			_attack_toggles[creature] = not _creature_has_heal_ability(creature)
 
 	_game_board.clear_all_highlights()
 	_refresh_attack_selection_highlights()
@@ -2495,23 +2513,23 @@ func _check_arrow_preview_transition() -> void:
 		_paint_attacker_highlights(remaining_attackers)
 		return
 
-	# No enemy creature targets remain. Some creatures still have meaningful combat actions
-	# that don't need an enemy: a HEAL caster can mend an injured ally, a GRAVE_ROB creature can
-	# "attack the graveyard" to conjure, and a burrowed creature can surface (toggle to ATTACK
-	# stance) and then strike the opponent directly. If any remaining attacker has such an action,
-	# keep everyone in COMBAT_IDLE so the player can select and direct them rather than auto-resolving
-	# direct face damage (which would never fire for a still-burrowed creature).
+	# No enemy creature targets remain. A still-burrowed creature can't strike the face until it
+	# surfaces (right-click to ATTACK stance), so hold everyone in COMBAT_IDLE while one exists —
+	# otherwise the auto direct-attack preview would silently forfeit it. (Heal/conjure/recycle
+	# creatures used to hold the state here too, which suppressed the whole face-attack preview until
+	# they were spent; they no longer block it — see below.)
 	for attacker: TCGCardInstance in remaining_attackers:
-		if _attacker_has_ally_or_graveyard_action(attacker) or attacker.can_surface_to_attack():
+		if attacker.can_surface_to_attack():
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
 			_paint_attacker_highlights(remaining_attackers)
-			# The opponent's identity square becomes a valid face target once the player selects one of
-			# these held-up attackers (lit red in _highlight_attacker_and_targets) — they direct it at
-			# the face manually, which then hands the rest off to the auto direct-attack preview.
 			return
 
-	# No targets of any kind remain — show arrow preview for direct HP damage
+	# Otherwise show the direct-attack arrow preview right away so the player sees the face-damage
+	# tracers. Creatures with a non-damage ability (HEAL / GRAVE_ROB / RECYCLE) are carried into the
+	# preview keeping their blue "has_ability" highlight and stay selectable — clicking one directs
+	# its heal / conjure / recycle (or sends it at the face) — so they no longer suppress the preview
+	# for the plain attackers beside them.
 	_enter_arrow_preview(remaining_attackers)
 
 ## True if the attacker has a useful combat action that does NOT require an enemy creature:

@@ -77,17 +77,28 @@ channel with the per-creature hover numbers, which are inactive in this state).
 During the COMBAT phase the player's selectable creatures are painted by `_paint_attacker_highlights`:
 **yellow** (`attackable`) for a plain attacker, **light-blue** (`has_ability`) for one with a
 non-damage combat action — a HEAL ability, GRAVE_ROB conjure/resurrect, or RECYCLE/REUSE
-(`_creature_has_nondamage_ability`). The light-blue flags exactly the creatures that can hold up the
-auto-attack-the-face transition (`_check_arrow_preview_transition`) when no enemy creatures remain.
+(`_creature_has_nondamage_ability`).
+
+**Ability creatures no longer suppress the face-attack preview.** When no enemy creatures remain,
+`_check_arrow_preview_transition` enters the direct-attack arrow preview (`COMBAT_ARROW_PREVIEW`)
+immediately so the plain attackers' face-damage tracers show right away — a held-up healer/conjurer no
+longer blocks them. Inside the preview the ability creatures keep their **light-blue `has_ability`**
+highlight for the whole turn (`_refresh_attack_selection_highlights` paints any
+`_creature_has_nondamage_ability` creature blue regardless of its attack toggle). HEAL-ability
+creatures default toggled **OFF** (their heal is the point, and the End-Phase direct path excludes HEAL
+element); GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
+ability creature that has a real action available (`_attacker_has_ally_or_graveyard_action`) **selects**
+it so the player can direct the heal/conjure/recycle (or send it at the face), rather than just toggling
+its attack; clicking a plain attacker toggles its face attack as before. After the ability resolves the
+preview rebuilds via `_check_arrow_preview_transition`. The only thing that still holds the state in
+`COMBAT_IDLE` is a burrowed creature that must surface first (`can_surface_to_attack`).
 
 When a selected attacker has **no enemy creatures to defend**, the opponent's identity square lights
 red (`highlight_identity(false, "valid_target")`) and is **manually targetable**: clicking it runs a
 direct face attack (`_execute_player_attack(null)` → `request_attack` with a null target →
-`_resolve_direct_player_damage`). This is the route for a healer/conjurer held in COMBAT_IDLE — strike
-the face with it manually, and once it's spent the remaining plain attackers hand off to the auto
-direct-attack arrow preview (End Turn to confirm). `request_attack` resolves a null target as direct
-face damage (guarded so it can't bypass live defenders); previously it fell through to `_resolve_attack`
-and dereferenced the null target.
+`_resolve_direct_player_damage`). `request_attack` resolves a null target as direct face damage
+(guarded so it can't bypass live defenders); previously it fell through to `_resolve_attack` and
+dereferenced the null target.
 
 ## Hover Damage Preview (creature attacks)
 
@@ -368,26 +379,38 @@ tournament mode can adopt them unchanged:
 - **`tournament_bracket_view.gd` (`TournamentBracketView`, Control) + `tournament_bracket_canvas.gd`**
   — the drawn bracket. Match nodes are profile-picture entrant slots (art via
   `CardDatabase.get_card_texture` on each entrant's `profile_card_id` — the player's from
-  `DeckDefinition.get_profile_card_id`, a rival's from its rolled card) positioned on a scrollable
-  canvas; non-leaf nodes centre on their feeders for the classic narrowing shape. The canvas draws
-  orthogonal connector lines coloured by bracket (Winners gold, Losers slate, GF white). The
-  player's next match is highlighted. Pure component: emits `next_match_requested` / `back_requested`,
-  driven only through `setup(run)`.
-- **`tcg_main_controller.gd`** — the host. `_begin_tournament` seeds the run (first rival = the
-  Tournament-tier bounty the Campaign screen already rolled, the rest from
-  `roll_tournament_opponent()`), shows the bracket, and on **Next Match** launches the next player
-  match as an ordinary Campaign-style battle. Results fold into the bracket inside the reward
-  provider (`_award_tournament_match`), which keeps the **all-or-nothing** payout: doubloons + the
-  post-game slot machine are withheld until the player wins the whole bracket; a non-final win or a
+  `DeckDefinition.get_profile_card_id`, a rival's from its rolled card); non-leaf nodes centre on
+  their feeders for the classic narrowing shape. The canvas draws orthogonal connector lines coloured
+  by bracket (Winners gold, Losers slate, GF white). The player's next match is highlighted. Pure
+  component: emits `next_match_requested` / `back_requested`, driven only through `setup(run)`.
+  - **Fills the screen.** The bracket is laid out at a fixed natural size, then uniformly scaled to
+    FIT (and centred in) the view area (`_fit_canvas_to_view`, re-run on every resize, capped at
+    `MAX_FIT_SCALE`) instead of sitting in a scroll box — so the cards and labels scale up with the
+    window.
+  - **Settled-result colours.** A match's winner reads **green** (✓), its loser **red**
+    (`COLOR_LOSER`, dimmed art).
+  - **Progressive reveal.** AI-vs-AI results are revealed by round, not all at once. Each match gets
+    a topological depth (`_compute_depths`); a match deeper than the player's next pending match stays
+    **TBD**, one at the same depth shows the **pairing only**, and earlier rounds show the full
+    **winner/loser**. The player's own matches always show (result once played). Once the player is
+    finished the threshold opens fully and the final standings read complete.
+- **`tcg_main_controller.gd`** — the host. `_begin_tournament` seeds the run; the Tournament-tier
+  bounty the Campaign screen already rolled is seated at the **player's Round-1 opponent seed**
+  (`_player_first_opponent_seed`) so the opening bracket match mirrors the bounty poster, and the rest
+  come from `roll_tournament_opponent()`. On **Next Match** it launches the next player match as an
+  ordinary Campaign-style battle. Results fold into the bracket inside the reward provider
+  (`_award_tournament_match`), which keeps the **all-or-nothing** payout: doubloons + the post-game
+  slot machine are withheld until the player wins the whole bracket; a non-final win or a
   Winners-bracket loss banks nothing, and elimination charges no penalty.
 
-**Post-game flow.** A tournament match never shows the Quickplay Play Again / Change Guild trio.
-`CardBattleController` exposes `tournament_info_provider` — consulted *after* the reward provider, so
-the post-game screen reads the up-to-date bracket: while the run continues (a win, or a
-Winners-bracket loss that only drops to Losers) it shows **Next Match** (advance straight to the next
-battle) + **Back to Bracket**; once the player is champion or eliminated it collapses to **Close**.
-Both bracket exits return to `TournamentBracketView` (final standings); its **Done** button leaves
-the tournament for the Campaign board.
+**Post-game flow.** Every post-game screen (Tournament, Campaign, Quickplay alike) shows a single
+**Continue** button — the old Play Again / Change Guild / Next Match controls were removed.
+`CardBattleController`'s reward provider folds the just-played match into the bracket *before* the
+screen is shown, so the result is already recorded; **Continue** (back_requested) routes a Tournament
+match back to `TournamentBracketView` (now reflecting that result and the round it revealed), a
+Campaign match to the bounty board, and a Quickplay match to the menu. From the bracket the player
+launches the next round with **Next Match**; its **Done** button (shown once finished) leaves the
+tournament for the Campaign board.
 
 ## Player Stats & Profile
 
