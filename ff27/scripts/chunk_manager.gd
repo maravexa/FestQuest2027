@@ -349,7 +349,7 @@ func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
 		"spacing": spacing,
 		"origin_x": origin_x,
 		"origin_z": origin_z,
-		"water_arrays": _compute_water_arrays(heights, grid_side, spacing, origin_x, origin_z),
+		"water": _compute_water_arrays(heights, grid_side, spacing, origin_x, origin_z),
 	}
 
 
@@ -365,31 +365,46 @@ static func _get_water_material() -> StandardMaterial3D:
 ## SAME margin height grid the ground mesh was built from (grid index 1 = chunk vertex 0), and only
 ## pure per-position biome lookups, so it is worker-safe and water heights match across chunk seams.
 func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing: float,
-		origin_x: float, origin_z: float) -> Array:
+		origin_x: float, origin_z: float) -> Dictionary:
+	var g: TerrainGenProfile = BiomeMap.gen_profile()
+	var fall_density: float = g.waterfall_density_for(BiomeMap.quality())
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any: bool = false
+	var falls: Array = []
 	for iz in range(CHUNK_RES):
 		for ix in range(CHUNK_RES):
 			var cx: float = origin_x + (float(ix) + 0.5) * spacing
 			var cz: float = origin_z + (float(iz) + 0.5) * spacing
-			var biome: int = BiomeMap.biome_at(seed_value, cx, cz)
-			if not BiomeData.has_water(biome):
+			# Blended water surface: feathers across biome borders (no per-biome snap) and reads
+			# NO_WATER away from water. The SAME pure function the swim query reads, so swimming
+			# lines up with the drawn mesh. Already height-preset scaled.
+			var wl: float = BiomeMap.water_level_at(seed_value, cx, cz)
+			if not WaterSurface.has_water(wl):
 				continue
-			# Scale the water line by the map's height preset so it tracks the (preset-scaled)
-			# terrain — superflat worlds drain, exaggerated ones flood deeper.
-			var wl: float = BiomeData.water_level(biome) * BiomeMap.active_base_scale()
 			var gx: int = ix + 1
 			var gz: int = iz + 1
 			var h00: float = heights[gz * grid_side + gx]
 			var h10: float = heights[gz * grid_side + gx + 1]
 			var h01: float = heights[(gz + 1) * grid_side + gx]
 			var h11: float = heights[(gz + 1) * grid_side + gx + 1]
-			# Only flood where the ground actually sits below the water line.
-			if minf(minf(h00, h10), minf(h01, h11)) >= wl:
+			var lo: float = minf(minf(h00, h10), minf(h01, h11))
+			var hi: float = maxf(maxf(h00, h10), maxf(h01, h11))
+			# Guard: require real submersion depth — no thin water film clinging to a slope.
+			if lo >= wl - g.water_min_depth:
+				continue
+			var span: float = hi - lo
+			# A steep flooded quad is a vertical drop, not a flat pond: emit a waterfall feature
+			# (deterministic, density-gated) and DON'T lay flat water on the cliff face (the guard).
+			if span > g.waterfall_min_drop and span > g.waterfall_slope * spacing:
+				if fall_density > 0.0 and _hash01(int(floor(cx)), int(floor(cz)), 90111) < fall_density:
+					falls.append({
+						"x": cx, "z": cz, "top": wl, "bottom": lo, "width": spacing,
+						"color": BiomeData.water_color(BiomeMap.biome_at(seed_value, cx, cz)),
+					})
 				continue
 			any = true
-			var color: Color = BiomeData.water_color(biome)
+			var color: Color = BiomeData.water_color(BiomeMap.biome_at(seed_value, cx, cz))
 			var x0: float = origin_x + float(ix) * spacing
 			var z0: float = origin_z + float(iz) * spacing
 			var x1: float = x0 + spacing
@@ -404,9 +419,10 @@ func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing:
 				st.set_color(color)
 				st.set_normal(Vector3.UP)
 				st.add_vertex(v)
-	if not any:
-		return []
-	return st.commit_to_arrays()
+	return {
+		"arrays": st.commit_to_arrays() if any else [],
+		"falls": falls,
+	}
 
 
 ## Slope rock + altitude snow + road dirt over the blended biome colour — the same
@@ -476,22 +492,69 @@ func _apply_terrain(chunk: Node3D, data: Dictionary) -> void:
 	body.add_child(col)
 	chunk.add_child(body)
 
-	_apply_water(chunk, data["water_arrays"])
+	_apply_water(chunk, data["water"])
 
 
-## Builds the chunk's water MeshInstance3D from precomputed arrays (no-op when the chunk has none).
-func _apply_water(chunk: Node3D, water_arrays: Array) -> void:
-	if water_arrays.is_empty():
-		return
-	var water_mesh: ArrayMesh = ArrayMesh.new()
-	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
-	water_mesh.surface_set_material(0, _get_water_material())
+## Builds the chunk's water MeshInstance3D from precomputed arrays + any waterfall ribbons
+## (no-op when the chunk has neither). Scene nodes, so this runs on the main thread.
+func _apply_water(chunk: Node3D, water: Dictionary) -> void:
+	var water_arrays: Array = water.get("arrays", [])
+	if not water_arrays.is_empty():
+		var water_mesh: ArrayMesh = ArrayMesh.new()
+		water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
+		water_mesh.surface_set_material(0, _get_water_material())
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.name = "Water"
+		mi.mesh = water_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_to_group(ProfilerGroups.TERRAIN)
+		chunk.add_child(mi)
+	for fall: Dictionary in water.get("falls", []):
+		_build_waterfall(chunk, fall)
+
+
+## A cheap translucent waterfall ribbon (a 2-quad cross, readable from any angle) from the
+## spilling water surface down to the lower ground/pool — the visual cue that water drops here.
+## Uses the shared water material; shadow-off and distance-culled like the rest of the water.
+func _build_waterfall(chunk: Node3D, fall: Dictionary) -> void:
+	var fx: float = fall["x"]
+	var fz: float = fall["z"]
+	var top: float = fall["top"]
+	var bottom: float = fall["bottom"]
+	var w: float = float(fall.get("width", 6.0)) * 0.5
+	var color: Color = fall["color"]
+	color.a = minf(1.0, color.a * 1.25)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_fall_quad(st, Vector3(fx, top, fz - w), Vector3(fx, top, fz + w), bottom, color)
+	_add_fall_quad(st, Vector3(fx - w, top, fz), Vector3(fx + w, top, fz), bottom, color)
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays())
+	mesh.surface_set_material(0, _get_water_material())
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.name = "Water"
-	mi.mesh = water_mesh
+	mi.name = "Waterfall"
+	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_to_group(ProfilerGroups.TERRAIN)
+	WorldBuilder.apply_distance_culling(mi, 320.0, 24.0)
 	chunk.add_child(mi)
+
+
+## A vertical quad from the two top points straight down to bottom_y (two-sided via the water
+## material's disabled culling). set_color / set_normal apply to the NEXT vertex.
+static func _add_fall_quad(st: SurfaceTool, top_a: Vector3, top_b: Vector3, bottom_y: float, color: Color) -> void:
+	var bot_a: Vector3 = Vector3(top_a.x, bottom_y, top_a.z)
+	var bot_b: Vector3 = Vector3(top_b.x, bottom_y, top_b.z)
+	for v: Vector3 in [top_a, top_b, bot_b, top_a, bot_b, bot_a]:
+		st.set_color(color)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(v)
+
+
+## Deterministic [0,1) hash of a quantised world cell + salt — used to thin waterfall spawns.
+static func _hash01(ix: int, iz: int, salt: int) -> float:
+	var h: int = (ix * 73856093) ^ (iz * 19349663) ^ (salt * 83492791)
+	return float(h & 0x3fffffff) / float(0x40000000)
 
 
 # ── Scatter ──────────────────────────────────────────────────────────────────────
@@ -591,6 +654,8 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	inst.set_meta(SceneAssetRegistry.CHUNK_COORDS_META, coords)
 	inst.set_meta(SceneAssetRegistry.CHUNK_ROW_META, row_index)
 	RockMeshBuilder.dress(inst, entry)
+	# Aquatic plants get their blade mesh from the shared builder (no-op for everything else).
+	AquaticMeshBuilder.dress(inst, entry)
 	# Cull range tracks the player's Render Distance so the scatter pop always hides in the fog at
 	# whatever distance is being streamed.
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)

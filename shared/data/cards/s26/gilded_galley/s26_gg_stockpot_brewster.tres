@@ -5,36 +5,36 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Stockpot Broth"
-description = "HEAL adjacent friendly 2 HP. DEVOUR: on Devour, also heal all adjacent 2 HP."
-keyword = &"DEVOUR"
-damage_modifier = 0
-shield_modifier = 2
-speed_modifier = 0
-attack_type = 1
-element = 6
-elemental_chance = 100
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Simmering Guard"
-description = "Heal all adjacent friendly 1 HP."
+ability_name = "Ladle of Broth"
+description = "HEAL a friendly creature (heals Living, burns Undead)."
 keyword = &""
-damage_modifier = 0
-shield_modifier = 1
+damage_modifier = 2
+shield_modifier = 0
 speed_modifier = 0
 attack_type = 1
 element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
+ability_name = "Simmer"
+description = "+1 SHD."
 keyword = &""
 damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 6
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Rich Broth"
+description = "Heals 1 HP each turn."
+keyword = &"REGENERATE"
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -56,7 +56,7 @@ hp = 3
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"DEVOUR"])
+keywords = Array[StringName]([&"REGENERATE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

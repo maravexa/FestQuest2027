@@ -72,6 +72,12 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"s26_mf_special_cant_be_bothered": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
 	&"s26_mf_special_limelight_loaf": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"s26_mf_special_encore_maybe": {"buffs": [{"stat": "speed", "amount": 1}]},
+	# ── ScrapHaulers ──
+	&"s26_sh_special_bucket_brigade": {"damage": 2, "element": Constants.ElementType.FROST},
+	&"s26_sh_special_backdraft": {"damage": 5, "element": Constants.ElementType.FIRE},
+	&"s26_sh_special_foam_blanket": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
+	# NOTE: salvage_the_wreck (resurrect) and pick_the_bones (steal gear) carry no previewable
+	# number — like sl_special_necromancy / sl_special_steal, they are intentionally absent.
 	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
 	# special_target_type still defaults to ALL_ENEMIES while its resolver heals the friendly side, so
 	# its targeting preview points at the wrong side. Showing no number is safer than a misleading one;
@@ -471,6 +477,18 @@ static func resolve_special(
 
 		&"s26_mf_special_cant_be_bothered":
 			# All friendly 50% damage resistance for 1 turn
+		# ── ScrapHaulers ───────────────────────────────────────────────────
+		&"s26_sh_special_bucket_brigade":
+			# The fire brigade douses the line: 2 FROST to all enemies, 50% chance to freeze each.
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 2, 1, 50, "freeze", results)
+
+		&"s26_sh_special_backdraft":
+			# Crack a sealed hold: 5 FIRE damage + 2 fire pips to one enemy.
+			if target:
+				_single_damage(target, Constants.ElementType.FIRE, 5, 2, results)
+
+		&"s26_sh_special_foam_blanket":
+			# Protective foam — all friendly gain 50% resistance to all damage types for 1 turn.
 			for creature: TCGCardInstance in friendly:
 				creature.apply_damage_resist_buff(0.5, 1)
 				results["targets_hit"].append({"creature": creature})
@@ -489,6 +507,14 @@ static func resolve_special(
 				creature.apply_buff("speed", 1, 1)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
+		&"s26_sh_special_salvage_the_wreck":
+			# Return most-valuable creature from OWN graveyard in Awakening state (alive, not undead).
+			resurrect_from_graveyard(is_player, is_player, false, board_state, results)
+
+		&"s26_sh_special_pick_the_bones":
+			# Strip the target's gear: 1st 100%, 2nd 50%, 3rd 10% (random order).
+			if target:
+				_steal_gear(target, is_player, board_state, results)
 
 		_:
 			push_warning("SpecialResolver: unhandled special card id '%s'" % str(card_def.id))
@@ -718,7 +744,7 @@ static func get_special_preview(
 ## graveyard; regrowth reads the caster's own graveyard.
 static func graveyard_has_valid_source(card_def: CardDefinition, board_state: TCGBoardState, is_player: bool) -> bool:
 	var steal_ids: Array[StringName] = [&"sl_special_necromancy", &"sl_special_grave_robbing"]
-	var own_ids: Array[StringName] = [&"tf_special_regrowth"]
+	var own_ids: Array[StringName] = [&"tf_special_regrowth", &"s26_sh_special_salvage_the_wreck"]
 	var source_is_player: bool
 	if card_def.id in steal_ids:
 		source_is_player = not is_player  # steal from opponent

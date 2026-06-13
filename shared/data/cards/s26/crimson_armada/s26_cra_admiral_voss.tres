@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Arena Cleave"
+description = "Melee SHRED attack. Applies 1 SHRED, stripping the target's Shield."
+keyword = &""
+damage_modifier = 2
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 9
+elemental_chance = 100
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Sidestep"
+description = "+1 Shield to self."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Press the Charge"
+description = "RALLY: friendly front-row minions gain +1 ATK."
+keyword = &"RALLY"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_cra_admiral_voss"
+card_name = "Admiral Voss"
+season = 1
+rarity = 2
+card_class = 0
+subclass = "Admiral"
+faction = 6
+living_type = 1
+hp = 6
+attack = 3
+defense = 1
+speed = 2
+keywords = Array[StringName]([&"RALLY"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_cra_admiral_voss"
+flavor_text = "She fights like the arena never ended."

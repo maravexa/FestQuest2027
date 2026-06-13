@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Hardtack Boost"
-description = "Target creature gains +2 Shield."
+ability_name = "Hardtack"
+description = "+2 SHD."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 2
+shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -23,7 +23,7 @@ card_name = "Hardtack Ration"
 season = 1
 rarity = 0
 card_class = 2
-subclass = "Recipe"
+subclass = "Shield"
 faction = 11
 living_type = 0
 hp = 0
