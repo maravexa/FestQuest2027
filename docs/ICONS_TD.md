@@ -1,0 +1,79 @@
+# IconsTD — Tower Defense Layer
+
+IconsTD is the third mini-game layer. It reuses the **Icons & Minions** card data and
+combat pipeline wholesale: you field your unlocked **Icons** as **towers** and defend a
+path against waves of S25 creatures. Scoped to **Season 25** for now (S26/S27 ignored).
+
+## Where it lives
+
+- `addons/icons_td/` — the plugin (`plugin.cfg`, `plugin.gd` EditorPlugin, `icons_td_entry.gd`
+  the `IMiniGame` implementation). Registered at runtime via
+  `core/plugin_loader.gd::_FIRST_PARTY_PLUGINS` (id `&"icons_td"`), so it appears in the
+  CyberGIRL MiniGames panel exactly like Icons & Minions.
+- `icons_td/scripts/`, `icons_td/scenes/` — all menus, the engine, and the gameplay.
+- `icons_td/scripts/icons_td_save_manager.gd` — the `IconsTDSaveManager` autoload (tower deck
+  + level-clear progress). Serialized through the plugin save pipeline
+  (`IconsTDEntry.extract_save/load_save` → `SaveOrchestrator`), so SaveManager needs no edits.
+
+You can delete `icons_td/` and `addons/icons_td/` and the rest of the project still works
+(the only soft, null-guarded link out is the shared Dev Console scene).
+
+## Menu shell (mirrors Icons & Minions)
+
+- `td_main.tscn` / `TDMainController` — title screen: **Campaign / Quick Play / Mods / Exit**.
+  Hosts `TDProfileBar` (top bar: doubloon counter, SHOP button → deck builder, `>_` Dev
+  Console button gated by the global `DevTools` toggle).
+- `td_mods.tscn` / `TDModsController` — faithful copy of the Icons Mods screen. The single
+  **DEV TOOLS** toggle flips `DevTools` (dev console + log + editor buttons), same as Icons.
+- `td_campaign.tscn` / `TDCampaignController` — the **bounty-board** format: tier-coloured
+  level posters gated by progress (clear a level to unlock the next).
+- `td_level_select.tscn` / `TDLevelSelectController` — Quick Play: every level freely playable.
+- `td_deck_builder.tscn` / `TDDeckBuilderController` — the "shop": build a roster of up to
+  **10 Icons** from your unlocked S25 Icons (`CardCollectionMgr.get_available_cards([S25])`
+  filtered to `CardClass.ICON`). Falls back to all S25 Icons on a fresh profile.
+
+## Card → tower translation (`td_tower.gd`)
+
+Every tower derives its behaviour from the card's existing `CardDefinition` / `CardAbility`:
+
+| Tower property | Source | Notes |
+|---|---|---|
+| Range | `attack_ability.attack_type` | MELEE = short, RANGED = long, **SPELL = longest** |
+| Damage | `card.attack + attack_ability.damage_modifier` | floored at 1 |
+| Element | `attack_ability.element` | drives DoT/procs via the shared pipeline |
+| Proc / stacks | `elemental_chance` / `stack_count` | reused by `EffectElements.apply_element_on_hit` |
+| Splash | `card.splash_radius`; SPELL gains inherent AoE | secondary targets take 50% |
+| Fire cadence | base × type multiplier ÷ `card.speed` | melee fastest, spell slowest |
+| **Ward → slow bubble** | `defense_ability.resist_percent` / `shield_modifier` | towers aren't attacked, so the ward becomes a slowing aura |
+| Place cost (Essence) | `card.rarity` | Common 2 → Exotic 5 |
+
+Example: **Arch Mage Mara** — Stormbolt is a SPELL ability with STORM element + stacks → a
+long-range storm tower with splash; her Greater Ward (RESIST 50%) → a 50% slow bubble.
+
+## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
+
+- `TDEngine` (RefCounted) — grid layout, wave spawning, creep movement, tower targeting
+  ("first"/most-advanced in range), ward bubbles, the Essence economy, win/lose. Enemy
+  CardDefinitions are resolved from `CardDatabase.query([S25], [rarity])` at runtime, so
+  wave tables never hard-code card ids.
+- `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`). Tower hits go
+  through `resolve_incoming_damage` → `take_damage`; element procs/DoT reuse `EffectElements`
+  on a 1s real-time tick. **STORM shock / FROST freeze** halt the creep on the path.
+- `TDField` (Control) — draws grid/path/towers/creeps/projectiles in `_draw`, drives the sim in
+  `_process`, and handles placement input. Left-click places the armed Icon (or selects a tower
+  to show its range); right-click disarms or sells.
+- `td_battle.tscn` / `TDBattleController` — HUD (Essence / Base HP / wave, tower palette,
+  Start Wave, 1x/2x, Forfeit) + the end-of-match overlay; reports `match_finished(level_id, won, stars)`.
+
+## Levels (`td_level_library.gd`)
+
+Levels are code-defined Dictionaries (serpentine paths, wave tables by rarity tier) for a
+self-contained bootstrap; migrate to `.tres` later if desired. Five levels ship, one per
+campaign tier (Common → Exotic).
+
+## Not yet done / follow-ups
+
+- Levels as `.tres` resources; TD tuning constants could move into the (currently empty)
+  `autoloads/constants/tower_defense_constants.gd` via the Constants facade.
+- Doubloon rewards on clear, achievements, richer enemy variety/abilities (auras, healers),
+  tower upgrades, and a proper art pass.

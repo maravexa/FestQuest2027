@@ -19,6 +19,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/MULTIPLAYER_LAN.md` | Icons TCG LAN multiplayer: server browser, UDP discovery, ENet host/join/spectate, lobby, deck handshake, in-match sync seam |
 | `docs/CRAFTING_AND_COOKING.md` | Crafting & Cooking stations: HERB category, RecipeDatabase, CookingManager, CraftingManager recipe path, herb-infused meals, PlayerVitals eating, StationMenu, dev-menu Systems tab |
 | `docs/SCRIPTS_AND_HACKING.md` | Scripts crafting (cyber-magic): CodeSnippet (firmware/function/operator), SnippetDatabase, ScriptForge compile/decompile, RAM budget, CompiledScript, ScriptForgeMenu, CODE item category, datashard snippet loot. Replaced HackDefinition. |
+| `docs/ICONS_TD.md` | IconsTD tower-defense layer: plugin registration, menu shell (campaign bounty board, mods/dev-tools, deck builder), the Icon→tower translation (range from attack_type, ward→slow bubble), engine/enemy reuse of the shared card/combat pipeline, levels, IconsTDSaveManager |
 
 ## Architecture — The Nesting
 
