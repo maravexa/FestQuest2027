@@ -62,20 +62,23 @@ const BIOMES: Dictionary = {
 		"water_level": 1.0, "water_color": Color(0.1, 0.16, 0.12, 0.96),
 	},
 	# Highlands (was Trashfighter Highlands): high, properly hilly, soft borders; random ponds and
-	# lakes fill the valleys. Sits well above the lowland biomes, below the mountains.
+	# lakes fill the valleys. Sits well above the lowland biomes, below the mountains. `slope` was
+	# trimmed (18 → 14) and `slope_rolloff` added so the hills read as rolling highland rather than
+	# spiky crags that catch the player — the navigability pass.
 	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
 		"blend_hardness": 0.35,
-		"base_height": 36.0, "slope": 18.0, "hill_frequency": 0.9,
+		"base_height": 36.0, "slope": 14.0, "hill_frequency": 0.9, "slope_rolloff": 0.5,
 		"ground_color": Color(0.3, 0.45, 0.22),
 		"grape_item": &"highland_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
 		"water_level": 26.0, "water_color": Color(0.2, 0.42, 0.6, 0.75),
 	},
-	# Frost Mountains (was Pinefrost Mountain): the HIGHEST biome — tall and steep, towering over
-	# everything around it and rising abruptly.
+	# Frost Mountains (was Pinefrost Mountain): the HIGHEST biome — tall, towering over everything
+	# around it. `slope` was trimmed (34 → 26) and `slope_rolloff` added so the peaks round into
+	# climbable ridgelines instead of single-vertex spikes (still the most dramatic biome).
 	ZoneData.Territory.PINEFROST_MOUNTAIN: {
 		"blend_hardness": 0.7,
-		"base_height": 60.0, "slope": 34.0, "hill_frequency": 1.1,
+		"base_height": 60.0, "slope": 26.0, "hill_frequency": 1.1, "slope_rolloff": 0.5,
 		"ground_color": Color(0.55, 0.6, 0.65),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -83,7 +86,7 @@ const BIOMES: Dictionary = {
 	# Ancient Forest: medium-high and medium hilly; over half its tall trees spawn fully grown.
 	ZoneData.Territory.ANCIENT_FOREST: {
 		"blend_hardness": 0.5,
-		"base_height": 24.0, "slope": 14.0, "hill_frequency": 0.9,
+		"base_height": 24.0, "slope": 12.0, "hill_frequency": 0.9, "slope_rolloff": 0.3,
 		"ground_color": Color(0.18, 0.32, 0.16),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,
@@ -183,8 +186,23 @@ static func festival_water_level(territory: int) -> float:
 	return float(FESTIVAL_WATER.get(territory, NO_WATER))
 
 
-## The parameter block for `territory`, or an empty Dictionary for an unknown one.
+## Per-biome param overrides installed by a mod's BiomeProfileSet (empty = use the built-in
+## BIOMES const). A plain Dictionary of primitives after load — read-only on the hot path, so
+## concurrent worker reads stay safe exactly like the const it shadows. Set once on the main
+## thread (BiomeMap.apply_profile_set) before any streaming worker runs.
+static var _override: Dictionary = {}
+
+
+## Installs per-biome overrides (territory -> param dict, BIOMES shape). Pass {} to clear.
+static func set_overrides(overrides: Dictionary) -> void:
+	_override = overrides if overrides != null else {}
+
+
+## The parameter block for `territory` (a mod override if present, else the built-in default),
+## or an empty Dictionary for an unknown one.
 static func params(territory: int) -> Dictionary:
+	if _override.has(territory):
+		return _override[territory]
 	return BIOMES.get(territory, {})
 
 
@@ -211,6 +229,44 @@ static func grape_item(territory: int) -> StringName:
 ## Chance a scattered tall tree in `territory` spawns fully grown (level 10).
 static func tree_mature_chance(territory: int) -> float:
 	return float(params(territory).get("tree_mature_chance", 0.0))
+
+
+## Hill-noise gradient attenuation for `territory` (0 = off). Rounds steep local crags into
+## navigable slopes — the highlands/mountains de-spike knob, read by BiomeMap._height_for_weights.
+static func slope_rolloff(territory: int) -> float:
+	return float(params(territory).get("slope_rolloff", 0.0))
+
+
+## Whether `territory` shapes its hill noise as ridged (smooth ridgelines vs. chaotic spikes).
+static func ridged(territory: int) -> bool:
+	return bool(params(territory).get("ridged", false))
+
+
+## Ridge peak sharpness for `territory` (only used when ridged()).
+static func ridged_sharpness(territory: int) -> float:
+	return float(params(territory).get("ridged_sharpness", 1.0))
+
+
+## Per-biome rise/run cap for `territory` (0 = inherit the global slope clamp).
+static func max_slope_clamp(territory: int) -> float:
+	return float(params(territory).get("max_slope_clamp", 0.0))
+
+
+## How strongly `territory`'s water level participates in cross-border water blending
+## (dry biomes never reach here; watered biomes default to a full share).
+static func water_blend_weight(territory: int) -> float:
+	return float(params(territory).get("water_blend_weight", 1.0))
+
+
+## Deepest water (water_level − ground) an aquatic plant may root in for `territory`. Kept below
+## a full-grown reed's height so a rooted aquatic plant always pokes above the surface.
+static func aquatic_max_depth(territory: int) -> float:
+	return float(params(territory).get("aquatic_max_depth", 1.6))
+
+
+## How far an aquatic plant's top clears the surface when fully emergent in `territory`.
+static func aquatic_emergent_height(territory: int) -> float:
+	return float(params(territory).get("aquatic_emergent_height", 0.8))
 
 
 ## All biome territory ids, in stable (sorted) order.

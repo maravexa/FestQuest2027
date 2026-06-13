@@ -69,7 +69,11 @@ const MASK_MIN: float = 0.05
 ## compete for those slots). Trees cap low (big, spaced out); grass caps high. The last
 ## entry is the minerals layer (rocks + ore / gem rocks) — sparse, like trees.
 const BUCKET_SIZE: float = 16.0
-const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6, 3]
+const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6, 3, 5]
+
+## How far above the water line (toward the shore) an aquatic plant may still root, so reeds clip
+## onto the bank rather than stopping dead at the waterline.
+const AQUATIC_SHORE_CLIP: float = 0.5
 
 ## Hard ceiling on the simulated plant count — the scattered-vegetation share of the
 ## instances/map budget (mushroom placements, NPCs and vine links sit on top). Raised
@@ -151,6 +155,10 @@ func _sow_pioneers() -> void:
 				var territory: int = ZoneData.territory_at(pos)
 				if territory < 0:
 					continue
+				# Water gate: land plants never spawn underwater; aquatic plants only in shallow
+				# water (or just onto the shore). Skips before the species/density rolls.
+				if not _water_ok(layer, territory, pos):
+					continue
 				var entry: Dictionary = _pick_species(ZoneProfiles.layer_entries(territory, layer))
 				if entry.is_empty():
 					continue
@@ -160,10 +168,12 @@ func _sow_pioneers() -> void:
 					continue
 				if not _try_occupy(layer, pos):
 					continue
-				# Old-growth biomes (BiomeData.tree_mature_chance — the Ancient Forest)
-				# sow some of their tall trees already fully grown.
+				# Aquatic plants spawn full-grown so they always clear the water; old-growth biomes
+				# (BiomeData.tree_mature_chance — the Ancient Forest) sow some tall trees full too.
 				var units: int = 1
-				if layer == ZoneProfiles.LAYER_TALL_TREES \
+				if layer == ZoneProfiles.LAYER_AQUATIC:
+					units = SceneAssetRegistry.GROWTH_UNITS_MAX
+				elif layer == ZoneProfiles.LAYER_TALL_TREES \
 						and _rng.randf() < BiomeData.tree_mature_chance(territory):
 					units = SceneAssetRegistry.GROWTH_UNITS_MAX
 				_append_plant(pos, units, layer, float(entry.get("cluster", 0.5)), StringName(entry.get("asset_id", &"")))
@@ -209,13 +219,35 @@ func _try_spawn_offspring(parent: int) -> void:
 	if territory < 0:
 		return
 	var layer: int = _layers[parent]
+	if not _water_ok(layer, territory, pos):
+		return  # underwater (land) or out of the shallow band (aquatic)
 	var sid: StringName = _species[parent]
 	var entry: Dictionary = _entry_for(territory, layer, sid)
 	if entry.is_empty():
 		return  # the species doesn't belong across this border — the spread stops here
 	if not _try_occupy(layer, pos):
 		return  # the layer is locally saturated — competition blocks the seed
-	_append_plant(pos, 1, layer, float(entry.get("cluster", _clusters[parent])), sid)
+	# Aquatic offspring spawn full-grown like their pioneers so they always clear the water.
+	var units: int = SceneAssetRegistry.GROWTH_UNITS_MAX if layer == ZoneProfiles.LAYER_AQUATIC else 1
+	_append_plant(pos, units, layer, float(entry.get("cluster", _clusters[parent])), sid)
+
+
+## Water gate shared by pioneers and offspring. Land layers are rejected where the (rendered)
+## water surface covers the ground; the aquatic layer is accepted only in shallow water — rooted
+## in the bed and poking above — extended a little onto the shore (AQUATIC_SHORE_CLIP) so reeds
+## clip in at the bank. Finite-map only (WaterSurface resolves the festival water line).
+func _water_ok(layer: int, territory: int, pos: Vector3) -> bool:
+	# Rocks may sit on a riverbed/seabed — only living vegetation is kept out of the water.
+	if layer == ZoneProfiles.LAYER_MINERALS:
+		return true
+	var wl: float = WaterSurface.level_at(pos.x, pos.z)
+	var has: bool = WaterSurface.has_water(wl)
+	if layer == ZoneProfiles.LAYER_AQUATIC:
+		if not has:
+			return false
+		var depth: float = wl - _terrain.get_height_at(pos.x, pos.z)
+		return depth > -AQUATIC_SHORE_CLIP and depth <= BiomeData.aquatic_max_depth(territory)
+	return not (has and _terrain.get_height_at(pos.x, pos.z) < wl)
 
 
 ## Picks one species entry from a layer table by normalised weight. Empty when the

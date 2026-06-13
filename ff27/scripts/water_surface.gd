@@ -39,11 +39,18 @@ static func level_at(x: float, z: float) -> float:
 	if biome < 0:
 		return NO_WATER
 	if terrain is ChunkTerrain:
-		# Infinite biome map: the biome's water line, scaled by the height preset exactly
-		# like ChunkManager's water build, so the swimmable surface matches the drawn mesh.
-		if not BiomeData.has_water(biome):
+		# Infinite biome map: the BLENDED water surface — the same pure function the chunk water
+		# meshes are built from — so the swimmable surface matches the drawn, border-feathered
+		# water instead of the old per-biome snap.
+		var ct: ChunkTerrain = terrain as ChunkTerrain
+		var wl: float = BiomeMap.water_level_at(ct.seed_value, x, z)
+		if not has_water(wl):
 			return NO_WATER
-		return BiomeData.water_level(biome) * BiomeMap.active_base_scale()
+		# Match the mesh's submersion guard: don't report "in water" where the ground isn't
+		# actually below the surface (the shore / a cliff face the mesh doesn't flood).
+		if terrain.get_height_at(x, z) >= wl - BiomeMap.gen_profile().water_min_depth:
+			return NO_WATER
+		return wl
 	# Finite festival map: its own calibrated water line (terrain heights are HEIGHT_SCALE'd).
 	if not BiomeData.has_festival_water(biome):
 		return NO_WATER

@@ -81,6 +81,46 @@ static var _ensure_mutex: Mutex = Mutex.new()
 ## the plain `infinite_<seed>` maps generate exactly as before.
 static var _active_config: MapGenConfig = null
 
+## The active global generation profile (the moddable tuning knobs). Eagerly constructed so its
+## defaults — which equal the historical consts in this file — are live on the main thread before
+## any worker reads it. A mod's BiomeProfileSet may replace it via apply_profile_set().
+static var _gen: TerrainGenProfile = TerrainGenProfile.new()
+## The active render quality tier (TerrainGenProfile.QUALITY_*), resolved ONCE on the main thread
+## (set_quality) and read lock-free by workers. HIGH = full-detail generation; lower tiers swap in
+## the cheap "artsy fallbacks". The tier is a render setting only — never encoded in the map id.
+static var _quality: int = TerrainGenProfile.QUALITY_DEFAULT
+
+
+## Installs a mod's biome + global generation overrides. Call on the MAIN THREAD before pre-warm
+## (a null/empty set leaves the built-in defaults). Forces the noise/roster cache to rebuild.
+static func apply_profile_set(profile_set: BiomeProfileSet) -> void:
+	if profile_set == null:
+		return
+	BiomeData.set_overrides(profile_set.to_param_overrides())
+	if profile_set.gen != null:
+		_gen = profile_set.gen
+	_ready_for_seed = false
+
+
+## The active global generation profile (never null).
+static func gen_profile() -> TerrainGenProfile:
+	return _gen
+
+
+## Sets the render quality tier (artsy fallback). Rebuilds the noise cache if it changes. Call on
+## the main thread before pre-warm; workers then read the fixed tier lock-free.
+static func set_quality(tier: int) -> void:
+	var t: int = clampi(tier, 0, TerrainGenProfile.QUALITY_HIGH)
+	if t == _quality:
+		return
+	_quality = t
+	_ready_for_seed = false
+
+
+## The active render quality tier (read lock-free by workers — fixed before pre-warm).
+static func quality() -> int:
+	return _quality
+
 
 ## Installs the active generation config (and forces the cached noise/roster to rebuild for
 ## it). Called by InfiniteMap before its chunk children read the seed.
@@ -139,15 +179,14 @@ static func _ensure(seed_value: int) -> void:
 	_hill_noise = FastNoiseLite.new()
 	_hill_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_hill_noise.seed = seed_value + 7
-	_hill_noise.frequency = HILL_FREQUENCY
 	_hill_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	# 3 octaves (was 4) with a softer gain: the finest 4th octave's wavelength was close to
-	# the chunk vertex spacing (~8u), so it aliased into single-vertex spikes. Dropping it and
-	# easing the high-octave gain rolls the terrain into smoother, less jagged slopes.
-	_hill_noise.fractal_octaves = 3
-	# Softer gain (was 0.45) so the higher octaves contribute less, rounding the terrain into
-	# smoother slopes — the "even smoother terrain" half of the slope-reduction pass.
-	_hill_noise.fractal_gain = 0.4
+	# Frequency / octaves / gain come from the moddable global profile; the defaults equal the
+	# historical consts (3 octaves, gain 0.4, freq 0.003 — already de-spiked from 4/0.45/0.004).
+	# The octave count drops a step at lower quality tiers (the artsy fallback): fewer noise
+	# samples per height for a smoother, cheaper field when we run up on compute limits.
+	_hill_noise.frequency = _gen.hill_frequency
+	_hill_noise.fractal_octaves = _gen.fbm_octaves_for(_quality)
+	_hill_noise.fractal_gain = _gen.fbm_gain
 
 	# Weighted roster: each ENABLED biome appears roster_weight×10 times, so the cellular cell
 	# value indexes biomes proportionally to their claim on the world. The config's biome mask
@@ -224,37 +263,100 @@ static func surface_height_at(seed_value: int, x: float, z: float) -> float:
 
 
 ## Applies the path leveling to a precomputed raw height `h` and road coverage `m` (0–1) at (x, z).
-## Eases the height toward the 4-neighbour average (smoothing that preserves the macro hillside
-## slope), gated by road coverage and PATH_LEVEL_STRENGTH so a fraction of the unevenness is kept.
+## Eases the height toward a neighbour-averaged grade (smoothing that preserves the macro hillside
+## slope). The PRIMARY road core (high coverage) is pulled almost fully flat — a level bench the
+## player can't snag on — while the feathered SECONDARY rim keeps more of the grade so the road
+## eases into its banks instead of trenching. 8-neighbour (incl. diagonal) sampling makes the
+## bench smoother than the old 4-cardinal pass. All knobs come from the moddable global profile.
 ## Split out so the chunk mesh builder can reuse the raw height it already sampled.
 static func level_height(seed_value: int, x: float, z: float, h: float, m: float) -> float:
 	if m <= 0.0:
 		return h
-	var r: float = PATH_SMOOTH_RADIUS
-	var avg: float = 0.25 * (
-		height_at(seed_value, x + r, z) + height_at(seed_value, x - r, z)
-		+ height_at(seed_value, x, z + r) + height_at(seed_value, x, z - r))
-	var smoothed: float = lerpf(h, avg, PATH_SMOOTH)
-	return lerpf(h, smoothed, clampf(m, 0.0, 1.0) * PATH_LEVEL_STRENGTH)
+	var g: TerrainGenProfile = _gen
+	var r: float = g.path_smooth_radius
+	var avg: float
+	if g.path_use_diagonals:
+		var d: float = r * 0.70710678  # diagonal offset so all 8 samples sit ~r from the centre
+		avg = (
+			height_at(seed_value, x + r, z) + height_at(seed_value, x - r, z)
+			+ height_at(seed_value, x, z + r) + height_at(seed_value, x, z - r)
+			+ height_at(seed_value, x + d, z + d) + height_at(seed_value, x - d, z + d)
+			+ height_at(seed_value, x + d, z - d) + height_at(seed_value, x - d, z - d)
+		) / 8.0
+	else:
+		avg = 0.25 * (
+			height_at(seed_value, x + r, z) + height_at(seed_value, x - r, z)
+			+ height_at(seed_value, x, z + r) + height_at(seed_value, x, z - r))
+	var smoothed: float = lerpf(h, avg, g.path_smooth)
+	# Coverage selects the flatten strength: primary core → ~flat bench, secondary rim → gentle.
+	var core: float = smoothstep(g.secondary_path_threshold, g.primary_path_threshold, m)
+	var strength: float = lerpf(g.path_level_strength, g.primary_path_strength, core)
+	return lerpf(h, smoothed, clampf(m, 0.0, 1.0) * strength)
+
+
+## The blended surface-water height at (x, z), or BiomeData.NO_WATER when this position has too
+## little watered-biome influence to carry water. Pure on (seed, x, z): reuses biome_weights_at so
+## the water surface feathers across borders over the SAME wide band the terrain does (no more
+## per-biome snap), fading out toward dry land. The player's swim query (WaterSurface.level_at) and
+## both water-mesh builders all call this one function, so the swimmable surface always matches what
+## is drawn. Scaled by the height preset exactly like the terrain it floods.
+static func water_level_at(seed_value: int, x: float, z: float) -> float:
+	var weights: Dictionary = biome_weights_at(seed_value, x, z)
+	var wsum: float = 0.0
+	var lvl: float = 0.0
+	for b: int in weights:
+		if not BiomeData.has_water(b):
+			continue
+		var bw: float = float(weights[b]) * BiomeData.water_blend_weight(b)
+		wsum += bw
+		lvl += bw * BiomeData.water_level(b)
+	if wsum < _gen.water_blend_floor:
+		return BiomeData.NO_WATER
+	return (lvl / wsum) * active_base_scale()
+
+
+## Shapes a raw hill-noise sample: ridged (1-abs → clean ridgelines, peaks where n≈0) when
+## `ridged`, otherwise the identity. Kept tiny so the gradient samples can reuse it cheaply.
+static func _shape_noise(n: float, ridged: bool, sharpness: float) -> float:
+	if ridged:
+		return pow(1.0 - absf(n), maxf(0.05, sharpness)) * 2.0 - 1.0
+	return n
 
 
 ## height_at for a precomputed weight set — lets the chunk mesh builder reuse one
-## biome_weights_at call for height AND colour.
+## biome_weights_at call for height AND colour. Per-biome smoothing (ridged shaping + slope
+## rolloff) is applied HERE rather than in height_at, so the chunk mesh (which calls this
+## directly) and every placement query agree exactly; it samples only the hill noise (never
+## height_at), so there is no recursion through the path leveler.
 static func _height_for_weights(seed_value: int, x: float, z: float, weights: Dictionary) -> float:
 	_ensure(seed_value)
 	# Height preset scales every biome's base height and noise amplitude (superflat → extreme).
 	var cfg: MapGenConfig = _cfg()
 	var base_scale: float = cfg.base_scale()
 	var amp_scale: float = cfg.amp_scale()
+	var smoothing: bool = _gen.smoothing_enabled
 	var h: float = 0.0
 	for b: int in weights:
 		var p: Dictionary = BiomeData.params(b)
 		var hf: float = float(p.get("hill_frequency", 1.0))
-		var n: float = _hill_noise.get_noise_2d(x * hf, z * hf)
+		var slope: float = float(p.get("slope", 10.0))
+		var is_ridged: bool = smoothing and bool(p.get("ridged", false))
+		var sharpness: float = float(p.get("ridged_sharpness", 1.0))
+		var n: float = _shape_noise(_hill_noise.get_noise_2d(x * hf, z * hf), is_ridged, sharpness)
+		# Slope rolloff: where the local height gradient is steep, attenuate the noise contribution
+		# so crags round into navigable slopes while broad slopes stay readable. Two extra noise
+		# reads, only when the biome opts in — the highlands/mountains de-spike.
+		var rolloff: float = float(p.get("slope_rolloff", 0.0))
+		if smoothing and rolloff > 0.0 and amp_scale > 0.0:
+			var e: float = 4.0
+			var nx: float = _shape_noise(_hill_noise.get_noise_2d((x + e) * hf, z * hf), is_ridged, sharpness)
+			var nz: float = _shape_noise(_hill_noise.get_noise_2d(x * hf, (z + e) * hf), is_ridged, sharpness)
+			var grad: float = (absf(nx - n) + absf(nz - n)) * slope * amp_scale / e
+			n /= (1.0 + rolloff * grad)
 		# base_height (the biome's "height") sets where it sits; slope is its hilliness about that
 		# baseline. Blending both by the wide kernel weights turns a base-height difference between
 		# two biomes into a smooth elevation ramp across their (now broad) shared border.
-		h += float(weights[b]) * (float(p.get("base_height", 5.0)) * base_scale + n * float(p.get("slope", 10.0)) * amp_scale)
+		h += float(weights[b]) * (float(p.get("base_height", 5.0)) * base_scale + n * slope * amp_scale)
 	return h
 
 

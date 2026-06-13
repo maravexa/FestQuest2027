@@ -27,11 +27,12 @@ const SHAPE_AMPLITUDE: float = 90.0
 ## Half-width of a generated path corridor in world units (vertex spacing is 25).
 const PATH_HALF_WIDTH: float = 45.0
 ## Path auto-leveling: where a path runs, the deform offset is eased toward the smooth zone-elevation
-## base (and the neighbour average) so the road sits on gentler, smoother ground — but not flat.
-## PATH_LEVEL_STRENGTH is how strongly full road coverage pulls the amplitude down (0.72 keeps ~28%
-## of the surrounding unevenness); PATH_SMOOTH is how far it eases toward the 4-neighbour average
-## first (removing small bumps while the macro grade — the bilinear base — is preserved).
-const PATH_LEVEL_STRENGTH: float = 0.72
+## base (and the neighbour average) so the road sits on flat, navigable ground. PATH_LEVEL_STRENGTH
+## is how strongly full road coverage pulls the amplitude down — raised to 0.92 (keeps only ~8% of
+## the unevenness at the road core) so a main path is a near-flat bench the player can't snag on; the
+## feathered edges keep more of the grade (the per-vertex road coverage `m` tapers the pull), so the
+## road still eases into its banks. PATH_SMOOTH is how far it eases toward the neighbour average first.
+const PATH_LEVEL_STRENGTH: float = 0.92
 const PATH_SMOOTH: float = 0.85
 ## Ground colours blended over the zone base during the paint bake.
 const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
@@ -535,9 +536,12 @@ static func _dungeon_rng(seed_value: int, index: int, salt: int) -> RandomNumber
 	return rng
 
 
-## The FBM noise shaping an overworld seed's terrain.
+## The FBM noise shaping an overworld seed's terrain. 3 octaves (was 4): the finest octave's
+## wavelength was close to the 25u vertex spacing and aliased into single-vertex spikes — dropping
+## it rolls the proc-map terrain into smoother, more navigable slopes (mirrors the infinite map's
+## de-spike pass).
 static func _shape_noise(seed_value: int) -> FastNoiseLite:
-	return _make_noise(seed_value, 0.0025, 4)
+	return _make_noise(seed_value, 0.0025, 3)
 
 
 static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> FastNoiseLite:
