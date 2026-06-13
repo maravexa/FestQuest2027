@@ -6,41 +6,30 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mimic Curse"
-description = "HEX damage + apply -1 ATK and -1 SPD to target + adjacent for 2 turns. Encore: Hex Note applied to adjacent enemies."
-keyword = &"VANISH"
+description = "HEX damage + 2 hex pips (each reduces the target's ATK by 1)."
+keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
+attack_type = 2
 element = 8
 elemental_chance = 100
-elemental_resistances = Array[int]([])
+stack_count = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Weakness Copy"
-description = "-1 ATK to target enemy for 1 turn."
+ability_name = "Mirror Step"
+description = "+1 Shield in DEF."
 keyword = &""
-damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 8
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+shield_modifier = 1
+attack_type = 0
+element = 5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
+ability_name = "Graceful Transitions"
+description = "GRACEFUL_TRANSITIONS: auto switch to DEF stance at end of turn."
+keyword = &"GRACEFUL_TRANSITIONS"
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -55,14 +44,11 @@ living_type = 0
 hp = 5
 attack = 2
 defense = 2
-speed = 2
-keywords = Array[StringName]([&"VANISH", &"PERFORMER"])
+speed = 1
+keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
 creature_tag = &"s26_mf_shadow_mime"
-art_battle = null
-art_thumbnail = null
 flavor_text = "She copies you perfectly. Including your weaknesses."
-original_csv_id = ""
