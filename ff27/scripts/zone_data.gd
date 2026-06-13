@@ -39,7 +39,9 @@ enum Territory {
 	ANCIENT_FOREST,
 	DESERT,
 	TUNDRA,
-	MEADOW
+	MEADOW,
+	OCEAN,
+	ISLAND
 }
 
 enum Guild {
@@ -166,7 +168,9 @@ const TERRITORY_NAMES: Dictionary = {
 	Territory.ANCIENT_FOREST: "Ancient Forest",
 	Territory.DESERT: "Desert",
 	Territory.TUNDRA: "Tundra",
-	Territory.MEADOW: "Meadow"
+	Territory.MEADOW: "Meadow",
+	Territory.OCEAN: "Ocean",
+	Territory.ISLAND: "Island"
 }
 
 ## Display colour per territory — used by the zone painter's overlay / thumbnails and
@@ -182,6 +186,8 @@ const TERRITORY_COLORS: Dictionary = {
 	Territory.DESERT: Color(0.8, 0.68, 0.4),
 	Territory.TUNDRA: Color(0.65, 0.78, 0.8),
 	Territory.MEADOW: Color(0.45, 0.7, 0.3),
+	Territory.OCEAN: Color(0.12, 0.34, 0.55),
+	Territory.ISLAND: Color(0.86, 0.78, 0.52),
 }
 
 const GUILD_NAMES: Dictionary = {

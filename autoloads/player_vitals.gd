@@ -33,6 +33,10 @@ var current_magic: int = DEFAULT_MAX_MAGIC
 ## Float accumulators so fractional per-frame regen isn't lost to int truncation.
 var _stamina_accum: float = 0.0
 var _magic_accum: float = 0.0
+## When true, passive stamina/magic regen is paused — set while the player is underwater so
+## the swim drain actually depletes the stamina pool (and then health) instead of being
+## cancelled out by the steady refill.
+var _regen_suppressed: bool = false
 
 ## Active effects. Each: {effect_id, label, potency, duration, elapsed, accum}.
 ## "regen" heals potency HP per second; "vigor"/"resist" are tracked timed buffs surfaced
@@ -103,6 +107,8 @@ func set_max_health(value: int) -> void:
 ## Passively refills stamina and magic toward their maxima. Accumulators carry the fractional
 ## remainder so a small per-frame gain isn't lost to int truncation. Signals only on a whole change.
 func _regen(delta: float) -> void:
+	if _regen_suppressed:
+		return
 	if current_stamina < max_stamina:
 		_stamina_accum += STAMINA_REGEN_PER_SEC * delta
 		var gained: int = int(_stamina_accum)
@@ -115,6 +121,12 @@ func _regen(delta: float) -> void:
 		if mag_gained > 0:
 			_magic_accum -= float(mag_gained)
 			restore_magic(mag_gained)
+
+
+## Pauses (or resumes) passive stamina/magic regen. Used by the swimming system to let the
+## underwater drain deplete the pools — passing the same value repeatedly is cheap and safe.
+func set_regen_suppressed(value: bool) -> void:
+	_regen_suppressed = value
 
 
 ## Spends `amount` stamina, returning false (and spending nothing) when there isn't enough.

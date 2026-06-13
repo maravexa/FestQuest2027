@@ -151,6 +151,10 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	# The island palm — a tall canopy tree that also bears coconuts. Its scene carries the
+	# HarvestableBush script (like the fruit trees) so [E] picks coconuts; the axe still
+	# chops it for wood. The Island biome's tall-tree layer.
+	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"rock", "name": "Rock", "scene": "res://ff27/scenes/props/rock.tscn", "scale": 1.0, "harvest": HARVEST_STONE, "subtype": SUBTYPE_STONE, "rock_mesh": true},
 	# Mineral rocks — the base rock body with ore nuggets / cut gems embedded in it. All
 	# share one scene; RockMeshBuilder.dress() (called by every spawn seam) assigns the

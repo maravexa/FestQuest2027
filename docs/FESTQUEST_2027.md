@@ -102,6 +102,35 @@ ff27/
 
 CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. move_speed=5.0, mouse_sensitivity=0.003. Direction indicator (green cone at feet). Input disable/enable via set_input_enabled().
 
+### Swimming & water
+
+The player wades and swims through surface water. `WaterSurface` (`ff27/scripts/water_surface.gd`)
+is the single source of truth for "is there water here, and at what height?" — a pure query on
+world (x, z) and the active map's terrain that returns the same surface Y the water meshes are
+drawn at, so swimming lines up with what's rendered:
+- **Infinite map**: the painted biome's `BiomeData.water_level` × `BiomeMap.active_base_scale()`.
+- **Finite festival map**: `BiomeData.festival_water_level` (the festival terrain lives in a
+  different `HEIGHT_SCALE`'d vertical space, so it carries its own calibrated water line — only
+  the Bog floods today). `WorldBuilder._build_water()` lays the festival water mesh (under the
+  `TerrainGenerator`, so it's non-deletable terrain dressing) using the shared `WaterSurface`
+  material — the finite-map counterpart of `ChunkManager._build_water`.
+
+Each physics frame `PlayerController._evaluate_water()` samples the surface and the ground under
+the player and classifies the contact by the water-column depth (surface − ground):
+- **Wading** (feet submerged, but shallow enough to stand with head above water): normal grounded
+  walk at `WADE_SPEED_MULT` (½ speed).
+- **Swimming** (column ≥ `SWIM_STAND_DEPTH` ≈ standing height, body at/below the surface):
+  `_process_swim()` takes over (like build fly mode) — buoyant full-3D, camera-relative movement
+  in any direction at `SWIM_SPEED`; an idle/level swimmer floats up and rests at the surface
+  (head above water, breathing), Jump boosts upward to surface or climb out, and looking down
+  dives under.
+- **Drowning**: while the head is actually below the surface, a per-second drain spends
+  `PlayerVitals` stamina, then — once stamina is empty — chips at health. Regen is paused while
+  underwater (`PlayerVitals.set_regen_suppressed`) so the drain isn't cancelled by the steady
+  refill. Surfacing resumes regen. The HUD's stamina/health bars react automatically.
+
+Skipped while mounted (the horse fords the water), in build/fly mode, and when a menu owns input.
+
 ### Camera Modes (V hotkey)
 
 Three camera modes form a playlist cycled with **V** (`toggle_camera_mode` input action): **Orbit → RTS → Birds-eye → Orbit**.
@@ -518,9 +547,16 @@ spawning rather than the en-masse vegetation scatter the flowers use.
 five zones wear biome display names (Parking Lot → **Badlands**, The Capitol → **City**,
 Murkwater Marsh → **Bog**, Trashfighter Highlands → **Highlands**, Pinefrost Mountain →
 **Frost Mountains**; enum identifiers and int values are unchanged — they are save keys),
-and four new biomes join the enum (append-only): **Ancient Forest**, **Desert**, **Tundra**,
-**Meadow**. The finite map's 3×3 cell grid still places only the original five; the new
-biomes appear via the zone painter and everywhere on the infinite biome map.
+and six new biomes join the enum (append-only): **Ancient Forest**, **Desert**, **Tundra**,
+**Meadow**, **Ocean** (all water — a deep flooded seabed) and **Island** (sand + coconut
+palms, ringed by shallow water; shares Ocean's water level so islands sit seamlessly in the
+sea). The finite map's 3×3 cell grid still places only the original five; the new biomes
+appear via the zone painter and everywhere on the infinite biome map. Ocean/Island are
+enabled in the default roster, so plain `infinite_<seed>` worlds now include seas and islands
+(this reshuffles the cellular roster, so existing seeds regenerate differently — an accepted
+consequence of adding to the roster). **Island palms** carry the `HarvestableBush` script
+(like the fruit trees), so `[E]` picks **coconuts** (a FOOD item, edible via `PlayerVitals.eat`)
+and the axe still chops them for wood.
 
 - **BiomeData** (`ff27/scripts/procgen/biome_data.gd`) holds each biome's generation
   parameters: `blend_hardness` (0 = melts gently into neighbours, 1 = abrupt border), and the two
@@ -619,8 +655,12 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
 - **Per-biome surface water** (`ChunkManager._build_water`): each chunk lays a translucent
   water mesh over ground quads whose biome has a `water_level` (BiomeData) and whose terrain
   dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
-  desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; other
-  biomes dry. Water levels scale with the height preset (`BiomeMap.active_base_scale`).
+  desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; **Ocean =
+  all water** (a deep seabed flooded everywhere); **Island = sand ringed by shallow water**
+  (shares Ocean's `water_level` so coastlines are seamless); other biomes dry. Water levels
+  scale with the height preset (`BiomeMap.active_base_scale`). The shared translucent water
+  material lives in `WaterSurface.material()` (used by both maps), and the surface height is
+  also exposed as a gameplay query — see "Swimming & water" under Player Controller.
 - **Sky & weather** (shell, persists across maps): `SkyClouds` drifts a fog-tinted cloud
   layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
   (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first
