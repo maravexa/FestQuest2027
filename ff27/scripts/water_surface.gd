@@ -40,7 +40,7 @@ static func level_at(x: float, z: float) -> float:
 		return NO_WATER
 	if terrain is ChunkTerrain:
 		# Infinite biome map: the biome's water line, scaled by the height preset exactly
-		# like ChunkManager._build_water, so the swimmable surface matches the drawn mesh.
+		# like ChunkManager's water build, so the swimmable surface matches the drawn mesh.
 		if not BiomeData.has_water(biome):
 			return NO_WATER
 		return BiomeData.water_level(biome) * BiomeMap.active_base_scale()

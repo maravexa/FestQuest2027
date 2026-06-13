@@ -9,17 +9,21 @@ extends CharacterBody3D
 const MOVE_SPEED: float = 7.0
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
 
-# Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 3× while
-# sprinting (per design). The rider's model is lifted to sit on the horse's back, and the horse is
+# Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 6× while
+# sprinting (a fast gallop). The rider's model is lifted to sit on the horse's back, and the horse is
 # seated on the ground under the rider each physics frame.
 const MOUNT_WALK_MULT: float = 2.0
-const MOUNT_SPRINT_MULT: float = 3.0
+const MOUNT_SPRINT_MULT: float = 6.0
 const MOUNT_MODEL_LIFT: float = 1.2       # how far the rider model rises onto the horse's back
 const PLAYER_FOOT_OFFSET: float = 0.9     # capsule half-height: body centre → ground (feet)
-const GRAVITY: float = 9.8
-## Jump take-off speed, tuned so the apex (v²/2g) clears the character's full standing
-## height (~1.8m: body capsule + head). v = sqrt(2 · GRAVITY · 1.8) ≈ 5.94.
-const JUMP_VELOCITY: float = 5.95
+## Jump feel: a snappy, low hop rather than a floaty arc. GRAVITY is the take-off / rise gravity;
+## once falling, gravity is multiplied by FALL_GRAVITY_MULT so the descent is quicker and there is no
+## "hang" at the apex (the classic platformer asymmetric-gravity trick). With these values the apex
+## (v²/2·GRAVITY ≈ 1.44m) still clears most of the character's height, but the whole arc lasts ~0.7s
+## instead of ~1.2s.
+const GRAVITY: float = 18.0
+const FALL_GRAVITY_MULT: float = 1.6
+const JUMP_VELOCITY: float = 7.2
 
 # Character rotation
 const ROTATION_SPEED: float = 10.0        # lerp factor for character turning
@@ -342,9 +346,12 @@ func _physics_process(delta: float) -> void:
 		PlayerVitals.set_regen_suppressed(false)
 		_breath_accum = 0.0
 
-	# Gravity
+	# Gravity — falling pulls harder than rising (FALL_GRAVITY_MULT) so the jump doesn't float.
 	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
+		var g := GRAVITY
+		if velocity.y < 0.0:
+			g *= FALL_GRAVITY_MULT
+		velocity.y -= g * delta
 	# Jump: only from the ground (no double / air jumps), and not while a menu owns input.
 	# Build-mode fly handles Space itself (and returns above), so there's no collision.
 	elif Input.is_action_just_pressed("jump"):

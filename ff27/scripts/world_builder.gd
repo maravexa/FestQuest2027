@@ -193,7 +193,7 @@ func is_world_built() -> bool:
 const WATER_RES: int = 64
 
 ## Floods the festival map's low ground with each water-bearing biome's surface water — the
-## finite-map counterpart to ChunkManager._build_water. For every quad whose biome carries a
+## finite-map counterpart to ChunkManager's per-chunk water build. For every quad whose biome carries a
 ## festival water line (only the Bog today) and whose terrain dips below it, a translucent
 ## quad is laid at that water level (the terrain pokes through at the shore). Uses the shared
 ## WaterSurface material and biome water tint, so the festival water matches the infinite
