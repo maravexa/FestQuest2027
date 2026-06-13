@@ -18,6 +18,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/ELEMENTAL_MATRIX.md` | Element types, stacking mechanics, proc resolution, damage modifiers, resistances, HealEffMatrix |
 | `docs/MULTIPLAYER_LAN.md` | Icons TCG LAN multiplayer: server browser, UDP discovery, ENet host/join/spectate, lobby, deck handshake, in-match sync seam |
 | `docs/CRAFTING_AND_COOKING.md` | Crafting & Cooking stations: HERB category, RecipeDatabase, CookingManager, CraftingManager recipe path, herb-infused meals, PlayerVitals eating, StationMenu, dev-menu Systems tab |
+| `docs/SCRIPTS_AND_HACKING.md` | Scripts crafting (cyber-magic): CodeSnippet (firmware/function/operator), SnippetDatabase, ScriptForge compile/decompile, RAM budget, CompiledScript, ScriptForgeMenu, CODE item category, datashard snippet loot. Replaced HackDefinition. |
 
 ## Architecture — The Nesting
 
@@ -81,6 +82,8 @@ Registered in `project.godot` in dependency order. Use numbered prefixes on file
 | 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
 
 Plus the cross-cutting **`JobSystem`** autoload (`shared/util/job_system.gd`, registered first) — the lane-based background worker pool for all off-main-thread CPU work (chunk streaming + minigame AI). Targets a 4-core minimum. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
+
+Plus the FF27 **Scripts** autoloads: **`SnippetDatabase`** (`autoloads/snippet_database.gd`, loads all `CodeSnippet` `.tres`) and **`ScriptForge`** (`autoloads/script_forge.gd`, owns code-snippet counts + compiled Scripts, compile/decompile, RAM budget; serialized by `FF27SaveManager`). Compiled Scripts replaced the deprecated `HackDefinition`. See `docs/SCRIPTS_AND_HACKING.md`.
 
 ## Three Combat Engines
 

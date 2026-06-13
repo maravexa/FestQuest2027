@@ -90,6 +90,7 @@ func save_game(slot: String) -> bool:
 	save_data["map"] = _save_map()
 	save_data["cooking"] = CookingManager.serialize()
 	save_data["crafting"] = CraftingManager.serialize()
+	save_data["script_forge"] = ScriptForge.serialize()
 	save_data["vitals"] = PlayerVitals.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
@@ -164,6 +165,8 @@ func load_game(slot: String) -> bool:
 		CookingManager.deserialize(save_data.cooking)
 	if "crafting" in save_data:
 		CraftingManager.deserialize(save_data.crafting)
+	if "script_forge" in save_data:
+		ScriptForge.deserialize(save_data.script_forge)
 	if "vitals" in save_data:
 		PlayerVitals.deserialize(save_data.vitals)
 
@@ -505,6 +508,8 @@ func new_game() -> void:
 	CraftingManager.deserialize({})
 	for id: StringName in RecipeDatabase.get_default_unlocked_crafting():
 		CraftingManager.unlock_recipe(id)
+	# Clear all owned code snippets and compiled scripts (Script Forge).
+	ScriptForge.deserialize({})
 	PlayerVitals.deserialize({})
 
 	var spawn_cell: int = ZoneData.spawn_cell()

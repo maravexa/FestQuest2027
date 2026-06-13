@@ -14,7 +14,12 @@ enum Category {
 	## Herbs are "enchanted food": a class of their own. Food always grants flat health
 	## when eaten; herbs grant an effect (herb_effect). Cooking a herb into a dish carries
 	## that effect onto the meal. See RecipeDatabase / CookingManager.
-	HERB
+	HERB,
+	## Code snippets: the cyber-loot (firmware / functions / operators) compiled into Scripts
+	## at the Script Forge. Owned counts live in ScriptForge, not InventoryManager; the
+	## structured per-snippet data lives in CodeSnippet .tres via SnippetDatabase. This
+	## category exists so snippets group and label consistently wherever items are listed.
+	CODE
 }
 
 enum Rarity {
@@ -42,7 +47,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.EQUIPMENT: "Equipment",
 	Category.CURRENCY: "Currency",
 	Category.FOOD: "Food",
-	Category.HERB: "Herbs"
+	Category.HERB: "Herbs",
+	Category.CODE: "Code Snippets"
 }
 
 ## Flat health granted by eating a FOOD item, defaulted from its rarity when the item

@@ -58,3 +58,10 @@ signal decryption_level_changed(new_level: int)
 signal open_crafting_requested
 @warning_ignore("unused_signal")
 signal open_cooking_requested
+
+# ── Script Forge ─────────────────────────────────────────────────────────────
+## Request to open the Script Forge (compile/decompile Scripts from code snippets) over
+## the overworld. Emitted by the Dev Menu (and, later, a Script Forge terminal); the
+## overworld controller listens and shows the ScriptForgeMenu.
+@warning_ignore("unused_signal")
+signal open_script_forge_requested

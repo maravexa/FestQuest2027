@@ -16,11 +16,17 @@ extends Resource
 ## CraftingSpec ids unlocked.
 @export var crafting_specs: Array[StringName] = []
 
-@export_group("Hacks")
-## HackDefinition ids found.
+@export_group("Code snippets")
+## CodeSnippet ids found — the cyber-loot compiled into Scripts at the Script Forge.
+## Routed to ScriptForge when the shard opens.
+@export var code_snippet_ids: Array[StringName] = []
+
+@export_group("Hacks (deprecated)")
+## DEPRECATED: pre-made hacks were replaced by compiled Scripts. Kept only so old saves and
+## any authored content still load; new shards drop code_snippet_ids instead.
 @export var hack_ids: Array[StringName] = []
 
 ## Returns true if this contents object has anything worth showing.
 func is_empty() -> bool:
 	return card == null and credits == 0 and crafting_resources.is_empty() \
-		and crafting_specs.is_empty() and hack_ids.is_empty()
+		and crafting_specs.is_empty() and code_snippet_ids.is_empty() and hack_ids.is_empty()
