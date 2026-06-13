@@ -132,11 +132,16 @@ static func defaults() -> Dictionary:
 static func _build_default_profiles() -> Dictionary:
 	return {
 		ZoneData.Territory.PINEFROST_MOUNTAIN: _profile(Color(0.6, 0.7, 0.9), 0.5, {
-			LAYER_TALL_TREES: [_entry(&"tree_pine", 1.0, 0.75, 0.3)],
+			LAYER_TALL_TREES: [
+				_entry(&"tree_pine", 1.0, 0.75, 0.3),
+				_entry(&"tree_pine_shade", 0.8, 0.75, 0.3),
+				_entry(&"tree_pine_verdant", 0.5, 0.75, 0.3),
+			],
 			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_frostplum", 1.0, 0.45, 0.6)],
 			LAYER_BUSHES: [
 				_entry(&"bush_redberry", 1.0, 0.75, 0.75),
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
+				_entry(&"bush_plain_shade", 0.7, 0.75, 0.55),
 			],
 			LAYER_HERBS: [_entry(&"herb_wintermint", 1.0, 0.5, 0.7)],
 			LAYER_FLOWERS: [_entry(&"flower_frostbloom", 1.0, 0.6, 0.8)],
@@ -151,7 +156,12 @@ static func _build_default_profiles() -> Dictionary:
 			],
 		}),
 		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: _profile(Color(0.5, 0.7, 0.4), 0.5, {
-			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.75, 0.3)],
+			LAYER_TALL_TREES: [
+				_entry(&"tree_oak", 1.0, 0.75, 0.3),
+				_entry(&"tree_oak_verdant", 0.8, 0.75, 0.3),
+				_entry(&"tree_oak_amber", 0.7, 0.75, 0.3),
+				_entry(&"tree_oak_shade", 0.6, 0.75, 0.3),
+			],
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6),
 				_entry(&"fruit_tree_pear", 0.8, 0.4, 0.6),
@@ -160,7 +170,10 @@ static func _build_default_profiles() -> Dictionary:
 			LAYER_BUSHES: [
 				_entry(&"bush_blackberry", 1.0, 0.75, 0.75),
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
+				_entry(&"bush_plain_verdant", 0.8, 0.75, 0.55),
+				_entry(&"bush_plain_amber", 0.7, 0.75, 0.55),
 				_entry(&"bush_thorn", 1.0, 0.75, 0.55),
+				_entry(&"bush_thorn_amber", 0.7, 0.75, 0.55),
 			],
 			LAYER_HERBS: [
 				_entry(&"herb_sagebrush", 1.0, 0.5, 0.7),
@@ -185,11 +198,17 @@ static func _build_default_profiles() -> Dictionary:
 			],
 		}),
 		ZoneData.Territory.MURKWATER_MARSH: _profile(Color(0.4, 0.5, 0.6), 3.0, {
-			LAYER_TALL_TREES: [_entry(&"tree_willow", 1.0, 0.75, 0.3)],
+			LAYER_TALL_TREES: [
+				_entry(&"tree_willow", 1.0, 0.75, 0.3),
+				_entry(&"tree_willow_shade", 0.8, 0.75, 0.3),
+				_entry(&"tree_willow_amber", 0.5, 0.75, 0.3),
+			],
 			LAYER_FRUIT_TREES: [_entry(&"fruit_tree_bogfig", 1.0, 0.45, 0.6)],
 			LAYER_BUSHES: [
 				_entry(&"bush_thorn", 1.0, 0.75, 0.55),
+				_entry(&"bush_thorn_shade", 0.7, 0.75, 0.55),
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
+				_entry(&"bush_plain_shade", 0.7, 0.75, 0.55),
 				_entry(&"bush_purpleberry", 1.0, 0.75, 0.75),
 			],
 			LAYER_HERBS: [
@@ -243,8 +262,15 @@ static func _build_default_profiles() -> Dictionary:
 		ZoneData.Territory.ANCIENT_FOREST: _profile(Color(0.4, 0.55, 0.35), 1.6, {
 			LAYER_TALL_TREES: [
 				_entry(&"tree_oak", 1.0, 0.9, 0.35),
+				_entry(&"tree_oak_verdant", 0.8, 0.9, 0.35),
+				_entry(&"tree_oak_shade", 0.7, 0.9, 0.35),
+				_entry(&"tree_oak_amber", 0.6, 0.9, 0.35),
 				_entry(&"tree_willow", 0.7, 0.85, 0.35),
+				_entry(&"tree_willow_verdant", 0.6, 0.85, 0.35),
+				_entry(&"tree_willow_shade", 0.5, 0.85, 0.35),
 				_entry(&"tree_pine", 0.5, 0.8, 0.35),
+				_entry(&"tree_pine_shade", 0.4, 0.8, 0.35),
+				_entry(&"tree_pine_amber", 0.4, 0.8, 0.35),
 			],
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6),
@@ -253,8 +279,12 @@ static func _build_default_profiles() -> Dictionary:
 			],
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.75, 0.55),
+				_entry(&"bush_plain_verdant", 0.8, 0.75, 0.55),
+				_entry(&"bush_plain_shade", 0.7, 0.75, 0.55),
 				_entry(&"bush_blackberry", 0.7, 0.6, 0.75),
 				_entry(&"bush_thorn", 0.5, 0.6, 0.55),
+				_entry(&"bush_thorn_shade", 0.4, 0.6, 0.55),
+				_entry(&"bush_thorn_verdant", 0.4, 0.6, 0.55),
 			],
 			LAYER_HERBS: [
 				_entry(&"herb_sagebrush", 1.0, 0.5, 0.7),
@@ -284,7 +314,10 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"fruit_tree_orange", 0.5, 0.3, 0.5),
 				_entry(&"fruit_tree_mango", 0.3, 0.2, 0.5),
 			],
-			LAYER_BUSHES: [_entry(&"bush_thorn", 1.0, 0.6, 0.5)],
+			LAYER_BUSHES: [
+				_entry(&"bush_thorn", 1.0, 0.6, 0.5),
+				_entry(&"bush_thorn_amber", 0.5, 0.5, 0.5),
+			],
 			LAYER_HERBS: [_entry(&"herb_rosemary", 1.0, 0.4, 0.6)],
 			LAYER_MINERALS: [
 				_entry(&"rock", 1.0, 0.5, 0.5),
@@ -300,6 +333,7 @@ static func _build_default_profiles() -> Dictionary:
 		ZoneData.Territory.TUNDRA: _profile(Color(0.8, 0.88, 0.95), 0.8, {
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.6, 0.55),
+				_entry(&"bush_plain_shade", 0.6, 0.6, 0.55),
 				_entry(&"bush_redberry", 0.8, 0.6, 0.75),
 			],
 			LAYER_HERBS: [
@@ -323,7 +357,11 @@ static func _build_default_profiles() -> Dictionary:
 		# Meadow: a few far-flung trees and very sparse tree growth; mostly bushes,
 		# vines and small stuff — with DOUBLED berries and DOUBLED flowers.
 		ZoneData.Territory.MEADOW: _profile(Color(0.7, 0.85, 0.6), 0.6, {
-			LAYER_TALL_TREES: [_entry(&"tree_oak", 1.0, 0.15, 0.2)],
+			LAYER_TALL_TREES: [
+				_entry(&"tree_oak", 1.0, 0.15, 0.2),
+				_entry(&"tree_oak_verdant", 0.8, 0.13, 0.2),
+				_entry(&"tree_oak_amber", 0.6, 0.12, 0.2),
+			],
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6),
 				_entry(&"fruit_tree_cherry", 0.9, 0.3, 0.6),
@@ -337,6 +375,8 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"bush_blackberry", 1.0, 1.0, 0.75),
 				_entry(&"bush_redberry", 1.0, 1.0, 0.75),
 				_entry(&"bush_plain", 0.8, 0.75, 0.55),
+				_entry(&"bush_plain_verdant", 0.7, 0.75, 0.55),
+				_entry(&"bush_plain_amber", 0.5, 0.7, 0.55),
 			],
 			LAYER_HERBS: [
 				_entry(&"herb_sagebrush", 1.0, 0.6, 0.7),

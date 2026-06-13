@@ -382,6 +382,15 @@ derived from.
   (`VegetationSuccession.LAYER_BUCKET_CAPS`), so once plain bushes saturate an area, berry
   bushes can't move in there (and vice versa).
 
+- **Palette variants.** Each canopy tree (oak / pine / willow) and each non-berry bush (plain /
+  thorn) ships **four** registry entries: the base plus three colour-shifted clones suffixed
+  `_verdant` (lusher green), `_shade` (deeper & cooler) and `_amber` (warmer & golden). The
+  clones are geometry-identical — only the trunk/foliage `albedo_color` is nudged — so they reuse
+  the base meshes and add no new triangle cost. Biome tables mix them so a stand reads as natural
+  variation: forest and highlands draw the full set, while sparse biomes (desert, tundra) keep one
+  accent variant. Because they share each layer's bucket cap, the variety only diversifies *which*
+  species fill the same slots — total plant counts are unchanged.
+
 - **Flowers.** Each territory has one uniquely-coloured signature flower in its vegetation table
   (Frostbloom / Imperial Poppy / Marsh Orchid / Highland Marigold / Crackweed Bloom). Like berry
   bushes they are also registered in `SceneAssetRegistry` so they're hand-placeable, and a
