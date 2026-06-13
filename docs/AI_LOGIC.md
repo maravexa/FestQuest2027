@@ -63,6 +63,18 @@ All AI decisions use scoring functions that combine personality weights + deck p
 - _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend)
 - _score_gear_target(): protect key synergy pieces
 
+### Off-thread play-phase planning
+
+`AIController.decide_play_phase` and the `AIPlayScorer` it fans out to are **pure** — they read
+`TCGBoardState` / `TCGCardInstance` data and return an action plan, with no scene-tree access — so
+the play-phase decision is computed off the main thread on `JobSystem`'s reserved **MINIGAME lane**
+(`TCGMatchManager._decide_ai_play`) while a minigame layer is open, keeping the match UI/animations
+responsive while the AI "thinks". The main thread suspends at an `await` until the plan returns, so
+the board is never mutated concurrently; the plan is then applied on the main thread (board mutation
+stays single-threaded). It falls back to a synchronous call when no minigame layer is active (e.g.
+unit tests driving `TCGMatchManager` directly). Mulligan and per-attacker combat decisions remain
+synchronous. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
+
 ### Gear vs. offensive potions
 
 `AIPlayScorer._score_gear` treats most gear as a self-buff (targets the AI's own creatures). The exception is the offensive **POISON-element potion** (Health Poison): `subclass == "potion"` + gear ability `element == POISON`. It is a DEBUFF, so `_score_offensive_potion` aims it at ENEMY creatures, skips ROTBORN/ANTIDOTE targets (immune to / blocks poison), and values it by stack count and target HP. The potion is consumed on equip via the shared `tcg_match_manager._consume_offensive_potion_if_needed` (used by both the player and AI equip paths).

@@ -44,6 +44,6 @@ func _build_spawn_points() -> void:
 	add_child(points)
 	var spawn: Marker3D = Marker3D.new()
 	spawn.name = "DefaultSpawn"
-	spawn.position = Vector3(0.0, BiomeMap.height_at(_seed_value, 0.0, 0.0) + GROUND_CLEARANCE, 0.0)
+	spawn.position = Vector3(0.0, BiomeMap.surface_height_at(_seed_value, 0.0, 0.0) + GROUND_CLEARANCE, 0.0)
 	points.add_child(spawn)
 	default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")

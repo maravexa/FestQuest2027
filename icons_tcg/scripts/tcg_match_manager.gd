@@ -26,6 +26,11 @@ signal player_combat_action_needed(creature: TCGCardInstance, valid_targets: Arr
 signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 signal player_all_attacks_resolved
 
+## Internal: emitted on the main thread once an off-thread AI play-phase decision (computed on
+## JobSystem's reserved MINIGAME lane) is ready, carrying the planned actions. _run_ai_play_phase
+## awaits this so the match's UI/animations stay responsive while the AI "thinks".
+signal _ai_play_planned(actions: Array)
+
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
 signal splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
 signal splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int)
@@ -667,12 +672,12 @@ func request_end_play_phase() -> void:
 		return
 	_execute_combat_phase()
 
-## AI executes its play phase using decide_play_phase for personality-driven decisions.
+## AI executes its play phase using decide_play_phase for personality-driven decisions. The decision
+## itself is computed off the main thread (see _decide_ai_play); the resulting plan is then applied
+## here on the main thread (board mutations must stay single-threaded).
 func _run_ai_play_phase() -> void:
 	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
-	var actions: Array[Dictionary] = ai_controller.decide_play_phase(
-		hand, active_spawn_points, active_specials_played, board_state
-	)
+	var actions: Array = await _decide_ai_play(hand)
 
 	for action: Dictionary in actions:
 		var action_type: String = action.get("type", "")
@@ -731,6 +736,26 @@ func _run_ai_play_phase() -> void:
 				_resolve_special_play(card, special_target, false, false, ai_hand, idx)
 
 	_execute_combat_phase()
+
+## Computes the AI's play-phase plan, off the main thread on JobSystem's reserved MINIGAME lane while
+## a minigame layer is open (keeps the match UI/animations responsive while the AI scores its
+## options); falls back to a direct synchronous call otherwise (e.g. unit tests that drive the
+## manager without GameLayerMgr). The main thread is suspended at the await until the result returns,
+## so the board the worker reads is never mutated concurrently. The AIController scorers are pure
+## (they read board/card data and return an action plan — no scene-tree access), which is what makes
+## the off-thread call safe.
+func _decide_ai_play(hand: Array[TCGCardInstance]) -> Array:
+	if not JobSystem.is_minigame_active():
+		return ai_controller.decide_play_phase(hand, active_spawn_points, active_specials_played, board_state)
+	# Snapshot the per-turn resources by value; hand/board are read-only for the duration of the await.
+	var sp: int = active_spawn_points
+	var specials: int = active_specials_played
+	var bs: TCGBoardState = board_state
+	var ai: AIController = ai_controller
+	var compute: Callable = func() -> Array[Dictionary]: return ai.decide_play_phase(hand, sp, specials, bs)
+	var on_done: Callable = func(result: Variant) -> void: _ai_play_planned.emit(result)
+	JobSystem.submit_minigame(compute, on_done)
+	return await _ai_play_planned
 
 # ---------------------------------------------------------------------------
 # COMBAT phase — creatures attack in slot order

@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+JobSystem="*res://shared/util/job_system.gd"
 SignalBus="*res://autoloads/signal_bus.gd"
 PluginLoader="*res://core/plugin_loader.gd"
 SaveOrchestrator="*res://core/save_orchestrator.gd"

@@ -44,6 +44,19 @@ const HILL_FREQUENCY: float = 0.003
 ## How strongly blend_hardness sharpens a biome's border falloff (weight exponent).
 const HARDNESS_EXPONENT_SPAN: float = 5.0
 
+## Path auto-leveling: where a road runs (RoadNetwork.path_mask_at > 0) the terrain is eased
+## toward a locally smoothed grade so the road sits on gentler, less jagged ground — but NOT made
+## flat: a fraction of the organic unevenness is always kept so a path still feels natural. Applied
+## by surface_height_at(), which every ground-surface consumer (mesh, collision, placement) reads.
+## PATH_LEVEL_STRENGTH — how strongly full road coverage pulls toward the smoothed grade (0 = off,
+##   1 = fully smoothed). 0.72 keeps ~28% of the surrounding bumpiness on the road.
+## PATH_SMOOTH — within that pull, how far the height eases toward the 4-neighbour average (the
+##   "smoothing" — removes small bumps while preserving the macro hillside slope).
+## PATH_SMOOTH_RADIUS — world-unit offset of those neighbour samples (the smoothing kernel size).
+const PATH_LEVEL_STRENGTH: float = 0.72
+const PATH_SMOOTH: float = 0.85
+const PATH_SMOOTH_RADIUS: float = 16.0
+
 ## Blend kernel: centre weighted 4, edges 2, corners 1 (sums to 16).
 const _KERNEL: Array = [
 	[Vector2(0, 0), 4.0],
@@ -58,6 +71,10 @@ static var _ready_for_seed: bool = false
 static var _cell_noise: FastNoiseLite = null
 static var _hill_noise: FastNoiseLite = null
 static var _roster: Array = []
+## Guards the one-time cache rebuild in _ensure(). The cache is warmed on the main thread
+## (prewarm) before any background chunk worker runs, but multiple STREAMING workers now read these
+## statics concurrently, so the rebuild itself must be single-flighted to stay safe.
+static var _ensure_mutex: Mutex = Mutex.new()
 
 ## The active map's generation config (biome roster + height/size presets), set by InfiniteMap
 ## from its map id when it loads. Null = the default config (every biome, normal shape) — so
@@ -84,11 +101,25 @@ static func active_base_scale() -> float:
 	return _cfg().base_scale()
 
 
+## Warms the seed's noise/roster caches on the calling thread. ChunkManager calls this on the main
+## thread before starting the streaming workers, so the workers only ever READ the warm caches.
+static func prewarm(seed_value: int) -> void:
+	_ensure(seed_value)
+
+
 static func _ensure(seed_value: int) -> void:
 	if _ready_for_seed and _seed_cached == seed_value:
 		return
+	# Double-checked: only one thread rebuilds; concurrent readers wait, then see the warm cache.
+	_ensure_mutex.lock()
+	if _ready_for_seed and _seed_cached == seed_value:
+		_ensure_mutex.unlock()
+		return
+	# Publish NOT-ready until the caches are fully (re)built, so a concurrent fast-path reader blocks
+	# on the mutex instead of seeing a half-built cache. _seed_cached is set now because _cfg() reads
+	# it during the build below; _ready_for_seed flips true only at the very end.
+	_ready_for_seed = false
 	_seed_cached = seed_value
-	_ready_for_seed = true
 
 	# Biome size preset scales the cell frequency (bigger cells = lower frequency); the warp
 	# scales with the cell size so the coastlines stay equally organic at any biome size.
@@ -133,6 +164,9 @@ static func _ensure(seed_value: int) -> void:
 	if _roster.is_empty():
 		for territory: int in BiomeData.all_biomes():
 			_roster.append(territory)
+	# Caches fully built — publish ready last, then release the lock.
+	_ready_for_seed = true
+	_ensure_mutex.unlock()
 
 
 ## The biome (ZoneData.Territory id) owning world position (x, z).
@@ -175,6 +209,33 @@ static func biome_weights_at(seed_value: int, x: float, z: float) -> Dictionary:
 static func height_at(seed_value: int, x: float, z: float) -> float:
 	var weights: Dictionary = biome_weights_at(seed_value, x, z)
 	return _height_for_weights(seed_value, x, z, weights)
+
+
+## The GROUND-SURFACE height: the raw biome height, then auto-leveled where a road runs over it.
+## This is what every consumer that places something ON the ground should call (mesh build,
+## collision, object placement, the player's ground sampler) so they all agree with the leveled
+## road. height_at() stays the raw primitive the leveling samples (no recursion).
+static func surface_height_at(seed_value: int, x: float, z: float) -> float:
+	var h: float = height_at(seed_value, x, z)
+	var m: float = RoadNetwork.path_mask_at(seed_value, x, z)
+	if m <= 0.0:
+		return h
+	return level_height(seed_value, x, z, h, m)
+
+
+## Applies the path leveling to a precomputed raw height `h` and road coverage `m` (0–1) at (x, z).
+## Eases the height toward the 4-neighbour average (smoothing that preserves the macro hillside
+## slope), gated by road coverage and PATH_LEVEL_STRENGTH so a fraction of the unevenness is kept.
+## Split out so the chunk mesh builder can reuse the raw height it already sampled.
+static func level_height(seed_value: int, x: float, z: float, h: float, m: float) -> float:
+	if m <= 0.0:
+		return h
+	var r: float = PATH_SMOOTH_RADIUS
+	var avg: float = 0.25 * (
+		height_at(seed_value, x + r, z) + height_at(seed_value, x - r, z)
+		+ height_at(seed_value, x, z + r) + height_at(seed_value, x, z - r))
+	var smoothed: float = lerpf(h, avg, PATH_SMOOTH)
+	return lerpf(h, smoothed, clampf(m, 0.0, 1.0) * PATH_LEVEL_STRENGTH)
 
 
 ## height_at for a precomputed weight set — lets the chunk mesh builder reuse one

@@ -33,15 +33,16 @@ const CHUNK_RES: int = 24
 ## only fallbacks used before VideoSettings exists.
 const LOAD_RADIUS_FALLBACK: int = 2
 ## Terrain generation (height sampling, mesh arrays, heightmap-collision data and the chunk's
-## deterministic scatter rows) runs on a background worker thread (_worker_loop); the main thread
-## only *finalizes* a completed chunk — creates the nodes, assigns the prebuilt mesh + a cheap
-## HeightMapShape3D collision, and queues the scatter. This removes the per-chunk synchronous spike
-## that caused the streaming hitch: the old path sampled heights, committed the mesh, AND baked a
-## trimesh collision shape on the main thread, one chunk per frame.
-## FINALIZE_BUDGET_MS caps how long per frame is spent turning completed results into nodes, so a
-## fast traveller (e.g. a galloping horse) can finalize several cheap chunks in one frame while a
-## heavy frame still yields. MAX_INFLIGHT bounds how many chunks may be queued on the worker at once.
-const FINALIZE_BUDGET_MS: float = 4.0
+## deterministic scatter rows) runs off the main thread on JobSystem's STREAMING lane (2 workers on
+## the 4-core target); the main thread only *finalizes* a completed chunk — creates the nodes,
+## assigns the prebuilt mesh + a cheap HeightMapShape3D collision, and queues the scatter (see
+## _compute_chunk_data → _on_chunk_ready). This removes the per-chunk synchronous spike that caused
+## the streaming hitch: the old path sampled heights, committed the mesh, AND baked a trimesh
+## collision shape on the main thread, one chunk per frame.
+## JobSystem.pump() delivers completed results within its own per-frame budget (nearest-first via
+## the submitted sort_key), so a fast traveller (e.g. a galloping horse) finalizes several cheap
+## chunks per frame while a heavy frame still yields. MAX_INFLIGHT bounds how many chunks may be in
+## flight on the lane at once.
 const MAX_INFLIGHT: int = 8
 ## How many scatter instances are spawned per physics frame, drained from a queue across however
 ## many frames a chunk needs. Amortising this is part of the chunk-load smoothing.
@@ -103,14 +104,10 @@ var map_id: String = ""
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
 
-## Background terrain worker + its thread-safe request/result queues (both guarded by _mutex).
-var _thread: Thread = null
-var _sem: Semaphore = null
-var _mutex: Mutex = null
-var _thread_exit: bool = false
-var _gen_requests: Array[Vector2i] = []   # coords awaiting generation (worker pops; guarded)
-var _gen_results: Array[Dictionary] = []  # completed terrain data (worker pushes; guarded)
-var _inflight: Dictionary = {}            # Vector2i -> true: requested, not yet finalized (main only)
+## Chunks submitted to JobSystem's STREAMING lane but not yet finalized into nodes (main thread only;
+## bounds the lane backlog to MAX_INFLIGHT). The lane's worker threads and result queues live in
+## JobSystem now — this manager only submits compute jobs and finalizes their results.
+var _inflight: Dictionary = {}            # Vector2i -> true
 ## Scatter jobs awaiting incremental spawning, FIFO. Each entry:
 ##   { coords: Vector2i, chunk: Node3D, rows: Array, removed: Dictionary, index: int,
 ##     rng: RandomNumberGenerator, hosts: Array[Node3D] }
@@ -120,12 +117,12 @@ var _pending_scatter: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	_mutex = Mutex.new()
-	_sem = Semaphore.new()
+	# Warm the procgen caches (BiomeMap noise/roster) on the main thread BEFORE any streaming worker
+	# reads them — from here the workers only ever read the warm caches (ChunkScatter's lazy cache is
+	# likewise warmed by the synchronous preload below).
+	BiomeMap.prewarm(seed_value)
 	# Build the preload rings synchronously before the player's first physics frame so the spawn
-	# ground (and its collision) exists immediately. This also WARMS the procgen caches (BiomeMap
-	# noise, ChunkScatter patch noise) on the main thread before the worker starts — after this point
-	# only the worker calls ChunkScatter.generate, so its lazy cache is never touched concurrently.
+	# ground (and its collision) exists immediately.
 	# Radius is the player's Chunk Preload setting, capped to the render distance.
 	var radius: int = mini(_preload_radius(), _load_radius())
 	for cz in range(-radius, radius + 1):
@@ -138,19 +135,14 @@ func _ready() -> void:
 	# Chunks streamed in later still amortise their scatter over frames as usual.
 	while not _pending_scatter.is_empty():
 		_process_scatter_queue()
-	# Start the terrain worker. From here, terrain generation runs off the main thread.
-	_thread = Thread.new()
-	_thread.start(_worker_loop)
+	# From here, terrain generation runs off the main thread on JobSystem's STREAMING lane.
 
 
-## Stop the worker cleanly when the map (and this manager) is freed — e.g. on a map swap — so no
-## background thread is left running against a half-torn-down node.
+## Cancel our in-flight streaming jobs when the map (and this manager) is freed — e.g. on a map swap
+## — and wait for any currently-executing chunk compute to finish, so no shared worker is left mid-
+## call against this half-torn-down node (JobSystem's threads outlive the map).
 func _exit_tree() -> void:
-	if _thread != null:
-		_thread_exit = true
-		_sem.post()
-		_thread.wait_to_finish()
-		_thread = null
+	JobSystem.cancel_streaming()
 
 
 func _physics_process(_delta: float) -> void:
@@ -160,7 +152,6 @@ func _physics_process(_delta: float) -> void:
 		return
 	var center: Vector2i = _chunk_of(player.global_position)
 	_request_missing_chunks(center, player)
-	_finalize_results(center)
 	_process_scatter_queue()
 	_unload_far_chunks(center)
 
@@ -191,13 +182,6 @@ static func _chunk_center_dist_sq(coords: Vector2i, p: Vector2) -> float:
 	return Vector2(cx, cz).distance_squared_to(p)
 
 
-## Squared chunk-grid distance between two chunk coords (for nearest-first finalize ordering).
-static func _coords_dist_sq(a: Vector2i, b: Vector2i) -> float:
-	var dx: float = float(a.x - b.x)
-	var dz: float = float(a.y - b.y)
-	return dx * dx + dz * dz
-
-
 ## Queues every missing chunk inside the load ring onto the worker, prioritised by distance to a
 ## look-ahead point in front of the player (predictive prefetch), and bounded by MAX_INFLIGHT so a
 ## fast traveller can't pile up an unbounded backlog. Chunks already built or already in flight skip.
@@ -225,14 +209,13 @@ func _request_missing_chunks(center: Vector2i, player: CharacterBody3D) -> void:
 	missing.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _chunk_center_dist_sq(a, fc) < _chunk_center_dist_sq(b, fc))
 	var n: int = mini(slots, missing.size())
-	_mutex.lock()
 	for i in range(n):
 		var coords: Vector2i = missing[i]
 		_inflight[coords] = true
-		_gen_requests.append(coords)
-	_mutex.unlock()
-	for _i in range(n):
-		_sem.post()
+		# Submit the pure terrain compute to the STREAMING lane, ordered by distance to the
+		# look-ahead point so ground in the direction of travel is generated (and finalized) first.
+		JobSystem.submit_streaming(_compute_chunk_data.bind(coords), _on_chunk_ready,
+			_chunk_center_dist_sq(coords, fc))
 
 
 func _unload_far_chunks(center: Vector2i) -> void:
@@ -253,77 +236,29 @@ func _unload_far_chunks(center: Vector2i) -> void:
 			if is_instance_valid(job.chunk as Node3D):
 				kept.append(job)
 		_pending_scatter = kept
-	# Discard completed terrain results that have since fallen outside the keep ring (the player moved
-	# away before they were finalized) so we never build nodes for far chunks.
-	_mutex.lock()
-	var keep_results: Array[Dictionary] = []
-	for data: Dictionary in _gen_results:
-		var c: Vector2i = data.coords
-		if absi(c.x - center.x) <= unload and absi(c.y - center.y) <= unload:
-			keep_results.append(data)
-		else:
-			_inflight.erase(c)
-	_gen_results = keep_results
-	_mutex.unlock()
+	# Completed terrain results that fell outside the keep ring before finalizing are dropped at
+	# delivery time in _on_chunk_ready (which re-checks the ring and frees the inflight slot), so
+	# there's no result queue to prune here any more.
 
 
 # ── Chunk construction ───────────────────────────────────────────────────────────
 
-## Worker-thread loop: pulls a queued chunk coord, computes its terrain + scatter data (pure, no
-## scene-tree access — see _compute_chunk_data), and hands the result back for the main thread to
-## turn into nodes. One chunk at a time keeps exactly one background thread busy, sized for the
-## iGPU / 4GB target (no oversubscription).
-func _worker_loop() -> void:
-	while true:
-		_sem.wait()
-		if _thread_exit:
-			return
-		_mutex.lock()
-		var has: bool = not _gen_requests.is_empty()
-		var coords: Vector2i = _gen_requests.pop_front() if has else Vector2i.ZERO
-		_mutex.unlock()
-		if not has:
-			continue
-		var data: Dictionary = _compute_chunk_data(coords)
-		_mutex.lock()
-		_gen_results.append(data)
-		_mutex.unlock()
-
-
-## Turns completed terrain results into real chunk nodes, nearest-first, within FINALIZE_BUDGET_MS
-## per frame so a backlog (fast travel) is worked off over a few frames without a hitch. Results for
-## chunks already built, or that have fallen outside the keep ring, are discarded.
-func _finalize_results(center: Vector2i) -> void:
-	var fresh: Array[Dictionary] = []
-	_mutex.lock()
-	var ready: Array[Dictionary] = _gen_results
-	_gen_results = fresh
-	_mutex.unlock()
-	if ready.is_empty():
+## Delivered on the main thread by JobSystem.pump() when a chunk's terrain data is ready (the lane's
+## per-frame budget paces how many are delivered, nearest-first). Builds the chunk node if it is
+## still wanted — not already built, still inside the keep ring — and frees its inflight slot.
+## Duplicate or now-far results are dropped: the player moved on before they finalized.
+func _on_chunk_ready(data: Dictionary) -> void:
+	var coords: Vector2i = data.coords
+	_inflight.erase(coords)
+	if _chunks.has(coords):
 		return
-	ready.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return _coords_dist_sq(a.coords, center) < _coords_dist_sq(b.coords, center))
-	var unload: int = _unload_radius()
-	var start: int = Time.get_ticks_usec()
-	var i: int = 0
-	while i < ready.size():
-		var data: Dictionary = ready[i]
-		i += 1
-		var coords: Vector2i = data.coords
-		_inflight.erase(coords)
-		if _chunks.has(coords):
-			continue
+	var player: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
+	if player != null:
+		var center: Vector2i = _chunk_of(player.global_position)
+		var unload: int = _unload_radius()
 		if absi(coords.x - center.x) > unload or absi(coords.y - center.y) > unload:
-			continue
-		_finalize_chunk(coords, data)
-		if float(Time.get_ticks_usec() - start) / 1000.0 >= FINALIZE_BUDGET_MS:
-			break
-	# Whatever we didn't reach this frame is still valid work — hand it back for next frame.
-	if i < ready.size():
-		var leftover: Array[Dictionary] = ready.slice(i)
-		_mutex.lock()
-		_gen_results.append_array(leftover)
-		_mutex.unlock()
+			return
+	_finalize_chunk(coords, data)
 
 
 ## Pure terrain + scatter computation for a chunk — NO scene-tree access, safe on the worker thread.
@@ -359,7 +294,15 @@ func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
 			var x: float = origin_x + float(gx - 1) * spacing
 			var z: float = origin_z + float(gz - 1) * spacing
 			var weights: Dictionary = BiomeMap.biome_weights_at(seed_value, x, z)
-			heights[gz * grid_side + gx] = BiomeMap._height_for_weights(seed_value, x, z, weights)
+			var h: float = BiomeMap._height_for_weights(seed_value, x, z, weights)
+			# Auto-level the terrain where a road runs over it — the same leveled surface every
+			# consumer reads (collision mirrors this grid; placements use surface_height_at). Pure on
+			# (x, z), so the matching border vertex of the neighbour chunk computes the same value and
+			# seams stay seamless. Off-road (mask 0) this is a no-op beyond the cheap mask lookup.
+			var path_m: float = RoadNetwork.path_mask_at(seed_value, x, z)
+			if path_m > 0.0:
+				h = BiomeMap.level_height(seed_value, x, z, h, path_m)
+			heights[gz * grid_side + gx] = h
 			if gx >= 1 and gx <= CHUNK_RES + 1 and gz >= 1 and gz <= CHUNK_RES + 1:
 				colors[(gz - 1) * verts_per_side + (gx - 1)] = BiomeMap._color_for_weights(weights)
 
@@ -730,7 +673,7 @@ func _build_portals(chunk: Node3D, coords: Vector2i) -> void:
 			portal.target_spawn = &"DefaultSpawn"
 			chunk.add_child(portal)
 			portal.position = Vector3(pos.x,
-				BiomeMap.height_at(seed_value, pos.x, pos.y) + GROUND_CLEARANCE, pos.y)
+				BiomeMap.surface_height_at(seed_value, pos.x, pos.y) + GROUND_CLEARANCE, pos.y)
 
 
 # ── Biome structures (landmark buildings, linked by the road web) ──────────────────
@@ -758,7 +701,7 @@ func _build_structures(chunk: Node3D, coords: Vector2i) -> void:
 			var table: Array = ZoneProfiles.structures(biome)
 			if table.is_empty():
 				continue
-			var h: float = BiomeMap.height_at(seed_value, pos.x, pos.y)
+			var h: float = BiomeMap.surface_height_at(seed_value, pos.x, pos.y)
 			# Never drop a building into a biome's surface water.
 			if BiomeData.has_water(biome) and h < BiomeData.water_level(biome) * BiomeMap.active_base_scale():
 				continue
