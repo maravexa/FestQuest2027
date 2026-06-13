@@ -6,14 +6,14 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Siren Ceviche"
-description = "Apply 1 poison pip AND 1 frost pip to target."
+description = "Throw at an enemy: applies 2 Poison (true damage over time)."
 keyword = &""
-damage_modifier = 1
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 3
-elemental_chance = 100
+elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -23,7 +23,7 @@ card_name = "Siren Ceviche"
 season = 1
 rarity = 2
 card_class = 2
-subclass = "Recipe"
+subclass = "Potion"
 faction = 11
 living_type = 0
 hp = 0

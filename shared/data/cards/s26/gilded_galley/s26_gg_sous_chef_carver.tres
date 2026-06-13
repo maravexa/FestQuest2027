@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Carver's Blade"
-description = "PHYSICAL damage. DEVOUR: if target's current HP < self's current HP, destroy target instantly and gain MAX_HEALTH equal to target's remaining HP."
-keyword = &"DEVOUR"
-damage_modifier = 2
+ability_name = "Carver's Cut"
+description = "PHYSICAL damage."
+keyword = &""
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -19,21 +19,21 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Chef's Guard"
-description = "+2 DEF to self."
+description = "+2 SHD."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 2
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
+ability_name = "Waste Nothing"
+description = "Heals 1 HP whenever it deals HP damage."
+keyword = &"LIFESTEAL"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -56,7 +56,7 @@ hp = 3
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"DEVOUR"])
+keywords = Array[StringName]([&"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

@@ -5,9 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Spice Burn"
-description = "FIRE damage + apply 1 fire pip + 1 poison pip. When adjacent creature Devours a burning target: Devourer gains +1 ATK permanently."
-keyword = &"DEVOUR"
+ability_name = "Ghost Pepper"
+description = "FIRE damage. Applies 1 Fire."
+keyword = &""
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -18,29 +18,29 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Spice Guard"
-description = "Apply 1 fire pip to target."
+ability_name = "Spice Cloud"
+description = "+1 SHD."
 keyword = &""
-damage_modifier = 1
-shield_modifier = 0
+damage_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 0
-elemental_chance = 100
+elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
+ability_name = "High Heat"
+description = "Fire Resistant (half fire damage; fire stacks still apply)."
+keyword = &"HIGH_HEAT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 0
 elemental_chance = 0
-elemental_resistances = Array[int]([])
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -53,10 +53,10 @@ subclass = "Spice Merchant"
 faction = 11
 living_type = 0
 hp = 5
-attack = 3
+attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
