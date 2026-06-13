@@ -34,6 +34,8 @@ var _drift: float = 0.0
 
 func _ready() -> void:
 	add_to_group(ProfilerGroups.PROPS)
+	# Respect the player's "Clouds" video setting, and react if it's toggled at runtime.
+	VideoSettings.changed.connect(_on_video_setting_changed)
 	_material = StandardMaterial3D.new()
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -58,6 +60,21 @@ func _ready() -> void:
 		add_child(puff)
 		_puffs.append(puff)
 		_base.append(Vector2(rng.randf() * REGION, rng.randf_range(-REGION * 0.5, REGION * 0.5)))
+
+	_apply_clouds_enabled()
+
+
+## Shows/hides the whole cloud layer per the "Clouds" video setting and skips _process while it
+## is hidden (no drift / tint work when there are no visible clouds).
+func _apply_clouds_enabled() -> void:
+	var enabled: bool = VideoSettings.is_clouds_enabled()
+	visible = enabled
+	set_process(enabled)
+
+
+func _on_video_setting_changed(key: StringName) -> void:
+	if key == &"clouds" or key == &"":
+		_apply_clouds_enabled()
 
 
 func _process(delta: float) -> void:

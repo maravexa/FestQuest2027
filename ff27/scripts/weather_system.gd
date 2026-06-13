@@ -34,6 +34,8 @@ func _ready() -> void:
 	# Re-bind to the next map's zone manager and re-sample weather after a map swap.
 	if MapContext.instance:
 		MapContext.instance.map_changed.connect(_on_map_changed)
+	# Honour the "Weather" video setting (and react to runtime toggles).
+	VideoSettings.changed.connect(_on_video_setting_changed)
 	call_deferred("_initial_sample")
 
 
@@ -62,13 +64,28 @@ func _on_territory_changed(_old: int, new_territory: int) -> void:
 	_apply_for_territory(new_territory)
 
 
-## Switches emitters to match the biome: rain in the Bog, snow on the Frost Mountain,
-## clear (both off) everywhere else.
+## The biome under the player, remembered so a runtime Weather toggle can re-apply the right
+## emitter without waiting for the next border crossing.
+var _current_territory: int = -1
+
+
+## Switches emitters to match the biome: rain in the Bog, snow on the Frost Mountain, clear (both
+## off) everywhere else — unless the "Weather" video setting is off, which forces both off.
 func _apply_for_territory(territory: int) -> void:
+	_current_territory = territory
+	if not VideoSettings.is_weather_enabled():
+		_rain.emitting = false
+		_snow.emitting = false
+		return
 	var raining: bool = territory == ZoneData.Territory.MURKWATER_MARSH
 	var snowing: bool = territory == ZoneData.Territory.PINEFROST_MOUNTAIN
 	_rain.emitting = raining
 	_snow.emitting = snowing
+
+
+func _on_video_setting_changed(key: StringName) -> void:
+	if key == &"weather" or key == &"":
+		_apply_for_territory(_current_territory)
 
 
 func _process(_delta: float) -> void:
