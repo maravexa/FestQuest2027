@@ -1,5 +1,9 @@
-## HackDefinition — a cyber-spell equippable in the Hack Slot.
-## Found in datashards, shop (low rates), and world chests.
+## HackDefinition — DEPRECATED. Pre-made hacks were replaced by player-compiled Scripts
+## (CompiledScript), built at the Script Forge (ScriptForge) from code snippets (CodeSnippet)
+## that drop from datashards. The Script Slot now equips a CompiledScript. This class is kept
+## only so any old saves / authored content still load; do not author new HackDefinitions.
+##
+## (Originally: a cyber-spell equippable in the Hack Slot, found in datashards / shop / chests.)
 class_name HackDefinition
 extends Resource
 

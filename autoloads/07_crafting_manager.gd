@@ -81,7 +81,8 @@ func get_known_specs() -> Array[StringName]:
 	return _known_specs.duplicate()
 
 ## Attempts to craft gear from a spec + required resources.
-## spec: GearDefinition or HackDefinition resource.
+## spec: a GearDefinition resource. (Hacks are deprecated — cyber-spells are now player-
+## compiled Scripts built at the Script Forge from code snippets, not crafted from specs.)
 ## Returns true on success, false if resources are insufficient.
 func craft(spec: Resource) -> bool:
 	if spec == null:

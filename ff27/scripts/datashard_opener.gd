@@ -36,6 +36,32 @@ func open_shard(shard: Datashard) -> DatashardContents:
 		contents.credits = base_credits + randi() % (base_credits / 2 + 1)
 		CurrencyMgr.add_credits(contents.credits)
 
+	# Resolve code snippets (the cyber-loot that replaced pre-made hacks). Gated by shard
+	# rarity: a shard only yields snippets of its rarity or lower (invariant #9 — rarity
+	# gates power). Routed to ScriptForge for compiling into Scripts.
+	contents.code_snippet_ids = _roll_snippets(shard, contents.card != null)
+	for snippet_id: StringName in contents.code_snippet_ids:
+		ScriptForge.add_snippet(snippet_id, 1)
+
 	DatashardInventory.remove_shard(shard)
 	shard_opened.emit(contents)
 	return contents
+
+
+## Rolls the code-snippet portion of a shard's loot. Picks uniformly from snippets whose
+## rarity is ≤ the shard's rarity. Count fills the shard's remaining item slots after any
+## card. Resolved at open time (the specific snippets are not sealed at drop time).
+func _roll_snippets(shard: Datashard, has_card: bool) -> Array[StringName]:
+	var rolled: Array[StringName] = []
+	var count: int = maxi(0, shard.item_count - (1 if has_card else 0))
+	if count <= 0:
+		return rolled
+	var pool: Array[CodeSnippet] = []
+	for snip: CodeSnippet in SnippetDatabase.get_all():
+		if int(snip.rarity) <= int(shard.rarity):
+			pool.append(snip)
+	if pool.is_empty():
+		return rolled
+	for _i: int in count:
+		rolled.append(pool[randi() % pool.size()].snippet_id)
+	return rolled

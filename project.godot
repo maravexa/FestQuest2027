@@ -53,6 +53,8 @@ IconsSaveManager="*res://icons_tcg/scripts/icons_save_manager.gd"
 StatsMgr="*res://autoloads/stats_manager.gd"
 AchievementMgr="*res://autoloads/achievement_manager.gd"
 DevTools="*res://autoloads/dev_tools.gd"
+SnippetDatabase="*res://autoloads/snippet_database.gd"
+ScriptForge="*res://autoloads/script_forge.gd"
 
 [debug]
 
