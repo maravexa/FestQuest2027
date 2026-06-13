@@ -50,9 +50,11 @@ func _on_body_entered(body: Node3D) -> void:
 	if routers.is_empty():
 		push_warning("Portal: no MapRouter found in the scene")
 		return
-	# Defer the swap: load_map frees this portal's own map (this Area3D included), which must
-	# not happen while we're still inside its body_entered signal.
-	routers[0].call_deferred("load_map", target_map_id, target_spawn)
+	# Defer the swap: the transition frees this portal's own map (this Area3D included) when it
+	# runs load_map, which must not happen while we're still inside its body_entered signal.
+	# transition_to fades to a LOADING veil, runs the swap behind it, and fades back in once the
+	# destination's world has streamed in — so a multi-second load reads as loading, not a crash.
+	routers[0].call_deferred("transition_to", target_map_id, target_spawn)
 
 
 ## Reseats `body` at this map's target_spawn (a SpawnPoints child or a hand-placed

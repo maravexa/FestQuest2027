@@ -40,6 +40,14 @@ const PROCEDURAL_SCENES: Dictionary = {
 ## Id of the map currently loaded under the container.
 var current_map_id: StringName = &""
 
+## Guards against a second veiled transition starting while one is already running (e.g. a player
+## straddling two portals, or a portal firing again during the fade).
+var _transitioning: bool = false
+
+## Frames to wait for a finite/procedural map's deferred world build before revealing anyway, so a
+## map that never reports built can't leave the veil stuck up (~10s at 60fps).
+const MAX_BUILD_FRAMES: int = 600
+
 
 func _ready() -> void:
 	add_to_group("map_router")
@@ -109,3 +117,64 @@ func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
 		ctx.notify_map_changed()
 
 	map_load_completed.emit(map_id)
+
+
+## Swaps to map_id behind the full-screen loading veil: fade to black + spinning portal + LOADING,
+## run the (synchronous) swap HIDDEN behind the now-opaque veil — this is where the infinite map's
+## multi-second spawn-ring preload spike happens — then wait for the new map's world to finish
+## generating / its spawn chunks to settle, then fade back in onto the loaded map. Use this for
+## every player-facing transition (portals, the menu boot, the Map Maker); load_map() stays the
+## raw, synchronous swap (callers like the save loader sequence it themselves).
+##
+## freeze_player disables the player's input for the duration so they don't walk or fall through
+## not-yet-loaded ground during the blind load; pass false when the caller manages input itself
+## (e.g. the Dev Menu's Map Maker, which travels with build mode engaged).
+func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_player: bool = true) -> void:
+	var veil: LoadingScreen = LoadingScreen.instance
+	if veil == null:
+		# No veil available (e.g. a headless test or a scene without the shell) — plain swap.
+		load_map(map_id, spawn_name)
+		return
+	if _transitioning:
+		return
+	_transitioning = true
+
+	var ctx: MapContext = MapContext.instance
+	var player: CharacterBody3D = ctx.player if ctx else null
+	var froze: bool = freeze_player and player != null and player.has_method("set_input_enabled")
+	if froze:
+		player.set_input_enabled(false)
+
+	# 1) Fade to opaque black (the spinner animates over these frames).
+	await veil.fade_in()
+
+	# 2) The heavy, synchronous swap — hidden behind the opaque veil.
+	load_map(map_id, spawn_name)
+
+	# 3) Wait until the new map is ready to show.
+	await _await_map_ready()
+
+	# 4) Reveal the loaded map and hand input back.
+	if froze and is_instance_valid(player):
+		player.set_input_enabled(true)
+	await veil.fade_out()
+
+	_transitioning = false
+
+
+## Waits until the freshly-loaded map's world has finished generating, then a couple of frames so
+## its first real frame is on-screen before the veil lifts. Finite/procedural maps build their
+## world deferred and report through WorldBuilder.is_world_built() (polled, capped so a
+## non-reporting build can't hang the veil). Infinite maps have no WorldBuilder — their spawn rings
+## preload synchronously inside load_map — so the poll falls straight through to the settle frames.
+func _await_map_ready() -> void:
+	var ctx: MapContext = MapContext.instance
+	var wb: WorldBuilder = ctx.world_builder if ctx else null
+	var frames: int = 0
+	while wb != null and is_instance_valid(wb) and not wb.is_world_built() and frames < MAX_BUILD_FRAMES:
+		await get_tree().process_frame
+		frames += 1
+	# A couple of extra frames so the new map's first frame renders (and the nearest chunks
+	# finalize) before we lift the veil.
+	await get_tree().process_frame
+	await get_tree().process_frame
