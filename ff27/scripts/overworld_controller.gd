@@ -12,6 +12,14 @@ extends Node
 
 var _cyber_girl_open: bool = false
 
+# --- Loading veil ---
+# The full-screen "fade to black + spinning portal + LOADING" screen shown while a map is swapped
+# and its world streams in (so a multi-second load reads as loading, not a crash). On its own top
+# CanvasLayer (PROCESS_MODE_ALWAYS) so it covers the HUD and pause menu and keeps animating during
+# the load. Created once here on the persistent shell; driven by MapRouter.transition_to() (portals,
+# the menu boot, the Map Maker) and the Continue / auto-load flow below.
+var _loading_screen: LoadingScreen = null
+
 # --- Pause / quit screen ---
 # The pause menu (OverworldPauseMenu) offers Resume / Controls / Quit, reusing the shared MenuStyle
 # popup chrome so it reads like the Icons & Minions menus. "Quit to Desktop" raises the gold-framed
@@ -50,6 +58,11 @@ func _ready() -> void:
 
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
 
+	# Build the loading veil first, so it exists before _apply_boot_params() (below) can request a
+	# veiled transition into a starting map, and before any portal fires.
+	_loading_screen = LoadingScreen.new()
+	add_child(_loading_screen)
+
 	# The map owns the spawn point now; place the persistent player there on start. Runs
 	# in _ready (before the first physics frame), so the player is positioned before it
 	# moves. The map registers itself with MapContext as it enters the tree.
@@ -87,8 +100,7 @@ func _ready() -> void:
 
 	# Auto-load last save if available and enabled.
 	if auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
-		await get_tree().create_timer(0.5).timeout
-		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
+		await _load_save_veiled(FF27SaveManager.AUTO_SAVE_SLOT)
 
 	# Apply any start mode the main menu requested (Continue / specific map / procedural seed).
 	_apply_boot_params()
@@ -105,8 +117,7 @@ func _apply_boot_params() -> void:
 
 	if load_requested and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
 		# The save records which map the player was on; load_game re-routes to it itself.
-		await get_tree().create_timer(0.5).timeout
-		FF27SaveManager.load_game(FF27SaveManager.AUTO_SAVE_SLOT)
+		await _load_save_veiled(FF27SaveManager.AUTO_SAVE_SLOT)
 		return
 
 	if requested_map != &"":
@@ -115,7 +126,38 @@ func _apply_boot_params() -> void:
 			push_warning("OverworldController: boot params set but MapRouter not found.")
 			return
 		if router.current_map_id != requested_map:
-			router.load_map(requested_map)
+			# Veiled swap: fade to LOADING, do the (synchronous) load behind black, then reveal —
+			# so entering a large map (e.g. the infinite map) from the menu isn't a frozen frame.
+			router.transition_to(requested_map)
+
+
+## Loads a save behind the loading veil (fade to black -> restore the world -> fade back in), so a
+## Continue / auto-load into a large saved map reads as loading rather than a multi-second freeze.
+## Falls back to a plain load if the veil isn't available. load_game re-routes to the saved map and
+## awaits its world build itself, so this only has to bracket it with the veil + a settle beat.
+func _load_save_veiled(slot: String) -> void:
+	var veil: LoadingScreen = LoadingScreen.instance
+	if veil == null:
+		FF27SaveManager.load_game(slot)
+		return
+	# Freeze the player so they can't walk/act behind the veil during the blind restore.
+	var p: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
+	var froze: bool = p != null and p.has_method("set_input_enabled")
+	if froze:
+		p.set_input_enabled(false)
+	await veil.fade_in()
+	# load_game parses the file synchronously and returns success, then DEFERS the real map swap +
+	# state restore to _apply_scene_state, which emits scene_state_applied once fully done. Hold the
+	# veil until then (only when the load actually started, so a failed load can't strand it).
+	var ok: bool = FF27SaveManager.load_game(slot)
+	if ok:
+		await FF27SaveManager.scene_state_applied
+		# A beat so the restored map's first frame renders before the reveal.
+		await get_tree().process_frame
+		await get_tree().process_frame
+	if froze and is_instance_valid(p):
+		p.set_input_enabled(true)
+	await veil.fade_out()
 
 ## Positions the persistent player at the active map's default spawn. The player node lives
 ## in the shell (it is reused across maps), while the spawn point travels with the map, so a
@@ -170,6 +212,10 @@ func _process(_delta: float) -> void:
 	if _cyber_girl_open:
 		return
 
+	# Don't act on hotkeys (I → CyberGIRL) while a loading veil is up.
+	if _loading_screen != null and _loading_screen.is_active():
+		return
+
 	# Build mode owns mouse + input while engaged — let B exit it before I works.
 	if build_mode and build_mode.active:
 		return
@@ -190,6 +236,10 @@ func _input(event: InputEvent) -> void:
 	# controller) are disabled, so this is belt-and-suspenders. Build mode owns input
 	# while engaged. When already paused, the dialog handles its own Esc (Resume).
 	if _cyber_girl_open or _paused:
+		return
+	# A loading transition is in progress — swallow Esc so the pause menu can't open behind the veil.
+	if _loading_screen != null and _loading_screen.is_active():
+		get_viewport().set_input_as_handled()
 		return
 	# While a station menu is open it owns Esc (to close itself); don't also pause.
 	if _station_open:

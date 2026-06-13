@@ -62,14 +62,49 @@ replays the new map's (per-map) layout, and the day/night cycle re-resolves its 
 (a map may ship its own `WorldEnvironment` / `DirectionalLight3D` for a per-map sky/lighting
 override, else the shell default is used). Build layouts and the saved game are keyed by
 `map_id`, so a load returns to the correct map before player/world state is restored.
-Triggering is API-only — call `load_map()` from a portal, gate, or scripted event.
+Triggering is API-only — call `load_map()` (raw) or `transition_to()` (veiled, below) from a
+portal, gate, or scripted event.
+
+### Loading veil (`transition_to` + `LoadingScreen`)
+
+`load_map()` runs the swap **synchronously** on the main thread, so a large map's heavy build —
+the infinite map's `ChunkManager._ready` spawn-ring preload spike (~25 chunks built in one call), a
+finite map's deferred `WorldBuilder` pass — freezes a visible frame and reads like a crash, then
+the world keeps streaming in afterwards. To hide that, player-facing swaps go through
+`MapRouter.transition_to(map_id, spawn_name, freeze_player = true)`, a coroutine that brackets the
+raw swap with a full-screen loading veil:
+
+1. **Fade to opaque black** (`LoadingScreen.fade_in`) — a top-CanvasLayer veil with a code-drawn
+   **spinning portal ring** and a **"LOADING"** label. A final guaranteed-opaque frame renders
+   before step 2, so the freeze is fully hidden.
+2. **`load_map()`** runs behind the opaque veil — the infinite map's preload spike happens here.
+3. **`_await_map_ready()`** waits for the new map to be showable: finite/procedural maps build
+   their world deferred and report through `WorldBuilder.is_world_built()` (polled, capped at
+   `MAX_BUILD_FRAMES` so a non-reporting build can't strand the veil); infinite maps have no
+   `WorldBuilder` (their spawn rings preloaded inside `load_map`), so the poll falls straight
+   through to a couple of settle frames.
+4. **Fade back in** (`LoadingScreen.fade_out`) onto the loaded map.
+
+`freeze_player` disables the player's input for the duration (so they can't walk or fall through
+not-yet-loaded ground behind the black); the Dev Menu's Map Maker travel passes `false` since build
+mode manages its own input. A `_transitioning` guard ignores a second transition firing mid-fade
+(e.g. straddling two portals). **`LoadingScreen`** (`ff27/scripts/loading_screen.gd`, `class_name`,
+`PROCESS_MODE_ALWAYS` on layer 128 above the HUD and pause menu) is built once on the shell by
+`OverworldController` and reached via `LoadingScreen.instance`; the overworld controller swallows
+Esc / the I-hotkey while `is_active()`. The same veil wraps the **Continue / auto-load** flow
+(`OverworldController._load_save_veiled`): there `FF27SaveManager.load_game` parses synchronously
+but defers the map swap + state restore to `_apply_scene_state`, so the veil holds until the new
+`scene_state_applied` signal fires. Consumers: the blue Portal, the menu boot (`_apply_boot_params`),
+the Map Maker, and the save loader. `load_map()` stays the raw synchronous swap for callers that
+sequence the wait themselves (the save manager's `_ensure_map`).
 
 ### Portal (test harness for the swap)
 
 `scenes/portal.tscn` / `portal.gd` (`class_name Portal`) is a circular walk-through gateway: a
 vertical glowing torus ring + spinning membrane over an `Area3D` trigger (`collision_mask = 1`,
-catching the player). On entry it defers `MapRouter.load_map(target_map_id, target_spawn)`
-(deferred so it doesn't free its own map mid-signal); an `arm_delay` stops a freshly-arrived
+catching the player). On entry it defers `MapRouter.transition_to(target_map_id, target_spawn)`
+(deferred so it doesn't free its own map mid-signal; veiled so the destination's load reads as
+LOADING, not a crash — see "Loading veil" above); an `arm_delay` stops a freshly-arrived
 player bouncing straight back. A round trip ships in-game: the festival map holds a portal to
 `plaza`, and `scenes/maps/map_plaza.tscn` (`plaza_map.gd`, `class_name PlazaMap`) is a second
 map that reuses the same terrain/world-builder but supplies a **code-built recoloured
