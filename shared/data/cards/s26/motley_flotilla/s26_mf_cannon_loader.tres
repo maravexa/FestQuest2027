@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -6,41 +6,20 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cannon Fire"
-description = "FIRE damage (moderate). When adjacent Performer Vanishes: deal 2 FIRE to random enemy."
-keyword = &"STAGEHAND"
+description = "BURN_ON_HIT: FIRE damage and applies 1 burn pip on every hit."
+keyword = &"BURN_ON_HIT"
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 0
-elemental_chance = 100
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Performer Boost"
-description = "+1 ATK to adjacent Performers."
-keyword = &"VANISH"
-damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = ""
-description = ""
+ability_name = "Brace"
+description = "+1 Shield in DEF."
 keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
+shield_modifier = 1
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -54,15 +33,12 @@ faction = 9
 living_type = 0
 hp = 3
 attack = 2
-defense = 2
-speed = 2
-keywords = Array[StringName]([&"STAGEHAND"])
+defense = 1
+speed = 1
+keywords = Array[StringName]([&"BURN_ON_HIT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+class_ability = null
 unlock_source = &""
 creature_tag = &"s26_mf_cannon_loader"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Load. Aim. Wave goodbye."
-original_csv_id = ""

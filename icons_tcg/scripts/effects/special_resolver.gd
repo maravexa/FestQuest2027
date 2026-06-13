@@ -65,6 +65,13 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
 	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
+	# ── Motley Flotilla (S26) — sloth-performer control/sustain package ──
+	&"s26_mf_special_heckle": {"damage": 2, "element": Constants.ElementType.HEX},
+	&"s26_mf_special_hammock_nap": {"heal": 3},
+	&"s26_mf_special_drift_away": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
+	&"s26_mf_special_cant_be_bothered": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
+	&"s26_mf_special_limelight_loaf": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"s26_mf_special_encore_maybe": {"buffs": [{"stat": "speed", "amount": 1}]},
 	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
 	# special_target_type still defaults to ALL_ENEMIES while its resolver heals the friendly side, so
 	# its targeting preview points at the wrong side. Showing no number is safer than a misleading one;
@@ -427,6 +434,61 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature, "healed": healed})
 				results["total_healed"] += healed
 			results["special_effect"] = "feast"
+
+		# ── Motley Flotilla (S26) ──────────────────────────────────────────
+		&"s26_mf_special_heckle":
+			# HEX damage + 2 hex stacks (each lowers the target's effective ATK by 1)
+			if target:
+				_single_damage(target, Constants.ElementType.HEX, 2, 2, results)
+
+		&"s26_mf_special_slow_clap":
+			# Sleep 1 enemy for 2 turns
+			if target:
+				target.lost_turn_count += 2
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "stun"
+
+		&"s26_mf_special_mass_yawn":
+			# Stun ALL enemy creatures for 1 turn
+			for enemy: TCGCardInstance in enemies:
+				if enemy.is_alive():
+					enemy.lost_turn_count += 1
+					enemy.is_stunned = true
+					results["targets_hit"].append({"creature": enemy})
+			results["special_effect"] = "stun"
+
+		&"s26_mf_special_hammock_nap":
+			# Heal all friendly 3 HP
+			_aoe_heal(friendly, 3, false, false, results)
+
+		&"s26_mf_special_drift_away":
+			# All friendly 70% dodge for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_dodge_buff(0.70, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_mf_special_cant_be_bothered":
+			# All friendly 50% damage resistance for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_damage_resist_buff(0.5, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_mf_special_limelight_loaf":
+			# All friendly +2 ATK for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_mf_special_encore_maybe":
+			# All friendly +1 combat turn for 1 turn (speed feeds combat_turns_remaining)
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("speed", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
 
 		_:
 			push_warning("SpecialResolver: unhandled special card id '%s'" % str(card_def.id))
