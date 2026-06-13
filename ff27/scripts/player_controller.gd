@@ -114,6 +114,13 @@ var _swimming: bool = false               # water too deep to stand — buoyant 
 var _was_swimming: bool = false           # tracks the swim→land transition to restore physics
 var _water_surface_y: float = 0.0         # world Y of the water surface under the player
 var _breath_accum: float = 0.0            # fractional underwater drain carried between frames
+var _underwater: bool = false             # head is below the water surface (drives the screen tint)
+var _underwater_depth: float = 0.0        # how far the head sits below the surface (0 = not under)
+
+## Emitted when the head crosses the water surface — true (with the current submersion depth) on
+## diving under, false on surfacing. A screen-tint consumer (OverworldHUD) reads underwater_depth()
+## each frame for the fade intensity; this signal is the bounded enter/exit event.
+signal underwater_changed(submerged: bool, depth: float)
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -345,6 +352,7 @@ func _physics_process(delta: float) -> void:
 		floor_snap_length = FLOOR_SNAP_LENGTH
 		PlayerVitals.set_regen_suppressed(false)
 		_breath_accum = 0.0
+		_set_underwater(false, 0.0)
 
 	# Gravity — falling pulls harder than rising (FALL_GRAVITY_MULT) so the jump doesn't float.
 	if not is_on_floor():
@@ -610,6 +618,22 @@ func _process_fly(delta: float) -> void:
 	move_and_slide()
 
 
+## The head's current depth below the water surface (0 when not submerged) — the screen-tint
+## consumer (OverworldHUD) reads this each frame for the fade intensity.
+func underwater_depth() -> float:
+	return _underwater_depth
+
+
+## Updates the underwater state, emitting underwater_changed only on the enter/exit transition.
+## Depth is refreshed on every call so a continuous reader sees the live dive depth.
+func _set_underwater(on: bool, depth: float) -> void:
+	_underwater_depth = depth if on else 0.0
+	if on == _underwater:
+		return
+	_underwater = on
+	underwater_changed.emit(on, _underwater_depth)
+
+
 ## Samples the water surface under the player and classifies the contact: sets `_in_water`
 ## (feet submerged → wading or swimming) and `_swimming` (water too deep to stand). The
 ## water surface is queried through WaterSurface so it matches the drawn water on both the
@@ -655,6 +679,7 @@ func _process_swim(delta: float) -> void:
 	var head_y: float = global_position.y + HEAD_TOP_OFFSET
 	var underwater: bool = surface_y > head_y
 	PlayerVitals.set_regen_suppressed(underwater)
+	_set_underwater(underwater, maxf(0.0, surface_y - head_y))
 	if underwater:
 		_breath_accum += SWIM_DRAIN_PER_SEC * delta
 		var whole: int = int(_breath_accum)
@@ -820,6 +845,8 @@ func set_input_enabled(enabled: bool) -> void:
 		velocity = Vector3.ZERO
 		# Don't leave the breath drain's regen pause stuck on while a menu owns input.
 		PlayerVitals.set_regen_suppressed(false)
+		# Don't leave the underwater tint stuck on behind a menu.
+		_set_underwater(false, 0.0)
 
 
 ## Called by BuildModeController when the in-world editor is toggled. While active the
