@@ -44,7 +44,7 @@ extends Node
 
 var _host: Node3D = null
 var _face: Node3D = null
-var _terrain: Node = null
+var _terrain: TerrainGenerator = null
 var _home: Vector3 = Vector3.ZERO
 var _target: Vector3 = Vector3.ZERO
 var _has_target: bool = false
@@ -184,7 +184,7 @@ func _terrain_height(x: float, z: float) -> float:
 	return float(_terrain.get_height_at(x, z))
 
 
-func _resolve_terrain() -> Node:
+func _resolve_terrain() -> TerrainGenerator:
 	if MapContext.instance and MapContext.instance.terrain:
 		return MapContext.instance.terrain
 	return null

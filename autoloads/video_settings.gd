@@ -159,11 +159,13 @@ func shadow_quality() -> int:
 func object_shadows_enabled() -> bool:
 	return bool(get_value(&"object_shadows"))
 
-## Object cull distance for streamed scatter, derived from render distance: each render-distance
-## step adds ~1.1 chunks (≈210 world units) of cull reach so the cull boundary always sits a little
-## inside the loaded ring and the pop hides in the depth fog.
+## Object cull distance for streamed scatter, derived from render distance. At the default render
+## distance (2) this lands near 210 units — the reach the day fog density is tuned against
+## (WorldBuilder.VEG_VISIBILITY_RANGE / DayNightCycle), so the cull pop hides in the haze — and it
+## always sits comfortably inside the loaded chunk ring. Higher render distances extend the reach
+## (the player's opt-in for seeing further) and the ring grows with it.
 func cull_range() -> float:
-	return 100.0 + float(render_distance()) * 110.0
+	return 90.0 + float(render_distance()) * 60.0
 
 
 # ---------------------------------------------------------------------------
