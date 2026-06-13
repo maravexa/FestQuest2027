@@ -33,10 +33,15 @@ func _ready() -> void:
 ## MAX_VISIBLE, then runs the slide-in / hold / fade-out animation and frees
 ## the entry when done.
 func show_toast(entry: Control) -> void:
+	# Detach the oldest entry SYNCHRONOUSLY (remove_child) before queue_free: queue_free is
+	# deferred, so get_child_count() would not drop until end-of-frame — checking it in this
+	# loop after a bare queue_free spins forever the moment a burst pushes the stack to
+	# MAX_VISIBLE within one frame (rapid loot pickups), hanging the main thread.
 	while _toast_container.get_child_count() >= MAX_VISIBLE:
 		var oldest: Node = _toast_container.get_child(
 			_toast_container.get_child_count() - 1
 		)
+		_toast_container.remove_child(oldest)
 		oldest.queue_free()
 
 	_toast_container.add_child(entry)
