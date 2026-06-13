@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Elemental Immunity"
-description = "Target creature ignores elemental weakness for 3 turns."
-keyword = &"RESIST"
+ability_name = "Shorewalker's Tonic"
+description = "+3 HP and +2 SHD to the target creature."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
@@ -26,9 +26,9 @@ card_class = 2
 subclass = "Potion"
 faction = 7
 living_type = 0
-hp = 0
+hp = 3
 attack = 0
-defense = 0
+defense = 2
 speed = 0
 keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")

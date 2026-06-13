@@ -1223,6 +1223,27 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					return
 				continue
 
+			# RESEARCH (Tutelage): a Scholar spends its action permanently empowering a friendly Icon
+			# rather than attacking. It prefers research whenever a valid Icon exists (snowballing the
+			# Icons toward their overpowered late game); with no Icon to empower it falls through to a
+			# normal attack below. Switch to ATTACK stance so the RESEARCH attack ability is active.
+			var ai_research_ab: CardAbility = attacker.definition.attack_ability
+			if ai_research_ab != null and ai_research_ab.keyword == &"RESEARCH":
+				var research_target: TCGCardInstance = _best_research_target(attacker)
+				if research_target != null:
+					attacker.switch_stance(Constants.Stance.ATTACK)
+					if not attacker._combat_turns_set:
+						attacker._combat_turns_set = true
+						attacker.combat_turns_remaining = attacker.get_effective_speed()
+					if ai_action_delay > 0.0 and is_inside_tree():
+						await get_tree().create_timer(ai_action_delay).timeout
+					_resolve_attack(attacker, research_target)
+					attacker.combat_turns_remaining -= 1
+					_cleanup_dead_creatures()
+					if _check_hp_death():
+						return
+					continue
+
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
 			if targets.is_empty():
 				if not attacker._combat_turns_set:
@@ -1373,6 +1394,27 @@ func _choose_heal_element_target(
 		return best_ally
 	return null
 
+## Picks the best friendly ICON for a RESEARCH (Tutelage) Scholar to empower, or null if none.
+## Scholars empower Icons (the deck's scaling engine), so non-Icon allies and the Scholar itself are
+## skipped, as are sleeping / UNTARGETABLE Icons (can't be aimed at). Among eligible Icons it favours
+## the biggest current investment (effective attack + current HP) so buffs pile onto the snowballing
+## threat rather than being scattered.
+func _best_research_target(attacker: TCGCardInstance) -> TCGCardInstance:
+	var best: TCGCardInstance = null
+	var best_score: int = -1
+	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
+		if ally == attacker or not ally.is_alive():
+			continue
+		if ally.definition.card_class != Constants.CardClass.ICON:
+			continue
+		if ally.is_untargetable():
+			continue
+		var score: int = ally.get_effective_attack() + ally.current_hp
+		if score > best_score:
+			best_score = score
+			best = ally
+	return best
+
 # ---------------------------------------------------------------------------
 # Attack resolution
 # ---------------------------------------------------------------------------
@@ -1460,6 +1502,19 @@ static func _make_preview(
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	var attack_element: Constants.ElementType = attacker.get_active_element()
+
+	# Step 1b: RESEARCH (Tutelage) — a Scholar may "attack" a FRIENDLY creature to permanently
+	# empower it instead of dealing damage. Intercepts before the whole damage pipeline (no dodge,
+	# no resistances, no element procs), mirroring the HEAL / CLEANSE friendly-target branches below.
+	# The grant (which stats, how much) is read from the active ability's modifier fields. An enemy
+	# target falls through to the normal damage path (the Scholar attacks for its base attack).
+	# No internal combat_turns_remaining decrement — the caller (request_attack / _run_ai_combat)
+	# decrements once, matching the normal-attack turn economy.
+	var research_ability: CardAbility = attacker.get_active_ability()
+	if research_ability != null and research_ability.keyword == &"RESEARCH" \
+			and target != attacker and target.controller_is_player == attacker.controller_is_player:
+		_resolve_research_attack(attacker, target, research_ability)
+		return
 
 	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at 100%
 	var dodge_chance: float = target.get_dodge_chance()
@@ -2064,6 +2119,36 @@ func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count:
 		"keyword_events": keyword_events,
 	}
 	attack_resolved.emit(attacker, target, cleanse_result)
+
+## Resolves a RESEARCH "attack": a Scholar permanently empowers a friendly creature, reading the
+## grant from the active ability's modifier fields (any combination of damage/shield/speed/health).
+## Each non-zero field becomes a PERMANENT stat buff on the target (accumulates all match). Deals no
+## damage or healing. The "research_buff" result field drives the floating "+N" stat tokens / log.
+func _resolve_research_attack(attacker: TCGCardInstance, target: TCGCardInstance, ability: CardAbility) -> void:
+	var grants: Array[Dictionary] = []
+	if ability.damage_modifier > 0:
+		target.apply_permanent_buff("attack", ability.damage_modifier)
+		grants.append({"stat": "attack", "amount": ability.damage_modifier})
+	if ability.shield_modifier > 0:
+		target.apply_permanent_buff("defense", ability.shield_modifier)
+		grants.append({"stat": "defense", "amount": ability.shield_modifier})
+	if ability.speed_modifier > 0:
+		target.apply_permanent_buff("speed", ability.speed_modifier)
+		grants.append({"stat": "speed", "amount": ability.speed_modifier})
+	if ability.health_modifier > 0:
+		target.apply_permanent_buff("hp", ability.health_modifier)
+		grants.append({"stat": "hp", "amount": ability.health_modifier})
+
+	var events: Array[Dictionary] = [{
+		"keyword": "RESEARCH",
+		"text": "RESEARCH: %s empowers %s" % [attacker.definition.card_name, target.definition.card_name],
+	}]
+	var research_result: Dictionary = {
+		"shield_absorbed": 0, "hp_lost": 0, "killed": false,
+		"overkill": 0, "total_damage": 0, "research_buff": grants,
+		"keyword_events": events,
+	}
+	attack_resolved.emit(attacker, target, research_result)
 
 ## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.

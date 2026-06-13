@@ -65,6 +65,15 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
 	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
+	# ── Crescent Academy ──
+	&"s26_ca_special_final_exam": {"damage": 3, "element": Constants.ElementType.MAGIC},
+	&"s26_ca_special_blood_tithe": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_ca_special_transfusion": {"heal": 4},
+	&"s26_ca_special_matriculation": {"buffs": [{"stat": "attack", "amount": 1}]},
+	&"s26_ca_special_clockwork_bulwark": {"buffs": [{"stat": "defense", "amount": 2}]},
+	&"s26_ca_special_accelerated_curriculum": {"buffs": [{"stat": "speed", "amount": 1}]},
+	&"s26_ca_special_tenure": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "hp", "amount": 2}]},
+	&"s26_ca_special_headmistress_decree": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}]},
 	# ── Motley Flotilla (S26) — sloth-performer control/sustain package ──
 	&"s26_mf_special_heckle": {"damage": 2, "element": Constants.ElementType.HEX},
 	&"s26_mf_special_hammock_nap": {"heal": 3},
@@ -441,6 +450,59 @@ static func resolve_special(
 				results["total_healed"] += healed
 			results["special_effect"] = "feast"
 
+		# ── Crescent Academy ───────────────────────────────────────────────
+		&"s26_ca_special_final_exam":
+			# 3 MAGIC damage to all enemies (unresisted element, no pips).
+			_aoe_damage(enemies, Constants.ElementType.MAGIC, 3, 0, results)
+
+		&"s26_ca_special_blood_tithe":
+			# 4 SANGUINE damage to one enemy, then heal all friendly 2 HP (the vampire tithe).
+			if target:
+				_single_damage(target, Constants.ElementType.SANGUINE, 4, 0, results)
+			_aoe_heal(friendly, 2, false, false, results)
+
+		&"s26_ca_special_transfusion":
+			# Heal all friendly 4 HP.
+			_aoe_heal(friendly, 4, false, false, results)
+
+		&"s26_ca_special_matriculation":
+			# All friendly +1 DMG for 1 turn.
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_ca_special_clockwork_bulwark":
+			# All friendly +2 SHD (defense) for 1 turn.
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("defense", 2, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_ca_special_accelerated_curriculum":
+			# All friendly +1 SPD for 1 turn.
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("speed", 1, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_ca_special_tenure":
+			# Permanently grant a friendly creature +2 DMG and +2 HP (an instant Tutelage burst —
+			# uses the same permanent-buff path as a Scholar's RESEARCH).
+			if target:
+				target.apply_permanent_buff("attack", 2)
+				target.apply_permanent_buff("hp", 2)
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "buff"
+
+		&"s26_ca_special_headmistress_decree":
+			# All friendly +2 DMG, +2 SHD and +1 SPD for 2 turns (Exotic capstone).
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				creature.apply_buff("defense", 2, 2)
+				creature.apply_buff("speed", 1, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
 		# ── Motley Flotilla (S26) ──────────────────────────────────────────
 		&"s26_mf_special_heckle":
 			# HEX damage + 2 hex stacks (each lowers the target's effective ATK by 1)

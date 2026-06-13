@@ -5,13 +5,13 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Status Cleanse"
-description = "Remove all negative status effects from target CA creature instantly."
+ability_name = "Chill Draught"
+description = "+2 SHD to the target creature."
 keyword = &""
 damage_modifier = 0
-shield_modifier = 2
+shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 2
 elemental_chance = 0
 elemental_resistances = Array[int]([])

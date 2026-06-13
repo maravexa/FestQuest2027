@@ -1320,6 +1320,32 @@ func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, res
 		_refresh_all()
 		return
 
+	# RESEARCH (Tutelage) result: attacker permanently empowered a friendly creature (no damage/heal).
+	# Show a green tracer, log the grants, and float a stat-coloured "+N" token per buffed stat.
+	var research_buff: Array = result.get("research_buff", [])
+	if not research_buff.is_empty():
+		var rname: String = _cname(target) if target != null else "unknown"
+		var parts: PackedStringArray = []
+		for g: Dictionary in research_buff:
+			parts.append("+%d %s" % [int(g.get("amount", 0)), _research_stat_label(String(g.get("stat", "")))])
+		_combat_log.add_event("RESEARCH: %s empowers %s (%s)" % [_cname(attacker), rname, ", ".join(parts)], "keywords", "research")
+		_log_keyword_events(result)
+		if _attack_arrows_overlay != null and target != null:
+			var rs_from: Vector2 = _game_board.get_card_global_center(attacker)
+			var rs_to: Vector2 = _game_board.get_card_global_center(target)
+			_attack_arrows_overlay.add_flash_arrow(rs_from, rs_to, 1, Constants.ElementType.HEAL)
+		if _floating_combat_text != null and target != null:
+			var rs_center: Vector2 = _game_board.get_card_global_center(target)
+			var rs_i: int = 0
+			for g: Dictionary in research_buff:
+				# Spread multi-stat grants (e.g. Magic Scholar's +1 to all four) horizontally so the
+				# tokens read side by side instead of stacking on one point.
+				var rs_pos: Vector2 = rs_center + Vector2(float(rs_i) * 24.0 - float(research_buff.size() - 1) * 12.0, 0.0)
+				_floating_combat_text.spawn_text(rs_pos, "+%d" % int(g.get("amount", 0)), _research_stat_color(String(g.get("stat", ""))), 1.0)
+				rs_i += 1
+		_refresh_all()
+		return
+
 	# HEAL result: attacker healed a target — show heal message, green tracer, and green text
 	var healed: int = result.get("healed", 0)
 	if healed > 0:
@@ -1996,6 +2022,16 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 			_execute_player_attack(creature)
 			return
 
+	# RESEARCH (Tutelage): clicking a friendly Icon with a Scholar selected empowers that Icon
+	# (force ATTACK stance so the RESEARCH attack ability resolves). Checked BEFORE the "switch
+	# attacker" branch so the click directs research rather than selecting the Icon — mirroring HEAL.
+	if is_player and creature != null and creature.is_alive() \
+			and creature.definition.card_class == Constants.CardClass.ICON and not creature.is_untargetable() \
+			and _creature_has_research_ability(selected_attacker):
+		selected_attacker.switch_stance(Constants.Stance.ATTACK)
+		_execute_player_attack(creature)
+		return
+
 	# Clicking a different friendly attackable creature → switch to it
 	if is_player and creature != null and creature.can_attack():
 		_cancel_current_selection()
@@ -2058,6 +2094,7 @@ func _creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
 	if creature == null:
 		return false
 	return _creature_has_heal_ability(creature) \
+		or _creature_has_research_ability(creature) \
 		or creature.has_keyword(&"GRAVE_ROB") \
 		or _attacker_has_recycle(creature)
 
@@ -2239,6 +2276,18 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			else:
 				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
 
+	# RESEARCH (Tutelage): a Scholar may "attack" a friendly Icon to permanently empower it — paint
+	# every eligible (awake, targetable) friendly Icon green so the player can direct the research.
+	if _creature_has_research_ability(attacker):
+		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+			if ally == attacker or not ally.is_alive():
+				continue
+			if ally.definition.card_class != Constants.CardClass.ICON:
+				continue
+			if ally.is_untargetable():
+				continue
+			_game_board.highlight_valid_targets([ally], "heal_living")  # Green — beneficial
+
 	# Conjure Minion: a GRAVE_ROB attacker may "attack" EITHER graveyard to raise a minion.
 	# Highlight each graveyard (undead-purple) that holds a conjurable minion — but only while
 	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
@@ -2410,7 +2459,7 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
 	# the face. GRAVE_ROB / RECYCLE creatures keep a normal damage attack, so they default ON.
 	for creature: TCGCardInstance in attackers:
 		if creature.is_alive():
-			_attack_toggles[creature] = not _creature_has_heal_ability(creature)
+			_attack_toggles[creature] = not (_creature_has_heal_ability(creature) or _creature_has_research_ability(creature))
 
 	_game_board.clear_all_highlights()
 	_refresh_attack_selection_highlights()
@@ -2556,6 +2605,10 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 				continue
 			if ally.current_hp < ally.max_hp:
 				return true
+	# Research (Tutelage) — relevant if this creature has a RESEARCH ability and a friendly Icon
+	# is available to empower.
+	if _attacker_has_research_target(attacker):
+		return true
 	return false
 
 ## True if the attacker carries a graveyard-recycle keyword: RECYCLE (gear only) or the stronger
@@ -2571,6 +2624,61 @@ func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
 		if ab != null and ab.element == Constants.ElementType.HEAL:
 			return true
 	return false
+
+## True if the creature carries a RESEARCH (Tutelage) ability — it can "attack" a friendly Icon to
+## permanently empower it instead of dealing damage. Stance-independent (matches _creature_has_heal_ability).
+func _creature_has_research_ability(creature: TCGCardInstance) -> bool:
+	if creature == null:
+		return false
+	var def: CardDefinition = creature.definition
+	for ability: Variant in [def.attack_ability, def.defense_ability, def.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword == &"RESEARCH":
+			return true
+	return false
+
+## True if the attacker has a RESEARCH ability AND a friendly Icon it could empower is on the board
+## (awake / targetable). Used to decide whether clicking the Scholar directs research vs toggles attack.
+func _attacker_has_research_target(attacker: TCGCardInstance) -> bool:
+	if not _creature_has_research_ability(attacker):
+		return false
+	if match_manager == null or match_manager.board_state == null:
+		return false
+	for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+		if ally == attacker or not ally.is_alive():
+			continue
+		if ally.definition.card_class != Constants.CardClass.ICON:
+			continue
+		if ally.is_untargetable():
+			continue
+		return true
+	return false
+
+## Short stat label for a RESEARCH grant's internal stat key (used in the combat-log line).
+func _research_stat_label(stat: String) -> String:
+	match stat:
+		"attack":
+			return "DMG"
+		"defense":
+			return "SHD"
+		"speed":
+			return "SPD"
+		"hp":
+			return "HP"
+	return stat.to_upper()
+
+## Canonical stat colour for a RESEARCH grant's internal stat key (floating "+N" token tint).
+func _research_stat_color(stat: String) -> Color:
+	match stat:
+		"attack":
+			return Constants.STAT_COLORS.get("dmg", Color.WHITE)
+		"defense":
+			return Constants.STAT_COLORS.get("shd", Color.WHITE)
+		"speed":
+			return Constants.STAT_COLORS.get("spd", Color.WHITE)
+		"hp":
+			return Constants.STAT_COLORS.get("hp", Color.WHITE)
+	return Color.WHITE
 
 ## Resolves selected attacks sequentially with 0.3s delay between each hit.
 func _resolve_sequential_attacks() -> void:

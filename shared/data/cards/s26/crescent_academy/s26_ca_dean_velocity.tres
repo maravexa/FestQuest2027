@@ -5,40 +5,40 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Lightning Dash"
-description = "STORM damage + apply 1 storm pip."
+ability_name = "Doctrine of Speed"
+description = "STORM damage to an enemy and applies 1 storm pip."
 keyword = &""
-damage_modifier = 3
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 1
 elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Velocity Command"
-description = "All friendly CA creatures gain +1 SPD this turn."
-keyword = &"RESEARCH"
+ability_name = "Blur Stance"
+description = "Too fast to pin down."
+keyword = &""
 damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 1
-attack_type = 1
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
 element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Overclock"
-description = "OVERCLOCK: counts as an overclocker for RP multiplication."
-keyword = &"RESEARCH"
+ability_name = "Dean of Velocity"
+description = "FURY: one extra attack each combat. Empower this Dean's SPD and DMG and every extra blow lands harder."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 1
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -52,11 +52,11 @@ card_class = 0
 subclass = "Dean of Velocity"
 faction = 7
 living_type = 1
-hp = 8
-attack = 3
+hp = 6
+attack = 1
 defense = 2
-speed = 1
-keywords = Array[StringName]([&"RESEARCH"])
+speed = 2
+keywords = Array[StringName]([&"FURY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

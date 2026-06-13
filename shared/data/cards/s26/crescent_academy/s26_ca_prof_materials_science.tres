@@ -5,10 +5,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Matter Strike"
-description = "PHYSICAL damage to target."
+ability_name = "Kinetic Bolt"
+description = "PHYSICAL damage to an enemy."
 keyword = &""
-damage_modifier = 2
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -18,24 +18,24 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Reinforcement Rally"
-description = "All CA creatures gain +2 Shield."
-keyword = &"RESEARCH"
+ability_name = "Reinforced Ward"
+description = "A lattice of braced alloy."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 2
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Structural Doctrine"
-description = "AURA: all CA creatures gain +1 Shield per 3 RP accumulated."
-keyword = &"RESEARCH"
+ability_name = "Materials Science"
+description = "INSPIRE: all friendly creatures gain +1 SHD. Empower the class's SHD and the whole rank hardens."
+keyword = &""
 damage_modifier = 0
-shield_modifier = 1
+shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -53,10 +53,10 @@ subclass = "Professor of Materials Science"
 faction = 7
 living_type = 1
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"RESEARCH"])
+keywords = Array[StringName]([&"INSPIRE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

@@ -268,6 +268,38 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 - COMPANION: specific pairs +2 damage
 - FORMATION: +1 shield per adjacent creature (max +2)
 
+## RESEARCH (Tutelage) — Crescent Academy
+
+The S26 **Crescent Academy** runs on **Tutelage**: Scholars (Minions) spend their combat action
+"attacking" a FRIENDLY creature to permanently empower it instead of attacking an enemy. The Icons
+(Professors / Deans / Headmistress Mara) start deliberately weak and snowball into overpowered threats
+as Scholars pile permanent stat buffs onto them across the match.
+
+- **Keyword:** `RESEARCH`, carried on a Scholar's `attack_ability`. The grant is read from that
+  ability's modifier fields — `damage_modifier` → +ATK, `shield_modifier` → +SHD (defense),
+  `speed_modifier` → +SPD, `health_modifier` → +HP (raises max HP). One Scholar may grant several
+  stats at once (the Magic Scholar grants +1 to all four).
+- **Resolution:** `TCGMatchManager._resolve_attack` intercepts a RESEARCH attacker aimed at a
+  same-controller target before the damage pipeline (alongside the HEAL / CLEANSE friendly-target
+  branches) and calls `_resolve_research_attack`, which applies each grant via
+  `TCGCardInstance.apply_permanent_buff(stat, amount)`. Permanent buffs are NOT tracked in `buffs[]`
+  and never tick down — they accumulate for the whole match, reusing `_apply_stat_modifier` (the same
+  stat plumbing as the BLOODLUST / BONEHUNTER `bonus_*` kill-trigger accumulators). No internal
+  `combat_turns_remaining` decrement: the caller decrements once, like a normal attack.
+- **`get_effective_attack` exception:** a RESEARCH attack ability's `damage_modifier` is the tutelage
+  GRANT, not bonus self-damage, so it is NOT added to the Scholar's own attack — a Scholar that
+  attacks an enemy (no Icon to empower) hits for its base attack only.
+- **Targeting / UI:** RESEARCH Scholars surface exactly like HEAL healers — light-blue "has_ability"
+  highlight (`_creature_has_research_ability`), friendly Icons painted green, click an Icon to direct
+  the research, hover shows the stat-coloured "+N" grant tokens (`_preview_research_buff`). The combat
+  AI (`_run_ai_combat` → `_best_research_target`) empowers the biggest friendly Icon whenever one
+  exists, falling back to a normal attack. The empower action is gated to friendly **Icons** (the
+  scaling engine); sleeping / UNTARGETABLE Icons are skipped.
+- **Specials:** `Tenure` (single ally) applies the same permanent buff as an instant burst; the other
+  seven Crescent Academy specials are standard AoE damage / heal / team-buff effects (see
+  `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
+  `accelerated_curriculum`, `headmistress_decree`).
+
 ## Sandbox Mode
 
 Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `sandbox` into the combat-log dev console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
