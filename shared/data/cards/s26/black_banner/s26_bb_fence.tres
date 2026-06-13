@@ -5,8 +5,8 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Fence Hex"
-description = "HEX damage + look at opponent's hand."
+ability_name = "Appraising Cut"
+description = "HEX damage + apply 1 hex pip (lowers the target's ATK by 1)."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0
@@ -18,11 +18,11 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Stolen Goods Draw"
-description = "When a friendly creature steals anything: draw 1 card."
-keyword = &"STEAL_GEAR"
+ability_name = "Cut of the Take"
+description = "+1 Shield to self."
+keyword = &""
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 1
 speed_modifier = 0
 attack_type = 1
 element = 5
@@ -31,10 +31,10 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Value Inflator"
-description = "Stolen gear on friendly creatures grants +1 bonus to all stat bonuses."
-keyword = &"STEAL_GEAR"
-damage_modifier = 1
+ability_name = "Fence's Network"
+description = "LOOT: when this Icon kills a creature, it steals that creature's equipped gear into your hand."
+keyword = &""
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -56,7 +56,7 @@ hp = 6
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"STEAL_GEAR"])
+keywords = Array[StringName]([&"LOOT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

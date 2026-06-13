@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Powder Blast"
-description = "FIRE damage + apply 1 fire pip. On death: deal 2 FIRE damage to all adjacent enemies."
+description = "FIRE damage + apply 1 fire pip. SPLASH: deals half damage to creatures adjacent to the target."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Monkey Guard"
-description = "+1 DEF to self."
+description = "+1 Shield to self."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 1
@@ -56,7 +56,7 @@ hp = 3
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"SPLASH"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

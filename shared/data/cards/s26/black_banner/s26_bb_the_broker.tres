@@ -6,23 +6,24 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Black Seal Contract"
-description = "STEAL_CARD: look at opponent's hand, take 1 card permanently."
-keyword = &"STEAL_ABILITY"
+description = "HEX damage + apply 2 hex pips. LOOT: plunders the victim's gear on a kill."
+keyword = &""
 damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 1
 element = 8
 elemental_chance = 100
+stack_count = 2
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Bounty Contract"
-description = "BLACK_SEAL_CONTRACT: place Bounty on enemy creature. Killer gains +3 all stats permanently."
-keyword = &"STEAL_STATS"
-damage_modifier = 3
-shield_modifier = 0
+description = "+2 Shield to self. BOUNTY_HUNTER: +1 damage against enemy Icons."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
 attack_type = 1
 element = 5
@@ -32,8 +33,8 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Market Manipulation"
-description = "MARKET_MANIPULATION: all Steal effects +1 range. After 3 Steals: THE_CONTRACT (each future Steal also deals 2 damage)."
-keyword = &"STEAL_GEAR"
+description = "VALOR: all friendly creatures gain +1 damage while the Broker runs the docks."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -53,10 +54,10 @@ subclass = "The Broker"
 faction = 12
 living_type = 0
 hp = 9
-attack = 3
-defense = 2
-speed = 2
-keywords = Array[StringName]([&"STEAL_GEAR", &"STEAL_STATS", &"STEAL_ABILITY"])
+attack = 2
+defense = 3
+speed = 1
+keywords = Array[StringName]([&"LOOT", &"BOUNTY_HUNTER", &"VALOR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Coin Bite"
-description = "PHYSICAL damage. On kill: draw 1 card."
+description = "PHYSICAL damage. LOOT: steal the victim's equipped gear when this kills it."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0
@@ -56,7 +56,7 @@ hp = 3
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"LOOT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

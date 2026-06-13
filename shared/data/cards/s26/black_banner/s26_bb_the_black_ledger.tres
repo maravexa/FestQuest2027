@@ -5,9 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Ledger Draw"
-description = "At upkeep: if any steal was performed this match, draw 1 card."
-keyword = &"STEAL_GEAR"
+ability_name = "Collect the Debt"
+description = "+1 ATK. LOOT: the wielder steals the victim's equipped gear whenever it kills a creature."
+keyword = &"LOOT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -23,14 +23,14 @@ card_name = "The Black Ledger"
 season = 1
 rarity = 2
 card_class = 2
-subclass = "Weapon"
+subclass = "Amulet"
 faction = 12
 living_type = 0
 hp = 0
-attack = 0
+attack = 1
 defense = 0
 speed = 0
-keywords = Array[StringName]([&"STEAL_GEAR"])
+keywords = Array[StringName]([&"LOOT"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null

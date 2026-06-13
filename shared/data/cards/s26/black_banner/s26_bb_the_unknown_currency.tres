@@ -6,13 +6,13 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Unknown Payment"
-description = "Pay 2 HP from any friendly creature: deal 3 damage to any target (type and element vary)."
-keyword = &""
-damage_modifier = 3
+description = "+3 ATK. The wielder's attacks deal SANGUINE damage (drains max HP). LIFESTEAL: heal 1 HP on damage."
+keyword = &"LIFESTEAL"
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 1
-element = 5
+element = 7
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -30,7 +30,7 @@ hp = 0
 attack = 3
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"LIFESTEAL"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
