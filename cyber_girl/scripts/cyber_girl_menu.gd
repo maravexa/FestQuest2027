@@ -24,12 +24,8 @@ const _NON_PLUGIN_LAYERS: Dictionary = {
 		"icon_hint": "RPG",
 		"enabled": true,
 	},
-	"tower_defense": {
-		"display_name": "Tower Defense",
-		"description": "Locked — coming soon",
-		"icon_hint": "TD",
-		"enabled": false,
-	},
+	# IconsTD is a registered IMiniGame plugin (id "icons_td"), so it appears in the
+	# MiniGames panel via PluginLoader — it no longer needs a non-plugin fallback entry.
 }
 const InventoryScene: PackedScene      = preload("res://cyber_girl/scenes/inventory_panel.tscn")
 const SaveMenuScene: PackedScene       = preload("res://cyber_girl/save_menu/save_menu.tscn")

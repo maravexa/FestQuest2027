@@ -1,0 +1,240 @@
+## TDMainController — entry-point menu for IconsTD, launched through the CyberGIRL.
+## Attached to icons_td/scenes/td_main.tscn. Mirrors TCGMainController's structure and
+## back-navigation contract (setup(context), GameLayerMgr.pop_layer() to leave, never
+## queue_free()s itself), trimmed to IconsTD's four options: Campaign, Quick Play, Mods,
+## Exit. The shared profile/doubloon top bar (with the Shop button + dev console) is the
+## TDProfileBar.
+class_name TDMainController
+extends PanelContainer
+
+const CAMPAIGN_PATH: String = "res://icons_td/scenes/td_campaign.tscn"
+const LEVEL_SELECT_PATH: String = "res://icons_td/scenes/td_level_select.tscn"
+const MODS_PATH: String = "res://icons_td/scenes/td_mods.tscn"
+const BATTLE_PATH: String = "res://icons_td/scenes/td_battle.tscn"
+
+## IconsTD is scoped to Season 25.
+var season_filter: Array = [Constants.Season.S25]
+var context: Dictionary = {}
+
+@onready var _icons_word: Label = $Frame/Row/ContentColumn/TitleRow/IconsWord
+@onready var _td_word: Label = $Frame/Row/ContentColumn/TitleRow/TDWord
+@onready var _campaign_btn: Button = $Frame/Row/ContentColumn/CampaignButton
+@onready var _quickplay_btn: Button = $Frame/Row/ContentColumn/QuickplayButton
+@onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
+@onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
+@onready var _menu_container: Control = $Frame
+
+var _profile_bar: TDProfileBar = null
+var _campaign_instance: Control = null
+var _level_select_instance: Control = null
+var _mods_instance: Control = null
+var _battle_instance: Control = null
+
+func _ready() -> void:
+	_setup_styling()
+	_profile_bar = TDProfileBar.new()
+	add_child(_profile_bar)
+	_campaign_btn.pressed.connect(_on_campaign_pressed)
+	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
+	_mods_btn.pressed.connect(_on_mods_pressed)
+	_exit_btn.pressed.connect(_on_back_pressed)
+
+func _setup_styling() -> void:
+	MenuStyle.apply_black_background(self)
+	# ICONS in purple/gold, TD in cyber-green/white — distinct from Icons & Minions' palette.
+	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 16, 108)
+	MenuStyle.style_heading_word(_td_word, "TD", Color("#3FE0B0"), Color.WHITE, 16, 108)
+	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn, _exit_btn]
+	for btn: Button in buttons:
+		MenuStyle.style_menu_button(btn)
+		btn.size_flags_horizontal = Control.SIZE_FILL
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2.ZERO
+		btn.clip_text = true
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	MenuStyle.style_exit_button(_exit_btn)
+	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+
+## Called by GameLayerMgr immediately after instantiation.
+func setup(ctx: Dictionary) -> void:
+	context = ctx
+	if ctx.has("season_filter"):
+		season_filter = ctx["season_filter"]
+
+# ---------------------------------------------------------------------------
+# Button handlers
+# ---------------------------------------------------------------------------
+
+func _on_campaign_pressed() -> void:
+	_show_campaign()
+
+func _on_quickplay_pressed() -> void:
+	_show_level_select()
+
+func _on_mods_pressed() -> void:
+	_show_mods()
+
+func _on_back_pressed() -> void:
+	GameLayerMgr.pop_layer()
+
+## Esc/back hook invoked by the CyberGIRL — backs out the deepest open sub-screen, or
+## returns false (the bare main menu is showing) so the CyberGIRL pops the whole layer.
+func handle_back() -> bool:
+	if _battle_instance != null:
+		return true  # the battle owns its own Esc / forfeit flow
+	if _level_select_instance != null:
+		_on_level_select_back()
+		return true
+	if _campaign_instance != null:
+		_on_campaign_back()
+		return true
+	if _mods_instance != null:
+		_on_mods_back()
+		return true
+	return false
+
+# ---------------------------------------------------------------------------
+# Campaign (bounty board)
+# ---------------------------------------------------------------------------
+
+func _show_campaign() -> void:
+	_menu_container.visible = false
+	var scene: PackedScene = load(CAMPAIGN_PATH)
+	if scene == null:
+		push_warning("TDMainController: could not load td_campaign.tscn")
+		_menu_container.visible = true
+		return
+	_campaign_instance = scene.instantiate()
+	add_child(_campaign_instance)
+	_campaign_instance.back_requested.connect(_on_campaign_back)
+	_campaign_instance.level_selected.connect(_on_level_selected)
+
+func _on_campaign_back() -> void:
+	if _campaign_instance:
+		_campaign_instance.queue_free()
+		_campaign_instance = null
+	_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Quick Play (level select)
+# ---------------------------------------------------------------------------
+
+func _show_level_select() -> void:
+	_menu_container.visible = false
+	var scene: PackedScene = load(LEVEL_SELECT_PATH)
+	if scene == null:
+		push_warning("TDMainController: could not load td_level_select.tscn")
+		_menu_container.visible = true
+		return
+	_level_select_instance = scene.instantiate()
+	add_child(_level_select_instance)
+	_level_select_instance.back_requested.connect(_on_level_select_back)
+	_level_select_instance.level_selected.connect(_on_level_selected)
+
+func _on_level_select_back() -> void:
+	if _level_select_instance:
+		_level_select_instance.queue_free()
+		_level_select_instance = null
+	_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Mods
+# ---------------------------------------------------------------------------
+
+func _show_mods() -> void:
+	_menu_container.visible = false
+	var scene: PackedScene = load(MODS_PATH)
+	if scene == null:
+		push_warning("TDMainController: could not load td_mods.tscn")
+		_menu_container.visible = true
+		return
+	_mods_instance = scene.instantiate()
+	add_child(_mods_instance)
+	_mods_instance.back_requested.connect(_on_mods_back)
+
+func _on_mods_back() -> void:
+	if _mods_instance:
+		_mods_instance.queue_free()
+		_mods_instance = null
+	_menu_container.visible = true
+
+# ---------------------------------------------------------------------------
+# Battle
+# ---------------------------------------------------------------------------
+
+func _on_level_selected(level_id: StringName) -> void:
+	var level: Dictionary = TDLevelLibrary.get_level(level_id)
+	if level.is_empty():
+		push_warning("TDMainController: unknown level '%s'" % level_id)
+		return
+	_start_battle(level)
+
+func _start_battle(level: Dictionary) -> void:
+	# Hide whichever menu is open and the top bar for the duration of the match.
+	if _campaign_instance != null:
+		_campaign_instance.visible = false
+	if _level_select_instance != null:
+		_level_select_instance.visible = false
+	_menu_container.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+
+	var scene: PackedScene = load(BATTLE_PATH)
+	if scene == null:
+		push_warning("TDMainController: could not load td_battle.tscn")
+		_restore_after_battle()
+		return
+	_battle_instance = scene.instantiate()
+	add_child(_battle_instance)
+	_battle_instance.setup(level, _resolve_tower_deck())
+	_battle_instance.match_finished.connect(_on_battle_finished)
+
+## The Icons the player fields as towers: their saved IconsTD deck, falling back to all
+## unlocked S25 Icons (and finally to every S25 Icon in the database) so the game is always
+## playable even before a deck has been built.
+func _resolve_tower_deck() -> Array[CardDefinition]:
+	var result: Array[CardDefinition] = []
+	for id: StringName in IconsTDSaveManager.get_deck():
+		var card: CardDefinition = CardDatabase.get_card(id)
+		if card != null:
+			result.append(card)
+	if not result.is_empty():
+		return result
+	# Fallback 1: unlocked S25 Icons.
+	for card: CardDefinition in CardCollectionMgr.get_available_cards(season_filter):
+		if card != null and card.card_class == Constants.CardClass.ICON:
+			result.append(card)
+		if result.size() >= IconsTDSaveManager.DECK_SIZE:
+			break
+	if not result.is_empty():
+		return result
+	# Fallback 2: any S25 Icon (dev convenience on a fresh profile with nothing unlocked).
+	for card: CardDefinition in CardDatabase.query([Constants.Season.S25], [], &""):
+		if card != null and card.card_class == Constants.CardClass.ICON:
+			result.append(card)
+		if result.size() >= IconsTDSaveManager.DECK_SIZE:
+			break
+	return result
+
+func _on_battle_finished(level_id: StringName, won: bool, stars: int) -> void:
+	if won:
+		IconsTDSaveManager.record_clear(level_id, stars)
+	if _battle_instance:
+		_battle_instance.queue_free()
+		_battle_instance = null
+	_restore_after_battle()
+
+func _restore_after_battle() -> void:
+	if _profile_bar != null:
+		_profile_bar.visible = true
+	# Return to whichever screen launched the battle.
+	if _campaign_instance != null:
+		_campaign_instance.visible = true
+		if _campaign_instance.has_method("refresh"):
+			_campaign_instance.refresh()
+	elif _level_select_instance != null:
+		_level_select_instance.visible = true
+		if _level_select_instance.has_method("refresh"):
+			_level_select_instance.refresh()
+	else:
+		_menu_container.visible = true
