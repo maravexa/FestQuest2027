@@ -148,6 +148,7 @@ func _build_world() -> void:
 		_build_props()
 		_build_paths()
 		_build_npcs()
+		_build_horses()
 		_build_mushrooms()
 		_build_shopkeepers()
 		_build_terminals()
@@ -1183,6 +1184,37 @@ func _build_npcs() -> void:
 	var spawner: NPCSpawner = NPCSpawner.new()
 	spawner.populate(self, _anchor_to_ground, _is_on_path_corridor)
 	spawner.free()
+
+
+## Drops a few rideable, wandering horses around the festival grounds (one chance per zone, off path
+## corridors). Each horse builds its own model + WanderMover on entering the tree, so it only needs
+## anchoring here. Added before _stamp_world_objects so it gets a stable world id (deletable/saved
+## like other scenery). Anchored AFTER add_child so its just-built mesh bounds are seated correctly.
+func _build_horses() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/npc/horse.tscn")
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 91237
+	var cells: Array = ZoneData.cells().keys()
+	cells.sort()
+	var count: int = 0
+	for cell_id: int in cells:
+		if count >= 5:
+			break
+		if rng.randf() > 0.6:
+			continue
+		var center: Vector3 = ZoneData.get_cell_center(cell_id)
+		var pos: Vector3 = center + Vector3(rng.randf_range(-12.0, 12.0), 0.0, rng.randf_range(-12.0, 12.0))
+		if _is_on_path_corridor(pos):
+			continue
+		var horse: Node3D = scene.instantiate() as Node3D
+		if horse == null:
+			continue
+		horse.rotation.y = rng.randf() * TAU
+		add_child(horse)
+		_anchor_to_ground(horse, pos)
+		horse.add_to_group(ProfilerGroups.NPCS)
+		VideoSettings.apply_object_shadows_to(horse)
+		count += 1
 
 
 # ── Shopkeepers ───────────────────────────────────────────────────────────────

@@ -103,6 +103,12 @@ func _spawn_npc(host: Node3D, cell_id: int, npc_def: Dictionary, anchor_to_groun
 	npc.add_to_group(ProfilerGroups.NPCS)
 	host.add_child(npc)
 
+	# Generic villagers wander their zone aimlessly; special scenes (quest givers) stay put so they
+	# don't roam away from where the player is sent to find them.
+	if scene == NPC_SCENE:
+		var mesh_root: Node3D = npc.get_node_or_null("MeshRoot") as Node3D
+		WanderMover.attach(npc, mesh_root, 14.0, 1.1)
+
 
 ## A random spot anywhere inside the zone, avoiding path corridors. Falls back to the zone centre
 ## if no corridor-free spot is found within PLACEMENT_ATTEMPTS tries. Y is left at 0 — the caller's

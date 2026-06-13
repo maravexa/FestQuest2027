@@ -8,11 +8,13 @@
 ## mirroring it, the ChunkScatter rows (vegetation + minerals + urban props), chunk-
 ## local vine links, and any region dungeon portals that land inside the chunk.
 ##
-## Budget: ≤ (2·LOAD_RADIUS+1)² live chunks × ChunkScatter.CHUNK_CAP scattered
-## instances, every one distance-culled at VEG range so the fog hides the pop, and one
-## terrain mesh + one collision body per chunk. One chunk is built per frame from a
-## distance-sorted queue (the ring around the spawn builds synchronously in _ready so
-## the player never falls through unloaded ground).
+## Budget: ≤ (2·render_distance+1)² live chunks × ChunkScatter.CHUNK_CAP scattered
+## instances, every one distance-culled (cull range scales with render distance so the fog
+## hides the pop), and one terrain mesh + one collision body per chunk. Render distance and
+## the preload-ring radius are read live from VideoSettings. One terrain chunk is built per
+## frame; the much larger scatter is spread across frames (SCATTER_PER_FRAME) so streaming a
+## chunk in no longer hitches. The preload rings build synchronously in _ready so the player
+## never falls through unloaded ground.
 ##
 ## v1 limitations (by design, documented in docs/FESTQUEST_2027.md): chunks regenerate
 ## on revisit — harvested objects, build placements and runtime growth are not
@@ -56,6 +58,19 @@ const PATH_PAINT_STRENGTH: float = 0.85
 const TERRAIN_MATERIAL: Material = preload("res://ff27/materials/toon_terrain.tres")
 const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
 const VINE_LINK_SCENE: PackedScene = preload("res://ff27/scenes/props/vine_link.tscn")
+const NPC_SCENE: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
+const HORSE_SCENE: PackedScene = preload("res://ff27/scenes/npc/horse.tscn")
+
+## Ambient creatures (wandering NPCs + horses) are scattered into every chunk, so the endless map
+## is populated in all biomes. Kept sparse and bounded per chunk (few instances, distance-culled).
+const CREATURE_MARGIN: float = 16.0           # keep creatures clear of the chunk edge
+const MAX_NPCS_PER_CHUNK: int = 2
+const HORSE_CHANCE: float = 0.3               # at most one horse per chunk, this often
+const CREATURE_ATTEMPTS: int = 8
+## A candidate spot is "flat enough to traverse" when the ground over this sample step rises/falls
+## by less than FLAT_MAX_RISE — so creatures spawn on walkable plains, not cliffs.
+const FLAT_SAMPLE_STEP: float = 3.0
+const FLAT_MAX_RISE: float = 0.5
 
 ## The infinite map's generation seed. Set by InfiniteMap before children ready.
 var seed_value: int = 0
@@ -167,6 +182,7 @@ func _build_chunk(coords: Vector2i) -> void:
 	# per-chunk spawn spike.
 	_build_terrain(chunk, coords)
 	_build_portals(chunk, coords)
+	_build_creatures(chunk, coords)
 	_enqueue_scatter(chunk, coords)
 
 
@@ -514,6 +530,85 @@ func _build_portals(chunk: Node3D, coords: Vector2i) -> void:
 			chunk.add_child(portal)
 			portal.position = Vector3(pos.x,
 				BiomeMap.height_at(seed_value, pos.x, pos.y) + GROUND_CLEARANCE, pos.y)
+
+
+# ── Ambient creatures (wandering NPCs + horses, all biomes) ────────────────────────
+
+## Scatters a few wandering creatures into the chunk on flat, traversable, dry ground (off roads),
+## so the endless world is populated across every biome. Deterministic per chunk; bounded to a
+## couple of NPCs and at most one horse. Creatures are children of the chunk, so they're freed when
+## it unloads (a ridden horse reparents itself onto the shell first, so a ride out of the chunk is
+## safe). Done inline (not amortised) since it's only a handful of instances per chunk.
+func _build_creatures(chunk: Node3D, coords: Vector2i) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (seed_value * 2654435761) ^ (coords.x * 40503) ^ (coords.y * 1073676287)
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var table: Array = NPCData.path_table()
+	var npcs: int = 0
+	var horse_placed: bool = false
+	for _i in range(CREATURE_ATTEMPTS):
+		if npcs >= MAX_NPCS_PER_CHUNK and horse_placed:
+			break
+		var x: float = origin_x + rng.randf_range(CREATURE_MARGIN, CHUNK_SIZE - CREATURE_MARGIN)
+		var z: float = origin_z + rng.randf_range(CREATURE_MARGIN, CHUNK_SIZE - CREATURE_MARGIN)
+		if not _is_flat_traversable(x, z):
+			continue
+		var pos: Vector3 = Vector3(x, BiomeMap.height_at(seed_value, x, z), z)
+		if not horse_placed and rng.randf() < HORSE_CHANCE:
+			_spawn_horse(chunk, pos, rng)
+			horse_placed = true
+		elif npcs < MAX_NPCS_PER_CHUNK and not table.is_empty():
+			_spawn_chunk_npc(chunk, pos, table[rng.randi() % table.size()])
+			npcs += 1
+
+
+## True when (x, z) is off-road, above any biome water line, and flat enough in all four directions
+## to be walkable ground (so creatures don't spawn on cliffs, roads, or in lakes).
+func _is_flat_traversable(x: float, z: float) -> bool:
+	if RoadNetwork.path_mask_at(seed_value, x, z) > 0.05:
+		return false
+	var biome: int = BiomeMap.biome_at(seed_value, x, z)
+	var h: float = BiomeMap.height_at(seed_value, x, z)
+	if BiomeData.has_water(biome) and h < BiomeData.water_level(biome) * BiomeMap.active_base_scale():
+		return false
+	for off: Vector2 in [Vector2(FLAT_SAMPLE_STEP, 0.0), Vector2(-FLAT_SAMPLE_STEP, 0.0),
+			Vector2(0.0, FLAT_SAMPLE_STEP), Vector2(0.0, -FLAT_SAMPLE_STEP)]:
+		var hn: float = BiomeMap.height_at(seed_value, x + off.x, z + off.y)
+		if absf(hn - h) / FLAT_SAMPLE_STEP > FLAT_MAX_RISE:
+			return false
+	return true
+
+
+func _spawn_horse(chunk: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var horse: Node3D = HORSE_SCENE.instantiate() as Node3D
+	if horse == null:
+		return
+	horse.position = pos
+	horse.rotation.y = rng.randf() * TAU
+	chunk.add_child(horse)
+	WorldBuilder.apply_distance_culling(horse, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(horse)
+
+
+## Spawns and configures one wandering villager from a path-table entry (id/name/guild/barks). Props
+## are set before add_child so NPCInteractable._ready tints it to its guild; a WanderMover is added
+## after it enters the tree so it strolls.
+func _spawn_chunk_npc(chunk: Node3D, pos: Vector3, def: Dictionary) -> void:
+	var npc: Node3D = NPC_SCENE.instantiate() as Node3D
+	if npc == null:
+		return
+	npc.npc_id = String(def.get("id", ""))
+	npc.npc_name = String(def.get("name", ""))
+	npc.guild = def.get("guild", ZoneData.Guild.SHADOW_LEGION)
+	npc.barks = PackedStringArray(def.get("barks", []))
+	npc.position = pos
+	npc.add_to_group(ProfilerGroups.NPCS)
+	chunk.add_child(npc)
+	WorldBuilder.apply_distance_culling(npc, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(npc)
+	var mesh_root: Node3D = npc.get_node_or_null("MeshRoot") as Node3D
+	WanderMover.attach(npc, mesh_root, 14.0, 1.1)
 
 
 func _load_scene(path: String) -> PackedScene:
