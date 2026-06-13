@@ -8,6 +8,14 @@ extends CharacterBody3D
 # Movement
 const MOVE_SPEED: float = 7.0
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
+
+# Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 3× while
+# sprinting (per design). The rider's model is lifted to sit on the horse's back, and the horse is
+# seated on the ground under the rider each physics frame.
+const MOUNT_WALK_MULT: float = 2.0
+const MOUNT_SPRINT_MULT: float = 3.0
+const MOUNT_MODEL_LIFT: float = 1.2       # how far the rider model rises onto the horse's back
+const PLAYER_FOOT_OFFSET: float = 0.9     # capsule half-height: body centre → ground (feet)
 const GRAVITY: float = 9.8
 ## Jump take-off speed, tuned so the apex (v²/2g) clears the character's full standing
 ## height (~1.8m: body capsule + head). v = sqrt(2 · GRAVITY · 1.8) ≈ 5.94.
@@ -67,6 +75,8 @@ enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 
 var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
+var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
+var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
 var _fly_mode: bool = false               # build-mode free-flight: gravity off, full 3D movement
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
@@ -196,6 +206,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 
+	# Mount / dismount on the interact key. Handled here (not on the horse) so a single key press
+	# can't both mount and dismount, and so it's consumed before nearby Interactables also fire.
+	if event.is_action_pressed("interact"):
+		if _mounted_horse != null:
+			_dismount()
+			get_viewport().set_input_as_handled()
+			return
+		elif _nearby_horse != null:
+			_mount(_nearby_horse)
+			get_viewport().set_input_as_handled()
+			return
+
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			adjust_camera_zoom(-1)
@@ -294,9 +316,12 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed.
+		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed. While
+		# mounted, the horse moves at MOUNT_WALK_MULT× the base speed (MOUNT_SPRINT_MULT× sprinting).
 		var speed := MOVE_SPEED
-		if Input.is_action_pressed("sprint"):
+		if _mounted_horse != null:
+			speed = MOVE_SPEED * (MOUNT_SPRINT_MULT if Input.is_action_pressed("sprint") else MOUNT_WALK_MULT)
+		elif Input.is_action_pressed("sprint"):
 			speed *= SPRINT_MULTIPLIER
 
 		velocity.x = move_dir.x * speed
@@ -340,6 +365,15 @@ func _physics_process(delta: float) -> void:
 		)
 
 	move_and_slide()
+
+	# Carry the ridden horse: seat it on the ground under the rider, facing the rider's heading.
+	if _mounted_horse != null and is_instance_valid(_mounted_horse):
+		var ground: Vector3 = global_position
+		ground.y -= PLAYER_FOOT_OFFSET
+		_mounted_horse.set_ridden_transform(ground, player_model.rotation.y)
+	elif _mounted_horse != null:
+		# The horse was freed out from under us (e.g. teardown) — drop the ride cleanly.
+		_dismount()
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -582,6 +616,44 @@ func set_camera_state(data: Dictionary) -> void:
 		else:
 			_camera_mode = CameraMode.ORBIT
 			camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+
+
+## Registers / clears a mountable horse the player is standing next to. Called by Horse from its
+## proximity Area3D (entering = true on body_entered, false on body_exited). Only clears when the
+## departing horse is the one currently tracked, so overlapping horse ranges don't blank each other.
+func set_nearby_horse(horse: Node3D, entering: bool) -> void:
+	if entering:
+		_nearby_horse = horse
+	elif _nearby_horse == horse:
+		_nearby_horse = null
+
+
+## True while riding a horse.
+func is_mounted() -> bool:
+	return _mounted_horse != null
+
+
+## Mounts `horse`: lifts the rider model onto its back and hands the horse the mount handshake. No-op
+## if already mounted or the horse is gone.
+func _mount(horse: Node3D) -> void:
+	if _mounted_horse != null or horse == null or not is_instance_valid(horse):
+		return
+	_mounted_horse = horse
+	player_model.position.y += MOUNT_MODEL_LIFT
+	if horse.has_method("on_mounted"):
+		horse.on_mounted(self)
+
+
+## Dismounts the current horse: drops the rider model back down and tells the horse to resume
+## wandering. Safe to call when not mounted (or when the horse was already freed).
+func _dismount() -> void:
+	if _mounted_horse == null:
+		return
+	var horse: Node3D = _mounted_horse
+	_mounted_horse = null
+	player_model.position.y -= MOUNT_MODEL_LIFT
+	if is_instance_valid(horse) and horse.has_method("on_dismounted"):
+		horse.on_dismounted()
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
