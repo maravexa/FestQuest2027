@@ -116,6 +116,39 @@ const BIOMES: Dictionary = {
 		"roster_weight": 1.1, "urban": false, "tree_mature_chance": 0.0,
 		"water_level": 9.0, "water_color": Color(0.24, 0.5, 0.66, 0.75),
 	},
+	# Ocean: an all-water biome. A deep, near-flat seabed sits far below sea level, so the
+	# whole biome floods — there is no dry ground to stand on, only open water to swim. Soft
+	# borders melt its shore into neighbours. Shares ISLAND's water_level so an island ringed
+	# by ocean has one continuous, seamless sea surface.
+	ZoneData.Territory.OCEAN: {
+		"blend_hardness": 0.12,
+		"base_height": -8.0, "slope": 1.5, "hill_frequency": 0.6,
+		"ground_color": Color(0.42, 0.52, 0.5),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
+		"water_level": 6.0, "water_color": Color(0.12, 0.34, 0.55, 0.82),
+	},
+	# Island: a low sandy rise that sits just above the shared sea level, so its interior is
+	# dry sand (palms with coconuts grow here) and its margins shelve gently into shallow
+	# water — a beach. Over half its palms spawn fully grown. Pairs with OCEAN (same
+	# water_level) so islands read as land surrounded by sea.
+	ZoneData.Territory.ISLAND: {
+		"blend_hardness": 0.2,
+		"base_height": 9.0, "slope": 2.5, "hill_frequency": 0.7,
+		"ground_color": Color(0.86, 0.78, 0.52),
+		"grape_item": &"wild_grapes",
+		"roster_weight": 0.5, "urban": false, "tree_mature_chance": 0.5,
+		"water_level": 6.0, "water_color": Color(0.2, 0.55, 0.66, 0.7),
+	},
+}
+
+## Finite festival-map water lines (absolute world Y in the festival map's HEIGHT_SCALE'd
+## vertical space — a DIFFERENT space than the infinite map's base_height units above, which
+## is why these are calibrated separately). Only the Bog basin floods on the festival map;
+## its lowest cell sits near y=0 while its neighbours rise to y≥80, so a water line at y=16
+## drowns the deep swamp and leaves a wadeable shore. Tune against the festival terrain.
+const FESTIVAL_WATER: Dictionary = {
+	ZoneData.Territory.MURKWATER_MARSH: 16.0,
 }
 
 ## Sentinel water level meaning "this biome has no surface water".
@@ -137,6 +170,17 @@ static func water_level(territory: int) -> float:
 ## clearer biomes let the bottom show through.
 static func water_color(territory: int) -> Color:
 	return params(territory).get("water_color", Color(0.2, 0.45, 0.6, 0.75))
+
+
+## True when `territory` carries a festival-map water line (only the Bog does today).
+static func has_festival_water(territory: int) -> bool:
+	return FESTIVAL_WATER.has(territory)
+
+
+## The festival-map water-surface Y for `territory` (NO_WATER when it has none). Calibrated
+## in the festival terrain's HEIGHT_SCALE'd vertical space, separate from water_level().
+static func festival_water_level(territory: int) -> float:
+	return float(FESTIVAL_WATER.get(territory, NO_WATER))
 
 
 ## The parameter block for `territory`, or an empty Dictionary for an unknown one.

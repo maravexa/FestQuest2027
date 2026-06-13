@@ -164,6 +164,9 @@ func _build_world() -> void:
 	# Vines string between the freshly scattered plants (their links live under the
 	# VineSystem sibling, so build-order ids here are untouched).
 	_rebuild_vine_links()
+	# Surface water over the low (Bog) ground. Parented under the terrain, so it is neither
+	# a deletable world object nor part of this builder's build-order id sequence.
+	_build_water()
 	world_built.emit()
 
 
@@ -182,6 +185,71 @@ func _stamp_world_objects() -> void:
 ## True once the world has finished generating (see `world_built`).
 func is_world_built() -> bool:
 	return _world_built
+
+
+## Grid resolution of the festival water mesh (quads per axis). A coarse grid is fine — the
+## water is a flat translucent sheet, and the shoreline reads from where the terrain pokes
+## through it.
+const WATER_RES: int = 64
+
+## Floods the festival map's low ground with each water-bearing biome's surface water — the
+## finite-map counterpart to ChunkManager._build_water. For every quad whose biome carries a
+## festival water line (only the Bog today) and whose terrain dips below it, a translucent
+## quad is laid at that water level (the terrain pokes through at the shore). Uses the shared
+## WaterSurface material and biome water tint, so the festival water matches the infinite
+## map. Parented under the TerrainGenerator so it is non-deletable terrain dressing and never
+## shifts world-object build-order ids. The water heights come from BiomeData.festival_water_
+## level, the exact value WaterSurface.level_at returns here, so swimming lines up with what's
+## drawn.
+func _build_water() -> void:
+	if _terrain == null:
+		return
+	var world: float = TerrainGenerator.WORLD_SIZE
+	var spacing: float = world / float(WATER_RES)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any: bool = false
+	for iz in range(WATER_RES):
+		for ix in range(WATER_RES):
+			var x0: float = float(ix) * spacing
+			var x1: float = x0 + spacing
+			var z0: float = -float(iz) * spacing
+			var z1: float = z0 - spacing
+			var cx: float = (x0 + x1) * 0.5
+			var cz: float = (z0 + z1) * 0.5
+			var biome: int = ZoneData.territory_at(Vector3(cx, 0.0, cz))
+			if not BiomeData.has_festival_water(biome):
+				continue
+			var wl: float = BiomeData.festival_water_level(biome)
+			var h00: float = _terrain.get_height_at(x0, z0)
+			var h10: float = _terrain.get_height_at(x1, z0)
+			var h01: float = _terrain.get_height_at(x0, z1)
+			var h11: float = _terrain.get_height_at(x1, z1)
+			# Only flood where the ground actually sits below the water line.
+			if minf(minf(h00, h10), minf(h01, h11)) >= wl:
+				continue
+			any = true
+			var color: Color = BiomeData.water_color(biome)
+			# Two triangles per quad. The material is two-sided and unshaded, so winding and
+			# normals don't matter — set a flat up normal for tidiness.
+			var a: Vector3 = Vector3(x0, wl, z0)
+			var b: Vector3 = Vector3(x1, wl, z0)
+			var c: Vector3 = Vector3(x0, wl, z1)
+			var d: Vector3 = Vector3(x1, wl, z1)
+			for v: Vector3 in [a, b, d, a, d, c]:
+				st.set_color(color)
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+	if not any:
+		return
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, WaterSurface.material())
+	var mi := MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_to_group(ProfilerGroups.TERRAIN)
+	_terrain.add_child(mi)
 
 
 func _get_terrain_height(world_pos: Vector3) -> float:

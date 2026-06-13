@@ -495,6 +495,15 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	"coconut": {
+		"name": "Coconut",
+		"category": Category.FOOD,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A heavy green coconut picked from an island palm. Crack it for sweet water and rich white flesh — a castaway's feast.",
+		"value": 5,
+		"stackable": true,
+		"max_stack": 99
+	},
 	# Legacy id kept so old save inventories still resolve — vines now grant the
 	# per-biome grape items below instead.
 	"vine_fruit": {

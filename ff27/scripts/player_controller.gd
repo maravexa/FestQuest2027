@@ -71,6 +71,33 @@ const BIRDS_EYE_ZOOM_FACTOR: float = 1.25
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
 const FLOOR_SNAP_LENGTH: float = 0.5
 
+# Water — wading & swimming (see _evaluate_water / _process_swim)
+## Feet must be at least this far below the surface before water affects movement at all
+## (so brushing the very edge of a puddle doesn't slow you).
+const WATER_ENTER_DEPTH: float = 0.35
+## Total water-column depth (surface − ground) at which the player can no longer stand with
+## their head above water and switches to swimming. Roughly the character's standing height.
+const SWIM_STAND_DEPTH: float = 1.8
+## Horizontal speed multiplier while wading through shallow water (slowed, still grounded).
+const WADE_SPEED_MULT: float = 0.5
+## Free-swim speed (slower than the MOVE_SPEED walk) and its sprint multiplier.
+const SWIM_SPEED: float = 4.0
+const SWIM_SPRINT_MULT: float = 1.7
+## Upward speed from holding Jump while swimming (surface / climb-out boost).
+const SWIM_ASCEND_SPEED: float = 3.5
+## Buoyancy spring strength pulling an idle/level swimmer up to rest at the surface.
+const SWIM_BUOYANCY: float = 3.0
+## How far the body centre rests below the surface when floating idle — tuned so the head
+## (≈1.0 above the body centre) sits just above the waterline, i.e. you breathe while afloat
+## and only start drowning once you actively dive under.
+const SWIM_FLOAT_DEPTH: float = 0.9
+## Height of the top of the head above the body centre — the point that must clear the
+## surface to be breathing.
+const HEAD_TOP_OFFSET: float = 1.0
+## Stamina drained per second while the head is underwater; once stamina is empty the same
+## rate chips away at health (drowning).
+const SWIM_DRAIN_PER_SEC: float = 12.0
+
 enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 
 var _input_enabled: bool = true
@@ -78,6 +105,11 @@ var _build_mode: bool = false             # true while the overworld build edito
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
 var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
 var _fly_mode: bool = false               # build-mode free-flight: gravity off, full 3D movement
+var _in_water: bool = false               # feet are submerged (wading or swimming)
+var _swimming: bool = false               # water too deep to stand — buoyant swim movement
+var _was_swimming: bool = false           # tracks the swim→land transition to restore physics
+var _water_surface_y: float = 0.0         # world Y of the water surface under the player
+var _breath_accum: float = 0.0            # fractional underwater drain carried between frames
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -293,6 +325,23 @@ func _physics_process(delta: float) -> void:
 		_process_fly(delta)
 		return
 
+	# Water: decide whether the player is dry, wading (slowed walk) or swimming (buoyant
+	# full-3D movement). Swimming is handled on its own path, like fly mode. Skipped while
+	# mounted — the horse fords the water and the rider walks normally.
+	_evaluate_water()
+	if _swimming and _mounted_horse == null:
+		if not _was_swimming:
+			_was_swimming = true
+			floor_snap_length = 0.0
+		_process_swim(delta)
+		return
+	elif _was_swimming:
+		# Just climbed out / shallowed up: restore ground physics and stop the drain.
+		_was_swimming = false
+		floor_snap_length = FLOOR_SNAP_LENGTH
+		PlayerVitals.set_regen_suppressed(false)
+		_breath_accum = 0.0
+
 	# Gravity
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
@@ -323,6 +372,10 @@ func _physics_process(delta: float) -> void:
 			speed = MOVE_SPEED * (MOUNT_SPRINT_MULT if Input.is_action_pressed("sprint") else MOUNT_WALK_MULT)
 		elif Input.is_action_pressed("sprint"):
 			speed *= SPRINT_MULTIPLIER
+
+		# Wading through shallow water drags the player down to a slow walk.
+		if _in_water and _mounted_horse == null:
+			speed *= WADE_SPEED_MULT
 
 		velocity.x = move_dir.x * speed
 		velocity.z = move_dir.z * speed
@@ -550,6 +603,103 @@ func _process_fly(delta: float) -> void:
 	move_and_slide()
 
 
+## Samples the water surface under the player and classifies the contact: sets `_in_water`
+## (feet submerged → wading or swimming) and `_swimming` (water too deep to stand). The
+## water surface is queried through WaterSurface so it matches the drawn water on both the
+## finite and infinite maps. Cleared in build/fly mode or when there is no active terrain.
+func _evaluate_water() -> void:
+	_in_water = false
+	_swimming = false
+	if _build_mode or _fly_mode:
+		return
+	if MapContext.instance == null:
+		return
+	var terrain: TerrainGenerator = MapContext.instance.terrain
+	if terrain == null:
+		return
+	var wx: float = global_position.x
+	var wz: float = global_position.z
+	var surface_y: float = WaterSurface.level_at(wx, wz)
+	if not WaterSurface.has_water(surface_y):
+		return
+	var ground_y: float = terrain.get_height_at(wx, wz)
+	var column: float = surface_y - ground_y      # total water depth at this spot
+	if column <= 0.0:
+		return
+	_water_surface_y = surface_y
+	var feet_y: float = global_position.y - PLAYER_FOOT_OFFSET
+	var submersion: float = surface_y - feet_y    # how deep the feet sit below the surface
+	_in_water = submersion > WATER_ENTER_DEPTH
+	# Swim once the water is too deep to stand in (head would submerge) AND the body is at or
+	# below the surface — so standing on a high bank beside a deep pool doesn't trigger it.
+	var body_at_surface: bool = global_position.y < surface_y + 0.5
+	_swimming = _in_water and body_at_surface and column >= SWIM_STAND_DEPTH
+
+
+## Buoyant swimming step. Movement is full camera-relative 3D (any direction within the
+## water) at a slowed swim speed; an idle/level swimmer floats up to rest at the surface,
+## Jump boosts upward (to surface or climb out), and looking down dives. While the head is
+## underwater the breath drain spends stamina, then — once it is empty — chips at health.
+func _process_swim(delta: float) -> void:
+	var surface_y: float = _water_surface_y
+
+	# Drowning: only while the head is actually below the surface (diving). Regen is paused
+	# so the drain can deplete the pool instead of being cancelled by the steady refill.
+	var head_y: float = global_position.y + HEAD_TOP_OFFSET
+	var underwater: bool = surface_y > head_y
+	PlayerVitals.set_regen_suppressed(underwater)
+	if underwater:
+		_breath_accum += SWIM_DRAIN_PER_SEC * delta
+		var whole: int = int(_breath_accum)
+		if whole > 0:
+			_breath_accum -= float(whole)
+			if PlayerVitals.current_stamina >= whole:
+				PlayerVitals.spend_stamina(whole)
+			else:
+				# Spend whatever stamina is left, then drown the remainder out of health.
+				var deficit: int = whole - PlayerVitals.current_stamina
+				if PlayerVitals.current_stamina > 0:
+					PlayerVitals.spend_stamina(PlayerVitals.current_stamina)
+				PlayerVitals.damage(deficit)
+	else:
+		_breath_accum = 0.0
+
+	# Direction: full camera basis so looking up/down swims up/down through the water.
+	var input_dir := _read_move_input()
+	var move := Vector3.ZERO
+	if input_dir.length_squared() > 0.01:
+		var forward := -camera.global_basis.z
+		var right := camera.global_basis.x
+		move = forward * (-input_dir.y) + right * input_dir.x
+	var ascend: float = 1.0 if Input.is_action_pressed("jump") else 0.0
+
+	var speed: float = SWIM_SPEED
+	if Input.is_action_pressed("sprint"):
+		speed *= SWIM_SPRINT_MULT
+
+	var target_y: float = surface_y - SWIM_FLOAT_DEPTH
+	if move.length_squared() < 0.01 and ascend == 0.0:
+		# Idle: bob up and rest at the surface.
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = clampf((target_y - global_position.y) * SWIM_BUOYANCY, -SWIM_SPEED, SWIM_SPEED)
+	else:
+		var v: Vector3 = move.normalized() * speed if move.length_squared() > 0.0 else Vector3.ZERO
+		v.y += ascend * SWIM_ASCEND_SPEED
+		# Stay at the surface while swimming level; only an explicit dive (looking down) or
+		# nothing-pressed sink takes you under.
+		if absf(move.y) < 0.05 and ascend == 0.0:
+			v.y += clampf((target_y - global_position.y) * SWIM_BUOYANCY, -SWIM_SPEED, SWIM_SPEED)
+		velocity = v
+		var flat := Vector2(move.x, move.z)
+		if flat.length_squared() > 0.001:
+			player_model.rotation.y = lerp_angle(
+				player_model.rotation.y, atan2(move.x, move.z), ROTATION_SPEED * delta
+			)
+
+	move_and_slide()
+
+
 ## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
 ## or +1 to zoom out (further). Public so build mode can drive the zoom while it owns the
 ## mouse and suppresses the normal handler. In ORBIT/RTS this changes the follow-cam
@@ -661,6 +811,8 @@ func set_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled
 	if not enabled:
 		velocity = Vector3.ZERO
+		# Don't leave the breath drain's regen pause stuck on while a menu owns input.
+		PlayerVitals.set_regen_suppressed(false)
 
 
 ## Called by BuildModeController when the in-world editor is toggled. While active the

@@ -280,20 +280,10 @@ func _build_terrain(chunk: Node3D, coords: Vector2i) -> void:
 	_build_water(chunk, coords, heights, grid_side, spacing, origin_x, origin_z)
 
 
-## Shared translucent water material (vertex colour carries each biome's water tint +
-## opacity). Unshaded and two-sided so it's cheap and readable from above or below; built
-## lazily so it exists once across every chunk.
-static var _water_material: StandardMaterial3D = null
-
+## The shared translucent water material (vertex colour carries each biome's water tint +
+## opacity), built once in WaterSurface and reused by every water mesh on both maps.
 static func _get_water_material() -> StandardMaterial3D:
-	if _water_material == null:
-		_water_material = StandardMaterial3D.new()
-		_water_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_water_material.vertex_color_use_as_albedo = true
-		_water_material.albedo_color = Color.WHITE
-	return _water_material
+	return WaterSurface.material()
 
 
 ## Builds the chunk's water surface: for every ground quad whose biome carries surface water

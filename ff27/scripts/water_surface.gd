@@ -1,0 +1,67 @@
+## WaterSurface — the single source of truth for "is there water here, and at what
+## height?" in the 3D overworld, shared by BOTH the visual water meshes and the player's
+## swimming/wading logic so you swim exactly where the water is drawn.
+##
+## The surface height is a PURE function of world (x, z) and the active map's terrain:
+##   • Infinite biome map (ChunkTerrain): the painted biome's BiomeData.water_level scaled
+##     by the map's height preset (BiomeMap.active_base_scale) — identical to the per-chunk
+##     water mesh ChunkManager builds.
+##   • Finite festival map (TerrainGenerator): BiomeData.festival_water_level for the
+##     biome at that position — the festival terrain lives in a different (HEIGHT_SCALE)
+##     vertical space than the infinite map, so it carries its own calibrated water line.
+##
+## level_at() returns NO_WATER where the position has no surface water, so callers test
+## `level >= valid` cheaply rather than special-casing each map.
+class_name WaterSurface
+extends RefCounted
+
+## Sentinel "no surface water here" height (matches BiomeData.NO_WATER's magnitude).
+const NO_WATER: float = -1.0e9
+
+
+## True when `level` is a real water height (i.e. not the NO_WATER sentinel).
+static func has_water(level: float) -> bool:
+	return level > -1.0e8
+
+
+## The world-space Y of the water surface at (x, z), or NO_WATER when this position has no
+## surface water (or there is no active overworld terrain). Pure on (x, z) + active map.
+static func level_at(x: float, z: float) -> float:
+	if MapContext.instance == null:
+		return NO_WATER
+	var terrain: TerrainGenerator = MapContext.instance.terrain
+	if terrain == null:
+		return NO_WATER
+	# ZoneData.territory_at (not terrain.sample_territory) so the finite map falls back to the
+	# cell grid for unpainted ground — matching exactly the biome the water meshes are built
+	# from. On the infinite map it resolves through ChunkTerrain to the painted biome.
+	var biome: int = ZoneData.territory_at(Vector3(x, 0.0, z))
+	if biome < 0:
+		return NO_WATER
+	if terrain is ChunkTerrain:
+		# Infinite biome map: the biome's water line, scaled by the height preset exactly
+		# like ChunkManager._build_water, so the swimmable surface matches the drawn mesh.
+		if not BiomeData.has_water(biome):
+			return NO_WATER
+		return BiomeData.water_level(biome) * BiomeMap.active_base_scale()
+	# Finite festival map: its own calibrated water line (terrain heights are HEIGHT_SCALE'd).
+	if not BiomeData.has_festival_water(biome):
+		return NO_WATER
+	return BiomeData.festival_water_level(biome)
+
+
+## The shared translucent water material — unshaded, two-sided and alpha-blended, with each
+## biome's tint + opacity carried in the mesh's vertex colours. Built once and reused by
+## every water mesh (ChunkManager's per-chunk meshes and WorldBuilder's festival mesh) so
+## there is one water look across both maps.
+static var _material: StandardMaterial3D = null
+
+static func material() -> StandardMaterial3D:
+	if _material == null:
+		_material = StandardMaterial3D.new()
+		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_material.vertex_color_use_as_albedo = true
+		_material.albedo_color = Color.WHITE
+	return _material
