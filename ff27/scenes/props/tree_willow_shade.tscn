@@ -1,0 +1,94 @@
+[gd_scene load_steps=16 format=3 uid="uid://willow_tree_shade_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+
+[sub_resource type="ShaderMaterial" id="1"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.25, 0.18, 0.1, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="CylinderMesh" id="2"]
+radial_segments = 10
+top_radius = 0.15
+bottom_radius = 0.25
+height = 3.0
+
+[sub_resource type="ShaderMaterial" id="3"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.15, 0.27, 0.16, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="CylinderMesh" id="4"]
+radial_segments = 10
+top_radius = 0.02
+bottom_radius = 0.03
+height = 2.5
+
+[sub_resource type="ShaderMaterial" id="5"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.13, 0.25, 0.14, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="6"]
+radial_segments = 12
+rings = 6
+radius = 1.2
+height = 2.4
+
+[sub_resource type="CylinderShape3D" id="7"]
+radius = 0.5
+height = 4.0
+
+[node name="TreeWillow" type="StaticBody3D"]
+
+[node name="Trunk" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.9962, 0, 0.0872, 0, 1, 0, -0.0872, 0, 0.9962, 0, 1.5, 0)
+material_override = SubResource("1")
+mesh = SubResource("2")
+
+[node name="Branch1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -0.9848, 0.1736, 0, -0.1736, -0.9848, 0.8, 2.5, 0.3)
+material_override = SubResource("3")
+mesh = SubResource("4")
+
+[node name="Branch2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -0.9397, 0.342, 0, -0.342, -0.9397, -0.7, 2.5, 0.4)
+material_override = SubResource("3")
+mesh = SubResource("4")
+
+[node name="Branch3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -0.9659, 0.2588, 0, -0.2588, -0.9659, 0.3, 2.5, -0.8)
+material_override = SubResource("3")
+mesh = SubResource("4")
+
+[node name="Branch4" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -0.9848, 0.1736, 0, -0.1736, -0.9848, -0.4, 2.5, -0.6)
+material_override = SubResource("3")
+mesh = SubResource("4")
+
+[node name="Canopy" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0)
+material_override = SubResource("5")
+mesh = SubResource("6")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)
+shape = SubResource("7")

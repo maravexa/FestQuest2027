@@ -148,9 +148,25 @@ static func growth_mult_for(units: int) -> float:
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
+	# Trees and (further down) the non-berry bushes each ship four palette variants: the base plus
+	# three colour-shifted clones — identical geometry, only the trunk/foliage albedo is nudged
+	# (verdant = lusher green, shade = deeper & cooler, amber = warmer & golden). They keep their
+	# base's vegetation layer and HARVEST_WOOD kind; the biome tables (ZoneProfiles) mix them so a
+	# stand of trees / bushes reads as natural variation instead of copy-pasted clones. Because they
+	# share the existing meshes and the per-layer bucket caps are unchanged, the variety adds no
+	# extra plants — only diversifies which species fill the same slots.
 	{"id": &"tree_oak", "name": "Oak Tree", "scene": "res://ff27/scenes/props/tree_oak.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_oak_verdant", "name": "Oak Tree (Verdant)", "scene": "res://ff27/scenes/props/tree_oak_verdant.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_oak_shade", "name": "Oak Tree (Shade)", "scene": "res://ff27/scenes/props/tree_oak_shade.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_oak_amber", "name": "Oak Tree (Amber)", "scene": "res://ff27/scenes/props/tree_oak_amber.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_pine", "name": "Pine Tree", "scene": "res://ff27/scenes/props/tree_pine.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_pine_verdant", "name": "Pine Tree (Verdant)", "scene": "res://ff27/scenes/props/tree_pine_verdant.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_pine_shade", "name": "Pine Tree (Shade)", "scene": "res://ff27/scenes/props/tree_pine_shade.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_pine_amber", "name": "Pine Tree (Amber)", "scene": "res://ff27/scenes/props/tree_pine_amber.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"tree_willow", "name": "Willow Tree", "scene": "res://ff27/scenes/props/tree_willow.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_willow_verdant", "name": "Willow Tree (Verdant)", "scene": "res://ff27/scenes/props/tree_willow_verdant.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_willow_shade", "name": "Willow Tree (Shade)", "scene": "res://ff27/scenes/props/tree_willow_shade.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"tree_willow_amber", "name": "Willow Tree (Amber)", "scene": "res://ff27/scenes/props/tree_willow_amber.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	# The island palm — a tall canopy tree that also bears coconuts. Its scene carries the
 	# HarvestableBush script (like the fruit trees) so [E] picks coconuts; the axe still
 	# chops it for wood. The Island biome's tall-tree layer.
@@ -183,7 +199,13 @@ const ASSETS: Array[Dictionary] = [
 	# Bushes — previously only scattered by WorldBuilder; now hand-placeable too. All bushes
 	# (plain, thorn and berry) harvest as wood.
 	{"id": &"bush_plain", "name": "Bush", "scene": "res://ff27/scenes/props/bush_plain.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_plain_verdant", "name": "Bush (Verdant)", "scene": "res://ff27/scenes/props/bush_plain_verdant.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_plain_shade", "name": "Bush (Shade)", "scene": "res://ff27/scenes/props/bush_plain_shade.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_plain_amber", "name": "Bush (Amber)", "scene": "res://ff27/scenes/props/bush_plain_amber.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"bush_thorn", "name": "Thorn Bush", "scene": "res://ff27/scenes/props/bush_thorn.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_thorn_verdant", "name": "Thorn Bush (Verdant)", "scene": "res://ff27/scenes/props/bush_thorn_verdant.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_thorn_shade", "name": "Thorn Bush (Shade)", "scene": "res://ff27/scenes/props/bush_thorn_shade.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	{"id": &"bush_thorn_amber", "name": "Thorn Bush (Amber)", "scene": "res://ff27/scenes/props/bush_thorn_amber.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"bush_blueberry", "name": "Blueberry Bush", "scene": "res://ff27/scenes/props/bush_blueberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"bush_blackberry", "name": "Blackberry Bush", "scene": "res://ff27/scenes/props/bush_blackberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"bush_redberry", "name": "Redberry Bush", "scene": "res://ff27/scenes/props/bush_redberry.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
