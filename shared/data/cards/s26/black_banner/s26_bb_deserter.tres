@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Deserter's Fury"
-description = "PHYSICAL damage. BLOODLUST_FURY: +1 ATK on kill (stolen from Crimson Cove)."
+description = "PHYSICAL damage. BLOODLUST_FURY: +1 ATK on kill (stolen from the Crimson Armada)."
 keyword = &"BLOODLUST_FURY"
 damage_modifier = 2
 shield_modifier = 0
@@ -64,5 +64,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_deserter"
 art_battle = null
 art_thumbnail = null
-flavor_text = "She left the Cove. The hunger didn't leave her."
+flavor_text = "She left the Armada. The hunger didn't leave her."
 original_csv_id = ""
