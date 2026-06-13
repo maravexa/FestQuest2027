@@ -1,0 +1,48 @@
+[gd_scene load_steps=4 format=3 uid="uid://harvest_tree_prop"]
+
+[ext_resource type="Script" path="res://ff27/scripts/harvesting/tree_harvestable.gd" id="1"]
+
+[sub_resource type="CylinderShape3D" id="trunk_col"]
+radius = 0.35
+height = 3.0
+
+[sub_resource type="CylinderShape3D" id="interact_col"]
+radius = 2.0
+height = 4.0
+
+[node name="TreeHarvestable" type="StaticBody3D"]
+script = ExtResource("1")
+growth_stage = 3
+
+[node name="TrunkCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+shape = SubResource("trunk_col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+shape = SubResource("interact_col")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+billboard = 1
+modulate = Color(0.7, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2
+
+[node name="Pieces" type="Node3D" parent="."]
+
+[node name="LOD" type="MultiMeshInstance3D" parent="."]
+visible = false
