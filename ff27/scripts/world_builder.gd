@@ -53,6 +53,13 @@ var _terrain: TerrainGenerator
 ## _regenerate_scatter).
 const VEG_MASK_MIN: float = 0.05        # below this mask value a spawn is skipped outright
 
+## How many scattered objects the INITIAL world build (_build_world, behind the loading veil) spawns
+## per frame before yielding, so the build amortises across frames instead of freezing one — the
+## veil's spinner keeps animating between batches. Only the spread (initial-build) path yields; a
+## build-mode brush-stroke regeneration (_regenerate_scatter) keeps spawning synchronously so the
+## edit reflects immediately. Mirrors ChunkManager.SCATTER_PER_FRAME (higher here: the veil is up).
+const BUILD_SPAWN_PER_FRAME: int = 80
+
 ## Visual cull distances for scattered content, in world units. Beyond `*_VISIBILITY_RANGE`
 ## (plus a hysteresis margin so instances at the boundary don't flicker) the renderer skips
 ## an instance entirely. The pop is softened by the depth fog — DayNightCycle's day-phase
@@ -137,6 +144,14 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	await get_tree().physics_frame
+	# The build is amortised across frames (a yield between phase groups, and the scatter spawn
+	# batched at BUILD_SPAWN_PER_FRAME) so it never freezes a single frame — the loading veil's
+	# spinner keeps animating, and MapRouter.await_map_ready() holds the veil until world_built fires
+	# at the end. is_inside_tree() guards each resume: if a map swap frees this subtree mid-build
+	# (e.g. the shipped map torn down by a boot transition to a different map), the coroutine bails
+	# cleanly instead of building into a freed tree.
+	if not is_inside_tree():
+		return
 	# The authored content below hardcodes festival coordinates and rosters, so only the
 	# &"full" profile builds it. Mushrooms derive from the active MapDefinition, so the
 	# &"scatter" profile keeps them — placed in the same build-order slot (before the
@@ -145,28 +160,44 @@ func _build_world() -> void:
 		_build_landmarks()
 		_build_guild_offices()
 		_build_gates()
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		_build_props()
 		_build_paths()
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 		_build_npcs()
 		_build_horses()
 		_build_mushrooms()
 		_build_shopkeepers()
 		_build_terminals()
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	else:
 		_build_mushrooms()
 	# Vegetation and path NPCs are scattered last so their build-order ids occupy the tail of the
 	# index range; a regeneration only reshuffles that tail (always rebuilt in this same order —
 	# vegetation then path NPCs — see _regenerate_scatter), leaving every other object's id stable.
-	_build_vegetation()
-	_build_path_npcs()
+	# The initial build spreads these (the bulk of the cost) across frames.
+	await _build_vegetation(true)
+	if not is_inside_tree():
+		return
+	await _build_path_npcs(true)
+	if not is_inside_tree():
+		return
 	_stamp_world_objects()
-	_world_built = true
 	# Vines string between the freshly scattered plants (their links live under the
 	# VineSystem sibling, so build-order ids here are untouched).
 	_rebuild_vine_links()
 	# Surface water over the low (Bog) ground. Parented under the terrain, so it is neither
 	# a deletable world object nor part of this builder's build-order id sequence.
 	_build_water()
+	# Mark built + announce only now that EVERY object (incl. vines + water) is in place, so a veil
+	# polling is_world_built() reveals a complete world rather than one mid-build.
+	_world_built = true
 	world_built.emit()
 
 
@@ -656,7 +687,11 @@ func _build_props() -> void:
 ## Builds the vegetation from the succession simulation. Deterministic for a given mask
 ## + zone profiles via the fixed seed, so a regeneration (or the next launch) reproduces
 ## the exact same scatter. The sim is pure data; only the returned rows become nodes.
-func _build_vegetation() -> void:
+## When `spread` (the initial _build_world, behind the loading veil) the row→node spawning is
+## amortised across frames so it never freezes one; when false (a build-mode brush-stroke
+## regeneration, which must reflect immediately) it runs straight through with no yield. Yielding
+## doesn't touch either RNG, so the scatter is identical either way.
+func _build_vegetation(spread: bool = false) -> void:
 	_veg_nodes.clear()
 	if _terrain == null:
 		return
@@ -665,8 +700,14 @@ func _build_vegetation() -> void:
 	_veg_rng.seed = 1337
 	var succession: VegetationSuccession = VegetationSuccession.new()
 	var rows: Array[Dictionary] = succession.generate(_terrain, 1337, Callable(self, "_is_on_path_corridor"))
+	var spawned: int = 0
 	for row: Dictionary in rows:
 		_spawn_vegetation(StringName(row.asset_id), row.pos, int(row.units), _veg_rng, false, int(row.layer))
+		spawned += 1
+		if spread and spawned % BUILD_SPAWN_PER_FRAME == 0:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
 
 
 ## Live scattered-plant count (deterministic scatter + runtime offspring still in the
@@ -987,8 +1028,10 @@ func _free_scatter_nodes(nodes: Array[Node3D]) -> void:
 ## probability, scaled down by PATH_NPC_DENSITY so painted paths stay sparsely peopled rather than
 ## crowded). Each spawn's identity is chosen uniformly from the global path table, so any guild's NPC
 ## may appear on any painted path regardless of the zone beneath it. Deterministic for a given mask
-## via the dedicated _path_rng.
-func _build_path_npcs() -> void:
+## via the dedicated _path_rng. `spread` (the initial _build_world, behind the loading veil) batches
+## the spawning across frames so it never freezes one; false (a build-mode regeneration) runs
+## straight through. Yielding doesn't touch _path_rng, so the scatter is identical either way.
+func _build_path_npcs(spread: bool = false) -> void:
 	_path_npc_nodes.clear()
 	if _terrain == null:
 		return
@@ -1001,6 +1044,7 @@ func _build_path_npcs() -> void:
 	var world: float = TerrainGenerator.WORLD_SIZE
 	var steps: int = int(world / spacing)
 	_path_rng.seed = PATH_NPC_SEED
+	var spawned: int = 0
 	for ix in range(steps):
 		for iz in range(steps):
 			var jx: float = _path_rng.randf_range(-1.0, 1.0) * spacing * PATH_NPC_JITTER
@@ -1018,6 +1062,11 @@ func _build_path_npcs() -> void:
 				continue
 			var npc_def: Dictionary = table[_path_rng.randi() % table.size()]
 			_spawn_path_npc(npc_def, Vector3(cx, 0.0, cz))
+			spawned += 1
+			if spread and spawned % BUILD_SPAWN_PER_FRAME == 0:
+				await get_tree().process_frame
+				if not is_inside_tree():
+					return
 
 
 ## Instantiates one path NPC from `npc_def` (a path-table entry: id / name / guild / barks) at `pos`,

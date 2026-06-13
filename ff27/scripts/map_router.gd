@@ -120,11 +120,12 @@ func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
 
 
 ## Swaps to map_id behind the full-screen loading veil: fade to black + spinning portal + LOADING,
-## run the (synchronous) swap HIDDEN behind the now-opaque veil — this is where the infinite map's
-## multi-second spawn-ring preload spike happens — then wait for the new map's world to finish
-## generating / its spawn chunks to settle, then fade back in onto the loaded map. Use this for
-## every player-facing transition (portals, the menu boot, the Map Maker); load_map() stays the
-## raw, synchronous swap (callers like the save loader sequence it themselves).
+## swap the map subtree behind the now-opaque veil, then wait (await_map_ready) while the new map's
+## world streams in OFF the main thread — the infinite map's spawn ring on JobSystem's STREAMING
+## lane, a finite map's WorldBuilder pass deferred + spread across frames — so the spinner keeps
+## animating instead of freezing, then fade back in onto the loaded map. Use this for every
+## player-facing transition (portals, the menu boot, the Map Maker); load_map() stays the raw swap
+## (callers like the save loader sequence the readiness wait themselves via await_map_ready()).
 ##
 ## freeze_player disables the player's input for the duration so they don't walk or fall through
 ## not-yet-loaded ground during the blind load; pass false when the caller manages input itself
@@ -148,11 +149,14 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 	# 1) Fade to opaque black (the spinner animates over these frames).
 	await veil.fade_in()
 
-	# 2) The heavy, synchronous swap — hidden behind the opaque veil.
+	# 2) Swap the map subtree behind the opaque veil. The heavy world build no longer happens here —
+	# it streams in off the main thread during step 3 (the infinite map's spawn ring on the STREAMING
+	# lane; a finite map's WorldBuilder pass deferred + spread across frames).
 	load_map(map_id, spawn_name)
 
-	# 3) Wait until the new map is ready to show.
-	await _await_map_ready()
+	# 3) Wait until the new map is ready to show (its world streams in off the main thread, so the
+	# veil's spinner keeps animating throughout this wait).
+	await await_map_ready()
 
 	# 4) Reveal the loaded map and hand input back.
 	if froze and is_instance_valid(player):
@@ -162,19 +166,35 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 	_transitioning = false
 
 
-## Waits until the freshly-loaded map's world has finished generating, then a couple of frames so
-## its first real frame is on-screen before the veil lifts. Finite/procedural maps build their
-## world deferred and report through WorldBuilder.is_world_built() (polled, capped so a
-## non-reporting build can't hang the veil). Infinite maps have no WorldBuilder — their spawn rings
-## preload synchronously inside load_map — so the poll falls straight through to the settle frames.
-func _await_map_ready() -> void:
-	var ctx: MapContext = MapContext.instance
-	var wb: WorldBuilder = ctx.world_builder if ctx else null
+## Waits until the freshly-loaded map's world is ready to show, then a couple of frames so its first
+## real frame is on-screen before the veil lifts. Both map kinds now build OFF the main thread, so
+## the veil's spinner animates throughout this wait:
+##   • Finite / procedural maps build their world deferred + spread across frames and report through
+##     WorldBuilder.is_world_built().
+##   • The infinite map streams its spawn ring on JobSystem's STREAMING lane and reports through
+##     ChunkManager.is_preload_ready().
+## Whichever reporter the map lacks is simply absent (null) and passes through. Capped at
+## MAX_BUILD_FRAMES so a non-reporting build can't strand the veil. Public so the save loader's
+## _ensure_map can reuse it after a raw load_map().
+func await_map_ready() -> void:
 	var frames: int = 0
-	while wb != null and is_instance_valid(wb) and not wb.is_world_built() and frames < MAX_BUILD_FRAMES:
+	while frames < MAX_BUILD_FRAMES and not _is_world_showable():
 		await get_tree().process_frame
 		frames += 1
 	# A couple of extra frames so the new map's first frame renders (and the nearest chunks
 	# finalize) before we lift the veil.
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+## True once the loaded map's world is showable. The reporters are resolved fresh from their groups
+## each call (the swap already removed the old map, so these are the new map's, or null for a map
+## kind that lacks one — which then passes). No awaits here, so the nodes can't be freed mid-check.
+func _is_world_showable() -> bool:
+	var wb: WorldBuilder = get_tree().get_first_node_in_group(&"world_builder") as WorldBuilder
+	if wb != null and not wb.is_world_built():
+		return false
+	var cm: ChunkManager = get_tree().get_first_node_in_group(&"chunk_manager") as ChunkManager
+	if cm != null and not cm.is_preload_ready():
+		return false
+	return true

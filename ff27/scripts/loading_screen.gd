@@ -101,7 +101,10 @@ func fade_in() -> void:
 	# Spin while paused (a load may pause the tree); enabled only while the veil is up.
 	if _spinner:
 		_spinner.process_mode = Node.PROCESS_MODE_ALWAYS
-	await _tween_alpha(1.0, FADE_IN_TIME)
+	# Already fully opaque (raised instantly via show_opaque() for a boot-into-map) — skip the fade
+	# and just guarantee the opaque frame below; otherwise fade up from the current alpha.
+	if _alpha < 1.0:
+		await _tween_alpha(1.0, FADE_IN_TIME)
 	# Guarantee one FULLY opaque frame is rendered before the caller runs its heavy synchronous
 	# load (which blocks rendering): _tween_alpha sets the final alpha but returns before it draws,
 	# so without this the last on-screen frame is the slightly-translucent second-to-last step and
@@ -118,6 +121,19 @@ func fade_out() -> void:
 	# Stop the spinner redrawing while the veil is down.
 	if _spinner:
 		_spinner.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+## Raises the veil to FULLY OPAQUE instantly (no fade), with the spinner already spinning. Used on a
+## boot-into-map / save-restore: called in OverworldController._ready BEFORE the first frame draws so
+## the very first on-screen frame is the black veil, never a flash of the scene's shipped map fading
+## away behind a translucent veil. A later fade_out() reveals the loaded map; a fade_in() that finds
+## the veil already opaque skips its tween.
+func show_opaque() -> void:
+	_active = true
+	visible = true
+	if _spinner:
+		_spinner.process_mode = Node.PROCESS_MODE_ALWAYS
+	_set_alpha(1.0)
 
 
 ## Eases the veil + content alpha toward `target` over `duration` seconds on a wall-clock timer (so

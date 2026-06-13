@@ -230,26 +230,27 @@ func _save_map() -> Dictionary:
 	return data
 
 
-## Ensures the saved map is the one loaded, swapping via MapRouter when it differs and waiting
-## for the new map's procedural world to finish building so its saveable objects exist before
-## their state is restored. No-ops when already on the right map or when no router is present.
+## Ensures the saved map is the one loaded, swapping via MapRouter when it differs, then waiting for
+## the map's world to be showable so its saveable objects exist before their state is restored. The
+## wait runs even when already on the right map: at boot the shipped map is still finishing its
+## (deferred + spread) build. No-ops only when no router is present.
 func _ensure_map(map_id: StringName) -> void:
 	if map_id == &"":
-		return
-	var ctx: MapContext = MapContext.instance
-	if ctx and ctx.active_map and ctx.active_map.map_id == map_id:
 		return
 	var routers: Array[Node] = get_tree().get_nodes_in_group("map_router")
 	if routers.is_empty():
 		return
-	(routers[0] as MapRouter).load_map(map_id)
-	# Wait for the freshly-instanced map's world to finish generating (built deferred).
-	ctx = MapContext.instance
-	var wb: WorldBuilder = ctx.world_builder if ctx else null
-	if wb and not wb.is_world_built():
-		await wb.world_built
-	else:
-		await get_tree().process_frame
+	var router: MapRouter = routers[0] as MapRouter
+	var ctx: MapContext = MapContext.instance
+	var already_on_it: bool = ctx != null and ctx.active_map != null and ctx.active_map.map_id == map_id
+	if not already_on_it:
+		router.load_map(map_id)
+	# Wait for the map's world to be showable before returning — whether we just swapped it in or it's
+	# the shipped map still finishing its build — so its saveable objects exist before their state is
+	# restored. Finite/procedural maps build deferred + spread (WorldBuilder.is_world_built); the
+	# infinite map streams its spawn ring on JobSystem (ChunkManager.is_preload_ready). MapRouter owns
+	# the readiness logic for both kinds.
+	await router.await_map_ready()
 
 
 ## ---- SLOT MANAGEMENT ----

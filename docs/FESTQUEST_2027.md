@@ -67,36 +67,55 @@ portal, gate, or scripted event.
 
 ### Loading veil (`transition_to` + `LoadingScreen`)
 
-`load_map()` runs the swap **synchronously** on the main thread, so a large map's heavy build —
-the infinite map's `ChunkManager._ready` spawn-ring preload spike (~25 chunks built in one call), a
-finite map's deferred `WorldBuilder` pass — freezes a visible frame and reads like a crash, then
-the world keeps streaming in afterwards. To hide that, player-facing swaps go through
-`MapRouter.transition_to(map_id, spawn_name, freeze_player = true)`, a coroutine that brackets the
-raw swap with a full-screen loading veil:
+A large map's world build is heavy — the infinite map's spawn-ring (~25 chunks), a finite map's
+`WorldBuilder` pass (landmarks, props, NPCs, and the succession-scattered vegetation). The veil
+shows a **spinning portal ring + "LOADING"** while that runs. The hard rule that makes it smooth:
+**the spinner is a `Control` animated by `_process` on the main thread, so it can only keep spinning
+if the main thread stays free.** Godot can't draw UI off the main thread (single-threaded GL
+Compatibility renderer; render submission is main-thread), and `PROCESS_MODE_ALWAYS` only keeps it
+ticking while the tree is *paused*, not while the main thread is *blocked*. So the build runs OFF
+the main thread and the main thread just drives the veil and polls for completion.
 
-1. **Fade to opaque black** (`LoadingScreen.fade_in`) — a top-CanvasLayer veil with a code-drawn
-   **spinning portal ring** and a **"LOADING"** label. A final guaranteed-opaque frame renders
-   before step 2, so the freeze is fully hidden.
-2. **`load_map()`** runs behind the opaque veil — the infinite map's preload spike happens here.
-3. **`_await_map_ready()`** waits for the new map to be showable: finite/procedural maps build
-   their world deferred and report through `WorldBuilder.is_world_built()` (polled, capped at
-   `MAX_BUILD_FRAMES` so a non-reporting build can't strand the veil); infinite maps have no
-   `WorldBuilder` (their spawn rings preloaded inside `load_map`), so the poll falls straight
-   through to a couple of settle frames.
+Player-facing swaps go through `MapRouter.transition_to(map_id, spawn_name, freeze_player = true)`,
+a coroutine that brackets the swap with the veil:
+
+1. **Fade to opaque black** (`LoadingScreen.fade_in`) — a top-CanvasLayer veil. A final
+   guaranteed-opaque frame renders before step 2. (If the veil is already opaque — see
+   `show_opaque` below — the fade is skipped.)
+2. **`load_map()`** swaps the map subtree. This is now *light*: the infinite map builds only the
+   spawn chunk `(0,0)` synchronously (ground underfoot) and submits the rest of the preload ring to
+   `JobSystem`'s STREAMING lane; a finite map's `WorldBuilder._build_world` is deferred.
+3. **`await_map_ready()`** waits, while the spinner animates, for the new map to be showable:
+   finite/procedural maps build deferred **and spread across frames** (yield between phase groups,
+   scatter batched at `BUILD_SPAWN_PER_FRAME`) and report through `WorldBuilder.is_world_built()`;
+   the infinite map streams its spawn ring on the STREAMING lane and reports through
+   `ChunkManager.is_preload_ready()` (whole ring finalized + its scatter drained). Reporters are
+   resolved fresh from their groups (`world_builder` / `chunk_manager`); a map kind that lacks one
+   passes through. Polled, capped at `MAX_BUILD_FRAMES` so a non-reporting build can't strand the veil.
 4. **Fade back in** (`LoadingScreen.fade_out`) onto the loaded map.
 
-`freeze_player` disables the player's input for the duration (so they can't walk or fall through
+`freeze_player` disables player input for the duration (so they can't walk or fall through
 not-yet-loaded ground behind the black); the Dev Menu's Map Maker travel passes `false` since build
 mode manages its own input. A `_transitioning` guard ignores a second transition firing mid-fade
 (e.g. straddling two portals). **`LoadingScreen`** (`ff27/scripts/loading_screen.gd`, `class_name`,
 `PROCESS_MODE_ALWAYS` on layer 128 above the HUD and pause menu) is built once on the shell by
 `OverworldController` and reached via `LoadingScreen.instance`; the overworld controller swallows
-Esc / the I-hotkey while `is_active()`. The same veil wraps the **Continue / auto-load** flow
-(`OverworldController._load_save_veiled`): there `FF27SaveManager.load_game` parses synchronously
-but defers the map swap + state restore to `_apply_scene_state`, so the veil holds until the new
-`scene_state_applied` signal fires. Consumers: the blue Portal, the menu boot (`_apply_boot_params`),
-the Map Maker, and the save loader. `load_map()` stays the raw synchronous swap for callers that
-sequence the wait themselves (the save manager's `_ensure_map`).
+Esc / the I-hotkey while `is_active()`.
+
+**Boot from the main menu** raises the veil to fully opaque *instantly* — `LoadingScreen.show_opaque`
+called in `OverworldController._ready` before the first frame draws — so the scene's shipped map
+never flashes behind a fading-in veil. `_apply_boot_params` then either swaps (`transition_to`),
+restores a save (`_load_save_veiled`), or — when the menu asked for the map already shipped (e.g.
+"Enter the Overworld" → festival) — holds the veil via `_lower_boot_veil` until that map's build
+finishes, then fades out. Every boot branch ends with the veil down, so it can't be left stuck.
+
+The same veil wraps the **Continue / auto-load** flow (`_load_save_veiled`): `FF27SaveManager.load_game`
+parses synchronously but defers the map swap + state restore to `_apply_scene_state`, whose
+`_ensure_map` does the raw `load_map()` then `await router.await_map_ready()` (so a finite *or*
+infinite saved map's world is fully built before world-object state is restored), then emits
+`scene_state_applied` — the veil holds until then. Consumers of `transition_to`: the blue Portal,
+the menu boot, the Map Maker. `load_map()` stays the raw swap for callers that sequence the readiness
+wait themselves (`_ensure_map`).
 
 ### Portal (test harness for the swap)
 
@@ -737,9 +756,15 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   lag). Missing chunks are requested with a **predictive prefetch**: submitted with a `sort_key` of
   distance to a point ahead of the player along their heading (`PREFETCH_LOOKAHEAD`), bounded by
   `MAX_INFLIGHT`, so ground in the direction of travel is generated AND finalized first (matters at
-  horse-gallop speed). The procgen caches are warmed on the main thread (`BiomeMap.prewarm`, the
-  synchronous preload) before any worker runs, and lazy caches read by multiple workers
-  (`BiomeMap._ensure`, `ChunkScatter._patch_noise`) are mutex-guarded; `_exit_tree` calls
+  horse-gallop speed). On `_ready` only the **spawn chunk `(0,0)`** is built synchronously (ground +
+  collision underfoot the instant the map enters the tree); the rest of the **preload ring** is
+  submitted to the STREAMING lane and streams in over the coming frames while the loading veil's
+  spinner animates — `ChunkManager.is_preload_ready()` (whole ring finalized + its scatter drained)
+  is what `MapRouter.await_map_ready()` polls to know when to lift the veil. This replaced the old
+  synchronous ~25-chunk-in-one-`_ready`-call spawn-ring preload that froze the main thread (and so
+  the veil) on every entry. The procgen caches are warmed on the main thread (`BiomeMap.prewarm`,
+  then that synchronous spawn-chunk build) before any worker runs, and lazy caches read by multiple
+  workers (`BiomeMap._ensure`, `ChunkScatter._patch_noise`) are mutex-guarded; `_exit_tree` calls
   `JobSystem.cancel_streaming()` on a map swap so no worker is left mid-call on the freed map. The
   scatter **cull range
   scales with Render Distance** so the cull boundary stays inside the loaded ring. Heights are sampled

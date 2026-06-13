@@ -13,8 +13,10 @@
 ## hides the pop), and one terrain mesh + one collision body per chunk. Render distance and
 ## the preload-ring radius are read live from VideoSettings. One terrain chunk is built per
 ## frame; the much larger scatter is spread across frames (SCATTER_PER_FRAME) so streaming a
-## chunk in no longer hitches. The preload rings build synchronously in _ready so the player
-## never falls through unloaded ground.
+## chunk in no longer hitches. Only the SPAWN chunk (0,0) is built synchronously in _ready (so the
+## player never falls through on arrival); the rest of the preload ring streams on the STREAMING
+## lane behind the loading veil — MapRouter.await_map_ready() holds the veil until is_preload_ready(),
+## so the spinner animates instead of the old ~25-chunk main-thread freeze.
 ##
 ## v1 limitations (by design, documented in docs/FESTQUEST_2027.md): chunks regenerate
 ## on revisit — harvested objects, build placements and runtime growth are not
@@ -119,27 +121,43 @@ var _inflight: Dictionary = {}            # Vector2i -> true
 ## SCATTER_PER_FRAME so no single frame pays for a whole chunk's props.
 var _pending_scatter: Array[Dictionary] = []
 
+## The chunk coords of the initial spawn preload ring (set in _ready), keyed Vector2i -> true. The
+## loading veil (MapRouter.await_map_ready → is_preload_ready) holds until every one of these has
+## finalized and its scatter has drained, so the spawn surroundings are complete before the reveal —
+## but they stream on the STREAMING lane while the veil's spinner animates, instead of the old
+## ~25-chunk synchronous main-thread freeze.
+var _preload_ring: Dictionary = {}
+
 
 func _ready() -> void:
+	# Resolvable by the loading veil (MapRouter.await_map_ready) so it can poll is_preload_ready().
+	add_to_group("chunk_manager")
 	# Warm the procgen caches (BiomeMap noise/roster) on the main thread BEFORE any streaming worker
 	# reads them — from here the workers only ever read the warm caches (ChunkScatter's lazy cache is
-	# likewise warmed by the synchronous preload below).
+	# likewise warmed by the synchronous spawn-chunk build below).
 	BiomeMap.prewarm(seed_value)
-	# Build the preload rings synchronously before the player's first physics frame so the spawn
-	# ground (and its collision) exists immediately.
 	# Radius is the player's Chunk Preload setting, capped to the render distance.
 	var radius: int = mini(_preload_radius(), _load_radius())
+	# Build ONLY the spawn chunk (0,0) synchronously, so the player has ground + collision underfoot
+	# the instant the map enters the tree (they always spawn at the world origin). This is one cheap
+	# chunk, not the whole ring. Its scatter is enqueued (not drained here) and streams over frames
+	# like any other chunk's.
+	var spawn_coords: Vector2i = Vector2i(0, 0)
+	_preload_ring.clear()
+	_preload_ring[spawn_coords] = true
+	_finalize_chunk(spawn_coords, _compute_chunk_data(spawn_coords))
+	# Queue the rest of the preload ring onto JobSystem's STREAMING lane (nearest-first from the
+	# origin). They finalize over the coming frames via _on_chunk_ready while the loading veil spins;
+	# MapRouter.await_map_ready() holds the veil + the player's frozen input until is_preload_ready().
 	for cz in range(-radius, radius + 1):
 		for cx in range(-radius, radius + 1):
 			var coords: Vector2i = Vector2i(cx, cz)
-			_finalize_chunk(coords, _compute_chunk_data(coords))
-	# The preload rings are the ground the player spawns onto and immediately explores, so drain
-	# their whole scatter queue here too (not just the terrain) — a one-off startup cost that trades
-	# a slightly longer load for no prop pop-in / streaming hitch across the immediate spawn area.
-	# Chunks streamed in later still amortise their scatter over frames as usual.
-	while not _pending_scatter.is_empty():
-		_process_scatter_queue()
-	# From here, terrain generation runs off the main thread on JobSystem's STREAMING lane.
+			if coords == spawn_coords:
+				continue
+			_preload_ring[coords] = true
+			_inflight[coords] = true
+			JobSystem.submit_streaming(_compute_chunk_data.bind(coords), _on_chunk_ready,
+				_chunk_center_dist_sq(coords, Vector2.ZERO))
 
 
 ## Cancel our in-flight streaming jobs when the map (and this manager) is freed — e.g. on a map swap
@@ -173,6 +191,22 @@ func _unload_radius() -> int:
 ## The preload-ring radius (player's Chunk Preload setting), 1 as a pre-VideoSettings fallback.
 func _preload_radius() -> int:
 	return VideoSettings.preload_radius() if VideoSettings else 1
+
+
+## True once every chunk of the initial spawn preload ring has finalized AND none of those chunks
+## still has scatter pending — i.e. the spawn surroundings (terrain, collision, props) are all in
+## place, so the loading veil can lift onto a complete scene with no pop-in. Polled by
+## MapRouter.await_map_ready() for the infinite map; chunks beyond the preload ring keep streaming
+## in after the reveal as normal. (The player is held frozen at the origin for the duration, so the
+## preload ring can't unload out from under this check.)
+func is_preload_ready() -> bool:
+	for coords: Vector2i in _preload_ring:
+		if not _chunks.has(coords):
+			return false
+	for job: Dictionary in _pending_scatter:
+		if _preload_ring.has(job.coords):
+			return false
+	return true
 
 
 static func _chunk_of(pos: Vector3) -> Vector2i:
