@@ -23,8 +23,8 @@ var _opponent_guild_color: Color = Color.WHITE
 # Panel reference so the overlay can grow when the slot machine is shown.
 var _panel: PanelContainer = null
 
-# Button row, repopulated per match by _configure_buttons() (Campaign = single Close;
-# Quickplay = Play Again / Change Guild / Back).
+# Button row, repopulated per match by _configure_buttons() — a single "Continue" everywhere
+# (back_requested), or "Back to Menu" for a LAN player-client.
 var _btn_row: HBoxContainer = null
 
 ## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the button row is a
@@ -140,23 +140,20 @@ func _build_ui() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(spacer)
 
-	# Button row — populated by _configure_buttons() once show_results() knows whether this was
-	# a Campaign match (a single "Close" that returns to the bounty board) or a Quickplay match
-	# (Play Again / Change Guild / Back).
+	# Button row — populated by _configure_buttons() in show_results() with a single "Continue"
+	# button (the host routes it back to the bracket / bounty board / menu as appropriate).
 	_btn_row = HBoxContainer.new()
 	_btn_row.add_theme_constant_override("separation", 12)
 	_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(_btn_row)
 
-## (Re)builds the post-game button row. A Tournament match never shows the Quickplay
-## Play Again / Change Guild trio. While the run continues — a win, OR a Winners-bracket loss
-## that only drops the player to the Losers side — it shows "Next Match" (advance straight to
-## the next battle) plus "Back to Bracket" (return to the bracket overview). Once the player is
-## finished (champion or eliminated), it collapses to a single "Close" that returns to the
-## bracket. A plain Campaign match shows a single "Close" button that returns to the bounty
-## board (reusing back_requested); a Quickplay match keeps the full Play Again / Change Guild /
-## Back trio.
-func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> void:
+## (Re)builds the post-game button row. Every mode now collapses to a single "Continue" button —
+## the Quickplay Play Again / Change Guild pair and the Tournament Next Match button were removed so
+## one control drives the exit everywhere. Continue always emits back_requested; the host routes it:
+## a Tournament match returns to the bracket overview (showing this match's result and the round it
+## just revealed), a Campaign match returns to the bounty board, and a Quickplay match returns to the
+## main menu. A LAN player-client keeps its own "Back to Menu" exit.
+func _configure_buttons(_is_campaign: bool, _tournament_info: Dictionary = {}) -> void:
 	for child: Node in _btn_row.get_children():
 		child.queue_free()
 
@@ -169,55 +166,11 @@ func _configure_buttons(is_campaign: bool, tournament_info: Dictionary = {}) -> 
 		_btn_row.add_child(menu_btn)
 		return
 
-	# Tournament: while the run continues (the player still has a match ahead), offer "Next Match"
-	# to advance directly and "Back to Bracket" to step back to the overview. Once they're finished
-	# (champion or eliminated) a single "Close" returns to the bracket / final standings.
-	if tournament_info.get("active", false):
-		if not tournament_info.get("is_final", false):
-			var next_btn: Button = Button.new()
-			next_btn.text = "Next Match"
-			next_btn.custom_minimum_size = Vector2(160, 36)
-			next_btn.pressed.connect(func() -> void: proceed_requested.emit())
-			_btn_row.add_child(next_btn)
-
-			var bracket_btn: Button = Button.new()
-			bracket_btn.text = "Back to Bracket"
-			bracket_btn.custom_minimum_size = Vector2(160, 36)
-			bracket_btn.pressed.connect(func() -> void: back_requested.emit())
-			_btn_row.add_child(bracket_btn)
-			return
-		var done_btn: Button = Button.new()
-		done_btn.text = "Close"
-		done_btn.custom_minimum_size = Vector2(120, 36)
-		done_btn.pressed.connect(func() -> void: back_requested.emit())
-		_btn_row.add_child(done_btn)
-		return
-
-	if is_campaign:
-		var close_btn: Button = Button.new()
-		close_btn.text = "Close"
-		close_btn.custom_minimum_size = Vector2(120, 36)
-		close_btn.pressed.connect(func() -> void: back_requested.emit())
-		_btn_row.add_child(close_btn)
-		return
-
-	var play_again_btn: Button = Button.new()
-	play_again_btn.text = "Play Again"
-	play_again_btn.custom_minimum_size = Vector2(120, 36)
-	play_again_btn.pressed.connect(func() -> void: play_again_requested.emit())
-	_btn_row.add_child(play_again_btn)
-
-	var change_guild_btn: Button = Button.new()
-	change_guild_btn.text = "Change Guild"
-	change_guild_btn.custom_minimum_size = Vector2(120, 36)
-	change_guild_btn.pressed.connect(func() -> void: change_guild_requested.emit())
-	_btn_row.add_child(change_guild_btn)
-
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	back_btn.custom_minimum_size = Vector2(100, 36)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	_btn_row.add_child(back_btn)
+	var continue_btn: Button = Button.new()
+	continue_btn.text = "Continue"
+	continue_btn.custom_minimum_size = Vector2(160, 36)
+	continue_btn.pressed.connect(func() -> void: back_requested.emit())
+	_btn_row.add_child(continue_btn)
 
 ## Builds the (initially hidden) slot machine + rewards block. Only revealed by
 ## show_results() after a Campaign victory.
@@ -325,9 +278,8 @@ func show_results(
 
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won)
 
-	# Campaign matches collapse to a single Close button (back to the bounty board); Quickplay
-	# keeps the Play Again / Change Guild / Back trio. A Tournament gauntlet swaps in "Proceed to
-	# Next Match" after a non-final win.
+	# Every mode collapses to a single "Continue" button; the host routes it back to the bracket
+	# (Tournament), the bounty board (Campaign), or the main menu (Quickplay).
 	_configure_buttons(is_campaign, tournament_info)
 
 	visible = true

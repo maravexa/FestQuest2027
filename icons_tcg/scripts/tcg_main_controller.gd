@@ -552,16 +552,12 @@ func _begin_tournament(player_deck: DeckDefinition, first_opp_deck: DeckDefiniti
 ## Builds the 8 bracket entrants: the player at seed 0, then 7 AI rivals (the pre-rolled first
 ## opponent followed by fresh rolls from the Tournament deck group). Every entrant is guaranteed
 ## a non-null deck so any of the player's matchups can actually be played.
+##
+## The pre-rolled Campaign bounty (first_opp_deck / first_profile_id — the deck whose profile art the
+## Tournament poster showed) is seated at the seed the player meets in Round 1, so the opening bracket
+## match mirrors the bounty poster exactly the way every other Campaign tier does (the poster face is
+## the first opponent you actually play).
 func _build_tournament_entrants(player_deck: DeckDefinition, first_opp_deck: DeckDefinition, first_profile_id: StringName) -> Array:
-	var entrants: Array = []
-	entrants.append({
-		"name": "You",
-		"deck": player_deck,
-		"profile_card_id": player_deck.get_profile_card_id(CardDatabase),
-		"is_player": true,
-		"eliminated": false,
-	})
-
 	var ai_decks: Array = []
 	var ai_pics: Array = []
 	if first_opp_deck != null:
@@ -585,16 +581,44 @@ func _build_tournament_entrants(player_deck: DeckDefinition, first_opp_deck: Dec
 		ai_decks.append(fallback)
 		ai_pics.append(ai_pics[0] if not ai_pics.is_empty() else &"")
 
-	for i: int in range(7):
-		var rival_deck: DeckDefinition = ai_decks[i]
-		entrants.append({
-			"name": _tournament_rival_name(rival_deck, i),
+	# Player at seed 0; the bounty (ai_decks[0]) takes the player's Round-1 opponent seed, the rest
+	# fill the remaining seeds in roll order.
+	var entrants: Array = []
+	entrants.resize(8)
+	entrants[0] = {
+		"name": "You",
+		"deck": player_deck,
+		"profile_card_id": player_deck.get_profile_card_id(CardDatabase),
+		"is_player": true,
+		"eliminated": false,
+	}
+	var first_opp_seed: int = _player_first_opponent_seed()
+	var rival_seeds: Array = [first_opp_seed]
+	for s: int in range(1, 8):
+		if s != first_opp_seed:
+			rival_seeds.append(s)
+	for j: int in range(7):
+		var seat: int = int(rival_seeds[j])
+		var rival_deck: DeckDefinition = ai_decks[j]
+		entrants[seat] = {
+			"name": _tournament_rival_name(rival_deck, j),
 			"deck": rival_deck,
-			"profile_card_id": ai_pics[i],
+			"profile_card_id": ai_pics[j],
 			"is_player": false,
 			"eliminated": false,
-		})
+		}
 	return entrants
+
+## The seed the player (seed 0) is paired against in the opening Winners-bracket round, read from
+## TournamentRun's fixed seed pairing so the bounty can be seated there. Defaults to 7 (the standard
+## 8-seed bracket pairs the top seed with the bottom seed).
+func _player_first_opponent_seed() -> int:
+	for pair: Array in TournamentRun.SEED_PAIRS:
+		if int(pair[0]) == 0:
+			return int(pair[1])
+		if int(pair[1]) == 0:
+			return int(pair[0])
+	return 7
 
 ## A short display name for a rival, derived from its deck name (stripping any "TIER -- " prefix
 ## the tiered deck files carry), falling back to a numbered "Rival".
@@ -930,18 +954,15 @@ func _on_battle_finished(result: String, action: String) -> void:
 	if _profile_bar != null:
 		_profile_bar.visible = true
 
-	# Tournament (double-elim): a forfeit leaves the run entirely. Otherwise, once the player is
-	# finished (champion or eliminated) we return to the bracket to show the final standings; while
-	# the run continues, "Next Match" launches the next battle directly and anything else steps back
-	# to the bracket overview. Handled before the generic Campaign branch since both set
-	# _campaign_mode.
+	# Tournament (double-elim): a forfeit (quitting mid-match) leaves the run entirely. Otherwise — a
+	# played-out win or loss, whether the player advanced, dropped to the Losers bracket, was
+	# eliminated, or won it all — the post-game "Continue" returns to the bracket overview. By now the
+	# reward provider has folded this match's result into the run, so the bracket reflects it and
+	# reveals the round it completed; the player launches the next match from there. Handled before
+	# the generic Campaign branch since both set _campaign_mode.
 	if _tournament_active:
 		if result == "forfeit":
 			_exit_tournament()
-		elif _tournament_run != null and _tournament_run.is_player_finished():
-			_show_tournament_bracket()
-		elif action == "proceed":
-			_begin_tournament_match()
 		else:
 			_show_tournament_bracket()
 		return
