@@ -654,6 +654,8 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	inst.set_meta(SceneAssetRegistry.CHUNK_COORDS_META, coords)
 	inst.set_meta(SceneAssetRegistry.CHUNK_ROW_META, row_index)
 	RockMeshBuilder.dress(inst, entry)
+	# Aquatic plants get their blade mesh from the shared builder (no-op for everything else).
+	AquaticMeshBuilder.dress(inst, entry)
 	# Cull range tracks the player's Render Distance so the scatter pop always hides in the fog at
 	# whatever distance is being streamed.
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)

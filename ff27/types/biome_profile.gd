@@ -64,7 +64,7 @@ extends Resource
 
 @export_group("Aquatic vegetation")
 ## Deepest water (water_level − ground) an aquatic plant may root in and still poke above.
-@export var aquatic_max_depth: float = 3.0
+@export var aquatic_max_depth: float = 1.6
 ## How far an aquatic plant's top clears the surface when fully emergent.
 @export var aquatic_emergent_height: float = 0.8
 

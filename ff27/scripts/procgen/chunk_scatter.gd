@@ -29,7 +29,10 @@ const CHUNK_CAP: int = 220
 ## Candidate-grid spacing (world units) per scatter layer, index = ZoneProfiles.LAYER_*.
 ## Vines are 0 (grown between hosts afterwards, not ground-scattered). The minerals layer
 ## (index 8) drops from 26 → 12 so its candidate grid is ~4.7× denser — "5× as many rocks".
-const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 12.0]
+## The aquatic layer (index 9) scatters reeds/cattails on shallow water beds.
+const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 12.0, 14.0]
+## How far above the water line (toward the shore) an aquatic plant may still root.
+const AQUATIC_SHORE_CLIP: float = 0.5
 ## Candidates jitter by this fraction of their grid spacing.
 const JITTER: float = 0.45
 ## Road coverage above this rejects a candidate (matches the succession MASK_MIN idea).
@@ -85,6 +88,10 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 				if RoadNetwork.path_mask_at(seed_value, x, z) > PATH_MASK_MAX:
 					continue
 				var biome: int = BiomeMap.biome_at(seed_value, x, z)
+				# Water gate: land layers never spawn underwater; the aquatic layer only in the
+				# shallow band (rooted in the bed, poking above). Pure + worker-safe.
+				if not _water_ok(seed_value, layer, biome, x, z):
+					continue
 				var entry: Dictionary = _pick_species(rng, ZoneProfiles.layer_entries(biome, layer))
 				if entry.is_empty():
 					continue
@@ -111,12 +118,31 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 ## Mature-biased growth roll (the best of two draws ≈ what the fast-forward produces),
 ## with the biome's tree_mature_chance forcing fully grown tall trees (Ancient Forest).
 static func _roll_units(rng: RandomNumberGenerator, layer: int, biome: int) -> int:
+	# Aquatic plants spawn full-grown so a rooted reed always clears the shallow water.
+	if layer == ZoneProfiles.LAYER_AQUATIC:
+		return SceneAssetRegistry.GROWTH_UNITS_MAX
 	if layer == ZoneProfiles.LAYER_TALL_TREES \
 			and rng.randf() < BiomeData.tree_mature_chance(biome):
 		return SceneAssetRegistry.GROWTH_UNITS_MAX
 	var a: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	var b: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	return maxi(a, b)
+
+
+## Water gate (pure, worker-safe). Rocks may sit on a riverbed/seabed; other land layers are kept
+## out of the water; the aquatic layer is allowed only in the shallow band (extended a little onto
+## the shore). Reads the blended BiomeMap.water_level_at — the surface the water meshes use.
+static func _water_ok(seed_value: int, layer: int, biome: int, x: float, z: float) -> bool:
+	if layer == ZoneProfiles.LAYER_MINERALS:
+		return true
+	var wl: float = BiomeMap.water_level_at(seed_value, x, z)
+	var has: bool = WaterSurface.has_water(wl)
+	if layer == ZoneProfiles.LAYER_AQUATIC:
+		if not has:
+			return false
+		var depth: float = wl - BiomeMap.surface_height_at(seed_value, x, z)
+		return depth > -AQUATIC_SHORE_CLIP and depth <= BiomeData.aquatic_max_depth(biome)
+	return not (has and BiomeMap.surface_height_at(seed_value, x, z) < wl)
 
 
 ## Weighted species pick from a layer table ({} when the table is empty) — the same

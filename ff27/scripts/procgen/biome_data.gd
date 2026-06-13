@@ -258,9 +258,10 @@ static func water_blend_weight(territory: int) -> float:
 	return float(params(territory).get("water_blend_weight", 1.0))
 
 
-## Deepest water (water_level − ground) an aquatic plant may root in for `territory`.
+## Deepest water (water_level − ground) an aquatic plant may root in for `territory`. Kept below
+## a full-grown reed's height so a rooted aquatic plant always pokes above the surface.
 static func aquatic_max_depth(territory: int) -> float:
-	return float(params(territory).get("aquatic_max_depth", 3.0))
+	return float(params(territory).get("aquatic_max_depth", 1.6))
 
 
 ## How far an aquatic plant's top clears the surface when fully emergent in `territory`.
