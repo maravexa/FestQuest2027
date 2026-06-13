@@ -5,42 +5,44 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Scorch Wave"
-description = "FIRE damage to target + all adjacent enemies."
+ability_name = "Flambe"
+description = "FIRE damage. Applies 2 Fire."
 keyword = &""
 damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 0
 elemental_chance = 100
+stack_count = 2
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Fire Rally"
-description = "All friendly Galley creatures gain +1 ATK per enemy currently on fire."
-keyword = &""
-damage_modifier = 1
-shield_modifier = 0
+ability_name = "Smokescreen"
+description = "+2 SHD. 30% chance to dodge attacks."
+keyword = &"DODGE"
+damage_modifier = 0
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
+dodge_chance = 0.3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Fire Spread"
-description = "When fire pip ticks on enemy: 25% chance to apply 1 additional pip (fire spreads)."
-keyword = &""
+ability_name = "High Heat"
+description = "Fire Resistant (half fire damage; fire stacks still apply)."
+keyword = &"HIGH_HEAT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 0
-elemental_chance = 25
-elemental_resistances = Array[int]([])
+elemental_chance = 0
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -52,11 +54,11 @@ card_class = 0
 subclass = "Fire Marshal Scorch"
 faction = 11
 living_type = 0
-hp = 8
+hp = 9
 attack = 3
 defense = 3
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

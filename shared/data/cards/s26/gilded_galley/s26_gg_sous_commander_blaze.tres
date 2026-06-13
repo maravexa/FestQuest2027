@@ -6,41 +6,42 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Blaze Strike"
-description = "FIRE damage + apply 2 fire pips."
+description = "FIRE damage. 50% chance to apply 2 Fire."
 keyword = &""
-damage_modifier = 3
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 0
-elemental_chance = 100
+elemental_chance = 50
+stack_count = 2
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Blaze Ward"
-description = "All friendly Galley creatures on fire from enemy effects: healed instead of damaged."
+ability_name = "Backdraft Guard"
+description = "+2 SHD."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 2
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 0
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Fire Intensifier"
-description = "All Galley fire pip applications deal +1 (Spicers apply extra pip)."
-keyword = &""
-damage_modifier = 1
+ability_name = "High Heat"
+description = "Fire Resistant (half fire damage; fire stacks still apply)."
+keyword = &"HIGH_HEAT"
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 0
 elemental_chance = 0
-elemental_resistances = Array[int]([])
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -52,11 +53,11 @@ card_class = 0
 subclass = "Sous Commander Blaze"
 faction = 11
 living_type = 0
-hp = 6
+hp = 7
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
@@ -64,5 +65,5 @@ unlock_source = &""
 creature_tag = &"s26_gg_sous_commander_blaze"
 art_battle = null
 art_thumbnail = null
-flavor_text = "The kitchen burns hotter under his command."
+flavor_text = "The galley burns hotter under his command."
 original_csv_id = ""
