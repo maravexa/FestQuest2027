@@ -63,6 +63,14 @@ func _ready() -> void:
 	_loading_screen = LoadingScreen.new()
 	add_child(_loading_screen)
 
+	# If the menu asked us to boot into a map or restore a save, raise the veil to FULLY OPAQUE right
+	# now — before the first frame draws — so the scene's shipped map never flashes on screen behind a
+	# fading-in veil. The matching reveal (fade_out) happens once the target map is ready, via the
+	# auto-load / boot-params paths below (which now also handle the "already on the requested map"
+	# case so the veil can never be left stuck up).
+	if OverworldBootParams.has_request() or (auto_load_on_start and FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT)):
+		_loading_screen.show_opaque()
+
 	# The map owns the spawn point now; place the persistent player there on start. Runs
 	# in _ready (before the first physics frame), so the player is positioned before it
 	# moves. The map registers itself with MapContext as it enters the tree.
@@ -110,7 +118,13 @@ func _ready() -> void:
 ## swap to a requested starting map. Reads the mailbox once per overworld boot, then clears it.
 func _apply_boot_params() -> void:
 	if not OverworldBootParams.has_request():
+		# No request — but if the veil was pre-raised, don't leave it stuck up.
+		await _lower_boot_veil()
 		return
+	# One frame so every shipped node (the default map and its WorldBuilder / ChunkManager) has
+	# finished _ready and joined its group before we inspect map readiness below. The opaque veil
+	# raised in _ready hides this frame.
+	await get_tree().process_frame
 	var requested_map: StringName = OverworldBootParams.initial_map_id
 	var load_requested: bool = OverworldBootParams.auto_load_save
 	OverworldBootParams.clear()
@@ -124,11 +138,34 @@ func _apply_boot_params() -> void:
 		var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
 		if router == null:
 			push_warning("OverworldController: boot params set but MapRouter not found.")
+			await _lower_boot_veil()
 			return
 		if router.current_map_id != requested_map:
-			# Veiled swap: fade to LOADING, do the (synchronous) load behind black, then reveal —
-			# so entering a large map (e.g. the infinite map) from the menu isn't a frozen frame.
-			router.transition_to(requested_map)
+			# Veiled swap: the load runs behind the opaque veil while the destination's world streams
+			# in off the main thread, so entering a large map (e.g. the infinite map) from the menu
+			# reads as LOADING with a live spinner, not a frozen frame.
+			await router.transition_to(requested_map)
+		else:
+			# Already on the requested map (the menu asked for the map we shipped on — e.g. "Enter the
+			# Overworld" → festival): no swap, but its world is still building behind the veil, so hold
+			# the veil until it's ready and then reveal.
+			await _lower_boot_veil()
+		return
+	# has_request() was true but nothing actionable resolved — don't leave the veil stuck up.
+	await _lower_boot_veil()
+
+
+## Reveals (fade_out) the boot veil that _ready raised, but holds it until the active map's world is
+## ready first, so we never flash a half-built world. No-op when the veil isn't up (the veiled
+## transition / save-load paths fade themselves out). Covers the "booted straight onto the shipped
+## map" and error / fall-through cases.
+func _lower_boot_veil() -> void:
+	if _loading_screen == null or not _loading_screen.is_active():
+		return
+	var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
+	if router != null:
+		await router.await_map_ready()
+	await _loading_screen.fade_out()
 
 
 ## Loads a save behind the loading veil (fade to black -> restore the world -> fade back in), so a
