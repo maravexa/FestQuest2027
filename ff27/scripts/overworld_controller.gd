@@ -31,6 +31,14 @@ var _station_menu: StationMenu = null
 var _station_open: bool = false
 var _mouse_mode_before_station: int = Input.MOUSE_MODE_CAPTURED
 
+# --- Script Forge menu ---
+# The ScriptForgeMenu (compile/decompile Scripts from code snippets) opens over the paused
+# overworld from the Dev Menu (and, later, a Script Forge terminal). Shares the station
+# CanvasLayer host — only one of these menus is ever open at a time.
+var _script_forge_menu: ScriptForgeMenu = null
+var _script_forge_open: bool = false
+var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -69,6 +77,7 @@ func _ready() -> void:
 
 	SignalBus.open_crafting_requested.connect(_open_station.bind("craft"))
 	SignalBus.open_cooking_requested.connect(_open_station.bind("cook"))
+	SignalBus.open_script_forge_requested.connect(_open_script_forge)
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	hud.bind_zone_manager(zone_manager)
@@ -194,7 +203,7 @@ func _input(event: InputEvent) -> void:
 ## Opens the crafting/cooking station menu over the paused overworld. Triggered by the
 ## station terminals and the Dev Menu via SignalBus. Built once, then reused per mode.
 func _open_station(mode: String) -> void:
-	if _station_open or _paused or _cyber_girl_open:
+	if _station_open or _script_forge_open or _paused or _cyber_girl_open:
 		return
 	_station_open = true
 
@@ -218,6 +227,34 @@ func _on_station_closed() -> void:
 	_station_open = false
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_station
+
+
+## Opens the Script Forge over the paused overworld. Triggered by the Dev Menu via SignalBus.
+## Built once, then reused. Shares the station CanvasLayer host.
+func _open_script_forge() -> void:
+	if _script_forge_open or _station_open or _paused or _cyber_girl_open:
+		return
+	_script_forge_open = true
+
+	if _script_forge_menu == null:
+		_script_forge_menu = ScriptForgeMenu.new()
+		_script_forge_menu.process_mode = Node.PROCESS_MODE_ALWAYS
+		_script_forge_menu.closed.connect(_on_script_forge_closed)
+		_station_layer.add_child(_script_forge_menu)
+
+	_mouse_mode_before_forge = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	_script_forge_menu.open()
+
+
+## Script Forge closed (Close button or Escape): unpause and restore the prior cursor mode.
+func _on_script_forge_closed() -> void:
+	if not _script_forge_open:
+		return
+	_script_forge_open = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_forge
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.

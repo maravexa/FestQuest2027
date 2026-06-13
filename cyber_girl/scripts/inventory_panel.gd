@@ -35,9 +35,16 @@ var _detail_value: Label
 var _detail_quantity: Label
 var _detail_effect: Label
 var _detail_eat_btn: Button
+var _detail_equip_btn: Button
 var _detail_panel: VBoxContainer
 var _item_count_label: Label
 var _back_btn: Button
+
+# --- 3D loadout preview (solo mode) ---
+var _preview_viewport: SubViewport
+var _preview_model: Node3D
+var _preview_title: Label
+var _loadout_label: Label
 
 # --- Trading mode nodes ---
 var _solo_content: Control
@@ -65,6 +72,7 @@ func _ready() -> void:
 	_build_ui()
 	add_to_group("inventory_panel")
 	InventoryManager.inventory_changed.connect(_refresh_list)
+	EquipmentMgr.loadout_changed.connect(_on_loadout_changed)
 	_refresh_list()
 	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
 	_apply_theme()
@@ -75,6 +83,8 @@ func _apply_theme() -> void:
 		_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	if _trade_header:
 		_trade_header.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
+	if _preview_title:
+		_preview_title.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	for btn: Button in _filter_buttons:
 		var is_active: bool = (btn == _active_filter_btn)
 		btn.add_theme_color_override("font_color",
@@ -101,13 +111,12 @@ func _build_ui() -> void:
 	anchors_preset = PRESET_FULL_RECT
 	anchor_right = 1.0
 	anchor_bottom = 1.0
+	# Keep running while the tree is paused (CyberGIRL pauses the game) so the 3D preview spins.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
-	# --- Solo content wrapper ---
+	# --- Solo content wrapper (a column that fills the panel; the rows below size to fit) ---
 	_solo_content = VBoxContainer.new()
-	_solo_content.anchors_preset = PRESET_FULL_RECT
-	_solo_content.anchor_right = 1.0
-	_solo_content.anchor_bottom = 1.0
-	_solo_content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_solo_content.add_theme_constant_override("separation", 10)
 	add_child(_solo_content)
 
 	# === HEADER ===
@@ -117,19 +126,21 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = "INVENTORY"
-	_title_label.add_theme_font_size_override("font_size", 63)
+	_title_label.add_theme_font_size_override("font_size", 42)
 	_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 
 	_gold_label = Label.new()
-	_gold_label.add_theme_font_size_override("font_size", 45)
+	_gold_label.add_theme_font_size_override("font_size", 28)
 	_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
+	_gold_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_gold_label)
 
-	# === FILTER BAR ===
-	var filter_bar: HBoxContainer = HBoxContainer.new()
-	filter_bar.add_theme_constant_override("separation", 4)
+	# === FILTER BAR \u2014 a flow container so the chips wrap to new lines instead of overflowing ===
+	var filter_bar: HFlowContainer = HFlowContainer.new()
+	filter_bar.add_theme_constant_override("h_separation", 4)
+	filter_bar.add_theme_constant_override("v_separation", 4)
 	_solo_content.add_child(filter_bar)
 
 	var filter_categories: Array = [
@@ -147,8 +158,8 @@ func _build_ui() -> void:
 	for fc: Dictionary in filter_categories:
 		var btn: Button = Button.new()
 		btn.text = fc.label
-		btn.add_theme_font_size_override("font_size", 32)
-		btn.custom_minimum_size = Vector2(202, 68)
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.custom_minimum_size = Vector2(150, 48)
 		_style_filter_button(btn, fc.category == _current_category)
 		var cat: int = fc.category
 		btn.pressed.connect(_on_filter_pressed.bind(cat, btn))
@@ -164,8 +175,9 @@ func _build_ui() -> void:
 
 	var sort_label: Label = Label.new()
 	sort_label.text = "Sort:"
-	sort_label.add_theme_font_size_override("font_size", 32)
+	sort_label.add_theme_font_size_override("font_size", 20)
 	sort_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	sort_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sort_bar.add_child(sort_label)
 
 	var sort_fields: Array = [
@@ -177,15 +189,15 @@ func _build_ui() -> void:
 	for sf: Dictionary in sort_fields:
 		var btn: Button = Button.new()
 		btn.text = sf.label + " \u25B2"
-		btn.add_theme_font_size_override("font_size", 29)
-		btn.custom_minimum_size = Vector2(180, 63)
+		btn.add_theme_font_size_override("font_size", 18)
+		btn.custom_minimum_size = Vector2(120, 42)
 		_style_sort_button(btn)
 		var field: String = sf.field
 		btn.pressed.connect(_on_sort_pressed.bind(field, btn))
 		sort_bar.add_child(btn)
 		_sort_buttons[sf.field] = btn
 
-	# === CONTENT SPLIT ===
+	# === CONTENT SPLIT: item list | detail | 3D loadout preview (fills remaining height) ===
 	var content_split: HBoxContainer = HBoxContainer.new()
 	content_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content_split.add_theme_constant_override("separation", 12)
@@ -203,10 +215,10 @@ func _build_ui() -> void:
 	_item_list_container.add_theme_constant_override("separation", 2)
 	_item_scroll.add_child(_item_list_container)
 
-	# Right: detail panel
+	# Middle: detail panel
 	var detail_scroll: ScrollContainer = ScrollContainer.new()
 	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_scroll.size_flags_stretch_ratio = 1.0
+	detail_scroll.size_flags_stretch_ratio = 1.2
 	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content_split.add_child(detail_scroll)
 
@@ -215,63 +227,66 @@ func _build_ui() -> void:
 	_detail_panel.add_theme_constant_override("separation", 8)
 	detail_scroll.add_child(_detail_panel)
 
-	var detail_bg: StyleBoxFlat = StyleBoxFlat.new()
-	detail_bg.bg_color = Color(0.08, 0.08, 0.12, 0.9)
-	detail_bg.set_corner_radius_all(4)
-	detail_bg.content_margin_top = 12
-	detail_bg.content_margin_bottom = 12
-	detail_bg.content_margin_left = 12
-	detail_bg.content_margin_right = 12
-
 	_detail_name = Label.new()
-	_detail_name.add_theme_font_size_override("font_size", 50)
+	_detail_name.add_theme_font_size_override("font_size", 30)
 	_detail_name.text = "Select an item"
+	_detail_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_panel.add_child(_detail_name)
 
 	_detail_category = Label.new()
-	_detail_category.add_theme_font_size_override("font_size", 32)
+	_detail_category.add_theme_font_size_override("font_size", 20)
 	_detail_category.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	_detail_panel.add_child(_detail_category)
 
 	_detail_rarity = Label.new()
-	_detail_rarity.add_theme_font_size_override("font_size", 32)
+	_detail_rarity.add_theme_font_size_override("font_size", 20)
 	_detail_panel.add_child(_detail_rarity)
 
-	var sep: HSeparator = HSeparator.new()
-	_detail_panel.add_child(sep)
+	_detail_panel.add_child(HSeparator.new())
 
 	_detail_description = RichTextLabel.new()
 	_detail_description.bbcode_enabled = false
 	_detail_description.fit_content = true
 	_detail_description.scroll_active = false
-	_detail_description.custom_minimum_size = Vector2(0, 135)
-	_detail_description.add_theme_font_size_override("normal_font_size", 34)
+	_detail_description.custom_minimum_size = Vector2(0, 110)
+	_detail_description.add_theme_font_size_override("normal_font_size", 20)
 	_detail_description.add_theme_color_override("default_color", Color(0.8, 0.8, 0.85))
 	_detail_panel.add_child(_detail_description)
 
 	_detail_value = Label.new()
-	_detail_value.add_theme_font_size_override("font_size", 32)
+	_detail_value.add_theme_font_size_override("font_size", 20)
 	_detail_value.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	_detail_panel.add_child(_detail_value)
 
 	_detail_quantity = Label.new()
-	_detail_quantity.add_theme_font_size_override("font_size", 32)
+	_detail_quantity.add_theme_font_size_override("font_size", 20)
 	_detail_quantity.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_detail_panel.add_child(_detail_quantity)
 
 	# Food/herb effect summary + Eat button (only meaningful for edible items).
 	_detail_effect = Label.new()
-	_detail_effect.add_theme_font_size_override("font_size", 32)
+	_detail_effect.add_theme_font_size_override("font_size", 20)
 	_detail_effect.add_theme_color_override("font_color", Color(0.5, 0.85, 0.55))
 	_detail_effect.visible = false
 	_detail_panel.add_child(_detail_effect)
 
 	_detail_eat_btn = Button.new()
 	_detail_eat_btn.text = "Eat"
-	MenuStyle.style_menu_button(_detail_eat_btn, 36, 225, 81)
+	MenuStyle.style_menu_button(_detail_eat_btn, 22, 180, 52)
 	_detail_eat_btn.visible = false
 	_detail_eat_btn.pressed.connect(_on_eat_pressed)
 	_detail_panel.add_child(_detail_eat_btn)
+
+	# Equip / Unequip button (only for wearable equipment) \u2014 toggles EquipmentMgr.
+	_detail_equip_btn = Button.new()
+	_detail_equip_btn.text = "Equip"
+	MenuStyle.style_menu_button(_detail_equip_btn, 22, 180, 52)
+	_detail_equip_btn.visible = false
+	_detail_equip_btn.pressed.connect(_on_equip_pressed)
+	_detail_panel.add_child(_detail_equip_btn)
+
+	# Right: live 3D preview of the player wearing the current loadout.
+	content_split.add_child(_build_player_preview())
 
 	# === FOOTER ===
 	var footer: HBoxContainer = HBoxContainer.new()
@@ -279,35 +294,112 @@ func _build_ui() -> void:
 	_solo_content.add_child(footer)
 
 	_item_count_label = Label.new()
-	_item_count_label.add_theme_font_size_override("font_size", 29)
+	_item_count_label.add_theme_font_size_override("font_size", 18)
 	_item_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
 	_item_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	footer.add_child(_item_count_label)
 
 	_back_btn = Button.new()
 	_back_btn.text = "Back"
-	MenuStyle.style_menu_button(_back_btn, 36, 225, 81)
+	MenuStyle.style_menu_button(_back_btn, 22, 180, 52)
 	_back_btn.pressed.connect(_on_back_pressed)
 	footer.add_child(_back_btn)
 
 	# === TRADING CONTENT (hidden by default) ===
 	_build_trading_ui()
 
-	# Apply padding to solo content
+	# Wrap the solo content in a padded margin that fills the whole panel, so it stays contained
+	# and responsive no matter the panel size (the cause of the old cropping).
 	var margin: MarginContainer = MarginContainer.new()
-	margin.anchors_preset = PRESET_FULL_RECT
-	margin.anchor_right = 1.0
-	margin.anchor_bottom = 1.0
 	margin.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
+	margin.add_theme_constant_override("margin_left", 32)
+	margin.add_theme_constant_override("margin_right", 32)
 	margin.add_theme_constant_override("margin_top", 20)
 	margin.add_theme_constant_override("margin_bottom", 20)
-
-	# Reparent solo_content under margin
 	remove_child(_solo_content)
 	margin.add_child(_solo_content)
 	add_child(margin)
+
+
+## Builds the right-hand column: a framed SubViewport rendering the player humanoid wearing the
+## current equipment loadout, plus a small equipped-slots summary. Mirrors the build-palette
+## thumbnail setup (own World3D + ambient + directional light) so the toon model reads clearly.
+func _build_player_preview() -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_stretch_ratio = 1.0
+	col.add_theme_constant_override("separation", 6)
+
+	_preview_title = Label.new()
+	_preview_title.text = "LOADOUT"
+	_preview_title.add_theme_font_size_override("font_size", 22)
+	_preview_title.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
+	_preview_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_preview_title)
+
+	var frame: PanelContainer = PanelContainer.new()
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var frame_style: StyleBoxFlat = StyleBoxFlat.new()
+	frame_style.bg_color = Color(0.04, 0.05, 0.08, 0.95)
+	frame_style.border_color = Color(0.3, 0.35, 0.5, 0.8)
+	frame_style.set_border_width_all(1)
+	frame_style.set_corner_radius_all(4)
+	frame.add_theme_stylebox_override("panel", frame_style)
+	col.add_child(frame)
+
+	var svc: SubViewportContainer = SubViewportContainer.new()
+	svc.stretch = true
+	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	svc.custom_minimum_size = Vector2(200, 300)
+	frame.add_child(svc)
+
+	_preview_viewport = SubViewport.new()
+	_preview_viewport.own_world_3d = true
+	_preview_viewport.transparent_bg = true
+	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_preview_viewport.msaa_3d = Viewport.MSAA_2X
+	svc.add_child(_preview_viewport)
+
+	var env: WorldEnvironment = WorldEnvironment.new()
+	var environment: Environment = Environment.new()
+	environment.background_mode = Environment.BG_CLEAR_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.55, 0.55, 0.62)
+	environment.ambient_light_energy = 1.0
+	env.environment = environment
+	_preview_viewport.add_child(env)
+
+	var light: DirectionalLight3D = DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-40.0, 35.0, 0.0)
+	light.light_energy = 1.2
+	_preview_viewport.add_child(light)
+
+	var cam: Camera3D = Camera3D.new()
+	cam.position = Vector3(0.0, 0.3, 3.2)
+	cam.fov = 45.0
+	cam.current = true
+	_preview_viewport.add_child(cam)
+
+	_preview_model = Node3D.new()
+	_preview_model.name = "PreviewModel"
+	PlayerAvatar.build_humanoid(_preview_model)
+	_preview_model.rotation.y = PI  # face the camera (the model's front is built toward -Z)
+	_preview_viewport.add_child(_preview_model)
+	PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
+
+	# Equipped-slots summary under the preview.
+	_loadout_label = Label.new()
+	_loadout_label.add_theme_font_size_override("font_size", 16)
+	_loadout_label.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	_loadout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_loadout_label.custom_minimum_size = Vector2(0, 48)
+	col.add_child(_loadout_label)
+	_update_loadout_label()
+
+	return col
 
 
 func _build_trading_ui() -> void:
@@ -611,6 +703,7 @@ func _update_detail_panel(item_id: String) -> void:
 		_detail_quantity.text = ""
 		_detail_effect.visible = false
 		_detail_eat_btn.visible = false
+		_detail_equip_btn.visible = false
 		return
 
 	var rarity_color: Color = ItemDatabase.get_rarity_color(item.rarity)
@@ -648,6 +741,13 @@ func _update_detail_panel(item_id: String) -> void:
 	else:
 		_detail_effect.visible = false
 		_detail_eat_btn.visible = false
+
+	# Equip / Unequip — wearable equipment only; the label reflects the current equipped state.
+	if EquipmentData.is_equipment(item_id):
+		_detail_equip_btn.visible = true
+		_detail_equip_btn.text = "Unequip" if EquipmentMgr.is_equipped(item_id) else "Equip"
+	else:
+		_detail_equip_btn.visible = false
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +806,52 @@ func _on_eat_pressed() -> void:
 	# its inventory_changed fan-out refreshes the list, and we re-render the detail panel.
 	if PlayerVitals.eat(_selected_item_id):
 		_update_detail_panel(_selected_item_id)
+
+
+## Equips or unequips the selected wearable. EquipmentMgr.loadout_changed fans back to
+## _on_loadout_changed, which re-skins the preview and refreshes the button + summary.
+func _on_equip_pressed() -> void:
+	if _selected_item_id.is_empty() or not EquipmentData.is_equipment(_selected_item_id):
+		return
+	if EquipmentMgr.is_equipped(_selected_item_id):
+		EquipmentMgr.unequip_item(_selected_item_id)
+	else:
+		EquipmentMgr.equip(_selected_item_id)
+
+
+## Re-applies the equipped loadout to the 3D preview and refreshes the summary + equip button
+## whenever EquipmentMgr changes (from this panel or elsewhere). The live overworld player listens
+## to the same signal, so equipping here also updates the character out in the world.
+func _on_loadout_changed() -> void:
+	if _preview_model != null and is_instance_valid(_preview_model):
+		PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
+	_update_loadout_label()
+	if not _selected_item_id.is_empty():
+		_update_detail_panel(_selected_item_id)
+
+
+## Rebuilds the "Worn: …" summary under the preview from the equipped slots, in slot order.
+func _update_loadout_label() -> void:
+	if _loadout_label == null:
+		return
+	var parts: Array[String] = []
+	for slot: int in [EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND, EquipmentData.Slot.HELMET,
+			EquipmentData.Slot.ARMOR, EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER]:
+		var item_id: String = EquipmentMgr.equipped_in_slot(slot)
+		if item_id.is_empty():
+			continue
+		var item: Dictionary = ItemDatabase.get_item(item_id)
+		parts.append(str(item.get("name", item_id)))
+	_loadout_label.text = "Worn: " + ", ".join(parts) if not parts.is_empty() else "Nothing equipped"
+
+
+## Slow turntable for the 3D preview. Runs while the tree is paused (process_mode = ALWAYS) and is
+## paused during trading (when the preview is hidden).
+func _process(delta: float) -> void:
+	if trading_mode:
+		return
+	if _preview_model != null and is_instance_valid(_preview_model):
+		_preview_model.rotate_y(delta * 0.6)
 
 
 func _on_back_pressed() -> void:

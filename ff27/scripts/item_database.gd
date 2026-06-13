@@ -14,7 +14,12 @@ enum Category {
 	## Herbs are "enchanted food": a class of their own. Food always grants flat health
 	## when eaten; herbs grant an effect (herb_effect). Cooking a herb into a dish carries
 	## that effect onto the meal. See RecipeDatabase / CookingManager.
-	HERB
+	HERB,
+	## Code snippets: the cyber-loot (firmware / functions / operators) compiled into Scripts
+	## at the Script Forge. Owned counts live in ScriptForge, not InventoryManager; the
+	## structured per-snippet data lives in CodeSnippet .tres via SnippetDatabase. This
+	## category exists so snippets group and label consistently wherever items are listed.
+	CODE
 }
 
 enum Rarity {
@@ -42,7 +47,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.EQUIPMENT: "Equipment",
 	Category.CURRENCY: "Currency",
 	Category.FOOD: "Food",
-	Category.HERB: "Herbs"
+	Category.HERB: "Herbs",
+	Category.CODE: "Code Snippets"
 }
 
 ## Flat health granted by eating a FOOD item, defaulted from its rarity when the item
@@ -910,6 +916,71 @@ const ITEMS: Dictionary = {
 		"rarity": Rarity.EPIC,
 		"description": "A cloak woven by the Shadow Legion. Makes the wearer harder to notice.",
 		"value": 100,
+		"stackable": false,
+		"max_stack": 1
+	},
+
+	# --- Wearable equipment (worn visibly on the overworld character; see EquipmentData) ---
+	"sword": {
+		"name": "Iron Sword",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A straight iron blade with a leather-wrapped grip. Held in the right hand.",
+		"value": 40,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"shield": {
+		"name": "Wooden Shield",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A sturdy round board with an iron boss. Carried in the left hand.",
+		"value": 35,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"helmet": {
+		"name": "Iron Helmet",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A domed iron helm with a narrow visor slit. Worn on the head.",
+		"value": 45,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"leather_armor": {
+		"name": "Leather Armor",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A hardened leather cuirass with a wide belt. Worn over the chest.",
+		"value": 50,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"maras_amulet": {
+		"name": "Mara's Amulet",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.RARE,
+		"description": "A simple blue pendant on a slender chain, said to carry Mara's blessing. Worn around the neck.",
+		"value": 80,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"hunting_bow": {
+		"name": "Hunting Bow",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A supple recurve bow of layered wood. Held in the right hand.",
+		"value": 55,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"arrow_quiver": {
+		"name": "Arrow Quiver",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A leather quiver of fletched arrows, slung across the back.",
+		"value": 30,
 		"stackable": false,
 		"max_stack": 1
 	}

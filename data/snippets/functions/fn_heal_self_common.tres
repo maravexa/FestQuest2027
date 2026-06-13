@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="CodeSnippet" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/code_snippet.gd" id="1_codesnippet"]
+
+[resource]
+script = ExtResource("1_codesnippet")
+snippet_id = &"fn_heal_self_common"
+snippet_name = "heal_self"
+snippet_class = 1
+rarity = 0
+description = "Restores the host's HP."
+function_key = &"heal_self"
+ram_cost = 2
+element = 6
+base_value = 20
+value_per_level = 10
+target_mode = "self"

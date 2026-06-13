@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="CodeSnippet" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/code_snippet.gd" id="1_codesnippet"]
+
+[resource]
+script = ExtResource("1_codesnippet")
+snippet_id = &"fn_shock_self_common"
+snippet_name = "shock_self"
+snippet_class = 1
+rarity = 0
+description = "Discharges into the host, dealing instant storm damage with splash to adjacent entities."
+function_key = &"shock_self"
+ram_cost = 3
+element = 1
+base_value = 20
+value_per_level = 10
+target_mode = "self"

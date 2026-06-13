@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="CodeSnippet" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/code_snippet.gd" id="1_codesnippet"]
+
+[resource]
+script = ExtResource("1_codesnippet")
+snippet_id = &"fn_ping_all_common"
+snippet_name = "ping_all"
+snippet_class = 1
+rarity = 0
+description = "Pings every entity in range, revealing and marking them."
+function_key = &"ping_all"
+ram_cost = 1
+element = 4
+base_value = 5
+value_per_level = 3
+target_mode = "all"

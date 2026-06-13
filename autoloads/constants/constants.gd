@@ -25,6 +25,7 @@ const BUILD_VERSION: String = "0.3.1-Alpha"
 const _Core = preload("res://autoloads/constants/core_enums.gd")
 const _TCG  = preload("res://autoloads/constants/tcg_constants.gd")
 const _OW   = preload("res://autoloads/constants/overworld_constants.gd")
+const _Script = preload("res://autoloads/constants/script_constants.gd")
 # Planned: _RPG (0.5.0), _Stock (0.6.0), _TD (0.8.0)
 
 # ---------------------------------------------------------------------------
@@ -62,6 +63,12 @@ const GearSubtype   = _OW.GearSubtype
 const DamageType    = _OW.DamageType
 const TargetType    = _OW.TargetType
 const SpecialTarget = _OW.SpecialTarget
+
+# ---------------------------------------------------------------------------
+# Scripts / Script Forge constants (re-exported from script_constants.gd)
+# ---------------------------------------------------------------------------
+const RAM_BUDGET_BY_RARITY      = _Script.RAM_BUDGET_BY_RARITY
+const OPERATOR_SLOTS_BY_RARITY  = _Script.OPERATOR_SLOTS_BY_RARITY
 
 # ---------------------------------------------------------------------------
 # Core constants (re-exported from core_enums.gd)

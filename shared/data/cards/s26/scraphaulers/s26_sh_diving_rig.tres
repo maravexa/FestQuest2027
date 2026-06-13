@@ -6,15 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Salvage Rig"
-description = "Equip to target creature: that creature gains SALVAGE for 3 turns."
-keyword = &"SALVAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+description = "+2 HP. The wearer gains RECYCLE (recycle a gear card from either graveyard to hand instead of attacking)."
+keyword = &"RECYCLE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -23,20 +16,16 @@ card_name = "Diving Rig"
 season = 1
 rarity = 1
 card_class = 2
-subclass = "Weapon"
+subclass = "Armor"
 faction = 10
 living_type = 0
-hp = 0
+hp = 2
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([&"SALVAGE"])
+keywords = Array[StringName]([&"RECYCLE"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
-unlock_source = &""
 creature_tag = &"s26_sh_diving_rig"
-art_battle = null
-art_thumbnail = null
-flavor_text = "Everything below is worth something."
-original_csv_id = ""
+flavor_text = "Everything below is worth something. The rig makes sure you can haul it up."

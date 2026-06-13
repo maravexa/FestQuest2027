@@ -15,6 +15,9 @@ var _inventory: Dictionary = {}
 func _ready() -> void:
 	add_item("gold_coin", 50)
 	add_item("health_potion", 3)
+	# Starter wearable equipment, so the new gear can be equipped and previewed out of the box.
+	for gear_id: String in EquipmentData.all_ids():
+		add_item(gear_id, 1)
 
 
 func add_item(item_id: String, quantity: int = 1) -> bool:

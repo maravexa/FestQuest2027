@@ -48,11 +48,14 @@ ShopManager="*res://autoloads/08_shop_manager.gd"
 InventoryManager="*res://ff27/scripts/inventory_manager.gd"
 CookingManager="*res://autoloads/cooking_manager.gd"
 PlayerVitals="*res://autoloads/player_vitals.gd"
+EquipmentMgr="*res://autoloads/equipment_manager.gd"
 FF27SaveManager="*res://ff27/scripts/ff27_save_manager.gd"
 IconsSaveManager="*res://icons_tcg/scripts/icons_save_manager.gd"
 StatsMgr="*res://autoloads/stats_manager.gd"
 AchievementMgr="*res://autoloads/achievement_manager.gd"
 DevTools="*res://autoloads/dev_tools.gd"
+SnippetDatabase="*res://autoloads/snippet_database.gd"
+ScriptForge="*res://autoloads/script_forge.gd"
 
 [debug]
 

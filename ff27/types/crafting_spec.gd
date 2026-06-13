@@ -1,5 +1,5 @@
 ## CraftingSpec — a blueprint unlocked from datashards, shop, or world chests.
-## Knowing a spec allows the player to craft the associated gear/hack.
+## Knowing a spec allows the player to craft the associated gear.
 class_name CraftingSpec
 extends Resource
 
@@ -8,9 +8,10 @@ extends Resource
 @export var spec_name: String = ""
 
 @export_group("Output")
-## The gear or hack produced by this spec.
+## The gear produced by this spec.
 @export var output_item_id: StringName = &""
-## "gear" or "hack"
+## "gear". (The legacy "hack" output is deprecated — cyber-spells are now player-compiled
+## Scripts built at the Script Forge from code snippets, not crafted from specs.)
 @export var output_type: String = "gear"
 
 @export_group("Requirements")

@@ -2386,8 +2386,22 @@ func _build_systems_tab() -> ScrollContainer:
 	cook_btn.pressed.connect(func() -> void: SignalBus.open_cooking_requested.emit())
 	col.add_child(cook_btn)
 
+	var forge_btn := Button.new()
+	forge_btn.text = "Open Script Forge"
+	forge_btn.add_theme_font_size_override("font_size", 16)
+	forge_btn.focus_mode = Control.FOCUS_NONE
+	forge_btn.pressed.connect(func() -> void: SignalBus.open_script_forge_requested.emit())
+	col.add_child(forge_btn)
+
+	var snippets_btn := Button.new()
+	snippets_btn.text = "Grant Sample Code Snippets"
+	snippets_btn.add_theme_font_size_override("font_size", 16)
+	snippets_btn.focus_mode = Control.FOCUS_NONE
+	snippets_btn.pressed.connect(func() -> void: ScriptForge.grant_sample_snippets())
+	col.add_child(snippets_btn)
+
 	var note := Label.new()
-	note.text = "Opens the same menu as the in-world Crafting Bench / Cooking Station.\nIn the finished game these are reached by interacting with the stations."
+	note.text = "Opens the same menu as the in-world Crafting Bench / Cooking Station.\nIn the finished game these are reached by interacting with the stations.\nScript Forge compiles code snippets (datashard loot) into Scripts."
 	note.add_theme_font_size_override("font_size", 12)
 	note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
 	col.add_child(note)

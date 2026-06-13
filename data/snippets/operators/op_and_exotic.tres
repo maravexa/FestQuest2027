@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="CodeSnippet" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/code_snippet.gd" id="1_codesnippet"]
+
+[resource]
+script = ExtResource("1_codesnippet")
+snippet_id = &"op_and_exotic"
+snippet_name = "AND"
+snippet_class = 2
+rarity = 3
+description = "AND — adds a function whose RAM is summed into the total; both functions run in sequence."
+operator_kind = 0
