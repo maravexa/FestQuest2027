@@ -113,7 +113,7 @@ drawn at, so swimming lines up with what's rendered:
   different `HEIGHT_SCALE`'d vertical space, so it carries its own calibrated water line — only
   the Bog floods today). `WorldBuilder._build_water()` lays the festival water mesh (under the
   `TerrainGenerator`, so it's non-deletable terrain dressing) using the shared `WaterSurface`
-  material — the finite-map counterpart of `ChunkManager._build_water`.
+  material — the finite-map counterpart of `ChunkManager`'s per-chunk water build.
 
 Each physics frame `PlayerController._evaluate_water()` samples the surface and the ground under
 the player and classifies the contact by the water-column depth (surface − ground):
@@ -168,7 +168,8 @@ row click cycles the setting; "Reset to Defaults" and "Back" footer. Settings + 
   range scales off it (`VideoSettings.cull_range`) so the cull boundary stays inside the loaded ring
   and the pop hides in the fog. Read live by `ChunkManager`.
 - **Chunk Preload** (0–4 rings) — how many chunk rings build synchronously in `ChunkManager._ready`
-  (an optimization-testing knob; only terrain meshes are prebuilt, not scatter).
+  (an optimization-testing knob). These rings are built on the main thread *before* the background
+  generation worker starts, which also warms the procgen caches the worker then reads lock-free.
 - **Clouds** / **Weather** — toggle `SkyClouds` / `WeatherSystem` live (they connect to
   `VideoSettings.changed`).
 - **Shadow Quality** (Off / Low / High) — the sun `DirectionalLight3D`'s shadow (split count +
@@ -506,7 +507,7 @@ generic villagers and horses wander; hand-placed and special/quest NPCs stay put
 **`Horse`** (`ff27/scripts/horse.gd`, `horse.tscn`) is a simple rideable mount: a horizontal capsule
 body on four cylinder legs (built in code, like the player's humanoid). Riderless, it wanders via a
 `WanderMover`. Walk up and press **interact (E)** to mount — the `PlayerController` takes over and
-rides on its back at **2× the player's normal move speed (3× sprinting)**, seating the horse on the
+rides on its back at **2× the player's normal move speed (6× sprinting — a fast gallop)**, seating the horse on the
 ground under the rider each physics frame (turned **180° from the rider's heading** in
 `set_ridden_transform`, since the model's head is built toward −Z while the rider faces +Z — so a
 mounted horse gallops head-first in the direction of travel) and lifting the rider model onto the back. Pressing E
@@ -613,14 +614,23 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   content, but the return portal routes back to the infinite map).
 - **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks (24×24 quads) stream in a
   ring around the player whose radius is the player's **Render Distance** (`VideoSettings`,
-  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Streaming is amortised**: a chunk's terrain
-  mesh + collision (and water/portals/ambient creatures) build up front when the chunk loads
-  (one terrain chunk/frame), but its ~200-instance scatter is enqueued and spawned across frames
-  (`SCATTER_PER_FRAME`) — so streaming a chunk in no longer hitches (the previous all-in-one-frame
-  spawn was the load lag). The **Chunk Preload** setting controls how many rings build
-  synchronously in `_ready`. The scatter **cull range scales with Render Distance** so the cull
-  boundary stays inside the loaded ring. Heights are
-  sampled with a one-vertex margin so border normals match the neighbour chunk exactly.
+  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Generation runs on a background thread.** A
+  chunk's heavy work — height sampling, the ground mesh arrays, the heightmap-collision data, the
+  water mesh arrays and its deterministic scatter rows — is pure data, so it is computed on a single
+  worker thread (`_worker_loop` → `_compute_chunk_data`); the main thread only **finalizes** a
+  completed chunk: it creates the nodes, assigns the prebuilt mesh + a cheap **`HeightMapShape3D`**
+  collision (the regular vertex grid, scaled to cell size — far cheaper than baking a trimesh), and
+  builds the scene-instancing passes (water/portals/structures/ambient creatures). Finalize is
+  budgeted (`FINALIZE_BUDGET_MS`) so a backlog from fast travel is worked off over a few frames, and
+  the ~200-instance scatter is still spawned across frames (`SCATTER_PER_FRAME`). This removes the
+  old per-chunk synchronous spike (the previous path sampled, committed the mesh AND baked a trimesh
+  collision on the main thread, one chunk/frame — the load lag). Missing chunks are requested with a
+  **predictive prefetch**: prioritised by distance to a point ahead of the player along their heading
+  (`PREFETCH_LOOKAHEAD`), bounded by `MAX_INFLIGHT`, so ground in the direction of travel is ready
+  before arrival (matters at horse-gallop speed). The worker is warmed by the synchronous preload
+  (see **Chunk Preload**) and stopped cleanly in `_exit_tree` on a map swap. The scatter **cull range
+  scales with Render Distance** so the cull boundary stays inside the loaded ring. Heights are sampled
+  with a one-vertex margin so border normals match the neighbour chunk exactly.
 - **Ambient creatures**: each chunk also scatters a couple of wandering villagers and the
   occasional rideable **horse** on flat traversable dry ground off the roads, so the endless map
   is peopled across **all biomes**. They roam via `WanderMover` and freeze when far from the
@@ -652,7 +662,7 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   are the paths between the structures** (and the chunk ground paints brown along every road).
   Built inline like portals, regenerated deterministically on revisit (not persisted), scaled up
   and culled at a longer range so they read as landmarks across the open terrain.
-- **Per-biome surface water** (`ChunkManager._build_water`): each chunk lays a translucent
+- **Per-biome surface water** (`ChunkManager._compute_water_arrays` / `_apply_water`): each chunk lays a translucent
   water mesh over ground quads whose biome has a `water_level` (BiomeData) and whose terrain
   dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
   desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; **Ocean =
