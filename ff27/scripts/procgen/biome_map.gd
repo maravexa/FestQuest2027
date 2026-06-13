@@ -15,28 +15,31 @@
 ##                        blend_hardness (BiomeData) sharpens its falloff: soft biomes
 ##                        (Meadow, Bog) melt into neighbours over the whole kernel
 ##                        radius, hard ones (City, Badlands) snap over a few units.
-##   height_at()        — Σ weight × (biome base_height + fbm × biome amplitude),
-##                        with each biome's hill_frequency scaling the noise — flats
-##                        stay flat, mountains get mountains.
+##   height_at()        — Σ weight × (biome base_height + fbm × biome slope), with each
+##                        biome's hill_frequency scaling the noise — flats stay flat,
+##                        mountains get mountains, and the base-height gap between two
+##                        biomes ramps smoothly across their wide blended border.
 ##   ground_color_at()  — the weight-blended biome ground colour (pre slope/snow
 ##                        treatment, which the chunk mesh builder applies).
 class_name BiomeMap
 
-## Average biome blob size in world units (cellular cell size = 1 / frequency). Sized so
-## each biome is ~5× larger than the original 380u cells, so the player spends much longer
-## crossing a single biome. WARP_AMPLITUDE and BLEND_SAMPLE_SPACING scale up with it so the
-## organic coastlines and border feathering stay proportional at the new scale.
-const REGION_FREQUENCY: float = 1.0 / 1900.0
+## Average biome blob size in world units (cellular cell size = 1 / frequency). Sized so each biome
+## is large enough that the player spends a long time crossing a single one — doubled again to
+## ~3800u (was 1900u) in the "biomes 2× larger" pass. WARP_AMPLITUDE and BLEND_SAMPLE_SPACING scale
+## up with it so the organic coastlines and border feathering stay proportional at the new scale.
+const REGION_FREQUENCY: float = 1.0 / 3800.0
 ## Domain warp bends the cell borders into organic coastlines instead of straight
 ## Voronoi walls. Scaled with the cell size (≈0.29 × cell) to keep borders equally wavy.
-const WARP_AMPLITUDE: float = 550.0
-## Radius of the 3×3 blend kernel — the widest a soft biome border can feather. Widened
-## with the larger cells so soft biomes still melt over a visible band, not a hard seam.
-const BLEND_SAMPLE_SPACING: float = 60.0
+const WARP_AMPLITUDE: float = 1100.0
+## Radius of the 3×3 blend kernel — the widest a soft biome border can feather. Widened ~5× (was
+## 60u) in the "much wider blending" pass so neighbouring biomes melt — colour AND elevation — over
+## a broad band rather than a narrow seam: standing at a border, the paint gradients and the
+## height ramp between the two biomes now span hundreds of units instead of tens.
+const BLEND_SAMPLE_SPACING: float = 300.0
 ## Base frequency of the shared hill noise (each biome scales it by hill_frequency). Lowered
-## from 0.004 so hill features are broader and the slopes between them are gentler — part of the
-## "smoother terrain, slopes at least half as extreme" pass (paired with the halved per-biome
-## height_amplitude in BiomeData and the softer fractal_gain below).
+## from 0.004 so hill features are broader and the slopes between them are gentler — keeps the
+## per-biome `slope` (hilliness) readable without aliasing into single-vertex spikes (paired with
+## the softer fractal_gain below).
 const HILL_FREQUENCY: float = 0.003
 ## How strongly blend_hardness sharpens a biome's border falloff (weight exponent).
 const HARDNESS_EXPONENT_SPAN: float = 5.0
@@ -166,8 +169,9 @@ static func biome_weights_at(seed_value: int, x: float, z: float) -> Dictionary:
 
 
 ## Terrain height at (x, z): the flat plane deformed per biome — each contributing
-## biome adds (base_height + fbm × height_amplitude) at its own hill_frequency, mixed
-## by the blend weights. Mostly-flat biomes stay flat right up to a mountain border.
+## biome adds (base_height + fbm × slope) at its own hill_frequency, mixed by the blend
+## weights. Mostly-flat biomes stay flat, and the base-height gap to a neighbour ramps
+## smoothly across the wide blended border.
 static func height_at(seed_value: int, x: float, z: float) -> float:
 	var weights: Dictionary = biome_weights_at(seed_value, x, z)
 	return _height_for_weights(seed_value, x, z, weights)
@@ -186,7 +190,10 @@ static func _height_for_weights(seed_value: int, x: float, z: float, weights: Di
 		var p: Dictionary = BiomeData.params(b)
 		var hf: float = float(p.get("hill_frequency", 1.0))
 		var n: float = _hill_noise.get_noise_2d(x * hf, z * hf)
-		h += float(weights[b]) * (float(p.get("base_height", 5.0)) * base_scale + n * float(p.get("height_amplitude", 10.0)) * amp_scale)
+		# base_height (the biome's "height") sets where it sits; slope is its hilliness about that
+		# baseline. Blending both by the wide kernel weights turns a base-height difference between
+		# two biomes into a smooth elevation ramp across their (now broad) shared border.
+		h += float(weights[b]) * (float(p.get("base_height", 5.0)) * base_scale + n * float(p.get("slope", 10.0)) * amp_scale)
 	return h
 
 

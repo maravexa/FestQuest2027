@@ -45,12 +45,14 @@ const SHADOW_LABELS: Array[String] = ["Off", "Low", "High"]
 
 ## The settings and their shipped defaults. Defaults match the pre-existing behaviour, so a
 ## first run with no saved file behaves exactly as before (clouds + weather on, shadows off,
-## render distance 2 / preload 1 = the old ChunkManager constants).
+## render distance 2). Preload defaults to 2 so the whole initial render ring (terrain AND its
+## scatter) is built synchronously at spawn — the player no longer watches the immediate chunks
+## stream in (and pop their props) while first exploring.
 const DEFAULTS: Dictionary = {
 	"resolution_index": 2,   # 1920×1080
 	"fullscreen": false,
 	"render_distance": 2,
-	"preload_radius": 1,
+	"preload_radius": 2,
 	"clouds": true,
 	"weather": true,
 	"shadow_quality": 0,     # Off

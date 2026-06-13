@@ -50,6 +50,42 @@ const LAYER_NAMES: Array[String] = [
 ## its asset id is this marker rather than a SceneAssetRegistry entry.
 const VINE_SPECIES: StringName = &"vine"
 
+## ── Structures ────────────────────────────────────────────────────────────────────
+##
+## Each biome carries a STRUCTURES table (alongside its vegetation layers) listing which landmark
+## buildings may spawn in it and their relative weights. The infinite map (ChunkManager) drops one
+## of a biome's structures at each road waypoint that rolls one — so structures land in their own
+## biome, and the road web that links waypoints already runs between them as roads. The buildings
+## are the festival map's existing guild-HQ scenes, reused here as wilderness landmarks.
+const STRUCTURE_CATALOG: Array[Dictionary] = [
+	{"id": &"guild_office", "name": "Guild Office", "scene": "res://ff27/scenes/buildings/guild_office.tscn"},
+	{"id": &"imperial_palace", "name": "Imperial Palace", "scene": "res://ff27/scenes/buildings/imperial_palace.tscn"},
+	{"id": &"mages_spire", "name": "Mage's Spire", "scene": "res://ff27/scenes/buildings/mages_spire.tscn"},
+	{"id": &"gourmet_hall", "name": "Gourmet Hall", "scene": "res://ff27/scenes/buildings/gourmet_hall.tscn"},
+	{"id": &"bards_amphitheater", "name": "Bard's Amphitheater", "scene": "res://ff27/scenes/buildings/bards_amphitheater.tscn"},
+	{"id": &"trashfighter_outpost", "name": "Trashfighter Outpost", "scene": "res://ff27/scenes/buildings/trashfighter_outpost.tscn"},
+]
+
+
+## One structure entry for a biome's structures table.
+static func _structure(structure_id: StringName, weight: float) -> Dictionary:
+	return {"structure_id": structure_id, "weight": weight}
+
+
+## The default structures table per biome — which landmarks belong in each biome by theme.
+static func _default_structures() -> Dictionary:
+	return {
+		ZoneData.Territory.PINEFROST_MOUNTAIN: [_structure(&"mages_spire", 1.0), _structure(&"guild_office", 0.6)],
+		ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: [_structure(&"trashfighter_outpost", 1.0), _structure(&"guild_office", 0.6)],
+		ZoneData.Territory.MURKWATER_MARSH: [_structure(&"guild_office", 1.0)],
+		ZoneData.Territory.THE_CAPITOL: [_structure(&"imperial_palace", 1.0), _structure(&"guild_office", 0.8)],
+		ZoneData.Territory.PARKING_LOT: [_structure(&"trashfighter_outpost", 1.0)],
+		ZoneData.Territory.ANCIENT_FOREST: [_structure(&"mages_spire", 1.0), _structure(&"bards_amphitheater", 0.7)],
+		ZoneData.Territory.DESERT: [_structure(&"guild_office", 1.0)],
+		ZoneData.Territory.TUNDRA: [_structure(&"guild_office", 1.0)],
+		ZoneData.Territory.MEADOW: [_structure(&"gourmet_hall", 1.0), _structure(&"bards_amphitheater", 0.7), _structure(&"guild_office", 0.6)],
+	}
+
 ## The per-map runtime store (territory int -> profile Dictionary) and whether the Zone
 ## tab has actually edited it. Static so the data survives the editor UI being rebuilt;
 ## cleared by BuildModeController on a map swap.
@@ -84,6 +120,15 @@ static func _profile(fog_tint_color: Color, fog_density: float, layer_map: Dicti
 ## reproduce the old DayNightCycle ZONE_FOG_TINTS / ZONE_FOG_DENSITY_SCALE constants
 ## (unlisted territories had a baseline 1.0 density scale).
 static func defaults() -> Dictionary:
+	var profiles: Dictionary = _build_default_profiles()
+	# Attach each biome's structures table to its profile (kept beside the vegetation layers).
+	var structures_by_biome: Dictionary = _default_structures()
+	for territory: int in profiles:
+		profiles[territory]["structures"] = structures_by_biome.get(territory, [])
+	return profiles
+
+
+static func _build_default_profiles() -> Dictionary:
 	return {
 		ZoneData.Territory.PINEFROST_MOUNTAIN: _profile(Color(0.6, 0.7, 0.9), 0.5, {
 			LAYER_TALL_TREES: [_entry(&"tree_pine", 1.0, 0.75, 0.3)],
@@ -343,6 +388,45 @@ static func layer_entries(territory: int, layer: int) -> Array:
 	return layers[layer]
 
 
+## The structures table for `territory` (an empty Array when it has none) — a list of
+## {structure_id, weight} entries the infinite map draws its biome landmarks from.
+static func structures(territory: int) -> Array:
+	return profile_for(territory).get("structures", [])
+
+
+## The scene path for a structure id (or "" when unknown).
+static func structure_scene(structure_id: StringName) -> String:
+	for entry: Dictionary in STRUCTURE_CATALOG:
+		if StringName(entry.get("id", &"")) == structure_id:
+			return String(entry.get("scene", ""))
+	return ""
+
+
+## The display name for a structure id (falls back to the id itself).
+static func structure_name(structure_id: StringName) -> String:
+	for entry: Dictionary in STRUCTURE_CATALOG:
+		if StringName(entry.get("id", &"")) == structure_id:
+			return String(entry.get("name", structure_id))
+	return String(structure_id)
+
+
+## Picks one structure id from `entries` ({structure_id, weight}) given a 0–1 roll, weighted by
+## each entry's weight. Returns &"" for an empty table.
+static func pick_structure(entries: Array, roll01: float) -> StringName:
+	var total: float = 0.0
+	for entry: Dictionary in entries:
+		total += maxf(0.0, float(entry.get("weight", 1.0)))
+	if total <= 0.0:
+		return &""
+	var target: float = clampf(roll01, 0.0, 0.9999) * total
+	var acc: float = 0.0
+	for entry: Dictionary in entries:
+		acc += maxf(0.0, float(entry.get("weight", 1.0)))
+		if target < acc:
+			return StringName(entry.get("structure_id", &""))
+	return StringName(entries[entries.size() - 1].get("structure_id", &""))
+
+
 ## Flags the store as edited so it persists with the next "Save to Core". Called by the
 ## Zone tab after any mutation of active().
 static func mark_edited() -> void:
@@ -390,10 +474,17 @@ static func serialize_json(profiles: Dictionary) -> Dictionary:
 					"cluster": float(entry.get("cluster", 0.5)),
 				})
 			layers_out.append(entries_out)
+		var structures_out: Array = []
+		for structure_entry: Dictionary in profile.get("structures", []):
+			structures_out.append({
+				"structure_id": String(structure_entry.get("structure_id", "")),
+				"weight": float(structure_entry.get("weight", 1.0)),
+			})
 		out[str(territory)] = {
 			"fog_tint": [tint.r, tint.g, tint.b],
 			"fog_density_scale": float(profile.get("fog_density_scale", 1.0)),
 			"layers": layers_out,
+			"structures": structures_out,
 		}
 	return out
 
@@ -420,9 +511,17 @@ static func deserialize_json(data: Dictionary) -> Dictionary:
 					float(entry_data.get("density", 0.5)),
 					float(entry_data.get("cluster", 0.5))))
 			layers[i] = entries
+		var structures_in: Array = []
+		for structure_data: Variant in profile_data.get("structures", []):
+			if not (structure_data is Dictionary):
+				continue
+			structures_in.append(_structure(
+				StringName(str(structure_data.get("structure_id", ""))),
+				float(structure_data.get("weight", 1.0))))
 		out[int(str(key))] = {
 			"fog_tint": Color(float(tint_arr[0]), float(tint_arr[1]), float(tint_arr[2])) if tint_arr.size() >= 3 else Color(1, 1, 1),
 			"fog_density_scale": float(profile_data.get("fog_density_scale", 1.0)),
 			"layers": layers,
+			"structures": structures_in,
 		}
 	return out

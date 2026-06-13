@@ -47,13 +47,16 @@ const VINE_HOST_REACH: float = 18.0
 
 ## Ground colour treatment (mirrors the finite map's paint pass).
 const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
-## Lowered from 70 to track the halved biome height_amplitudes (smoother-terrain pass) — the
-## Frost Mountains now peak ~30% lower, so the snow line drops with them to keep alpine caps.
-const SNOW_START: float = 50.0
-const SNOW_SPAN: float = 20.0
+## Snow line, raised to track the re-tiered base heights: the Frost Mountains now sit at base 60
+## (towering over the highlands' 36), so the line sits above the highlands' reach and caps only the
+## true mountains.
+const SNOW_START: float = 58.0
+const SNOW_SPAN: float = 22.0
 const ROCK_COLOR: Color = Color(0.45, 0.43, 0.4)
-const PATH_COLOR: Color = Color(0.55, 0.45, 0.3)
-const PATH_PAINT_STRENGTH: float = 0.85
+## Roads paint the terrain a clear dirt brown (the "paint the terrain brown where the path is"
+## road treatment); strong blend so the road reads plainly against any biome's ground colour.
+const PATH_COLOR: Color = Color(0.42, 0.3, 0.18)
+const PATH_PAINT_STRENGTH: float = 0.9
 
 const TERRAIN_MATERIAL: Material = preload("res://ff27/materials/toon_terrain.tres")
 const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
@@ -63,6 +66,15 @@ const HORSE_SCENE: PackedScene = preload("res://ff27/scenes/npc/horse.tscn")
 
 ## Ambient creatures (wandering NPCs + horses) are scattered into every chunk, so the endless map
 ## is populated in all biomes. Kept sparse and bounded per chunk (few instances, distance-culled).
+## Biome structures (landmark buildings) — at most one spawns at each road waypoint that rolls one
+## (RoadNetwork.structure_in_region), so they land in their own biome and the road web that links
+## waypoints runs between them as roads. Scaled up to read as a landmark and culled at a longer
+## range than scatter so they stay visible across the open terrain. Built inline like portals (a
+## handful per chunk at most), regenerated deterministically on revisit (not persisted, like portals).
+const STRUCTURE_SCALE: float = 4.0
+const STRUCTURE_SINK: float = 0.3            # seat the base slightly into the ground
+const STRUCTURE_CULL_MULT: float = 2.2       # landmarks stay visible further out than scatter
+
 const CREATURE_MARGIN: float = 16.0           # keep creatures clear of the chunk edge
 const MAX_NPCS_PER_CHUNK: int = 2
 const HORSE_CHANCE: float = 0.3               # at most one horse per chunk, this often
@@ -98,6 +110,12 @@ func _ready() -> void:
 	for cz in range(-radius, radius + 1):
 		for cx in range(-radius, radius + 1):
 			_build_chunk(Vector2i(cx, cz))
+	# The preload rings are the ground the player spawns onto and immediately explores, so drain
+	# their whole scatter queue here too (not just the terrain) — a one-off startup cost that trades
+	# a slightly longer load for no prop pop-in / streaming hitch across the immediate spawn area.
+	# Chunks streamed in later still amortise their scatter over frames as usual.
+	while not _pending_scatter.is_empty():
+		_process_scatter_queue()
 
 
 func _physics_process(_delta: float) -> void:
@@ -182,6 +200,7 @@ func _build_chunk(coords: Vector2i) -> void:
 	# per-chunk spawn spike.
 	_build_terrain(chunk, coords)
 	_build_portals(chunk, coords)
+	_build_structures(chunk, coords)
 	_build_creatures(chunk, coords)
 	_enqueue_scatter(chunk, coords)
 
@@ -530,6 +549,54 @@ func _build_portals(chunk: Node3D, coords: Vector2i) -> void:
 			chunk.add_child(portal)
 			portal.position = Vector3(pos.x,
 				BiomeMap.height_at(seed_value, pos.x, pos.y) + GROUND_CLEARANCE, pos.y)
+
+
+# ── Biome structures (landmark buildings, linked by the road web) ──────────────────
+
+## Drops a biome's landmark structure at any road waypoint that rolls one and lands inside this
+## chunk. Mirrors _build_portals' region-neighbourhood scan + inside-bounds ownership test so each
+## structure belongs to exactly one chunk. The structure type is drawn (weighted) from the
+## structures table of the biome AT the waypoint, so it always suits its surroundings; the road
+## network already connects waypoint to waypoint, so the roads run between the structures.
+func _build_structures(chunk: Node3D, coords: Vector2i) -> void:
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var center_region: Vector2i = RoadNetwork.region_of(origin_x + CHUNK_SIZE * 0.5, origin_z + CHUNK_SIZE * 0.5)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var rx: int = center_region.x + dx
+			var rz: int = center_region.y + dz
+			var pos: Vector2 = RoadNetwork.structure_in_region(seed_value, rx, rz)
+			if pos == Vector2.INF:
+				continue
+			if pos.x < origin_x or pos.x >= origin_x + CHUNK_SIZE \
+					or pos.y < origin_z or pos.y >= origin_z + CHUNK_SIZE:
+				continue
+			var biome: int = BiomeMap.biome_at(seed_value, pos.x, pos.y)
+			var table: Array = ZoneProfiles.structures(biome)
+			if table.is_empty():
+				continue
+			var h: float = BiomeMap.height_at(seed_value, pos.x, pos.y)
+			# Never drop a building into a biome's surface water.
+			if BiomeData.has_water(biome) and h < BiomeData.water_level(biome) * BiomeMap.active_base_scale():
+				continue
+			var structure_id: StringName = ZoneProfiles.pick_structure(table, RoadNetwork.structure_pick01(seed_value, rx, rz))
+			var scene_path: String = ZoneProfiles.structure_scene(structure_id)
+			if scene_path == "":
+				continue
+			var scene: PackedScene = _load_scene(scene_path)
+			if scene == null:
+				continue
+			var inst: Node3D = scene.instantiate() as Node3D
+			if inst == null:
+				continue
+			inst.position = Vector3(pos.x, h - STRUCTURE_SINK, pos.y)
+			inst.rotation.y = RoadNetwork.structure_angle(seed_value, rx, rz)
+			inst.scale = Vector3.ONE * STRUCTURE_SCALE
+			inst.add_to_group(ProfilerGroups.BUILDINGS)
+			WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range() * STRUCTURE_CULL_MULT, WorldBuilder.VEG_VISIBILITY_MARGIN)
+			VideoSettings.apply_object_shadows_to(inst)
+			chunk.add_child(inst)
 
 
 # ── Ambient creatures (wandering NPCs + horses, all biomes) ────────────────────────

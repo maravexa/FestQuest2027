@@ -186,9 +186,13 @@ func on_dismounted() -> void:
 
 ## Seats the (ridden) horse on the ground under the rider, facing the rider's heading. Called each
 ## physics frame by the PlayerController while mounted.
+##
+## The model is built with its head toward -Z (its natural "forward"), but the rider faces +Z while
+## seated, so a ridden horse is turned 180° from the rider's heading to keep it galloping head-first
+## in the direction of travel rather than backing along.
 func set_ridden_transform(ground_pos: Vector3, yaw: float) -> void:
 	global_position = ground_pos
-	rotation.y = yaw
+	rotation.y = yaw + PI
 
 
 ## Reparents to `new_parent`, preserving the world transform. No-op when already there or invalid.

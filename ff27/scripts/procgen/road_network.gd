@@ -27,12 +27,21 @@ const PORTAL_MIN_FROM_ORIGIN: float = 200.0
 ## How far the portal stands from its region's waypoint (off the road itself).
 const PORTAL_OFFSET: float = 36.0
 
+## Chance a region carries a biome structure, and the keep-out around the spawn. A structure sits
+## AT the region's road waypoint, so the road web that links waypoints already runs between
+## structures — the roads ARE the paths between the structures (ChunkManager reads this).
+const STRUCTURE_CHANCE: float = 0.5
+const STRUCTURE_MIN_FROM_ORIGIN: float = 140.0
+
 const _SALT_WAYPOINT_X: int = 11
 const _SALT_WAYPOINT_Z: int = 12
 const _SALT_LINK_EAST: int = 13
 const _SALT_LINK_SOUTH: int = 14
 const _SALT_PORTAL: int = 15
 const _SALT_PORTAL_ANGLE: int = 16
+const _SALT_STRUCTURE: int = 17
+const _SALT_STRUCTURE_PICK: int = 18
+const _SALT_STRUCTURE_ANGLE: int = 19
 
 
 ## Deterministic 0–1 hash of (seed, region, salt) — the whole network derives from it.
@@ -109,6 +118,28 @@ static func portal_in_region(seed_value: int, rx: int, rz: int) -> Vector2:
 	if pos.length() < PORTAL_MIN_FROM_ORIGIN:
 		return Vector2.INF
 	return pos
+
+
+## The region's structure position in world XZ (its road waypoint, so it lands on the road web),
+## or Vector2.INF when the region carries none (failed the chance roll, or too close to spawn).
+static func structure_in_region(seed_value: int, rx: int, rz: int) -> Vector2:
+	if _hash01(seed_value, rx, rz, _SALT_STRUCTURE) >= STRUCTURE_CHANCE:
+		return Vector2.INF
+	var pos: Vector2 = waypoint(seed_value, rx, rz)
+	if pos.length() < STRUCTURE_MIN_FROM_ORIGIN:
+		return Vector2.INF
+	return pos
+
+
+## A deterministic 0–1 value used to pick WHICH structure (from the biome's structure table) the
+## region's structure is, weighted by the entries' weights.
+static func structure_pick01(seed_value: int, rx: int, rz: int) -> float:
+	return _hash01(seed_value, rx, rz, _SALT_STRUCTURE_PICK)
+
+
+## A deterministic facing (radians) for the region's structure.
+static func structure_angle(seed_value: int, rx: int, rz: int) -> float:
+	return _hash01(seed_value, rx, rz, _SALT_STRUCTURE_ANGLE) * TAU
 
 
 ## A stable non-negative dungeon index for the region — the portal's dungeon id is

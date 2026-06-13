@@ -3,17 +3,24 @@
 ## ZoneData.Territory, so the biome map, fog, zone profiles (vegetation + minerals
 ## spawn tables) and the zone HUD all speak one vocabulary.
 ##
-## NOTE: every biome's height_amplitude was halved (and base_height eased toward the world
-## mean) in the "smoother terrain / slopes at least half as extreme" pass — see BiomeMap's
-## HILL_FREQUENCY + fractal_gain, tuned together. To make the world hillier again, scale these
-## back up rather than re-introducing high-frequency noise.
+## Each biome shapes the terrain with TWO independent variables:
+##   • base_height — the biome's baseline elevation (its "height"). This is what makes one biome
+##     sit higher than its neighbours: the mountains tower over the highlands, which sit over the
+##     forest, the meadows, and finally the bog (the lowest). Standing on a mountain and looking
+##     out, the elevation drop to an adjacent biome IS the difference in their base heights.
+##   • slope — how hilly the biome is (the amplitude of its hill noise). High slope = dramatic
+##     crags; low slope = a near-flat plain at the biome's base height. (This is the variable the
+##     old `height_amplitude` controlled; it was renamed to `slope` to name the two axes clearly.)
+## `hill_frequency` still tunes the noise scale (broad rolling vs. tight crags).
+##
+## BiomeMap blends both across biome borders, so the base-height difference becomes a smooth
+## elevation ramp between biomes (widened in the wider-blending pass) rather than a cliff.
 ##
 ## What lives here (and what doesn't):
-##   • Terrain painting/shaping for the infinite biome map — base_height,
-##     height_amplitude (how strongly this biome deforms the flat plane),
-##     hill_frequency (broad rolling vs. tight crags), ground_color, and
-##     blend_hardness (0 = melts gently into neighbours, 1 = abrupt border) used by
-##     BiomeMap for both colour and height blending.
+##   • Terrain painting/shaping for the infinite biome map — base_height (baseline elevation),
+##     slope (how strongly this biome's hill noise deforms the plane), hill_frequency (broad
+##     rolling vs. tight crags), ground_color, and blend_hardness (0 = melts gently into
+##     neighbours, 1 = abrupt border) used by BiomeMap for both colour and height blending.
 ##   • roster_weight — how much of the infinite world the biome claims.
 ##   • grape_item — which grape variety this biome's vines bear (VineSystem reads it).
 ##   • urban — City-style biomes scatter sparse urban props instead of woodland.
@@ -27,85 +34,87 @@ class_name BiomeData
 const DEFAULT_GRAPE: StringName = &"wild_grapes"
 
 const BIOMES: Dictionary = {
-	# Badlands (was the Parking Lot): cracked flats, hard border against neighbours.
+	# Badlands (was the Parking Lot): cracked flats, low-lying, hard border against neighbours.
 	ZoneData.Territory.PARKING_LOT: {
 		"blend_hardness": 0.8,
-		"base_height": 4.0, "height_amplitude": 6.0, "hill_frequency": 1.2,
+		"base_height": 8.0, "slope": 6.0, "hill_frequency": 1.2,
 		"ground_color": Color(0.42, 0.38, 0.33),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.8, "urban": false, "tree_mature_chance": 0.0,
 	},
-	# City (was The Capitol): flat-ish paved patches with an abrupt edge.
+	# City (was The Capitol): flat-ish paved patches on raised ground, with an abrupt edge.
 	ZoneData.Territory.THE_CAPITOL: {
 		"blend_hardness": 0.9,
-		"base_height": 6.0, "height_amplitude": 4.0, "hill_frequency": 0.6,
+		"base_height": 14.0, "slope": 4.0, "hill_frequency": 0.6,
 		"ground_color": Color(0.5, 0.45, 0.4),
 		"grape_item": &"imperial_grapes",
 		"roster_weight": 0.7, "urban": true, "tree_mature_chance": 0.0,
 	},
-	# Bog (was Murkwater Marsh): low, near-flat, oozes gently into its neighbours. Dark,
-	# near-opaque swamp water sits high over its terrain, drowning most of the biome.
+	# Bog (was Murkwater Marsh): the LOWEST biome — a sunken, near-flat basin that oozes gently
+	# into its neighbours. Dark, near-opaque swamp water sits high over its terrain, drowning most
+	# of the biome.
 	ZoneData.Territory.MURKWATER_MARSH: {
 		"blend_hardness": 0.25,
-		"base_height": -2.0, "height_amplitude": 3.0, "hill_frequency": 0.7,
+		"base_height": -4.0, "slope": 4.0, "hill_frequency": 0.7,
 		"ground_color": Color(0.25, 0.3, 0.22),
 		"grape_item": &"bog_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": 0.5, "water_color": Color(0.1, 0.16, 0.12, 0.96),
+		"water_level": 1.0, "water_color": Color(0.1, 0.16, 0.12, 0.96),
 	},
-	# Highlands (was Trashfighter Highlands): properly hilly, soft borders.
-	# Highlands: properly hilly, soft borders; random ponds and lakes fill the valleys.
+	# Highlands (was Trashfighter Highlands): high, properly hilly, soft borders; random ponds and
+	# lakes fill the valleys. Sits well above the lowland biomes, below the mountains.
 	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
 		"blend_hardness": 0.35,
-		"base_height": 16.0, "height_amplitude": 18.0, "hill_frequency": 0.9,
+		"base_height": 36.0, "slope": 18.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.3, 0.45, 0.22),
 		"grape_item": &"highland_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": 6.0, "water_color": Color(0.2, 0.42, 0.6, 0.75),
+		"water_level": 26.0, "water_color": Color(0.2, 0.42, 0.6, 0.75),
 	},
-	# Frost Mountains (was Pinefrost Mountain): tall and steep, rising abruptly.
+	# Frost Mountains (was Pinefrost Mountain): the HIGHEST biome — tall and steep, towering over
+	# everything around it and rising abruptly.
 	ZoneData.Territory.PINEFROST_MOUNTAIN: {
 		"blend_hardness": 0.7,
-		"base_height": 38.0, "height_amplitude": 35.0, "hill_frequency": 1.1,
+		"base_height": 60.0, "slope": 34.0, "hill_frequency": 1.1,
 		"ground_color": Color(0.55, 0.6, 0.65),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
 	},
-	# Ancient Forest: medium hilly; over half its tall trees spawn fully grown.
+	# Ancient Forest: medium-high and medium hilly; over half its tall trees spawn fully grown.
 	ZoneData.Territory.ANCIENT_FOREST: {
 		"blend_hardness": 0.5,
-		"base_height": 12.0, "height_amplitude": 14.0, "hill_frequency": 0.9,
+		"base_height": 24.0, "slope": 14.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.18, 0.32, 0.16),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,
 	},
-	# Desert: almost flat (lightly hilly), cactus and thorn scrub, gold underfoot. Only the
-	# deepest pockets hold water — sparse oases.
+	# Desert: a low, almost-flat (lightly hilly) basin of cactus and thorn scrub, gold underfoot.
+	# Only the deepest pockets hold water — sparse oases.
 	ZoneData.Territory.DESERT: {
 		"blend_hardness": 0.5,
-		"base_height": 5.0, "height_amplitude": 5.0, "hill_frequency": 0.9,
+		"base_height": 10.0, "slope": 5.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.8, 0.7, 0.45),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": -1.0, "water_color": Color(0.25, 0.6, 0.72, 0.72),
+		"water_level": 6.0, "water_color": Color(0.25, 0.6, 0.72, 0.72),
 	},
-	# Tundra: mostly flat, nothing taller than a bush, gem-rich ground.
+	# Tundra: a raised, mostly flat plateau, nothing taller than a bush, gem-rich ground.
 	ZoneData.Territory.TUNDRA: {
 		"blend_hardness": 0.3,
-		"base_height": 8.0, "height_amplitude": 4.0, "hill_frequency": 0.8,
+		"base_height": 16.0, "slope": 4.0, "hill_frequency": 0.8,
 		"ground_color": Color(0.6, 0.66, 0.6),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
 	},
-	# Meadow: mostly flat, few sparse trees, berries and flowers everywhere; the low spots
-	# pool into occasional ponds and small lakes.
+	# Meadow: low-lying and mostly flat, few sparse trees, berries and flowers everywhere; the low
+	# spots pool into occasional ponds and small lakes.
 	ZoneData.Territory.MEADOW: {
 		"blend_hardness": 0.2,
-		"base_height": 5.0, "height_amplitude": 4.0, "hill_frequency": 0.8,
+		"base_height": 12.0, "slope": 4.0, "hill_frequency": 0.8,
 		"ground_color": Color(0.4, 0.6, 0.28),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.1, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": 1.5, "water_color": Color(0.24, 0.5, 0.66, 0.75),
+		"water_level": 9.0, "water_color": Color(0.24, 0.5, 0.66, 0.75),
 	},
 }
 
@@ -138,6 +147,16 @@ static func params(territory: int) -> Dictionary:
 ## How abruptly `territory` borders its neighbours (0 gentle … 1 hard).
 static func blend_hardness(territory: int) -> float:
 	return float(params(territory).get("blend_hardness", 0.5))
+
+
+## The biome's baseline elevation — what makes one biome sit higher than another.
+static func base_height(territory: int) -> float:
+	return float(params(territory).get("base_height", 5.0))
+
+
+## How hilly the biome is (the amplitude of its hill noise about base_height).
+static func slope(territory: int) -> float:
+	return float(params(territory).get("slope", 10.0))
 
 
 ## The grape item id a vine bears in `territory` (DEFAULT_GRAPE when unmapped).
