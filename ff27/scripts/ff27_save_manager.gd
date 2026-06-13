@@ -389,6 +389,7 @@ func _save_world_objects() -> Dictionary:
 		"access_points": {},
 		"gates": {},
 		"npcs": {},
+		"harvestables": {},
 	}
 
 	for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
@@ -415,6 +416,12 @@ func _save_world_objects() -> Dictionary:
 				"bark_index": node._bark_index if "_bark_index" in node else 0,
 			}
 
+	# Piece-based harvestables persist a minimal snapshot (seed / growth / state / harvested
+	# flags); their geometry regenerates from the seed on load. See HarvestableStructure.
+	for node: Node in get_tree().get_nodes_in_group("saveable_harvestable"):
+		if node.has_method("get_save_id") and node.has_method("get_save_state"):
+			data.harvestables[node.get_save_id()] = node.get_save_state()
+
 	return data
 
 
@@ -435,6 +442,10 @@ func _load_world_objects(data: Dictionary) -> void:
 	for node: Node in get_tree().get_nodes_in_group("saveable_npc"):
 		if "_bark_index" in node:
 			node._bark_index = 0
+
+	for node: Node in get_tree().get_nodes_in_group("saveable_harvestable"):
+		if node.has_method("force_reset"):
+			node.force_reset()
 
 	# STEP 2: Now apply only the saved state on top of clean defaults.
 	if "chests" in data:
@@ -467,6 +478,13 @@ func _load_world_objects(data: Dictionary) -> void:
 				var id: String = node.get_save_id()
 				if id in data.npcs:
 					node._bark_index = int(data.npcs[id].get("bark_index", 0))
+
+	if "harvestables" in data:
+		for node: Node in get_tree().get_nodes_in_group("saveable_harvestable"):
+			if node.has_method("get_save_id") and node.has_method("apply_save_state"):
+				var id: String = node.get_save_id()
+				if id in data.harvestables:
+					node.apply_save_state(data.harvestables[id])
 
 
 ## ---- NEW GAME ----

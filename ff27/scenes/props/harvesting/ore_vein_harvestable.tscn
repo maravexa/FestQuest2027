@@ -1,0 +1,47 @@
+[gd_scene load_steps=4 format=3 uid="uid://harvest_ore_vein_prop"]
+
+[ext_resource type="Script" path="res://ff27/scripts/harvesting/ore_vein_harvestable.gd" id="1"]
+
+[sub_resource type="BoxShape3D" id="body_col"]
+size = Vector3(1.4, 0.8, 1.4)
+
+[sub_resource type="SphereShape3D" id="interact_col"]
+radius = 2.0
+
+[node name="OreVeinHarvestable" type="StaticBody3D"]
+script = ExtResource("1")
+growth_stage = 3
+gem_mode = false
+
+[node name="BodyCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+shape = SubResource("body_col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+shape = SubResource("interact_col")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+billboard = 1
+modulate = Color(0.95, 0.8, 0.5, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2
+
+[node name="Pieces" type="Node3D" parent="."]
+
+[node name="LOD" type="MultiMeshInstance3D" parent="."]
+visible = false
