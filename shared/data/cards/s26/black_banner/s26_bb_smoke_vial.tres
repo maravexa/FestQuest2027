@@ -6,14 +6,15 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Smoke Cloud"
-description = "All enemy creatures have 50% chance to miss their attacks this turn."
-keyword = &""
+description = "DODGE: the wielder gains a 50% chance to dodge incoming attacks."
+keyword = &"DODGE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
-elemental_chance = 50
+elemental_chance = 0
+dodge_chance = 0.5
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -23,14 +24,14 @@ card_name = "Smoke Vial"
 season = 1
 rarity = 0
 card_class = 2
-subclass = "Weapon"
+subclass = "Armor"
 faction = 12
 living_type = 0
 hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"DODGE"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
@@ -38,5 +39,5 @@ unlock_source = &""
 creature_tag = &"s26_bb_smoke_vial"
 art_battle = null
 art_thumbnail = null
-flavor_text = "Can't steal what you can't see. Also can't fight it."
+flavor_text = "Can't hit what you can't see."
 original_csv_id = ""

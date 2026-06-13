@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Enforcer Strike"
-description = "PHYSICAL damage + force target to attack random creature next turn."
-keyword = &""
+description = "PHYSICAL damage. BOUNTY_HUNTER: +1 damage when striking an enemy Icon."
+keyword = &"BOUNTY_HUNTER"
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -18,8 +18,8 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Enforcer Shield"
-description = "All friendly Banner creatures gain +1 Shield."
+ability_name = "Hold the Line"
+description = "+1 Shield to self."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 1
@@ -31,10 +31,10 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Theft Bonus"
-description = "When a Banner creature steals gear: stealing creature gains +1 ATK permanently."
-keyword = &"STEAL_GEAR"
-damage_modifier = 1
+ability_name = "Mercenary Writ"
+description = "INSPIRE: all friendly creatures gain +1 Shield while this enforcer holds the contract."
+keyword = &""
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -56,7 +56,7 @@ hp = 6
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"STEAL_GEAR"])
+keywords = Array[StringName]([&"BOUNTY_HUNTER", &"INSPIRE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

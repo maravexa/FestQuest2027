@@ -6,14 +6,15 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Silver Strike"
-description = "+2 ATK, attacks deal PHYSICAL. On hit: 30% chance to stun."
+description = "+2 ATK. STUN: 30% chance to stun the target on hit."
 keyword = &"STUN"
-damage_modifier = 2
+damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 5
-elemental_chance = 30
+elemental_chance = 0
+stun_chance = 0.3
 elemental_resistances = Array[int]([])
 
 [resource]

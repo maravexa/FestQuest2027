@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mercenary Strike"
-description = "PHYSICAL damage (high modifier, no special effect)."
+description = "PHYSICAL damage. BLOODLUST: +1 permanent ATK each time this kills a creature."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Sellsword Guard"
-description = "+1 DEF to self."
+description = "+1 Shield to self."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 1
@@ -52,11 +52,11 @@ card_class = 1
 subclass = "Sellsword"
 faction = 12
 living_type = 0
-hp = 3
+hp = 4
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"BLOODLUST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

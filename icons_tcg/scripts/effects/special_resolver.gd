@@ -85,6 +85,15 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"s26_sh_special_bucket_brigade": {"damage": 2, "element": Constants.ElementType.FROST},
 	&"s26_sh_special_backdraft": {"damage": 5, "element": Constants.ElementType.FIRE},
 	&"s26_sh_special_foam_blanket": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
+	# ── Black Banner (S26) — vampirate "bag of tricks" ──
+	&"s26_bb_special_cutlass_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"s26_bb_special_blood_price": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_bb_special_marked_for_death": {"damage": 4, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	&"s26_bb_special_dead_mans_chest": {"damage": 2, "element": Constants.ElementType.HEX},
+	&"s26_bb_special_smoke_and_mirrors": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
+	&"s26_bb_special_no_quarter": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "speed", "amount": 1}]},
+	# NOTE: s26_bb_special_plunder (steal gear) and s26_bb_special_press_gang (resurrect) carry no
+	# previewable number — like sl_special_steal / sl_special_necromancy, they are intentionally absent.
 	# NOTE: salvage_the_wreck (resurrect) and pick_the_bones (steal gear) carry no previewable
 	# number — like sl_special_necromancy / sl_special_steal, they are intentionally absent.
 	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
@@ -539,6 +548,11 @@ static func resolve_special(
 
 		&"s26_mf_special_cant_be_bothered":
 			# All friendly 50% damage resistance for 1 turn
+			for creature: TCGCardInstance in friendly:
+				creature.apply_damage_resist_buff(0.5, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
 		# ── ScrapHaulers ───────────────────────────────────────────────────
 		&"s26_sh_special_bucket_brigade":
 			# The fire brigade douses the line: 2 FROST to all enemies, 50% chance to freeze each.
@@ -577,6 +591,54 @@ static func resolve_special(
 			# Strip the target's gear: 1st 100%, 2nd 50%, 3rd 10% (random order).
 			if target:
 				_steal_gear(target, is_player, board_state, results)
+
+		# ── Black Banner (S26) — vampirate "bag of tricks" mercenaries ──────
+		&"s26_bb_special_plunder":
+			# Strip the target's gear: 1st 100%, 2nd 50%, 3rd 10% (random order).
+			if target:
+				_steal_gear(target, is_player, board_state, results)
+
+		&"s26_bb_special_cutlass_volley":
+			# A boarding party's opening broadside — 3 PHYSICAL to all enemies.
+			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 3, 0, results)
+
+		&"s26_bb_special_blood_price":
+			# 4 SANGUINE to one enemy (drains max HP), then the crew drinks: heal all friendly 2 HP.
+			if target:
+				_single_damage(target, Constants.ElementType.SANGUINE, 4, 0, results)
+			_aoe_heal(friendly, 2, false, false, results)
+
+		&"s26_bb_special_smoke_and_mirrors":
+			# Vanishing act — all friendly gain 70% dodge for 1 turn.
+			for creature: TCGCardInstance in friendly:
+				creature.apply_dodge_buff(0.70, 1)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_bb_special_marked_for_death":
+			# Collect the bounty: 4 true damage to one enemy (ignores shields and resistances).
+			if target and target.is_alive():
+				var bounty_dmg: Dictionary = target.take_true_damage(4)
+				results["targets_hit"].append({"creature": target, "damage": 4, "result": bounty_dmg})
+				results["total_damage"] = 4
+			results["special_effect"] = "assassinate"
+
+		&"s26_bb_special_press_gang":
+			# Press-gang the enemy dead — raise the most valuable creature from the opponent's
+			# graveyard as an UNDEAD conscript on the caster's side (same mechanic as Necromancy).
+			resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+
+		&"s26_bb_special_dead_mans_chest":
+			# Crack the cursed chest: 2 HEX damage + 1 hex pip to all enemies (each pip saps ATK).
+			_aoe_damage(enemies, Constants.ElementType.HEX, 2, 1, results)
+
+		&"s26_bb_special_no_quarter":
+			# No quarter — the whole crew turns vicious: +2 ATK and +1 SPD for 2 turns.
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				creature.apply_buff("speed", 1, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
 
 		_:
 			push_warning("SpecialResolver: unhandled special card id '%s'" % str(card_def.id))
@@ -805,7 +867,7 @@ static func get_special_preview(
 ## The source graveyard differs per card: steal specials read the opponent's
 ## graveyard; regrowth reads the caster's own graveyard.
 static func graveyard_has_valid_source(card_def: CardDefinition, board_state: TCGBoardState, is_player: bool) -> bool:
-	var steal_ids: Array[StringName] = [&"sl_special_necromancy", &"sl_special_grave_robbing"]
+	var steal_ids: Array[StringName] = [&"sl_special_necromancy", &"sl_special_grave_robbing", &"s26_bb_special_press_gang"]
 	var own_ids: Array[StringName] = [&"tf_special_regrowth", &"s26_sh_special_salvage_the_wreck"]
 	var source_is_player: bool
 	if card_def.id in steal_ids:

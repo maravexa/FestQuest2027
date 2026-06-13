@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Frost Dive"
-description = "FROST damage. STEAL_GEAR on-hit. When stealing from Undead: also deal 2 HEAL damage."
-keyword = &"STEAL_GEAR"
+description = "FROST damage + apply 1 frost pip. UNDEAD_BANE: 1.5x damage against Undead creatures."
+keyword = &"UNDEAD_BANE"
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -19,7 +19,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Diver's Bulwark"
-description = "+1 Shield + +1 DEF to self."
+description = "+1 Shield to self."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 1
@@ -52,11 +52,11 @@ card_class = 1
 subclass = "Deep Diver"
 faction = 12
 living_type = 0
-hp = 4
-attack = 3
+hp = 5
+attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"STEAL_GEAR"])
+keywords = Array[StringName]([&"UNDEAD_BANE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
