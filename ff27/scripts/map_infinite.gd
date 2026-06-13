@@ -29,7 +29,10 @@ func _enter_tree() -> void:
 	BiomeMap.set_active_config(ProceduralMapRegistry.parse_infinite_config(map_id))
 	# Children read the seed in their _ready, which runs after this.
 	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
-	(get_node("ChunkManager") as ChunkManager).seed_value = _seed_value
+	var chunk_mgr: ChunkManager = get_node("ChunkManager") as ChunkManager
+	chunk_mgr.seed_value = _seed_value
+	# The map id keys per-chunk interaction persistence (ChunkStateStore) to this exact world.
+	chunk_mgr.map_id = String(map_id)
 	_build_spawn_points()
 	super._enter_tree()
 

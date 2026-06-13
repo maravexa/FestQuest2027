@@ -276,6 +276,15 @@ func apply_object_shadows_to_tree(tree: SceneTree) -> void:
 			_set_cast_shadow_recursive(node, mode)
 
 
+## Applies the current Object Shadows setting to a single freshly-spawned subtree. The spawners
+## (ChunkManager / WorldBuilder) call this at spawn so streamed content matches the setting at birth
+## without waiting for the next tree-wide refresh.
+func apply_object_shadows_to(node: Node) -> void:
+	var mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if object_shadows_enabled() \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_set_cast_shadow_recursive(node, mode)
+
+
 static func _set_cast_shadow_recursive(node: Node, mode: int) -> void:
 	if node is GeometryInstance3D:
 		(node as GeometryInstance3D).cast_shadow = mode as GeometryInstance3D.ShadowCastingSetting

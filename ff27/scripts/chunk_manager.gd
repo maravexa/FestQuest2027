@@ -23,14 +23,21 @@ extends Node3D
 
 const CHUNK_SIZE: float = 192.0
 const CHUNK_RES: int = 24
-## Chunks are loaded within this ring around the player's chunk and freed beyond the
-## unload ring (the gap stops thrashing at borders). 2 rings ⇒ ≤ 25 live chunks; the
-## 200-unit vegetation cull range sits inside 1.5 chunks, so pops hide in the fog.
-const LOAD_RADIUS: int = 2
-const UNLOAD_RADIUS: int = 3
+## Chunks are loaded within a ring around the player's chunk and freed beyond an unload ring (the
+## extra ring stops thrashing at borders). The load ring radius is the player's Render Distance
+## (VideoSettings) — default 2 ⇒ ≤ 25 live chunks — and the object cull range scales with it so the
+## pop hides in the fog. These are read live from VideoSettings (see _load_radius / _unload_radius)
+## so changing render distance in the Video panel takes effect immediately. The constants below are
+## only fallbacks used before VideoSettings exists.
+const LOAD_RADIUS_FALLBACK: int = 2
+## How many TERRAIN chunks are built per physics frame. Each terrain build (mesh + trimesh
+## collision) is the heavy synchronous step, so it stays at one per frame; the much larger scatter
+## work is spread separately (SCATTER_PER_FRAME) so a new chunk no longer instantiates its whole
+## ~200-prop scatter in a single frame — the spike that caused the streaming hitch.
 const BUILDS_PER_FRAME: int = 1
-## Rings built synchronously before the player first moves (spawn safety).
-const INITIAL_SYNC_RADIUS: int = 1
+## How many scatter instances are spawned per physics frame, drained from a queue across however
+## many frames a chunk needs. Amortising this is the core fix for the chunk-load lag.
+const SCATTER_PER_FRAME: int = 18
 
 const GROUND_CLEARANCE: float = 2.5
 const MAX_VINES_PER_CHUNK: int = 3
@@ -52,22 +59,36 @@ const VINE_LINK_SCENE: PackedScene = preload("res://ff27/scenes/props/vine_link.
 
 ## The infinite map's generation seed. Set by InfiniteMap before children ready.
 var seed_value: int = 0
+## The owning infinite map's id (infinite_<seed>...). Set by InfiniteMap alongside seed_value, used
+## to key per-chunk interaction persistence (ChunkStateStore) so removals belong to this world.
+var map_id: String = ""
 
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _build_queue: Array[Vector2i] = []
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
+## Scatter jobs awaiting incremental spawning, FIFO. Each entry:
+##   { coords: Vector2i, chunk: Node3D, rows: Array, removed: Dictionary, index: int,
+##     rng: RandomNumberGenerator, hosts: Array[Node3D] }
+## Terrain is built immediately when a chunk loads; its scatter is enqueued here and drained at
+## SCATTER_PER_FRAME so no single frame pays for a whole chunk's props.
+var _pending_scatter: Array[Dictionary] = []
 
 
 func _ready() -> void:
-	# The spawn ring must exist before the player's first physics frame.
-	for cz in range(-INITIAL_SYNC_RADIUS, INITIAL_SYNC_RADIUS + 1):
-		for cx in range(-INITIAL_SYNC_RADIUS, INITIAL_SYNC_RADIUS + 1):
+	# Build the preload rings synchronously before the player's first physics frame so the spawn
+	# ground (and its collision) exists immediately. Scatter is still streamed in afterwards, so
+	# preloading more rings costs terrain meshes, not a prop-spawn spike. Radius is the player's
+	# Chunk Preload setting, capped to the render distance.
+	var radius: int = mini(_preload_radius(), _load_radius())
+	for cz in range(-radius, radius + 1):
+		for cx in range(-radius, radius + 1):
 			_build_chunk(Vector2i(cx, cz))
 
 
 func _physics_process(_delta: float) -> void:
 	var player: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
 	if player == null:
+		_process_scatter_queue()
 		return
 	var center: Vector2i = _chunk_of(player.global_position)
 	_refresh_queue(center)
@@ -75,7 +96,23 @@ func _physics_process(_delta: float) -> void:
 		if _build_queue.is_empty():
 			break
 		_build_chunk(_build_queue.pop_front())
+	_process_scatter_queue()
 	_unload_far_chunks(center)
+
+
+## The live load-ring radius (player's Render Distance), with a safe fallback before VideoSettings.
+func _load_radius() -> int:
+	return VideoSettings.render_distance() if VideoSettings else LOAD_RADIUS_FALLBACK
+
+
+## The unload ring sits one chunk beyond the load ring so border crossings don't thrash.
+func _unload_radius() -> int:
+	return _load_radius() + 1
+
+
+## The preload-ring radius (player's Chunk Preload setting), 1 as a pre-VideoSettings fallback.
+func _preload_radius() -> int:
+	return VideoSettings.preload_radius() if VideoSettings else 1
 
 
 static func _chunk_of(pos: Vector3) -> Vector2i:
@@ -85,8 +122,9 @@ static func _chunk_of(pos: Vector3) -> Vector2i:
 ## Queues every missing chunk inside the load ring, nearest first.
 func _refresh_queue(center: Vector2i) -> void:
 	_build_queue.clear()
-	for dz in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
-		for dx in range(-LOAD_RADIUS, LOAD_RADIUS + 1):
+	var radius: int = _load_radius()
+	for dz in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
 			var coords: Vector2i = center + Vector2i(dx, dz)
 			if not _chunks.has(coords):
 				_build_queue.append(coords)
@@ -96,14 +134,23 @@ func _refresh_queue(center: Vector2i) -> void:
 
 
 func _unload_far_chunks(center: Vector2i) -> void:
+	var unload: int = _unload_radius()
 	var stale: Array = []
 	for coords: Vector2i in _chunks:
 		var d: Vector2i = coords - center
-		if absi(d.x) > UNLOAD_RADIUS or absi(d.y) > UNLOAD_RADIUS:
+		if absi(d.x) > unload or absi(d.y) > unload:
 			stale.append(coords)
 	for coords: Vector2i in stale:
 		_chunks[coords].queue_free()
 		_chunks.erase(coords)
+	# Drop any not-yet-spawned scatter jobs for chunks we just freed, so the queue never spawns
+	# into a freed chunk (and the freed terrain doesn't linger as a stranded job).
+	if not stale.is_empty():
+		var kept: Array[Dictionary] = []
+		for job: Dictionary in _pending_scatter:
+			if is_instance_valid(job.chunk as Node3D):
+				kept.append(job)
+		_pending_scatter = kept
 
 
 # ── Chunk construction ───────────────────────────────────────────────────────────
@@ -115,9 +162,12 @@ func _build_chunk(coords: Vector2i) -> void:
 	chunk.name = "Chunk_%d_%d" % [coords.x, coords.y]
 	add_child(chunk)
 	_chunks[coords] = chunk
+	# Terrain (+ water) and portals are built up front so the ground/collision exists at once; the
+	# scatter is enqueued and spawned incrementally (see _process_scatter_queue) to avoid the
+	# per-chunk spawn spike.
 	_build_terrain(chunk, coords)
-	_build_scatter(chunk, coords)
 	_build_portals(chunk, coords)
+	_enqueue_scatter(chunk, coords)
 
 
 ## Builds the chunk's ground mesh + trimesh collision. Heights are sampled on a grid
@@ -285,25 +335,65 @@ func _treated_color(base: Color, height: float, normal: Vector3, x: float, z: fl
 
 # ── Scatter ──────────────────────────────────────────────────────────────────────
 
-func _build_scatter(chunk: Node3D, coords: Vector2i) -> void:
+## Builds the per-chunk scatter job and appends it to the incremental spawn queue (rather than
+## spawning everything now). The chunk's scatter rows are generated deterministically here; the row
+## set the player has removed on this chunk (ChunkStateStore) is resolved once and skipped as the
+## queue drains, so harvested/destroyed scatter stays gone across revisits and reloads.
+func _enqueue_scatter(chunk: Node3D, coords: Vector2i) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = (seed_value * 16777619) ^ (coords.x * 19349663) ^ (coords.y * 83492791)
 	var rows: Array[Dictionary] = ChunkScatter.generate(seed_value, coords.x, coords.y, CHUNK_SIZE)
 	var hosts: Array[Node3D] = []
-	for row: Dictionary in rows:
-		var inst: Node3D = _spawn_row(chunk, row, rng)
-		if inst == null:
+	_pending_scatter.append({
+		"coords": coords,
+		"chunk": chunk,
+		"rows": rows,
+		"removed": ChunkStateStore.removed_rows(map_id, coords.x, coords.y),
+		"index": 0,
+		"rng": rng,
+		"hosts": hosts,
+	})
+
+
+## Drains up to SCATTER_PER_FRAME scatter instances from the pending jobs (FIFO), spawning each row
+## that the player hasn't removed. When a job's rows are exhausted its vines are strung and the job
+## is dropped. Bounded per frame so chunk streaming never hitches regardless of scatter density.
+func _process_scatter_queue() -> void:
+	var budget: int = SCATTER_PER_FRAME
+	while budget > 0 and not _pending_scatter.is_empty():
+		var job: Dictionary = _pending_scatter[0]
+		var chunk: Node3D = job.chunk as Node3D
+		if not is_instance_valid(chunk):
+			_pending_scatter.pop_front()
 			continue
-		var layer: int = int(row.layer)
-		if layer >= ZoneProfiles.LAYER_TALL_TREES and layer <= ZoneProfiles.LAYER_BUSHES \
-				and int(row.units) >= VineSystem.HOST_MIN_UNITS:
-			hosts.append(inst)
-	_build_vines(chunk, hosts, rng)
+		var rows: Array = job.rows
+		var removed: Dictionary = job.removed
+		var rng: RandomNumberGenerator = job.rng
+		var hosts: Array[Node3D] = job.hosts
+		while budget > 0 and int(job.index) < rows.size():
+			var i: int = int(job.index)
+			job.index = i + 1
+			budget -= 1
+			if removed.has(i):
+				continue  # harvested / destroyed by the player — stays gone
+			var row: Dictionary = rows[i]
+			var inst: Node3D = _spawn_row(chunk, row, rng, job.coords, i)
+			if inst == null:
+				continue
+			var layer: int = int(row.layer)
+			if layer >= ZoneProfiles.LAYER_TALL_TREES and layer <= ZoneProfiles.LAYER_BUSHES \
+					and int(row.units) >= VineSystem.HOST_MIN_UNITS:
+				hosts.append(inst)
+		if int(job.index) >= rows.size():
+			_build_vines(chunk, hosts, rng)
+			_pending_scatter.pop_front()
 
 
 ## Spawns one scatter row, mirroring WorldBuilder._spawn_vegetation: registry scene,
-## growth scale + metas, harvest/yield stamping, rock dressing, culling, profiler tag.
-func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator) -> Node3D:
+## growth scale + metas, harvest/yield stamping, rock dressing, culling, profiler tag. The chunk
+## coords + row index are stamped so a build-mode removal can be persisted per chunk; object
+## shadows are applied per the current Video setting.
+func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coords: Vector2i, row_index: int) -> Node3D:
 	var asset_id: StringName = StringName(row.asset_id)
 	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
 	if entry.is_empty() or not entry.has("scene"):
@@ -336,8 +426,15 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator) -> N
 	if yield_override != "":
 		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
 	inst.position = pos
+	# Stamp the chunk + row so a build-mode delete/harvest can record this exact row in
+	# ChunkStateStore and the rebuild skips it.
+	inst.set_meta(SceneAssetRegistry.CHUNK_COORDS_META, coords)
+	inst.set_meta(SceneAssetRegistry.CHUNK_ROW_META, row_index)
 	RockMeshBuilder.dress(inst, entry)
-	WorldBuilder.apply_distance_culling(inst, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	# Cull range tracks the player's Render Distance so the scatter pop always hides in the fog at
+	# whatever distance is being streamed.
+	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(inst)
 	inst.add_to_group(ProfilerGroups.VEGETATION if layer >= 0 else ProfilerGroups.PROPS)
 	chunk.add_child(inst)
 	return inst
@@ -373,7 +470,7 @@ func _build_vines(chunk: Node3D, hosts: Array[Node3D], rng: RandomNumberGenerato
 		chunk.add_child(link)
 		link.set_level(rng.randi_range(1, SceneAssetRegistry.GROWTH_UNITS_MAX))
 		link.set_endpoints(_vine_anchor(host), _vine_anchor(partner))
-		WorldBuilder.apply_distance_culling(link, WorldBuilder.VEG_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+		WorldBuilder.apply_distance_culling(link, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
 		link.add_to_group(ProfilerGroups.VEGETATION)
 		created += 1
 
