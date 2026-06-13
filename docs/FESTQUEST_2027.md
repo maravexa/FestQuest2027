@@ -683,10 +683,51 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
   desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; **Ocean =
   all water** (a deep seabed flooded everywhere); **Island = sand ringed by shallow water**
-  (shares Ocean's `water_level` so coastlines are seamless); other biomes dry. Water levels
-  scale with the height preset (`BiomeMap.active_base_scale`). The shared translucent water
-  material lives in `WaterSurface.material()` (used by both maps), and the surface height is
-  also exposed as a gameplay query — see "Swimming & water" under Player Controller.
+  (shares Ocean's `water_level` so coastlines are seamless); other biomes dry. The shared
+  translucent water material lives in `WaterSurface.material()` (used by both maps), and the
+  surface height is also exposed as a gameplay query — see "Swimming & water" under Player Controller.
+  - **Blended surface, not a per-biome snap.** The water level is `BiomeMap.water_level_at` — a
+    pure, height-preset-scaled blend of the *watered* biomes' levels across the same wide kernel the
+    terrain uses (`biome_weights_at`), fading to `NO_WATER` below a small watered-weight floor. All
+    three consumers (the chunk water mesh, `WorldBuilder._build_water`, and `WaterSurface.level_at`'s
+    swim query) read this one function, so the swimmable surface matches the drawn water and the
+    level no longer jumps abruptly at a biome border.
+  - **Guard + waterfalls.** A submersion-depth + steep-slope guard keeps water off cliff faces;
+    where a steep flooded quad marks a real vertical drop the worker emits a deterministic waterfall
+    feature and `_apply_water` builds a cheap translucent ribbon (shadow-off, distance-culled,
+    shared water material) — the cue that water drops at a biome-height break.
+
+### Terrain generation framework (moddable / tuneable / scaleable)
+
+Biome generation parameters are driven by **Resource profiles** so the map shape is tuneable and
+moddable from data: `BiomeProfile` (`ff27/types/biome_profile.gd`, per-biome
+height/slope/water/smoothing/aquatic knobs) and `TerrainGenProfile`
+(`ff27/types/terrain_gen_profile.gd`, the global noise / path-leveling / water-blend / waterfall
+knobs + quality tiers), bundled in a `BiomeProfileSet` a mod ships. `BiomeData.BIOMES` stays the
+**code-built default** (so a missing/bad mod file can never break terrain); a mod overlays it via
+`BiomeMap.apply_profile_set()` (main thread, before pre-warm — the same immutable-snapshot contract
+the rest of procgen relies on). `BiomeData`'s static accessors are unchanged, so every caller and
+the worker-thread purity hold.
+
+- **Smoother highlands/mountains.** Per-biome `slope` amplitudes were trimmed and a `slope_rolloff`
+  (gradient-aware noise attenuation, applied in `BiomeMap._height_for_weights` so mesh and placement
+  agree, no recursion) rounds steep crags into navigable slopes; optional ridged shaping per biome.
+  The finite `MapGenerator` got the same de-spike (3 octaves) for its proc maps.
+- **Flat main paths.** `BiomeMap.level_height` (and `MapGenerator._level_offset`) flatten the
+  primary road core to a near-level bench (coverage-driven strength curve, 8-neighbour smoothing on
+  the infinite map) so the player stops snagging on path bumps.
+- **Aquatic vegetation.** A new `LAYER_AQUATIC` (ZoneProfiles) scatters reeds/cattails that root on
+  the shallow water bed and poke above the surface (depth-gated, extended onto the shore, never fully
+  submerged); all other scatter is now kept out of the water (rocks excepted). `AquaticMeshBuilder`
+  builds their low-poly blade meshes (mirroring `RockMeshBuilder`).
+- **Underwater tint.** `PlayerController` exposes `underwater_depth()` / `underwater_changed`;
+  `OverworldHUD` polls it and fades a full-screen `ColorRect` (own CanvasLayer below the HUD/menus)
+  tinted by the biome's water colour.
+- **Scaleable / artsy fallback.** A render quality tier (`BiomeMap.set_quality`, never in the map id)
+  cheapens generation under compute limits — fewer fbm octaves, a slope clamp instead of the
+  multi-sample low-pass, thinner/off waterfalls — so the same seed is the same world shape at any
+  quality. (Wiring the tier to a `VideoSettings` toggle and encoding a mod set into the map id are
+  documented follow-ups; the infra and the modding hook already exist.)
 - **Sky & weather** (shell, persists across maps): `SkyClouds` drifts a fog-tinted cloud
   layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
   (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first

@@ -193,7 +193,7 @@ Budgets per rendered frame:
 - Procedurally scattered content: ≤ ~4,000 instances per map.
 
 Rules:
-- The vegetation succession scatter is hard-capped at `VegetationSuccession.GLOBAL_CAP` (3,600 plants) with per-layer bucket caps; raise these only with fresh Measure Scene Costs numbers.
+- The vegetation succession scatter is hard-capped at `VegetationSuccession.GLOBAL_CAP` (5,400 plants) with per-layer bucket caps; raise these only with fresh Measure Scene Costs numbers.
 - **Never leave primitive meshes at default tessellation.** Set `radial_segments` / `rings` explicitly: SphereMesh ≤ 12/6 (8/4 for small decorations), CylinderMesh ≤ 10, CapsuleMesh ≤ 10/4. The defaults (sphere 64×32 ≈ 4k tris) are ~25× what the flat toon shading shows.
 - Everything spawned en masse MUST get distance culling at spawn — route through `WorldBuilder.apply_distance_culling()` (sets `visibility_range_end` on every GeometryInstance3D under the root). Keep cull radii and the fog-density floors in `DayNightCycle` tuned together so the pop hides in the haze.
 - Sun shadows stay disabled by default (the budget); they can be opted into for experimentation via the pause menu's Video panel (Shadow Quality / Object Shadows, driven by `VideoSettings`). Fog stays exponential depth fog (never volumetric); glow stays limited to levels 0–1.
