@@ -76,7 +76,7 @@ const LAYER_BUCKET_CAPS: Array[int] = [3, 3, 9, 9, 9, 0, 12, 6, 3, 5]
 const AQUATIC_SHORE_CLIP: float = 0.5
 
 ## Hard ceiling on the simulated plant count — the scattered-vegetation share of the
-## instances/map budget (mushroom placements, NPCs and vine links sit on top). Raised
+## instances/map budget (mushroom placements, NPCs and vine strands sit on top). Raised
 ## 50% (3600 → 5400) with the vegetation-density initiative; this exceeds the old
 ## ≤ ~4,000 guidance, so any PR touching these numbers MUST record fresh Pause →
 ## Performance "Measure Scene Costs" draw-call / triangle / GPU-ms numbers.
