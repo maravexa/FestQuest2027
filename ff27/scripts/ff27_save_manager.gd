@@ -8,6 +8,11 @@ signal save_completed(slot: String)
 signal load_completed(slot: String)
 signal save_failed(slot: String, error: String)
 signal load_failed(slot: String, error: String)
+## Emitted once the deferred scene-state apply has finished — i.e. the saved map has been swapped
+## in (and its world built) and player / zone / world-object state restored onto it. load_completed
+## fires earlier, when the file is parsed but before the deferred map swap. A loading veil awaits
+## this to know the restore is truly done.
+signal scene_state_applied()
 
 const SAVE_DIR: String = "user://saves/"
 const SAVE_EXTENSION: String = ".save"
@@ -92,6 +97,7 @@ func save_game(slot: String) -> bool:
 	save_data["crafting"] = CraftingManager.serialize()
 	save_data["script_forge"] = ScriptForge.serialize()
 	save_data["vitals"] = PlayerVitals.serialize()
+	save_data["equipment"] = EquipmentMgr.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -169,6 +175,8 @@ func load_game(slot: String) -> bool:
 		ScriptForge.deserialize(save_data.script_forge)
 	if "vitals" in save_data:
 		PlayerVitals.deserialize(save_data.vitals)
+	if "equipment" in save_data:
+		EquipmentMgr.deserialize(save_data.equipment)
 
 	call_deferred("_apply_scene_state", save_data)
 
@@ -206,6 +214,8 @@ func _apply_scene_state(save_data: Dictionary) -> void:
 			mm_nodes[0].set_hud_mode(int(save_data.map.get("hud_mode", 0)))
 
 	_auto_save_enabled = prev_autosave
+	# The saved map is now swapped in and all state restored — let a loading veil lift.
+	scene_state_applied.emit()
 
 
 ## Serialises the active map (id + HUD compass/minimap mode). The map_id lets a load return to
@@ -497,6 +507,9 @@ func new_game() -> void:
 	InventoryManager.clear_inventory()
 	InventoryManager.add_item("gold_coin", 50)
 	InventoryManager.add_item("health_potion", 3)
+	# Starter wearable equipment, so the new gear can be equipped and previewed from a fresh start.
+	for gear_id: String in EquipmentData.all_ids():
+		InventoryManager.add_item(gear_id, 1)
 
 	# Forget every recorded chunk interaction so a new game's infinite map regenerates whole.
 	ChunkStateStore.clear()
@@ -511,6 +524,8 @@ func new_game() -> void:
 	# Clear all owned code snippets and compiled scripts (Script Forge).
 	ScriptForge.deserialize({})
 	PlayerVitals.deserialize({})
+	# Strip any equipped wearable gear so a new game starts with an empty loadout.
+	EquipmentMgr.clear()
 
 	var spawn_cell: int = ZoneData.spawn_cell()
 	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})

@@ -37,11 +37,12 @@ const LAYER_VINES: int = 5         # vines — grow ON layer 0–2 plants, not f
 const LAYER_GRASS: int = 6         # grass tufts, harvested for grain
 const LAYER_FUNGUS: int = 7        # mushrooms
 const LAYER_MINERALS: int = 8      # rocks + ore / gem rocks — mined, and they "grow" too
-const LAYER_COUNT: int = 9
+const LAYER_AQUATIC: int = 9       # reeds / cattails — root in the shallow water bed, poke above
+const LAYER_COUNT: int = 10
 
 const LAYER_NAMES: Array[String] = [
 	"Tall Trees", "Fruit Trees", "Bushes", "Herbs", "Flowers", "Vines", "Grass", "Fungus",
-	"Minerals",
+	"Minerals", "Aquatic",
 ]
 
 ## The pseudo-species id used by LAYER_VINES entries. Vines have no ground-scattered
@@ -178,6 +179,10 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"rock_ore_copper", 0.7, 0.25, 0.6),
 				_entry(&"rock_gem_emerald", 0.3, 0.12, 0.7),
 			],
+			LAYER_AQUATIC: [
+				_entry(&"reed", 1.0, 0.55, 0.8),
+				_entry(&"cattail", 0.6, 0.45, 0.8),
+			],
 		}),
 		ZoneData.Territory.MURKWATER_MARSH: _profile(Color(0.4, 0.5, 0.6), 3.0, {
 			LAYER_TALL_TREES: [_entry(&"tree_willow", 1.0, 0.75, 0.3)],
@@ -204,6 +209,10 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"rock_ore_tin", 0.7, 0.25, 0.6),
 				_entry(&"rock_gem_opal", 0.3, 0.12, 0.7),
 				_entry(&"rock_gem_onyx", 0.25, 0.1, 0.7),
+			],
+			LAYER_AQUATIC: [
+				_entry(&"reed", 1.0, 0.85, 0.85),
+				_entry(&"cattail", 0.8, 0.7, 0.85),
 			],
 		}),
 		# The built-up zones grow only their signature flower (no trees / bushes) plus
@@ -283,6 +292,9 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"rock_gem_ruby", 0.3, 0.12, 0.7),
 				_entry(&"rock_gem_quartz", 0.3, 0.12, 0.7),
 			],
+			LAYER_AQUATIC: [
+				_entry(&"reed", 1.0, 0.4, 0.8),
+			],
 		}),
 		# Tundra: nothing taller than a bush — bushes onward only — with DOUBLED gems.
 		ZoneData.Territory.TUNDRA: _profile(Color(0.8, 0.88, 0.95), 0.8, {
@@ -349,6 +361,10 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"rock_ore_tin", 0.6, 0.2, 0.6),
 				_entry(&"rock_gem_opal", 0.25, 0.1, 0.7),
 			],
+			LAYER_AQUATIC: [
+				_entry(&"reed", 1.0, 0.6, 0.8),
+				_entry(&"cattail", 0.8, 0.5, 0.85),
+			],
 		}),
 		# Ocean: open water — nothing scatters. A cool, faintly hazy sea fog.
 		ZoneData.Territory.OCEAN: _profile(Color(0.55, 0.72, 0.85), 0.7, {}),
@@ -361,6 +377,9 @@ static func _build_default_profiles() -> Dictionary:
 			LAYER_MINERALS: [
 				_entry(&"rock", 1.0, 0.35, 0.5),
 				_entry(&"rock_gem_opal", 0.25, 0.1, 0.7),
+			],
+			LAYER_AQUATIC: [
+				_entry(&"reed", 1.0, 0.35, 0.75),
 			],
 		}),
 	}

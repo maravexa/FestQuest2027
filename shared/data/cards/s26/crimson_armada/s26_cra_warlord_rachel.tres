@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Crimson Reaver"
+description = "Melee SANGUINE attack. LIFESTEAL: heal 1 HP whenever this deals damage."
+keyword = &""
+damage_modifier = 3
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 7
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Dread Bulwark"
+description = "+1 Shield to self."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Warlord's Banner"
+description = "VALOR: all friendly Armada creatures gain +1 ATK. MOMENTUM: kills carry overkill into the next enemy."
+keyword = &"VALOR"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_cra_warlord_rachel"
+card_name = "Warlady Rachel"
+season = 1
+rarity = 3
+card_class = 0
+subclass = "Warlord"
+faction = 6
+living_type = 1
+hp = 8
+attack = 4
+defense = 1
+speed = 2
+keywords = Array[StringName]([&"LIFESTEAL", &"VALOR", &"MOMENTUM"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &"s26_cra_warlord_rachel"
+creature_tag = &"s26_cra_warlord_rachel"
+flavor_text = "She doesn't need to fight. Everything that dies makes her stronger."

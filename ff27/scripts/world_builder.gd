@@ -700,6 +700,9 @@ func try_spawn_offspring(asset_id: StringName, layer: int, pos: Vector3) -> bool
 	var territory: int = ZoneData.territory_at(pos)
 	if territory < 0:
 		return false
+	# Land plants never sprout underwater; aquatic plants only in the shallow band.
+	if not _runtime_water_ok(layer, territory, pos):
+		return false
 	var listed: bool = false
 	for entry: Dictionary in ZoneProfiles.layer_entries(territory, layer):
 		if StringName(entry.get("asset_id", &"")) == asset_id:
@@ -709,8 +712,25 @@ func try_spawn_offspring(asset_id: StringName, layer: int, pos: Vector3) -> bool
 		return false
 	if _layer_saturated(layer, pos):
 		return false
-	_spawn_vegetation(asset_id, pos, SceneAssetRegistry.GROWTH_UNITS_MIN, _runtime_veg_rng, true, layer)
+	# Aquatic sprouts spawn full-grown so they always clear the water; land sprouts start small.
+	var units: int = SceneAssetRegistry.GROWTH_UNITS_MAX if layer == ZoneProfiles.LAYER_AQUATIC else SceneAssetRegistry.GROWTH_UNITS_MIN
+	_spawn_vegetation(asset_id, pos, units, _runtime_veg_rng, true, layer)
 	return true
+
+
+## Land plants never sprout underwater; aquatic plants only in the shallow band (extended onto the
+## shore). Runtime mirror of VegetationSuccession._water_ok (rocks exempt — they may sit on a bed).
+func _runtime_water_ok(layer: int, territory: int, pos: Vector3) -> bool:
+	if layer == ZoneProfiles.LAYER_MINERALS:
+		return true
+	var wl: float = WaterSurface.level_at(pos.x, pos.z)
+	var has: bool = WaterSurface.has_water(wl)
+	if layer == ZoneProfiles.LAYER_AQUATIC:
+		if not has:
+			return false
+		var depth: float = wl - _terrain.get_height_at(pos.x, pos.z)
+		return depth > -VegetationSuccession.AQUATIC_SHORE_CLIP and depth <= BiomeData.aquatic_max_depth(territory)
+	return not (has and _terrain.get_height_at(pos.x, pos.z) < wl)
 
 
 ## True when `layer` already holds its bucket cap of live plants in the competition cell
@@ -796,10 +816,15 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
 	if ephemeral:
 		inst.set_meta(WORLD_OBJECT_ID_META, -1)
+	# Aquatic plants are dressed BEFORE anchoring so the seat uses the real blade-mesh bounds
+	# (base at the stem foot) and the reed roots on the bed; the placeholder box would otherwise
+	# float it. Rocks dress AFTER anchoring so their faceted variant derives from the seated position.
+	var is_aquatic: bool = bool(entry.get(AquaticMeshBuilder.AQUATIC_MESH_FLAG, false))
+	if is_aquatic:
+		AquaticMeshBuilder.dress(inst, entry)
 	_anchor_to_ground(inst, pos)
-	# Rocks get their faceted mesh (and mineral blob tint) from the shared builder —
-	# after anchoring, so the mesh variant can derive from the final position.
-	RockMeshBuilder.dress(inst, entry)
+	if not is_aquatic:
+		RockMeshBuilder.dress(inst, entry)
 	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
 	inst.add_to_group(ProfilerGroups.VEGETATION)
 	add_child(inst)

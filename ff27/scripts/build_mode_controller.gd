@@ -2967,8 +2967,10 @@ func _choose_portal_target(map_id: StringName, spawn_name: StringName) -> void:
 	_update_status()
 
 
-## Swaps to `map_id` through MapRouter. Build mode stays engaged; _on_map_changed rebinds
-## the tools to the incoming map and restores (or generates) its layout.
+## Swaps to `map_id` through MapRouter, behind the LOADING veil (so the infinite map's spawn-ring
+## preload spike is hidden). Build mode stays engaged — freeze_player is false so the veiled
+## transition doesn't fight build mode's own input handling; _on_map_changed rebinds the tools to
+## the incoming map and restores (or generates) its layout.
 func _travel_to(map_id: StringName) -> void:
 	_maps_layer.visible = false
 	_flush_active_strokes()
@@ -2976,7 +2978,7 @@ func _travel_to(map_id: StringName) -> void:
 	if router == null:
 		push_warning("BuildModeController: no MapRouter found — cannot travel.")
 		return
-	router.load_map(map_id)
+	await router.transition_to(map_id, &"", false)
 	_update_status()
 
 

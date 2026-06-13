@@ -6,41 +6,30 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Storm Crescendo"
-description = "STORM damage + apply 1 storm pip."
+description = "STORM damage + 1 storm pip (shock chance scales with stacks)."
 keyword = &""
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 1
 elemental_chance = 100
-elemental_resistances = Array[int]([])
+stack_count = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Stagehand Boost"
-description = "All Stagehands gain +1 ATK and +1 HP this turn."
-keyword = &"STAGEHAND"
-damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
+ability_name = "Hold the Note"
+description = "+2 Shield in DEF."
+keyword = &""
+shield_modifier = 2
+attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Encore Amplifier"
-description = "All Encore effects trigger with +1 bonus damage/stats."
-keyword = &"VANISH"
-damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
+ability_name = "Crescendo"
+description = "VALOR: all friendly creatures gain +1 ATK."
+keyword = &"VALOR"
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -52,17 +41,14 @@ card_class = 0
 subclass = "Chorus Master Finch"
 faction = 9
 living_type = 0
-hp = 6
+hp = 7
 attack = 2
 defense = 2
-speed = 2
-keywords = Array[StringName]([&"VANISH"])
+speed = 1
+keywords = Array[StringName]([&"VALOR"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
 creature_tag = &"s26_mf_chorus_master_finch"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Louder. LOUDER."
-original_csv_id = ""

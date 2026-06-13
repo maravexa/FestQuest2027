@@ -62,14 +62,49 @@ replays the new map's (per-map) layout, and the day/night cycle re-resolves its 
 (a map may ship its own `WorldEnvironment` / `DirectionalLight3D` for a per-map sky/lighting
 override, else the shell default is used). Build layouts and the saved game are keyed by
 `map_id`, so a load returns to the correct map before player/world state is restored.
-Triggering is API-only — call `load_map()` from a portal, gate, or scripted event.
+Triggering is API-only — call `load_map()` (raw) or `transition_to()` (veiled, below) from a
+portal, gate, or scripted event.
+
+### Loading veil (`transition_to` + `LoadingScreen`)
+
+`load_map()` runs the swap **synchronously** on the main thread, so a large map's heavy build —
+the infinite map's `ChunkManager._ready` spawn-ring preload spike (~25 chunks built in one call), a
+finite map's deferred `WorldBuilder` pass — freezes a visible frame and reads like a crash, then
+the world keeps streaming in afterwards. To hide that, player-facing swaps go through
+`MapRouter.transition_to(map_id, spawn_name, freeze_player = true)`, a coroutine that brackets the
+raw swap with a full-screen loading veil:
+
+1. **Fade to opaque black** (`LoadingScreen.fade_in`) — a top-CanvasLayer veil with a code-drawn
+   **spinning portal ring** and a **"LOADING"** label. A final guaranteed-opaque frame renders
+   before step 2, so the freeze is fully hidden.
+2. **`load_map()`** runs behind the opaque veil — the infinite map's preload spike happens here.
+3. **`_await_map_ready()`** waits for the new map to be showable: finite/procedural maps build
+   their world deferred and report through `WorldBuilder.is_world_built()` (polled, capped at
+   `MAX_BUILD_FRAMES` so a non-reporting build can't strand the veil); infinite maps have no
+   `WorldBuilder` (their spawn rings preloaded inside `load_map`), so the poll falls straight
+   through to a couple of settle frames.
+4. **Fade back in** (`LoadingScreen.fade_out`) onto the loaded map.
+
+`freeze_player` disables the player's input for the duration (so they can't walk or fall through
+not-yet-loaded ground behind the black); the Dev Menu's Map Maker travel passes `false` since build
+mode manages its own input. A `_transitioning` guard ignores a second transition firing mid-fade
+(e.g. straddling two portals). **`LoadingScreen`** (`ff27/scripts/loading_screen.gd`, `class_name`,
+`PROCESS_MODE_ALWAYS` on layer 128 above the HUD and pause menu) is built once on the shell by
+`OverworldController` and reached via `LoadingScreen.instance`; the overworld controller swallows
+Esc / the I-hotkey while `is_active()`. The same veil wraps the **Continue / auto-load** flow
+(`OverworldController._load_save_veiled`): there `FF27SaveManager.load_game` parses synchronously
+but defers the map swap + state restore to `_apply_scene_state`, so the veil holds until the new
+`scene_state_applied` signal fires. Consumers: the blue Portal, the menu boot (`_apply_boot_params`),
+the Map Maker, and the save loader. `load_map()` stays the raw synchronous swap for callers that
+sequence the wait themselves (the save manager's `_ensure_map`).
 
 ### Portal (test harness for the swap)
 
 `scenes/portal.tscn` / `portal.gd` (`class_name Portal`) is a circular walk-through gateway: a
 vertical glowing torus ring + spinning membrane over an `Area3D` trigger (`collision_mask = 1`,
-catching the player). On entry it defers `MapRouter.load_map(target_map_id, target_spawn)`
-(deferred so it doesn't free its own map mid-signal); an `arm_delay` stops a freshly-arrived
+catching the player). On entry it defers `MapRouter.transition_to(target_map_id, target_spawn)`
+(deferred so it doesn't free its own map mid-signal; veiled so the destination's load reads as
+LOADING, not a crash — see "Loading veil" above); an `arm_delay` stops a freshly-arrived
 player bouncing straight back. A round trip ships in-game: the festival map holds a portal to
 `plaza`, and `scenes/maps/map_plaza.tscn` (`plaza_map.gd`, `class_name PlazaMap`) is a second
 map that reuses the same terrain/world-builder but supplies a **code-built recoloured
@@ -101,6 +136,52 @@ ff27/
 ## Player Controller
 
 CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. move_speed=5.0, mouse_sensitivity=0.003. Direction indicator (green cone at feet). Input disable/enable via set_input_enabled().
+
+The same controller is reused by every overworld map under the persistent shell, so these
+behaviours are identical on the festival, plaza, and infinite maps.
+
+### Vitals: sprint, jump, crouch & casting
+
+The controller spends the `PlayerVitals` pools (the HUD's green stamina / blue magic bars react
+automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
+
+- **Sprint drains stamina.** Holding `sprint` while moving spends `SPRINT_STAMINA_DRAIN`/sec on
+  foot. When the stamina pool hits empty you drop back to a walk until it regenerates. Riding a
+  horse works the same way — a gallop (`MOUNT_SPRINT_MULT`) spends the rider's stamina at
+  `MOUNT_SPRINT_STAMINA_DRAIN`/sec and falls back to a canter (`MOUNT_WALK_MULT`) when empty. The
+  spend is accumulated (`_spend_sprint_stamina`) so fractional per-frame costs aren't truncated.
+- **Jump costs stamina.** A ground jump spends `JUMP_STAMINA_COST`; the jump only fires when the
+  pool can afford it (`PlayerVitals.spend_stamina` spends nothing and returns false otherwise).
+- **Crouch** (`crouch` action, default Ctrl): squashes the player model to `CROUCH_MODEL_SCALE`
+  (half height, dropped by `CROUCH_MODEL_DROP` so the feet stay grounded) and halves move speed
+  (`CROUCH_SPEED_MULT`). Crouch always overrides sprint, is on-foot only, and is forced off when
+  mounting so the squash never fights the horse-seat model lift.
+- **Cast spell** (`cast_spell` action, default Q): spends `SPELL_MAGIC_COST` magic, fizzling when
+  the pool is too low. The spell effect itself is a **stub** (`_try_cast_spell`) — spending magic
+  now makes the blue pool live and testable; the projectile/buff is wired in a later pass.
+
+All four actions are rebindable through `KeybindManager` (Movement / World categories).
+
+### Wearable equipment & the player avatar
+
+The humanoid body is built by the shared **`PlayerAvatar`** (`ff27/scripts/player_avatar.gd`,
+static builder) rather than inline in the controller, so the live overworld player and the
+CyberGIRL inventory's 3D preview render the exact same model. `PlayerAvatar.build_humanoid()`
+builds the body/head/arms plus six named attachment-point nodes (`RightHand`, `LeftHand`, `Head`,
+`Chest`, `Neck`, `Back`); `apply_loadout(model_root, equipped)` (re)builds the low-poly equipment
+meshes mounted on those points.
+
+- **`EquipmentData`** (`ff27/scripts/equipment_database.gd`) is the pure-data catalogue mapping each
+  wearable `item_id` → slot (`WEAPON`/`OFFHAND`/`HELMET`/`ARMOR`/`AMULET`/`QUIVER`) + attachment
+  point. Seven pieces ship: **sword** and **hunting bow** (right hand, shared WEAPON slot — one or
+  the other), **shield** (left hand), **helmet** (head), **leather armor** (chest), **Mara's
+  amulet** (a blue necklace at the neck), and **arrow quiver** (back). Each also exists in
+  `ItemDatabase` under `Category.EQUIPMENT`, so it lists/buys/sells like any item.
+- **`EquipmentMgr`** (autoload, `autoloads/equipment_manager.gd`) holds the equipped state — one
+  item per slot — and emits `loadout_changed`. The live `PlayerController` and the inventory preview
+  both listen and re-skin their avatars, so equipping in the menu updates the character in the world.
+  Visual-only for now (no stats yet). Serialized into the FF27 save by `FF27SaveManager`
+  (`save_data["equipment"]`).
 
 ### Swimming & water
 
@@ -151,7 +232,7 @@ Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their p
 
 The overworld's player-facing input actions are seeded and made rebindable by the **`KeybindManager`** autoload (`autoloads/keybind_manager.gd`), registered right after `Constants` so every action exists before the overworld scene's `_ready`. `KeybindManager.ACTIONS` is the authored list (id, label, category, default keycode); on startup it seeds the defaults into the `InputMap`, then overlays per-user overrides loaded from `user://settings/keybinds.json` (`{ "<action>": <keycode> }`, `0` = Unbound). Bindings are stored **globally** (a device preference), not per profile, so they survive profile switches and a fresh first-run.
 
-The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
+The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift, `jump` Space, `crouch` Ctrl), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I, `cast_spell` Q), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
 
 The **Controls** sub-screen (`OverworldControlsPanel`) lists every action grouped by category with a button showing its current key. Clicking a button enters "listening" mode and the next key press commits the rebind (Esc cancels). One key per action: if the chosen key already belongs to another managed action, `KeybindManager.rebind` **unbinds that other action first** (no double-assignment; the displaced row updates to "Unbound" via the `binding_changed` signal and a status note appears). "Reset to Defaults" restores the whole list. All edits go through `KeybindManager`, which re-applies the `InputMap` and re-saves on every change.
 
@@ -683,10 +764,51 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
   desert = sparse deepest-pocket oases; highlands/meadows = valley ponds & lakes; **Ocean =
   all water** (a deep seabed flooded everywhere); **Island = sand ringed by shallow water**
-  (shares Ocean's `water_level` so coastlines are seamless); other biomes dry. Water levels
-  scale with the height preset (`BiomeMap.active_base_scale`). The shared translucent water
-  material lives in `WaterSurface.material()` (used by both maps), and the surface height is
-  also exposed as a gameplay query — see "Swimming & water" under Player Controller.
+  (shares Ocean's `water_level` so coastlines are seamless); other biomes dry. The shared
+  translucent water material lives in `WaterSurface.material()` (used by both maps), and the
+  surface height is also exposed as a gameplay query — see "Swimming & water" under Player Controller.
+  - **Blended surface, not a per-biome snap.** The water level is `BiomeMap.water_level_at` — a
+    pure, height-preset-scaled blend of the *watered* biomes' levels across the same wide kernel the
+    terrain uses (`biome_weights_at`), fading to `NO_WATER` below a small watered-weight floor. All
+    three consumers (the chunk water mesh, `WorldBuilder._build_water`, and `WaterSurface.level_at`'s
+    swim query) read this one function, so the swimmable surface matches the drawn water and the
+    level no longer jumps abruptly at a biome border.
+  - **Guard + waterfalls.** A submersion-depth + steep-slope guard keeps water off cliff faces;
+    where a steep flooded quad marks a real vertical drop the worker emits a deterministic waterfall
+    feature and `_apply_water` builds a cheap translucent ribbon (shadow-off, distance-culled,
+    shared water material) — the cue that water drops at a biome-height break.
+
+### Terrain generation framework (moddable / tuneable / scaleable)
+
+Biome generation parameters are driven by **Resource profiles** so the map shape is tuneable and
+moddable from data: `BiomeProfile` (`ff27/types/biome_profile.gd`, per-biome
+height/slope/water/smoothing/aquatic knobs) and `TerrainGenProfile`
+(`ff27/types/terrain_gen_profile.gd`, the global noise / path-leveling / water-blend / waterfall
+knobs + quality tiers), bundled in a `BiomeProfileSet` a mod ships. `BiomeData.BIOMES` stays the
+**code-built default** (so a missing/bad mod file can never break terrain); a mod overlays it via
+`BiomeMap.apply_profile_set()` (main thread, before pre-warm — the same immutable-snapshot contract
+the rest of procgen relies on). `BiomeData`'s static accessors are unchanged, so every caller and
+the worker-thread purity hold.
+
+- **Smoother highlands/mountains.** Per-biome `slope` amplitudes were trimmed and a `slope_rolloff`
+  (gradient-aware noise attenuation, applied in `BiomeMap._height_for_weights` so mesh and placement
+  agree, no recursion) rounds steep crags into navigable slopes; optional ridged shaping per biome.
+  The finite `MapGenerator` got the same de-spike (3 octaves) for its proc maps.
+- **Flat main paths.** `BiomeMap.level_height` (and `MapGenerator._level_offset`) flatten the
+  primary road core to a near-level bench (coverage-driven strength curve, 8-neighbour smoothing on
+  the infinite map) so the player stops snagging on path bumps.
+- **Aquatic vegetation.** A new `LAYER_AQUATIC` (ZoneProfiles) scatters reeds/cattails that root on
+  the shallow water bed and poke above the surface (depth-gated, extended onto the shore, never fully
+  submerged); all other scatter is now kept out of the water (rocks excepted). `AquaticMeshBuilder`
+  builds their low-poly blade meshes (mirroring `RockMeshBuilder`).
+- **Underwater tint.** `PlayerController` exposes `underwater_depth()` / `underwater_changed`;
+  `OverworldHUD` polls it and fades a full-screen `ColorRect` (own CanvasLayer below the HUD/menus)
+  tinted by the biome's water colour.
+- **Scaleable / artsy fallback.** A render quality tier (`BiomeMap.set_quality`, never in the map id)
+  cheapens generation under compute limits — fewer fbm octaves, a slope clamp instead of the
+  multi-sample low-pass, thinner/off waterfalls — so the same seed is the same world shape at any
+  quality. (Wiring the tier to a `VideoSettings` toggle and encoding a mod set into the map id are
+  documented follow-ups; the infra and the modding hook already exist.)
 - **Sky & weather** (shell, persists across maps): `SkyClouds` drifts a fog-tinted cloud
   layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
   (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first

@@ -5,42 +5,29 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Stage Direction"
+ability_name = "Cue the Act"
 description = "PHYSICAL damage to target."
 keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Performer's Shield"
-description = "Friendly Performer on enemy board gains +2 DEF until your next turn."
-keyword = &"VANISH"
-damage_modifier = 0
+ability_name = "Stage Marks"
+description = "+2 Shield in DEF."
+keyword = &""
 shield_modifier = 2
-speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Entrance Dividend"
-description = "When a Performer Vanishes to enemy board, draw 1 card."
-keyword = &"VANISH"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
+ability_name = "Stage Direction"
+description = "RALLY: friendly front-row minions gain +1 ATK."
+keyword = &"RALLY"
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -55,14 +42,11 @@ living_type = 0
 hp = 6
 attack = 2
 defense = 2
-speed = 2
-keywords = Array[StringName]([&"VANISH"])
+speed = 1
+keywords = Array[StringName]([&"RALLY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &""
 creature_tag = &"s26_mf_stage_director_puck"
-art_battle = null
-art_thumbnail = null
 flavor_text = "Every entrance. Every exit. Puck decides."
-original_csv_id = ""

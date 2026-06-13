@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -6,41 +6,23 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Storm Blast"
-description = "STORM damage to target."
-keyword = &"STAGEHAND"
+description = "STORM damage + 1 storm pip (shock chance scales with stacks)."
+keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 1
 elemental_chance = 100
-elemental_resistances = Array[int]([])
+stack_count = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Fog Wall"
-description = "Activate board-wide Fog for 2 turns. While Fog active: +2 DEF to self."
-keyword = &""
-damage_modifier = 0
+ability_name = "Fog Bank"
+description = "DODGE: 25% chance to dodge an incoming attack. +2 Shield in DEF."
+keyword = &"DODGE"
 shield_modifier = 2
-speed_modifier = 0
-attack_type = 1
-element = 1
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+dodge_chance = 0.25
 
 [resource]
 script = ExtResource("1_carddef")
@@ -54,15 +36,12 @@ faction = 9
 living_type = 0
 hp = 3
 attack = 2
-defense = 2
-speed = 2
-keywords = Array[StringName]([&"STAGEHAND"])
+defense = 1
+speed = 1
+keywords = Array[StringName]([&"DODGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+class_ability = null
 unlock_source = &""
 creature_tag = &"s26_mf_fog_machinist"
-art_battle = null
-art_thumbnail = null
 flavor_text = "The fog is never accidental."
-original_csv_id = ""

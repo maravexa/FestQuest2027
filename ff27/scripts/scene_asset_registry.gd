@@ -236,6 +236,11 @@ const ASSETS: Array[Dictionary] = [
 	# Grass tufts — picked for grain ([E] via HarvestableFlower). Vegetation layer 7 (Grass).
 	{"id": &"grass_tuft_meadow", "name": "Meadow Grass", "scene": "res://ff27/scenes/props/grass_tuft_meadow.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
 	{"id": &"grass_tuft_marsh", "name": "Marsh Grass", "scene": "res://ff27/scenes/props/grass_tuft_marsh.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION},
+	# Aquatic plants — root in the shallow water bed and poke above the surface (Aquatic layer).
+	# AquaticMeshBuilder.dress() builds their blade meshes (the .tscn is a placeholder Body). Spawned
+	# at full size by the scatter so they always clear the water; no harvest kind (pure dressing).
+	{"id": &"reed", "name": "Reeds", "scene": "res://ff27/scenes/props/reed.tscn", "scale": 0.5, "subtype": SUBTYPE_VEGETATION, "aquatic_mesh": true, "aquatic_kind": &"reed"},
+	{"id": &"cattail", "name": "Cattails", "scene": "res://ff27/scenes/props/cattail.tscn", "scale": 0.5, "subtype": SUBTYPE_VEGETATION, "aquatic_mesh": true, "aquatic_kind": &"cattail"},
 	# Mushrooms — one uniquely-coloured cluster per territory. Unlike flowers (scattered by the
 	# vegetation mask) these are placed one-per-zone via the mushroom spawn table (see
 	# ZoneData.MUSHROOM_SPAWN_TABLES + WorldBuilder._build_mushrooms), mirroring how NPCs spawn.

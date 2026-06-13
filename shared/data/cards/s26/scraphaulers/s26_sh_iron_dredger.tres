@@ -6,41 +6,21 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Dredger Slam"
-description = "PHYSICAL damage (high modifier). At 10+ max HP: permanently gain +2 ATK."
-keyword = &""
+description = "Melee PHYSICAL damage."
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Dredger Salvage"
-description = "SALVAGE: take from either graveyard. RETROFIT passive active."
-keyword = &"SALVAGE"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Ironclad"
+description = "+1 HP per turn (increases max HP if full health). +2 SHD."
+keyword = &"TRANSMUTATION_WARD"
+shield_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+ability_name = "Recycle"
+description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+keyword = &"RECYCLE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -49,20 +29,16 @@ card_name = "Iron Dredger"
 season = 1
 rarity = 1
 card_class = 1
-subclass = "Iron Dredger"
+subclass = "Salvager"
 faction = 10
 living_type = 0
-hp = 3
+hp = 5
 attack = 2
-defense = 1
+defense = 2
 speed = 1
-keywords = Array[StringName]([&"SALVAGE", &"RETROFIT"])
+keywords = Array[StringName]([&"RECYCLE", &"TRANSMUTATION_WARD"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_sh_iron_dredger"
-art_battle = null
-art_thumbnail = null
-flavor_text = "The wall learned to punch back."
-original_csv_id = ""
+flavor_text = "The wall learned to punch back. Then it learned to rebuild itself."

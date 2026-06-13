@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Admiral's Banquet"
+description = "HEAL a friendly creature (heals Living, burns Undead). Chef Mastery doubles it."
+keyword = &""
+damage_modifier = 3
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 6
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Galley Bulwark"
+description = "+3 SHD."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 3
+speed_modifier = 0
+attack_type = 0
+element = 6
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Master Chef"
+description = "All of this creature's healing is doubled."
+keyword = &"CHEF_MASTERY"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_gg_chef_admiral_tony"
+card_name = "Chef Admiral Tony"
+season = 1
+rarity = 3
+card_class = 0
+subclass = "Chef Admiral Tony"
+faction = 11
+living_type = 0
+hp = 11
+attack = 2
+defense = 3
+speed = 1
+keywords = Array[StringName]([&"CHEF_MASTERY"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &"s26_gg_chef_admiral_tony"
+creature_tag = &"s26_gg_chef_admiral_tony"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Fifty-eight minutes. Twelve courses. The whole crew eats before the raid."
+original_csv_id = ""

@@ -5,42 +5,32 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Ringmaster's Scry"
-description = "SCRY_SELF + 1 friendly creature on enemy board cannot be targeted this turn."
-keyword = &"VANISH"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
+ability_name = "Ringmaster's Lash"
+description = "SHRED damage + 1 shred pip (reduces target Shield)."
+keyword = &""
+damage_modifier = 3
 attack_type = 1
-element = 4
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+element = 9
+elemental_chance = 100
+stack_count = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Fog of Ages"
-description = "FOG_OF_AGES: Fog on both boards for 4 turns at 40%. All Performers gain Vanish."
-keyword = &"VANISH"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
+ability_name = "Sleight of Hand"
+description = "DODGE: 30% chance to dodge an incoming attack. +2 Shield in DEF."
+keyword = &"DODGE"
+shield_modifier = 2
+attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+dodge_chance = 0.3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "The Journal"
-description = "THE_JOURNAL: reveal top card of opponent deck each turn. After 5 turns: VEXS_GAMBIT (reveal hand, lock 1 card 3 turns)."
-keyword = &"VANISH"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
+ability_name = "Center Ring"
+description = "RALLY: friendly front-row minions gain +1 ATK."
+keyword = &"RALLY"
 attack_type = 0
 element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -55,14 +45,11 @@ living_type = 0
 hp = 9
 attack = 3
 defense = 3
-speed = 2
-keywords = Array[StringName]([&"VANISH"])
+speed = 1
+keywords = Array[StringName]([&"RALLY", &"DODGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
 unlock_source = &"s26_mf_ringmaster_vex"
 creature_tag = &"s26_mf_ringmaster_vex"
-art_battle = null
-art_thumbnail = null
 flavor_text = "The journal grows thicker every night. Vex just smiles."
-original_csv_id = ""

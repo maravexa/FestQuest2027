@@ -174,7 +174,7 @@ const KEYWORDS: Array[StringName] = [
 	# Graveyard recycle — like GRAVE_ROB but returns a card from a graveyard to hand instead of
 	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
 	&"RECYCLE", &"REUSE",
-	# S26 — Crimson Cove
+	# S26 — Crimson Armada (legacy keywords — not used by current cards)
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
 	&"RAID_PLUNDER", &"RAID_BURN", &"RAID_CRIMSON_TIDE", &"RAID_TERROR",
@@ -229,7 +229,7 @@ const ALL_KEYWORDS: Array[StringName] = [
 	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
 	# combat still treats it as a LOOT alias, kept here for mod validation only
 	&"LOOT!",
-	# S26 — Crimson Cove
+	# S26 — Crimson Armada (legacy keywords — not used by current cards)
 	&"BLOODLUST_FURY", &"BLOODLUST_FRENZY", &"BLOODLUST_ARMOR",
 	&"BLOODLUST_RESILIENCE", &"BLOODLUST_HUNGER", &"HASTE",
 	&"RAID_PLUNDER", &"RAID_BURN", &"RAID_CRIMSON_TIDE", &"RAID_TERROR",
