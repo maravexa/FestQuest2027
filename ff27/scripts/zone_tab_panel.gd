@@ -32,10 +32,15 @@ var _fog_color: ColorPickerButton = null
 var _fog_scale: HSlider = null
 var _fog_scale_value: Label = null
 var _layers_box: VBoxContainer = null
+var _structures_box: VBoxContainer = null
 
 ## Selectable species for the layer tables: every registry asset tagged vegetation.
 var _species_ids: Array[StringName] = []
 var _species_names: Array[String] = []
+
+## Selectable structures for the structures table (the building landmarks catalogue).
+var _structure_ids: Array[StringName] = []
+var _structure_names: Array[String] = []
 
 
 func setup(controller: BuildModeController) -> void:
@@ -43,6 +48,7 @@ func setup(controller: BuildModeController) -> void:
 	name = "Zone"
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_collect_species()
+	_collect_structures()
 	_build_static_ui()
 	visibility_changed.connect(_on_visibility_changed)
 	_rebuild()
@@ -63,6 +69,14 @@ func _collect_species() -> void:
 				or StringName(entry.get("subtype", &"")) == SceneAssetRegistry.SUBTYPE_STONE:
 			_species_ids.append(StringName(entry.id))
 			_species_names.append(String(entry.name))
+
+
+func _collect_structures() -> void:
+	_structure_ids.clear()
+	_structure_names.clear()
+	for entry: Dictionary in ZoneProfiles.STRUCTURE_CATALOG:
+		_structure_ids.append(StringName(entry.get("id", &"")))
+		_structure_names.append(String(entry.get("name", "")))
 
 
 ## Builds the chrome that survives territory switches; _rebuild() fills the data.
@@ -136,10 +150,16 @@ func _build_static_ui() -> void:
 	col.add_child(fog_note)
 	col.add_child(HSeparator.new())
 
-	# The 8 layer sections (rebuilt per territory).
+	# The 9 layer sections (rebuilt per territory).
 	_layers_box = VBoxContainer.new()
 	_layers_box.add_theme_constant_override("separation", 8)
 	col.add_child(_layers_box)
+
+	# Structures table (the biome's landmark buildings), rebuilt per territory.
+	col.add_child(HSeparator.new())
+	_structures_box = VBoxContainer.new()
+	_structures_box.add_theme_constant_override("separation", 4)
+	col.add_child(_structures_box)
 
 	var footer := _make_label(
 		"Edits apply to this map and persist with 💾 Save to Core. Weight = share of the layer; density = how much grows; the cluster slider runs Space out ← → Cluster.",
@@ -159,6 +179,7 @@ func _rebuild() -> void:
 	_fog_scale.set_value_no_signal(ZoneProfiles.fog_density_scale(_territory))
 	_fog_scale_value.text = "%.2f×" % _fog_scale.value
 	_rebuild_layers()
+	_rebuild_structures()
 
 
 func _rebuild_layers() -> void:
@@ -166,6 +187,82 @@ func _rebuild_layers() -> void:
 		child.queue_free()
 	for layer: int in range(ZoneProfiles.LAYER_COUNT):
 		_layers_box.add_child(_build_layer_section(layer))
+
+
+## The structures section: header + a row per structure entry + the add button. Mirrors a layer
+## section (selector + weight + remove), but draws from the building catalogue instead of species.
+func _rebuild_structures() -> void:
+	if _structures_box == null:
+		return
+	for child: Node in _structures_box.get_children():
+		child.queue_free()
+
+	_structures_box.add_child(_make_label("Structures — biome landmarks (linked by roads)",
+		15, Color(0.95, 0.8, 0.55)))
+
+	var entries: Array = ZoneProfiles.structures(_territory)
+	var total_weight: float = 0.0
+	for entry: Dictionary in entries:
+		total_weight += maxf(0.0, float(entry.get("weight", 1.0)))
+
+	if entries.is_empty():
+		_structures_box.add_child(_make_label("    (no structures spawn in this biome)",
+			13, Color(0.6, 0.6, 0.65)))
+
+	for entry: Dictionary in entries:
+		_structures_box.add_child(_build_structure_row(entry, total_weight))
+
+	var add_button := Button.new()
+	add_button.text = "+ Add structure"
+	add_button.focus_mode = Control.FOCUS_NONE
+	add_button.add_theme_font_size_override("font_size", 13)
+	add_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add_button.pressed.connect(_on_add_structure)
+	_structures_box.add_child(add_button)
+
+
+## One structure row: building selector, weight (+ computed % of the table), remove button. The
+## widgets mutate `entry` (a live Dictionary inside ZoneProfiles.active()) in place.
+func _build_structure_row(entry: Dictionary, total_weight: float) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+
+	var select := OptionButton.new()
+	select.focus_mode = Control.FOCUS_NONE
+	select.add_theme_font_size_override("font_size", 13)
+	var selected: int = -1
+	for i: int in range(_structure_ids.size()):
+		select.add_item(_structure_names[i])
+		if _structure_ids[i] == StringName(entry.get("structure_id", &"")):
+			selected = i
+	if selected >= 0:
+		select.select(selected)
+	select.item_selected.connect(_on_structure_selected.bind(entry))
+	row.add_child(select)
+
+	var weight := SpinBox.new()
+	weight.focus_mode = Control.FOCUS_NONE
+	weight.min_value = 0.1
+	weight.max_value = 10.0
+	weight.step = 0.1
+	weight.value = float(entry.get("weight", 1.0))
+	weight.tooltip_text = "Weight — this structure's share of the biome's structures"
+	weight.get_line_edit().focus_mode = Control.FOCUS_CLICK
+	weight.value_changed.connect(_on_structure_weight_changed.bind(entry))
+	row.add_child(weight)
+
+	var percent: float = 0.0
+	if total_weight > 0.0:
+		percent = maxf(0.0, float(entry.get("weight", 1.0))) / total_weight * 100.0
+	row.add_child(_make_label("%d%%" % int(round(percent)), 13, Color(0.75, 0.75, 0.8)))
+
+	var remove := Button.new()
+	remove.text = "✕"
+	remove.focus_mode = Control.FOCUS_NONE
+	remove.tooltip_text = "Remove this structure from the biome"
+	remove.pressed.connect(_on_remove_structure.bind(entry))
+	row.add_child(remove)
+	return row
 
 
 ## One layer section: header + a row per species entry + the add button.
@@ -341,6 +438,39 @@ func _on_remove_species(layer: int, entry: Dictionary) -> void:
 		layers[layer].erase(entry)
 		ZoneProfiles.mark_edited()
 		_rebuild_layers()
+
+
+func _on_structure_selected(index: int, entry: Dictionary) -> void:
+	if index >= 0 and index < _structure_ids.size():
+		entry["structure_id"] = _structure_ids[index]
+		ZoneProfiles.mark_edited()
+
+
+func _on_structure_weight_changed(value: float, entry: Dictionary) -> void:
+	entry["weight"] = value
+	ZoneProfiles.mark_edited()
+	# Weight changes every row's computed % — rebuild to refresh them.
+	_rebuild_structures()
+
+
+func _on_add_structure() -> void:
+	var profile: Dictionary = ZoneProfiles.profile_for(_territory)
+	if profile.is_empty():
+		return
+	# A profile restored from an older layout may predate the structures table — seed an empty one.
+	if not profile.has("structures"):
+		profile["structures"] = []
+	var structure_id: StringName = _structure_ids[0] if not _structure_ids.is_empty() else &""
+	profile["structures"].append({"structure_id": structure_id, "weight": 1.0})
+	ZoneProfiles.mark_edited()
+	_rebuild_structures()
+
+
+func _on_remove_structure(entry: Dictionary) -> void:
+	var structures: Array = ZoneProfiles.structures(_territory)
+	structures.erase(entry)
+	ZoneProfiles.mark_edited()
+	_rebuild_structures()
 
 
 func _on_paint_borders() -> void:

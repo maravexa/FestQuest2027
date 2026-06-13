@@ -13,10 +13,14 @@
 class_name WeatherSystem
 extends Node3D
 
-## Emitter height above the player; particles fall this far to reach the ground around them.
-const EMIT_HEIGHT: float = 24.0
-## Half-extents of the emission box (a square patch following the player).
-const PATCH_HALF: float = 28.0
+## Emitter height above the player; particles fall this far to reach the ground around them. The
+## emitter tracks the player's Y (see _process), so this is height ABOVE the rider — raised so the
+## column always starts well overhead, even after climbing a hill (the old fixed Y=0 emitter let the
+## player walk up above the rain).
+const EMIT_HEIGHT: float = 36.0
+## Half-extents of the emission box (a square patch following the player). Widened so the weather
+## reads as falling across the surrounding view, not just a tight patch underfoot.
+const PATCH_HALF: float = 34.0
 
 var _player: CharacterBody3D = null
 var _rain: CPUParticles3D = null
@@ -93,8 +97,10 @@ func _process(_delta: float) -> void:
 		_player = MapContext.instance.player if MapContext.instance else get_tree().get_first_node_in_group("player") as CharacterBody3D
 		if _player == null:
 			return
-	var p: Vector3 = _player.global_position
-	global_position = Vector3(p.x, 0.0, p.z)
+	# Track the player in ALL three axes (not just X/Z): the emitter sits EMIT_HEIGHT above the
+	# rider's own elevation, so climbing a hill carries the weather column up with the player
+	# instead of leaving them standing over the top of a sea-level emitter.
+	global_position = _player.global_position
 
 
 func _build_rain() -> CPUParticles3D:

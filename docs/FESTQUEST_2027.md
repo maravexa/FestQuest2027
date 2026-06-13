@@ -211,7 +211,7 @@ The Tab-toggled palette is a `TabContainer`. Every asset cell still binds a sing
 - **Harvest** — the axe and pickaxe (`"category": &"harvest_tab"`; moved out of Terrain).
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
 - **Travel** — the portals and spawn markers (`"category": &"functional"`).
-- **Zone** — the zone editor (`ZoneTabPanel`): per-territory fog tint + density scale, the editable 8-layer vegetation tables (species / weight / density / cluster sliders), the zone border painter trigger, and a deterministic "Regenerate vegetation" button. Edits live in `ZoneProfiles` and persist through Save to Core.
+- **Zone** — the zone editor (`ZoneTabPanel`): per-territory fog tint + density scale, the editable 9-layer vegetation tables (species / weight / density / cluster sliders), a **structures table** (the biome's landmark buildings + weights — what the infinite map spawns at road waypoints in this biome), the zone border painter trigger, and a deterministic "Regenerate vegetation" button. Edits live in `ZoneProfiles` and persist through Save to Core.
 - **Performance** — debug-draw toggles (Normal / Overdraw / Wireframe; deliberately NOT reset when dev mode closes, so the modes can be inspected during play), a live FPS readout, and the switch for the always-on **PerfHud** overlay (top-right: FPS, frame/GPU/CPU times, draw calls, primitives, objects, video memory, node count at 4 Hz). The pause menu's Performance panel remains the full profiler (Measure Scene Costs).
 
 ### NPC spawning
@@ -478,7 +478,9 @@ generic villagers and horses wander; hand-placed and special/quest NPCs stay put
 body on four cylinder legs (built in code, like the player's humanoid). Riderless, it wanders via a
 `WanderMover`. Walk up and press **interact (E)** to mount — the `PlayerController` takes over and
 rides on its back at **2× the player's normal move speed (3× sprinting)**, seating the horse on the
-ground under the rider each physics frame and lifting the rider model onto the back. Pressing E
+ground under the rider each physics frame (turned **180° from the rider's heading** in
+`set_ridden_transform`, since the model's head is built toward −Z while the rider faces +Z — so a
+mounted horse gallops head-first in the direction of travel) and lifting the rider model onto the back. Pressing E
 again dismounts. Mount/dismount lives in `PlayerController` (not the horse) so one key press can't
 do both; the horse just registers itself as the player's nearby mount via its Area3D
 (`set_nearby_horse`). On mount the horse **reparents onto the persistent shell**, so riding it out
@@ -521,11 +523,17 @@ and four new biomes join the enum (append-only): **Ancient Forest**, **Desert**,
 biomes appear via the zone painter and everywhere on the infinite biome map.
 
 - **BiomeData** (`ff27/scripts/procgen/biome_data.gd`) holds each biome's generation
-  parameters: `blend_hardness` (0 = melts gently into neighbours, 1 = abrupt border),
-  `base_height` + `height_amplitude` + `hill_frequency` (per-biome terrain deformation),
-  `ground_color`, `roster_weight`, `grape_item`, `urban` (City scatters sparse street props),
-  and `tree_mature_chance` (the Ancient Forest sows >half its tall trees fully grown — level
-  10). WHAT spawns stays in `ZoneProfiles`' layer tables; BiomeData never duplicates them.
+  parameters: `blend_hardness` (0 = melts gently into neighbours, 1 = abrupt border), and the two
+  terrain-shape axes — **`base_height`** (the biome's baseline elevation, i.e. its "height") and
+  **`slope`** (how hilly it is — the amplitude of its hill noise; this is the renamed old
+  `height_amplitude`) — plus `hill_frequency` (broad rolling vs. tight crags), `ground_color`,
+  `roster_weight`, `grape_item`, `urban` (City scatters sparse street props), and
+  `tree_mature_chance` (the Ancient Forest sows >half its tall trees fully grown — level 10).
+  Base heights are **tiered** so biomes sit at visibly different elevations — Frost Mountains
+  highest, then Highlands, Ancient Forest, Tundra/City, Meadow/Desert/Badlands, and the Bog
+  lowest — so standing on a mountain the drop to a neighbouring biome reads as a real elevation
+  change; `BiomeMap`'s wide border blending ramps that gap smoothly rather than as a cliff. WHAT
+  spawns stays in `ZoneProfiles`' layer tables; BiomeData never duplicates them.
 - **Growth is 1–10 units** (`SceneAssetRegistry.GROWTH_UNITS_MAX` = 10, 50% scale per unit →
   fully grown is 500%); the unit count IS the harvest yield, for rocks exactly as for plants.
 - **Minerals layer.** Every biome's profile carries `LAYER_MINERALS`: the **base rock**
@@ -593,7 +601,21 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   extends `TerrainGenerator` but builds nothing — it answers the shell's terrain queries
   (`sample_territory` → biome, `get_height_at`, `sample_path`) from the pure functions, so
   fog, zone HUD and territory tracking work unmodified through `MapContext`.
-- **Spawn**: always the world centre (origin), whatever biome or border is painted there.
+- **Spawn**: always the world centre (origin), whatever biome or border is painted there. The
+  **Chunk Preload** default is 2 (the render-distance ring), and the preload rings build their
+  **scatter** synchronously too (not just terrain) — so the immediate spawn area is fully
+  populated before the first frame and the player doesn't watch the nearby chunks (or their props)
+  stream/pop in while first exploring. Chunks streamed in later still amortise their scatter.
+- **Biome structures** (`ChunkManager._build_structures`): each road waypoint that rolls one
+  (`RoadNetwork.structure_in_region`, ~50% per region, kept clear of the spawn) drops a **landmark
+  building** — the festival map's guild-HQ scenes (`guild_office`, `imperial_palace`, `mages_spire`,
+  `gourmet_hall`, `bards_amphitheater`, `trashfighter_outpost`), reused as wilderness landmarks.
+  The building is drawn (weighted) from the **structures table of the biome at the waypoint**
+  (`ZoneProfiles.structures`, editable in the Zone tab — see below), so structures suit their biome.
+  Because structures sit ON road waypoints and the road web links waypoint→waypoint, **the roads
+  are the paths between the structures** (and the chunk ground paints brown along every road).
+  Built inline like portals, regenerated deterministically on revisit (not persisted), scaled up
+  and culled at a longer range so they read as landmarks across the open terrain.
 - **Per-biome surface water** (`ChunkManager._build_water`): each chunk lays a translucent
   water mesh over ground quads whose biome has a `water_level` (BiomeData) and whose terrain
   dips below it (terrain pokes through at the shore). Bog = high, near-opaque swamp water;
@@ -602,7 +624,9 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
 - **Sky & weather** (shell, persists across maps): `SkyClouds` drifts a fog-tinted cloud
   layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
   (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first
-  pass ahead of a real weather sim.
+  pass ahead of a real weather sim. The emitter tracks the player in **all three axes** (its Y
+  too, not just X/Z) and hangs `EMIT_HEIGHT` above the rider, so the weather column climbs hills
+  with the player instead of being left below them at sea level.
 - **v1 limitations** (by design): chunks regenerate on revisit — **except** harvested/destroyed
   scatter, which now persists per chunk via `ChunkStateStore` (build placements and ambient
   creatures are still transient); no live `VegetationGrowth`/`VineSystem`
@@ -616,8 +640,9 @@ Designs a brand-new infinite biome world and either travels there or drops a por
 
 - **MapGenConfig** (`procgen/map_gen_config.gd`): the authorable params — seed, a terrain
   **height preset** (Superflat → Flat → Normal → Hilly → Extreme, scaling every biome's base
-  height + noise amplitude), a **biome size preset** (Small → Normal → Large → XL → XXL,
-  scaling `BiomeMap.REGION_FREQUENCY`), and a **biome on/off mask** (which biomes the roster
+  height + slope), a **biome size preset** (Small → Normal → Large → XL → XXL,
+  scaling `BiomeMap.REGION_FREQUENCY` — whose base cell size was doubled to ~3800u, so biomes are
+  **2× larger by default**), and a **biome on/off mask** (which biomes the roster
   may paint). It encodes into the map id: a default config keeps the plain `infinite_<seed>`
   (byte-identical to old maps); a custom one appends a dot-separated token →
   `infinite_<seed>_<height>.<size>.<mask-hex>`. Everything re-derives from the id, so a save

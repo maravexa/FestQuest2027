@@ -1,20 +1,38 @@
-## PlayerVitals — the overworld player's health and active food/herb effects.
+## PlayerVitals — the overworld player's health, stamina, magic and active food/herb effects.
 ##
-## This is the target of the cooking/eating loop: eating a FOOD item restores flat health
+## Three Skyrim-style vital pools drive the HUD bars: health (red), stamina (green) and magic
+## (blue). Health is the eating/combat pool (see below); stamina and magic are spendable pools that
+## passively regenerate over time, ready to back sprinting / casting systems.
+##
+## This is also the target of the cooking/eating loop: eating a FOOD item restores flat health
 ## (food_health); eating a HERB — or a herb-infused meal — also applies that herb's effect
 ## for a duration. Effects tick in real-time overworld seconds. Surfaced by the overworld
 ## HUD and persisted by FF27SaveManager.
 extends Node
 
 signal health_changed(current_health: int, max_health: int)
+signal stamina_changed(current_stamina: int, max_stamina: int)
+signal magic_changed(current_magic: int, max_magic: int)
 signal effects_changed()
 @warning_ignore("unused_signal")
 signal ate(item_id: String, health_restored: int)
 
 const DEFAULT_MAX_HEALTH: int = 100
+const DEFAULT_MAX_STAMINA: int = 100
+const DEFAULT_MAX_MAGIC: int = 100
+## Passive per-second regeneration (Skyrim-style: stamina and magicka steadily refill when idle).
+const STAMINA_REGEN_PER_SEC: float = 12.0
+const MAGIC_REGEN_PER_SEC: float = 6.0
 
 var max_health: int = DEFAULT_MAX_HEALTH
 var current_health: int = DEFAULT_MAX_HEALTH
+var max_stamina: int = DEFAULT_MAX_STAMINA
+var current_stamina: int = DEFAULT_MAX_STAMINA
+var max_magic: int = DEFAULT_MAX_MAGIC
+var current_magic: int = DEFAULT_MAX_MAGIC
+## Float accumulators so fractional per-frame regen isn't lost to int truncation.
+var _stamina_accum: float = 0.0
+var _magic_accum: float = 0.0
 
 ## Active effects. Each: {effect_id, label, potency, duration, elapsed, accum}.
 ## "regen" heals potency HP per second; "vigor"/"resist" are tracked timed buffs surfaced
@@ -24,10 +42,15 @@ var _effects: Array[Dictionary] = []
 
 func _ready() -> void:
 	current_health = max_health
+	current_stamina = max_stamina
+	current_magic = max_magic
 	health_changed.emit(current_health, max_health)
+	stamina_changed.emit(current_stamina, max_stamina)
+	magic_changed.emit(current_magic, max_magic)
 
 
 func _process(delta: float) -> void:
+	_regen(delta)
 	if _effects.is_empty():
 		return
 	var expired: bool = false
@@ -70,6 +93,80 @@ func set_max_health(value: int) -> void:
 	max_health = maxi(1, value)
 	current_health = mini(current_health, max_health)
 	health_changed.emit(current_health, max_health)
+
+
+# ── Stamina & magic ────────────────────────────────────────────────────────────────
+#
+# Two spendable pools that passively refill. Spending fails (returns false) when the pool is
+# short, so callers can gate sprinting / casting on having enough.
+
+## Passively refills stamina and magic toward their maxima. Accumulators carry the fractional
+## remainder so a small per-frame gain isn't lost to int truncation. Signals only on a whole change.
+func _regen(delta: float) -> void:
+	if current_stamina < max_stamina:
+		_stamina_accum += STAMINA_REGEN_PER_SEC * delta
+		var gained: int = int(_stamina_accum)
+		if gained > 0:
+			_stamina_accum -= float(gained)
+			restore_stamina(gained)
+	if current_magic < max_magic:
+		_magic_accum += MAGIC_REGEN_PER_SEC * delta
+		var mag_gained: int = int(_magic_accum)
+		if mag_gained > 0:
+			_magic_accum -= float(mag_gained)
+			restore_magic(mag_gained)
+
+
+## Spends `amount` stamina, returning false (and spending nothing) when there isn't enough.
+func spend_stamina(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if current_stamina < amount:
+		return false
+	current_stamina -= amount
+	stamina_changed.emit(current_stamina, max_stamina)
+	return true
+
+
+## Spends `amount` magic, returning false (and spending nothing) when there isn't enough.
+func spend_magic(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if current_magic < amount:
+		return false
+	current_magic -= amount
+	magic_changed.emit(current_magic, max_magic)
+	return true
+
+
+func restore_stamina(amount: int) -> void:
+	if amount <= 0:
+		return
+	var before: int = current_stamina
+	current_stamina = mini(max_stamina, current_stamina + amount)
+	if current_stamina != before:
+		stamina_changed.emit(current_stamina, max_stamina)
+
+
+func restore_magic(amount: int) -> void:
+	if amount <= 0:
+		return
+	var before: int = current_magic
+	current_magic = mini(max_magic, current_magic + amount)
+	if current_magic != before:
+		magic_changed.emit(current_magic, max_magic)
+
+
+func set_max_stamina(value: int) -> void:
+	max_stamina = maxi(1, value)
+	current_stamina = mini(current_stamina, max_stamina)
+	stamina_changed.emit(current_stamina, max_stamina)
+
+
+func set_max_magic(value: int) -> void:
+	max_magic = maxi(1, value)
+	current_magic = mini(current_magic, max_magic)
+	magic_changed.emit(current_magic, max_magic)
 
 
 ## Applies (or refreshes) a timed effect. A second helping of the same effect refreshes
@@ -137,13 +234,24 @@ func serialize() -> Dictionary:
 			"potency": int(effect.get("potency", 0)),
 			"remaining": float(effect.get("duration", 0.0)) - float(effect.get("elapsed", 0.0))
 		})
-	return {"max_health": max_health, "current_health": current_health, "effects": effects}
+	return {
+		"max_health": max_health, "current_health": current_health,
+		"max_stamina": max_stamina, "current_stamina": current_stamina,
+		"max_magic": max_magic, "current_magic": current_magic,
+		"effects": effects,
+	}
 
 
 func deserialize(data: Dictionary) -> void:
 	max_health = int(data.get("max_health", DEFAULT_MAX_HEALTH))
 	current_health = int(data.get("current_health", max_health))
+	max_stamina = int(data.get("max_stamina", DEFAULT_MAX_STAMINA))
+	current_stamina = int(data.get("current_stamina", max_stamina))
+	max_magic = int(data.get("max_magic", DEFAULT_MAX_MAGIC))
+	current_magic = int(data.get("current_magic", max_magic))
 	_effects.clear()
 	for saved: Dictionary in data.get("effects", []):
 		apply_effect(String(saved.get("effect_id", "")), int(saved.get("potency", 0)), float(saved.get("remaining", 0.0)))
 	health_changed.emit(current_health, max_health)
+	stamina_changed.emit(current_stamina, max_stamina)
+	magic_changed.emit(current_magic, max_magic)
