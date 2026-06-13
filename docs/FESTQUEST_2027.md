@@ -444,18 +444,25 @@ derived from.
   live-plant bucket competition and the `GLOBAL_CAP`), and fully grown **tall trees roll nut
   drops** (`WorldBuilder.spawn_nut_pickup` — a one-shot `[E]` pickup that despawns untouched
   after ~2 cycles). Runtime sprouts/nuts are ambience: world-object id −1, never persisted.
-- **The vine system.** Vines grow ON the vegetation, not from the ground. `VineSystem` (a
-  WorldBuilder sibling, like `VegetationGrowth`) sprouts a vine on any layer-1–3 plant at
-  growth level 3+ (double chance once fully grown; chance scaled by the profile's vines-layer
-  density) and strings a **link** to the nearest other eligible plant within reach (reach
-  shortened by the vines-layer cluster value). Links level 1→10 on the growth clock, showing
-  one more fruit sphere per level — `VineLink`'s `[E]` harvest grants `grapes × level`, the
-  grape **variety chosen by the biome** at the link's midpoint (`BiomeData.grape_item`:
-  Imperial / Frost / Highland / Bog / Wild Grapes), and regrows like a berry bush. Links
-  re-stretch when their hosts rescale and **wither**
-  when a host is harvested or deleted. The initial pass after world build is deterministic
-  (seeded); links live under the VineSystem node (never under WorldBuilder — build-order ids)
-  and are never persisted.
+- **The vine system.** Vines grow ON the vegetation, not from the ground, as creeping
+  multi-segment **strands**. `VineSystem` (a WorldBuilder sibling, like `VegetationGrowth`)
+  starts a strand on any layer-0–2 plant (tall tree / fruit tree / bush) at growth level 3+ and
+  walks a nearest-neighbour **chain** through nearby hosts within reach (reach shortened by the
+  vines-layer cluster value), so a dense stand grows a long strand and a lone pair a short one.
+  The per-host start chance is the profile's vines-layer **density** scaled by the nearest
+  partner's **proximity** and the host's growth **height** — *the closer and taller the hosts,
+  the more vine* — so vines are abundant in tall thickets and rare in the open. `VineBuilder`
+  turns the host chain into a creeping path of short drooping **segments** (a lone hop is split
+  so a strand is **never a single segment**, always ≥ 2), and only a fraction
+  (`GRAPE_SEGMENT_FRACTION`) of the connected segments **bear grapes** — the rest creep bare.
+  `VineLink` renders the whole strand as two MultiMeshes (stalk + grapes, one draw call each):
+  the strand levels 1→10 on the growth clock (lusher grape clusters per level), its `[E]` harvest
+  grants `grapes × level`, the grape **variety chosen by the biome** at the strand's midpoint
+  (`BiomeData.grape_item`: Imperial / Frost / Highland / Bog / Wild Grapes), and it regrows like a
+  berry bush. Strands re-stretch onto their hosts when they rescale (keeping their seeded shape and
+  the same grape-bearing segments) and **wither** when any host is harvested or deleted. The
+  initial pass after world build is deterministic (seeded); strands live under the VineSystem node
+  (never under WorldBuilder — build-order ids) and are never persisted.
 - **Persistence.** The mask round-trips through the same build-layout pipeline as the sculpt
   offsets and ground paint: `BuildLayout.vegetation_mask` / `vegetation_resolution` in the
   `.tres`, or a `"vegetation"` block (`resolution` + a flat per-vertex value array) in the user
@@ -749,7 +756,8 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   `ChunkStateStore` is serialised into the FF27 save.
   `ChunkScatter` deterministically emulates the succession sim per chunk (mature-biased
   units, per-species patch noise for clustering, the same `ZoneProfiles` spawn tables,
-  ≤ 140 rows/chunk) plus pre-grown vine links and sparse City street props. `ChunkTerrain`
+  ≤ 140 rows/chunk) plus pre-grown creeping vine strands (the same `VineBuilder` chains,
+  proximity/height-scaled, that the finite map grows) and sparse City street props. `ChunkTerrain`
   extends `TerrainGenerator` but builds nothing — it answers the shell's terrain queries
   (`sample_territory` → biome, `get_height_at`, `sample_path`) from the pure functions, so
   fog, zone HUD and territory tracking work unmodified through `MapContext`.

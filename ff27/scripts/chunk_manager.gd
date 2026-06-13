@@ -53,8 +53,12 @@ const SCATTER_PER_FRAME: int = 18
 const PREFETCH_LOOKAHEAD: float = 220.0
 
 const GROUND_CLEARANCE: float = 2.5
-const MAX_VINES_PER_CHUNK: int = 3
+## Vine STRANDS per chunk (each a whole creeping, multi-segment span — see VineLink), and how far
+## a strand reaches from host to host. The per-host start chance scales with the nearest partner's
+## proximity and the host's growth height, so the closer + taller the trees, the more vine.
+const MAX_VINES_PER_CHUNK: int = 4
 const VINE_HOST_REACH: float = 18.0
+const VINE_BASE_CHANCE: float = 0.6
 
 ## Ground colour treatment (mirrors the finite map's paint pass).
 const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
@@ -665,39 +669,90 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	return inst
 
 
-## Pre-grown vine links between qualifying hosts inside the chunk (no live VineSystem
-## here — the scatter ships established vines instead). The biome at the link midpoint
-## decides the grape variety, exactly like the finite map.
+## Pre-grown creeping vine STRANDS inside the chunk (no live VineSystem here — the scatter ships
+## established vines instead). Each strand starts on a host and walks a nearest-neighbour CHAIN of
+## nearby hosts, drawn as many short drooping segments with grapes on only a fraction of them
+## (VineBuilder shapes it, VineLink renders it). The per-host start chance scales with the nearest
+## partner's proximity and the host's growth height — the closer + taller the trees, the more vine.
+## The biome at the strand midpoint decides the grape variety, exactly like the finite map.
 func _build_vines(chunk: Node3D, hosts: Array[Node3D], rng: RandomNumberGenerator) -> void:
 	var created: int = 0
+	var used: Dictionary = {}
 	for i in range(hosts.size()):
 		if created >= MAX_VINES_PER_CHUNK:
 			return
-		if rng.randf() > 0.35:
-			continue
 		var host: Node3D = hosts[i]
-		var partner: Node3D = null
-		var best_sq: float = VINE_HOST_REACH * VINE_HOST_REACH
-		for j in range(hosts.size()):
-			if j == i:
-				continue
-			var d_sq: float = host.position.distance_squared_to(hosts[j].position)
-			if d_sq < best_sq:
-				best_sq = d_sq
-				partner = hosts[j]
+		if used.has(host):
+			continue
+		var partner: Node3D = _nearest_unused_host(host, hosts, used)
 		if partner == null:
 			continue
-		var link: VineLink = VINE_LINK_SCENE.instantiate() as VineLink
-		if link == null:
-			return
-		var mid: Vector3 = (host.position + partner.position) * 0.5
-		link.grape_item = BiomeData.grape_item(BiomeMap.biome_at(seed_value, mid.x, mid.z))
-		chunk.add_child(link)
-		link.set_level(rng.randi_range(1, SceneAssetRegistry.GROWTH_UNITS_MAX))
-		link.set_endpoints(_vine_anchor(host), _vine_anchor(partner))
-		WorldBuilder.apply_distance_culling(link, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
-		link.add_to_group(ProfilerGroups.VEGETATION)
+		var dist: float = host.position.distance_to(partner.position)
+		var prox: float = clampf(1.0 - dist / VINE_HOST_REACH, 0.0, 1.0)
+		var units: int = SceneAssetRegistry.growth_units_for(float(host.get_meta(SceneAssetRegistry.GROWTH_MULT_META, 0.0)))
+		var height: float = clampf(float(units) / float(SceneAssetRegistry.GROWTH_UNITS_MAX), 0.0, 1.0)
+		if rng.randf() > VINE_BASE_CHANCE * (0.45 + 0.55 * prox) * (0.45 + 0.55 * height):
+			continue
+		var chain: Array[Node3D] = _walk_vine_chain(host, hosts, used)
+		if chain.size() < 2:
+			continue
+		for h: Node3D in chain:
+			used[h] = true
+		_spawn_strand(chunk, chain, rng)
 		created += 1
+
+
+## Walks a creeping chain of hosts from `start`: hop to the nearest not-yet-used host within reach,
+## up to VineBuilder.MAX_CHAIN_HOSTS (a denser, closer thicket yields a longer chain). `used` is
+## left untouched — the caller commits the chain only if it builds a strand.
+func _walk_vine_chain(start: Node3D, hosts: Array[Node3D], used: Dictionary) -> Array[Node3D]:
+	var chain: Array[Node3D] = [start]
+	var local_used: Dictionary = used.duplicate()
+	local_used[start] = true
+	var current: Node3D = start
+	while chain.size() < VineBuilder.MAX_CHAIN_HOSTS:
+		var next: Node3D = _nearest_unused_host(current, hosts, local_used)
+		if next == null:
+			break
+		local_used[next] = true
+		chain.append(next)
+		current = next
+	return chain
+
+
+## The nearest host to `from` within VINE_HOST_REACH that isn't in `used` (or null). Positions are
+## chunk-local, which equals world here (chunks sit at the map origin).
+func _nearest_unused_host(from: Node3D, hosts: Array[Node3D], used: Dictionary) -> Node3D:
+	var best: Node3D = null
+	var best_sq: float = VINE_HOST_REACH * VINE_HOST_REACH
+	for other: Node3D in hosts:
+		if other == from or used.has(other):
+			continue
+		var d_sq: float = from.position.distance_squared_to(other.position)
+		if d_sq < best_sq:
+			best_sq = d_sq
+			best = other
+	return best
+
+
+## Instantiates one creeping VineLink strand over `chain`, shaped deterministically from `rng`.
+func _spawn_strand(chunk: Node3D, chain: Array[Node3D], rng: RandomNumberGenerator) -> void:
+	var link: VineLink = VINE_LINK_SCENE.instantiate() as VineLink
+	if link == null:
+		return
+	var anchors: PackedVector3Array = PackedVector3Array()
+	for h: Node3D in chain:
+		anchors.push_back(_vine_anchor(h))
+	var mid_host: Node3D = chain[chain.size() / 2]
+	link.grape_item = BiomeData.grape_item(BiomeMap.biome_at(seed_value, mid_host.position.x, mid_host.position.z))
+	chunk.add_child(link)
+	var seeded: RandomNumberGenerator = RandomNumberGenerator.new()
+	seeded.seed = int(rng.randi())
+	var path: PackedVector3Array = VineBuilder.build_path(anchors, seeded)
+	link.set_strand(path, VineBuilder.bearing_flags(path.size() - 1))
+	link.set_level(rng.randi_range(1, SceneAssetRegistry.GROWTH_UNITS_MAX))
+	WorldBuilder.apply_distance_culling(link, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
+	link.add_to_group(ProfilerGroups.VEGETATION)
 
 
 ## A host's vine anchor: a little over half way up its visual bounds, like VineSystem.
