@@ -31,10 +31,11 @@ func sample_territory(x: float, z: float) -> int:
 	return BiomeMap.biome_at(seed_value, x, z)
 
 
-## The biome-blended terrain height — what the chunk meshes are built from, so
-## anchoring against it matches the drawn ground exactly.
+## The biome-blended terrain height, auto-leveled where roads run over it — what the chunk meshes
+## (and their collision) are built from, so anchoring NPCs / the player against it matches the drawn,
+## road-leveled ground exactly.
 func get_height_at(x: float, z: float) -> float:
-	return BiomeMap.height_at(seed_value, x, z)
+	return BiomeMap.surface_height_at(seed_value, x, z)
 
 
 ## Vegetation coverage: the biome spawn tables decide what grows; the mask is open.

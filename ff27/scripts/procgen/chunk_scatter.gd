@@ -51,6 +51,11 @@ const LAYER_URBAN_PROP: int = -1
 
 ## Per-species patch-noise cache (seed × species → FastNoiseLite).
 static var _patch_noise: Dictionary = {}
+## Guards the lazy patch-noise cache. generate() now runs on multiple STREAMING workers (JobSystem),
+## so the get-or-create of a cached FastNoiseLite must be single-flighted. The actual noise sampling
+## (get_noise_2d) stays outside the lock — it only READS the immutable noise config, which is safe
+## to do concurrently — so the lock is held only for the fast dictionary lookup/insert.
+static var _patch_mutex: Mutex = Mutex.new()
 
 
 ## Generates the scatter rows for chunk (cx, cz) of `chunk_size` world units:
@@ -137,6 +142,7 @@ static func _pick_species(rng: RandomNumberGenerator, entries: Array) -> Diction
 ## tight while lone trees drift over broad patches.
 static func _patch_value(seed_value: int, sid: StringName, cluster: float, x: float, z: float) -> float:
 	var key: String = "%d_%s" % [seed_value, String(sid)]
+	_patch_mutex.lock()
 	var noise: FastNoiseLite = _patch_noise.get(key)
 	if noise == null:
 		noise = FastNoiseLite.new()
@@ -144,6 +150,7 @@ static func _patch_value(seed_value: int, sid: StringName, cluster: float, x: fl
 		noise.seed = seed_value ^ String(sid).hash()
 		noise.frequency = 1.0 / lerpf(PATCH_SIZE_FAR, PATCH_SIZE_NEAR, clampf(cluster, 0.0, 1.0))
 		_patch_noise[key] = noise
+	_patch_mutex.unlock()
 	return noise.get_noise_2d(x, z) * 0.5 + 0.5
 
 

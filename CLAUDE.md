@@ -80,6 +80,8 @@ Registered in `project.godot` in dependency order. Use numbered prefixes on file
 | 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
 | 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
 
+Plus the cross-cutting **`JobSystem`** autoload (`shared/util/job_system.gd`, registered first) — the lane-based background worker pool for all off-main-thread CPU work (chunk streaming + minigame AI). Targets a 4-core minimum. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
+
 ## Three Combat Engines
 
 ### 1. Icons TCG (Card Game — Gwent-style)

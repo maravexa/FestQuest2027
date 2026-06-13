@@ -26,6 +26,13 @@ class_name MapGenerator
 const SHAPE_AMPLITUDE: float = 90.0
 ## Half-width of a generated path corridor in world units (vertex spacing is 25).
 const PATH_HALF_WIDTH: float = 45.0
+## Path auto-leveling: where a path runs, the deform offset is eased toward the smooth zone-elevation
+## base (and the neighbour average) so the road sits on gentler, smoother ground — but not flat.
+## PATH_LEVEL_STRENGTH is how strongly full road coverage pulls the amplitude down (0.72 keeps ~28%
+## of the surrounding unevenness); PATH_SMOOTH is how far it eases toward the 4-neighbour average
+## first (removing small bumps while the macro grade — the bilinear base — is preserved).
+const PATH_LEVEL_STRENGTH: float = 0.72
+const PATH_SMOOTH: float = 0.85
 ## Ground colours blended over the zone base during the paint bake.
 const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
 const SAND_COLOR: Color = Color(0.82, 0.72, 0.52)
@@ -159,14 +166,11 @@ static func build_overworld_layout(seed_value: int, def: MapDefinition) -> Build
 			heights[i] = h
 			min_h = minf(min_h, h)
 			max_h = maxf(max_h, h)
-	layout.terrain_offsets = offsets
 	layout.terrain_resolution = res
 
-	var slopes: PackedFloat32Array = _slopes_of(heights, n, step)
-
-	# (f) Path zones: corridors connecting the points of interest (spawn → each portal, plus
-	# a couple of wandering legs), stamped with a smooth falloff. Computed before paint and
-	# vegetation so both layers can react to where the paths run.
+	# (f) Path zones: corridors connecting the points of interest (spawn → each portal, plus a couple
+	# of wandering legs), stamped with a smooth falloff. Computed before the terrain leveling, paint
+	# and vegetation so all three can react to where the paths run.
 	var spawn: Vector3 = spawn_point(seed_value, def)
 	var portals: Array[Vector3] = portal_points(seed_value, def)
 	var segments: Array = _path_segments(seed_value, def, spawn, portals)
@@ -181,6 +185,47 @@ static func build_overworld_layout(seed_value: int, def: MapDefinition) -> Build
 			path_mask[i] = t * t * (3.0 - 2.0 * t)
 	layout.path_mask = path_mask
 	layout.path_resolution = res
+
+	# (b2) Auto-level the terrain under the paths: ease the deform offset toward the 4-neighbour
+	# average (smoothing out small bumps) and down toward the smooth zone-elevation base (the macro
+	# grade), scaled by road coverage — so a path sits on gentler, smoother ground while keeping a
+	# fraction (1 - PATH_LEVEL_STRENGTH ≈ 28%) of the surrounding unevenness so it still feels
+	# organic. Baked into terrain_offsets, so the rendered mesh, its collision, and overworld_height_at
+	# all inherit the leveled surface with no extra wiring. min/max are refreshed for the paint bands.
+	var orig_off: PackedFloat32Array = offsets.duplicate()
+	min_h = INF
+	max_h = -INF
+	for zi in range(n):
+		for xi in range(n):
+			var i: int = zi * n + xi
+			var base: float = heights[i] - orig_off[i]
+			var off2: float = orig_off[i]
+			var m: float = path_mask[i]
+			if m > 0.0:
+				var sum: float = 0.0
+				var cnt: int = 0
+				if xi > 0:
+					sum += orig_off[i - 1]
+					cnt += 1
+				if xi < n - 1:
+					sum += orig_off[i + 1]
+					cnt += 1
+				if zi > 0:
+					sum += orig_off[i - n]
+					cnt += 1
+				if zi < n - 1:
+					sum += orig_off[i + n]
+					cnt += 1
+				var avg: float = sum / float(cnt) if cnt > 0 else orig_off[i]
+				off2 = _level_offset(orig_off[i], avg, m)
+			offsets[i] = off2
+			var h2: float = base + off2
+			heights[i] = h2
+			min_h = minf(min_h, h2)
+			max_h = maxf(max_h, h2)
+	layout.terrain_offsets = offsets
+
+	var slopes: PackedFloat32Array = _slopes_of(heights, n, step)
 
 	# (d) Paint layer: zone base colour + hue jitter, rock on steep slopes, snow above the
 	# snow line, sand in the lowest band, and dirt where the paths run.
@@ -235,12 +280,54 @@ static func build_overworld_layout(seed_value: int, def: MapDefinition) -> Build
 	return layout
 
 
-## The deformed surface height (zone bilinear base + shape noise) at world (x, z) for an
-## overworld seed — the same value the generated terrain renders, computed without a terrain
-## node so map scripts can seat spawn points and portals before the mesh exists.
+## Eases a deform offset toward a smoothed grade where a path runs over it (road coverage m, 0–1):
+## first toward the local neighbour average (smoothing out bumps), then down toward the smooth zone
+## base, keeping a fraction (1 - PATH_LEVEL_STRENGTH) of the unevenness. Shared by the layout grid
+## bake and the no-terrain surface_height sampler so they agree on the leveled road.
+static func _level_offset(off: float, neighbor_avg: float, m: float) -> float:
+	if m <= 0.0:
+		return off
+	var smoothed: float = lerpf(off, neighbor_avg, PATH_SMOOTH)
+	var target: float = smoothed * (1.0 - PATH_LEVEL_STRENGTH)
+	return lerpf(off, target, clampf(m, 0.0, 1.0))
+
+
+## The deformed surface height (zone bilinear base + shape noise, auto-leveled under paths) at world
+## (x, z) for an overworld seed — the same value the generated terrain renders, computed without a
+## terrain node so map scripts can seat spawn points and portals (which sit on path endpoints) on the
+## leveled road instead of floating above it.
 static func surface_height(seed_value: int, def: MapDefinition, x: float, z: float) -> float:
+	var noise: FastNoiseLite = _shape_noise(seed_value)
 	var base: float = _bilinear_value(_elevation_grid(def), x, z)
-	return base + _shape_noise(seed_value).get_noise_2d(x, z) * SHAPE_AMPLITUDE
+	var off: float = noise.get_noise_2d(x, z) * SHAPE_AMPLITUDE
+	var m: float = _overworld_path_mask(seed_value, def, x, z)
+	if m <= 0.0:
+		return base + off
+	# Mirror the grid bake's 4-neighbour smoothing at the same vertex spacing so this continuous
+	# sampler matches the rendered, leveled terrain to within sub-vertex interpolation.
+	var step: float = TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION)
+	var avg: float = 0.25 * SHAPE_AMPLITUDE * (
+		noise.get_noise_2d(x + step, z) + noise.get_noise_2d(x - step, z)
+		+ noise.get_noise_2d(x, z + step) + noise.get_noise_2d(x, z - step))
+	return base + _level_offset(off, avg, m)
+
+
+## Road coverage 0–1 at world (x, z) for an overworld seed — the same path corridors the layout
+## stamps (spawn → each portal + a couple of wandering legs), evaluated continuously. Pure on XZ, so
+## it never needs (and never seats) a height, keeping surface_height non-recursive.
+static func _overworld_path_mask(seed_value: int, def: MapDefinition, x: float, z: float) -> float:
+	var dist: float = _min_segment_dist(Vector3(x, 0.0, z), _overworld_segments(seed_value, def))
+	var t: float = clampf(1.0 - dist / PATH_HALF_WIDTH, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+## The overworld path segments built from XZ-only spawn/portal positions (no height), so the path
+## mask can be evaluated before any surface is seated. Matches the segments the layout bake uses
+## (which ignore the spawn/portal Y in distance math).
+static func _overworld_segments(seed_value: int, def: MapDefinition) -> Array:
+	var spawn_xz: Vector2 = _cell_center_xz(def.cells[def.spawn_cell])
+	var spawn: Vector3 = Vector3(spawn_xz.x, 0.0, spawn_xz.y)
+	return _path_segments(seed_value, def, spawn, _portal_points_xz(seed_value, def))
 
 
 ## The player spawn point for an overworld seed: the spawn cell's centre, seated on the
@@ -252,8 +339,18 @@ static func spawn_point(seed_value: int, def: MapDefinition) -> Vector3:
 
 
 ## 2–4 dungeon-portal spots for an overworld seed: spread out, away from the map edges and
-## the spawn, each seated on the generated surface. Index order is the dungeon index.
+## the spawn, each seated on the generated (road-leveled) surface. Index order is the dungeon index.
 static func portal_points(seed_value: int, def: MapDefinition) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	for p: Vector3 in _portal_points_xz(seed_value, def):
+		points.append(Vector3(p.x, surface_height(seed_value, def, p.x, p.z), p.z))
+	return points
+
+
+## The portal positions' XZ only (Y = 0), generated before any height is seated. surface_height /
+## the path mask use these, so it must NOT seat Y (that would recurse through surface_height). The
+## rng sequence is identical to portal_points', so the path corridors line up with the real portals.
+static func _portal_points_xz(seed_value: int, def: MapDefinition) -> Array[Vector3]:
 	var rng: RandomNumberGenerator = _rng(seed_value, _SALT_PORTALS)
 	var count: int = 2 + rng.randi() % 3
 	var world: float = TerrainGenerator.WORLD_SIZE
@@ -273,7 +370,7 @@ static func portal_points(seed_value: int, def: MapDefinition) -> Array[Vector3]
 				break
 		if too_close:
 			continue
-		points.append(Vector3(x, surface_height(seed_value, def, x, z), z))
+		points.append(Vector3(x, 0.0, z))
 	return points
 
 

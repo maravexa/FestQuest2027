@@ -612,23 +612,39 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   finite path mask (ground darkens, NOTHING scatters on roads — minerals included). ~35% of
   regions carry a dungeon portal (`idungeon_<seed>_<index>` ids — same generated dungeon
   content, but the return portal routes back to the infinite map).
+- **Path auto-leveling**: where a road runs (`path_mask_at > 0`) the terrain is **auto-leveled and
+  smoothed** so it sits on gentler, less jagged ground — not flat: `BiomeMap.PATH_LEVEL_STRENGTH`
+  (0.72) keeps ~28% of the surrounding unevenness, and `PATH_SMOOTH`/`PATH_SMOOTH_RADIUS` ease the
+  height toward a 4-neighbour average (removing small bumps while preserving the macro hillside
+  slope). It is baked into `BiomeMap.surface_height_at` — the one ground-surface function the mesh,
+  the `HeightMapShape3D` collision, and every placement (`ChunkTerrain.get_height_at`, portals,
+  structures, spawn) read — so they all agree, and because it is a pure function of (x, z) the chunk
+  seams stay seamless. `BiomeMap.height_at` stays the raw primitive the smoothing samples (no
+  recursion). The finite procedural map does the same in `MapGenerator` (`_level_offset`, baked into
+  `terrain_offsets`; `surface_height` mirrors it so seeded spawn/portal points seat on the leveled
+  road instead of floating).
 - **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks (24×24 quads) stream in a
   ring around the player whose radius is the player's **Render Distance** (`VideoSettings`,
-  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Generation runs on a background thread.** A
-  chunk's heavy work — height sampling, the ground mesh arrays, the heightmap-collision data, the
-  water mesh arrays and its deterministic scatter rows — is pure data, so it is computed on a single
-  worker thread (`_worker_loop` → `_compute_chunk_data`); the main thread only **finalizes** a
-  completed chunk: it creates the nodes, assigns the prebuilt mesh + a cheap **`HeightMapShape3D`**
-  collision (the regular vertex grid, scaled to cell size — far cheaper than baking a trimesh), and
-  builds the scene-instancing passes (water/portals/structures/ambient creatures). Finalize is
-  budgeted (`FINALIZE_BUDGET_MS`) so a backlog from fast travel is worked off over a few frames, and
-  the ~200-instance scatter is still spawned across frames (`SCATTER_PER_FRAME`). This removes the
-  old per-chunk synchronous spike (the previous path sampled, committed the mesh AND baked a trimesh
-  collision on the main thread, one chunk/frame — the load lag). Missing chunks are requested with a
-  **predictive prefetch**: prioritised by distance to a point ahead of the player along their heading
-  (`PREFETCH_LOOKAHEAD`), bounded by `MAX_INFLIGHT`, so ground in the direction of travel is ready
-  before arrival (matters at horse-gallop speed). The worker is warmed by the synchronous preload
-  (see **Chunk Preload**) and stopped cleanly in `_exit_tree` on a map swap. The scatter **cull range
+  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Generation runs on background threads** via the
+  `JobSystem` autoload's **STREAMING lane** (≈2 workers on the 4-core target — see "Parallelism"
+  below). A chunk's heavy work — height sampling, the ground mesh arrays, the heightmap-collision
+  data, the water mesh arrays and its deterministic scatter rows — is pure data, so it is computed on
+  a worker (`JobSystem.submit_streaming(_compute_chunk_data, …)`); the main thread only **finalizes**
+  a completed chunk in `_on_chunk_ready`: it creates the nodes, assigns the prebuilt mesh + a cheap
+  **`HeightMapShape3D`** collision (the regular vertex grid, scaled to cell size — far cheaper than
+  baking a trimesh), and builds the scene-instancing passes (water/portals/structures/ambient
+  creatures). Delivery is paced by `JobSystem.pump`'s per-frame budget so a backlog from fast travel
+  is worked off over a few frames, and the ~200-instance scatter is still spawned across frames
+  (`SCATTER_PER_FRAME`). This removes the old per-chunk synchronous spike (the previous path sampled,
+  committed the mesh AND baked a trimesh collision on the main thread, one chunk/frame — the load
+  lag). Missing chunks are requested with a **predictive prefetch**: submitted with a `sort_key` of
+  distance to a point ahead of the player along their heading (`PREFETCH_LOOKAHEAD`), bounded by
+  `MAX_INFLIGHT`, so ground in the direction of travel is generated AND finalized first (matters at
+  horse-gallop speed). The procgen caches are warmed on the main thread (`BiomeMap.prewarm`, the
+  synchronous preload) before any worker runs, and lazy caches read by multiple workers
+  (`BiomeMap._ensure`, `ChunkScatter._patch_noise`) are mutex-guarded; `_exit_tree` calls
+  `JobSystem.cancel_streaming()` on a map swap so no worker is left mid-call on the freed map. The
+  scatter **cull range
   scales with Render Distance** so the cull boundary stays inside the loaded ring. Heights are sampled
   with a one-vertex margin so border normals match the neighbour chunk exactly.
 - **Ambient creatures**: each chunk also scatters a couple of wandering villagers and the
@@ -719,6 +735,39 @@ Closing: CyberGIRL emits close_requested → overworld controller removes CyberG
 ## Layer Transition Flow
 
 3D World → E on terminal → CyberGIRL menu → Icons & Minions → Quickplay → Guild Select → Match → Post-game → Back chain → CyberGIRL menu → Back → 3D World resumes.
+
+## Parallelism (JobSystem)
+
+FestQuest 2027 targets a **4-core minimum**, spent deliberately through the `JobSystem` autoload
+(`shared/util/job_system.gd`) — the single place off-main-thread CPU work runs. It generalises the
+pattern `ChunkManager` used to own privately (`Thread` + `Mutex` + `Semaphore`) into reserved lanes:
+
+| Logical "core"      | What runs there                                                |
+|---------------------|----------------------------------------------------------------|
+| Main thread         | Overworld scene tree, physics, current-chunk finalization      |
+| **STREAMING** (×~2) | Chunk generation / prefetch during exploration                 |
+| **MINIGAME** (×1)   | The active minigame's heavy CPU (Icons TCG AI scoring)         |
+
+Godot's main thread (scene tree, `_process`, physics, render submission) can't be split across
+cores, and only one minigame runs at a time **with the overworld paused** (`GameLayerMgr` disables
+the parent's process), so the two lanes are naturally time-exclusive with the main thread's two
+modes (exploring vs. in a minigame). "Reserve a core" therefore means a dedicated worker lane for
+pure-CPU work, not CPU affinity.
+
+- **Sizing**: `workers = max(OS.get_processor_count() - 1, 1)` (leave the main thread a core),
+  split into 1 MINIGAME worker + the rest STREAMING (≥1). Under 4 cores it `push_warning`s and runs
+  a degraded (oversubscribed) layout rather than failing.
+- **API**: `submit_streaming(compute, on_done, sort_key)` / `submit_minigame(compute, on_done)` queue
+  a **pure** compute Callable (no scene-tree access) on a lane; `pump()` (called every frame) delivers
+  completed results to `on_done` on the main thread within a per-lane budget, nearest-first by
+  `sort_key`, skipping callbacks whose target was freed (so a map swap mid-flight is safe).
+- **Consumers**: `ChunkManager` streams chunks on the STREAMING lane (see "Infinite Biome Map").
+  `TCGMatchManager._decide_ai_play` runs the AI's play-phase planning on the MINIGAME lane while a
+  minigame layer is open (set via `GameLayerMgr.push/pop_layer → JobSystem.set_minigame_active`),
+  keeping the match UI responsive; it falls back to a synchronous call otherwise (e.g. unit tests).
+- **Thread-safety**: compute Callables only read immutable, pre-warmed procgen state; the lazy caches
+  they touch (`BiomeMap._ensure`, `ChunkScatter._patch_noise`) are mutex-guarded for concurrent
+  workers, and `FastNoiseLite` sampling is read-only.
 
 ## Renderer
 

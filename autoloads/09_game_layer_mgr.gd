@@ -117,6 +117,8 @@ func close_cyber_girl() -> void:
 		var scene: Node = entry.get("scene_instance")
 		if scene != null and is_instance_valid(scene):
 			scene.queue_free()
+	# No minigame layer is open any more — release the reserved minigame worker lane.
+	JobSystem.set_minigame_active(false)
 	layer_popped.emit()
 
 	_content_viewport = null
@@ -203,6 +205,10 @@ func push_layer(scene_path: String, context: Variant = null) -> void:
 		"scene_path": scene_path,
 	})
 
+	# A minigame layer is now open (the overworld is paused) — reserve the minigame worker lane so an
+	# active match's heavy CPU (Icons TCG AI scoring) runs off the main thread without starving it.
+	JobSystem.set_minigame_active(true)
+
 	layer_pushed.emit(scene_path)
 
 	# --- Emit lifecycle signal ---
@@ -222,6 +228,8 @@ func pop_layer() -> void:
 	layer_popped.emit()
 
 	if layer_stack.is_empty():
+		# Last layer closed — release the reserved minigame worker lane.
+		JobSystem.set_minigame_active(false)
 		# Restore the CyberGIRL menu.
 		if _cyber_girl_menu != null and is_instance_valid(_cyber_girl_menu):
 			_cyber_girl_menu.visible = true
