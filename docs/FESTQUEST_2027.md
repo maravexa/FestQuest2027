@@ -116,7 +116,7 @@ Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their p
 
 ## Pause Menu & Controls (Esc)
 
-**Escape** opens the overworld pause menu (`OverworldPauseMenu`, hosted on the `OverworldController`'s `PauseLayer` CanvasLayer at `PROCESS_MODE_ALWAYS` so it runs while the tree is paused). It is the shared gold-framed MenuStyle popup over a dimmed catcher, offering **Resume**, **Controls**, **Performance**, and **Quit to Desktop**. Resume (button or Esc) unpauses and restores the captured cursor; Quit raises the `StyledConfirmDialog` confirmation (`OverworldController._on_pause_quit_requested`) before `get_tree().quit()`, auto-saving first. While that confirmation is up the pause menu's `input_blocked` flag stops it from also acting on Esc, so the key dismisses only the dialog. (CyberGIRL and build mode swallow Esc themselves, so the controller's `_input` only opens the pause menu when neither owns input and the game isn't already paused.)
+**Escape** opens the overworld pause menu (`OverworldPauseMenu`, hosted on the `OverworldController`'s `PauseLayer` CanvasLayer at `PROCESS_MODE_ALWAYS` so it runs while the tree is paused). It is the shared gold-framed MenuStyle popup over a dimmed catcher, offering **Resume**, **Controls**, **Video**, **Performance**, and **Quit to Desktop**. Resume (button or Esc) unpauses and restores the captured cursor; Quit raises the `StyledConfirmDialog` confirmation (`OverworldController._on_pause_quit_requested`) before `get_tree().quit()`, auto-saving first. While that confirmation is up the pause menu's `input_blocked` flag stops it from also acting on Esc, so the key dismisses only the dialog. (CyberGIRL and build mode swallow Esc themselves, so the controller's `_input` only opens the pause menu when neither owns input and the game isn't already paused.)
 
 ### Remappable key bindings
 
@@ -125,6 +125,33 @@ The overworld's player-facing input actions are seeded and made rebindable by th
 The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
 
 The **Controls** sub-screen (`OverworldControlsPanel`) lists every action grouped by category with a button showing its current key. Clicking a button enters "listening" mode and the next key press commits the rebind (Esc cancels). One key per action: if the chosen key already belongs to another managed action, `KeybindManager.rebind` **unbinds that other action first** (no double-assignment; the displaced row updates to "Unbound" via the `binding_changed` signal and a status note appears). "Reset to Defaults" restores the whole list. All edits go through `KeybindManager`, which re-applies the `InputMap` and re-saves on every change.
+
+### Video panel
+
+The **Video** sub-screen (`OverworldVideoPanel`) is a view/editor over the **`VideoSettings`**
+autoload (`autoloads/video_settings.gd`), which persists graphics options to
+`user://settings/video.json` (mirroring `KeybindManager`; stored globally, not per profile). Each
+row click cycles the setting; "Reset to Defaults" and "Back" footer. Settings + their effects:
+
+- **Resolution** / **Fullscreen** — applied straight to the `DisplayServer` (windowed resolution
+  presets; fullscreen ignores the preset). No-op on a headless driver.
+- **Render Distance** (1–5 chunks) — the infinite map's chunk load-ring radius; the scatter cull
+  range scales off it (`VideoSettings.cull_range`) so the cull boundary stays inside the loaded ring
+  and the pop hides in the fog. Read live by `ChunkManager`.
+- **Chunk Preload** (0–4 rings) — how many chunk rings build synchronously in `ChunkManager._ready`
+  (an optimization-testing knob; only terrain meshes are prebuilt, not scatter).
+- **Clouds** / **Weather** — toggle `SkyClouds` / `WeatherSystem` live (they connect to
+  `VideoSettings.changed`).
+- **Shadow Quality** (Off / Low / High) — the sun `DirectionalLight3D`'s shadow (split count +
+  max distance + blur). **Off by default** — the performance budget keeps sun shadows disabled
+  until the player opts in here. Driven by `DayNightCycle`.
+- **Object Shadows** (On / Off) — the "simple shadows on objects" experiment: whether the
+  scattered/streamed content meshes cast shadows. `DayNightCycle` walks the content groups to apply
+  a toggle; new streamed content reads the setting at spawn (`ChunkManager` / `WorldBuilder`).
+
+Consumers connect to `VideoSettings.changed(key)` and pull the typed getters; nothing else writes
+these settings. The window/resolution settings have no per-scene consumer, so `VideoSettings`
+applies them itself.
 
 ### Performance panel
 
@@ -434,6 +461,31 @@ per-zone **spawn table** defines *which* villagers belong to a zone, and the spa
   reproducible across launches, keeping `WorldBuilder`'s build-order ids — and therefore persisted
   scenery deletions — stable.
 
+## Horses & Wandering
+
+**`WanderMover`** (`ff27/scripts/wander_mover.gd`) is a reusable component that ambles its host
+node across nearby traversable flat ground. It moves the host **kinematically** — each step nudges
+it toward a random nearby target and snaps Y to the terrain height (keeping the seat offset its
+spawner gave it), so it works for StaticBody3D NPCs and the Node3D horse alike, on both the finite
+map (`TerrainGenerator`) and the streamed infinite map (`ChunkTerrain`) via `MapContext.terrain`.
+Targets stay within a `home_radius` of the spawn point, and the path to each candidate is
+slope-checked (`max_slope`, ~48° to match the player's floor limit) so a wanderer never tries to
+climb a wall it couldn't walk up. Wandering is skipped while the host is beyond `active_range` of
+the player, so off-screen ambience is free. Attached opt-in by spawners (`WanderMover.attach`) —
+generic villagers and horses wander; hand-placed and special/quest NPCs stay put.
+
+**`Horse`** (`ff27/scripts/horse.gd`, `horse.tscn`) is a simple rideable mount: a horizontal capsule
+body on four cylinder legs (built in code, like the player's humanoid). Riderless, it wanders via a
+`WanderMover`. Walk up and press **interact (E)** to mount — the `PlayerController` takes over and
+rides on its back at **2× the player's normal move speed (3× sprinting)**, seating the horse on the
+ground under the rider each physics frame and lifting the rider model onto the back. Pressing E
+again dismounts. Mount/dismount lives in `PlayerController` (not the horse) so one key press can't
+do both; the horse just registers itself as the player's nearby mount via its Area3D
+(`set_nearby_horse`). On mount the horse **reparents onto the persistent shell**, so riding it out
+of the streaming chunk it spawned in doesn't free it mid-gallop. Horses spawn across every biome on
+the infinite map (`ChunkManager._build_creatures`) and a few on the festival map
+(`WorldBuilder._build_horses`).
+
 ## Mushrooms (one-per-zone harvestables)
 
 Each territory has one uniquely-coloured signature mushroom (Frostcap / Imperial Toadstool / Bog
@@ -516,8 +568,25 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   regions carry a dungeon portal (`idungeon_<seed>_<index>` ids — same generated dungeon
   content, but the return portal routes back to the infinite map).
 - **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks (24×24 quads) stream in a
-  2-ring window around the player (≤ 25 live), one build per frame, freed behind; heights are
+  ring around the player whose radius is the player's **Render Distance** (`VideoSettings`,
+  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Streaming is amortised**: a chunk's terrain
+  mesh + collision (and water/portals/ambient creatures) build up front when the chunk loads
+  (one terrain chunk/frame), but its ~200-instance scatter is enqueued and spawned across frames
+  (`SCATTER_PER_FRAME`) — so streaming a chunk in no longer hitches (the previous all-in-one-frame
+  spawn was the load lag). The **Chunk Preload** setting controls how many rings build
+  synchronously in `_ready`. The scatter **cull range scales with Render Distance** so the cull
+  boundary stays inside the loaded ring. Heights are
   sampled with a one-vertex margin so border normals match the neighbour chunk exactly.
+- **Ambient creatures**: each chunk also scatters a couple of wandering villagers and the
+  occasional rideable **horse** on flat traversable dry ground off the roads, so the endless map
+  is peopled across **all biomes**. They roam via `WanderMover` and freeze when far from the
+  player. (See "Horses & wandering" below.)
+- **Per-chunk interaction persistence**: each scattered instance is stamped with its chunk coords
+  + stable row index (its position in `ChunkScatter.generate`'s output). Build-mode delete/harvest
+  records the removal in the **`ChunkStateStore`** autoload (keyed map → chunk → row set, an
+  undo-aware *delta* store that costs nothing for untouched chunks), and chunk rebuilds skip
+  removed rows — so harvested/destroyed scatter stays gone across revisits and reloads.
+  `ChunkStateStore` is serialised into the FF27 save.
   `ChunkScatter` deterministically emulates the succession sim per chunk (mature-biased
   units, per-species patch noise for clustering, the same `ZoneProfiles` spawn tables,
   ≤ 140 rows/chunk) plus pre-grown vine links and sparse City street props. `ChunkTerrain`
@@ -534,8 +603,9 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   layer over the player; `WeatherSystem` rains in the Bog and snows on the Frost Mountain
   (CPUParticles, switched on `ZoneManager.territory_changed`), clear elsewhere — a first
   pass ahead of a real weather sim.
-- **v1 limitations** (by design): chunks regenerate on revisit — harvests, deletions and
-  build placements are not persisted on this map; no live `VegetationGrowth`/`VineSystem`
+- **v1 limitations** (by design): chunks regenerate on revisit — **except** harvested/destroyed
+  scatter, which now persists per chunk via `ChunkStateStore` (build placements and ambient
+  creatures are still transient); no live `VegetationGrowth`/`VineSystem`
   ticking (the scatter spawns age-varied, vines pre-grown); returning from a region dungeon
   lands at the world-centre spawn; infinite-map terrain edits are unsupported (the
   `ChunkTerrain` edit surface safely no-ops).
@@ -602,8 +672,10 @@ Efficiency Standards"); the enforcement points here are:
 - **Scatter density knobs.** The succession sim's `GLOBAL_CAP` (5,400 simulated plants —
   raised 50% by the vegetation-density initiative; record fresh Measure Scene Costs numbers
   with any further change) and per-layer `LAYER_BUCKET_CAPS` (`VegetationSuccession`), plus
-  each species' `density` in its zone profile. Sun **shadows stay disabled**
-  (`DayNightCycle._resolve_environment`), fog stays exponential depth fog (never
+  each species' `density` in its zone profile. Sun **shadows stay disabled by default**
+  (the performance budget), but can be opted into for experimentation via the pause
+  menu's Video panel (Shadow Quality + Object Shadows) — `DayNightCycle._apply_shadow_settings`
+  reads `VideoSettings`. Fog stays exponential depth fog (never
   volumetric), and the static `Environment` properties (tonemap, adjustments, glow
   constants) are applied once per environment resolve (`_apply_static_environment`), not
   per frame.

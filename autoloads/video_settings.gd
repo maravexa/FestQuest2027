@@ -287,7 +287,7 @@ func apply_object_shadows_to(node: Node) -> void:
 
 static func _set_cast_shadow_recursive(node: Node, mode: int) -> void:
 	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = mode as GeometryInstance3D.ShadowCastingSetting
+		(node as GeometryInstance3D).cast_shadow = mode
 	for child: Node in node.get_children():
 		_set_cast_shadow_recursive(child, mode)
 
