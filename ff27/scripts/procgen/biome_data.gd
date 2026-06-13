@@ -3,6 +3,11 @@
 ## ZoneData.Territory, so the biome map, fog, zone profiles (vegetation + minerals
 ## spawn tables) and the zone HUD all speak one vocabulary.
 ##
+## NOTE: every biome's height_amplitude was halved (and base_height eased toward the world
+## mean) in the "smoother terrain / slopes at least half as extreme" pass — see BiomeMap's
+## HILL_FREQUENCY + fractal_gain, tuned together. To make the world hillier again, scale these
+## back up rather than re-introducing high-frequency noise.
+##
 ## What lives here (and what doesn't):
 ##   • Terrain painting/shaping for the infinite biome map — base_height,
 ##     height_amplitude (how strongly this biome deforms the flat plane),
@@ -25,7 +30,7 @@ const BIOMES: Dictionary = {
 	# Badlands (was the Parking Lot): cracked flats, hard border against neighbours.
 	ZoneData.Territory.PARKING_LOT: {
 		"blend_hardness": 0.8,
-		"base_height": 4.0, "height_amplitude": 12.0, "hill_frequency": 1.2,
+		"base_height": 4.0, "height_amplitude": 6.0, "hill_frequency": 1.2,
 		"ground_color": Color(0.42, 0.38, 0.33),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.8, "urban": false, "tree_mature_chance": 0.0,
@@ -33,7 +38,7 @@ const BIOMES: Dictionary = {
 	# City (was The Capitol): flat-ish paved patches with an abrupt edge.
 	ZoneData.Territory.THE_CAPITOL: {
 		"blend_hardness": 0.9,
-		"base_height": 6.0, "height_amplitude": 8.0, "hill_frequency": 0.6,
+		"base_height": 6.0, "height_amplitude": 4.0, "hill_frequency": 0.6,
 		"ground_color": Color(0.5, 0.45, 0.4),
 		"grape_item": &"imperial_grapes",
 		"roster_weight": 0.7, "urban": true, "tree_mature_chance": 0.0,
@@ -42,7 +47,7 @@ const BIOMES: Dictionary = {
 	# near-opaque swamp water sits high over its terrain, drowning most of the biome.
 	ZoneData.Territory.MURKWATER_MARSH: {
 		"blend_hardness": 0.25,
-		"base_height": -2.0, "height_amplitude": 6.0, "hill_frequency": 0.7,
+		"base_height": -2.0, "height_amplitude": 3.0, "hill_frequency": 0.7,
 		"ground_color": Color(0.25, 0.3, 0.22),
 		"grape_item": &"bog_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
@@ -52,7 +57,7 @@ const BIOMES: Dictionary = {
 	# Highlands: properly hilly, soft borders; random ponds and lakes fill the valleys.
 	ZoneData.Territory.TRASHFIGHTER_HIGHLANDS: {
 		"blend_hardness": 0.35,
-		"base_height": 16.0, "height_amplitude": 36.0, "hill_frequency": 0.9,
+		"base_height": 16.0, "height_amplitude": 18.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.3, 0.45, 0.22),
 		"grape_item": &"highland_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
@@ -61,7 +66,7 @@ const BIOMES: Dictionary = {
 	# Frost Mountains (was Pinefrost Mountain): tall and steep, rising abruptly.
 	ZoneData.Territory.PINEFROST_MOUNTAIN: {
 		"blend_hardness": 0.7,
-		"base_height": 38.0, "height_amplitude": 70.0, "hill_frequency": 1.1,
+		"base_height": 38.0, "height_amplitude": 35.0, "hill_frequency": 1.1,
 		"ground_color": Color(0.55, 0.6, 0.65),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -69,7 +74,7 @@ const BIOMES: Dictionary = {
 	# Ancient Forest: medium hilly; over half its tall trees spawn fully grown.
 	ZoneData.Territory.ANCIENT_FOREST: {
 		"blend_hardness": 0.5,
-		"base_height": 12.0, "height_amplitude": 28.0, "hill_frequency": 0.9,
+		"base_height": 12.0, "height_amplitude": 14.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.18, 0.32, 0.16),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.6,
@@ -78,7 +83,7 @@ const BIOMES: Dictionary = {
 	# deepest pockets hold water — sparse oases.
 	ZoneData.Territory.DESERT: {
 		"blend_hardness": 0.5,
-		"base_height": 5.0, "height_amplitude": 10.0, "hill_frequency": 0.9,
+		"base_height": 5.0, "height_amplitude": 5.0, "hill_frequency": 0.9,
 		"ground_color": Color(0.8, 0.7, 0.45),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -87,7 +92,7 @@ const BIOMES: Dictionary = {
 	# Tundra: mostly flat, nothing taller than a bush, gem-rich ground.
 	ZoneData.Territory.TUNDRA: {
 		"blend_hardness": 0.3,
-		"base_height": 8.0, "height_amplitude": 8.0, "hill_frequency": 0.8,
+		"base_height": 8.0, "height_amplitude": 4.0, "hill_frequency": 0.8,
 		"ground_color": Color(0.6, 0.66, 0.6),
 		"grape_item": &"frost_grapes",
 		"roster_weight": 0.9, "urban": false, "tree_mature_chance": 0.0,
@@ -96,7 +101,7 @@ const BIOMES: Dictionary = {
 	# pool into occasional ponds and small lakes.
 	ZoneData.Territory.MEADOW: {
 		"blend_hardness": 0.2,
-		"base_height": 5.0, "height_amplitude": 8.0, "hill_frequency": 0.8,
+		"base_height": 5.0, "height_amplitude": 4.0, "hill_frequency": 0.8,
 		"ground_color": Color(0.4, 0.6, 0.28),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.1, "urban": false, "tree_mature_chance": 0.0,

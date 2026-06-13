@@ -38,8 +38,10 @@ const VINE_HOST_REACH: float = 18.0
 
 ## Ground colour treatment (mirrors the finite map's paint pass).
 const SNOW_COLOR: Color = Color(0.86, 0.89, 0.94)
-const SNOW_START: float = 70.0
-const SNOW_SPAN: float = 25.0
+## Lowered from 70 to track the halved biome height_amplitudes (smoother-terrain pass) — the
+## Frost Mountains now peak ~30% lower, so the snow line drops with them to keep alpine caps.
+const SNOW_START: float = 50.0
+const SNOW_SPAN: float = 20.0
 const ROCK_COLOR: Color = Color(0.45, 0.43, 0.4)
 const PATH_COLOR: Color = Color(0.55, 0.45, 0.3)
 const PATH_PAINT_STRENGTH: float = 0.85
