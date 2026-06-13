@@ -145,6 +145,13 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			and target != attacker and target.controller_is_player == attacker.controller_is_player:
 		# HEAL attackers may also target friendly creatures (mirrors the click handler).
 		is_valid = true
+	# RESEARCH (Tutelage) attackers may "attack" a friendly Icon to empower it — preview the buff
+	# tokens (green) instead of a damage number and return early (mirrors the click/highlight handlers).
+	if not is_valid and _bc._creature_has_research_ability(attacker) \
+			and target != attacker and target.controller_is_player == attacker.controller_is_player \
+			and target.definition.card_class == Constants.CardClass.ICON and not target.is_untargetable():
+		_preview_research_buff(attacker, target)
+		return
 	if not is_valid:
 		return
 
@@ -504,6 +511,40 @@ func _gear_buff_list(gear_def: CardDefinition) -> Array:
 	if hp_gain != 0:
 		list.append({"stat": "hp", "amount": hp_gain})
 	return list
+
+## The permanent stat grant a RESEARCH (Tutelage) Scholar's attack ability bestows on the Icon it
+## empowers — each entry { stat, amount } for _buff_preview_segments; only non-zero stats listed.
+## Mirrors TCGMatchManager._resolve_research_attack so the hover preview matches the committed result.
+func _research_buff_list(ability: CardAbility) -> Array:
+	var list: Array = []
+	if ability == null:
+		return list
+	if ability.damage_modifier > 0:
+		list.append({"stat": "attack", "amount": ability.damage_modifier})
+	if ability.shield_modifier > 0:
+		list.append({"stat": "defense", "amount": ability.shield_modifier})
+	if ability.speed_modifier > 0:
+		list.append({"stat": "speed", "amount": ability.speed_modifier})
+	if ability.health_modifier > 0:
+		list.append({"stat": "hp", "amount": ability.health_modifier})
+	return list
+
+## Hover preview for a RESEARCH "attack" on a friendly Icon: green tracer + green square + the
+## stat-coloured "+N" grant tokens (reusing _buff_preview_segments), matching the committed result.
+func _preview_research_buff(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
+	var attacker_pos: Vector2 = _bc._game_board.get_card_global_center(attacker)
+	var target_pos: Vector2 = _bc._game_board.get_card_global_center(target)
+	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
+		return
+	_bc._attack_arrows_overlay.set_preview_arrows([{
+		"from_global": attacker_pos, "to_global": target_pos,
+		"damage": 1, "element": Constants.ElementType.HEAL,
+	}])
+	_bc._game_board.highlight_valid_targets([target], "heal_living")
+	_hover_highlight_overrides.append(target)
+	var segments: Array[Dictionary] = _buff_preview_segments(_research_buff_list(attacker.definition.attack_ability))
+	if _bc._floating_combat_text != null and not segments.is_empty():
+		_bc._floating_combat_text.set_preview_text([{"global_pos": target_pos, "segments": segments}])
 
 ## Builds the stat-coloured "+N" tokens for a buff hover preview. `buffs` is the SPECIAL_PREVIEW /
 ## gear stat list (each { stat, amount, is_percent? }); a special/gear that buffs several stats at

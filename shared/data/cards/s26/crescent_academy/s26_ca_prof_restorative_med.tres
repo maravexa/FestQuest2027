@@ -6,36 +6,36 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Restorative Pulse"
-description = "HEAL damage to target (heals Living, damages Undead)."
+description = "HEAL: attack a friendly creature to restore HP (Living), or an enemy Undead for 150% true damage."
 keyword = &""
-damage_modifier = 2
+damage_modifier = 1
 shield_modifier = 0
-speed_modifier = 0
-attack_type = 1
-element = 6
-elemental_chance = 100
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Mass Mending"
-description = "Heal all CA creatures 1 HP."
-keyword = &"RESEARCH"
-damage_modifier = 0
-shield_modifier = 1
 speed_modifier = 0
 attack_type = 1
 element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Triage Ward"
+description = "Steadies the patient."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 2
+speed_modifier = 0
+attack_type = 0
+element = 6
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Healing Doctrine"
-description = "AURA: at end of turn, heal all CA creatures 1 HP per 4 RP accumulated."
-keyword = &"RESEARCH"
+ability_name = "Restorative Medicine"
+description = "CHEF_MASTERY: doubles all healing this Icon performs. Empower its DMG to scale the size of every heal."
+keyword = &""
 damage_modifier = 0
-shield_modifier = 1
+shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
 element = 6
@@ -52,11 +52,11 @@ card_class = 0
 subclass = "Professor of Restorative Medicine"
 faction = 7
 living_type = 1
-hp = 6
-attack = 2
+hp = 5
+attack = 1
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"RESEARCH"])
+keywords = Array[StringName]([&"CHEF_MASTERY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

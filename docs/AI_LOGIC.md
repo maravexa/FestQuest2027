@@ -102,6 +102,11 @@ Example (Imperial Legion): non-formation cards like Huntress spread out across t
 DIRECT, RANGED, MOMENTUM, BURN_ON_HIT, DODGE_50, REFLECT_MELEE, PARRY, ELEMENTAL_PARRY, TAUNT, FURY, ACROBAT, GRACEFUL_TRANSITIONS, RALLY, LOOT, BODY_DOUBLE, COMPANION, INSPIRATION, INSPIRE, VALOR, FORMATION, BOUNTY_HUNTER, UNDEAD_BANE, LIFESTEAL, TRANSMUTATION_WARD, CHEF_MASTERY, REGENERATE, FORAGE, HIGH_HEAT, STEALTH_100, ROTBORN, BONE_HUNTER, BONEY, POISON_BLADES, LAUNCHER, ANTIDOTE, CLEANSE, PICKPOCKET, UNTARGETABLE, RESIST, RESIST_MELEE, RESIST_ALL
 
 ### Parameterized keywords (read values off the carrying CardAbility)
+- **RESEARCH** (Crescent Academy / Tutelage) — on a Scholar's `attack_ability`. "Attacking" a friendly
+  Icon permanently empowers it instead of dealing damage; the grant is read from the ability's modifier
+  fields (`damage_modifier` → +ATK, `shield_modifier` → +SHD, `speed_modifier` → +SPD, `health_modifier`
+  → +HP) and applied via `TCGCardInstance.apply_permanent_buff` (never ticks down — accumulates all
+  match). See docs/ICONS_AND_MINIONS.md → "RESEARCH (Tutelage)".
 - **REGENERATE** — heals `damage_modifier` HP per turn (default 1 if 0). Works on creature abilities (stance-aware) and equipped gear (e.g. Misha's Amulet = 3).
 - **ANTIDOTE** — resists Fire / Poison / Frost: 50% damage reduction on a direct hit AND full immunity to those stacks (no DoT or freeze ever accrues). Enforced in `apply_element_stack` (all stack sources) + combat pipeline step 8e.
 - **CLEANSE** — uses the HEAL targeting mechanic (friend or foe). Instead of healing, strips `damage_modifier` negative element-token stacks from the target. Carry on an ability with `element = HEAL`.

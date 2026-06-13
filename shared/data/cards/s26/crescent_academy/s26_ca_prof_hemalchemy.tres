@@ -6,34 +6,34 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Blood Draw"
-description = "SANGUINE damage + lifedrain (heal self for damage dealt)."
+description = "SANGUINE damage to an enemy (drains max HP)."
 keyword = &""
-damage_modifier = 2
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 7
 elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Hemomending"
-description = "Heal target CA creature 3 HP."
-keyword = &"RESEARCH"
+ability_name = "Clot Ward"
+description = "Seals the wound mid-fight."
+keyword = &""
 damage_modifier = 0
-shield_modifier = 3
+shield_modifier = 2
 speed_modifier = 0
-attack_type = 1
+attack_type = 0
 element = 7
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Haemolytic Doctrine"
-description = "AURA: all CA creatures gain +1 lifedrain per attack per 4 RP accumulated."
-keyword = &"RESEARCH"
+ability_name = "Hemalchemy"
+description = "LIFESTEAL: heals 1 HP whenever it deals HP damage. Empower its DMG and HP and it feeds forever."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -52,11 +52,11 @@ card_class = 0
 subclass = "Professor of Hemalchemy"
 faction = 7
 living_type = 1
-hp = 8
-attack = 3
+hp = 6
+attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"RESEARCH"])
+keywords = Array[StringName]([&"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

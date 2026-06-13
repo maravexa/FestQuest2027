@@ -233,9 +233,14 @@ func get_effective_attack() -> int:
 	if net_display:
 		return net_attack
 	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
-	# Stance ability modifier — ONLY when in attack stance
+	# Stance ability modifier — ONLY when in attack stance.
+	# RESEARCH (Tutelage) exception: on a Scholar's attack ability the damage_modifier is the
+	# tutelage GRANT (how much of a stat the empowered ally gains), not bonus self-damage, so it is
+	# NOT added here — a Scholar attacking an enemy hits for its base attack only. See
+	# TCGMatchManager._resolve_research_attack.
 	if stance == Constants.Stance.ATTACK:
-		if definition != null and definition.attack_ability != null:
+		if definition != null and definition.attack_ability != null \
+				and definition.attack_ability.keyword != &"RESEARCH":
 			total += definition.attack_ability.damage_modifier
 	# Spell-damage potion (e.g. Magic Potion): grants its gear ability's damage_modifier as bonus
 	# attack while the holder attacks with the SPELL type in EITHER stance. Unlike a flat potion
@@ -486,6 +491,17 @@ func apply_buff(stat: String, amount: int, turns: int) -> void:
 		"turns_remaining": turns * 2,
 	}
 	buffs.append(buff)
+	_apply_stat_modifier(stat, amount)
+
+## Applies a PERMANENT stat buff (RESEARCH / Tutelage). Unlike apply_buff this is never tracked in
+## `buffs` and never ticked down — the increase persists for the rest of the match and ACCUMULATES as
+## Scholars keep empowering the creature (the deck's "weak early, overpowered late" arc). It reuses
+## _apply_stat_modifier so the stat plumbing matches temporary buffs exactly (defense syncs the
+## display stat + base/current shield; hp raises max HP and tops up current). Valid stats:
+## "attack", "defense", "speed", "hp" (and "shield").
+func apply_permanent_buff(stat: String, amount: int) -> void:
+	if amount == 0:
+		return
 	_apply_stat_modifier(stat, amount)
 
 ## Decrements turn counters on all buffs and removes expired ones.

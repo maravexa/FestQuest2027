@@ -5,14 +5,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Double RP"
-description = "Target CA creature generates double Research Points while in Defense stance for 2 turns."
-keyword = &"RESEARCH"
+ability_name = "Thornwort Stim"
+description = "+2 DMG to the target creature."
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
-attack_type = 1
-element = 4
+attack_type = 0
+element = 3
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -27,10 +27,10 @@ subclass = "Potion"
 faction = 7
 living_type = 0
 hp = 0
-attack = 0
+attack = 2
 defense = 0
 speed = 0
-keywords = Array[StringName]([&"RESEARCH"])
+keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null
