@@ -975,12 +975,37 @@ func _remove_target(target: Node3D) -> void:
 		# recorded — its positional id would mean a different object on the next launch.
 		if world_id >= 0:
 			_deleted_world_ids[world_id] = true
+	# Infinite-map chunk scenery has no WorldBuilder id; its removal is persisted per chunk in
+	# ChunkStateStore so the streamed chunk skips this row on revisit/reload.
+	var chunk_record: Dictionary = _chunk_record_of(target)
+	if not chunk_record.is_empty():
+		ChunkStateStore.mark_removed(chunk_record.map_id, chunk_record.cx, chunk_record.cz, chunk_record.row)
 	var to_world: bool = target.get_parent() == _world_builder
 	# WorldBuilder ids are positional (stamped by child index), so an undo must re-insert
 	# the node where it came from — record its index before detaching.
 	var child_index: int = target.get_index()
 	_detach_node(target)
-	_push_undo({"kind": &"remove", "node": target, "world_id": world_id, "to_world": to_world, "child_index": child_index})
+	_push_undo({"kind": &"remove", "node": target, "world_id": world_id, "to_world": to_world,
+			"child_index": child_index, "chunk_record": chunk_record})
+
+
+## The persistence record for a piece of infinite-map chunk scenery (its map id + chunk coords +
+## stable row index, stamped at spawn by ChunkManager), or an empty dictionary when `node` isn't
+## chunk scenery. Used to record/undo its removal in ChunkStateStore.
+func _chunk_record_of(node: Node3D) -> Dictionary:
+	if node == null or not node.has_meta(SceneAssetRegistry.CHUNK_ROW_META):
+		return {}
+	var chunk: Node = node.get_parent()
+	var manager: Node = chunk.get_parent() if chunk else null
+	if not (manager is ChunkManager):
+		return {}
+	var coords: Vector2i = node.get_meta(SceneAssetRegistry.CHUNK_COORDS_META, Vector2i.ZERO)
+	return {
+		"map_id": (manager as ChunkManager).map_id,
+		"cx": coords.x,
+		"cz": coords.y,
+		"row": int(node.get_meta(SceneAssetRegistry.CHUNK_ROW_META)),
+	}
 
 
 ## A target's size multiplier for yield scaling: its growth meta (scattered vegetation,
@@ -1251,9 +1276,12 @@ func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
 		if node == null or not is_instance_valid(node):
 			return false
 		var removing: bool = (kind == &"place") == undoing
+		var chunk_record: Dictionary = entry.get("chunk_record", {}) if kind == &"remove" else {}
 		if removing:
 			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
 				_deleted_world_ids[int(entry.world_id)] = true
+			if not chunk_record.is_empty():
+				ChunkStateStore.mark_removed(chunk_record.map_id, chunk_record.cx, chunk_record.cz, chunk_record.row)
 			if node == _delete_hover:
 				_delete_hover = null
 				_delete_saved_materials.clear()
@@ -1261,6 +1289,8 @@ func _apply_history_entry(entry: Dictionary, undoing: bool) -> bool:
 		else:
 			if kind == &"remove" and int(entry.get("world_id", -1)) >= 0:
 				_deleted_world_ids.erase(int(entry.world_id))
+			if not chunk_record.is_empty():
+				ChunkStateStore.unmark_removed(chunk_record.map_id, chunk_record.cx, chunk_record.cz, chunk_record.row)
 			var parent: Node = _world_builder if bool(entry.get("to_world", false)) else _spawn_root
 			if parent == null or not is_instance_valid(parent):
 				return false

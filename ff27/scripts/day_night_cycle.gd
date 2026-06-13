@@ -139,6 +139,9 @@ func _ready() -> void:
 	if MapContext.instance:
 		MapContext.instance.map_changed.connect(_on_map_changed)
 
+	# React to the Video panel's shadow settings (sun shadow quality + object shadow casting).
+	VideoSettings.changed.connect(_on_video_setting_changed)
+
 	# Initial update.
 	_update_sun()
 	_update_environment()
@@ -158,11 +161,35 @@ func _resolve_environment() -> void:
 	sun_light = (map_sun if map_sun else _find_child_of_type(get_tree().current_scene, "DirectionalLight3D")) as DirectionalLight3D
 	world_env = (map_env if map_env else _find_child_of_type(get_tree().current_scene, "WorldEnvironment")) as WorldEnvironment
 
-	if sun_light:
-		# Disable shadows per performance budget.
-		sun_light.shadow_enabled = false
+	# Sun shadows are off by default (performance budget) but can be enabled for experimentation
+	# from the Video panel's Shadow Quality setting; see _apply_shadow_settings.
+	_apply_shadow_settings()
 
 	_apply_static_environment()
+
+
+## Applies the Video panel's shadow settings: the sun DirectionalLight3D's shadow quality (Off /
+## Low / High) and a tree-wide refresh of object shadow casting. Called on environment resolve
+## (startup / map swap) and whenever the relevant settings change. Default is Off — the docs'
+## performance budget keeps sun shadows disabled until the player opts in.
+func _apply_shadow_settings() -> void:
+	if sun_light:
+		var q: int = VideoSettings.shadow_quality()
+		sun_light.shadow_enabled = q > 0
+		if q > 0:
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 1 \
+					else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun_light.directional_shadow_max_distance = 80.0 if q == 1 else 200.0
+			sun_light.shadow_blur = 1.5 if q == 1 else 1.0
+			sun_light.shadow_bias = 0.06
+	# Object shadow casting is a separate experiment toggle (the "simple shadows on objects"
+	# pass): walk the streamed/scattered content and switch its meshes' cast_shadow to match.
+	VideoSettings.apply_object_shadows_to_tree(get_tree())
+
+
+func _on_video_setting_changed(key: StringName) -> void:
+	if key == &"shadow_quality" or key == &"object_shadows" or key == &"":
+		_apply_shadow_settings()
 
 
 ## A map swap may bring a different environment; re-resolve and re-apply the current time.

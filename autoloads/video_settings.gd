@@ -1,0 +1,308 @@
+## VideoSettings — central registry and persistence for the overworld's video / graphics
+## options, edited from the pause menu's Video panel (OverworldVideoPanel).
+##
+## Mirrors KeybindManager's shape: a single source of truth, seeded from DEFAULTS, overlaid with
+## per-user overrides loaded from disk, persisted on every change. Registered as an autoload so
+## the values exist before any overworld scene reads them. Settings are stored globally (a device
+## preference), not per profile — graphics options survive profile switches and a fresh first-run.
+##
+## Persisted to:  user://settings/video.json  → { "<key>": <value>, ... }
+##
+## Consumers (SkyClouds, WeatherSystem, DayNightCycle, ChunkManager) connect to `changed` and pull
+## the current value through the typed getters; nothing else writes these settings directly. The
+## window/resolution settings are applied straight to the DisplayServer here, since they have no
+## per-scene consumer.
+extends Node
+
+## Emitted whenever a setting changes. An empty key (&"") means "all settings changed"
+## (e.g. Reset to Defaults), so a listener can re-pull everything.
+signal changed(key: StringName)
+
+const SETTINGS_DIR: String = "user://settings/"
+const SETTINGS_FILE: String = "user://settings/video.json"
+
+## Windowed-mode resolution presets (cycled by the "Resolution" row; ignored while fullscreen).
+const RESOLUTIONS: Array[Vector2i] = [
+	Vector2i(1280, 720),
+	Vector2i(1600, 900),
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+]
+
+## Render distance is the chunk-ring radius the infinite map streams around the player. Higher =
+## see further (and stream more chunks). The object cull distance scales off it (see cull_range).
+const RENDER_DISTANCE_MIN: int = 1
+const RENDER_DISTANCE_MAX: int = 5
+
+## Chunk preload radius: how many chunk rings are built synchronously before the player's first
+## frame (and, more usefully here, an optimisation-testing knob for how aggressively chunks are
+## prebuilt ahead). 0 = only the player's own chunk.
+const PRELOAD_MIN: int = 0
+const PRELOAD_MAX: int = 4
+
+## Shadow-quality steps for the sun DirectionalLight3D (index into these labels).
+const SHADOW_LABELS: Array[String] = ["Off", "Low", "High"]
+
+## The settings and their shipped defaults. Defaults match the pre-existing behaviour, so a
+## first run with no saved file behaves exactly as before (clouds + weather on, shadows off,
+## render distance 2 / preload 1 = the old ChunkManager constants).
+const DEFAULTS: Dictionary = {
+	"resolution_index": 2,   # 1920×1080
+	"fullscreen": false,
+	"render_distance": 2,
+	"preload_radius": 1,
+	"clouds": true,
+	"weather": true,
+	"shadow_quality": 0,     # Off
+	"object_shadows": false,
+}
+
+## The ordered key list the Video panel renders (so the UI order is defined here, once).
+const ORDER: Array[StringName] = [
+	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
+	&"clouds", &"weather", &"shadow_quality", &"object_shadows",
+]
+
+## Human label shown for each row.
+const LABELS: Dictionary = {
+	&"resolution_index": "Resolution",
+	&"fullscreen": "Fullscreen",
+	&"render_distance": "Render Distance",
+	&"preload_radius": "Chunk Preload",
+	&"clouds": "Clouds",
+	&"weather": "Weather",
+	&"shadow_quality": "Shadow Quality",
+	&"object_shadows": "Object Shadows",
+}
+
+## Profiler groups whose meshes object-shadow toggling walks over (the streamed/scattered content).
+## Reuses ProfilerGroups' constants so a rename can't silently orphan the walk.
+const SHADOW_GROUPS: Array[StringName] = [
+	ProfilerGroups.VEGETATION, ProfilerGroups.PROPS, ProfilerGroups.BUILDINGS,
+	ProfilerGroups.NPCS, ProfilerGroups.TERRAIN,
+]
+
+## key -> current value. The live source of truth, persisted on change.
+var _values: Dictionary = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_seed_defaults()
+	_load_overrides()
+	# Window/resolution is the only setting with no per-scene consumer, so apply it straight away.
+	_apply_window()
+
+
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
+
+func _seed_defaults() -> void:
+	for key: StringName in DEFAULTS:
+		_values[key] = DEFAULTS[key]
+
+
+func _load_overrides() -> void:
+	if not FileAccess.file_exists(SETTINGS_FILE):
+		return
+	var file: FileAccess = FileAccess.open(SETTINGS_FILE, FileAccess.READ)
+	if file == null:
+		push_warning("VideoSettings: cannot read '%s'" % SETTINGS_FILE)
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed as Dictionary
+	for key: Variant in data:
+		var k: StringName = StringName(str(key))
+		if _values.has(k):
+			# Coerce to the default's type so a hand-edited / JSON-roundtripped file (booleans
+			# survive, but ints arrive as floats) lands back on the right type.
+			_values[k] = _coerce(k, data[key])
+
+
+## Coerces a loaded value to the type of its default (bools stay bools, numbers become ints).
+func _coerce(key: StringName, value: Variant) -> Variant:
+	var default: Variant = DEFAULTS[key]
+	if default is bool:
+		return bool(value)
+	if default is int:
+		return int(value)
+	return value
+
+
+# ---------------------------------------------------------------------------
+# Public read API
+# ---------------------------------------------------------------------------
+
+func get_value(key: StringName) -> Variant:
+	return _values.get(key, DEFAULTS.get(key))
+
+func is_clouds_enabled() -> bool:
+	return bool(get_value(&"clouds"))
+
+func is_weather_enabled() -> bool:
+	return bool(get_value(&"weather"))
+
+func render_distance() -> int:
+	return clampi(int(get_value(&"render_distance")), RENDER_DISTANCE_MIN, RENDER_DISTANCE_MAX)
+
+func preload_radius() -> int:
+	return clampi(int(get_value(&"preload_radius")), PRELOAD_MIN, PRELOAD_MAX)
+
+func shadow_quality() -> int:
+	return clampi(int(get_value(&"shadow_quality")), 0, SHADOW_LABELS.size() - 1)
+
+func object_shadows_enabled() -> bool:
+	return bool(get_value(&"object_shadows"))
+
+## Object cull distance for streamed scatter, derived from render distance. At the default render
+## distance (2) this lands near 210 units — the reach the day fog density is tuned against
+## (WorldBuilder.VEG_VISIBILITY_RANGE / DayNightCycle), so the cull pop hides in the haze — and it
+## always sits comfortably inside the loaded chunk ring. Higher render distances extend the reach
+## (the player's opt-in for seeing further) and the ring grows with it.
+func cull_range() -> float:
+	return 90.0 + float(render_distance()) * 60.0
+
+
+# ---------------------------------------------------------------------------
+# Public write API (Video panel)
+# ---------------------------------------------------------------------------
+
+## Sets `key` to `value`, persists, applies the window settings if relevant, and signals. No-op for
+## an unmanaged key or a value that doesn't change anything.
+func set_value(key: StringName, value: Variant) -> void:
+	if not _values.has(key):
+		return
+	value = _coerce(key, value)
+	if _values[key] == value:
+		return
+	_values[key] = value
+	_save()
+	if key == &"resolution_index" or key == &"fullscreen":
+		_apply_window()
+	changed.emit(key)
+
+
+## Advances `key` to its next option (wrapping), the one interaction the Video panel rows offer.
+func cycle(key: StringName) -> void:
+	match key:
+		&"resolution_index":
+			set_value(key, (int(get_value(key)) + 1) % RESOLUTIONS.size())
+		&"render_distance":
+			set_value(key, _wrap_step(int(get_value(key)), RENDER_DISTANCE_MIN, RENDER_DISTANCE_MAX))
+		&"preload_radius":
+			set_value(key, _wrap_step(int(get_value(key)), PRELOAD_MIN, PRELOAD_MAX))
+		&"shadow_quality":
+			set_value(key, (int(get_value(key)) + 1) % SHADOW_LABELS.size())
+		&"fullscreen", &"clouds", &"weather", &"object_shadows":
+			set_value(key, not bool(get_value(key)))
+
+
+## Steps `v` up by one, wrapping back to `lo` after `hi`.
+func _wrap_step(v: int, lo: int, hi: int) -> int:
+	return lo if v >= hi else v + 1
+
+
+## Restores every setting to its shipped default. Persists, re-applies the window, and signals once
+## with an empty key so a listening panel rebuilds every row in one pass.
+func reset_all() -> void:
+	_seed_defaults()
+	_save()
+	_apply_window()
+	changed.emit(&"")
+
+
+# ---------------------------------------------------------------------------
+# Display helpers (Video panel labels)
+# ---------------------------------------------------------------------------
+
+func label_for(key: StringName) -> String:
+	return str(LABELS.get(key, str(key)))
+
+## The current value rendered for the panel's row button.
+func display_value(key: StringName) -> String:
+	match key:
+		&"resolution_index":
+			var r: Vector2i = RESOLUTIONS[clampi(int(get_value(key)), 0, RESOLUTIONS.size() - 1)]
+			return "%d × %d" % [r.x, r.y]
+		&"render_distance":
+			return "%d chunks" % render_distance()
+		&"preload_radius":
+			return "%d rings" % preload_radius()
+		&"shadow_quality":
+			return SHADOW_LABELS[shadow_quality()]
+		&"fullscreen", &"clouds", &"weather", &"object_shadows":
+			return "On" if bool(get_value(key)) else "Off"
+	return str(get_value(key))
+
+
+# ---------------------------------------------------------------------------
+# Apply (window / object shadows)
+# ---------------------------------------------------------------------------
+
+## Applies the window mode + resolution to the DisplayServer. Fullscreen ignores the resolution
+## preset (the desktop resolution is used); windowed sets the chosen preset and recentres. Guarded
+## so it is a harmless no-op on a headless / server display driver.
+func _apply_window() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if bool(get_value(&"fullscreen")):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	var res: Vector2i = RESOLUTIONS[clampi(int(get_value(&"resolution_index")), 0, RESOLUTIONS.size() - 1)]
+	DisplayServer.window_set_size(res)
+	# Recentre on the current screen.
+	var screen: int = DisplayServer.window_get_current_screen()
+	var screen_pos: Vector2i = DisplayServer.screen_get_position(screen)
+	var screen_size: Vector2i = DisplayServer.screen_get_size(screen)
+	DisplayServer.window_set_position(screen_pos + (screen_size - res) / 2)
+
+
+## Walks the live scene tree and sets cast_shadow on every scattered/streamed mesh to match the
+## Object Shadows setting. Called by DayNightCycle when the setting (or shadow quality) changes —
+## a rare, manual toggle, so the one-off walk over the content groups is acceptable. Newly streamed
+## content reads object_shadows_enabled() at spawn (ChunkManager / WorldBuilder), so this only has
+## to fix up what already exists.
+func apply_object_shadows_to_tree(tree: SceneTree) -> void:
+	if tree == null:
+		return
+	var mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if object_shadows_enabled() \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for group: StringName in SHADOW_GROUPS:
+		for node: Node in tree.get_nodes_in_group(group):
+			_set_cast_shadow_recursive(node, mode)
+
+
+## Applies the current Object Shadows setting to a single freshly-spawned subtree. The spawners
+## (ChunkManager / WorldBuilder) call this at spawn so streamed content matches the setting at birth
+## without waiting for the next tree-wide refresh.
+func apply_object_shadows_to(node: Node) -> void:
+	var mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if object_shadows_enabled() \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_set_cast_shadow_recursive(node, mode)
+
+
+static func _set_cast_shadow_recursive(node: Node, mode: int) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for child: Node in node.get_children():
+		_set_cast_shadow_recursive(child, mode)
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+func _save() -> void:
+	DirAccess.make_dir_recursive_absolute(SETTINGS_DIR)
+	var file: FileAccess = FileAccess.open(SETTINGS_FILE, FileAccess.WRITE)
+	if file == null:
+		push_warning("VideoSettings: cannot write '%s'" % SETTINGS_FILE)
+		return
+	file.store_string(JSON.stringify(_values, "\t"))
+	file.close()

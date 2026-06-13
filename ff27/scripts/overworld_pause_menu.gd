@@ -22,6 +22,7 @@ var input_blocked: bool = false
 
 var _menu_root: Control = null
 var _controls_panel: OverworldControlsPanel = null
+var _video_panel: OverworldVideoPanel = null
 var _performance_panel: OverworldPerformancePanel = null
 var _resume_button: Button = null
 
@@ -79,6 +80,12 @@ func _build_ui() -> void:
 	controls_button.pressed.connect(_on_controls)
 	vbox.add_child(controls_button)
 
+	var video_button := Button.new()
+	video_button.text = "Video"
+	MenuStyle.style_menu_button(video_button, 18, 280, 48)
+	video_button.pressed.connect(_on_video)
+	vbox.add_child(video_button)
+
 	var performance_button := Button.new()
 	performance_button.text = "Performance"
 	MenuStyle.style_menu_button(performance_button, 18, 280, 48)
@@ -104,6 +111,11 @@ func _build_ui() -> void:
 	add_child(_controls_panel)
 	_controls_panel.back_requested.connect(_on_controls_back)
 
+	# --- Video sub-screen (hidden until opened) ---
+	_video_panel = OverworldVideoPanel.new()
+	add_child(_video_panel)
+	_video_panel.back_requested.connect(_on_video_back)
+
 	# --- Performance sub-screen (hidden until opened) ---
 	_performance_panel = OverworldPerformancePanel.new()
 	add_child(_performance_panel)
@@ -115,6 +127,7 @@ func popup() -> void:
 	input_blocked = false
 	visible = true
 	_controls_panel.visible = false
+	_video_panel.visible = false
 	_performance_panel.close()
 	_menu_root.visible = true
 	_resume_button.grab_focus.call_deferred()
@@ -125,6 +138,15 @@ func _on_controls() -> void:
 
 func _on_controls_back() -> void:
 	_controls_panel.visible = false
+	_menu_root.visible = true
+	_resume_button.grab_focus.call_deferred()
+
+func _on_video() -> void:
+	_menu_root.visible = false
+	_video_panel.open()
+
+func _on_video_back() -> void:
+	_video_panel.visible = false
 	_menu_root.visible = true
 	_resume_button.grab_focus.call_deferred()
 
@@ -143,7 +165,7 @@ func _on_performance_back() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or input_blocked:
 		return
-	if _controls_panel.visible or _performance_panel.visible:
+	if _controls_panel.visible or _video_panel.visible or _performance_panel.visible:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()

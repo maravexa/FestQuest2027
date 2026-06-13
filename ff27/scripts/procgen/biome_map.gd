@@ -33,8 +33,11 @@ const WARP_AMPLITUDE: float = 550.0
 ## Radius of the 3×3 blend kernel — the widest a soft biome border can feather. Widened
 ## with the larger cells so soft biomes still melt over a visible band, not a hard seam.
 const BLEND_SAMPLE_SPACING: float = 60.0
-## Base frequency of the shared hill noise (each biome scales it by hill_frequency).
-const HILL_FREQUENCY: float = 0.004
+## Base frequency of the shared hill noise (each biome scales it by hill_frequency). Lowered
+## from 0.004 so hill features are broader and the slopes between them are gentler — part of the
+## "smoother terrain, slopes at least half as extreme" pass (paired with the halved per-biome
+## height_amplitude in BiomeData and the softer fractal_gain below).
+const HILL_FREQUENCY: float = 0.003
 ## How strongly blend_hardness sharpens a biome's border falloff (weight exponent).
 const HARDNESS_EXPONENT_SPAN: float = 5.0
 
@@ -108,7 +111,9 @@ static func _ensure(seed_value: int) -> void:
 	# the chunk vertex spacing (~8u), so it aliased into single-vertex spikes. Dropping it and
 	# easing the high-octave gain rolls the terrain into smoother, less jagged slopes.
 	_hill_noise.fractal_octaves = 3
-	_hill_noise.fractal_gain = 0.45
+	# Softer gain (was 0.45) so the higher octaves contribute less, rounding the terrain into
+	# smoother slopes — the "even smoother terrain" half of the slope-reduction pass.
+	_hill_noise.fractal_gain = 0.4
 
 	# Weighted roster: each ENABLED biome appears roster_weight×10 times, so the cellular cell
 	# value indexes biomes proportionally to their claim on the world. The config's biome mask

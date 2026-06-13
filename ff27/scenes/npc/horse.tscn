@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://horse_ff27_mount"]
+
+[ext_resource type="Script" path="res://ff27/scripts/horse.gd" id="1"]
+
+[node name="Horse" type="Node3D"]
+script = ExtResource("1")

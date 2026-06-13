@@ -111,6 +111,13 @@ const YIELD_ITEM_META: StringName = &"yield_item"
 ## slowly grows toward full size. Harvest yields scale with it: bigger vegetation gives more.
 const GROWTH_MULT_META: StringName = &"growth_mult"
 
+## Meta keys stamped on streamed infinite-map scatter so a removal can be persisted per chunk:
+## the integer chunk coordinates (Vector2i) the object was scattered into, and its stable row
+## index within that chunk's ChunkScatter output. ChunkStateStore keys removals on (map, chunk,
+## row); ChunkManager skips recorded-removed rows when a chunk rebuilds. Save keys — never rename.
+const CHUNK_COORDS_META: StringName = &"chunk_coords"
+const CHUNK_ROW_META: StringName = &"chunk_row"
+
 ## Meta keys recording a scattered plant's species (catalogue id) and vegetation layer
 ## (ZoneProfiles.LAYER_*), stamped by WorldBuilder at spawn so the runtime seed spread,
 ## nut drops and vine system can classify a plant without registry walks. Save keys —
