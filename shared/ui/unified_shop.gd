@@ -140,6 +140,9 @@ func _make_tile(card: CardDefinition) -> Control:
 	var art: TextureRect = TextureRect.new()
 	art.custom_minimum_size = Vector2(84, 84)
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# EXPAND_IGNORE_SIZE keeps the tile at custom_minimum_size; without it the TextureRect reports the
+	# full card-art dimensions as its minimum and blows the shop grid far past the screen.
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tex: Texture2D = CardDatabase.get_card_texture(card.id)
 	if tex != null:
