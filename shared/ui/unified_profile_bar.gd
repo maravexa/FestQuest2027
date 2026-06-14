@@ -433,3 +433,22 @@ func _close_player_profile() -> void:
 	if _player_profile_overlay != null:
 		_player_profile_overlay.queue_free()
 		_player_profile_overlay = null
+
+
+## Closes the topmost overlay this bar owns (profile prefs / dev console / deck builder / shop), so
+## a host can route ESC here before falling back to its own back-navigation. Returns true if it
+## closed one. Lets ESC dismiss the shop or deck builder instead of dropping the whole layer.
+func handle_back() -> bool:
+	if _player_profile_overlay != null:
+		_close_player_profile()
+		return true
+	if _dev_console_overlay != null:
+		_close_dev_console()
+		return true
+	if _deck_overlay != null:
+		_close_deck_builder()
+		return true
+	if _shop_overlay != null:
+		_close_shop()
+		return true
+	return false

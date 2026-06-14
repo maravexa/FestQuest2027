@@ -272,6 +272,9 @@ func handle_back() -> bool:
 		if _match_instance.has_method("handle_back"):
 			return _match_instance.handle_back()
 		return true
+	# Let ESC dismiss an open bar overlay (shop / deck builder / profile prefs) first.
+	if _profile_bar != null and _profile_bar.handle_back():
+		return true
 	if _mods_instance != null:
 		_on_mods_back()
 		return true
