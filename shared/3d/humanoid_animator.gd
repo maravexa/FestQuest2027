@@ -1,0 +1,367 @@
+## HumanoidAnimator — the reusable animation driver for ANY humanoid model with a standard rig.
+##
+## This is the single component shared by the overworld third-person player (PlayerController →
+## PlayerAvatar) and the 3D minigames (e.g. Empire Icon's EIUnit) so every animated humanoid is
+## driven the same way. It is deliberately ignorant of WHICH layer drives it: callers feed it a
+## planar speed + a few state flags each frame and fire one-shot actions; it decides which clip to
+## play and crossfades between them.
+##
+## How it drives the model
+## -----------------------
+## It discovers the model's own AnimationPlayer (the one Godot's glTF importer generates from the
+## clips baked into the .glb) and plays clips on it directly, crossfading with AnimationPlayer's
+## built-in blend and scaling playback speed (`speed_scale`) to the movement speed so the feet track
+## the ground. Clip names are resolved through HumanoidClipMap, so the same logical states (IDLE,
+## WALK, RUN, ATTACK, …) work whether the rig names them "CharacterArmature|Walk" (Quaternius, what
+## the project ships), "Walk", or "mixamo.com" — making the driver rig-agnostic and reusable.
+##
+## Why direct-AnimationPlayer crossfade and not an AnimationTree blend graph: this project has no
+## Godot binary in the build environment to validate a code-built AnimationTree's node-path
+## resolution, and a mis-wired tree fails *silently* (animates nothing). Crossfading the importer's
+## AnimationPlayer is path-unambiguous, never pops, and matches foot speed per-clip. Upgrading the
+## ground locomotion sub-state to an AnimationNodeBlendSpace1D for true walk⇄run blending is an
+## isolated future enhancement (see docs/CHARACTER_ANIMATION.md) that does not change this API.
+##
+## Graceful degradation: a logical state the rig has no clip for (e.g. JUMP on the shipped 24-clip
+## pack) simply doesn't play — locomotion keeps showing and the body still moves, because movement is
+## code-driven, not root-motion. Drop in a supplemental animation .glb (see the asset README) and
+## those states light up automatically through HumanoidClipMap with no code change.
+##
+## Pure of autoloads; only touches the model subtree handed to it. Lives under shared/3d so any layer
+## can use it.
+class_name HumanoidAnimator
+extends Node
+
+## Fired when a locking one-shot action (its lock window) finishes and locomotion resumes. `state` is
+## the logical action id that ended. Consumers can chain follow-ups (e.g. a combo) off this.
+signal action_finished(state: StringName)
+
+# ── Tuning ───────────────────────────────────────────────────────────────────────────────────
+## Crossfade time when switching between looping locomotion clips (idle↔walk↔run, etc.).
+const LOCO_BLEND: float = 0.18
+## Crossfade time into a one-shot action (snappier than locomotion so hits read immediately).
+const ACTION_BLEND: float = 0.12
+## Planar speed (m/s) below which the model is considered standing still (plays the idle of the mode).
+const IDLE_SPEED_EPS: float = 0.15
+## Planar speed (m/s) at/above which ground locomotion uses RUN rather than WALK.
+const WALK_RUN_THRESHOLD: float = 9.0
+## Movement speed (m/s) at which the WALK / RUN clip plays at its natural rate (speed_scale 1.0). The
+## clip's playback speed scales with the actual speed around these so the feet don't slide, clamped.
+const NOMINAL_WALK_SPEED: float = 6.0
+const NOMINAL_RUN_SPEED: float = 22.0
+## Clamp on the locomotion playback speed multiplier so legs neither freeze nor blur at speed extremes
+## (the overworld's 5× arcade sprint would otherwise blur the run cycle).
+const SPEED_SCALE_MIN: float = 0.7
+const SPEED_SCALE_MAX: float = 1.6
+
+## Optional supplemental animation-only .glb(s) on the SAME humanoid rig, merged into every
+## character's AnimationPlayer at attach time so their clips (jump / fall / crouch / swim / … which the
+## shipped 24-clip pack lacks) become available on every character with no per-character work. Drop a
+## download named to match one of these paths (see ff27/assets/characters/animations/README.md);
+## missing files are skipped silently. Clips must target the same bone names (Quaternius packs do) to
+## drive the character's skeleton; otherwise they merge but animate nothing.
+const SUPPLEMENTAL_ANIM_GLBS: Array[String] = [
+	"res://ff27/assets/characters/animations/extra_animations.glb",
+]
+
+# ── Discovered model nodes ─────────────────────────────────────────────────────────────────────
+var _player: AnimationPlayer = null
+var _skeleton: Skeleton3D = null
+## logical StringName → actual clip name String ("" when the rig has no clip for that state).
+var _clips: Dictionary = {}
+
+# ── Runtime state ──────────────────────────────────────────────────────────────────────────────
+var _current_clip: String = ""        # the clip currently playing (locomotion or action)
+var _action_state: StringName = &""   # logical id of the in-progress locking action (&"" when none)
+var _action_lock: bool = false        # while true, locomotion is suppressed (an action owns the body)
+var _action_time_left: float = 0.0    # seconds remaining on the current action lock
+var _dead: bool = false               # death pose held; tick() is inert until cleared
+
+# Caller-set context flags (set before tick(); see the setters). Priority sit > swim > crouch > air.
+var _crouching: bool = false
+var _swimming: bool = false
+var _sitting: bool = false
+
+
+## Discovers `model_root`'s AnimationPlayer (and Skeleton3D), wires up the clip map, parents a new
+## HumanoidAnimator under `model_root`, and starts it idling. Returns the animator, or null when the
+## model has no AnimationPlayer (e.g. the procedural placeholder humanoid) — callers treat null as
+## "this body can't be animated" and simply skip driving it. `overrides` ({ logical: "Exact Clip" })
+## is forwarded to HumanoidClipMap for rigs the name heuristics guess wrong.
+static func attach(model_root: Node3D, overrides: Dictionary = {}) -> HumanoidAnimator:
+	if model_root == null:
+		return null
+	var player: AnimationPlayer = _first_of_type(model_root, "AnimationPlayer") as AnimationPlayer
+	if player == null:
+		return null
+	var anim := HumanoidAnimator.new()
+	anim.name = "HumanoidAnimator"
+	anim._player = player
+	anim._skeleton = _first_of_type(model_root, "Skeleton3D") as Skeleton3D
+	# Merge any supplemental animation libraries (extra clips on the SAME rig) BEFORE resolving the
+	# clip map, so jump/fall/crouch/swim/… map immediately when the download is present.
+	for extra_path: String in SUPPLEMENTAL_ANIM_GLBS:
+		anim._merge_one(extra_path)
+	anim._clips = HumanoidClipMap.resolve(player, overrides)
+	model_root.add_child(anim)
+	anim._force_loops()
+	anim._start_idle()
+	return anim
+
+
+# ── Per-frame driving ─────────────────────────────────────────────────────────────────────────
+
+## Drives locomotion for this frame. Call once per (physics) frame from the owner:
+##   planar_speed  — horizontal speed in m/s (Vector2(velocity.x, velocity.z).length()).
+##   grounded      — on the floor (false → airborne; uses JUMP/FALL when the rig has them).
+##   vertical_vel  — velocity.y, used only to pick JUMP (rising) vs FALL (descending) when airborne.
+##   delta         — frame time, to advance the action-lock timer.
+## While a locking action is mid-play this suppresses locomotion until the lock elapses.
+func tick(planar_speed: float, grounded: bool, vertical_vel: float, delta: float) -> void:
+	if not is_instance_valid(_player) or _dead:
+		return
+	if _action_lock:
+		_action_time_left -= delta
+		if _action_time_left > 0.0:
+			return
+		_action_lock = false
+		var finished: StringName = _action_state
+		_action_state = &""
+		action_finished.emit(finished)
+		# Fall through and pick locomotion immediately so there is no idle blip after the action.
+	_drive_locomotion(planar_speed, grounded, vertical_vel)
+
+
+## Selects and plays the looping clip for the current base mode + speed.
+func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float) -> void:
+	var moving: bool = planar_speed >= IDLE_SPEED_EPS
+	var clip: String = ""
+	var speed_scale: float = 1.0
+
+	if _sitting:
+		clip = _clip(HumanoidClipMap.SIT)
+	elif _swimming:
+		clip = _clip(HumanoidClipMap.SWIM) if moving else _clip(HumanoidClipMap.SWIM_IDLE)
+	elif _crouching:
+		clip = _clip(HumanoidClipMap.CROUCH_WALK) if moving else _clip(HumanoidClipMap.CROUCH_IDLE)
+	elif not grounded:
+		clip = _clip(HumanoidClipMap.JUMP) if vertical_vel > 0.5 else _clip(HumanoidClipMap.FALL)
+		# No air clip on this rig: hold whatever is playing rather than snapping to idle mid-air.
+		if clip == "":
+			clip = _current_clip
+	else:
+		if not moving:
+			clip = _clip(HumanoidClipMap.IDLE)
+		elif planar_speed < WALK_RUN_THRESHOLD:
+			clip = _clip(HumanoidClipMap.WALK)
+			speed_scale = _gait_scale(planar_speed, NOMINAL_WALK_SPEED)
+		else:
+			clip = _clip(HumanoidClipMap.RUN)
+			speed_scale = _gait_scale(planar_speed, NOMINAL_RUN_SPEED)
+
+	if clip == "":
+		clip = _clip(HumanoidClipMap.IDLE)
+	_play_loop(clip, speed_scale)
+
+
+# ── Actions ────────────────────────────────────────────────────────────────────────────────────
+
+## Fires a one-shot action clip (ATTACK, ROLL, WAVE, CAST, INTERACT, HIT, …). Returns false when the
+## rig has no clip for `state` (caller can branch on that). `lock_time` controls how long locomotion
+## is suppressed so the action reads:
+##   < 0  → lock for the clip's full length (default; the action plays to completion).
+##   0    → no lock (the action blends but the very next move input overrides it — for cancelable
+##          flourishes layered over movement).
+##   > 0  → lock for exactly this many seconds (e.g. a dodge whose movement window is shorter than the
+##          long roll clip).
+func request_action(state: StringName, lock_time: float = -1.0) -> bool:
+	if not is_instance_valid(_player) or _dead:
+		return false
+	var clip: String = _clip(state)
+	if clip == "":
+		return false
+	_player.speed_scale = 1.0
+	_player.play(clip, ACTION_BLEND)
+	_current_clip = clip
+	_action_state = state
+	var t: float = lock_time if lock_time >= 0.0 else _clip_length(clip)
+	_action_lock = t > 0.0
+	_action_time_left = t
+	return true
+
+
+## True while a locking action owns the body (so the owner can, e.g., suppress new attacks).
+func is_action_playing() -> bool:
+	return _action_lock
+
+
+## Plays the death clip and freezes on its last frame; tick()/actions go inert until cleared with
+## set_dead(false). No-op visual when the rig has no death clip (state still latches).
+func set_dead(on: bool) -> void:
+	_dead = on
+	if not is_instance_valid(_player):
+		return
+	if on:
+		_action_lock = false
+		var clip: String = _clip(HumanoidClipMap.DEATH)
+		if clip != "":
+			_player.speed_scale = 1.0
+			_player.play(clip, ACTION_BLEND)
+			_current_clip = clip
+	else:
+		_current_clip = ""   # force locomotion re-selection next tick
+
+
+# ── Context setters (call before tick when the mode changes; cheap to call every frame) ──────────
+
+func set_crouching(on: bool) -> void:
+	_crouching = on
+
+func set_swimming(on: bool) -> void:
+	_swimming = on
+
+func set_sitting(on: bool) -> void:
+	_sitting = on
+
+
+# ── Introspection (UI / debug / IK wiring) ──────────────────────────────────────────────────────
+
+## The model's Skeleton3D (or null) — handed to HumanoidIK / HumanoidAttachments.
+func get_skeleton() -> Skeleton3D:
+	return _skeleton
+
+## The driven AnimationPlayer (or null).
+func get_player() -> AnimationPlayer:
+	return _player
+
+## True when the rig actually has a clip for `state` (after fallbacks). Lets a caller avoid requesting
+## actions that would no-op.
+func has_state(state: StringName) -> bool:
+	return _clip(state) != ""
+
+## The resolved logical→clip table (copy) — handy for a debug overlay listing what mapped to what.
+func resolved_clips() -> Dictionary:
+	return _clips.duplicate()
+
+
+# ── Internals ───────────────────────────────────────────────────────────────────────────────────
+
+## Plays `clip` as the looping base if it differs from what's playing (crossfading in), and keeps its
+## playback speed synced to the movement each frame without restarting it.
+func _play_loop(clip: String, speed_scale: float) -> void:
+	if clip == "":
+		return
+	if clip != _current_clip:
+		_player.play(clip, LOCO_BLEND)
+		_current_clip = clip
+	# Only one clip plays at a time (no blend tree), so the global speed_scale IS this clip's speed.
+	_player.speed_scale = speed_scale
+
+
+func _start_idle() -> void:
+	var clip: String = _clip(HumanoidClipMap.IDLE)
+	if clip != "":
+		_player.play(clip)
+		_current_clip = clip
+
+
+## Forces the looping states' clips to loop, since glTF-imported clips often default to no-loop (a
+## walk that played once and froze would look broken). One-shots (attack/roll/death/…) are left
+## unlooped so they play once and, for death, hold the last frame.
+func _force_loops() -> void:
+	var looping: Array[StringName] = [
+		HumanoidClipMap.IDLE, HumanoidClipMap.WALK, HumanoidClipMap.RUN,
+		HumanoidClipMap.RUN_BACK, HumanoidClipMap.STRAFE_L, HumanoidClipMap.STRAFE_R,
+		HumanoidClipMap.CROUCH_IDLE, HumanoidClipMap.CROUCH_WALK,
+		HumanoidClipMap.SWIM, HumanoidClipMap.SWIM_IDLE,
+		HumanoidClipMap.FALL, HumanoidClipMap.SIT,
+	]
+	var done: Dictionary = {}
+	for state: StringName in looping:
+		var clip: String = _clip(state)
+		if clip == "" or done.has(clip):
+			continue
+		done[clip] = true
+		if _player.has_animation(clip):
+			var anim: Animation = _player.get_animation(clip)
+			if anim != null:
+				anim.loop_mode = Animation.LOOP_LINEAR
+
+
+## Merges every clip from an animation-only .glb at `path` into this rig's AnimationPlayer, then
+## re-resolves the clip map so newly-available states (jump/fall/…) take effect, and re-applies loops.
+## Returns how many clips were added. Public so a layer can hot-add a clip set at runtime; the .glb
+## must rig to the same skeleton (same bone names) for its clips to actually drive this character.
+func add_animation_glb(path: String) -> int:
+	if not is_instance_valid(_player):
+		return 0
+	var added: int = _merge_one(path)
+	if added > 0:
+		_clips = HumanoidClipMap.resolve(_player)
+		_force_loops()
+	return added
+
+
+## Copies clips from the animation .glb at `path` into the default library WITHOUT re-resolving (the
+## caller batches that). Returns the count added; 0 when the file is missing or has no AnimationPlayer.
+## Names already present are skipped so the character's own baked clips always win.
+func _merge_one(path: String) -> int:
+	if not ResourceLoader.exists(path):
+		return 0
+	var packed: PackedScene = load(path) as PackedScene
+	if packed == null:
+		return 0
+	var temp: Node = packed.instantiate()
+	var src: AnimationPlayer = _first_of_type(temp, "AnimationPlayer") as AnimationPlayer
+	var added: int = 0
+	if src != null:
+		var lib: AnimationLibrary = _ensure_default_library()
+		for clip_name in src.get_animation_list():
+			var key: StringName = StringName(clip_name)
+			if lib.has_animation(key):
+				continue
+			var anim: Animation = src.get_animation(clip_name)
+			if anim != null:
+				lib.add_animation(key, anim.duplicate())
+				added += 1
+	temp.free()
+	return added
+
+
+## The AnimationPlayer's default ("") library, creating and attaching an empty one when absent.
+func _ensure_default_library() -> AnimationLibrary:
+	if _player.has_animation_library(&""):
+		return _player.get_animation_library(&"")
+	var lib := AnimationLibrary.new()
+	_player.add_animation_library(&"", lib)
+	return lib
+
+
+## The actual clip name for a logical state ("" when unmapped).
+func _clip(state: StringName) -> String:
+	return str(_clips.get(state, ""))
+
+
+## The length (seconds) of `clip`, or a short default when it can't be read.
+func _clip_length(clip: String) -> float:
+	if _player.has_animation(clip):
+		var anim: Animation = _player.get_animation(clip)
+		if anim != null:
+			return anim.length
+	return 0.5
+
+
+## Movement-matched playback multiplier: speed / nominal, clamped so legs neither stall nor blur.
+func _gait_scale(planar_speed: float, nominal: float) -> float:
+	if nominal <= 0.0:
+		return 1.0
+	return clampf(planar_speed / nominal, SPEED_SCALE_MIN, SPEED_SCALE_MAX)
+
+
+## First descendant of `root` of the given class name (depth-first), or null. Uses find_children with
+## owned=false so it reaches into an instanced .glb subtree (whose nodes aren't owned by `root`).
+static func _first_of_type(root: Node, type_name: String) -> Node:
+	var found: Array[Node] = root.find_children("*", type_name, true, false)
+	if found.is_empty():
+		return null
+	return found[0]

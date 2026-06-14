@@ -47,7 +47,25 @@ tune until it sits right.
 
 ## Recommended Godot import settings
 
-- The default glTF scene import is fine. Compatibility renderer (GL 3.3), so keep materials and
-  textures modest and within the scene-cost budget (see `CLAUDE.md` → Scene Efficiency Standards).
-- Note: worn equipment meshes currently mount only on the procedural humanoid. A GLB character has
-  no procedural attachment points yet, so equipping is a visual no-op on it (a later pass).
+- The default glTF scene import is fine, with **Animation → Import = On** (it is by default) so the
+  clips baked into each `.glb` produce an `AnimationPlayer`. Compatibility renderer (GL 3.3), so keep
+  materials and textures modest and within the scene-cost budget (see `CLAUDE.md` → Scene Efficiency
+  Standards).
+
+## Animation, IK & worn equipment
+
+These models are the **Quaternius "Ultimate Animated Characters"** — every one shares the *same*
+62-bone rig (`CharacterArmature`) and the *same* 24 baked clips (`Idle`, `Walk`, `Run`, `Roll`,
+`Sword_Slash`, `Wave`, `Death`, …). Because the rig is shared, one reusable driver animates them all:
+
+- **`shared/3d/humanoid_animator.gd`** plays/crossfades the baked clips from movement state. The
+  overworld player (`PlayerController` → `PlayerAvatar`) and 3D minigame units (e.g. Empire Icon's
+  `EIUnit`) use the *same* component.
+- **`shared/3d/humanoid_ik.gd`** adds optional head look-at + foot placement (off by default).
+- **`shared/3d/humanoid_attachments.gd`** builds bone-followed mount points so worn equipment now
+  tracks the animated bones (this folder's old "equipping is a no-op on GLBs" caveat is resolved;
+  held-item grip offsets still want a quick per-rig tune).
+
+The 24-clip set has no **jump / fall / crouch / swim / sit** — drop a supplemental animation `.glb`
+on the same rig into **`animations/`** to fill them (see `animations/README.md`). Full architecture
+and the open-source download guide: **`docs/CHARACTER_ANIMATION.md`**.

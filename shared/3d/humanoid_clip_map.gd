@@ -1,0 +1,193 @@
+## HumanoidClipMap — resolves a fixed set of LOGICAL animation states (IDLE, WALK, RUN, ATTACK …)
+## to the ACTUAL clip names found inside an arbitrary humanoid model's AnimationPlayer.
+##
+## This is the piece that makes the animation system reusable across different humanoid GLBs. The
+## overworld characters are the Quaternius "Ultimate Animated Characters" pack (clips named
+## "CharacterArmature|Idle", "CharacterArmature|Walk", …), but a 3D minigame might load a Mixamo rig
+## ("mixamo.com"), another Quaternius pack ("Idle", "Run"), or a custom export. Rather than hard-code
+## one naming scheme, HumanoidAnimator asks this map "what is this rig's WALK clip?" and gets back the
+## real name to feed the AnimationPlayer / AnimationTree.
+##
+## Resolution for each logical state, in order:
+##   1. An explicit override (caller-supplied { logical: "Exact Clip Name" }).
+##   2. The first candidate keyword that matches an actual clip — exact base-name match first
+##      (case-insensitive, after stripping any "Library/" prefix and "Armature|" prefix), then a
+##      substring contains-match.
+##   3. A fallback chain (RUN→WALK→IDLE, SWIM→WALK, CROUCH_WALK→WALK, …) so a sparse rig still drives
+##      every state it can. A state that resolves to "" is simply skipped by the animator (e.g. JUMP
+##      on a rig with no jump clip leaves the locomotion pose showing — the body still moves because
+##      movement is code-driven).
+##
+## Pure data / static helpers — no scene-tree or autoload dependencies. Safe to call from anywhere.
+class_name HumanoidClipMap
+extends RefCounted
+
+# ── Logical state ids ────────────────────────────────────────────────────────────────────────
+# StringName constants so callers compare by id without typo-prone literals. These are the states
+# the rig can express; HumanoidAnimator and its consumers reference these exclusively.
+const IDLE: StringName = &"idle"
+const WALK: StringName = &"walk"
+const RUN: StringName = &"run"
+const RUN_BACK: StringName = &"run_back"
+const STRAFE_L: StringName = &"strafe_left"
+const STRAFE_R: StringName = &"strafe_right"
+const JUMP: StringName = &"jump"
+const FALL: StringName = &"fall"
+const LAND: StringName = &"land"
+const CROUCH_IDLE: StringName = &"crouch_idle"
+const CROUCH_WALK: StringName = &"crouch_walk"
+const ROLL: StringName = &"roll"
+const SWIM: StringName = &"swim"
+const SWIM_IDLE: StringName = &"swim_idle"
+const SIT: StringName = &"sit"
+const ATTACK: StringName = &"attack"
+const ATTACK_2: StringName = &"attack_2"
+const KICK: StringName = &"kick"
+const CAST: StringName = &"cast"
+const BLOCK: StringName = &"block"
+const HIT: StringName = &"hit"
+const DEATH: StringName = &"death"
+const WAVE: StringName = &"wave"
+const INTERACT: StringName = &"interact"
+
+## All logical states, in a stable order — used by the animator to build its resolved table.
+const ALL_STATES: Array[StringName] = [
+	IDLE, WALK, RUN, RUN_BACK, STRAFE_L, STRAFE_R,
+	JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
+	SWIM, SWIM_IDLE, SIT,
+	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
+]
+
+## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
+## name. The first listed keyword that hits wins, so put the most specific / most-likely-correct
+## keyword first. Covers the Quaternius names the project ships with plus common Mixamo / generic
+## synonyms so a different humanoid rig dropped into a minigame still maps cleanly.
+## Keys are the logical-state StringName VALUES (literals, identical to the IDLE/WALK/… constants
+## above) so this stays an unambiguous constant-literal dictionary.
+const _CANDIDATES: Dictionary = {
+	&"idle":         ["idle", "idle_neutral", "breathing idle", "stand", "idle_a"],
+	&"walk":         ["walk", "walking", "walk_a", "walk forward"],
+	&"run":          ["run", "running", "jog", "sprint", "run_a", "fast run"],
+	&"run_back":     ["run_back", "walk_back", "running backward", "run backward", "back"],
+	&"strafe_left":  ["run_left", "strafe_left", "left strafe", "strafe left", "walk_left"],
+	&"strafe_right": ["run_right", "strafe_right", "right strafe", "strafe right", "walk_right"],
+	&"jump":         ["jump", "jump_up", "jumping", "jump_start", "jump_a"],
+	&"fall":         ["fall", "falling", "fall_idle", "falling idle", "fall_a", "in_air"],
+	&"land":         ["land", "landing", "jump_down", "jump_land"],
+	&"crouch_idle":  ["crouch_idle", "crouch", "crouching idle", "sneak_idle", "crouch idle"],
+	&"crouch_walk":  ["crouch_walk", "sneak", "crouching walk", "sneak_walk", "crouch forward"],
+	&"roll":         ["roll", "dodge", "dodge_roll", "evade", "dive"],
+	&"swim":         ["swim", "swimming", "swim_forward"],
+	&"swim_idle":    ["swim_idle", "tread", "treading water", "float", "swim idle"],
+	&"sit":          ["sit", "sitting", "mount", "ride", "seated"],
+	&"attack":       ["sword_slash", "attack", "slash", "melee", "punch_right", "punch", "attack_a"],
+	&"attack_2":     ["punch_left", "attack_2", "slash_2", "combo", "attack_b"],
+	&"kick":         ["kick_right", "kick", "kick_left"],
+	&"cast":         ["cast", "spell", "spellcast", "idle_gun_pointing", "magic", "gun_shoot"],
+	&"block":        ["block", "guard", "shield", "defend"],
+	&"hit":          ["hitrecieve", "hit_react", "hit", "damage", "impact", "flinch"],
+	&"death":        ["death", "dying", "die", "dead", "ko"],
+	&"wave":         ["wave", "waving", "greeting", "hello"],
+	&"interact":     ["interact", "pickup", "pick_up", "use", "press", "open"],
+}
+
+## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
+## →RUN→WALK→IDLE). A state with no entry and no match resolves to "" (skipped by the animator).
+## Keys/values are the logical-state StringName literals (identical to the constants above).
+const _FALLBACK: Dictionary = {
+	&"walk": &"idle",
+	&"run": &"walk",
+	&"run_back": &"run",
+	&"strafe_left": &"run",
+	&"strafe_right": &"run",
+	&"crouch_idle": &"idle",
+	&"crouch_walk": &"walk",
+	&"swim": &"walk",
+	&"swim_idle": &"idle",
+	&"sit": &"idle",
+	&"attack_2": &"attack",
+	&"kick": &"attack",
+	&"cast": &"attack",
+	&"block": &"idle",
+	# jump / fall / land / roll / hit / death / wave / interact deliberately have NO fallback:
+	# if the rig lacks them the action is simply not played rather than mimicked by a wrong clip.
+}
+
+
+## Resolves every logical state to an actual clip name for `player`. Returns
+## { logical_StringName: actual_clip_name_String }, where missing states map to "". `overrides`
+## ({ logical: "Exact Name" }) wins over keyword matching and is the escape hatch for a rig whose
+## clip names the heuristics guess wrong.
+static func resolve(player: AnimationPlayer, overrides: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = {}
+	if player == null:
+		for state: StringName in ALL_STATES:
+			out[state] = ""
+		return out
+
+	var clips: PackedStringArray = player.get_animation_list()
+
+	# Pass 1: overrides + keyword matching.
+	for state: StringName in ALL_STATES:
+		if overrides.has(state):
+			var forced: String = str(overrides[state])
+			out[state] = forced if player.has_animation(forced) else ""
+			continue
+		out[state] = _match_keywords(clips, _CANDIDATES.get(state, []))
+
+	# Pass 2: resolve "" states through the fallback chain.
+	for state: StringName in ALL_STATES:
+		if str(out[state]) != "":
+			continue
+		out[state] = _follow_fallback(state, out)
+
+	return out
+
+
+## Best clip for `keywords` against `clips`: every exact base-name match is tried (across all
+## keywords) before any substring match, so "run" prefers a clip literally named "Run" over one
+## merely containing "run" (e.g. "Run_Back"). Returns "" when nothing matches.
+static func _match_keywords(clips: PackedStringArray, keywords: Array) -> String:
+	# Exact base-name pass.
+	for kw: Variant in keywords:
+		var needle: String = str(kw).to_lower()
+		for clip: String in clips:
+			if _base_name(clip).to_lower() == needle:
+				return clip
+	# Substring pass.
+	for kw: Variant in keywords:
+		var needle: String = str(kw).to_lower()
+		for clip: String in clips:
+			if _base_name(clip).to_lower().contains(needle):
+				return clip
+	return ""
+
+
+## Walks the fallback chain for `state` until a resolved clip is found in `resolved`, guarding against
+## cycles. Returns the clip name or "".
+static func _follow_fallback(state: StringName, resolved: Dictionary) -> String:
+	var seen: Dictionary = {}
+	var cur: StringName = state
+	while _FALLBACK.has(cur):
+		if seen.has(cur):
+			break
+		seen[cur] = true
+		cur = _FALLBACK[cur]
+		var clip: String = str(resolved.get(cur, ""))
+		if clip != "":
+			return clip
+	return ""
+
+
+## Strips a clip name down to the part used for matching: drops a "Library/" prefix (Godot animation
+## libraries) and an "Armature|"-style prefix (glTF exporters such as Quaternius / Blender prepend the
+## armature name with "|"). "CharacterArmature|Run" → "Run"; "anims/mixamo.com" → "mixamo.com".
+static func _base_name(clip: String) -> String:
+	var s: String = clip
+	var slash: int = s.rfind("/")
+	if slash >= 0:
+		s = s.substr(slash + 1)
+	var bar: int = s.rfind("|")
+	if bar >= 0:
+		s = s.substr(bar + 1)
+	return s
