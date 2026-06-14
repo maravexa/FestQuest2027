@@ -271,6 +271,11 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"tree_pine", 0.5, 0.8, 0.35),
 				_entry(&"tree_pine_shade", 0.4, 0.8, 0.35),
 				_entry(&"tree_pine_amber", 0.4, 0.8, 0.35),
+				# Extra GLB tree variety + occasional deadfall (same density/cluster, so the tree
+				# count is unchanged — only the species mix diversifies).
+				_entry(&"deco_tree_birch", 0.5, 0.85, 0.35),
+				_entry(&"deco_tree_maple", 0.5, 0.85, 0.35),
+				_entry(&"deco_tree_dead", 0.2, 0.8, 0.35),
 			],
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_apple", 1.0, 0.45, 0.6),
@@ -361,6 +366,9 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"tree_oak", 1.0, 0.15, 0.2),
 				_entry(&"tree_oak_verdant", 0.8, 0.13, 0.2),
 				_entry(&"tree_oak_amber", 0.6, 0.12, 0.2),
+				# Extra GLB tree variety (same low meadow density — count unchanged, mix diversified).
+				_entry(&"deco_tree_maple", 0.7, 0.14, 0.2),
+				_entry(&"deco_tree_birch", 0.5, 0.13, 0.2),
 			],
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_apple", 1.0, 0.3, 0.6),

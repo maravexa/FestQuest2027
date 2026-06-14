@@ -25,15 +25,21 @@ const SLOT_NAMES: Dictionary = {
 	Slot.QUIVER: "Quiver — Back",
 }
 
-## The wearable catalogue: item_id → { slot, attach }. `attach` is the name of the attachment
-## point Node3D PlayerAvatar builds under the player model; the visual mesh is parented there.
+## The wearable catalogue: item_id → { slot, attach, [model, model_height/model_size, model_pos,
+## model_rot] }. `attach` is the name of the attachment point Node3D PlayerAvatar builds under the
+## player model; the visual is parented there. When an entry carries a `model` GLB path, PlayerAvatar
+## loads + fits that model (ModelMeshBuilder) instead of building the procedural primitive mesh, and
+## applies the optional model_pos / model_rot grip offsets; a missing GLB falls back to the procedural
+## builder. helmet + arrow_quiver have NO matching GLB in the asset set (flagged gap) so they keep
+## their procedural meshes. NOTE: the grip offsets below are conservative STARTING values — the worn
+## gear needs a per-rig tune (same caveat as HumanoidAttachments' mount offsets).
 const EQUIPMENT: Dictionary = {
-	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand"},
-	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand"},
-	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand"},
+	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.0, 0.35, 0.0)},
+	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
+	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.1, -0.05)},
 	"helmet":        {"slot": Slot.HELMET,  "attach": &"Head"},
-	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest"},
-	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck"},
+	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest",     "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 0.9},
+	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }
 
@@ -41,6 +47,12 @@ const EQUIPMENT: Dictionary = {
 ## True when `item_id` is a wearable equipment piece.
 static func is_equipment(item_id: String) -> bool:
 	return EQUIPMENT.has(item_id)
+
+
+## The full catalogue entry for a piece (slot / attach / optional model fields), or {} when `item_id`
+## isn't wearable equipment. Used by PlayerAvatar to resolve a worn piece's GLB model + grip offsets.
+static func entry_for(item_id: String) -> Dictionary:
+	return EQUIPMENT.get(item_id, {})
 
 
 ## The Slot this piece occupies, or -1 when `item_id` isn't wearable equipment.

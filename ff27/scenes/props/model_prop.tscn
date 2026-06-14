@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3 uid="uid://ff27_model_prop"]
+
+[sub_resource type="BoxShape3D" id="1"]
+size = Vector3(0.4, 0.4, 0.4)
+
+[node name="ModelProp" type="StaticBody3D"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+shape = SubResource("1")

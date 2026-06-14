@@ -377,6 +377,12 @@ static func _sphere(radius: float, radial: int, rings: int, pos: Vector3, mat: S
 ## Builds the 3D mesh subtree for a wearable item, oriented for its attachment point. Returns a
 ## Node3D root (named by the caller) or null for an unknown id.
 static func _build_equipment_visual(item_id: String) -> Node3D:
+	# Prefer the GLB art model when the piece defines one in EquipmentData (sword / bow / shield /
+	# armor / amulet). Fall back to the procedural primitive build when there is no model or it can't
+	# load — helmet + arrow_quiver have no GLB in the asset set, so they always take the procedural path.
+	var model: Node3D = _build_equipment_model(item_id)
+	if model != null:
+		return model
 	match item_id:
 		"sword":
 			return _build_sword()
@@ -393,6 +399,26 @@ static func _build_equipment_visual(item_id: String) -> Node3D:
 		"arrow_quiver":
 			return _build_quiver()
 	return null
+
+
+## Builds a worn piece's GLB model (fitted + grip-offset) from its EquipmentData entry, or null when
+## the piece has no "model" path or the GLB can't be loaded (caller then uses the procedural builder).
+static func _build_equipment_model(item_id: String) -> Node3D:
+	var data: Dictionary = EquipmentData.entry_for(item_id)
+	var path: String = String(data.get("model", ""))
+	if path == "":
+		return null
+	var model: Node3D = ModelMeshBuilder.build_fitted(path,
+			float(data.get("model_height", 0.0)),
+			float(data.get("model_size", 0.0)),
+			1.0)
+	if model == null:
+		return null
+	var pos: Vector3 = data.get("model_pos", Vector3.ZERO)
+	var rot: Vector3 = data.get("model_rot", Vector3.ZERO)
+	model.position = pos
+	model.rotation_degrees = rot
+	return model
 
 
 ## Sword — held in the right hand, blade pointing up.
