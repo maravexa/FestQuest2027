@@ -53,6 +53,17 @@ extends Resource
 ## centered identity crop (today's behavior). Resolved via ArtFocus.make_atlas().
 @export var art_focus: ArtFocus
 
+@export_group("3D Model")
+## Optional 3D representation for layers that render cards as world objects (Empire Icon RTS,
+## a future 3D TCG board, etc.). Both fields are optional and default to "auto": when no
+## model_scene is set, shared/util/unit_model_factory.gd builds a primitive from model_shape
+## (or, if AUTO, from the card_class) painted with the faction fill + rarity edge colors.
+## Additive and non-breaking — every existing card stays valid with the defaults.
+## 0 = AUTO (pick from card_class), 1 = CYLINDER, 2 = BOX, 3 = CAPSULE, 4 = SPHERE.
+@export_enum("Auto", "Cylinder", "Box", "Capsule", "Sphere") var model_shape: int = 0
+## Explicit model override. When set, the factory instances this instead of a primitive.
+@export var model_scene: PackedScene
+
 @export_group("Meta")
 @export var flavor_text: String
 @export var original_csv_id: String  ## Preserved from migration for cross-reference

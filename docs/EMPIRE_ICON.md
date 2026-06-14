@@ -1,0 +1,174 @@
+# Empire Icon — Real-Time Strategy Layer
+
+Empire Icon is the fourth mini-game layer. Like **IconsTD**, it reuses the **Icons & Minions**
+card data (and the FF27 3D overworld assets) wholesale, but plays as a **3D isometric RTS**
+in the spirit of *Age of Empires* / *Empire Earth*. Scoped to **Season 25** for now
+(S26/S27 ignored, exactly like IconsTD).
+
+You are the **deity** watching over a civilization drawn from one of the six S25 guilds.
+Gather resources, build camps and a command center, research a gear tech-tree, level your
+civilization through the rarity tiers, summon hero Icons, and crush a rival faction.
+
+## Where it lives (mirrors IconsTD)
+
+- `addons/empire_icon/` — the plugin: `plugin.cfg`, `plugin.gd` (`EditorPlugin` that
+  self-registers at runtime), `empire_icon_entry.gd` (the `IMiniGame` implementation).
+  Registered via `core/plugin_loader.gd::_FIRST_PARTY_PLUGINS` (id `&"empire_icon"`), so it
+  appears in the CyberGIRL MiniGames panel exactly like Icons & Minions and IconsTD.
+- `empire_icon/scripts/`, `empire_icon/scenes/`, `empire_icon/types/` — menus, the match,
+  the simulation, input controllers, and EI-specific resource classes.
+- `empire_icon/scripts/empire_icon_save_manager.gd` — the `EmpireIconSaveManager` autoload
+  (chosen faction, hero deck, match record). Serialized through the plugin save pipeline
+  (`EmpireIconEntry.extract_save/load_save` → `SaveOrchestrator`), so `SaveManager` needs no edits.
+
+You can delete `empire_icon/` and `addons/empire_icon/` and the rest of the project still works.
+
+## Reusable components flagged & extracted
+
+The user asked us to flag anything that should become a reusable component so this scales.
+These were extracted into `shared/` so IconsTD, the TCG 3D board, and future layers can reuse them:
+
+| Component | Path | Why it's shared |
+|---|---|---|
+| **UnitModelFactory** | `shared/util/unit_model_factory.gd` | Builds a primitive 3D model from a `CardDefinition`: body shape per card class, **faction fill color on the faces + rarity color on the edge border**, cached by card_id. Any layer that needs a 3D avatar of a card uses this. |
+| **WorldPicker** | `shared/util/world_picker.gd` | Camera + mouse → terrain/world raycast (`pick_ground`, `pick_body`). Generalizes the private `_raycast_terrain()` that was buried inside FF27's `build_mode_controller.gd`. |
+| **RTSCameraRig** | `shared/3d/rts_camera_rig.gd` | Self-contained isometric pan/zoom/rotate rig (Camera3D). Extracted from the RTS-mode logic embedded in FF27's `player_controller.gd` so it can be dropped into any 3D scene without the FF27 player. |
+| **CardDefinition 3D fields** | `shared/types/card_definition.gd` | Added an optional `@export var model_shape` + `model_scene` so cards can carry a 3D representation. **Additive and non-breaking** — defaults keep every existing card valid. |
+
+> Follow-up reuse candidates (left as-is for this bootstrap, noted here): the FF27
+> `HarvestableStructure` scatter could expose a headless "harvest world provider"; the TCG
+> `SpecialResolver` preview math could back the 3D ability reticle.
+
+## The 3D model convention
+
+Per the design: "all cards need 3D models attached." `UnitModelFactory.build(card)` returns a
+`Node3D` made of geometry primitives:
+
+- **Shape by class**: Villager (common) = short cylinder, Fighter (odd) = box, Hero (rare/exotic)
+  = capsule, Building = box. (Overridable via `CardDefinition.model_shape` / `model_scene`.)
+- **Faces** painted with `Constants.GUILD_FILL_COLORS[faction]`.
+- **Edge border** rendered as a slightly-scaled inverted-hull outline mesh in
+  `Constants.RARITY_COLORS[rarity]` (cheap, Compatibility-renderer friendly — no per-edge geometry).
+- Primitive tessellation is held to the CLAUDE.md budgets (sphere ≤ 8/4, cylinder ≤ 10, capsule ≤ 10/4).
+
+Models are cached per `card_id`; instances `duplicate()` the cached template.
+
+## Card → RTS role translation
+
+Everything derives from the existing S25 `CardDefinition` / `CardAbility`, exactly like
+IconsTD's tower translation:
+
+| Rarity (civ tier) | RTS role | Where it comes from |
+|---|---|---|
+| **Common** | **Villager** — gathers resources | spawned at the command center |
+| **Odd** | **Fighter** — recruited combat unit | recruited at the command center |
+| **Rare** | **Hero Icon** | summoned, one per civ level-up |
+| **Exotic** | **Hero Icon** | summoned, one per civ level-up |
+
+| Unit property | Source |
+|---|---|
+| HP / attack / shield / speed | `CardDefinition.hp/attack/defense/speed` via `TCGCardInstance` |
+| Attack range | `attack_ability.attack_type` (MELEE short, RANGED long, SPELL longest) |
+| Attack element / procs | `attack_ability.element` / `elemental_chance` / `stack_count` (shared `EffectElements`) |
+| Move speed | scaled from `card.speed` |
+| Population cost | by rarity (villager 1 → hero 4) |
+
+- **Gear cards** (`CardClass.GEAR`) populate the **tech tree** at the command center, grouped by
+  rarity tier. Researching a node applies its stat/keyword bonuses to all friendly units of that
+  faction.
+- **Special cards** (`CardClass.SPECIAL`) become the deity's **god abilities** (keys 1–8).
+
+## Resources & gathering
+
+The match world (`EIWorld`) renders a flat ground field through the `RTSCameraRig` and scatters
+`EIResourceNode` clusters (tinted primitives) across it. This bootstrap uses a flat field + primitive
+nodes deliberately: it gives consistent picking/placement and does not need a baked terrain collider
+(the editor isn't available to bake one here). The reuse seams to the FF27 overworld are explicit and
+narrow:
+
+- **Terrain** — `EIWorld.get_height_at(x, z)` is the single seam; point it at `TerrainGenerator`
+  (and give units a real heightmap) to get hills back.
+- **Scatter** — `EIWorld._spawn_resource_node()` is the seam; swap `EIResourceNode` for the FF27
+  `RockHarvestable` / `OreVeinHarvestable` / tree & bush harvestable prop scenes.
+
+Harvestable drops map to the four RTS resources:
+
+| RTS resource | Harvest source (overworld) |
+|---|---|
+| **Food** | vegetation (berries/nuts/fruit) — any biome's edible scatter |
+| **Wood** | vegetation (trees/bushes → logs/sticks) |
+| **Stone** | rock clusters (`RockHarvestable`) |
+| **Metal** | ore veins (`OreVeinHarvestable`) |
+
+Each resource has a dedicated **drop-off camp** built near its cluster. **Three camps total**:
+**Food Camp**, **Logging Camp**, **Mining Camp** (stone *and* ore share the Mining Camp).
+Villagers gather → carry to the nearest matching camp → deposit into the per-match `EIEconomy` ledger.
+
+> The per-match economy is its own ledger (`EIEconomy`), **not** the persistent `ResourceInventory`
+> autoload — match resources are transient and must never pollute the FF27 crafting inventory.
+
+## Buildings
+
+| Building | Role |
+|---|---|
+| **Command Center** (guild HQ model) | spawn villagers, recruit fighters, research the tech tree, purchase civ level-ups |
+| **Food / Logging / Mining Camp** | resource drop-off near a cluster |
+| **Tent** | raises the population cap |
+
+Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`, modeled on FF27's
+`BuildModeController`): a translucent model follows the cursor on the terrain, left-click commits if
+resources allow, right-click cancels.
+
+## Civilization levels (rarity tiers)
+
+`Common → Odd → Rare → Exotic`. To advance a level you must first **research every gear node of the
+current tier** in the tech tree, then **purchase the level-up** (costs resources, takes **30 s**).
+Each level-up:
+
+1. unlocks the next tier's units/recruits,
+2. **summons one hero** from your 4-hero deck,
+3. **unlocks two more god abilities**.
+
+Four tiers × 2 = **8 god abilities** → bound to keys **1–8**.
+
+## God abilities (the deity)
+
+`EIGodAbilities` owns the 8 ability slots (sourced from the faction's SPECIAL cards), each with a
+**120 s cooldown**. Pressing **1–8** arms that ability and shows a **3D targeting reticle** on the
+terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click cancels. Effects
+(area damage/heal/buff) reuse the shared element pipeline.
+
+## Factions & AI
+
+Six playable factions = the six S25 guilds (Imperial Legion, Mages Guild, Trashfighters, Bards
+College, Gourmet Guild, Shadow Legion). The player picks one in skirmish setup; `EIAIController`
+drives a rival faction (economy → army → attack loop, flavored by `AIPersonalityMode`).
+
+## Controls
+
+- **Left-drag** marquee box-select; **left-click** single-select.
+- **Right-click** issues context command (move / gather / attack / deposit).
+- **1–8** arm god abilities. **Build menu** (HUD) arms building placement.
+- Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig).
+
+## Engine layout
+
+- `ei_match.tscn` / `EIMatchController` — the match root (Control → nested `SubViewport`
+  `own_world_3d` holding the 3D world + `RTSCameraRig`, plus the HUD). Owns the sim tick,
+  input routing, win/lose, and reports `match_finished(map_id, won)`.
+- `ei_world.gd` (`EIWorld`, Node3D) — builds the field + lighting + resource scatter + buildings +
+  units, and serves the sim helper API (height, spawn, camps, target acquisition, area effects, win/lose).
+- `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
+  `EIAIController` — the RefCounted/Node sim classes.
+- `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps
+  (migrate to `.tres` later, exactly like `td_level_library.gd`).
+
+## Not yet done / follow-ups
+
+- Maps/buildings/abilities as `.tres` resources; EI tuning into a Constants facade
+  (`tower_defense_constants.gd` sibling).
+- Pathfinding is simple steering (no baked NavMesh — the editor isn't available to bake one);
+  upgrade to `NavigationServer3D` later.
+- Authored per-faction starting rosters, richer AI, formations, fog-of-war, multiplayer.
+- Performance pass with Pause → Measure Scene Costs once the scene ships real scatter.
+</content>

@@ -18,6 +18,7 @@ signal plugin_resumed(game_id: StringName)
 const _FIRST_PARTY_PLUGINS: Array[Dictionary] = [
 	{"script": "res://addons/icons_and_minions/icons_and_minions_entry.gd", "node_name": "IconsAndMinionsEntry"},
 	{"script": "res://addons/icons_td/icons_td_entry.gd", "node_name": "IconsTDEntry"},
+	{"script": "res://addons/empire_icon/empire_icon_entry.gd", "node_name": "EmpireIconEntry"},
 	# Future: {"script": "res://addons/festquest_rpg/festquest_entry.gd", "node_name": "FestQuestEntry"},
 ]
 

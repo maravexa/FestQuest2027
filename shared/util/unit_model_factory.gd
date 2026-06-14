@@ -1,0 +1,158 @@
+## UnitModelFactory — turns a CardDefinition into a 3D world model.
+##
+## Reusable across layers (Empire Icon RTS today; a future 3D TCG board could share it).
+## A card's model is a geometry primitive whose FACES are painted the faction fill color and
+## whose EDGE BORDER is an inverted-hull outline in the rarity color — cheap and friendly to
+## the Compatibility renderer (no per-edge geometry, primitive tessellation held to the
+## CLAUDE.md budgets). Built models have their origin at the model's FEET (y = 0) so callers
+## can drop them straight onto sampled terrain height.
+##
+## Models are cached per (card_id, shape); build() returns a lightweight duplicate() that
+## shares mesh/material sub-resources, so spawning hundreds of units stays cheap.
+class_name UnitModelFactory
+extends RefCounted
+
+## Shape ids mirror CardDefinition.model_shape's @export_enum order.
+enum Shape { AUTO = 0, CYLINDER = 1, BOX = 2, CAPSULE = 3, SPHERE = 4 }
+
+## Outline scale-up factor for the rarity edge border.
+const _OUTLINE_GROW: float = 1.09
+## Authored body height (world units) so models read at a consistent RTS scale.
+const _BODY_HEIGHT: float = 1.4
+const _BODY_RADIUS: float = 0.45
+
+## card_id+"_"+shape -> Node3D template
+static var _cache: Dictionary = {}
+
+
+## Build (or fetch a cached) 3D model for a card. shape_override picks the primitive when
+## the card itself is AUTO (the RTS uses this to vary villager/fighter/hero silhouettes that
+## otherwise share a card_class). Returns a fresh node ready to add to the tree.
+static func build(card: CardDefinition, shape_override: int = -1) -> Node3D:
+	if card == null:
+		return _fallback_model(Color.MAGENTA, Color.WHITE)
+
+	# Explicit authored scene wins outright.
+	if card.model_scene != null:
+		return card.model_scene.instantiate()
+
+	var shape: int = shape_override if shape_override >= 0 else card.model_shape
+	if shape == Shape.AUTO:
+		shape = _shape_for_class(card.card_class)
+
+	var key: String = "%s_%d" % [str(card.id), shape]
+	var template: Node3D = _cache.get(key, null)
+	if template == null:
+		template = _build_template(card, shape)
+		_cache[key] = template
+	return template.duplicate()
+
+
+## Standalone primitive (no card) — handy for buildings and placement ghosts.
+static func build_primitive(shape: int, fill: Color, edge: Color, height: float = _BODY_HEIGHT, radius: float = _BODY_RADIUS) -> Node3D:
+	var root := Node3D.new()
+	var mesh: Mesh = _make_mesh(shape, height, radius)
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = mesh
+	body.material_override = _fill_material(fill)
+	body.position = Vector3(0.0, height * 0.5, 0.0)  # seat origin at feet
+	root.add_child(body)
+
+	var outline := MeshInstance3D.new()
+	outline.name = "Outline"
+	outline.mesh = mesh
+	outline.material_override = _outline_material(edge)
+	outline.position = body.position
+	outline.scale = Vector3.ONE * _OUTLINE_GROW
+	root.add_child(outline)
+	return root
+
+
+# ---------------------------------------------------------------------------
+# Internal
+# ---------------------------------------------------------------------------
+
+static func _build_template(card: CardDefinition, shape: int) -> Node3D:
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(card.faction, Color(0.5, 0.5, 0.5))
+	var edge: Color = Constants.RARITY_COLORS.get(card.rarity, Color.WHITE)
+	# Heroes (rare/exotic) read a touch taller; villagers a touch shorter.
+	var height: float = _BODY_HEIGHT
+	match card.rarity:
+		Constants.Rarity.RARE, Constants.Rarity.EXOTIC:
+			height = _BODY_HEIGHT * 1.25
+		Constants.Rarity.COMMON:
+			height = _BODY_HEIGHT * 0.85
+	var node := build_primitive(shape, fill, edge, height, _BODY_RADIUS)
+	node.name = "Model_%s" % str(card.id)
+	return node
+
+
+static func _shape_for_class(card_class: int) -> int:
+	match card_class:
+		Constants.CardClass.ICON:
+			return Shape.CAPSULE
+		Constants.CardClass.MINION:
+			return Shape.CYLINDER
+		Constants.CardClass.GEAR:
+			return Shape.BOX
+		Constants.CardClass.SPECIAL:
+			return Shape.SPHERE
+		_:
+			return Shape.BOX
+
+
+static func _make_mesh(shape: int, height: float, radius: float) -> Mesh:
+	match shape:
+		Shape.CYLINDER:
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = radius
+			cyl.bottom_radius = radius
+			cyl.height = height
+			cyl.radial_segments = 10
+			cyl.rings = 1
+			return cyl
+		Shape.BOX:
+			var box := BoxMesh.new()
+			box.size = Vector3(radius * 2.0, height, radius * 2.0)
+			return box
+		Shape.CAPSULE:
+			var cap := CapsuleMesh.new()
+			cap.radius = radius
+			cap.height = height
+			cap.radial_segments = 10
+			cap.rings = 4
+			return cap
+		Shape.SPHERE:
+			var sph := SphereMesh.new()
+			sph.radius = radius
+			sph.height = height
+			sph.radial_segments = 8
+			sph.rings = 4
+			return sph
+		_:
+			var fallback := BoxMesh.new()
+			fallback.size = Vector3(radius * 2.0, height, radius * 2.0)
+			return fallback
+
+
+static func _fill_material(fill: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = fill
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mat.roughness = 0.9
+	mat.metallic = 0.0
+	return mat
+
+
+static func _outline_material(edge: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = edge
+	# Render only back faces and skip lighting → a clean colored silhouette behind the body.
+	mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return mat
+
+
+static func _fallback_model(fill: Color, edge: Color) -> Node3D:
+	return build_primitive(Shape.BOX, fill, edge)

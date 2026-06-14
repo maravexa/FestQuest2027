@@ -1,0 +1,287 @@
+## EIUnit — a single RTS unit (villager / fighter / hero) in the 3D world.
+##
+## Derives all of its combat profile from the card's CardDefinition / CardAbility (exactly like
+## IconsTD's tower translation): HP, attack, attack range (from attack_type), and move speed (from
+## card.speed). Its visual is a UnitModelFactory primitive painted with the faction fill + rarity
+## edge. Drives a small steering-based state machine in _physics_process; pathfinding is simple
+## direct steering (no baked NavMesh — the editor isn't available to bake one).
+##
+## The unit talks to its match through a `world` reference (the EIWorld node), which provides
+## height sampling, camp lookup, target acquisition, and the economy. EIUnit never reaches into
+## core autoloads directly.
+class_name EIUnit
+extends Node3D
+
+enum Role { VILLAGER, FIGHTER, HERO }
+enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD }
+
+const SELECT_RING_RADIUS: float = 0.7
+const AGGRO_RADIUS: float = 9.0
+const ARRIVE_EPS: float = 0.35
+const ATTACK_BASE_COOLDOWN: float = 1.2
+
+# --- identity / stats ---
+var definition: CardDefinition = null
+var faction: int = 0
+var is_player: bool = false
+var role: int = Role.FIGHTER
+var max_hp: int = 10
+var current_hp: int = 10
+var attack_damage: int = 1
+var attack_range: float = EILibrary.RANGE_MELEE
+var move_speed: float = EILibrary.MOVE_SPEED_BASE
+var pop_cost: int = 1
+
+# --- runtime ---
+var world = null  # EIWorld (untyped to avoid a cyclic class_name dependency)
+var state: int = State.IDLE
+var move_target: Vector3 = Vector3.ZERO
+var gather_node = null      # EIResourceNode
+var carry_res: int = -1
+var carry_amount: float = 0.0
+var combat_target = null    # EIUnit or EIBuilding
+var _attack_cd: float = 0.0
+var selected: bool = false
+
+var _model: Node3D = null
+var _select_ring: MeshInstance3D = null
+
+
+# ---------------------------------------------------------------------------
+# Construction
+# ---------------------------------------------------------------------------
+
+## Configure from a card. role_override picks villager/fighter/hero visuals + behavior.
+func setup(card: CardDefinition, faction_id: int, player_owned: bool, world_ref) -> void:
+	definition = card
+	faction = faction_id
+	is_player = player_owned
+	world = world_ref
+	role = _role_for_rarity(card.rarity if card != null else Constants.Rarity.ODD)
+	pop_cost = EILibrary.pop_cost_for(card.rarity if card != null else Constants.Rarity.ODD)
+
+	max_hp = maxi(card.hp, 1) if card != null else 10
+	# Heroes/fighters scale HP up so an RTS engagement isn't over in one hit.
+	max_hp = int(round(max_hp * (3.0 if role == Role.HERO else 2.0)))
+	current_hp = max_hp
+
+	var atk_dmg: int = card.attack if card != null else 1
+	var atk_type: int = Constants.AttackType.MELEE
+	if card != null and card.attack_ability != null:
+		atk_dmg += card.attack_ability.damage_modifier
+		atk_type = card.attack_ability.attack_type
+	attack_damage = maxi(atk_dmg, 1)
+	attack_range = EILibrary.range_for_attack_type(atk_type)
+
+	var spd: int = card.speed if card != null else 1
+	move_speed = EILibrary.MOVE_SPEED_BASE + float(maxi(spd, 1)) * EILibrary.MOVE_SPEED_PER_SPEED
+
+	_build_visual()
+
+
+func _build_visual() -> void:
+	var shape: int = UnitModelFactory.Shape.CYLINDER
+	match role:
+		Role.FIGHTER:
+			shape = UnitModelFactory.Shape.BOX
+		Role.HERO:
+			shape = UnitModelFactory.Shape.CAPSULE
+	_model = UnitModelFactory.build(definition, shape)
+	add_child(_model)
+	_select_ring = _make_select_ring()
+	add_child(_select_ring)
+	_select_ring.visible = false
+
+
+func _make_select_ring() -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = SELECT_RING_RADIUS
+	torus.outer_radius = SELECT_RING_RADIUS + 0.12
+	torus.rings = 12
+	torus.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = torus
+	mi.position = Vector3(0.0, 0.05, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 1.0, 0.3) if is_player else Color(1.0, 0.3, 0.2)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	return mi
+
+
+func _role_for_rarity(rarity: int) -> int:
+	match rarity:
+		Constants.Rarity.COMMON:
+			return Role.VILLAGER
+		Constants.Rarity.ODD:
+			return Role.FIGHTER
+		_:
+			return Role.HERO
+
+
+# ---------------------------------------------------------------------------
+# Commands (issued by the player / AI)
+# ---------------------------------------------------------------------------
+
+func command_move(pos: Vector3) -> void:
+	combat_target = null
+	gather_node = null
+	move_target = pos
+	state = State.MOVE
+
+
+func command_gather(node) -> void:
+	if role != Role.VILLAGER or node == null:
+		command_move(node.global_position if node != null else global_position)
+		return
+	combat_target = null
+	gather_node = node
+	state = State.GATHER
+
+
+func command_attack(target) -> void:
+	gather_node = null
+	combat_target = target
+	state = State.ATTACK
+
+
+func set_selected(v: bool) -> void:
+	selected = v
+	if _select_ring != null:
+		_select_ring.visible = v
+
+
+func is_alive() -> bool:
+	return state != State.DEAD and current_hp > 0
+
+
+func take_hit(dmg: int, _attacker = null) -> void:
+	if not is_alive():
+		return
+	current_hp -= maxi(dmg, 0)
+	if current_hp <= 0:
+		_die()
+
+
+func _die() -> void:
+	state = State.DEAD
+	if world != null and world.has_method("report_unit_died"):
+		world.report_unit_died(self)
+	queue_free()
+
+
+# ---------------------------------------------------------------------------
+# Tick
+# ---------------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	if state == State.DEAD:
+		return
+	if _attack_cd > 0.0:
+		_attack_cd -= delta
+
+	match state:
+		State.IDLE:
+			_tick_idle()
+		State.MOVE:
+			if _move_toward(move_target, delta):
+				state = State.IDLE
+		State.GATHER:
+			_tick_gather(delta)
+		State.RETURN:
+			_tick_return(delta)
+		State.ATTACK:
+			_tick_attack(delta)
+
+	_stick_to_ground()
+
+
+func _tick_idle() -> void:
+	# Fighters / heroes auto-acquire a nearby enemy.
+	if role == Role.VILLAGER:
+		return
+	if world != null and world.has_method("acquire_target"):
+		var t = world.acquire_target(self, AGGRO_RADIUS)
+		if t != null:
+			combat_target = t
+			state = State.ATTACK
+
+
+func _tick_gather(delta: float) -> void:
+	if gather_node == null or not is_instance_valid(gather_node) or not gather_node.has_amount():
+		gather_node = null
+		state = State.IDLE
+		return
+	var node_pos: Vector3 = gather_node.global_position
+	if global_position.distance_to(node_pos) > 1.4:
+		_move_toward(node_pos, delta)
+		return
+	# Harvest.
+	carry_res = gather_node.resource_type
+	carry_amount += gather_node.harvest(EILibrary.GATHER_RATE * delta)
+	if carry_amount >= float(EILibrary.CARRY_CAPACITY):
+		carry_amount = float(EILibrary.CARRY_CAPACITY)
+		state = State.RETURN
+
+
+func _tick_return(delta: float) -> void:
+	var camp = world.find_nearest_camp(faction, carry_res, global_position) if world != null else null
+	if camp == null or not is_instance_valid(camp):
+		# Nowhere to drop off — wait at the node.
+		state = State.GATHER
+		return
+	var camp_pos: Vector3 = camp.global_position
+	if global_position.distance_to(camp_pos) > 1.6:
+		_move_toward(camp_pos, delta)
+		return
+	# Deposit.
+	if world.has_method("deposit"):
+		world.deposit(faction, carry_res, int(round(carry_amount)))
+	carry_amount = 0.0
+	# Resume gathering if the node still has resources, else idle.
+	if gather_node != null and is_instance_valid(gather_node) and gather_node.has_amount():
+		state = State.GATHER
+	else:
+		gather_node = null
+		state = State.IDLE
+
+
+func _tick_attack(delta: float) -> void:
+	if combat_target == null or not is_instance_valid(combat_target) or not combat_target.is_alive():
+		combat_target = null
+		state = State.IDLE
+		return
+	var tpos: Vector3 = combat_target.global_position
+	var dist: float = global_position.distance_to(tpos)
+	if dist > attack_range:
+		_move_toward(tpos, delta)
+		return
+	# In range — face and fire on cooldown.
+	if _attack_cd <= 0.0:
+		combat_target.take_hit(attack_damage, self)
+		_attack_cd = ATTACK_BASE_COOLDOWN
+
+
+# ---------------------------------------------------------------------------
+# Movement helpers
+# ---------------------------------------------------------------------------
+
+## Steer toward target on the XZ plane. Returns true once arrived.
+func _move_toward(target: Vector3, delta: float) -> bool:
+	var to := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+	var d: float = to.length()
+	if d <= ARRIVE_EPS:
+		return true
+	var step: float = move_speed * delta
+	var dir := to / d
+	var move: Vector3 = dir * minf(step, d)
+	global_position += move
+	# Face direction of travel.
+	if dir.length() > 0.01:
+		look_at(global_position + dir, Vector3.UP)
+	return d - step <= ARRIVE_EPS
+
+
+func _stick_to_ground() -> void:
+	if world != null and world.has_method("get_height_at"):
+		global_position.y = world.get_height_at(global_position.x, global_position.z)
