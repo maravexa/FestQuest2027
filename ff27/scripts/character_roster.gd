@@ -35,10 +35,14 @@ const DEFAULT_YAW_DEG: float = 0.0
 ## that imports too big / small, sunk / floating, or facing the wrong way.
 ##
 ## The first ten are the Quaternius "Ultimate Animated Characters" (their own rig + 24 baked clips).
-## The last two are the Quaternius "Universal Base Characters" (the UE-Mannequin rig); they ship with
-## NO baked clips, so they're animated entirely by the Universal Animation Library packs the
-## HumanoidAnimator merges in (see shared/3d/humanoid_animator.gd → SUPPLEMENTAL_ANIM_GLBS). They are
-## ~1.8 m tall with feet at the origin, so the default placement (scale 1, y_offset -0.9) fits.
+## They are NOT player-selectable (`playable` is absent / false): they're reserved as static / NPC
+## bodies for the world, kept in the roster so NPC spawners can pull them by id. Only the last two —
+## the Quaternius "Universal Base Characters" (the UE-Mannequin rig), marked `playable` — are offered
+## in the Character Creator, because the cosmetic add-ons (hair / eyebrows) are authored for that rig.
+## The base characters ship with NO baked clips, so they're animated entirely by the Universal
+## Animation Library packs the HumanoidAnimator merges in (see shared/3d/humanoid_animator.gd →
+## SUPPLEMENTAL_ANIM_GLBS). They are ~1.8 m tall with feet at the origin, so the default placement
+## (scale 1, y_offset -0.9) fits. Cosmetic options for the playable characters live in CosmeticsCatalog.
 const CHARACTERS: Array[Dictionary] = [
 	{"id": &"adventurer", "display_name": "The Adventurer", "file": "Adventurer.glb",                "description": "An all-rounder ready for the open world."},
 	{"id": &"soldier",    "display_name": "The Soldier",    "file": "Soldier.glb",                   "description": "Disciplined veteran of the festival guard."},
@@ -50,18 +54,38 @@ const CHARACTERS: Array[Dictionary] = [
 	{"id": &"worker",     "display_name": "The Worker",     "file": "Worker.glb",                     "description": "Hard-hatted hand of the festival grounds."},
 	{"id": &"wanderer",   "display_name": "The Wanderer",   "file": "Animated Woman.glb",            "description": "Free spirit roaming the festival circuit."},
 	{"id": &"traveller",  "display_name": "The Traveller",  "file": "Animated Woman-nIItLV9nxS.glb", "description": "Seasoned roamer chasing the next bracket."},
-	{"id": &"hero",       "display_name": "The Hero",       "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",   "description": "Universal-build champion, fully animated."},
-	{"id": &"heroine",    "display_name": "The Heroine",    "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf", "description": "Universal-build champion, fully animated."},
+	{"id": &"hero",       "display_name": "The Hero",       "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",   "description": "Universal-build champion. Fully customisable hair, brows and colours.", "playable": true},
+	{"id": &"heroine",    "display_name": "The Heroine",    "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf", "description": "Universal-build champion. Fully customisable hair, brows and colours.", "playable": true},
 ]
 
 
 ## Every roster entry, normalised (all optional keys filled with the defaults plus the derived glb
-## path) so consumers never have to guard for a missing key.
+## path) so consumers never have to guard for a missing key. Includes the non-playable / NPC bodies —
+## use playable() for the Character Creator's selectable list.
 static func all() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for raw: Dictionary in CHARACTERS:
 		out.append(_normalize(raw))
 	return out
+
+
+## The player-selectable characters only (the ones the Character Creator offers), normalised. The
+## non-playable entries stay in `all()` for NPC / static-body use.
+static func playable() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for raw: Dictionary in CHARACTERS:
+		if bool(raw.get("playable", false)):
+			out.append(_normalize(raw))
+	return out
+
+
+## True when `id` is a player-selectable character (vs an NPC-only body). Cosmetics + the Character
+## Creator are gated on this.
+static func is_playable(id: StringName) -> bool:
+	for raw: Dictionary in CHARACTERS:
+		if raw["id"] == id:
+			return bool(raw.get("playable", false))
+	return false
 
 
 ## The id of the first character — the default selection before the player chooses one.
@@ -70,6 +94,15 @@ static func default_id() -> StringName:
 		return &""
 	var id: StringName = CHARACTERS[0]["id"]
 	return id
+
+
+## The id of the first PLAYABLE character — the default the player starts as (the Character Creator
+## only offers playable characters, so the live player must be one). Falls back to default_id().
+static func default_playable_id() -> StringName:
+	for raw: Dictionary in CHARACTERS:
+		if bool(raw.get("playable", false)):
+			return raw["id"]
+	return default_id()
 
 
 ## True when `id` names a roster character.
@@ -130,4 +163,5 @@ static func _normalize(raw: Dictionary) -> Dictionary:
 		"scale": float(raw.get("scale", DEFAULT_SCALE)),
 		"y_offset": float(raw.get("y_offset", DEFAULT_Y_OFFSET)),
 		"yaw_deg": float(raw.get("yaw_deg", DEFAULT_YAW_DEG)),
+		"playable": bool(raw.get("playable", false)),
 	}

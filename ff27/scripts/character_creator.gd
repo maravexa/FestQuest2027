@@ -1,7 +1,9 @@
-## CharacterCreator — the "choose your character" screen reached from the main menu. Shows a
-## rotating 3D preview of each CharacterRoster character and lets the player pick one; the choice is
-## saved to PlayerCharacter and becomes the body the player walks around as in every overworld
-## scene. Built in code (like MainMenu) for styling consistency with the rest of the menus.
+## CharacterCreator — the "create your character" screen reached from the main menu. Offers the two
+## playable Universal Base characters (The Hero / The Heroine) on a rotating 3D turntable and lets the
+## player fully customise their look — hairstyle, eyebrow style, and hair / eye / skin colour — with a
+## live preview. The chosen character and its cosmetics are saved to PlayerCharacter and become the
+## body (and look) the player walks around as in every overworld scene. The other roster characters
+## are NPC-only bodies and are not offered here. Built in code (like MainMenu) for styling consistency.
 class_name CharacterCreator
 extends Control
 
@@ -10,9 +12,13 @@ const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 ## Turntable speed for the preview model (radians/sec).
 const SPIN_SPEED: float = 0.6
 
-## The currently highlighted roster index (not yet committed until "Select").
+## The currently highlighted roster index (not committed until "Select").
 var _index: int = 0
 var _entries: Array[Dictionary] = []
+
+## The in-progress cosmetics for the highlighted character (loaded from PlayerCharacter when the
+## character changes; committed on Select).
+var _working: Dictionary = {}
 
 var _preview_viewport: SubViewport = null
 var _preview_model: Node3D = null
@@ -20,22 +26,41 @@ var _name_label: Label = null
 var _index_label: Label = null
 var _desc_label: Label = null
 var _status_label: Label = null
-var _pick_buttons: Array[Button] = []
+var _char_buttons: Array[Button] = []
+
+# Cosmetic option controls (value text + colour swatch where applicable).
+var _cosmetics_panel: Control = null
+var _hair_value: Label = null
+var _brows_value: Label = null
+var _haircol_value: Label = null
+var _haircol_swatch: ColorRect = null
+var _eyecol_value: Label = null
+var _eyecol_swatch: ColorRect = null
+var _skin_value: Label = null
+var _skin_swatch: ColorRect = null
 
 
 func _ready() -> void:
 	# Arriving from the menu (mouse already free) or returning here — make sure the cursor is visible.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_entries = CharacterRoster.all()
-	_index = CharacterRoster.index_of(PlayerCharacter.get_selected_id())
+	_entries = CharacterRoster.playable()
 	_build_ui()
-	_refresh()
+	_select_character(_initial_index())
 
 
 func _process(delta: float) -> void:
 	# Slow turntable so the previewed character reads in 3D.
 	if _preview_model != null and is_instance_valid(_preview_model):
 		_preview_model.rotation.y += SPIN_SPEED * delta
+
+
+## The index of the currently-saved character within the playable list (0 when not found).
+func _initial_index() -> int:
+	var sel: StringName = PlayerCharacter.get_selected_id()
+	for i: int in range(_entries.size()):
+		if _entries[i].get("id", &"") == sel:
+			return i
+	return 0
 
 
 func _build_ui() -> void:
@@ -51,11 +76,11 @@ func _build_ui() -> void:
 	add_child(root)
 
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "CHOOSE YOUR CHARACTER", 56)
+	MenuStyle.style_heading(title, "CREATE YOUR CHARACTER", 56)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	root.add_child(title)
 
-	# Middle row:  ◀   [ 3D preview + labels ]   ▶
+	# Middle row:  ◀   [ 3D preview + labels ]   ▶   [ appearance panel ]
 	var mid: HBoxContainer = HBoxContainer.new()
 	mid.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid.add_theme_constant_override("separation", 24)
@@ -140,18 +165,20 @@ func _build_ui() -> void:
 	next_btn.pressed.connect(_on_next)
 	mid.add_child(next_btn)
 
-	# Direct-pick row: one numbered button per character.
+	mid.add_child(_build_cosmetics_panel())
+
+	# Direct-pick row: one button per playable character (The Hero / The Heroine).
 	var pick_row: HBoxContainer = HBoxContainer.new()
 	pick_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	pick_row.add_theme_constant_override("separation", 6)
+	pick_row.add_theme_constant_override("separation", 10)
 	root.add_child(pick_row)
 	for i: int in range(_entries.size()):
 		var b: Button = Button.new()
-		b.text = str(i + 1)
-		MenuStyle.style_menu_button(b, 18, 46, 40)
+		b.text = str(_entries[i].get("display_name", ""))
+		MenuStyle.style_menu_button(b, 18, 170, 44)
 		b.pressed.connect(_on_pick.bind(i))
 		pick_row.add_child(b)
-		_pick_buttons.append(b)
+		_char_buttons.append(b)
 
 	# Footer: Select / Back
 	var footer: HBoxContainer = HBoxContainer.new()
@@ -174,15 +201,100 @@ func _build_ui() -> void:
 	footer.add_child(back_btn)
 
 
-## Rebuilds the preview model and updates the labels + pick-row highlight for the current index.
-func _refresh() -> void:
+## Builds the appearance panel (the column of option cyclers) and stores references to its value
+## labels / swatches. Returns the panel so the caller can drop it into the layout.
+func _build_cosmetics_panel() -> Control:
+	var panel: PanelContainer = PanelContainer.new()
+	MenuStyle.apply_popup_panel(panel)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	panel.add_child(col)
+
+	var heading: Label = Label.new()
+	MenuStyle.style_heading(heading, "APPEARANCE", 22)
+	col.add_child(heading)
+
+	var hair: Dictionary = _add_cycler(col, "Hair", &"hair", false)
+	_hair_value = hair["value"]
+	var haircol: Dictionary = _add_cycler(col, "Hair Color", &"hair_color", true)
+	_haircol_value = haircol["value"]
+	_haircol_swatch = haircol["swatch"]
+	var brows: Dictionary = _add_cycler(col, "Eyebrows", &"brows", false)
+	_brows_value = brows["value"]
+	var eyecol: Dictionary = _add_cycler(col, "Eye Color", &"eye_color", true)
+	_eyecol_value = eyecol["value"]
+	_eyecol_swatch = eyecol["swatch"]
+	var skin: Dictionary = _add_cycler(col, "Skin Tone", &"skin", true)
+	_skin_value = skin["value"]
+	_skin_swatch = skin["swatch"]
+
+	_cosmetics_panel = panel
+	return panel
+
+
+## Builds one "◀ value ▶" option row for cosmetic axis `axis`, optionally with a colour swatch to the
+## left of the value. Returns { "value": Label, "swatch": ColorRect|null } so the caller can update it.
+func _add_cycler(parent: VBoxContainer, title: String, axis: StringName, with_swatch: bool) -> Dictionary:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = title
+	name_lbl.custom_minimum_size = Vector2(104, 0)
+	name_lbl.add_theme_font_size_override("font_size", 16)
+	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	row.add_child(name_lbl)
+
+	var prev: Button = Button.new()
+	prev.text = "◀"
+	MenuStyle.style_menu_button(prev, 16, 34, 30)
+	prev.pressed.connect(_on_cosmetic_cycle.bind(axis, -1))
+	row.add_child(prev)
+
+	var swatch: ColorRect = null
+	if with_swatch:
+		swatch = ColorRect.new()
+		swatch.custom_minimum_size = Vector2(22, 22)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(swatch)
+
+	var value: Label = Label.new()
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value.custom_minimum_size = Vector2(104, 0)
+	value.add_theme_font_size_override("font_size", 16)
+	value.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(value)
+
+	var next: Button = Button.new()
+	next.text = "▶"
+	MenuStyle.style_menu_button(next, 16, 34, 30)
+	next.pressed.connect(_on_cosmetic_cycle.bind(axis, 1))
+	row.add_child(next)
+
+	return {"value": value, "swatch": swatch}
+
+
+## Switches the highlighted character: loads its saved cosmetics, rebuilds the preview, and refreshes
+## the labels + appearance controls.
+func _select_character(i: int) -> void:
 	if _entries.is_empty():
 		return
 	var n: int = _entries.size()
-	_index = ((_index % n) + n) % n
+	_index = ((i % n) + n) % n
 	var entry: Dictionary = _entries[_index]
+	_working = PlayerCharacter.get_cosmetics(entry.get("id", &""))
+	_rebuild_preview()
+	_refresh_character()
+	_refresh_cosmetics_ui()
 
-	# Swap the previewed body for the highlighted character.
+
+## Frees the old preview body and builds the highlighted character, then applies the working cosmetics.
+func _rebuild_preview() -> void:
+	var entry: Dictionary = _entries[_index]
 	if _preview_model != null and is_instance_valid(_preview_model):
 		_preview_model.queue_free()
 	_preview_model = Node3D.new()
@@ -190,43 +302,103 @@ func _refresh() -> void:
 	PlayerAvatar.build_entry(_preview_model, entry)
 	_preview_model.rotation.y = PI  # start facing the camera (the humanoid's front is toward -Z)
 	_preview_viewport.add_child(_preview_model)
+	_apply_preview_cosmetics()
 
+
+## Re-applies the working cosmetics to the (already built) preview model — no rebuild, so cosmetic
+## tweaks update instantly.
+func _apply_preview_cosmetics() -> void:
+	if _preview_model != null and is_instance_valid(_preview_model):
+		PlayerAvatar.apply_cosmetics(_preview_model, _working)
+
+
+## Updates the name / index / description / status labels and the character-button highlight.
+func _refresh_character() -> void:
+	var entry: Dictionary = _entries[_index]
 	var id: StringName = entry.get("id", &"")
 	_name_label.text = str(entry.get("display_name", ""))
-	_index_label.text = "%d / %d" % [_index + 1, n]
+	_index_label.text = "%d / %d" % [_index + 1, _entries.size()]
 	_desc_label.text = str(entry.get("description", ""))
 	if CharacterRoster.model_exists(id):
 		_status_label.text = ""
 	else:
 		var missing: String = str(entry.get("glb", "")).get_file()
 		_status_label.text = "Placeholder body — model file not found (%s)" % missing
-
-	# Highlight the current pick button.
-	for i: int in range(_pick_buttons.size()):
+	if _cosmetics_panel != null:
+		_cosmetics_panel.visible = bool(entry.get("playable", false))
+	for i: int in range(_char_buttons.size()):
 		var color: Color = Color(1.0, 0.85, 0.4) if i == _index else Color.WHITE
-		_pick_buttons[i].add_theme_color_override("font_color", color)
+		_char_buttons[i].add_theme_color_override("font_color", color)
+
+
+## Updates the appearance panel's value labels and swatches to match the working cosmetics.
+func _refresh_cosmetics_ui() -> void:
+	var hair_idx: int = CosmeticsCatalog.hair_index_of(_working.get("hair", &"none"))
+	_hair_value.text = str(CosmeticsCatalog.HAIR[hair_idx]["display_name"])
+	var brow_idx: int = CosmeticsCatalog.brow_index_of(_working.get("brows", &"default"))
+	_brows_value.text = str(CosmeticsCatalog.BROWS[brow_idx]["display_name"])
+
+	var hc: int = int(_working.get("hair_color", 0))
+	_haircol_value.text = str(CosmeticsCatalog.HAIR_COLORS[hc]["name"])
+	_haircol_swatch.color = CosmeticsCatalog.HAIR_COLORS[hc]["color"]
+
+	var ec: int = int(_working.get("eye_color", 0))
+	_eyecol_value.text = str(CosmeticsCatalog.EYE_COLORS[ec]["name"])
+	_eyecol_swatch.color = CosmeticsCatalog.EYE_COLORS[ec]["color"]
+
+	var sk: int = int(_working.get("skin", 0))
+	_skin_value.text = str(CosmeticsCatalog.SKIN_TONES[sk]["name"])
+	_skin_swatch.color = CosmeticsCatalog.SKIN_TONES[sk]["color"]
+
+
+## Cycles cosmetic axis `axis` by `dir` (±1), updates the working cosmetics, and live-applies to the
+## preview.
+func _on_cosmetic_cycle(axis: StringName, dir: int) -> void:
+	match axis:
+		&"hair":
+			_working["hair"] = _cycle_id(CosmeticsCatalog.HAIR, _working.get("hair", &"none"), dir)
+		&"brows":
+			_working["brows"] = _cycle_id(CosmeticsCatalog.BROWS, _working.get("brows", &"default"), dir)
+		&"hair_color":
+			_working["hair_color"] = wrapi(int(_working.get("hair_color", 0)) + dir, 0, CosmeticsCatalog.HAIR_COLORS.size())
+		&"eye_color":
+			_working["eye_color"] = wrapi(int(_working.get("eye_color", 0)) + dir, 0, CosmeticsCatalog.EYE_COLORS.size())
+		&"skin":
+			_working["skin"] = wrapi(int(_working.get("skin", 0)) + dir, 0, CosmeticsCatalog.SKIN_TONES.size())
+	_refresh_cosmetics_ui()
+	_apply_preview_cosmetics()
+
+
+## The id one step (`dir`) from `current` in an option list (wraps around).
+func _cycle_id(list: Array[Dictionary], current: StringName, dir: int) -> StringName:
+	var idx: int = 0
+	for i: int in range(list.size()):
+		if list[i]["id"] == current:
+			idx = i
+			break
+	idx = wrapi(idx + dir, 0, list.size())
+	return list[idx]["id"]
 
 
 func _on_prev() -> void:
-	_index -= 1
-	_refresh()
+	_select_character(_index - 1)
 
 
 func _on_next() -> void:
-	_index += 1
-	_refresh()
+	_select_character(_index + 1)
 
 
 func _on_pick(i: int) -> void:
-	_index = i
-	_refresh()
+	_select_character(i)
 
 
-## Commits the highlighted character as the saved selection, then returns to the main menu.
+## Commits the highlighted character and its cosmetics as the saved selection, then returns to the
+## main menu.
 func _on_select() -> void:
 	var entry: Dictionary = _entries[_index]
 	var id: StringName = entry.get("id", &"")
 	PlayerCharacter.set_selected_id(id)
+	PlayerCharacter.set_cosmetics(id, _working)
 	_go_back()
 
 

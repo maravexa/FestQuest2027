@@ -215,6 +215,10 @@ knee magnet poles, foot offset) wants an editor pass once a Godot binary is avai
 4. **IK tuning** — enable + tune look limits / knee poles / foot offset in-editor.
 5. **Duplicate model** — the roster's `Animated Woman.glb` and `Animated Woman-nIItLV9nxS.glb` are
    the same character; swap one for a distinct model when available.
+6. **Cosmetic colour range** — hair/eye/skin recolour is an *albedo multiply* (§11), so it can only
+   shade the base texture, not brighten it. Wide recolours want a texture-set swap (the pack ships a
+   second `T_Hair_*` set and a `T_Superhero_*_Dark` skin). Tune the palettes + hair grip offset in an
+   editor pass.
 
 ## 10. Verification (no Godot binary here — review by hand, then test in-editor)
 
@@ -227,3 +231,28 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Equip a weapon → it appears at the hand bone (tune grip offset if mis-oriented).
 - [ ] Assign a humanoid `.glb` to a card's `model_scene`, spawn it in Empire Icon → it walks/attacks.
 - [ ] Drop `extra_animations.glb` in `animations/` → jump/fall/crouch/swim light up automatically.
+- [ ] Character Creator (Hero/Heroine): cycle Hair / Eyebrows → the mesh attaches at the head and
+  **follows the head bone while the turntable idle plays** (i.e. the reskin in §11 bound by name).
+- [ ] Cycle Hair / Eye / Skin colour → the matching surfaces tint live; eyebrows track the hair colour.
+- [ ] Select, return to overworld → the live player shows the same hair + colours; equip a helmet →
+  it sits over the hair without removing it. Re-open the inventory preview → same look.
+
+---
+
+## 11. Character cosmetics (hair, eyebrows, colours)
+
+The Character Creator is a full editor for the two **Universal Base characters** (`The Hero` /
+`The Heroine`) — the only `playable` roster entries (`CharacterRoster.is_playable`); the other ten
+are NPC-only bodies. Cosmetics are authored against the UE-Mannequin rig, so they're gated to those
+two. Pieces:
+
+| Script | Role |
+|--------|------|
+| `ff27/scripts/cosmetics_catalog.gd` | `CosmeticsCatalog` — pure data: the 6 hairstyles + 2 eyebrow styles (the pack's *"Rigged to Head Bone"* GLTFs) and the hair/eye/skin colour palettes. Colours are stored as a palette **index** (index 0 = "Natural" = `Color.WHITE`). |
+| `shared/3d/humanoid_cosmetics.gd` | `HumanoidCosmetics` — `attach(skeleton, scene_path, label)` lifts a cosmetic's `MeshInstance3D` out of its GLTF, **rebuilds its `Skin` with `add_named_bind` (bone-name binds)**, and reparents it under the target `Skeleton3D` (`skeleton = ".."`). Because both meshes are the same rig with the same bone names/bind pose, it then skins to the character's own bones and follows the head — the cosmetic analogue of the animator's name-based track retarget. `clear()` strips a prior loadout (nodes are named `Cosmetic_*`). Falls back to the `Head` BoneAttachment3D mount for a non-skinned cosmetic. |
+| `PlayerAvatar.apply_cosmetics(model_root, cosmetics)` | Orchestrates it: clears, attaches the chosen hair + (optional) eyebrow swap, toggles the base mesh's built-in `Eyebrows` surface, then tints by **material name** (`MI_Hair_*`→hair *and* the built-in brows, `MI_Eyes`→eye, `MI_Superhero_*`→skin) via per-surface albedo override. `build_player` calls it automatically from the saved selection, so the live player **and** the inventory preview pick cosmetics up unchanged. |
+| `PlayerCharacter` | Persists per-character cosmetics in `user://settings/character.json` (`{ selected, cosmetics: { <id>: {...} } }`) and emits `cosmetics_changed`; `PlayerController` re-applies live on that signal. |
+
+Colour tint is a **multiply**, so index 0 leaves the texture as authored and the palette can only
+shade it (see §9.6). Adding a hairstyle = drop its skinned GLTF in the pack folder and add a row to
+`CosmeticsCatalog.HAIR`; no other code changes.

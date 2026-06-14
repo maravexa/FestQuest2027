@@ -16,23 +16,34 @@ extends Node
 ## Emitted when the selected character changes (to a genuinely different id).
 signal selection_changed(id: StringName)
 
+## Emitted when a character's cosmetics (hair / brows / colours) change. `id` is the character whose
+## look changed. Listeners (the live player, previews) re-apply when it's the active character.
+signal cosmetics_changed(id: StringName)
+
 const SETTINGS_DIR: String = "user://settings/"
 const SETTINGS_FILE: String = "user://settings/character.json"
 
 ## The current selection. Seeded to the roster default in _ready, then overlaid from disk.
 var _selected_id: StringName = &""
 
+## Per-character cosmetics, keyed by character id (String) → cosmetics dict (see CosmeticsCatalog).
+## Stored per character because hair / colours are meaningful only on the playable base characters and
+## differ between them. Persisted alongside the selection.
+var _cosmetics: Dictionary = {}
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_selected_id = CharacterRoster.default_id()
+	_selected_id = CharacterRoster.default_playable_id()
 	_load()
 
 
-## The selected character's id (always coerced back to a valid roster id).
+## The selected character's id. Always coerced to a PLAYABLE roster id — the Character Creator only
+## offers playable characters, so a stale / non-playable saved id (e.g. from before the roster split
+## the NPC bodies out) falls back to the default playable character.
 func get_selected_id() -> StringName:
-	if not CharacterRoster.has(_selected_id):
-		_selected_id = CharacterRoster.default_id()
+	if not CharacterRoster.is_playable(_selected_id):
+		_selected_id = CharacterRoster.default_playable_id()
 	return _selected_id
 
 
@@ -51,14 +62,37 @@ func has_model() -> bool:
 	return CharacterRoster.model_exists(get_selected_id())
 
 
-## Selects `id` (must be a roster id), persists, and signals. No-op for an unknown id or when it's
-## already the current selection.
+## Selects `id` (must be a playable roster id), persists, and signals. No-op for a non-playable /
+## unknown id or when it's already the current selection.
 func set_selected_id(id: StringName) -> void:
-	if not CharacterRoster.has(id) or id == _selected_id:
+	if not CharacterRoster.is_playable(id) or id == _selected_id:
 		return
 	_selected_id = id
 	_save()
 	selection_changed.emit(_selected_id)
+
+
+## The cosmetics for `id` (hair / brows / colours), normalised — falls back to that character's
+## defaults when nothing has been saved yet. Always returns all keys (see CosmeticsCatalog).
+func get_cosmetics(id: StringName) -> Dictionary:
+	var key: String = String(id)
+	if _cosmetics.has(key):
+		return CosmeticsCatalog.normalize(_cosmetics[key])
+	return CosmeticsCatalog.default_for(id)
+
+
+## The cosmetics for the currently selected character.
+func get_selected_cosmetics() -> Dictionary:
+	return get_cosmetics(get_selected_id())
+
+
+## Stores `cosmetics` for `id`, persists, and signals cosmetics_changed. No-op for a non-playable id.
+func set_cosmetics(id: StringName, cosmetics: Dictionary) -> void:
+	if not CharacterRoster.is_playable(id):
+		return
+	_cosmetics[String(id)] = CosmeticsCatalog.normalize(cosmetics)
+	_save()
+	cosmetics_changed.emit(id)
 
 
 # ---------------------------------------------------------------------------
@@ -79,8 +113,11 @@ func _load() -> void:
 		return
 	var data: Dictionary = parsed as Dictionary
 	var saved: StringName = StringName(str(data.get("selected", "")))
-	if CharacterRoster.has(saved):
+	if CharacterRoster.is_playable(saved):
 		_selected_id = saved
+	var cos: Variant = data.get("cosmetics", {})
+	if cos is Dictionary:
+		_cosmetics = cos as Dictionary
 
 
 func _save() -> void:
@@ -89,5 +126,5 @@ func _save() -> void:
 	if file == null:
 		push_warning("PlayerCharacter: cannot write '%s'" % SETTINGS_FILE)
 		return
-	file.store_string(JSON.stringify({"selected": String(_selected_id)}, "\t"))
+	file.store_string(JSON.stringify({"selected": String(_selected_id), "cosmetics": _cosmetics}, "\t"))
 	file.close()

@@ -1,0 +1,159 @@
+## CosmeticsCatalog — the catalogue of cosmetic options (hairstyles, eyebrow styles, and hair / eye /
+## skin colour palettes) the Character Creator offers for the two Universal Base characters
+## (The Hero / The Heroine). Pure data, like CharacterRoster: no scene / autoload dependencies, so
+## any script can read it.
+##
+## The hairstyle / eyebrow meshes are the Quaternius "Universal Base Characters" cosmetic add-ons,
+## authored for the UE-Mannequin rig and skinned to the head bone — the "Rigged to Head Bone" GLTF
+## variant — so HumanoidCosmetics can reskin them onto a base character's own Skeleton3D and they
+## follow the head bone like the body mesh does (see shared/3d/humanoid_cosmetics.gd).
+##
+## Colours are stored as a PALETTE INDEX (small and stable in the save file) and applied by
+## PlayerAvatar.apply_cosmetics as an albedo tint on the matching material (hair → the hair / eyebrow
+## materials, eye → the eye material, skin → the body material). Index 0 is always "Natural"
+## (Color.WHITE), which multiplies the texture by white, i.e. leaves the artist's colour unchanged.
+## The tint is a MULTIPLY, so the palette can only darken/shade the base texture — bright recolours
+## want a texture-set swap, a follow-up noted in docs/CHARACTER_ANIMATION.md.
+class_name CosmeticsCatalog
+
+## Folder holding the cosmetic GLTF meshes — the "Rigged to Head Bone" variant (skinned to the head
+## bone) so the reskin in HumanoidCosmetics binds them to the character's own skeleton.
+const COSMETIC_DIR: String = "res://ff27/assets/characters/Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/"
+
+## Hairstyle options. `id` is the saved key (keep ids stable); `file` is the mesh under COSMETIC_DIR
+## ("" = no hair mesh, i.e. bald). `display_name` is free to edit.
+const HAIR: Array[Dictionary] = [
+	{"id": &"none",    "display_name": "Bald",          "file": ""},
+	{"id": &"short",   "display_name": "Buzzed",        "file": "Hair_Buzzed.gltf"},
+	{"id": &"short_f", "display_name": "Buzzed (Soft)", "file": "Hair_BuzzedFemale.gltf"},
+	{"id": &"parted",  "display_name": "Simple Part",   "file": "Hair_SimpleParted.gltf"},
+	{"id": &"buns",    "display_name": "Buns",          "file": "Hair_Buns.gltf"},
+	{"id": &"long",    "display_name": "Long",          "file": "Hair_Long.gltf"},
+	{"id": &"beard",   "display_name": "Beard",         "file": "Hair_Beard.gltf"},
+]
+
+## Eyebrow style options. "default" keeps the base mesh's built-in brows (attaches nothing); "none"
+## hides them and attaches nothing; the others hide the built-in brows and attach a downloaded brow
+## mesh in their place.
+const BROWS: Array[Dictionary] = [
+	{"id": &"default", "display_name": "Default", "file": ""},
+	{"id": &"regular", "display_name": "Arched",  "file": "Eyebrows_Regular.gltf"},
+	{"id": &"soft",    "display_name": "Soft",    "file": "Eyebrows_Female.gltf"},
+	{"id": &"none",    "display_name": "None",    "file": ""},
+]
+
+## Hair-colour palette (index 0 = Natural = unchanged texture; the rest tint via multiply).
+const HAIR_COLORS: Array[Dictionary] = [
+	{"name": "Natural", "color": Color.WHITE},
+	{"name": "Black",   "color": Color(0.12, 0.11, 0.12)},
+	{"name": "Brown",   "color": Color(0.45, 0.30, 0.18)},
+	{"name": "Auburn",  "color": Color(0.55, 0.22, 0.14)},
+	{"name": "Blonde",  "color": Color(0.86, 0.72, 0.42)},
+	{"name": "Silver",  "color": Color(0.78, 0.80, 0.85)},
+	{"name": "Teal",    "color": Color(0.20, 0.60, 0.62)},
+	{"name": "Violet",  "color": Color(0.52, 0.32, 0.66)},
+]
+
+## Eye-colour palette (index 0 = Natural = unchanged).
+const EYE_COLORS: Array[Dictionary] = [
+	{"name": "Natural", "color": Color.WHITE},
+	{"name": "Brown",   "color": Color(0.55, 0.36, 0.20)},
+	{"name": "Hazel",   "color": Color(0.62, 0.50, 0.26)},
+	{"name": "Green",   "color": Color(0.36, 0.58, 0.34)},
+	{"name": "Blue",    "color": Color(0.40, 0.56, 0.78)},
+	{"name": "Grey",    "color": Color(0.55, 0.58, 0.62)},
+]
+
+## Skin-tone palette (index 0 = Natural = unchanged; the rest shade darker via multiply).
+const SKIN_TONES: Array[Dictionary] = [
+	{"name": "Natural", "color": Color.WHITE},
+	{"name": "Tan",     "color": Color(0.82, 0.66, 0.52)},
+	{"name": "Olive",   "color": Color(0.70, 0.56, 0.42)},
+	{"name": "Brown",   "color": Color(0.54, 0.40, 0.30)},
+	{"name": "Deep",    "color": Color(0.40, 0.29, 0.22)},
+	{"name": "Ebony",   "color": Color(0.28, 0.21, 0.17)},
+]
+
+
+## The default cosmetics for a character (used before the player customises them). The Heroine
+## defaults to long hair, the Hero to a buzzed cut; both keep natural colours and built-in brows.
+static func default_for(id: StringName) -> Dictionary:
+	if id == &"heroine":
+		return {"hair": &"long", "hair_color": 0, "brows": &"default", "eye_color": 0, "skin": 0}
+	return {"hair": &"short", "hair_color": 0, "brows": &"default", "eye_color": 0, "skin": 0}
+
+
+## Sanitises a (possibly disk-loaded) cosmetics dict: coerces ids to StringName, validates them
+## against the catalogue, and clamps colour indices into range. Always returns all five keys.
+static func normalize(cos: Dictionary) -> Dictionary:
+	return {
+		"hair": _valid_id(HAIR, cos.get("hair", &"short"), &"none"),
+		"hair_color": clampi(int(cos.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
+		"brows": _valid_id(BROWS, cos.get("brows", &"default"), &"default"),
+		"eye_color": clampi(int(cos.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
+		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
+	}
+
+
+## The resource path to a hairstyle's mesh, or "" for the bald / unknown entry.
+static func hair_path(id: StringName) -> String:
+	return _path_in(HAIR, id)
+
+
+## The resource path to an eyebrow style's mesh, or "" for default / none / unknown.
+static func brow_path(id: StringName) -> String:
+	return _path_in(BROWS, id)
+
+
+## The tint colour for a palette index (Color.WHITE when out of range, i.e. no tint).
+static func hair_color(i: int) -> Color:
+	return _col(HAIR_COLORS, i)
+
+
+static func eye_color(i: int) -> Color:
+	return _col(EYE_COLORS, i)
+
+
+static func skin_tone(i: int) -> Color:
+	return _col(SKIN_TONES, i)
+
+
+## The index of a hairstyle id in HAIR (0 when not found) — used by the creator's option cycler.
+static func hair_index_of(id: StringName) -> int:
+	return _index_in(HAIR, id)
+
+
+## The index of an eyebrow id in BROWS (0 when not found).
+static func brow_index_of(id: StringName) -> int:
+	return _index_in(BROWS, id)
+
+
+# ── Internal helpers ─────────────────────────────────────────────────────────────────────
+
+static func _valid_id(list: Array[Dictionary], raw: Variant, fallback: StringName) -> StringName:
+	var id: StringName = StringName(str(raw))
+	for e: Dictionary in list:
+		if e["id"] == id:
+			return id
+	return fallback
+
+
+static func _path_in(list: Array[Dictionary], id: StringName) -> String:
+	for e: Dictionary in list:
+		if e["id"] == id:
+			var f: String = str(e.get("file", ""))
+			return "" if f == "" else COSMETIC_DIR + f
+	return ""
+
+
+static func _col(list: Array[Dictionary], i: int) -> Color:
+	if i < 0 or i >= list.size():
+		return Color.WHITE
+	return list[i]["color"]
+
+
+static func _index_in(list: Array[Dictionary], id: StringName) -> int:
+	for i: int in range(list.size()):
+		if list[i]["id"] == id:
+			return i
+	return 0
