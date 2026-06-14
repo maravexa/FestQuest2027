@@ -44,11 +44,26 @@ Every tower derives its behaviour from the card's existing `CardDefinition` / `C
 | Proc / stacks | `elemental_chance` / `stack_count` | reused by `EffectElements.apply_element_on_hit` |
 | Splash | `card.splash_radius`; SPELL gains inherent AoE | secondary targets take 50% |
 | Fire cadence | base × type multiplier ÷ `card.speed` | melee fastest, spell slowest |
-| **Ward → slow bubble** | `defense_ability.resist_percent` / `shield_modifier` | towers aren't attacked, so the ward becomes a slowing aura |
+| **Ward → slow bubble** | `defense_ability.resist_percent` / `shield_modifier` | towers aren't attacked, so the ward becomes a slowing aura — **active only in DEFENSE stance** |
 | Place cost (Essence) | `card.rarity` | Common 2 → Exotic 5 |
 
 Example: **Arch Mage Mara** — Stormbolt is a SPELL ability with STORM element + stacks → a
 long-range storm tower with splash; her Greater Ward (RESIST 50%) → a 50% slow bubble.
+
+### Stance (ATTACK ⇄ DEFENSE)
+
+Towers carry the same `Constants.Stance` as card-game creatures: only the active stance's
+ability is live. **ATTACK** (the default — a freshly placed tower fires immediately) shoots
+creeps using the attack ability; **DEFENSE** holds fire and instead projects the ward's slow
+bubble. Right-click a tower to toggle. A DEFENSE-stance tower is drawn with a cyan border and
+a corner marker, and shows its slow bubble. (A tower whose card has no ward does nothing in
+DEFENSE — toggle it back.)
+
+### Beams
+
+A tower's attack beam is drawn with **thickness equal to the damage of that hit** (floored at
+1px), so heavier-hitting towers fire visibly fatter beams. The width is carried on the
+projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles`.
 
 ## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
 
@@ -61,7 +76,8 @@ long-range storm tower with splash; her Greater Ward (RESIST 50%) → a 50% slow
   on a 1s real-time tick. **STORM shock / FROST freeze** halt the creep on the path.
 - `TDField` (Control) — draws grid/path/towers/creeps/projectiles in `_draw`, drives the sim in
   `_process`, and handles placement input. Left-click places the armed Icon (or selects a tower
-  to show its range); right-click disarms or sells.
+  to show its range); right-click disarms the armed Icon, or toggles the hovered tower's stance
+  (ATTACK ⇄ DEFENSE). **Shift+right-click** sells the tower (the old plain-right-click sell).
 - `td_battle.tscn` / `TDBattleController` — HUD (Essence / Base HP / wave, tower palette,
   Start Wave, 1x/2x, Forfeit) + the end-of-match overlay; reports `match_finished(level_id, won, stars)`.
 

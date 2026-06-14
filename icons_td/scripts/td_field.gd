@@ -22,6 +22,8 @@ const COLOR_BASE: Color = Color(0.85, 0.30, 0.30)
 const COLOR_SPAWN: Color = Color(0.30, 0.75, 0.45)
 const COLOR_RANGE: Color = Color(0.45, 0.70, 1.0, 0.30)
 const COLOR_SLOW: Color = Color(0.45, 0.85, 1.0, 0.10)
+## Border / marker tint for a tower held in DEFENSE stance (slow bubble active, not firing).
+const COLOR_DEFENSE: Color = Color(0.45, 0.85, 1.0)
 const COLOR_VALID: Color = Color(0.40, 0.90, 0.50, 0.35)
 const COLOR_INVALID: Color = Color(0.90, 0.35, 0.35, 0.35)
 
@@ -77,7 +79,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_handle_left_click(cell)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_handle_right_click(cell)
+			_handle_right_click(cell, event.shift_pressed)
 
 func _handle_left_click(cell: Vector2i) -> void:
 	if selected_card != null:
@@ -94,15 +96,24 @@ func _handle_left_click(cell: Vector2i) -> void:
 		tower_selected.emit(t)
 	queue_redraw()
 
-func _handle_right_click(cell: Vector2i) -> void:
-	# Right click clears an armed card, or sells the tower under the cursor.
+func _handle_right_click(cell: Vector2i, shift: bool) -> void:
+	# Right click clears an armed card; otherwise it switches the stance of the tower under the
+	# cursor (ATTACK ⇄ DEFENSE). Shift+right-click sells the tower instead (refunding Essence).
 	if selected_card != null:
 		selected_card = null
 		queue_redraw()
 		return
-	if engine.sell_tower(cell):
-		_selected_tower = null
-		tower_placed.emit()
+	if shift:
+		if engine.sell_tower(cell):
+			_selected_tower = null
+			tower_placed.emit()
+		queue_redraw()
+		return
+	if engine.toggle_tower_stance(cell):
+		# Keep the toggled tower selected so its range ring reflects the new stance immediately.
+		_selected_tower = engine.get_tower_at(cell)
+		if _selected_tower != null:
+			tower_selected.emit(_selected_tower)
 	queue_redraw()
 
 func set_selected_card(card: CardDefinition) -> void:
@@ -156,13 +167,18 @@ func _draw_towers(cs: float) -> void:
 	var half: float = cs * 0.42
 	for t: TDTower in engine.towers:
 		var rect: Rect2 = Rect2(t.world_pos - Vector2(half, half), Vector2(half, half) * 2.0)
+		var defending: bool = not t.is_attacking()
+		var border: Color = COLOR_DEFENSE if defending else _element_color(t.get_element())
 		var tex: Texture2D = _art_for(t.definition)
 		if tex != null:
 			draw_texture_rect(tex, rect, false)
-			draw_rect(rect, _element_color(t.get_element()), false, 2.0)
+			draw_rect(rect, border, false, 3.0 if defending else 2.0)
 		else:
 			draw_rect(rect, _element_color(t.get_element()), true)
-			draw_rect(rect, Color.WHITE, false, 1.5)
+			draw_rect(rect, border if defending else Color.WHITE, false, 2.5 if defending else 1.5)
+		if defending:
+			# Corner marker so a DEFENSE-stance (holding/slowing) tower reads at a glance.
+			draw_circle(t.world_pos + Vector2(half, -half) * 0.72, cs * 0.10, COLOR_DEFENSE)
 	# Range ring for the selected tower.
 	if _selected_tower != null:
 		draw_arc(_selected_tower.world_pos, _selected_tower.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 2.0)
@@ -194,7 +210,10 @@ func _draw_projectiles() -> void:
 		var col: Color = p["color"]
 		var prog: float = clampf(float(p["t"]) / float(p["life"]), 0.0, 1.0)
 		col.a = 1.0 - prog
-		draw_line(p["from"], p["to"], col, 2.0)
+		# Beam thickness equals the damage dealt (set in TDEngine._fire), so a heavier hit
+		# draws a visibly fatter beam. Floor at 1px so it always renders.
+		var width: float = maxf(1.0, float(p.get("width", 2.0)))
+		draw_line(p["from"], p["to"], col, width)
 		var splash_px: float = float(p.get("splash_px", 0.0))
 		if splash_px > 0.0:
 			var ring: Color = col

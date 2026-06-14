@@ -47,18 +47,29 @@ static func get_level(level_id: StringName) -> Dictionary:
 # Path helpers
 # ---------------------------------------------------------------------------
 
-## Builds a serpentine path that snakes across full rows, stepping down one row at the
-## end of each pass. A clean, always-valid creep lane for the bootstrap maps.
+## Builds a serpentine path that snakes across full rows, joined by vertical connector
+## segments at the turn columns so the lane is fully contiguous (every consecutive pair of
+## path cells is grid-adjacent). Without the connectors the lane jumped straight from the end
+## of one row to the start of the next, leaving the cells in between buildable — so creeps
+## (which move in straight lines between consecutive path points) cut across tower squares.
 static func _serpentine(cols: int, lane_rows: Array[int]) -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
 	var left_to_right: bool = true
-	for r: int in lane_rows:
+	for i: int in range(lane_rows.size()):
+		var r: int = lane_rows[i]
 		if left_to_right:
 			for c: int in range(cols):
 				path.append(Vector2i(c, r))
 		else:
 			for c: int in range(cols - 1, -1, -1):
 				path.append(Vector2i(c, r))
+		# Drop a vertical connector down the turn column to the next lane row, filling every
+		# intermediate cell so the path stays unbroken. (No-op when lanes are adjacent.)
+		if i < lane_rows.size() - 1:
+			var turn_col: int = (cols - 1) if left_to_right else 0
+			var next_r: int = lane_rows[i + 1]
+			for rr: int in range(r + 1, next_r):
+				path.append(Vector2i(turn_col, rr))
 		left_to_right = not left_to_right
 	return path
 

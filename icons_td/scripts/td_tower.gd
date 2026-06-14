@@ -66,8 +66,26 @@ var cooldown_remaining: float = 0.0
 ## Lifetime kills, for a little post-match flavour / scoring.
 var kills: int = 0
 
+## Current stance, mirroring the card game's ATTACK/DEFENSE split: only the active stance's
+## ability is live. ATTACK = the tower fires at creeps using its attack ability; DEFENSE = the
+## tower holds and projects its ward as a slowing bubble instead of firing. Towers spawn in
+## ATTACK (a tower should shoot the moment it's placed); right-clicking the tower toggles it.
+var stance: Constants.Stance = Constants.Stance.ATTACK
+
 func _init(card_def: CardDefinition) -> void:
 	definition = card_def
+
+# ---------------------------------------------------------------------------
+# Stance
+# ---------------------------------------------------------------------------
+
+## Flips ATTACK ⇄ DEFENSE. In ATTACK the tower fires; in DEFENSE it projects its slow bubble.
+func toggle_stance() -> void:
+	stance = Constants.Stance.DEFENSE if stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
+
+## True when the tower is in ATTACK stance and should fire on creeps in range.
+func is_attacking() -> bool:
+	return stance == Constants.Stance.ATTACK
 
 # ---------------------------------------------------------------------------
 # Attack derivation (from the card's ATTACK ability)
@@ -158,9 +176,11 @@ func _defense_ability() -> CardAbility:
 		return definition.defense_ability
 	return null
 
-## True when this tower projects a slowing ward bubble.
+## True when this tower projects a slowing ward bubble. The slow bubble is the DEFENSE-stance
+## ability (the ward), so it is only live while the tower holds in DEFENSE stance — exactly
+## like the card game, where only the active stance's ability applies.
 func has_slow() -> bool:
-	return get_slow_pct() > 0.0
+	return stance == Constants.Stance.DEFENSE and get_slow_pct() > 0.0
 
 ## Slow strength (0..1) applied to creeps inside the bubble. Prefers the ward's
 ## resist_percent; otherwise scales off its shield_modifier.
