@@ -2,14 +2,13 @@
 ## Attached to icons_td/scenes/td_main.tscn. Mirrors TCGMainController's structure and
 ## back-navigation contract (setup(context), GameLayerMgr.pop_layer() to leave, never
 ## queue_free()s itself), trimmed to IconsTD's four options: Campaign, Quick Play, Mods,
-## Exit. The shared profile/doubloon top bar (with the Shop button + dev console) is the
-## TDProfileBar.
+## Exit. The top bar (doubloons + profile + SHOP + DECK + dev console) and the Mods screen are
+## now the shared UnifiedProfileBar / UnifiedMods, so IconsTD looks identical to Empire Icon.
 class_name TDMainController
 extends PanelContainer
 
 const CAMPAIGN_PATH: String = "res://icons_td/scenes/td_campaign.tscn"
 const LEVEL_SELECT_PATH: String = "res://icons_td/scenes/td_level_select.tscn"
-const MODS_PATH: String = "res://icons_td/scenes/td_mods.tscn"
 const BATTLE_PATH: String = "res://icons_td/scenes/td_battle.tscn"
 
 ## IconsTD is scoped to Season 25.
