@@ -206,6 +206,60 @@ const NODE_AMOUNT: Dictionary = {
 }
 
 # ---------------------------------------------------------------------------
+# Biome props (real FF27 overworld assets)
+# ---------------------------------------------------------------------------
+# Resource nodes render as real overworld props chosen from the map's biome, instead of tinted
+# primitives. Only script-free decorative scenes are used (the berry/thorn bushes carry FF27 harvest
+# scripts that assume the overworld interaction system). Stone uses the plain rock; metal uses the
+# mineral rock dressed with a gold-ore tint via RockMeshBuilder.
+
+const PROP_BASE: String = "res://ff27/scenes/props/"
+## Gold-ore blob tint for metal veins (the "gold ore" prop).
+const GOLD_ORE_COLOR: Color = Color("#E0B23A")
+
+## Tree (wood) + bush (food) prop filenames per map type — the biome's flora.
+static func _biome_assets(map_type: int) -> Dictionary:
+	match map_type:
+		EITerrain.MapType.HIGHLANDS:
+			return {
+				"wood": ["tree_pine.tscn", "tree_pine_shade.tscn", "tree_pine_amber.tscn"],
+				"food": ["bush_plain_amber.tscn", "bush_plain_shade.tscn"],
+			}
+		EITerrain.MapType.ARCHIPELAGO:
+			return {
+				"wood": ["tree_willow.tscn", "tree_oak.tscn", "tree_willow_verdant.tscn"],
+				"food": ["bush_plain.tscn", "bush_plain_verdant.tscn"],
+			}
+		EITerrain.MapType.MEADOWS:
+			return {
+				"wood": ["tree_oak.tscn", "tree_willow.tscn", "tree_oak_amber.tscn"],
+				"food": ["bush_plain.tscn", "bush_plain_amber.tscn"],
+			}
+		_:  # ISLAND (verdant)
+			return {
+				"wood": ["tree_oak.tscn", "tree_oak_verdant.tscn", "tree_oak_shade.tscn"],
+				"food": ["bush_plain.tscn", "bush_plain_verdant.tscn"],
+			}
+
+## Visual config for a resource node on this map: {scene, rock?, mineral_color?, scale}. Drawn from
+## the biome's real overworld props; rng picks a species variant for wood/food.
+static func resource_visual(map_type: int, res: int, rng: RandomNumberGenerator) -> Dictionary:
+	match res:
+		ResourceKind.WOOD:
+			return {"scene": PROP_BASE + _pick(_biome_assets(map_type)["wood"], rng), "scale": 1.2}
+		ResourceKind.FOOD:
+			return {"scene": PROP_BASE + _pick(_biome_assets(map_type)["food"], rng), "scale": 1.3}
+		ResourceKind.STONE:
+			return {"scene": PROP_BASE + "rock.tscn", "rock": true, "scale": 1.7}
+		_:  # METAL → gold ore
+			return {"scene": PROP_BASE + "rock_mineral.tscn", "rock": true, "mineral_color": GOLD_ORE_COLOR, "scale": 1.5}
+
+static func _pick(options: Array, rng: RandomNumberGenerator) -> String:
+	if options.is_empty():
+		return ""
+	return options[rng.randi() % options.size()]
+
+# ---------------------------------------------------------------------------
 # Skirmish maps
 # ---------------------------------------------------------------------------
 
@@ -213,37 +267,39 @@ const NODE_AMOUNT: Dictionary = {
 ## (world units from center); map_type is an EITerrain.MapType.
 static func maps() -> Array[Dictionary]:
 	return [
+		# Maps are 5× the original size (half_size ×5); node counts scale ~3.5× and rely on the
+		# resource nodes' distance culling to stay inside the draw-call budget on the bigger field.
 		{
 			"id": &"ei_island_verdant",
 			"display_name": "Verdant Isle (Island)",
 			"map_type": EITerrain.MapType.ISLAND,
 			"seed": 13705,
-			"half_size": 64.0,
-			"resource_nodes": 70,
+			"half_size": 320.0,
+			"resource_nodes": 250,
 		},
 		{
 			"id": &"ei_meadows_open",
 			"display_name": "Open Meadows (Meadows)",
 			"map_type": EITerrain.MapType.MEADOWS,
 			"seed": 28891,
-			"half_size": 72.0,
-			"resource_nodes": 90,
+			"half_size": 360.0,
+			"resource_nodes": 300,
 		},
 		{
 			"id": &"ei_archipelago_shattered",
 			"display_name": "Shattered Reach (Archipelago)",
 			"map_type": EITerrain.MapType.ARCHIPELAGO,
 			"seed": 41023,
-			"half_size": 80.0,
-			"resource_nodes": 120,
+			"half_size": 400.0,
+			"resource_nodes": 340,
 		},
 		{
 			"id": &"ei_highlands_stormcrag",
 			"display_name": "Stormcrag (Highlands)",
 			"map_type": EITerrain.MapType.HIGHLANDS,
 			"seed": 56118,
-			"half_size": 76.0,
-			"resource_nodes": 95,
+			"half_size": 380.0,
+			"resource_nodes": 300,
 		},
 	]
 
