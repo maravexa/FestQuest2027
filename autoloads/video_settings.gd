@@ -43,6 +43,12 @@ const PRELOAD_MAX: int = 4
 ## Shadow-quality steps for the sun DirectionalLight3D (index into these labels).
 const SHADOW_LABELS: Array[String] = ["Off", "Low", "High"]
 
+## Terrain mesh density tiers (index into these labels). Trades ground-mesh vertex count against
+## the integrated-GPU triangle budget — each terrain system (finite overworld map, infinite chunk
+## streamer, Empire Icon battlefield) maps this index to its own vertex spacing. Balanced is the
+## shipped default; Conservative is the low-end fallback, High the smoothest.
+const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High"]
+
 ## The settings and their shipped defaults. Defaults match the pre-existing behaviour, so a
 ## first run with no saved file behaves exactly as before (clouds + weather on, shadows off,
 ## render distance 2). Preload defaults to 2 so the whole initial render ring (terrain AND its
@@ -57,12 +63,13 @@ const DEFAULTS: Dictionary = {
 	"weather": true,
 	"shadow_quality": 0,     # Off
 	"object_shadows": false,
+	"terrain_density": 1,    # Balanced
 }
 
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
 const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
-	&"clouds", &"weather", &"shadow_quality", &"object_shadows",
+	&"clouds", &"weather", &"shadow_quality", &"object_shadows", &"terrain_density",
 ]
 
 ## Human label shown for each row.
@@ -75,6 +82,7 @@ const LABELS: Dictionary = {
 	&"weather": "Weather",
 	&"shadow_quality": "Shadow Quality",
 	&"object_shadows": "Object Shadows",
+	&"terrain_density": "Terrain Density",
 }
 
 ## Profiler groups whose meshes object-shadow toggling walks over (the streamed/scattered content).
@@ -161,6 +169,11 @@ func shadow_quality() -> int:
 func object_shadows_enabled() -> bool:
 	return bool(get_value(&"object_shadows"))
 
+## Terrain density tier (0 = Conservative, 1 = Balanced, 2 = High). Consumed by the three terrain
+## systems to pick their vertex spacing at (re)generation time.
+func terrain_density() -> int:
+	return clampi(int(get_value(&"terrain_density")), 0, TERRAIN_DENSITY_LABELS.size() - 1)
+
 ## Object cull distance for streamed scatter, derived from render distance. At the default render
 ## distance (2) this lands near 210 units — the reach the day fog density is tuned against
 ## (WorldBuilder.VEG_VISIBILITY_RANGE / DayNightCycle), so the cull pop hides in the haze — and it
@@ -200,6 +213,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, _wrap_step(int(get_value(key)), PRELOAD_MIN, PRELOAD_MAX))
 		&"shadow_quality":
 			set_value(key, (int(get_value(key)) + 1) % SHADOW_LABELS.size())
+		&"terrain_density":
+			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
 		&"fullscreen", &"clouds", &"weather", &"object_shadows":
 			set_value(key, not bool(get_value(key)))
 
@@ -237,6 +252,8 @@ func display_value(key: StringName) -> String:
 			return "%d rings" % preload_radius()
 		&"shadow_quality":
 			return SHADOW_LABELS[shadow_quality()]
+		&"terrain_density":
+			return TERRAIN_DENSITY_LABELS[terrain_density()]
 		&"fullscreen", &"clouds", &"weather", &"object_shadows":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))

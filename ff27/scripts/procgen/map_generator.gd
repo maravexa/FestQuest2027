@@ -84,11 +84,16 @@ const _TERRITORY_ELEVATIONS: Dictionary = {
 	ZoneData.Territory.PINEFROST_MOUNTAIN: Vector2(14.0, 20.0),
 }
 
-## Dungeon carving parameters, in vertex-grid units (TerrainGenerator.RESOLUTION = 48 quads,
-## one vertex every WORLD_SIZE/48 = 25 world units). Dungeons are MINI maps: the carved
-## rooms-and-corridors footprint is packed into a small central window covering ~5% of the
-## map's area — 20× smaller than the old layout, which let rooms roam the whole plane — so
-## a dungeon reads as a compact pocket rather than a second overworld.
+## Dungeon carving parameters, in vertex-grid units at DUNGEON_RES (48 quads, one vertex every
+## WORLD_SIZE/48 = 25 world units). Dungeon geometry is authored in raw vertex counts (room and
+## corridor widths, margins), so — unlike the overworld, which scales with the Terrain Density
+## tier — dungeons are baked at this FIXED resolution to keep their world-space dimensions constant.
+## TerrainGenerator resamples the baked layout onto whatever density the live terrain runs at, so a
+## dungeon looks identically sized at every tier (just smoother at higher density). Dungeons are
+## MINI maps: the carved rooms-and-corridors footprint is packed into a small central window
+## covering ~5% of the map's area, so a dungeon reads as a compact pocket rather than a second
+## overworld.
+const DUNGEON_RES: int = 48
 const DUNGEON_WALL_HEIGHT: float = 60.0
 const _DUNGEON_MARGIN: int = 6        # verts kept solid around the carved area
 const _DUNGEON_CORRIDOR_W: int = 2    # corridor width in verts (2 → a 25u flat strip)
@@ -139,7 +144,7 @@ static func build_overworld_definition(seed_value: int) -> MapDefinition:
 ## pre-filled so the map loads ready to play and ready to hand-finish.
 static func build_overworld_layout(seed_value: int, def: MapDefinition) -> BuildLayout:
 	var layout: BuildLayout = BuildLayout.new()
-	var res: int = TerrainGenerator.RESOLUTION
+	var res: int = TerrainGenerator.current_resolution()
 	var n: int = res + 1
 	var step: float = TerrainGenerator.WORLD_SIZE / float(res)
 
@@ -306,7 +311,7 @@ static func surface_height(seed_value: int, def: MapDefinition, x: float, z: flo
 		return base + off
 	# Mirror the grid bake's 4-neighbour smoothing at the same vertex spacing so this continuous
 	# sampler matches the rendered, leveled terrain to within sub-vertex interpolation.
-	var step: float = TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION)
+	var step: float = TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.current_resolution())
 	var avg: float = 0.25 * SHAPE_AMPLITUDE * (
 		noise.get_noise_2d(x + step, z) + noise.get_noise_2d(x - step, z)
 		+ noise.get_noise_2d(x, z + step) + noise.get_noise_2d(x, z - step))
@@ -407,7 +412,7 @@ static func build_blank_definition(seed_value: int) -> MapDefinition:
 ## the whole plane.
 static func build_blank_layout() -> BuildLayout:
 	var layout: BuildLayout = BuildLayout.new()
-	var res: int = TerrainGenerator.RESOLUTION
+	var res: int = TerrainGenerator.current_resolution()
 	var n: int = res + 1
 	var zeros: PackedFloat32Array = PackedFloat32Array()
 	zeros.resize(n * n)
@@ -453,7 +458,7 @@ static func build_dungeon_definition(seed_value: int, index: int) -> MapDefiniti
 ## in build mode and persist per dungeon id like any map.
 static func build_dungeon_layout(seed_value: int, index: int) -> BuildLayout:
 	var layout: BuildLayout = BuildLayout.new()
-	var res: int = TerrainGenerator.RESOLUTION
+	var res: int = DUNGEON_RES
 	var n: int = res + 1
 	var step: float = TerrainGenerator.WORLD_SIZE / float(res)
 
@@ -507,7 +512,7 @@ static func build_dungeon_layout(seed_value: int, index: int) -> BuildLayout:
 static func dungeon_spawn_point(seed_value: int, index: int) -> Vector3:
 	var rooms: Array[Rect2i] = _dungeon_rooms(seed_value, index)
 	var c: Vector2i = rooms[0].get_center()
-	return _vert_to_world(c, TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION))
+	return _vert_to_world(c, TerrainGenerator.WORLD_SIZE / float(DUNGEON_RES))
 
 
 ## Where the dungeon's return portal stands: inside the spawn room, a couple of vertices east
@@ -517,7 +522,7 @@ static func dungeon_return_portal_point(seed_value: int, index: int) -> Vector3:
 	var room: Rect2i = rooms[0]
 	var c: Vector2i = room.get_center()
 	var px: int = mini(c.x + 2, room.position.x + room.size.x - 1)
-	return _vert_to_world(Vector2i(px, c.y), TerrainGenerator.WORLD_SIZE / float(TerrainGenerator.RESOLUTION))
+	return _vert_to_world(Vector2i(px, c.y), TerrainGenerator.WORLD_SIZE / float(DUNGEON_RES))
 
 
 # ── Internal: shared helpers ─────────────────────────────────────────────────────
@@ -748,7 +753,7 @@ static func _offset_xz(center: Vector3, rng: RandomNumberGenerator, min_dist: fl
 ## (spawn-room centre + 2 verts, clamped) never collapses onto the spawn vertex.
 static func _dungeon_rooms(seed_value: int, index: int) -> Array[Rect2i]:
 	var rng: RandomNumberGenerator = _dungeon_rng(seed_value, index, _SALT_DUNGEON_LAYOUT)
-	var res: int = TerrainGenerator.RESOLUTION
+	var res: int = DUNGEON_RES
 	var window: int = maxi(int(round(float(res) * _DUNGEON_SPAN_FRACTION)), 8)
 	var start: int = maxi((res - window) / 2, _DUNGEON_MARGIN)
 	var count: int = 3 + rng.randi() % 3

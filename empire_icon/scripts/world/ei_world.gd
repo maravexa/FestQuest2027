@@ -38,6 +38,10 @@ var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
 var _terrain: EITerrain = null
+## The live battlefield mesh node and the match seed, kept so a Terrain Density change can re-bake
+## the terrain at a new resolution and swap the mesh in place mid-match.
+var _terrain_mesh: MeshInstance3D = null
+var _map_seed: int = 12345
 var _fog: EIFogOfWar = null
 var _fog_t: float = 0.0
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
@@ -55,7 +59,8 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	enemy_faction = enemy_guild
 	if enemy_faction == player_faction:
 		enemy_faction = (player_faction + 3) % 6  # ensure a distinct S25 guild
-	_rng.seed = int(map.get("seed", 12345))
+	_map_seed = int(map.get("seed", 12345))
+	_rng.seed = _map_seed
 	_map_type = int(map.get("map_type", EITerrain.MapType.ISLAND))
 
 	_content_root = Node3D.new()
@@ -66,9 +71,12 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 
 	# Bounded, typed terrain (island / meadows / archipelago / highlands).
 	_terrain = EITerrain.new()
-	_terrain.configure(int(map.get("map_type", EITerrain.MapType.ISLAND)), int(map.get("seed", 12345)), half_size)
-	_content_root.add_child(_terrain.build_terrain_mesh())
+	_terrain.configure(_map_type, _map_seed, half_size)
+	_terrain_mesh = _terrain.build_terrain_mesh()
+	_content_root.add_child(_terrain_mesh)
 	_content_root.add_child(_terrain.build_water())
+	# Re-tessellate the battlefield when the player changes the Terrain Density video setting.
+	VideoSettings.changed.connect(_on_video_setting_changed)
 
 	# Fog of war: dark everywhere except around the player's own units and buildings.
 	_fog = EIFogOfWar.new()
@@ -87,6 +95,26 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	_ai = EIAIController.new()
 	_ai.setup(_faction_states[enemy_faction], self, ai_personality)
 	factions_ready.emit()
+
+
+## Re-bakes the terrain at the new Terrain Density and swaps the battlefield mesh in place. The bake
+## is deterministic from (map_type, seed), so the terrain shape is unchanged — only its tessellation
+## (and thus how low-poly it reads) changes. The water plane is resolution-independent, so it stays.
+## Unit/building Y positions are queried from get_height_at, which now reads the re-baked grid; any
+## sub-unit shift from the finer sampling is imperceptible at the isometric match camera distance.
+func _on_video_setting_changed(key: StringName) -> void:
+	if key != &"terrain_density" and key != &"":
+		return
+	if _terrain == null or _content_root == null:
+		return
+	var old_res: int = _terrain.res
+	_terrain.configure(_map_type, _map_seed, half_size)
+	if _terrain.res == old_res:
+		return  # density tier didn't change this map's grid
+	if is_instance_valid(_terrain_mesh):
+		_terrain_mesh.queue_free()
+	_terrain_mesh = _terrain.build_terrain_mesh()
+	_content_root.add_child(_terrain_mesh)
 
 
 func _build_environment() -> void:

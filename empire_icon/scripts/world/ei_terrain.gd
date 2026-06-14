@@ -16,10 +16,15 @@ enum MapType { ISLAND, MEADOWS, ARCHIPELAGO, HIGHLANDS }
 const WATER_LEVEL: float = 0.0
 ## A point counts as land (for spawning/placement) a little above the waterline.
 const LAND_MARGIN: float = 0.35
-## Target world units between grid samples; resolution is derived from the map size.
-const TARGET_SPACING: float = 1.6
+## Target world units between grid samples, by the player's Terrain Density setting (Conservative /
+## Balanced / High); resolution is derived from the map size and this spacing. The skirmish maps are
+## large (half_size 320–400 ⇒ 640–800 units across), so MAX_RES is high enough that these spacings
+## are actually reached rather than clamped — the old MAX_RES of 130 forced ~5–6u on every map,
+## which read as conspicuously low-poly. MAX_RES 280 caps the single battlefield mesh near ~157k
+## triangles, inside the integrated-GPU budget.
+const SPACING_BY_DENSITY: Array[float] = [6.0, 4.0, 3.0]  # Conservative, Balanced, High
 const MIN_RES: int = 48
-const MAX_RES: int = 130
+const MAX_RES: int = 280
 
 # Elevation tiers for vertex coloring.
 const COL_SAND := Color(0.76, 0.70, 0.50)
@@ -42,7 +47,7 @@ var _elev: PackedFloat32Array = PackedFloat32Array()
 func configure(type: int, seed: int, map_half_size: float) -> void:
 	map_type = type
 	half_size = map_half_size
-	res = clampi(int(half_size * 2.0 / TARGET_SPACING), MIN_RES, MAX_RES)
+	res = clampi(int(half_size * 2.0 / _target_spacing()), MIN_RES, MAX_RES)
 	step = (half_size * 2.0) / float(res)
 
 	_noise.seed = seed
@@ -56,6 +61,14 @@ func configure(type: int, seed: int, map_half_size: float) -> void:
 	_noise2.frequency = 0.05
 
 	_bake()
+
+
+## Target vertex spacing for the player's current Terrain Density setting (defaults to Balanced if
+## VideoSettings isn't available, e.g. a tool/headless context).
+func _target_spacing() -> float:
+	if VideoSettings == null:
+		return SPACING_BY_DENSITY[1]
+	return SPACING_BY_DENSITY[clampi(VideoSettings.terrain_density(), 0, SPACING_BY_DENSITY.size() - 1)]
 
 
 # ---------------------------------------------------------------------------
