@@ -47,15 +47,31 @@ func tick(delta: float) -> void:
 
 func _manage_economy() -> void:
 	var villagers: Array = world.get_units_by_role(state.faction, EIUnit.Role.VILLAGER)
-	# Keep villagers busy.
+	# Keep villagers busy, spread across resource types so the economy isn't all wood (trees are
+	# everywhere now; stone/metal are clustered). ~1/4 seek metal, ~1/4 stone, the rest anything.
+	var i: int = 0
 	for u in villagers:
 		if u.state == EIUnit.State.IDLE:
-			var node = world.nearest_resource_node(u.global_position, -1)
+			var pref: int = _gather_pref(i)
+			var node = world.nearest_resource_node(u.global_position, pref)
+			if node == null and pref >= 0:
+				node = world.nearest_resource_node(u.global_position, -1)
 			if node != null:
 				u.command_gather(node)
+		i += 1
 	# Train more villagers until the target headcount.
 	if villagers.size() < _target_villagers:
 		state.try_spawn_villager()
+
+
+func _gather_pref(index: int) -> int:
+	match index % 4:
+		0:
+			return EILibrary.ResourceKind.METAL
+		1:
+			return EILibrary.ResourceKind.STONE
+		_:
+			return -1  # any (mostly wood/food)
 
 
 func _manage_research() -> void:
@@ -69,10 +85,17 @@ func _manage_research() -> void:
 
 func _manage_military() -> void:
 	var fighters: Array = world.get_combat_units(state.faction)
-	# Build army once the economy is rolling.
+	# Build army once the economy is rolling — fighters come from the barracks now.
 	var villagers: Array = world.get_units_by_role(state.faction, EIUnit.Role.VILLAGER)
-	if villagers.size() >= _target_villagers - 2:
-		state.try_recruit_fighter()
+	var barracks = world.find_barracks(state.faction)
+	if barracks != null and villagers.size() >= _target_villagers - 2:
+		# Upgrade the barracks when affordable to unlock its stronger Odd minions.
+		if barracks.can_upgrade():
+			state.try_upgrade_building(barracks)
+		var roster: Array = state.barracks_units()
+		if not roster.is_empty():
+			var idx: int = clampi(barracks.level - 1, 0, roster.size() - 1)  # highest unlocked unit
+			state.try_summon_fighter(roster[idx], barracks)
 
 	var attack_threshold: int = 6
 	if personality == Constants.AIPersonalityMode.ALL_IN:

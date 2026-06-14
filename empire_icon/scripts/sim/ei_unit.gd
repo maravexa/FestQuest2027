@@ -13,7 +13,7 @@ class_name EIUnit
 extends Node3D
 
 enum Role { VILLAGER, FIGHTER, HERO }
-enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD }
+enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD, GARRISON, BUILD }
 
 const SELECT_RING_RADIUS: float = 0.7
 const AGGRO_RADIUS: float = 9.0
@@ -41,6 +41,10 @@ var gather_node = null      # EIResourceNode
 var carry_res: int = -1
 var carry_amount: float = 0.0
 var combat_target = null    # EIUnit or EIBuilding
+## Friendly building this unit is walking into to garrison (only garrisons once it's inside).
+var garrison_target = null  # EIBuilding
+## Friendly under-construction building this unit is helping build.
+var build_target = null     # EIBuilding
 var _attack_cd: float = 0.0
 var selected: bool = false
 ## True while garrisoned inside an outpost/farm: hidden, frozen, and invulnerable until released.
@@ -135,8 +139,7 @@ func _role_for_rarity(rarity: int) -> int:
 # ---------------------------------------------------------------------------
 
 func command_move(pos: Vector3) -> void:
-	combat_target = null
-	gather_node = null
+	_clear_tasks()
 	move_target = pos
 	state = State.MOVE
 
@@ -145,15 +148,41 @@ func command_gather(node) -> void:
 	if role != Role.VILLAGER or node == null:
 		command_move(node.global_position if node != null else global_position)
 		return
-	combat_target = null
+	_clear_tasks()
 	gather_node = node
 	state = State.GATHER
 
 
 func command_attack(target) -> void:
-	gather_node = null
+	_clear_tasks()
 	combat_target = target
 	state = State.ATTACK
+
+
+## Walk to a friendly garrison building and enter it once INSIDE (no teleporting from afar).
+func command_garrison(building) -> void:
+	if building == null or not is_instance_valid(building):
+		return
+	_clear_tasks()
+	garrison_target = building
+	state = State.GARRISON
+
+
+## Walk to a friendly under-construction building and help build it (any role can build).
+func command_build(building) -> void:
+	if building == null or not is_instance_valid(building):
+		return
+	_clear_tasks()
+	build_target = building
+	state = State.BUILD
+
+
+## Drop every pending task target (called when a fresh command is issued).
+func _clear_tasks() -> void:
+	combat_target = null
+	gather_node = null
+	garrison_target = null
+	build_target = null
 
 
 func set_selected(v: bool) -> void:
@@ -239,6 +268,10 @@ func activity_text() -> String:
 			return "Returning %s" % _gather_res_name()
 		State.ATTACK:
 			return "Attacking"
+		State.GARRISON:
+			return "Garrisoning"
+		State.BUILD:
+			return "Building"
 		_:
 			return "Idle"
 
@@ -295,6 +328,10 @@ func _physics_process(delta: float) -> void:
 			_tick_return(delta)
 		State.ATTACK:
 			_tick_attack(delta)
+		State.GARRISON:
+			_tick_garrison_move(delta)
+		State.BUILD:
+			_tick_build(delta)
 
 	_stick_to_ground()
 
@@ -379,6 +416,42 @@ func _tick_attack(delta: float) -> void:
 			_animator.request_action(HumanoidClipMap.ATTACK)
 		combat_target.take_hit(attack_damage, self)
 		_attack_cd = ATTACK_BASE_COOLDOWN
+
+
+## Walk to the target garrison building; only enter once actually INSIDE its footprint.
+func _tick_garrison_move(delta: float) -> void:
+	var b = garrison_target
+	if b == null or not is_instance_valid(b) or not b.can_garrison(self):
+		garrison_target = null
+		state = State.IDLE
+		return
+	var bpos: Vector3 = b.global_position
+	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
+	if dist > b.def.footprint + 0.3:
+		_move_toward(bpos, delta)
+		return
+	# Inside the building → garrison (enter_garrison hides + freezes the unit).
+	garrison_target = null
+	if not b.garrison(self):
+		state = State.IDLE
+
+
+## Walk to an under-construction building and add 1 progress/sec while standing at the site.
+func _tick_build(delta: float) -> void:
+	var b = build_target
+	if b == null or not is_instance_valid(b) or not b.under_construction:
+		build_target = null
+		state = State.IDLE
+		return
+	var bpos: Vector3 = b.global_position
+	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
+	if dist > b.def.footprint + 1.0:
+		_move_toward(bpos, delta)
+		return
+	b.add_build_progress(delta)
+	if not is_instance_valid(b) or not b.under_construction:
+		build_target = null
+		state = State.IDLE
 
 
 # ---------------------------------------------------------------------------

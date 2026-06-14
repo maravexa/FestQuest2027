@@ -121,6 +121,35 @@ static func range_for_attack_type(attack_type: int) -> float:
 ## All four RTS resources — the single faction camp accepts every one of them.
 const ALL_RESOURCES: Array[int] = [ResourceKind.FOOD, ResourceKind.WOOD, ResourceKind.STONE, ResourceKind.METAL]
 
+## Farm harvest cycle: a slow timer (a circular bar fills over the farm), then a bulk harvest.
+const FARM_HARVEST_INTERVAL: float = 60.0
+const FARM_FOOD_PER_HARVEST: int = 25
+
+## Seconds for a single gear (tech) node to finish researching (no longer instant).
+const RESEARCH_SECONDS: float = 20.0
+
+## Per-faction barracks names (summons the guild's three Odd minions, level-gated).
+const BARRACKS_NAMES: Dictionary = {
+	Constants.GuildFaction.IMPERIAL_LEGION: "Legion Barracks",
+	Constants.GuildFaction.MAGES_GUILD:     "Arcane Sanctum",
+	Constants.GuildFaction.TRASHFIGHTERS:   "Scrap Pit",
+	Constants.GuildFaction.BARDS_COLLEGE:   "Performers' Hall",
+	Constants.GuildFaction.GOURMET_GUILD:   "Cook's Galley",
+	Constants.GuildFaction.SHADOW_LEGION:   "Smugglers' Den",
+}
+
+## Resource cost to upgrade a barracks INTO the given level (keyed by target level 2 / 3).
+const BARRACKS_UPGRADE_COST: Dictionary = {
+	2: {ResourceKind.WOOD: 120, ResourceKind.METAL: 60},
+	3: {ResourceKind.WOOD: 200, ResourceKind.METAL: 120, ResourceKind.STONE: 80},
+}
+
+## Cost to upgrade a building from its current level to the next ({} if not upgradeable / maxed).
+static func upgrade_cost(building_id: StringName, current_level: int) -> Dictionary:
+	if building_id == &"barracks":
+		return BARRACKS_UPGRADE_COST.get(current_level + 1, {})
+	return {}
+
 ## Per-faction camp names (one consolidated drop-off camp, themed per guild).
 const CAMP_NAMES: Dictionary = {
 	Constants.GuildFaction.IMPERIAL_LEGION: "Imperial Camp",
@@ -148,7 +177,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	cc.id = &"command_center"
 	cc.display_name = "Command Center"
 	cc.cost = {ResourceKind.WOOD: 250, ResourceKind.STONE: 150}
-	cc.build_time = 20.0
+	cc.build_cost = 100.0
 	cc.footprint = 3.5
 	cc.hp = 1500
 	cc.model_shape = 2
@@ -156,13 +185,28 @@ static func building_defs() -> Array[EIBuildingDef]:
 	cc.is_command_center = true
 	out.append(cc)
 
+	# Barracks — summons fighters. Starts at level 1 (one unit unlocked); each upgrade unlocks the
+	# next of the faction's three Odd minions, up to level 3 (all three). Faction-themed name.
+	var barracks := EIBuildingDef.new()
+	barracks.id = &"barracks"
+	barracks.display_name = "Barracks"
+	barracks.cost = {ResourceKind.WOOD: 120, ResourceKind.STONE: 60}
+	barracks.build_cost = 30.0
+	barracks.footprint = 2.4
+	barracks.hp = 600
+	barracks.model_shape = 2
+	barracks.faction_named = true
+	barracks.is_barracks = true
+	barracks.max_level = 3
+	out.append(barracks)
+
 	# One consolidated camp per faction (replaces the old food/logging/mining trio). Accepts ALL
 	# resources, exactly like the command center; its display name is themed per guild.
 	var camp := EIBuildingDef.new()
 	camp.id = &"camp"
 	camp.display_name = "Camp"
 	camp.cost = {ResourceKind.WOOD: 100}
-	camp.build_time = 10.0
+	camp.build_cost = 20.0
 	camp.footprint = 2.0
 	camp.hp = 400
 	camp.model_shape = 2
@@ -175,7 +219,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	outpost.id = &"outpost"
 	outpost.display_name = "Outpost"
 	outpost.cost = {ResourceKind.WOOD: 120, ResourceKind.STONE: 100}
-	outpost.build_time = 14.0
+	outpost.build_cost = 25.0
 	outpost.footprint = 1.8
 	outpost.hp = 700
 	outpost.model_shape = 1  # CYLINDER (tower)
@@ -188,26 +232,28 @@ static func building_defs() -> Array[EIBuildingDef]:
 	outpost.fire_interval = 1.0
 	out.append(outpost)
 
-	# Farm — garrison up to five villagers; food/sec scales with the garrisoned villager count.
+	# Farm — garrison up to five villagers; harvests on a slow 60 s cycle (a circular timer fills
+	# over the building), yielding FARM_FOOD_PER_HARVEST food per garrisoned villager each cycle.
 	var farm := EIBuildingDef.new()
 	farm.id = &"farm"
 	farm.display_name = "Farm"
 	farm.cost = {ResourceKind.WOOD: 100, ResourceKind.STONE: 40}
-	farm.build_time = 10.0
+	farm.build_cost = 18.0
 	farm.footprint = 2.2
 	farm.hp = 350
 	farm.model_shape = 2
 	farm.model_height = 2.2 * 0.6
 	farm.garrison_kind = EIBuildingDef.Garrison.VILLAGER
 	farm.garrison_capacity = 5
-	farm.food_per_villager = 3.0
+	farm.harvest_interval = FARM_HARVEST_INTERVAL
+	farm.food_per_harvest = FARM_FOOD_PER_HARVEST
 	out.append(farm)
 
 	var tent := EIBuildingDef.new()
 	tent.id = &"tent"
 	tent.display_name = "Tent"
 	tent.cost = {ResourceKind.WOOD: 50}
-	tent.build_time = 6.0
+	tent.build_cost = 15.0
 	tent.footprint = 1.2
 	tent.hp = 150
 	tent.model_shape = 3  # CAPSULE-ish tent
@@ -232,6 +278,8 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 			return String(CAMP_NAMES.get(faction, def.display_name))
 		&"outpost":
 			return String(OUTPOST_NAMES.get(faction, def.display_name))
+		&"barracks":
+			return String(BARRACKS_NAMES.get(faction, def.display_name))
 		_:
 			return def.display_name
 
@@ -249,63 +297,91 @@ static func format_cost(cost: Dictionary) -> String:
 # Resource node scatter (per map)
 # ---------------------------------------------------------------------------
 
-## How much each resource node holds before depletion.
-const NODE_AMOUNT: Dictionary = {
-	ResourceKind.FOOD: 150, ResourceKind.WOOD: 250, ResourceKind.STONE: 400, ResourceKind.METAL: 300,
-}
+## Per-node yield ranges. Trees are small (many of them); rocks/ore are richer but clustered.
+const WOOD_PER_TREE_MIN: int = 30
+const WOOD_PER_TREE_MAX: int = 50
+const ROCK_AMOUNT_MIN: int = 60   # stone AND metal: 60–80 per rock
+const ROCK_AMOUNT_MAX: int = 80
+const FOOD_PER_BUSH: int = 120
+## Rocks/ore spawn in clusters of this many nodes (random size per cluster).
+const CLUSTER_MIN: int = 1
+const CLUSTER_MAX: int = 20
+
+## Roll a single node's starting yield for a resource kind.
+static func roll_node_amount(res: int, rng: RandomNumberGenerator) -> int:
+	match res:
+		ResourceKind.WOOD:
+			return rng.randi_range(WOOD_PER_TREE_MIN, WOOD_PER_TREE_MAX)
+		ResourceKind.STONE, ResourceKind.METAL:
+			return rng.randi_range(ROCK_AMOUNT_MIN, ROCK_AMOUNT_MAX)
+		_:  # FOOD
+			return FOOD_PER_BUSH
 
 # ---------------------------------------------------------------------------
-# Biome props (real FF27 overworld assets)
+# Biome props (real FF27 overworld assets) + metal-ore variants
 # ---------------------------------------------------------------------------
-# Resource nodes render as real overworld props chosen from the map's biome, instead of tinted
-# primitives. Only script-free decorative scenes are used (the berry/thorn bushes carry FF27 harvest
-# scripts that assume the overworld interaction system). Stone uses the plain rock; metal uses the
-# mineral rock dressed with a gold-ore tint via RockMeshBuilder.
+# Food = real bush props; stone/metal = the rock props (metal dressed with a per-ore tint via
+# RockMeshBuilder). Wood (trees) is now a lightweight built model (trunk + foliage, shared meshes)
+# so the map can carry the 100×-denser forests cheaply — see EIResourceNode.
 
 const PROP_BASE: String = "res://ff27/scenes/props/"
-## Gold-ore blob tint for metal veins (the "gold ore" prop).
-const GOLD_ORE_COLOR: Color = Color("#E0B23A")
 
-## Tree (wood) + bush (food) prop filenames per map type — the biome's flora.
-static func _biome_assets(map_type: int) -> Dictionary:
+## The metal ore family — all deposit Metal, but each reads as a distinct ore (name + blob tint).
+const METAL_ORES: Array[Dictionary] = [
+	{"name": "Iron",   "color": Color("#A8AEB8")},
+	{"name": "Copper", "color": Color("#C9743A")},
+	{"name": "Tin",    "color": Color("#CFC9B0")},
+	{"name": "Silver", "color": Color("#DDE3E8")},
+	{"name": "Gold",   "color": Color("#E0B23A")},
+	{"name": "Cobalt", "color": Color("#3C6FB0")},
+]
+
+## Biome foliage palette for the lightweight trees (trunk stays brown; foliage varies by biome).
+static func _biome_foliage(map_type: int) -> Array:
 	match map_type:
 		EITerrain.MapType.HIGHLANDS:
-			return {
-				"wood": ["tree_pine.tscn", "tree_pine_shade.tscn", "tree_pine_amber.tscn"],
-				"food": ["bush_plain_amber.tscn", "bush_plain_shade.tscn"],
-			}
+			return [Color("#3F6B3A"), Color("#4C7A42"), Color("#5E6B30")]
 		EITerrain.MapType.ARCHIPELAGO:
-			return {
-				"wood": ["tree_willow.tscn", "tree_oak.tscn", "tree_willow_verdant.tscn"],
-				"food": ["bush_plain.tscn", "bush_plain_verdant.tscn"],
-			}
+			return [Color("#4FA35A"), Color("#3E8F6E"), Color("#5FB070")]
 		EITerrain.MapType.MEADOWS:
-			return {
-				"wood": ["tree_oak.tscn", "tree_willow.tscn", "tree_oak_amber.tscn"],
-				"food": ["bush_plain.tscn", "bush_plain_amber.tscn"],
-			}
+			return [Color("#5AA336"), Color("#6FB04A"), Color("#86A93C")]
 		_:  # ISLAND (verdant)
-			return {
-				"wood": ["tree_oak.tscn", "tree_oak_verdant.tscn", "tree_oak_shade.tscn"],
-				"food": ["bush_plain.tscn", "bush_plain_verdant.tscn"],
-			}
+			return [Color("#3E8F45"), Color("#4FA35A"), Color("#2F7E3D")]
 
-## Visual config for a resource node on this map: {scene, rock?, mineral_color?, scale}. Drawn from
-## the biome's real overworld props; rng picks a species variant for wood/food.
+## Bush (food) prop filenames per map type — the biome's edible flora.
+static func _biome_bushes(map_type: int) -> Array:
+	match map_type:
+		EITerrain.MapType.HIGHLANDS:
+			return ["bush_plain_amber.tscn", "bush_plain_shade.tscn"]
+		EITerrain.MapType.ARCHIPELAGO, EITerrain.MapType.MEADOWS:
+			return ["bush_plain.tscn", "bush_plain_verdant.tscn"]
+		_:  # ISLAND
+			return ["bush_plain.tscn", "bush_plain_verdant.tscn"]
+
+## Visual config for a resource node: a lightweight tree (wood), a real bush/rock prop (food/stone),
+## or a per-ore-tinted mineral rock (metal). rng picks species/ore variants.
 static func resource_visual(map_type: int, res: int, rng: RandomNumberGenerator) -> Dictionary:
 	match res:
 		ResourceKind.WOOD:
-			return {"scene": PROP_BASE + _pick(_biome_assets(map_type)["wood"], rng), "scale": 1.2}
+			# Built trunk+foliage; scale is derived per node from its wood amount (size = richness).
+			return {"tree": true, "foliage_color": _pick_color(_biome_foliage(map_type), rng)}
 		ResourceKind.FOOD:
-			return {"scene": PROP_BASE + _pick(_biome_assets(map_type)["food"], rng), "scale": 1.3}
+			return {"scene": PROP_BASE + _pick(_biome_bushes(map_type), rng), "scale": 1.3}
 		ResourceKind.STONE:
-			return {"scene": PROP_BASE + "rock.tscn", "rock": true, "scale": 1.7}
-		_:  # METAL → gold ore
-			return {"scene": PROP_BASE + "rock_mineral.tscn", "rock": true, "mineral_color": GOLD_ORE_COLOR, "scale": 1.5}
+			return {"scene": PROP_BASE + "rock.tscn", "rock": true, "scale": rng.randf_range(1.2, 2.0)}
+		_:  # METAL → a random ore variant, all depositing Metal
+			var ore: Dictionary = METAL_ORES[rng.randi() % METAL_ORES.size()]
+			return {"scene": PROP_BASE + "rock_mineral.tscn", "rock": true,
+				"mineral_color": ore["color"], "ore_name": ore["name"], "scale": rng.randf_range(1.1, 1.8)}
 
 static func _pick(options: Array, rng: RandomNumberGenerator) -> String:
 	if options.is_empty():
 		return ""
+	return options[rng.randi() % options.size()]
+
+static func _pick_color(options: Array, rng: RandomNumberGenerator) -> Color:
+	if options.is_empty():
+		return Color("#3E8F45")
 	return options[rng.randi() % options.size()]
 
 # ---------------------------------------------------------------------------
@@ -316,15 +392,19 @@ static func _pick(options: Array, rng: RandomNumberGenerator) -> String:
 ## (world units from center); map_type is an EITerrain.MapType.
 static func maps() -> Array[Dictionary]:
 	return [
-		# Maps are 5× the original size (half_size ×5); node counts scale ~3.5× and rely on the
-		# resource nodes' distance culling to stay inside the draw-call budget on the bigger field.
+		# Forests are ~100× denser than before (each tree is only worth WOOD_PER_TREE wood), rendered
+		# as lightweight built trees and distance-culled so only nearby trunks draw. Stone/metal spawn
+		# as clusters (CLUSTER_MIN..MAX rocks each); food is scattered bushes.
 		{
 			"id": &"ei_island_verdant",
 			"display_name": "Verdant Isle (Island)",
 			"map_type": EITerrain.MapType.ISLAND,
 			"seed": 13705,
 			"half_size": 320.0,
-			"resource_nodes": 250,
+			"tree_count": 12000,
+			"food_count": 1000,
+			"stone_clusters": 48,
+			"metal_clusters": 32,
 		},
 		{
 			"id": &"ei_meadows_open",
@@ -332,7 +412,10 @@ static func maps() -> Array[Dictionary]:
 			"map_type": EITerrain.MapType.MEADOWS,
 			"seed": 28891,
 			"half_size": 360.0,
-			"resource_nodes": 300,
+			"tree_count": 14000,
+			"food_count": 1300,
+			"stone_clusters": 52,
+			"metal_clusters": 34,
 		},
 		{
 			"id": &"ei_archipelago_shattered",
@@ -340,7 +423,10 @@ static func maps() -> Array[Dictionary]:
 			"map_type": EITerrain.MapType.ARCHIPELAGO,
 			"seed": 41023,
 			"half_size": 400.0,
-			"resource_nodes": 340,
+			"tree_count": 13000,
+			"food_count": 1200,
+			"stone_clusters": 50,
+			"metal_clusters": 34,
 		},
 		{
 			"id": &"ei_highlands_stormcrag",
@@ -348,7 +434,10 @@ static func maps() -> Array[Dictionary]:
 			"map_type": EITerrain.MapType.HIGHLANDS,
 			"seed": 56118,
 			"half_size": 380.0,
-			"resource_nodes": 300,
+			"tree_count": 14000,
+			"food_count": 1100,
+			"stone_clusters": 56,
+			"metal_clusters": 38,
 		},
 	]
 

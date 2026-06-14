@@ -27,6 +27,13 @@ var _rng := RandomNumberGenerator.new()
 var _units: Array[EIUnit] = []
 var _buildings: Array[EIBuilding] = []
 var _resource_nodes: Array[EIResourceNode] = []
+## Rock/ore nodes only — the (small) subset that blocks building placement. Trees/bushes don't block
+## (they're cleared under a new building), so placement checks never scan the 12 000+ forest nodes.
+var _blocking_nodes: Array[EIResourceNode] = []
+## Uniform spatial hash over resource nodes (cell → Array[EIResourceNode]) so "what's near here"
+## queries (gather target, cursor hover/pick) stay cheap with 12 000+ trees instead of O(n).
+const NODE_CELL: float = 8.0
+var _node_grid: Dictionary = {}
 var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
@@ -71,7 +78,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	# Bases on land near opposite corners (scan inward to the coast on islands).
 	var p_hq := _terrain.nearest_land(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72))
 	var e_hq := _terrain.nearest_land(Vector3(half_size * 0.72, 0.0, half_size * 0.72))
-	_scatter_resources(int(map.get("resource_nodes", 60)), [p_hq, e_hq])
+	_scatter_resources(map, [p_hq, e_hq])
 
 	_setup_faction(player_faction, true, hero_deck, p_hq)
 	_setup_faction(enemy_faction, false, [], e_hq)
@@ -102,47 +109,123 @@ func _build_environment() -> void:
 	add_child(env)
 
 
-## Scatter resource nodes on LAND only, away from the two base sites. Resource type is biased by
-## elevation: forests/food on the low coast, stone/metal on the high ground.
-func _scatter_resources(count: int, avoid: Array) -> void:
+## Scatter the four resource kinds on LAND only, away from the two base sites:
+##   • Trees (wood)  — a very dense forest (each tree worth only 30–50 wood).
+##   • Bushes (food) — scattered, low-coast biased.
+##   • Stone / metal — random-sized clusters (1–20 rocks each, 60–80 per rock).
+func _scatter_resources(map: Dictionary, avoid: Array) -> void:
+	_scatter_scattered(EILibrary.ResourceKind.WOOD, int(map.get("tree_count", 12000)), avoid, -1.0)
+	_scatter_scattered(EILibrary.ResourceKind.FOOD, int(map.get("food_count", 1000)), avoid, 2.5)
+	_scatter_clusters(EILibrary.ResourceKind.STONE, int(map.get("stone_clusters", 48)), avoid)
+	_scatter_clusters(EILibrary.ResourceKind.METAL, int(map.get("metal_clusters", 32)), avoid)
+
+
+## Scatter `count` single nodes of `res` on land away from the bases. max_height < 0 = any elevation;
+## otherwise the node is rejected above that height (keeps food on the low coast).
+func _scatter_scattered(res: int, count: int, avoid: Array, max_height: float) -> void:
 	var placed: int = 0
 	var attempts: int = 0
-	var max_attempts: int = count * 15
+	var max_attempts: int = count * 4
 	while placed < count and attempts < max_attempts:
 		attempts += 1
 		var x: float = _rng.randf_range(-half_size, half_size)
 		var z: float = _rng.randf_range(-half_size, half_size)
 		if not _terrain.is_land(x, z):
 			continue
-		var too_close: bool = false
-		for a in avoid:
-			if Vector2(x - a.x, z - a.z).length() < 12.0:
-				too_close = true
-				break
-		if too_close:
+		if max_height >= 0.0 and _terrain.height_at(x, z) > max_height:
 			continue
-		var h: float = _terrain.height_at(x, z)
-		var roll: float = _rng.randf()
-		var res: int
-		if h < 2.0:
-			res = EILibrary.ResourceKind.FOOD if roll < 0.5 else EILibrary.ResourceKind.WOOD
-		elif h < 5.0:
-			res = EILibrary.ResourceKind.WOOD if roll < 0.5 else EILibrary.ResourceKind.STONE
-		else:
-			res = EILibrary.ResourceKind.STONE if roll < 0.5 else EILibrary.ResourceKind.METAL
+		if _too_close(x, z, avoid, 12.0):
+			continue
 		_spawn_resource_node(res, Vector3(x, 0.0, z))
 		placed += 1
+
+
+## Scatter `cluster_count` clusters of `res`; each cluster is CLUSTER_MIN..MAX rocks packed around a
+## center (high-ground biased). Metal rocks each pick a random ore variant.
+func _scatter_clusters(res: int, cluster_count: int, avoid: Array) -> void:
+	var made: int = 0
+	var attempts: int = 0
+	var max_attempts: int = cluster_count * 30
+	while made < cluster_count and attempts < max_attempts:
+		attempts += 1
+		var cx: float = _rng.randf_range(-half_size, half_size)
+		var cz: float = _rng.randf_range(-half_size, half_size)
+		if not _terrain.is_land(cx, cz) or _too_close(cx, cz, avoid, 16.0):
+			continue
+		var size: int = _rng.randi_range(EILibrary.CLUSTER_MIN, EILibrary.CLUSTER_MAX)
+		var radius: float = 1.4 + float(size) * 0.45
+		for i in range(size):
+			var ang: float = _rng.randf() * TAU
+			var rr: float = sqrt(_rng.randf()) * radius
+			var rx: float = cx + cos(ang) * rr
+			var rz: float = cz + sin(ang) * rr
+			if _terrain.is_land(rx, rz):
+				_spawn_resource_node(res, Vector3(rx, 0.0, rz))
+		made += 1
+
+
+func _too_close(x: float, z: float, avoid: Array, min_dist: float) -> bool:
+	for a in avoid:
+		if Vector2(x - a.x, z - a.z).length() < min_dist:
+			return true
+	return false
 
 
 func _spawn_resource_node(res: int, pos: Vector3) -> void:
 	var node := EIResourceNode.new()
 	_content_root.add_child(node)
 	node.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
-	# Pick the biome's real overworld prop (oak/pine/willow, plain bush, rock, gold ore) for this kind.
+	# Lightweight tree (wood) or real prop (bush/rock/ore), with a rolled per-node yield.
 	var visual: Dictionary = EILibrary.resource_visual(_map_type, res, _rng)
-	node.setup(res, int(EILibrary.NODE_AMOUNT.get(res, 200)), visual)
-	node.tree_exited.connect(func(): _resource_nodes.erase(node))
+	node.setup(res, EILibrary.roll_node_amount(res, _rng), visual)
+	var is_blocker: bool = res == EILibrary.ResourceKind.STONE or res == EILibrary.ResourceKind.METAL
+	var cell: Vector2i = _cell_of(node.global_position)
+	node.tree_exited.connect(func():
+		_resource_nodes.erase(node)
+		_grid_remove(node, cell)
+		if is_blocker:
+			_blocking_nodes.erase(node))
 	_resource_nodes.append(node)
+	_grid_add(node, cell)
+	if is_blocker:
+		_blocking_nodes.append(node)
+
+
+# ---------------------------------------------------------------------------
+# Resource spatial hash
+# ---------------------------------------------------------------------------
+
+func _cell_of(pos: Vector3) -> Vector2i:
+	return Vector2i(int(floor(pos.x / NODE_CELL)), int(floor(pos.z / NODE_CELL)))
+
+
+func _grid_add(node: EIResourceNode, cell: Vector2i) -> void:
+	if not _node_grid.has(cell):
+		_node_grid[cell] = []
+	_node_grid[cell].append(node)
+
+
+func _grid_remove(node: EIResourceNode, cell: Vector2i) -> void:
+	var arr: Array = _node_grid.get(cell, [])
+	arr.erase(node)
+
+
+## Live resource nodes within `radius` of a world point (cheap — scans only the overlapping cells).
+func nodes_near(pos: Vector3, radius: float) -> Array:
+	var out: Array = []
+	var cr: int = int(ceil(radius / NODE_CELL))
+	var cc: Vector2i = _cell_of(pos)
+	var r_sq: float = radius * radius
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			var arr: Array = _node_grid.get(Vector2i(cc.x + dx, cc.y + dz), [])
+			for n in arr:
+				if not is_instance_valid(n) or not n.has_amount():
+					continue
+				var d := Vector2(n.global_position.x - pos.x, n.global_position.z - pos.z)
+				if d.length_squared() <= r_sq:
+					out.append(n)
+	return out
 
 
 func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vector3) -> void:
@@ -154,6 +237,11 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 	# Command center (instant at start).
 	var hq := place_building(EILibrary.building_def(&"command_center"), guild, is_player, hq_pos, true)
 	fs.hq = hq
+
+	# A starting (level-1) barracks inland from the HQ — fighters are summoned here, not at the HQ.
+	var to_hub := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
+	to_hub = to_hub.normalized() if to_hub.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
+	place_building(EILibrary.building_def(&"barracks"), guild, is_player, hq_pos + to_hub * 8.0, true)
 
 	# Wire civ-tier listeners: each level-up unlocks two god abilities + summons a hero.
 	fs.civ.levelup_finished.connect(func(tier: int):
@@ -192,12 +280,21 @@ func spawn_unit(card: CardDefinition, faction: int, is_player: bool, pos: Vector
 
 
 func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vector3, instant: bool = false) -> EIBuilding:
+	_clear_vegetation_at(pos, def.footprint + 0.8)
 	var b := EIBuilding.new()
 	_content_root.add_child(b)
 	b.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
 	b.setup(def, faction, is_player, self, instant)
 	_buildings.append(b)
 	return b
+
+
+## Remove trees/bushes whose position falls under a building footprint (rocks already block
+## placement so they never overlap). Uses the spatial hash, so it never scans the whole forest.
+func _clear_vegetation_at(pos: Vector3, radius: float) -> void:
+	for n in nodes_near(pos, radius):
+		if n.resource_type == EILibrary.ResourceKind.WOOD or n.resource_type == EILibrary.ResourceKind.FOOD:
+			n.queue_free()
 
 
 # ---------------------------------------------------------------------------
@@ -229,12 +326,16 @@ func placement_reason(pos: Vector3, footprint: float) -> String:
 		return "Out of bounds"
 	if _terrain != null and not _terrain.is_land(pos.x, pos.z):
 		return "Cannot build on water"
+	# Must be able to SEE the spot — no building blind into the fog of war.
+	if _fog != null and not _fog.is_visible_now(pos):
+		return "Cannot build in fog"
 	for b in _buildings:
 		if not is_instance_valid(b):
 			continue
 		if b.global_position.distance_to(pos) < (footprint + b.def.footprint):
 			return "Too close to a building"
-	for n in _resource_nodes:
+	# Only rock/ore clusters block (trees/bushes under the footprint are cleared on placement).
+	for n in _blocking_nodes:
 		if is_instance_valid(n) and n.global_position.distance_to(pos) < footprint + 0.8:
 			return "Blocked by resources"
 	return ""
@@ -298,18 +399,21 @@ func find_nearest_camp(faction: int, res: int, from_pos: Vector3):
 
 
 func nearest_resource_node(pos: Vector3, res: int) -> EIResourceNode:
-	var best: EIResourceNode = null
-	var best_d: float = INF
-	for n in _resource_nodes:
-		if not is_instance_valid(n) or not n.has_amount():
-			continue
-		if res >= 0 and n.resource_type != res:
-			continue
-		var d: float = n.global_position.distance_to(pos)
-		if d < best_d:
-			best_d = d
-			best = n
-	return best
+	# Grow the search radius until a (matching) node turns up — usually the first ring hits, so this
+	# is O(local cells), not O(all 12 000 nodes).
+	for radius in [16.0, 40.0, 90.0, 180.0, half_size * 2.0]:
+		var best: EIResourceNode = null
+		var best_d: float = radius
+		for n in nodes_near(pos, radius):
+			if res >= 0 and n.resource_type != res:
+				continue
+			var d: float = Vector2(n.global_position.x - pos.x, n.global_position.z - pos.z).length()
+			if d < best_d:
+				best_d = d
+				best = n
+		if best != null:
+			return best
+	return null
 
 
 ## Nearest enemy unit to `unit` within radius (no buildings — keeps villagers from being hunted).
@@ -404,6 +508,15 @@ func enemy_hq(faction: int):
 func enemy_hq_pos(faction: int) -> Vector3:
 	var hq = enemy_hq(faction)
 	return hq.global_position if hq != null else Vector3.ZERO
+
+
+## First finished barracks owned by `faction` (where that faction summons fighters), or null.
+func find_barracks(faction: int) -> EIBuilding:
+	for b in _buildings:
+		if is_instance_valid(b) and b.faction == faction and not b.under_construction \
+				and b.def != null and b.def.is_barracks:
+			return b
+	return null
 
 
 ## Damage enemies (or heal friendlies) within def.radius of pos.
@@ -547,7 +660,9 @@ func _apply_fog_visibility() -> void:
 			b.visible = _fog.explored_at(b.global_position)  # AoE-style building memory
 	for n in _resource_nodes:
 		if is_instance_valid(n):
-			n.visible = _fog.explored_at(n.global_position)
+			var vis: bool = _fog.explored_at(n.global_position)
+			if n.visible != vis:
+				n.visible = vis
 
 
 ## Read-only fog accessor (the match controller uses it to filter hover/target picks).

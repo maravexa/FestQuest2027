@@ -11,8 +11,9 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 @export var display_name: String
 ## Resource cost keyed by EILibrary.ResourceKind enum int → amount.
 @export var cost: Dictionary = {}
-## Seconds to construct.
-@export var build_time: float = 5.0
+## Construction labour required to finish, in build "units". Units add 1 unit/sec each while
+## building it (no autobuild, no builder cap), so this is the seconds a single builder would take.
+@export var build_cost: float = 20.0
 ## Footprint radius (world units) used for placement spacing + collision.
 @export var footprint: float = 2.0
 ## Max HP of the finished building.
@@ -23,8 +24,12 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 @export var model_height: float = 0.0
 ## Population capacity this building contributes (tents/HQ).
 @export var pop_provided: int = 0
-## True for the command center (research / recruit / level-up host).
+## True for the command center (summons villagers / research / level-up host).
 @export var is_command_center: bool = false
+## True for a barracks (summons fighters; level-gated unit roster, see max_level).
+@export var is_barracks: bool = false
+## Highest level this building can be upgraded to (barracks = 3; everything else = 1).
+@export var max_level: int = 1
 ## If this is a resource drop-off camp, which EILibrary.ResourceKind ids it accepts (else empty).
 @export var accepts_resources: Array[int] = []
 ## Whether the display name is faction-specific (camps/outposts resolve via EILibrary name maps).
@@ -41,5 +46,9 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 @export var projectile_damage: int = 0
 ## Seconds for one garrisoned fighter to fire one projectile (DPS scales with garrison count).
 @export var fire_interval: float = 1.0
-## Farm: food produced per second per garrisoned villager.
-@export var food_per_villager: float = 0.0
+
+# --- Farm harvest cycle -----------------------------------------------------
+## Seconds between farm harvests. The farm fills a circular timer over this long, then harvests.
+@export var harvest_interval: float = 0.0
+## Food yielded at each harvest PER garrisoned villager (0 = not a farm).
+@export var food_per_harvest: int = 0
