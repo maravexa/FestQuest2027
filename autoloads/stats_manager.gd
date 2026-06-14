@@ -53,6 +53,13 @@ var _campaign_wins: Dictionary = {}
 ## Campaign match ends in defeat or is forfeited (quit mid-match). Does not gate tier unlocks.
 var _campaign_losses: Dictionary = {}
 
+## Season 26 Campaign unlock flag. Unlike the Season 25 bounty board — whose tiers unlock by
+## winning matches along the TIER_PREREQS track — every Season 26 bounty tier (Common through
+## Tournament) stays locked until this flag is set. It currently has no in-play unlock path: the
+## only way to flip it is the Dev Console's `opensesame` cheat (see unlock_s26_campaign). Persisted
+## to disk and serialized into save slots like the rest of the campaign progress.
+var _s26_campaign_unlocked: bool = false
+
 ## Campaign wins/losses keyed by the opponent's GuildFaction (enum int) — the data behind the
 ## faction heatmaps on the Stats screen. Counted only when the opponent faction is known.
 var _wins_by_faction: Dictionary = {}
@@ -145,6 +152,7 @@ func _profile() -> Node:
 func reset_for_new_profile() -> void:
 	_campaign_wins.clear()
 	_campaign_losses.clear()
+	_s26_campaign_unlocked = false
 	_wins_by_faction.clear()
 	_losses_by_faction.clear()
 	_damage_dealt_by_element.clear()
@@ -475,6 +483,22 @@ func is_tier_unlocked(tier_id: String) -> bool:
 	var req: Dictionary = TIER_PREREQS[tier_id]
 	return get_campaign_wins(req["tier"]) >= int(req["wins"])
 
+## True when the Season 26 bounty board has been unlocked. Every S26 tier (including Common) is
+## gated behind this single flag rather than the win-based S25 track. Returns false on a fresh
+## profile — the board is locked until the `opensesame` cheat flips it via unlock_s26_campaign.
+func is_s26_campaign_unlocked() -> bool:
+	return _s26_campaign_unlocked
+
+## Dev/cheat: unlocks the entire Season 26 bounty board (all five tiers at once). Invoked by the
+## Dev Console's `opensesame` command — the only unlock path for S26 today. Idempotent: persists
+## and emits stats_changed only when the flag actually flips, so a repeat call is a no-op.
+func unlock_s26_campaign() -> void:
+	if _s26_campaign_unlocked:
+		return
+	_s26_campaign_unlocked = true
+	_save_to_disk()
+	stats_changed.emit()
+
 ## Dev/cheat: force-unlocks a Campaign tier (and every tier beneath it) by satisfying the
 ## win prerequisites along the unlock chain. Walks Common → Odd → Rare → Exotic → Tournament up
 ## to the target and, for each tier that has a prereq, tops up the prerequisite tier's win count
@@ -588,6 +612,7 @@ func serialize() -> Dictionary:
 	return {
 		"campaign_wins": _campaign_wins.duplicate(),
 		"campaign_losses": _campaign_losses.duplicate(),
+		"s26_campaign_unlocked": _s26_campaign_unlocked,
 		"wins_by_faction": _wins_by_faction.duplicate(),
 		"losses_by_faction": _losses_by_faction.duplicate(),
 		"damage_dealt_by_element": _damage_dealt_by_element.duplicate(),
@@ -628,6 +653,7 @@ func deserialize(data: Dictionary) -> void:
 func _load_from_data(data: Dictionary) -> void:
 	_campaign_wins = _read_string_keyed_ints(data.get("campaign_wins", {}))
 	_campaign_losses = _read_string_keyed_ints(data.get("campaign_losses", {}))
+	_s26_campaign_unlocked = bool(data.get("s26_campaign_unlocked", false))
 	_wins_by_faction = _read_int_keyed_ints(data.get("wins_by_faction", {}))
 	_losses_by_faction = _read_int_keyed_ints(data.get("losses_by_faction", {}))
 	_damage_dealt_by_element = _read_int_keyed_ints(data.get("damage_dealt_by_element", {}))

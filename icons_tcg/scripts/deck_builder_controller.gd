@@ -65,6 +65,11 @@ const DECK_DIRS: Array = [
 	{"path": "res://shared/data/decks/rare/", "label": "RARE"},
 	{"path": "res://shared/data/decks/exotic/", "label": "EXOTIC"},
 	{"path": "res://shared/data/decks/tournament/", "label": "TOURNAMENT"},
+	{"path": "res://shared/data/decks/s26/common/", "label": "S26 COMMON"},
+	{"path": "res://shared/data/decks/s26/odd/", "label": "S26 ODD"},
+	{"path": "res://shared/data/decks/s26/rare/", "label": "S26 RARE"},
+	{"path": "res://shared/data/decks/s26/exotic/", "label": "S26 EXOTIC"},
+	{"path": "res://shared/data/decks/s26/tournament/", "label": "S26 TOURNAMENT"},
 ]
 
 ## Top margin that clears the ProfileBar overlay (matches the Mods / Campaign screens).
