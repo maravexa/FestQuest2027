@@ -171,17 +171,34 @@ func _ready() -> void:
 	# Start camera roughly facing west (toward The Capitol from spawn Cell 6)
 	camera_gimbal.rotation.y = PI / 2.0
 
-	_build_humanoid_mesh()
+	_build_player_model()
 
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
 	EquipmentMgr.loadout_changed.connect(_refresh_equipment)
 	_refresh_equipment()
 
-func _build_humanoid_mesh() -> void:
-	# Body + attachment points are built by the shared PlayerAvatar so the live overworld player
-	# and the CyberGIRL inventory 3D preview render the exact same humanoid.
-	PlayerAvatar.build_humanoid(player_model)
+	# Rebuild the body if the chosen character changes at runtime (e.g. a future in-world booth).
+	# The normal flow picks the selection up here in _ready, since the Character Creator runs on the
+	# main menu before this scene loads.
+	PlayerCharacter.selection_changed.connect(_on_character_selection_changed)
+
+func _build_player_model() -> void:
+	# The body is the character chosen in the Character Creator (PlayerCharacter) — its GLB model
+	# when present, else the shared procedural humanoid. Built by PlayerAvatar so the live player
+	# and the CyberGIRL inventory 3D preview render the exact same character.
+	PlayerAvatar.build_player(player_model)
+
+## Rebuilds the player model when the chosen character changes (PlayerCharacter.selection_changed):
+## clears the old body, builds the new one, and re-applies the worn equipment.
+func _on_character_selection_changed(_id: StringName) -> void:
+	# Free immediately (not queue_free) so the rebuilt body's child names don't collide with the
+	# old, still-pending nodes — which would break the humanoid's attachment-point lookups.
+	for child: Node in player_model.get_children():
+		player_model.remove_child(child)
+		child.free()
+	_build_player_model()
+	_refresh_equipment()
 
 ## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
 func _refresh_equipment() -> void:

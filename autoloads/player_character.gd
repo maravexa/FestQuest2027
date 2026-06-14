@@ -1,0 +1,93 @@
+## PlayerCharacter — the player's chosen overworld character (which CharacterRoster model they walk
+## around as) plus the persistence + change signal for it.
+##
+## Mirrors VideoSettings / KeybindManager: an autoload single source of truth, loaded from disk on
+## startup and re-saved on every change, so the choice survives launches. Stored globally (a device
+## preference), not per save — the Character Creator is reached from the main menu before any save
+## is loaded, and the selection then applies to every overworld scene.
+##
+## Persisted to:  user://settings/character.json  → { "selected": "<id>" }
+##
+## Consumers: PlayerAvatar.build_player() reads get_selected() to build the live overworld player
+## and the CyberGIRL inventory preview; the Character Creator writes via set_selected_id(); the live
+## player (PlayerController) listens to `selection_changed` to rebuild when it changes.
+extends Node
+
+## Emitted when the selected character changes (to a genuinely different id).
+signal selection_changed(id: StringName)
+
+const SETTINGS_DIR: String = "user://settings/"
+const SETTINGS_FILE: String = "user://settings/character.json"
+
+## The current selection. Seeded to the roster default in _ready, then overlaid from disk.
+var _selected_id: StringName = &""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_selected_id = CharacterRoster.default_id()
+	_load()
+
+
+## The selected character's id (always coerced back to a valid roster id).
+func get_selected_id() -> StringName:
+	if not CharacterRoster.has(_selected_id):
+		_selected_id = CharacterRoster.default_id()
+	return _selected_id
+
+
+## The selected character's normalised roster entry (id, display_name, description, glb, transform).
+func get_selected() -> Dictionary:
+	return CharacterRoster.get_by_id(get_selected_id())
+
+
+## The GLB model path for the current selection (see PlayerAvatar for the load + fallback).
+func get_glb_path() -> String:
+	return CharacterRoster.glb_path_for(get_selected_id())
+
+
+## True when the selected character's GLB model file is present on disk.
+func has_model() -> bool:
+	return CharacterRoster.model_exists(get_selected_id())
+
+
+## Selects `id` (must be a roster id), persists, and signals. No-op for an unknown id or when it's
+## already the current selection.
+func set_selected_id(id: StringName) -> void:
+	if not CharacterRoster.has(id) or id == _selected_id:
+		return
+	_selected_id = id
+	_save()
+	selection_changed.emit(_selected_id)
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+func _load() -> void:
+	if not FileAccess.file_exists(SETTINGS_FILE):
+		return
+	var file: FileAccess = FileAccess.open(SETTINGS_FILE, FileAccess.READ)
+	if file == null:
+		push_warning("PlayerCharacter: cannot read '%s'" % SETTINGS_FILE)
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed as Dictionary
+	var saved: StringName = StringName(str(data.get("selected", "")))
+	if CharacterRoster.has(saved):
+		_selected_id = saved
+
+
+func _save() -> void:
+	DirAccess.make_dir_recursive_absolute(SETTINGS_DIR)
+	var file: FileAccess = FileAccess.open(SETTINGS_FILE, FileAccess.WRITE)
+	if file == null:
+		push_warning("PlayerCharacter: cannot write '%s'" % SETTINGS_FILE)
+		return
+	file.store_string(JSON.stringify({"selected": String(_selected_id)}, "\t"))
+	file.close()

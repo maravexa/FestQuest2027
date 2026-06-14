@@ -385,7 +385,7 @@ func _build_player_preview() -> Control:
 
 	_preview_model = Node3D.new()
 	_preview_model.name = "PreviewModel"
-	PlayerAvatar.build_humanoid(_preview_model)
+	PlayerAvatar.build_player(_preview_model)  # the chosen character (GLB), or the humanoid fallback
 	_preview_model.rotation.y = PI  # face the camera (the model's front is built toward -Z)
 	_preview_viewport.add_child(_preview_model)
 	PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())

@@ -202,6 +202,35 @@ meshes mounted on those points.
   Visual-only for now (no stats yet). Serialized into the FF27 save by `FF27SaveManager`
   (`save_data["equipment"]`).
 
+### Character selection (Character Creator)
+
+The body the player walks around as is chosen on the **main menu → "Character Creator"**
+(`ff27/scenes/character_creator.tscn`, `character_creator.gd`, `class_name CharacterCreator`). It
+shows a rotating 3D preview (a SubViewport, same pattern as the inventory loadout preview) and lets
+the player cycle the ten roster characters with ◀ / ▶ or a numbered pick row, then **Select**
+(commit) or **Back** (discard).
+
+- **`CharacterRoster`** (`ff27/scripts/character_roster.gd`, pure data) is the catalogue of ten
+  characters. Each entry's `id` drives its model file name, `<id>.glb`, under
+  `CharacterRoster.CHARACTER_DIR` = **`res://ff27/assets/characters/`** (a dedicated folder so
+  character models are kept apart from prop/scenery art — see the README there). Optional per-entry
+  `scale` / `y_offset` / `yaw_deg` keys (defaults: 1.0 / -0.9 / 0.0) place the GLB on the player
+  capsule (a feet-at-origin model is dropped by the foot offset, facing -Z like the humanoid).
+- **`PlayerCharacter`** (autoload, `autoloads/player_character.gd`) holds the current selection and
+  persists it to `user://settings/character.json` (a global device preference, mirroring
+  `VideoSettings` / `KeybindManager` — the choice is made before any save is loaded and applies to
+  every overworld scene). It emits `selection_changed`.
+- **`PlayerAvatar.build_player(model_root)`** is the single build entry point both the live
+  `PlayerController` (its `PlayerModel`) and the CyberGIRL inventory preview use, so they render the
+  same character. It instances the selected character's GLB when the file is present, and falls back
+  to the procedural humanoid otherwise — so the feature works before any GLB is dropped in and
+  degrades gracefully if one is missing. `build_entry(model_root, entry)` builds a specific roster
+  entry (the Character Creator's highlighted-but-not-saved preview). The live player also rebuilds
+  its body on `PlayerCharacter.selection_changed`.
+- A GLB character carries no procedural attachment points, so `apply_loadout` safely no-ops on it —
+  worn-equipment meshes currently show only on the humanoid fallback (per-model attachment points
+  are a later pass).
+
 ### Swimming & water
 
 The player wades and swims through surface water. `WaterSurface` (`ff27/scripts/water_surface.gd`)

@@ -1,18 +1,26 @@
-## PlayerAvatar — the shared low-poly humanoid + its wearable equipment, built in code.
+## PlayerAvatar — builds the overworld player's body (the chosen character or the fallback
+## humanoid) plus its wearable equipment, in code.
 ##
-## One place builds the overworld player's body so the live player (PlayerController's
-## PlayerModel) and the inventory 3D loadout preview look identical. The body is the same
-## capsule/sphere humanoid PlayerController used to build inline; this also adds named
-## attachment-point nodes (RightHand / LeftHand / Head / Chest / Neck / Back) that wearable
-## equipment meshes mount onto.
+## One place builds the player's body so the live player (PlayerController's PlayerModel) and the
+## inventory 3D loadout preview look identical. `build_player(model_root)` is the entry point both
+## use: it instances the character chosen in the Character Creator (CharacterRoster, current
+## selection held by the PlayerCharacter autoload) as a GLB model, and only falls back to the
+## procedural capsule/sphere humanoid when that character has no model file yet. `build_entry`
+## builds a specific roster entry (used by the Character Creator's preview of a highlighted, not-yet-
+## saved character).
 ##
-## `apply_loadout(model_root, equipped)` (re)builds the equipment meshes to match an equipped
-## dictionary ({ slot_int: item_id }) — used by both the live player (on EquipmentMgr's
-## loadout_changed) and the preview. The meshes themselves are simple primitives kept within
-## the overworld scene budget (explicit low tessellation, ≤ a handful of MeshInstance3Ds each).
+## The procedural humanoid also adds named attachment-point nodes (RightHand / LeftHand / Head /
+## Chest / Neck / Back) that wearable equipment meshes mount onto. `apply_loadout(model_root,
+## equipped)` (re)builds the equipment meshes to match an equipped dictionary ({ slot_int: item_id })
+## — used by both the live player (on EquipmentMgr's loadout_changed) and the preview. The meshes
+## themselves are simple primitives kept within the overworld scene budget (explicit low
+## tessellation, ≤ a handful of MeshInstance3Ds each). NOTE: a GLB character carries no procedural
+## attachment points, so apply_loadout safely no-ops on it — worn-equipment meshes currently show
+## only on the humanoid fallback (per-model attachment points are a later pass).
 ##
-## Pure builder: static methods only, no autoload/scene-tree assumptions, so it works inside a
-## SubViewport world just as well as in the live overworld.
+## build_humanoid / apply_loadout / _build_glb are pure (no autoload/scene-tree assumptions), so
+## they work inside a SubViewport world as well as in the live overworld; only build_player consults
+## the PlayerCharacter autoload for the current selection.
 class_name PlayerAvatar
 
 ## The toon material the humanoid skin uses (shared, never mutated). Equipment colours are
@@ -21,6 +29,9 @@ const _SKIN_MAT: ShaderMaterial = preload("res://ff27/materials/toon_player.tres
 
 ## Name given to each equipment mesh subtree so apply_loadout can find and clear it.
 const EQUIP_NODE: StringName = &"EquipMesh"
+
+## Name given to an instanced character GLB under the model root.
+const CHARACTER_NODE: StringName = &"CharacterModel"
 
 ## The attachment points build_humanoid creates and apply_loadout clears between rebuilds.
 const ATTACH_POINTS: Array[StringName] = [
@@ -36,6 +47,55 @@ const _CHAIN_BLUE: Color = Color(0.32, 0.50, 0.85)
 const _GEM_BLUE: Color = Color(0.20, 0.55, 1.00)
 const _STRING: Color = Color(0.85, 0.82, 0.70)
 const _FLETCH: Color = Color(0.80, 0.30, 0.25)
+
+
+## Builds the player's body under `model_root` from the CURRENT selection (PlayerCharacter): the
+## chosen character's GLB model when its file is present, otherwise the procedural humanoid. This is
+## the entry point the live overworld player and the CyberGIRL inventory preview both use, so they
+## always render the same character.
+static func build_player(model_root: Node3D) -> void:
+	build_entry(model_root, PlayerCharacter.get_selected())
+
+
+## Builds the body for a SPECIFIC roster entry (a normalised dict from CharacterRoster) under
+## `model_root`: instances its GLB when the file is present (applying the entry's scale / y_offset /
+## yaw_deg), else falls back to the procedural humanoid. Used by build_player and by the Character
+## Creator's preview (which shows a highlighted character that isn't the saved selection yet).
+static func build_entry(model_root: Node3D, entry: Dictionary) -> void:
+	if model_root == null:
+		return
+	var glb: String = str(entry.get("glb", ""))
+	if glb != "" and ResourceLoader.exists(glb):
+		if _build_glb(model_root, glb,
+				float(entry.get("scale", 1.0)),
+				float(entry.get("y_offset", 0.0)),
+				float(entry.get("yaw_deg", 0.0))):
+			return
+	# No model (none chosen / not dropped in yet / failed to load): procedural placeholder body.
+	build_humanoid(model_root)
+
+
+## Instances a character GLB under `model_root`, named CHARACTER_NODE, applying the placement
+## transform. Returns true on success, false (leaving `model_root` untouched) when the path doesn't
+## load to a Node3D scene — so the caller can fall back to the humanoid.
+static func _build_glb(model_root: Node3D, glb_path: String, scale: float, y_offset: float, yaw_deg: float) -> bool:
+	var packed: PackedScene = load(glb_path) as PackedScene
+	if packed == null:
+		push_warning("PlayerAvatar: '%s' is not a loadable scene; using placeholder body." % glb_path)
+		return false
+	var inst: Node = packed.instantiate()
+	var model: Node3D = inst as Node3D
+	if model == null:
+		push_warning("PlayerAvatar: '%s' did not instance a Node3D; using placeholder body." % glb_path)
+		if inst != null:
+			inst.queue_free()
+		return false
+	model.name = String(CHARACTER_NODE)
+	model.scale = Vector3.ONE * scale
+	model.position = Vector3(0.0, y_offset, 0.0)
+	model.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+	model_root.add_child(model)
+	return true
 
 
 ## Builds the humanoid body (body, head, nose indicator, two arms) plus the six attachment-point
