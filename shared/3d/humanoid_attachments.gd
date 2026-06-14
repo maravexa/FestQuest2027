@@ -9,25 +9,30 @@
 ## minigame units that want to, e.g., put a weapon in a unit's hand.
 ##
 ## Each logical attach is a BoneAttachment3D (which copies its bone's pose every frame) with a child
-## Node3D that carries the attach name and a transform doing two things: (1) it CANCELS the bone's rest
-## orientation so the mount's axes line up with MODEL space — the same -Z-forward / +Y-up frame the
-## equipment meshes are authored in (and the procedural humanoid uses) — and (2) it offsets the gear in
-## that model space. So a helmet authored facing model -Z faces the model's FRONT on any rig, and a
-## quiver offset toward model +Z sits on the BACK, no matter how that rig happens to orient its head /
-## spine bones. (Without this, the UE-Mannequin head bone's local -Z points to the model's back, so the
-## helmet visor faced backwards and the quiver landed on the chest.) Bones are resolved by name with
-## candidates so the Quaternius rig (Wrist.R / Neck / Chest), the UE-Mannequin Universal Base rig
-## (hand_r / neck_01 / spine_0n) and Mixamo (mixamorig:*) all work.
+## Node3D that carries the attach name and a transform doing two things: (1) it ORIENTS the mount so a
+## child equipment mesh faces the model's FRONT, and (2) it offsets the gear in MODEL space.
+##
+## The orientation step has two parts. The equipment meshes are authored with their front toward local
+## -Z (Godot's usual "forward"), but the shared character art (the Quaternius rigs) actually faces the
+## model's +Z — the overworld controller, the horse mount and the 3D previews are all built around that
+## +Z heading. So the mount (a) CANCELS the bone's arbitrary rest orientation to line its axes up with
+## MODEL space, then (b) spins 180° about Y so each item's -Z front lands on the model's +Z front. The
+## result: a helmet authored facing item -Z faces the character's FRONT, and the quiver (offset toward
+## the model's BACK, -Z) slings across the shoulders — on any rig, regardless of how that rig orients
+## its head / spine bones. Bones are resolved by name with candidates so the Quaternius rig
+## (Wrist.R / Neck / Chest), the UE-Mannequin Universal Base rig (hand_r / neck_01 / spine_0n) and
+## Mixamo (mixamorig:*) all work.
 ##
 ## NOTE: the model-space OFFSETS below are conservative starting values; a held item's exact grip
 ## position/scale still wants a quick per-rig editor pass (see docs/CHARACTER_ANIMATION.md). The
-## ORIENTATION, however, is now derived from the rest pose at runtime, so gear is no longer mis-facing.
+## ORIENTATION, however, is derived from the rest pose at runtime (+ the +Z front flip), so gear faces
+## the right way on any rig.
 class_name HumanoidAttachments
 extends RefCounted
 
-## attach name → { bones: [candidate bone names], offset: Vector3 in MODEL space (-Z = the model's
-## front, +Y = up) }. The attach NAMES must match EquipmentData's `attach` values so
-## PlayerAvatar.apply_loadout finds them.
+## attach name → { bones: [candidate bone names], offset: Vector3 in MODEL space (+Z = the model's
+## front — the shared character art faces +Z — and +Y = up) }. The attach NAMES must match
+## EquipmentData's `attach` values so PlayerAvatar.apply_loadout finds them.
 const _MOUNTS: Dictionary = {
 	&"RightHand": {
 		"bones": ["Wrist.R", "hand.r", "hand_r", "mixamorig:righthand", "righthand", "wrist_r"],
@@ -52,9 +57,10 @@ const _MOUNTS: Dictionary = {
 	},
 	&"Back": {
 		# No dedicated back bone on the shared rigs — ride the upper spine and push the mount up and
-		# toward the model's back (+Z in model space) so the quiver slings across the shoulders.
+		# toward the model's back (-Z in model space, since the art faces +Z) so the quiver slings
+		# across the shoulders rather than the chest.
 		"bones": ["spine_03", "Chest", "Spine2", "spine_02", "mixamorig:spine2"],
-		"offset": Vector3(0.0, 0.10, 0.14),
+		"offset": Vector3(0.0, 0.10, -0.14),
 	},
 }
 
@@ -99,19 +105,22 @@ static func build_mount_points(skeleton: Skeleton3D, model_root: Node3D = null) 
 	return out
 
 
-## The mount's local transform: orients its child equipment to MODEL space at rest (cancelling the
-## bone's rest orientation) and offsets it by `offset` in MODEL space. The mount is a child of a
-## BoneAttachment3D whose frame, at rest, is the bone's global REST pose in skeleton space — so
-## `skel_basis * rest_basis` is that frame in model space, and its inverse rotates the equipment back
-## onto the model axes the meshes were authored for. The offset is pre-rotated by that inverse so it
-## lands as a plain model-space displacement from the bone (`align * offset`, since the mount's parent
-## re-applies `skel_basis * rest_basis`).
+## The mount's local transform: orients its child equipment to face the model's FRONT and offsets it by
+## `offset` in MODEL space. The mount is a child of a BoneAttachment3D whose frame, at rest, is the
+## bone's global REST pose in skeleton space — so `skel_basis * rest_basis` is that frame in model
+## space, and its inverse (`align`) rotates the equipment back onto the model axes the meshes were
+## authored for. On top of that, equipment is authored front-toward-(-Z) while the character art faces
+## the model's +Z, so the mount basis also spins 180° about Y (`front_flip`) to land each item's -Z
+## front on the model's +Z front. The offset is pre-rotated by `align` (NOT the flip) so it stays a
+## plain model-space displacement from the bone (the mount's parent re-applies `skel_basis * rest_basis`).
 static func _mount_transform(skeleton: Skeleton3D, bone_idx: int, skel_basis: Basis, offset: Vector3) -> Transform3D:
+	# 180° about Y: turns the equipment's authored -Z front into the model's +Z (visual) front.
+	var front_flip: Basis = Basis(Vector3.UP, PI)
 	if bone_idx < 0:
-		return Transform3D(Basis(), offset)
+		return Transform3D(front_flip, offset)
 	var rest_basis: Basis = skeleton.get_bone_global_rest(bone_idx).basis
 	var align: Basis = (skel_basis * rest_basis).orthonormalized().inverse()
-	return Transform3D(align, align * offset)
+	return Transform3D(align * front_flip, align * offset)
 
 
 ## First candidate bone present on `skeleton` (case-insensitive), or &"".

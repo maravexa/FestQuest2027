@@ -36,7 +36,7 @@ var _preview_viewport: SubViewport = null
 var _preview_camera: Camera3D = null
 var _preview_model: Node3D = null
 var _zoom_index: int = 0
-var _zoom_btn: Button = null
+var _zoom_label: Label = null
 var _name_label: Label = null
 var _index_label: Label = null
 var _desc_label: Label = null
@@ -127,7 +127,10 @@ func _build_ui() -> void:
 	var svc: SubViewportContainer = SubViewportContainer.new()
 	svc.stretch = true
 	svc.custom_minimum_size = Vector2(320, 420)
+	# Let the scroll wheel fall through the 3D viewport to the frame, which drives the zoom.
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(svc)
+	frame.gui_input.connect(_on_preview_gui_input)
 
 	_preview_viewport = SubViewport.new()
 	_preview_viewport.own_world_3d = true
@@ -182,15 +185,16 @@ func _build_ui() -> void:
 	_status_label.add_theme_color_override("font_color", Color(0.9, 0.6, 0.3))
 	preview_col.add_child(_status_label)
 
-	# Zoom toggle (Full Body → Portrait → Face) and a manual-rotate hint.
-	_zoom_btn = Button.new()
-	MenuStyle.style_menu_button(_zoom_btn, 16, 200, 36)
-	_zoom_btn.pressed.connect(_on_zoom_toggle)
-	preview_col.add_child(_zoom_btn)
+	# Current framing caption (Full Body → Portrait → Face). Cycled by scrolling over the preview.
+	_zoom_label = Label.new()
+	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_zoom_label.add_theme_font_size_override("font_size", 16)
+	_zoom_label.add_theme_color_override("font_color", Color(0.8, 0.84, 0.92))
+	preview_col.add_child(_zoom_label)
 	_refresh_zoom_label()
 
 	var rotate_hint: Label = Label.new()
-	rotate_hint.text = "Q / E to rotate"
+	rotate_hint.text = "Scroll to zoom · Q / E to rotate"
 	rotate_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rotate_hint.add_theme_font_size_override("font_size", 13)
 	rotate_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
@@ -337,7 +341,8 @@ func _rebuild_preview() -> void:
 	_preview_model = Node3D.new()
 	_preview_model.name = "PreviewModel"
 	PlayerAvatar.build_entry(_preview_model, entry)
-	_preview_model.rotation.y = PI  # start facing the camera (the humanoid's front is toward -Z)
+	# Start facing the camera (which sits on +Z): the character art's front is its +Z, so no spin needed.
+	_preview_model.rotation.y = 0.0
 	_preview_viewport.add_child(_preview_model)
 	_apply_preview_cosmetics()
 
@@ -349,9 +354,23 @@ func _apply_preview_cosmetics() -> void:
 		PlayerAvatar.apply_cosmetics(_preview_model, _working)
 
 
-## Cycles to the next preview framing (Full Body → Portrait → Face → …) and re-parks the camera.
-func _on_zoom_toggle() -> void:
-	_zoom_index = (_zoom_index + 1) % ZOOM_VIEWS.size()
+## Scroll wheel over the preview steps through the framings: wheel up zooms IN (toward the Face
+## close-up), wheel down zooms OUT (toward Full Body). Clamped at the ends.
+func _on_preview_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_step_zoom(1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_step_zoom(-1)
+
+
+## Moves the framing by `dir` (+1 = closer, -1 = wider), clamped to the ZOOM_VIEWS range, then re-parks
+## the camera and updates the caption. No-op at the ends.
+func _step_zoom(dir: int) -> void:
+	var next: int = clampi(_zoom_index + dir, 0, ZOOM_VIEWS.size() - 1)
+	if next == _zoom_index:
+		return
+	_zoom_index = next
 	_apply_zoom()
 	_refresh_zoom_label()
 
@@ -365,10 +384,10 @@ func _apply_zoom() -> void:
 	_preview_camera.position = Vector3(0.0, float(view["y"]), float(view["z"]))
 
 
-## Updates the zoom button's caption to the current framing.
+## Updates the framing caption to the current zoom level.
 func _refresh_zoom_label() -> void:
-	if _zoom_btn != null:
-		_zoom_btn.text = "View: %s" % str(ZOOM_VIEWS[_zoom_index]["label"])
+	if _zoom_label != null:
+		_zoom_label.text = "View: %s" % str(ZOOM_VIEWS[_zoom_index]["label"])
 
 
 ## Updates the name / index / description / status labels and the character-button highlight.
