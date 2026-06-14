@@ -1,0 +1,218 @@
+## EITerrain — bounded, procedural map generator for Empire Icon.
+##
+## Unlike the FF27 overworld (a streamed/zone-driven world coupled to ZoneData), an RTS match
+## needs a small BOUNDED map of a chosen TYPE. This generator bakes an elevation grid from a
+## map-type formula + seed, builds a single vertex-colored terrain mesh (one draw call) plus a
+## water plane, and answers height/land queries by bilinear-sampling the same grid the mesh is
+## built from (so units stand and the cursor picks exactly on the visible surface).
+##
+## Mirrors TerrainGenerator's shape (resolution grid, vertex colors, get_height_at) without its
+## ZoneData coupling, so Empire Icon stays self-contained and deletable.
+class_name EITerrain
+extends RefCounted
+
+enum MapType { ISLAND, MEADOWS, ARCHIPELAGO, HIGHLANDS }
+
+const WATER_LEVEL: float = 0.0
+## A point counts as land (for spawning/placement) a little above the waterline.
+const LAND_MARGIN: float = 0.35
+## Target world units between grid samples; resolution is derived from the map size.
+const TARGET_SPACING: float = 1.6
+const MIN_RES: int = 48
+const MAX_RES: int = 130
+
+# Elevation tiers for vertex coloring.
+const COL_SAND := Color(0.76, 0.70, 0.50)
+const COL_GRASS := Color(0.34, 0.45, 0.27)
+const COL_ROCK := Color(0.40, 0.38, 0.35)
+const COL_SNOW := Color(0.90, 0.90, 0.93)
+const COL_DEEP := Color(0.12, 0.20, 0.30)
+
+var map_type: int = MapType.ISLAND
+var half_size: float = 60.0
+var res: int = 80
+var step: float = 1.5
+
+var _noise := FastNoiseLite.new()
+var _noise2 := FastNoiseLite.new()
+## Baked elevation grid, row-major, (res+1) x (res+1). Index = iz * (res+1) + ix.
+var _elev: PackedFloat32Array = PackedFloat32Array()
+
+
+func configure(type: int, seed: int, map_half_size: float) -> void:
+	map_type = type
+	half_size = map_half_size
+	res = clampi(int(half_size * 2.0 / TARGET_SPACING), MIN_RES, MAX_RES)
+	step = (half_size * 2.0) / float(res)
+
+	_noise.seed = seed
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_noise.fractal_octaves = 4
+	_noise.frequency = 0.012
+
+	_noise2.seed = seed + 91
+	_noise2.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_noise2.frequency = 0.05
+
+	_bake()
+
+
+# ---------------------------------------------------------------------------
+# Elevation
+# ---------------------------------------------------------------------------
+
+func _bake() -> void:
+	_elev = PackedFloat32Array()
+	_elev.resize((res + 1) * (res + 1))
+	for iz in range(res + 1):
+		for ix in range(res + 1):
+			var x: float = -half_size + float(ix) * step
+			var z: float = -half_size + float(iz) * step
+			_elev[iz * (res + 1) + ix] = _raw_elevation(x, z)
+
+
+## Raw map elevation (can be negative = underwater) for a world point.
+func _raw_elevation(x: float, z: float) -> float:
+	var n: float = _noise.get_noise_2d(x, z) * 0.5 + 0.5        # 0..1 fbm
+	var detail: float = _noise2.get_noise_2d(x, z) * 0.5 + 0.5  # 0..1
+	var d: float = Vector2(x, z).length() / half_size           # 0 center .. ~1.41 corner
+	match map_type:
+		MapType.MEADOWS:
+			# Almost all land to the edge, gentle rolling hills, thin water rim.
+			var fo: float = clampf(1.0 - smoothstep(0.82, 1.06, d), 0.0, 1.0)
+			return fo * (1.2 + n * 3.0) - (1.0 - fo) * 3.0
+		MapType.ARCHIPELAGO:
+			# Noise dampened toward the edges → scattered islands in open water.
+			var fo2: float = clampf(1.0 - smoothstep(0.45, 1.05, d), 0.0, 1.0)
+			var v: float = n * fo2
+			return (v - 0.46) * 16.0 + (detail - 0.5) * 1.5
+		MapType.HIGHLANDS:
+			# Big land mass with tall ridged hills.
+			var fo3: float = clampf(1.0 - smoothstep(0.85, 1.1, d), 0.0, 1.0)
+			var ridged: float = 1.0 - absf(n * 2.0 - 1.0)  # 0..1, peaks mid-band
+			return fo3 * (2.0 + ridged * 13.0 + detail * 1.5) - (1.0 - fo3) * 3.5
+		_:  # ISLAND
+			# One central landmass with an irregular coastline, sea all around.
+			var fo4: float = clampf(1.0 - smoothstep(0.5, 0.98, d), 0.0, 1.0)
+			return fo4 * (1.5 + n * 6.0) - (1.0 - fo4) * 4.0
+
+
+func height_at(x: float, z: float) -> float:
+	# Bilinear-sample the baked grid (matches the mesh exactly).
+	var fx: float = (x + half_size) / step
+	var fz: float = (z + half_size) / step
+	var ix: int = clampi(int(floor(fx)), 0, res - 1)
+	var iz: int = clampi(int(floor(fz)), 0, res - 1)
+	var tx: float = clampf(fx - float(ix), 0.0, 1.0)
+	var tz: float = clampf(fz - float(iz), 0.0, 1.0)
+	var w: int = res + 1
+	var h00: float = _elev[iz * w + ix]
+	var h10: float = _elev[iz * w + ix + 1]
+	var h01: float = _elev[(iz + 1) * w + ix]
+	var h11: float = _elev[(iz + 1) * w + ix + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func is_land(x: float, z: float) -> bool:
+	return height_at(x, z) > WATER_LEVEL + LAND_MARGIN
+
+
+## Walk from `start` toward `toward` and return the first land point (start clamped into bounds).
+## Falls back to the center if the whole line is water.
+func nearest_land(start: Vector3, toward: Vector3 = Vector3.ZERO) -> Vector3:
+	var s := Vector3(clampf(start.x, -half_size, half_size), 0.0, clampf(start.z, -half_size, half_size))
+	var to_dir := Vector3(toward.x - s.x, 0.0, toward.z - s.z)
+	var dist: float = to_dir.length()
+	if dist < 0.01:
+		return s if is_land(s.x, s.z) else Vector3.ZERO
+	to_dir /= dist
+	var t: float = 0.0
+	while t <= dist:
+		var p := s + to_dir * t
+		if is_land(p.x, p.z):
+			return Vector3(p.x, 0.0, p.z)
+		t += 2.0
+	# Fallback: ring-search outward from the start for the nearest land cell.
+	for r in range(2, int(half_size), 3):
+		for a in range(0, 360, 20):
+			var rad: float = deg_to_rad(float(a))
+			var p := Vector3(s.x + cos(rad) * float(r), 0.0, s.z + sin(rad) * float(r))
+			if absf(p.x) <= half_size and absf(p.z) <= half_size and is_land(p.x, p.z):
+				return p
+	return Vector3.ZERO
+
+
+# ---------------------------------------------------------------------------
+# Mesh building
+# ---------------------------------------------------------------------------
+
+func build_terrain_mesh() -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(res):
+		for ix in range(res):
+			var x0: float = -half_size + float(ix) * step
+			var z0: float = -half_size + float(iz) * step
+			var x1: float = x0 + step
+			var z1: float = z0 + step
+			var v00 := Vector3(x0, height_at(x0, z0), z0)
+			var v10 := Vector3(x1, height_at(x1, z0), z0)
+			var v01 := Vector3(x0, height_at(x0, z1), z1)
+			var v11 := Vector3(x1, height_at(x1, z1), z1)
+			_emit_tri(st, v00, v01, v11)
+			_emit_tri(st, v00, v11, v10)
+	var mesh: ArrayMesh = st.commit()
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain"
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED  # winding-agnostic; normals set analytically
+	mi.material_override = mat
+	return mi
+
+
+func _emit_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	for v: Vector3 in [a, b, c]:
+		st.set_color(_color_for(v.y))
+		st.set_normal(_normal_at(v.x, v.z))
+		st.add_vertex(v)
+
+
+func _color_for(y: float) -> Color:
+	if y < WATER_LEVEL:
+		return COL_DEEP
+	if y < 0.8:
+		return COL_SAND
+	if y < 3.5:
+		return COL_GRASS
+	if y < 8.0:
+		return COL_ROCK
+	return COL_SNOW
+
+
+func _normal_at(x: float, z: float) -> Vector3:
+	var e: float = step * 0.6
+	var hl: float = height_at(x - e, z)
+	var hr: float = height_at(x + e, z)
+	var hd: float = height_at(x, z - e)
+	var hu: float = height_at(x, z + e)
+	return Vector3(hl - hr, 2.0 * e, hd - hu).normalized()
+
+
+func build_water() -> MeshInstance3D:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(half_size * 2.3, half_size * 2.3)
+	var mi := MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = plane
+	mi.position = Vector3(0.0, WATER_LEVEL, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.18, 0.36, 0.55, 0.72)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.2
+	mat.metallic = 0.3
+	mi.material_override = mat
+	return mi
