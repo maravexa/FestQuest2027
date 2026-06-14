@@ -6,6 +6,15 @@ extends PanelContainer
 ## Manual model-rotation speed (radians/sec) while Q / E are held in the 3D loadout preview.
 const PREVIEW_ROTATE_SPEED: float = 1.6
 
+## The framings the scroll wheel steps the loadout preview through (matches the Character Creator):
+## full body, a chest-up portrait, and a tight face close-up. Each parks the camera at height `y`
+## (screen-centred, looking straight ahead) and distance `z` from the model.
+const ZOOM_VIEWS: Array[Dictionary] = [
+	{"label": "Full Body", "y": 0.0,  "z": 3.4},
+	{"label": "Portrait",  "y": 0.45, "z": 1.5},
+	{"label": "Face",      "y": 0.72, "z": 0.85},
+]
+
 var back_callback: Callable
 
 # --- Solo mode state ---
@@ -45,9 +54,11 @@ var _back_btn: Button
 
 # --- 3D loadout preview (solo mode) ---
 var _preview_viewport: SubViewport
+var _preview_camera: Camera3D
 var _preview_model: Node3D
 var _preview_title: Label
 var _loadout_label: Label
+var _zoom_index: int = 0
 
 # --- Trading mode nodes ---
 var _solo_content: Control
@@ -358,7 +369,10 @@ func _build_player_preview() -> Control:
 	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	svc.custom_minimum_size = Vector2(200, 300)
+	# Let the scroll wheel fall through the 3D viewport to the frame, which drives the zoom.
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(svc)
+	frame.gui_input.connect(_on_preview_gui_input)
 
 	_preview_viewport = SubViewport.new()
 	_preview_viewport.own_world_3d = true
@@ -382,15 +396,17 @@ func _build_player_preview() -> Control:
 	_preview_viewport.add_child(light)
 
 	var cam: Camera3D = Camera3D.new()
-	cam.position = Vector3(0.0, 0.3, 3.2)
 	cam.fov = 45.0
 	cam.current = true
 	_preview_viewport.add_child(cam)
+	_preview_camera = cam
+	_apply_zoom()  # park at the current framing (full body by default)
 
 	_preview_model = Node3D.new()
 	_preview_model.name = "PreviewModel"
 	PlayerAvatar.build_player(_preview_model)  # the chosen character (GLB), or the humanoid fallback
-	_preview_model.rotation.y = PI  # face the camera (the model's front is built toward -Z)
+	# Face the camera (which sits on +Z): the shared character art's front is its +Z, so no spin needed.
+	_preview_model.rotation.y = 0.0
 	_preview_viewport.add_child(_preview_model)
 	PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
 
@@ -847,6 +863,38 @@ func _update_loadout_label() -> void:
 		var item: Dictionary = ItemDatabase.get_item(item_id)
 		parts.append(str(item.get("name", item_id)))
 	_loadout_label.text = "Worn: " + ", ".join(parts) if not parts.is_empty() else "Nothing equipped"
+
+
+## Scroll wheel over the loadout preview steps the framing (wheel up = closer, toward the Face
+## close-up; wheel down = wider, toward Full Body), clamped to the ZOOM_VIEWS range. Mirrors the
+## Character Creator's scroll-zoom. Idle during trading (the preview is hidden then).
+func _on_preview_gui_input(event: InputEvent) -> void:
+	if trading_mode:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_step_zoom(1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_step_zoom(-1)
+
+
+## Moves the framing by `dir` (+1 = closer, -1 = wider), clamped to the ZOOM_VIEWS range, then re-parks
+## the camera. No-op at the ends.
+func _step_zoom(dir: int) -> void:
+	var next: int = clampi(_zoom_index + dir, 0, ZOOM_VIEWS.size() - 1)
+	if next == _zoom_index:
+		return
+	_zoom_index = next
+	_apply_zoom()
+
+
+## Parks the preview camera at the current framing's height + distance, looking straight ahead so the
+## framing's `y` height is screen-centred on the model.
+func _apply_zoom() -> void:
+	if _preview_camera == null:
+		return
+	var view: Dictionary = ZOOM_VIEWS[_zoom_index]
+	_preview_camera.position = Vector3(0.0, float(view["y"]), float(view["z"]))
 
 
 ## Manual rotation for the 3D preview: the model starts facing the player and is turned by holding

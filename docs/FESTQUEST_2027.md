@@ -208,9 +208,10 @@ The body the player walks around as is chosen on the **main menu → "Character 
 (`ff27/scenes/character_creator.tscn`, `character_creator.gd`, `class_name CharacterCreator`). It
 shows a **static 3D preview** (a SubViewport, same pattern as the inventory loadout preview) that
 **starts facing the character** — no auto-turntable; the player rotates the model manually with
-**Q / E** and cycles the framing with a **zoom toggle** (Full Body → Portrait → Face). They cycle the
-ten roster characters with ◀ / ▶ or a numbered pick row, then **Select** (commit) or **Back**
-(discard). The inventory loadout preview is the same: static, manually rotated with Q / E.
+**Q / E** and cycles the framing by **scrolling the mouse wheel over the preview** (Full Body →
+Portrait → Face). They cycle the ten roster characters with ◀ / ▶ or a numbered pick row, then
+**Select** (commit) or **Back** (discard). The inventory loadout preview is the same: static,
+manually rotated with Q / E, with the same scroll-wheel zoom when hovering it.
 
 - **`CharacterRoster`** (`ff27/scripts/character_roster.gd`, pure data) is the catalogue of ten
   characters. Each entry's `file` key names its GLB (free-form, e.g. `Sci Fi Character.glb`) under
