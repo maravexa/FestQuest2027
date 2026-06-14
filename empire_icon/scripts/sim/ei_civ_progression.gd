@@ -24,6 +24,11 @@ var leveling: bool = false
 var level_remaining: float = 0.0
 var _target_tier: int = -1
 
+## Research now takes RESEARCH_SECONDS to finish (one node at a time), not instant.
+var researching: bool = false
+var research_remaining: float = 0.0
+var _researching_card: CardDefinition = null
+
 
 func init_gear(gear_cards: Array) -> void:
 	_gear_by_tier.clear()
@@ -44,15 +49,39 @@ func is_researched(card_id: StringName) -> bool:
 	return _researched.has(card_id)
 
 
-## Mark a gear node researched. (Affordability is enforced by the caller, EIFactionState.)
-func research(card: CardDefinition) -> bool:
-	if card == null or card.card_class != Constants.CardClass.GEAR:
+## Begin researching a gear node (takes RESEARCH_SECONDS). One at a time. Affordability is enforced
+## by the caller (EIFactionState). Returns true if research started.
+func start_research(card: CardDefinition) -> bool:
+	if researching or card == null or card.card_class != Constants.CardClass.GEAR:
 		return false
 	if _researched.has(card.id):
 		return false
+	researching = true
+	research_remaining = EILibrary.RESEARCH_SECONDS
+	_researching_card = card
+	return true
+
+
+func is_researching() -> bool:
+	return researching
+
+
+func researching_card_id() -> StringName:
+	return _researching_card.id if _researching_card != null else &""
+
+
+func research_fraction() -> float:
+	if not researching or EILibrary.RESEARCH_SECONDS <= 0.0:
+		return 0.0
+	return clampf(1.0 - research_remaining / EILibrary.RESEARCH_SECONDS, 0.0, 1.0)
+
+
+## Mark a gear node researched (called when its timer completes).
+func _complete_research(card: CardDefinition) -> void:
+	if card == null or _researched.has(card.id):
+		return
 	_researched[card.id] = true
 	research_changed.emit()
-	return true
 
 
 ## True once every gear node of the current tier has been researched (and the tier has ≥1 node).
@@ -91,6 +120,13 @@ func level_up_fraction() -> float:
 
 
 func tick(delta: float) -> void:
+	if researching:
+		research_remaining -= delta
+		if research_remaining <= 0.0:
+			researching = false
+			var done: CardDefinition = _researching_card
+			_researching_card = null
+			_complete_research(done)
 	if not leveling:
 		return
 	level_remaining -= delta

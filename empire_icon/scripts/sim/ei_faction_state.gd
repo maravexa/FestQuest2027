@@ -134,17 +134,34 @@ func try_spawn_villager() -> bool:
 	return true
 
 
-func try_recruit_fighter() -> bool:
-	if hq == null or not is_instance_valid(hq):
+## The barracks roster: up to three of the guild's Odd minions (level-gated at the barracks).
+func barracks_units() -> Array:
+	var odds: Array = _units_by_rarity.get(Constants.Rarity.ODD, [])
+	return odds.slice(0, mini(odds.size(), 3))
+
+
+## Summon a specific Odd minion at a barracks (replaces command-center recruiting). The caller
+## (barracks popup / AI) is responsible for the level gate; cost + pop are charged here.
+func try_summon_fighter(card: CardDefinition, barracks) -> bool:
+	if card == null or barracks == null or not is_instance_valid(barracks):
 		return false
-	if civ.current_tier < Constants.Rarity.ODD:
+	if barracks.under_construction or not barracks.is_barracks():
 		return false
 	var cost: int = EILibrary.pop_cost_for(Constants.Rarity.ODD)
 	if not economy.has_pop_room(cost) or not economy.spend(EILibrary.FIGHTER_COST):
 		return false
 	economy.add_pop_used(cost)
-	hq.enqueue(fighter_card(), EILibrary.FIGHTER_BUILD_TIME, cost)
+	barracks.enqueue(card, EILibrary.FIGHTER_BUILD_TIME, cost)
 	return true
+
+
+## Pay for and apply a building upgrade (barracks level-up). Returns true on success.
+func try_upgrade_building(building) -> bool:
+	if building == null or not is_instance_valid(building) or not building.can_upgrade():
+		return false
+	if not economy.spend(building.upgrade_cost()):
+		return false
+	return building.upgrade()
 
 
 func try_research(card: CardDefinition) -> bool:
@@ -152,9 +169,11 @@ func try_research(card: CardDefinition) -> bool:
 		return false
 	if card.rarity != civ.current_tier or civ.is_researched(card.id):
 		return false
+	if civ.is_researching():
+		return false
 	if not economy.spend(EILibrary.gear_research_cost(card.rarity)):
 		return false
-	return civ.research(card)
+	return civ.start_research(card)
 
 
 func try_start_level_up() -> bool:

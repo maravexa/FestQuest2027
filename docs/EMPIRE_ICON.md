@@ -60,8 +60,8 @@ IconsTD's tower translation:
 
 | Rarity (civ tier) | RTS role | Where it comes from |
 |---|---|---|
-| **Common** | **Villager** — gathers resources | spawned at the command center |
-| **Odd** | **Fighter** — recruited combat unit | recruited at the command center |
+| **Common** | **Villager** — gathers resources | summoned at the command center |
+| **Odd** | **Fighter** — combat unit | summoned at a **barracks** (its level-gated 3-unit roster) |
 | **Rare** | **Hero Icon** | summoned, one per civ level-up |
 | **Exotic** | **Hero Icon** | summoned, one per civ level-up |
 
@@ -100,17 +100,18 @@ building on water is rejected; units wade on the water surface (`get_height_at` 
 waterline). This is structurally compatible with swapping in `TerrainGenerator` later — the seam is
 `EIWorld.get_height_at` plus the `EITerrain.build_*` mesh calls.
 
-`EIResourceNode` clusters (tinted primitives) scatter on **land only**, biased by elevation
-(food/wood on the low coast, stone/metal on high ground). Swapping in the FF27
-`RockHarvestable` / `OreVeinHarvestable` / tree & bush prop scenes is the remaining art seam
-(`EIWorld._spawn_resource_node`). Harvestable drops map to the four RTS resources:
+`EIResourceNode`s scatter on **land only** (`EIWorld._scatter_resources`, one pass per kind):
 
-| RTS resource | Harvest source (overworld) |
-|---|---|
-| **Food** | vegetation (berries/nuts/fruit) — any biome's edible scatter |
-| **Wood** | vegetation (trees/bushes → logs/sticks) |
-| **Stone** | rock clusters (`RockHarvestable`) |
-| **Metal** | ore veins (`OreVeinHarvestable`) |
+| RTS resource | Scatter | Per-node yield |
+|---|---|---|
+| **Wood** | a **very dense forest** — ~12 000–14 000 **lightweight trees** (trunk + foliage from shared cached meshes, no collision), ~100× the old count, sized by their yield, tightly distance-culled | **30–50** each |
+| **Food** | scattered bush props, low-coast biased | 120 each |
+| **Stone** | **random-sized clusters** of **1–20** rock props | **60–80** per rock |
+| **Metal** | random-sized clusters of 1–20 ore rocks, each a **random ore variant** (Iron / Copper / Tin / Silver / Gold / Cobalt — all deposit Metal, tinted via `RockMeshBuilder`) | **60–80** per rock |
+
+Because the forests are so dense, resource queries (gather target, cursor hover/pick, vegetation
+clearing) go through a **uniform spatial hash** (`EIWorld._node_grid` / `nodes_near()`), never an
+O(all-nodes) scan; only rock/ore nodes live in the small `_blocking_nodes` list used by placement.
 
 Resources drop off at the faction's **single consolidated Camp** (or the command center — both
 accept all four resources, AoE-town-center style). The three old per-resource camps (Food / Logging
@@ -126,27 +127,39 @@ into the per-match `EIEconomy` ledger.
 
 | Building | Role |
 |---|---|
-| **Command Center** (guild HQ model) | spawn villagers, recruit fighters, research the tech tree, purchase civ level-ups; accepts all resources |
+| **Command Center** (guild HQ model) | summons **villagers only**, research the tech tree, purchase civ level-ups; accepts all resources |
+| **Barracks** (per-faction name) | summons **fighters**: each holds the guild's **three Odd minions**, gated by barracks level (Lv1 = 1 unit unlocked → Lv3 = all three). Upgradeable. Click it to open its summon/upgrade popup |
 | **Camp** (per-faction name) | one consolidated resource drop-off near a cluster (accepts all four resources) |
 | **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
-| **Farm** | garrison up to **5 villagers**; produces food/sec scaling with the garrisoned villager count |
+| **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits **25 food per garrisoned villager** |
 | **Tent** | raises the population cap |
 
-Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` (Imperial Outpost, Mage Tower,
-Recycler Outpost, Firedancer Outpost, Griller Outpost, Pirate Outpost). Garrison data is authored on
-`EIBuildingDef` (`garrison_kind`/`garrison_capacity`/`attack_range`/`projectile_damage`/
-`fire_interval`/`food_per_villager`); the behavior lives in `EIBuilding` (outpost fire via
-`EIProjectile`, farm food deposit), and units carry a `garrisoned` flag (`EIUnit.enter_garrison` /
-`leave_garrison`, `is_targetable`/`is_selectable`).
+Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` / `BARRACKS_NAMES`. Garrison data
+is authored on `EIBuildingDef` (`garrison_kind`/`garrison_capacity`/`attack_range`/
+`projectile_damage`/`fire_interval`/`harvest_interval`/`food_per_harvest`); the behavior lives in
+`EIBuilding` (outpost fire via `EIProjectile`, farm harvest cycle + `EIRadialProgress` ring), and
+units carry a `garrisoned` flag (`EIUnit.enter_garrison`/`leave_garrison`, `is_targetable`/
+`is_selectable`). Each faction starts with an instant level-1 barracks so the AI can train fighters.
 
-Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`, modeled on FF27's
-`BuildModeController`): a translucent model follows the cursor on the terrain, left-click commits if
-resources allow, right-click cancels. An invalid (red) ghost shows a cursor-following **reason**
-("Insufficient resources", "Cannot build on water", "Too close to a building", "Blocked by
-resources", "Out of bounds") sourced from `EIWorld.placement_reason` via `EIPlacement.reason`.
+**Construction is builder-driven** (no autobuild). A placed building starts as a **translucent ghost
+at 1 HP**; every unit (villager / fighter / hero, no cap) told to build it adds **1 progress/sec**.
+As progress climbs, the model **wipes up from the ground** (an inline construction shader) with a
+**% label**, and its HP scales from 1 → full. Per-building labour cost (`EIBuildingDef.build_cost`):
+command center 100, barracks 30, outpost 25, camp 20, farm 18, tent 15. Damaged buildings fade under
+a **black overlay** (0 → 80 % opacity as HP drops). Research a gear node now takes **20 s**.
 
-**Garrison command:** select a fighter (or villager) and right-click a friendly outpost (or farm) to
-garrison it.
+Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`): a translucent model follows the
+cursor, left-click commits if resources allow (and the selected units are sent to build it),
+right-click cancels. An invalid (red) ghost shows a cursor-following **reason** ("Insufficient
+resources", "Cannot build on water", **"Cannot build in fog"** — you must have vision to place,
+"Too close to a building", "Blocked by resources", "Out of bounds"). Rocks/ore block placement;
+trees/bushes don't (they're cleared under the footprint).
+
+**Garrison command:** select a unit and right-click a friendly outpost/farm — the unit **walks in**
+and garrisons only once it's **inside** the building (no teleport). **Left-click any friendly
+building** to open its popup: garrison buildings show **portrait thumbnails (card art) of the
+garrisoned units — click one to release it**; a barracks shows its three Odd-minion summon entries +
+the upgrade button; the command center shows Spawn Villager.
 
 ## Civilization levels (rarity tiers)
 
@@ -221,6 +234,7 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
 - `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost fires.
+- `EIRadialProgress` (`scripts/world/`) — billboarded circular progress bar (the farm harvest timer).
 - `EIFogOfWar` (`scripts/world/`) — vision texture + conforming fog overlay + visibility queries.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps
   (migrate to `.tres` later, exactly like `td_level_library.gd`).
@@ -231,7 +245,10 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   (`tower_defense_constants.gd` sibling).
 - Pathfinding is simple steering (no baked NavMesh — the editor isn't available to bake one);
   upgrade to `NavigationServer3D` later.
-- Authored per-faction starting rosters, richer AI (the AI does not yet build/use camps, outposts,
-  or farms), formations, multiplayer.
-- Performance pass with Pause → Measure Scene Costs once the scene ships real scatter.
+- Authored per-faction starting rosters, richer AI (the AI uses its starting barracks but does not
+  yet build camps, outposts, or farms), formations, multiplayer.
+- Performance pass with Pause → Measure Scene Costs. The 100×-denser forests are individual
+  distance-culled nodes; instantiating ~12 000 trees costs a short load hitch and the on-screen
+  count is bounded by `TREE_CULL_DISTANCE`. A `MultiMeshInstance3D` for the trees is the proper
+  long-term fix (one draw call for the whole forest).
 </content>

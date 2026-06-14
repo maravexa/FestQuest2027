@@ -1,12 +1,14 @@
-## EIBuilding — a placed RTS building (command center, camp, or tent) in the 3D world.
+## EIBuilding — a placed RTS building (command center, barracks, camp, outpost, farm, tent) in the
+## 3D world.
 ##
-## Handles construction progress, HP, and (for the command center) a production queue that spawns
-## villagers and fighters. Resource camps are passive drop-off points; tents/HQ contribute to the
-## population cap when finished. Like EIUnit, it talks to the match via a `world` reference.
+## Construction is driven by UNITS, not a timer: a freshly placed building is a translucent ghost at
+## 1 HP and 0 progress; every unit told to build it adds 1 progress/sec (no builder cap). As progress
+## rises the model "loads up from the ground" (a wipe reveal) and its HP climbs in proportion until,
+## at full progress, it solidifies at full HP. Damaged buildings darken under a black overlay. The
+## command center / barracks run a production queue (villagers / fighters); farms harvest food on a
+## slow 60 s cycle shown by a circular timer; outposts fire per garrisoned fighter.
 class_name EIBuilding
 extends Node3D
-
-const CONSTRUCT_ALPHA: float = 0.45
 
 var def: EIBuildingDef = null
 var faction: int = 0
@@ -15,8 +17,16 @@ var world = null  # EIWorld
 
 var max_hp: int = 400
 var current_hp: int = 400
+## Accumulated unrepaired damage; current HP = (progress-scaled ceiling) − this.
+var _damage: int = 0
+
 var under_construction: bool = true
-var build_remaining: float = 0.0
+## Labour required to finish; build_progress climbs toward it at 1/sec per builder.
+var build_cost: float = 20.0
+var build_progress: float = 0.0
+
+## Upgrade level (barracks 1→3; everything else stays 1).
+var level: int = 1
 
 ## Production queue entries: {card: CardDefinition, time: float, pop: int}
 var _queue: Array[Dictionary] = []
@@ -26,12 +36,21 @@ var rally_point: Vector3 = Vector3.ZERO
 
 ## Units garrisoned inside (outpost = fighters, farm = villagers).
 var garrisoned: Array = []
-## Fractional shot/food accumulators (production scales with garrison count).
+## Fractional shot accumulator (outpost fire scales with garrison count).
 var _fire_accum: float = 0.0
-var _food_accum: float = 0.0
+## Farm harvest timer (0 → harvest_interval), advanced only while villagers are garrisoned.
+var _food_cycle: float = 0.0
 
 var selected: bool = false
 var _model: Node3D = null
+var _model_height: float = 2.0
+var _body: MeshInstance3D = null
+var _outline: MeshInstance3D = null
+var _orig_body_mat: Material = null
+var _construct_mat: ShaderMaterial = null
+var _build_label: Label3D = null
+var _damage_overlay: MeshInstance3D = null
+var _farm_progress = null  # EIRadialProgress (created lazily for farms)
 var _select_ring: MeshInstance3D = null
 
 
@@ -41,26 +60,39 @@ func setup(building_def: EIBuildingDef, faction_id: int, player_owned: bool, wor
 	is_player = player_owned
 	world = world_ref
 	max_hp = building_def.hp
-	current_hp = max_hp if instant else maxi(int(max_hp * 0.1), 1)
+	build_cost = maxf(building_def.build_cost, 0.0)
+	level = 1
+	_damage = 0
 	under_construction = not instant
-	build_remaining = 0.0 if instant else building_def.build_time
+	build_progress = build_cost if instant else 0.0
 	rally_point = global_position
 	_build_visual()
-	if not under_construction:
+	_apply_hp()  # 1 HP at progress 0 → full HP when complete
+	if under_construction:
+		_begin_construction_visual()
+	else:
 		_apply_finished()
 
+
+# ---------------------------------------------------------------------------
+# Visual
+# ---------------------------------------------------------------------------
 
 func _build_visual() -> void:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5))
 	var edge: Color = Color(0.85, 0.85, 0.85)
 	var size: float = def.footprint
-	var height: float = def.model_height if def.model_height > 0.0 else size * 1.2
-	_model = UnitModelFactory.build_primitive(def.model_shape, fill, edge, height, size)
+	_model_height = def.model_height if def.model_height > 0.0 else size * 1.2
+	_model = UnitModelFactory.build_primitive(def.model_shape, fill, edge, _model_height, size)
 	add_child(_model)
+	_body = _model.get_node_or_null("Body") as MeshInstance3D
+	_outline = _model.get_node_or_null("Outline") as MeshInstance3D
+	if _body != null:
+		_orig_body_mat = _body.material_override
+	_build_damage_overlay()
 	_select_ring = _make_select_ring(size + 0.4)
 	add_child(_select_ring)
 	_select_ring.visible = false
-	_apply_construction_look()
 
 
 func _make_select_ring(radius: float) -> MeshInstance3D:
@@ -79,19 +111,21 @@ func _make_select_ring(radius: float) -> MeshInstance3D:
 	return mi
 
 
-func _apply_construction_look() -> void:
-	if _model == null:
+## A black, slightly-inflated copy of the body that fades in as the building loses HP (max 80%).
+func _build_damage_overlay() -> void:
+	if _body == null or _body.mesh == null:
 		return
-	var alpha: float = CONSTRUCT_ALPHA if under_construction else 1.0
-	for child in _model.get_children():
-		if child is MeshInstance3D and child.material_override is StandardMaterial3D:
-			var mat: StandardMaterial3D = child.material_override
-			if under_construction:
-				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				mat.albedo_color.a = alpha
-			else:
-				mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-				mat.albedo_color.a = 1.0
+	_damage_overlay = MeshInstance3D.new()
+	_damage_overlay.mesh = _body.mesh
+	_damage_overlay.position = _body.position
+	_damage_overlay.scale = Vector3.ONE * 1.04
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_damage_overlay.material_override = mat
+	_model.add_child(_damage_overlay)
+	_damage_overlay.visible = false
 
 
 func set_selected(v: bool) -> void:
@@ -100,14 +134,143 @@ func set_selected(v: bool) -> void:
 		_select_ring.visible = v
 
 
+# ---------------------------------------------------------------------------
+# Construction (builder-driven; the building never advances itself)
+# ---------------------------------------------------------------------------
+
+## 0 → 1 fraction of construction completed.
+func build_fraction() -> float:
+	return 1.0 if build_cost <= 0.0 else clampf(build_progress / build_cost, 0.0, 1.0)
+
+
+## Add construction labour (called once/frame by each builder; amount = delta → 1/sec per builder).
+func add_build_progress(amount: float) -> void:
+	if not under_construction:
+		return
+	build_progress = minf(build_progress + maxf(amount, 0.0), build_cost)
+	_apply_hp()
+	if current_hp <= 0:
+		_die()
+		return
+	_update_construction_visual()
+	if build_progress >= build_cost:
+		_finish_construction()
+
+
+func _begin_construction_visual() -> void:
+	if _body != null:
+		_construct_mat = _make_construction_material()
+		_body.material_override = _construct_mat
+	if _outline != null:
+		_outline.visible = false
+	if _damage_overlay != null:
+		_damage_overlay.visible = false
+	_build_label = Label3D.new()
+	_build_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_build_label.font_size = 40
+	_build_label.outline_size = 10
+	_build_label.modulate = Color(0.85, 0.95, 1.0)
+	_build_label.fixed_size = true
+	_build_label.no_depth_test = true
+	_build_label.position = Vector3(0.0, _model_height + 1.4, 0.0)
+	add_child(_build_label)
+	_update_construction_visual()
+
+
+func _update_construction_visual() -> void:
+	var frac: float = build_fraction()
+	if _construct_mat != null:
+		_construct_mat.set_shader_parameter("progress", frac)
+	if _build_label != null:
+		_build_label.text = "%d%%" % int(round(frac * 100.0))
+
+
+func _finish_construction() -> void:
+	under_construction = false
+	build_progress = build_cost
+	if _body != null:
+		_body.material_override = _orig_body_mat
+	if _outline != null:
+		_outline.visible = true
+	if _build_label != null:
+		_build_label.queue_free()
+		_build_label = null
+	_construct_mat = null
+	_apply_hp()
+	_apply_finished()
+
+
+func _make_construction_material() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = _CONSTRUCT_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("fill_color", Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5)))
+	mat.set_shader_parameter("progress", 0.0)
+	mat.set_shader_parameter("half_height", maxf(_model_height * 0.5, 0.01))
+	mat.set_shader_parameter("ghost_alpha", 0.28)
+	return mat
+
+
+# A ground-up "wipe" reveal: fragments below progress*height are solid; above, a faint ghost.
+const _CONSTRUCT_SHADER := """shader_type spatial;
+render_mode cull_back, depth_draw_opaque;
+
+uniform vec4 fill_color : source_color = vec4(0.5, 0.5, 0.5, 1.0);
+uniform float progress = 0.0;
+uniform float half_height = 1.0;
+uniform float ghost_alpha = 0.28;
+
+varying float v_y;
+
+void vertex() {
+	v_y = VERTEX.y;
+}
+
+void fragment() {
+	float t = clamp((v_y + half_height) / max(2.0 * half_height, 0.0001), 0.0, 1.0);
+	ALBEDO = fill_color.rgb;
+	ROUGHNESS = 0.9;
+	ALPHA = (t <= progress) ? 1.0 : ghost_alpha;
+}
+"""
+
+
+# ---------------------------------------------------------------------------
+# HP (scales with build progress; damage tracked separately so building repairs it forward)
+# ---------------------------------------------------------------------------
+
+func _apply_hp() -> void:
+	var ceiling: int = max_hp if not under_construction else maxi(1, int(round(float(max_hp) * build_fraction())))
+	current_hp = ceiling - _damage
+	_update_damage_overlay()
+
+
 func is_alive() -> bool:
 	return current_hp > 0
 
 
 func take_hit(dmg: int, _attacker = null) -> void:
-	current_hp -= maxi(dmg, 0)
+	_damage += maxi(dmg, 0)
+	_apply_hp()
 	if current_hp <= 0:
 		_die()
+
+
+## Fade the black overlay in with damage (0 at full HP → 0.8 alpha as it nears destruction). Hidden
+## during construction (the ghost/wipe visual owns the look then).
+func _update_damage_overlay() -> void:
+	if _damage_overlay == null:
+		return
+	if under_construction or max_hp <= 0:
+		_damage_overlay.visible = false
+		return
+	var dmg_frac: float = clampf(1.0 - float(maxi(current_hp, 0)) / float(max_hp), 0.0, 1.0)
+	var a: float = dmg_frac * 0.8
+	var mat := _damage_overlay.material_override as StandardMaterial3D
+	if mat != null:
+		mat.albedo_color = Color(0.0, 0.0, 0.0, a)
+	_damage_overlay.visible = a > 0.02
 
 
 func _die() -> void:
@@ -119,6 +282,32 @@ func _die() -> void:
 
 func is_command_center() -> bool:
 	return def != null and def.is_command_center
+
+
+func is_barracks() -> bool:
+	return def != null and def.is_barracks
+
+
+# ---------------------------------------------------------------------------
+# Upgrade (barracks levels)
+# ---------------------------------------------------------------------------
+
+func can_upgrade() -> bool:
+	return def != null and not under_construction and level < def.max_level
+
+
+func upgrade_cost() -> Dictionary:
+	if def == null:
+		return {}
+	return EILibrary.upgrade_cost(def.id, level)
+
+
+## Raise the building's level by one (caller spends the resources first). Returns true on success.
+func upgrade() -> bool:
+	if not can_upgrade():
+		return false
+	level += 1
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +340,7 @@ func can_garrison(unit) -> bool:
 		EIBuildingDef.Garrison.FIGHTER:
 			return unit.role != EIUnit.Role.VILLAGER  # fighters + heroes man an outpost
 		EIBuildingDef.Garrison.VILLAGER:
-			return unit.role == EIUnit.Role.VILLAGER   # villagers work a farm
+			return unit.role == EIUnit.Role.VILLAGER   # only villagers work a farm
 		_:
 			return false
 
@@ -162,6 +351,19 @@ func garrison(unit) -> bool:
 		return false
 	garrisoned.append(unit)
 	unit.enter_garrison(self)
+	return true
+
+
+## Release ONE garrisoned unit (player ungarrison from the building popup). Returns true on success.
+func release_unit(unit) -> bool:
+	var idx: int = garrisoned.find(unit)
+	if idx < 0:
+		return false
+	garrisoned.remove_at(idx)
+	if unit != null and is_instance_valid(unit):
+		var ang: float = randf() * TAU
+		var ring: float = def.footprint + 1.6
+		unit.leave_garrison(global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring))
 	return true
 
 
@@ -189,7 +391,7 @@ func _prune_garrison() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Production (command center)
+# Production (command center → villagers, barracks → fighters)
 # ---------------------------------------------------------------------------
 
 func enqueue(card: CardDefinition, build_time: float, pop: int) -> void:
@@ -215,22 +417,16 @@ func _advance_queue() -> void:
 
 func _process(delta: float) -> void:
 	if under_construction:
-		build_remaining -= delta
-		if build_remaining <= 0.0:
-			under_construction = false
-			current_hp = max_hp  # finished buildings come up to full health
-			_apply_construction_look()
-			_apply_finished()
-		return
+		return  # builders drive add_build_progress(); nothing auto-advances here
 
-	# Garrison output: outposts fire projectiles, farms produce food. Both scale with the count.
-	if def != null and def.garrison_kind != EIBuildingDef.Garrison.NONE and not garrisoned.is_empty():
+	# Garrison output: outposts fire projectiles, farms harvest food on a cycle.
+	if def != null and def.garrison_kind == EIBuildingDef.Garrison.FIGHTER:
+		if not garrisoned.is_empty():
+			_prune_garrison()
+			_tick_outpost_fire(delta)
+	elif def != null and def.garrison_kind == EIBuildingDef.Garrison.VILLAGER:
 		_prune_garrison()
-		match def.garrison_kind:
-			EIBuildingDef.Garrison.FIGHTER:
-				_tick_outpost_fire(delta)
-			EIBuildingDef.Garrison.VILLAGER:
-				_tick_farm_production(delta)
+		_tick_farm_production(delta)
 
 	if _queue.is_empty():
 		return
@@ -264,22 +460,42 @@ func _fire_one_projectile() -> bool:
 		return false
 	if world.has_method("spawn_projectile"):
 		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
-		var muzzle: Vector3 = global_position + Vector3(0.0, def.model_height if def.model_height > 0.0 else 2.0, 0.0)
+		var muzzle: Vector3 = global_position + Vector3(0.0, _model_height, 0.0)
 		world.spawn_projectile(muzzle, target, def.projectile_damage, color)
 	return true
 
 
-## Food/sec scales with the garrisoned villager count; deposited into the faction economy.
+## Farm: fill a 60 s timer (a circular bar over the farm) only while villagers are garrisoned, then
+## harvest food_per_harvest food PER garrisoned villager. The ring hides when the farm is empty.
 func _tick_farm_production(delta: float) -> void:
 	var count: int = garrisoned.size()
-	if count <= 0 or def.food_per_villager <= 0.0:
+	if count <= 0 or def.harvest_interval <= 0.0:
+		_update_farm_progress(0.0, false)
 		return
-	_food_accum += float(count) * def.food_per_villager * delta
-	if _food_accum >= 1.0:
-		var whole: int = int(floor(_food_accum))
-		_food_accum -= float(whole)
+	_food_cycle += delta
+	if _food_cycle >= def.harvest_interval:
+		_food_cycle = 0.0
+		var amount: int = def.food_per_harvest * count
 		if world != null and world.has_method("deposit"):
-			world.deposit(faction, EILibrary.ResourceKind.FOOD, whole)
+			world.deposit(faction, EILibrary.ResourceKind.FOOD, amount)
+		if world != null and world.has_method("spawn_floating_text"):
+			world.spawn_floating_text(global_position + Vector3(0.0, _model_height + 1.0, 0.0),
+				"+%d Food" % amount, EILibrary.RESOURCE_COLORS.get(EILibrary.ResourceKind.FOOD, Color.WHITE))
+	_update_farm_progress(_food_cycle / def.harvest_interval, true)
+
+
+func _update_farm_progress(frac: float, show: bool) -> void:
+	if def == null or def.harvest_interval <= 0.0:
+		return
+	if _farm_progress == null:
+		if not show:
+			return
+		_farm_progress = EIRadialProgress.new()
+		add_child(_farm_progress)
+		_farm_progress.position = Vector3(0.0, _model_height + 1.7, 0.0)
+	_farm_progress.set_visible_bar(show)
+	if show:
+		_farm_progress.set_progress(clampf(frac, 0.0, 1.0))
 
 
 func _spawn_produced(entry: Dictionary) -> void:

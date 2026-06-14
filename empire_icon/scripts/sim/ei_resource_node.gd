@@ -12,13 +12,26 @@ extends Node3D
 ## EILibrary.ResourceKind int.
 var resource_type: int = EILibrary.ResourceKind.WOOD
 var amount: float = 0.0
+## Flavor name for metal nodes ("Iron", "Copper", …); blank for the other kinds.
+var ore_name: String = ""
 
 ## Distance (world units) past which the prop stops rendering — keeps the much larger maps inside
-## the Compatibility-renderer draw-call budget (only props near the camera draw).
-const CULL_DISTANCE: float = 140.0
+## the Compatibility-renderer draw-call budget (only props near the camera draw). The fog-of-war
+## vision radius is only ~34 units, so culling well before that is invisible in play.
+const CULL_DISTANCE: float = 100.0
+## Tighter cull for the (very numerous, 100×-denser) lightweight trees so on-screen trunks stay
+## bounded; still far beyond the unit sight radius, so the active bubble is always fully treed.
+const TREE_CULL_DISTANCE: float = 70.0
+
+## Shared cached meshes/materials for the lightweight trees (one set for the whole match, not one
+## per tree) so 12 000+ forest nodes stay cheap on memory.
+static var _tree_trunk_mesh: Mesh = null
+static var _tree_foliage_mesh: Mesh = null
+static var _tree_trunk_mat: StandardMaterial3D = null
+static var _tree_foliage_mats: Dictionary = {}  # foliage Color (as int rgba) → StandardMaterial3D
 
 var _model: Node3D = null
-## Visual config from the map biome: {scene, rock, mineral_color, scale}. Empty → primitive.
+## Visual config from the map biome: {scene, rock, mineral_color, scale} or {tree, foliage_color}.
 var _visual_cfg: Dictionary = {}
 ## Transient harvest-highlight ring (built lazily on first flash) + its fade tween.
 var _highlight: MeshInstance3D = null
@@ -30,13 +43,92 @@ func setup(res: int, total: int, visual: Dictionary = {}) -> void:
 	resource_type = res
 	amount = float(total)
 	_visual_cfg = visual
+	ore_name = String(visual.get("ore_name", ""))
 	_build_visual()
 
 
 func _build_visual() -> void:
+	# Wood → lightweight built tree (sized by its yield); food/stone/metal → real prop; else primitive.
+	if bool(_visual_cfg.get("tree", false)):
+		_build_tree_visual()
+		return
 	if _build_prop_visual():
 		return
 	_build_primitive_visual()
+
+
+# ---------------------------------------------------------------------------
+# Lightweight tree (wood) — trunk + foliage built from shared cached meshes/materials. There are
+# thousands of trees per map, so nothing here may allocate per-tree mesh data.
+# ---------------------------------------------------------------------------
+
+func _build_tree_visual() -> void:
+	var root := Node3D.new()
+	var trunk := MeshInstance3D.new()
+	trunk.mesh = _shared_trunk_mesh()
+	trunk.material_override = _shared_trunk_mat()
+	trunk.position = Vector3(0.0, 1.1, 0.0)
+	trunk.visibility_range_end = TREE_CULL_DISTANCE
+	trunk.visibility_range_end_margin = 8.0
+	root.add_child(trunk)
+
+	var foliage := MeshInstance3D.new()
+	foliage.mesh = _shared_foliage_mesh()
+	foliage.material_override = _shared_foliage_mat(_visual_cfg.get("foliage_color", Color("#3E8F45")))
+	foliage.position = Vector3(0.0, 2.6, 0.0)
+	foliage.visibility_range_end = TREE_CULL_DISTANCE
+	foliage.visibility_range_end_margin = 8.0
+	root.add_child(foliage)
+
+	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
+	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
+		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
+	root.scale = Vector3.ONE * lerpf(0.75, 1.5, t)
+	root.rotation.y = randf() * TAU
+	add_child(root)
+	_model = root
+
+
+static func _shared_trunk_mesh() -> Mesh:
+	if _tree_trunk_mesh == null:
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.16
+		cyl.bottom_radius = 0.28
+		cyl.height = 2.2
+		cyl.radial_segments = 6
+		cyl.rings = 1
+		_tree_trunk_mesh = cyl
+	return _tree_trunk_mesh
+
+
+static func _shared_foliage_mesh() -> Mesh:
+	if _tree_foliage_mesh == null:
+		var sph := SphereMesh.new()
+		sph.radius = 1.25
+		sph.height = 2.6
+		sph.radial_segments = 8
+		sph.rings = 4
+		_tree_foliage_mesh = sph
+	return _tree_foliage_mesh
+
+
+static func _shared_trunk_mat() -> StandardMaterial3D:
+	if _tree_trunk_mat == null:
+		_tree_trunk_mat = StandardMaterial3D.new()
+		_tree_trunk_mat.albedo_color = Color("#5A4026")
+		_tree_trunk_mat.roughness = 1.0
+	return _tree_trunk_mat
+
+
+static func _shared_foliage_mat(color: Color) -> StandardMaterial3D:
+	var key: int = color.to_rgba32()
+	var mat: StandardMaterial3D = _tree_foliage_mats.get(key, null)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 1.0
+		_tree_foliage_mats[key] = mat
+	return mat
 
 
 ## Instantiates the biome's real overworld prop. Returns false (→ primitive fallback) if there is
@@ -121,8 +213,11 @@ func has_amount() -> bool:
 	return amount > 0.0
 
 
-## Display name of this resource (for hover previews + harvest popups).
+## Display name of this resource (for hover previews + harvest popups). Metal nodes read as their
+## specific ore ("Iron Ore", "Copper Ore", …) even though they all deposit Metal.
 func resource_name() -> String:
+	if resource_type == EILibrary.ResourceKind.METAL and ore_name != "":
+		return "%s Ore" % ore_name
 	return String(EILibrary.RESOURCE_NAMES.get(resource_type, "Resource"))
 
 

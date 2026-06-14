@@ -12,6 +12,7 @@ signal match_finished(map_id: StringName, won: bool)
 var config: Dictionary = {}
 var map: Dictionary = {}
 
+var _hud: Control = null
 var _vp_container: SubViewportContainer = null
 var _vp: SubViewport = null
 ## A plain full-rect STOP Control layered above the viewport but below the HUD; it catches all
@@ -33,7 +34,6 @@ var _tier_label: Label = null
 var _research_btn: Button = null
 var _levelup_btn: Button = null
 var _villager_btn: Button = null
-var _fighter_btn: Button = null
 var _ability_btns: Array[Button] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
@@ -46,6 +46,13 @@ var _hover_panel: PanelContainer = null
 var _hover_title: Label = null
 var _hover_body: Label = null
 var _hover_entity = null
+## Building command popup (garrison roster / barracks summon+upgrade / CC spawn), opened by
+## left-clicking a friendly building. _panel_sig caches its state so it only rebuilds on change.
+var _building_panel: PanelContainer = null
+var _panel_building = null  # EIBuilding
+var _panel_sig: String = ""
+## Cost-bearing buttons in the open panel, refreshed for affordability each tick: {button, cost}.
+var _panel_actions: Array = []
 ## Red placement-ghost error text ("Cannot build on water", "Insufficient resources", …).
 var _place_error: Label = null
 ## Last known world-mouse position (HUD space) for live hover/placement refresh between motion events.
@@ -137,6 +144,7 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(hud)
+	_hud = hud
 
 	# Top resource bar.
 	var top := HBoxContainer.new()
@@ -164,8 +172,8 @@ func _build_hud() -> void:
 
 	_villager_btn = _add_cost_button(cmd, "Spawn Villager", func() -> Dictionary: return EILibrary.VILLAGER_COST)
 	_villager_btn.pressed.connect(func(): _world.player_state().try_spawn_villager(); _refresh_hud())
-	_fighter_btn = _add_cost_button(cmd, "Recruit Fighter", func() -> Dictionary: return EILibrary.FIGHTER_COST)
-	_fighter_btn.pressed.connect(func(): _world.player_state().try_recruit_fighter(); _refresh_hud())
+	# Fighters are no longer recruited here — they're summoned at a barracks (click it). Villagers
+	# still come from the command center (this button), research + level-up stay civ-wide.
 	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"))
 	_research_btn.pressed.connect(_on_research_pressed)
 	_levelup_btn = _add_cost_button(cmd, "Level Up", Callable(self, "_current_levelup_cost"))
@@ -175,7 +183,7 @@ func _build_hud() -> void:
 	# per faction and filled in on the first refresh (after setup() builds the world).
 	var build := HBoxContainer.new()
 	build.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	build.position = Vector2(-330, -56)
+	build.position = Vector2(-390, -56)  # widened to center the six build buttons (added barracks)
 	build.add_theme_constant_override("separation", 6)
 	build.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(build)
@@ -335,9 +343,12 @@ func _refresh_hud() -> void:
 		for c in gear:
 			if st.civ.is_researched(c.id):
 				done += 1
-		_research_btn.text = "Research (%d/%d)" % [done, gear.size()]
-		_research_btn.disabled = done >= gear.size()
-		_fighter_btn.disabled = st.civ.current_tier < Constants.Rarity.ODD
+		if st.civ.is_researching():
+			_research_btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
+			_research_btn.disabled = true
+		else:
+			_research_btn.text = "Research (%d/%d)" % [done, gear.size()]
+			_research_btn.disabled = done >= gear.size()
 		if st.civ.leveling:
 			_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
 			_levelup_btn.disabled = true
@@ -409,6 +420,7 @@ func _arm_building(def: EIBuildingDef) -> void:
 	_targeter.cancel()
 	_selection.clear()
 	_hide_hover()
+	_close_building_panel()
 	_placement.arm(def, _world)
 	_flash("Placing %s — left-click to build, right-click to cancel" % EILibrary.display_name_for(def, _world.player_faction))
 
@@ -420,6 +432,7 @@ func _arm_ability(slot: int) -> void:
 	_placement.cancel()
 	_hide_place_error()
 	_hide_hover()
+	_close_building_panel()
 	var def := st.god.get_def(slot)
 	_targeter.arm(slot, def, _world)
 	_flash("%s armed — left-click to cast" % def.display_name)
@@ -477,16 +490,23 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 			elif _placement.is_armed():
 				_confirm_placement(camera, mouse_local)
 			else:
+				_close_building_panel()
 				_hide_hover()
 				_selection.begin(mouse_local)
 				_left_dragging = true
 		else:
 			if _left_dragging:
 				_selection.drag(mouse_local)
+				var was_click: bool = _selection.marquee_start.distance_to(_selection.marquee_end) <= EISelection.CLICK_THRESHOLD
 				_selection.finish(camera, _world.get_units(_world.player_faction))
 				_left_dragging = false
 				_marquee.active = false
 				_marquee.queue_redraw()
+				# A click that grabbed no unit but landed on a friendly building → open its popup.
+				if was_click and _selection.selected.is_empty():
+					var b = _pick_friendly_building(camera, mouse_local)
+					if b != null:
+						_open_building_panel(b)
 	elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		if _targeter.is_armed():
 			_targeter.cancel()
@@ -494,6 +514,7 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 			_placement.cancel()
 			_hide_place_error()
 		else:
+			_close_building_panel()
 			_issue_command(camera, mouse_local)
 
 
@@ -547,7 +568,8 @@ func _hover_pick(camera: Camera3D, mouse_local: Vector2):
 	candidates.append_array(_world.get_units(_world.player_faction))
 	candidates.append_array(_world.get_units(_world.enemy_faction))
 	candidates.append_array(_world.get_all_buildings())
-	candidates.append_array(_world.get_resource_nodes())
+	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
+	candidates.append_array(_world.nodes_near(_ground_at(camera, mouse_local), 6.0))
 	for c in candidates:
 		if not is_instance_valid(c) or not c.visible:
 			continue
@@ -628,10 +650,15 @@ func _confirm_placement(camera: Camera3D, mouse_local: Vector2) -> void:
 	if not _world.player_economy().spend(_placement.armed_def.cost):
 		_flash("Insufficient resources")
 		return
-	_world.place_building(_placement.armed_def, _world.player_faction, true, ground, false)
+	var b = _world.place_building(_placement.armed_def, _world.player_faction, true, ground, false)
+	# Send whatever workers you had selected to construct the ghost (it stays a ghost until built).
+	_selection.prune()
+	for u in _selection.selected:
+		if is_instance_valid(u):
+			u.command_build(b)
 	_placement.cancel()
 	_hide_place_error()
-	_flash("")
+	_flash("Building placed — selected units will construct it")
 	_refresh_hud()
 
 
@@ -663,8 +690,8 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			target.resource_name(), EILibrary.RESOURCE_COLORS.get(target.resource_type, Color.WHITE))
 
 	var idx: int = 0
-	var garrisoned_any: bool = false
-	var to_remove: Array = []
+	var garrison_any: bool = false
+	var build_any: bool = false
 	for u in _selection.selected:
 		if not is_instance_valid(u):
 			continue
@@ -672,13 +699,18 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			u.command_attack(target)
 		elif target is EIBuilding and target.faction != u.faction:
 			u.command_attack(target)
-		elif target is EIBuilding and target.faction == u.faction and target.garrison_kind() != EIBuildingDef.Garrison.NONE:
-			# Right-click a friendly outpost/farm → garrison (fighters man outposts, villagers farms).
-			if target.garrison(u):
-				to_remove.append(u)
-				garrisoned_any = true
+		elif target is EIBuilding and target.faction == u.faction:
+			if target.under_construction:
+				# Any unit can help build it (1 progress/sec each, no cap).
+				u.command_build(target)
+				build_any = true
+			elif target.garrison_kind() != EIBuildingDef.Garrison.NONE and target.can_garrison(u):
+				# Walk into the outpost/farm, then garrison on arrival (no teleport from afar).
+				u.command_garrison(target)
+				garrison_any = true
 			else:
-				u.command_move(target.global_position)
+				var boff := Vector3(float(idx % 4) * 1.2, 0.0, float(idx / 4) * 1.2)
+				u.command_move(target.global_position + boff)
 		elif target is EIResourceNode:
 			u.command_gather(target)
 		else:
@@ -687,10 +719,11 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			u.command_move(ground + off)
 		idx += 1
 
-	for u in to_remove:
-		_selection.selected.erase(u)
-	if garrisoned_any and target is EIBuilding:
-		_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.2, 0.0), "Garrisoned", Color(0.6, 1.0, 0.7))
+	if target is EIBuilding:
+		if build_any:
+			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Building", Color(0.7, 0.85, 1.0))
+		elif garrison_any:
+			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Garrisoning", Color(0.6, 1.0, 0.7))
 
 
 ## Project visible enemies/buildings/resource nodes to screen and return the nearest within a px
@@ -702,7 +735,8 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 	var candidates: Array = []
 	candidates.append_array(_world.get_units(_world.enemy_faction))
 	candidates.append_array(_world.get_all_buildings())
-	candidates.append_array(_world.get_resource_nodes())
+	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
+	candidates.append_array(_world.nodes_near(_ground_at(camera, mouse_local), 6.0))
 	for c in candidates:
 		if not is_instance_valid(c) or not c.visible:
 			continue
@@ -717,6 +751,275 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 			best_d = d
 			best = c
 	return best
+
+
+# ---------------------------------------------------------------------------
+# Building command popup (garrison roster / barracks summon+upgrade / CC spawn villager)
+# ---------------------------------------------------------------------------
+
+## Nearest visible FRIENDLY building to the cursor (within a generous px radius) — opens its popup.
+func _pick_friendly_building(camera: Camera3D, mouse_local: Vector2):
+	var best = null
+	var best_d: float = 50.0
+	for b in _world.get_all_buildings():
+		if not is_instance_valid(b) or not b.visible or b.faction != _world.player_faction:
+			continue
+		var wp: Vector3 = b.global_position + Vector3(0.0, 0.8, 0.0)
+		if camera.is_position_behind(wp):
+			continue
+		var d: float = camera.unproject_position(wp).distance_to(mouse_local)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
+
+
+func _open_building_panel(building) -> void:
+	_close_building_panel()
+	if building == null or not is_instance_valid(building) or _hud == null:
+		return
+	_panel_building = building
+	_building_panel = PanelContainer.new()
+	MenuStyle.apply_popup_panel(_building_panel)
+	_building_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud.add_child(_building_panel)
+	_panel_sig = ""  # force the first content build
+	_refresh_building_panel()
+
+
+func _close_building_panel() -> void:
+	if _building_panel != null and is_instance_valid(_building_panel):
+		_building_panel.queue_free()
+	_building_panel = null
+	_panel_building = null
+	_panel_sig = ""
+	_panel_actions.clear()
+
+
+## Captures the panel building's dynamic state so the content only rebuilds when something changes.
+func _panel_signature_for(b) -> String:
+	if b == null or not is_instance_valid(b):
+		return ""
+	var ids := PackedStringArray()
+	for u in b.garrisoned:
+		ids.append(str(u.get_instance_id()) if is_instance_valid(u) else "x")
+	return "%s|%d|%d|%s" % [str(b.under_construction), b.level, b.queue_size(), ",".join(ids)]
+
+
+func _refresh_building_panel() -> void:
+	var b = _panel_building
+	if b == null or not is_instance_valid(b) or not b.is_alive() or not b.visible \
+			or b.faction != _world.player_faction:
+		_close_building_panel()
+		return
+	var sig: String = _panel_signature_for(b)
+	if sig != _panel_sig:
+		_panel_sig = sig
+		_rebuild_building_panel_content()
+	# Live affordability on cost-bearing buttons.
+	var eco := _world.player_economy()
+	for a in _panel_actions:
+		var btn: BaseButton = a["button"]
+		if is_instance_valid(btn):
+			btn.disabled = eco == null or not eco.can_afford(a["cost"])
+	_position_building_panel(b)
+
+
+func _rebuild_building_panel_content() -> void:
+	if _building_panel == null:
+		return
+	_panel_actions.clear()
+	for child in _building_panel.get_children():
+		child.queue_free()
+	var b = _panel_building
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	vb.custom_minimum_size = Vector2(220, 0)
+	_building_panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = EILibrary.display_name_for(b.def, b.faction)
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	vb.add_child(title)
+
+	var hp := Label.new()
+	hp.text = "HP: %d/%d" % [maxi(b.current_hp, 0), b.max_hp]
+	hp.add_theme_font_size_override("font_size", 13)
+	hp.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	vb.add_child(hp)
+
+	if b.under_construction:
+		var c := Label.new()
+		c.text = "Under construction — %d%%" % int(round(b.build_fraction() * 100.0))
+		c.add_theme_font_size_override("font_size", 13)
+		c.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+		vb.add_child(c)
+		return
+
+	if b.is_command_center():
+		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, func():
+			_world.player_state().try_spawn_villager()
+			_refresh_hud())
+	elif b.is_barracks():
+		_build_barracks_panel(vb, b)
+	elif b.garrison_kind() != EIBuildingDef.Garrison.NONE:
+		_build_garrison_panel(vb, b)
+
+
+## Barracks: level + upgrade, then the three Odd-minion entries (level-gated).
+func _build_barracks_panel(vb: VBoxContainer, b) -> void:
+	var lvl := Label.new()
+	lvl.text = "Level %d / %d" % [b.level, b.def.max_level]
+	lvl.add_theme_font_size_override("font_size", 14)
+	lvl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	vb.add_child(lvl)
+
+	if b.can_upgrade():
+		_add_panel_action(vb, "Upgrade → Lv %d" % (b.level + 1), b.upgrade_cost(), func():
+			_world.player_state().try_upgrade_building(b)
+			_panel_sig = ""
+			_refresh_building_panel()
+			_refresh_hud())
+
+	var roster: Array = _world.player_state().barracks_units()
+	for i in range(roster.size()):
+		var card = roster[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		vb.add_child(row)
+		row.add_child(_make_art_rect(card, Vector2(60, 44)))
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(col)
+		var nm := Label.new()
+		nm.text = card.card_name if card != null else "Fighter"
+		nm.add_theme_font_size_override("font_size", 13)
+		col.add_child(nm)
+		if i < b.level:
+			_add_panel_action(col, "Summon", EILibrary.FIGHTER_COST, func():
+				_world.player_state().try_summon_fighter(card, b)
+				_refresh_hud())
+		else:
+			var locked := _make_button("Locked (Lv %d)" % (i + 1))
+			locked.custom_minimum_size = Vector2(160, 28)
+			locked.disabled = true
+			col.add_child(locked)
+
+
+## Garrison roster: a portrait per garrisoned unit (card art), click to ungarrison.
+func _build_garrison_panel(vb: VBoxContainer, b) -> void:
+	var cap := Label.new()
+	cap.text = "Garrison: %d/%d" % [b.garrison_count(), b.garrison_capacity()]
+	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	vb.add_child(cap)
+
+	if b.garrisoned.is_empty():
+		var none := Label.new()
+		none.text = "No units garrisoned"
+		none.add_theme_font_size_override("font_size", 13)
+		none.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		vb.add_child(none)
+		return
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	vb.add_child(grid)
+	for u in b.garrisoned:
+		if not is_instance_valid(u):
+			continue
+		var p := _make_garrison_portrait(u)
+		p.pressed.connect(_on_ungarrison.bind(b, u))
+		grid.add_child(p)
+
+	var hint := Label.new()
+	hint.text = "Click a portrait to release"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
+	vb.add_child(hint)
+
+
+func _on_ungarrison(building, unit) -> void:
+	if is_instance_valid(building):
+		building.release_unit(unit)
+	_panel_sig = ""  # membership changed → force a rebuild
+	_refresh_building_panel()
+	_refresh_hud()
+
+
+## A [button + cost caption] action registered for live affordability tinting.
+func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press: Callable) -> void:
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation", 0)
+	parent.add_child(entry)
+	var b := _make_button(text)
+	b.custom_minimum_size = Vector2(200, 30)
+	b.pressed.connect(on_press)
+	entry.add_child(b)
+	if not cost.is_empty():
+		var cl := _make_cost_label()
+		cl.text = EILibrary.format_cost(cost)
+		entry.add_child(cl)
+		_panel_actions.append({"button": b, "cost": cost})
+
+
+## A non-interactive card-art thumbnail (guild-color fallback when the card has no art).
+func _make_art_rect(card, size: Vector2) -> Control:
+	var tex: Texture2D = null
+	if card != null:
+		tex = CardDatabase.get_card_texture(card.id)
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.custom_minimum_size = size
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return tr
+	var cr := ColorRect.new()
+	cr.color = Constants.GUILD_FILL_COLORS.get(_world.player_faction, Color(0.4, 0.4, 0.45))
+	cr.custom_minimum_size = size
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return cr
+
+
+## A clickable portrait button (card art as icon) for a garrisoned unit; click → ungarrison.
+func _make_garrison_portrait(unit) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(72, 58)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.tooltip_text = "%s — click to release" % unit.display_name()
+	var card = unit.definition
+	var tex: Texture2D = CardDatabase.get_card_texture(card.id) if card != null else null
+	if tex != null:
+		b.icon = tex
+		b.expand_icon = true
+	else:
+		b.text = unit.display_name()
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 11)
+	return b
+
+
+func _position_building_panel(b) -> void:
+	if _building_panel == null:
+		return
+	_building_panel.reset_size()
+	var sz: Vector2 = _building_panel.size
+	var vp: Vector2 = get_viewport_rect().size
+	var p := Vector2(vp.x - sz.x - 16.0, 80.0)  # default: top-right
+	var cam: Camera3D = _rig.get_camera() if _rig != null else null
+	if cam != null:
+		var wp: Vector3 = b.global_position + Vector3(0.0, 1.0, 0.0)
+		if not cam.is_position_behind(wp):
+			p = cam.unproject_position(wp) + Vector2(22.0, -sz.y * 0.5)
+	p.x = clampf(p.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
+	p.y = clampf(p.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+	_building_panel.position = p
 
 
 # ---------------------------------------------------------------------------
@@ -745,6 +1048,10 @@ func _process(delta: float) -> void:
 		var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
 		_placement.update(_placement.ground_pos, afford)
 		_update_place_error(_last_mouse_local)
+
+	# Keep the building popup in sync (garrison roster / barracks level / production) + on-screen.
+	if _building_panel != null:
+		_refresh_building_panel()
 
 
 func _on_match_over(player_won: bool) -> void:
@@ -787,6 +1094,9 @@ func handle_back() -> bool:
 		_placement.cancel()
 		_hide_place_error()
 		_flash("")
+		return true
+	if _building_panel != null:
+		_close_building_panel()
 		return true
 	if _pause_overlay != null:
 		_resume_from_pause()
