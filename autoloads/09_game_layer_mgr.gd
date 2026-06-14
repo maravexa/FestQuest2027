@@ -30,6 +30,13 @@ var cyber_girl_visible: bool = false
 ## 1=Common, 2=Odd, 3=Rare, 4=Exotic.
 var decryption_level: int = 1
 
+## When a mini-game is launched standalone (straight from the title screen rather than pushed
+## onto the CyberGIRL stack), the layer stack stays empty for its whole lifetime, so the
+## mini-game's Exit (which calls pop_layer()) has no host to return to. The launcher sets this to
+## the scene the Exit should change back to; pop_layer() consumes it as a one-shot. Empty means no
+## standalone launch is in progress (the normal CyberGIRL-hosted flow).
+var standalone_return_scene: String = ""
+
 ## The overlay CanvasLayer instance (null when CyberGIRL is closed).
 var _cyber_girl_overlay: Node = null
 
@@ -136,6 +143,19 @@ func close_cyber_girl() -> void:
 	cyber_girl_closed.emit()
 
 # ---------------------------------------------------------------------------
+# Standalone launch (outside the CyberGIRL host)
+# ---------------------------------------------------------------------------
+
+## Launches a mini-game scene directly as the root scene — e.g. straight from the title screen,
+## bypassing the CyberGIRL overlay and its layer stack. The mini-game runs unmodified; its Exit
+## (pop_layer with an empty stack) returns to return_scene via pop_layer()'s standalone fallback.
+## Standalone scenes are not handed a context (setup() is only called for pushed layers), so they
+## fall back to their own default season filter — which is exactly the menu-launch behaviour.
+func launch_standalone(scene_path: String, return_scene: String) -> void:
+	standalone_return_scene = return_scene
+	get_tree().change_scene_to_file(scene_path)
+
+# ---------------------------------------------------------------------------
 # Layer stack management
 # ---------------------------------------------------------------------------
 
@@ -217,6 +237,15 @@ func push_layer(scene_path: String, context: Variant = null) -> void:
 ## Pops the top layer. Restores the previous layer or the CyberGIRL menu.
 func pop_layer() -> void:
 	if layer_stack.is_empty():
+		# Standalone launch (no CyberGIRL host): a mini-game opened directly from the title screen
+		# runs with an empty stack, so its Exit lands here. Return to the launching scene instead of
+		# warning. One-shot — cleared as it is consumed. Guarded on cyber_girl_visible so a genuine
+		# erroneous double-pop inside the CyberGIRL still surfaces as a warning.
+		if not standalone_return_scene.is_empty() and not cyber_girl_visible:
+			var return_scene: String = standalone_return_scene
+			standalone_return_scene = ""
+			get_tree().change_scene_to_file(return_scene)
+			return
 		push_warning("GameLayerMgr.pop_layer: stack is already empty")
 		return
 

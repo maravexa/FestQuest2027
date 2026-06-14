@@ -1,12 +1,21 @@
-## MainMenu — the game's title screen (run/main_scene). A standard RPG start menu: working
-## entries (Continue / Enter the Overworld / Procedural Map Test / Quit) plus greyed-out stubs
-## for features still under development. Buttons hand the chosen start mode to the overworld
-## scene through OverworldBootParams, since change_scene_to_file() takes no arguments.
+## MainMenu — the game's title screen (run/main_scene). A standard RPG start menu laid out in two
+## columns: the left column holds the Overworld entries (working ones — Continue / Enter the
+## Overworld / Procedural & Infinite Map Test / Quit — plus greyed-out stubs for features still
+## under development), and the right column holds the three mini-games and the Character Creator.
+## Overworld buttons hand the chosen start mode to the overworld scene through OverworldBootParams,
+## since change_scene_to_file() takes no arguments. Mini-game buttons launch each layer's main
+## scene standalone via GameLayerMgr.launch_standalone() so its Exit returns here.
 class_name MainMenu
 extends Control
 
 const OVERWORLD_SCENE: String = "res://ff27/scenes/overworld.tscn"
 const CHARACTER_CREATOR_SCENE: String = "res://ff27/scenes/character_creator.tscn"
+const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
+
+## The three mini-game layer entry scenes, launched standalone from the right column.
+const TCG_MAIN_SCENE: String = "res://icons_tcg/scenes/tcg_main.tscn"
+const TD_MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
+const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
 
 var _seed_input: LineEdit = null
 
@@ -27,21 +36,39 @@ func _build_ui() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
-	center.add_child(column)
+	var outer: VBoxContainer = VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	center.add_child(outer)
 
 	var title: Label = Label.new()
 	MenuStyle.style_heading(title, "FESTQUEST 2027", 72)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
-	column.add_child(title)
+	outer.add_child(title)
 
-	var subtitle: Label = Label.new()
-	MenuStyle.style_heading(subtitle, "— Overworld —", 22)
-	subtitle.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
-	column.add_child(subtitle)
+	outer.add_child(_make_spacer(16))
 
-	column.add_child(_make_spacer(24))
+	# Two columns: Overworld on the left, mini-games + Character Creator on the right.
+	var columns: HBoxContainer = HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 48)
+	columns.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(columns)
+
+	var left_column: VBoxContainer = VBoxContainer.new()
+	left_column.add_theme_constant_override("separation", 10)
+	columns.add_child(left_column)
+
+	var right_column: VBoxContainer = VBoxContainer.new()
+	right_column.add_theme_constant_override("separation", 10)
+	columns.add_child(right_column)
+
+	_build_left_column(left_column)
+	_build_right_column(right_column)
+
+
+## Left column — the Overworld entries plus under-development stubs and Quit.
+func _build_left_column(column: VBoxContainer) -> void:
+	column.add_child(_make_column_header("— Overworld —"))
+	column.add_child(_make_spacer(8))
 
 	var continue_btn: Button = _add_button(column, "Continue")
 	if FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
@@ -56,9 +83,6 @@ func _build_ui() -> void:
 	var overworld_btn: Button = _add_button(column, "Enter the Overworld")
 	MenuStyle.style_start_button(overworld_btn)
 	overworld_btn.pressed.connect(_on_enter_overworld_pressed)
-
-	var character_btn: Button = _add_button(column, "Character Creator")
-	character_btn.pressed.connect(_on_character_creator_pressed)
 
 	var procgen_btn: Button = _add_button(column, "Procedural Map Test")
 	procgen_btn.pressed.connect(_on_procedural_pressed)
@@ -76,6 +100,34 @@ func _build_ui() -> void:
 	var quit_btn: Button = _add_button(column, "Quit")
 	MenuStyle.style_exit_button(quit_btn)
 	quit_btn.pressed.connect(_on_quit_pressed)
+
+
+## Right column — the three mini-games (launched standalone) and the Character Creator.
+func _build_right_column(column: VBoxContainer) -> void:
+	column.add_child(_make_column_header("— Mini-Games —"))
+	column.add_child(_make_spacer(8))
+
+	var tcg_btn: Button = _add_button(column, "Icons & Minions")
+	tcg_btn.pressed.connect(_on_minigame_pressed.bind(TCG_MAIN_SCENE))
+
+	var td_btn: Button = _add_button(column, "Icons TD")
+	td_btn.pressed.connect(_on_minigame_pressed.bind(TD_MAIN_SCENE))
+
+	var empire_btn: Button = _add_button(column, "Empire Icon")
+	empire_btn.pressed.connect(_on_minigame_pressed.bind(EMPIRE_MAIN_SCENE))
+
+	column.add_child(_make_spacer(16))
+
+	var character_btn: Button = _add_button(column, "Character Creator")
+	character_btn.pressed.connect(_on_character_creator_pressed)
+
+
+## A column sub-heading styled like the old subtitle, centered above its buttons.
+func _make_column_header(text: String) -> Label:
+	var header: Label = Label.new()
+	MenuStyle.style_heading(header, text, 22)
+	header.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	return header
 
 
 func _add_button(parent: Control, text: String) -> Button:
@@ -146,6 +198,13 @@ func _on_enter_overworld_pressed() -> void:
 
 func _on_character_creator_pressed() -> void:
 	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+
+
+## Launches a mini-game layer's main scene standalone. GameLayerMgr remembers this title screen as
+## the return target, so the mini-game's Exit (GameLayerMgr.pop_layer() with an empty stack) brings
+## the player back here rather than warning about an empty stack.
+func _on_minigame_pressed(scene_path: String) -> void:
+	GameLayerMgr.launch_standalone(scene_path, MAIN_MENU_SCENE)
 
 
 func _on_procedural_pressed() -> void:
