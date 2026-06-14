@@ -13,20 +13,12 @@ const TAB_COUNT := 3
 const BOOT_DURATION := 0.8
 
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
-const FESTQUEST_MAIN_PATH: StringName = "res://festquest/scenes/festquest_main.tscn"
 
 ## Non-plugin layers that appear in the MiniGames panel until they migrate to the plugin API.
 ## Keys must match the layer_id strings passed to _launch_layer().
-const _NON_PLUGIN_LAYERS: Dictionary = {
-	"festquest": {
-		"display_name": "FestQuest 2D",
-		"description": "Side-scrolling JRPG",
-		"icon_hint": "RPG",
-		"enabled": true,
-	},
-	# IconsTD is a registered IMiniGame plugin (id "icons_td"), so it appears in the
-	# MiniGames panel via PluginLoader — it no longer needs a non-plugin fallback entry.
-}
+## (FestQuest 2D was removed from the mini-games menu; IconsTD and Empire Icon are registered
+## IMiniGame plugins, so they appear via PluginLoader and need no fallback entry here.)
+const _NON_PLUGIN_LAYERS: Dictionary = {}
 const InventoryScene: PackedScene      = preload("res://cyber_girl/scenes/inventory_panel.tscn")
 const SaveMenuScene: PackedScene       = preload("res://cyber_girl/save_menu/save_menu.tscn")
 const DataShardUIScene: PackedScene    = preload("res://cyber_girl/tabs/DataShardUI.tscn")
@@ -75,7 +67,6 @@ var _shader_map: Dictionary = {}
 
 const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
-	"festquest": "INITIALIZING NEURAL LINK...",
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
 	"datashard_detail": "DECRYPTING LORE FRAGMENTS...",
 	"save_menu": "ACCESSING SAVE ARCHIVE...",
@@ -226,14 +217,8 @@ func _launch_layer(layer_id: String) -> void:
 			ctx.launch_mode = "menu"
 			PluginLoader.start_game(sn_id, ctx)
 			return
-		match layer_id:
-			"festquest":
-				GameLayerMgr.push_layer(FESTQUEST_MAIN_PATH, {
-					"season_filter": [Constants.Season.S25],
-					"mode": "festquest",
-				})
-			_:
-				push_warning("CyberGirlMenu: unknown layer_id '%s'" % layer_id)
+		# Every mini-game is now a registered IMiniGame plugin; any other id is unexpected.
+		push_warning("CyberGirlMenu: unknown layer_id '%s'" % layer_id)
 	)
 
 

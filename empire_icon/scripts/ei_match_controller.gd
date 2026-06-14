@@ -14,6 +14,9 @@ var map: Dictionary = {}
 
 var _vp_container: SubViewportContainer = null
 var _vp: SubViewport = null
+## A plain full-rect STOP Control layered above the viewport but below the HUD; it catches all
+## world (map) mouse input via _gui_input. See _build_viewport for why _unhandled_input failed.
+var _input_catcher: Control = null
 var _world: EIWorld = null
 var _rig: RTSCameraRig = null
 var _marquee: EIMarqueeOverlay = null
@@ -34,6 +37,11 @@ var _fighter_btn: Button = null
 var _ability_btns: Array[Button] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
+## True once the match is decided (set when the end overlay is shown) so ESC at the end screen
+## returns to the menu with the correct result rather than reporting a fresh forfeit.
+var _ended_won: bool = false
+## The in-match pause menu (Resume / Exit Skirmish), shown on ESC. Non-null while paused.
+var _pause_overlay: Control = null
 var _hud_dirty_t: float = 0.0
 
 
@@ -51,7 +59,7 @@ func _ready() -> void:
 func _build_viewport() -> void:
 	_vp_container = SubViewportContainer.new()
 	_vp_container.stretch = true
-	_vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE  # world clicks go to _unhandled_input
+	_vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE  # rendering only; input is caught below
 	_vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_vp_container)
 
@@ -60,6 +68,21 @@ func _build_viewport() -> void:
 	_vp.handle_input_locally = false
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp_container.add_child(_vp)
+
+	# A plain Control on top of the viewport (and BELOW the HUD, which is added after this) catches
+	# every world click via _gui_input — the exact pattern TDField uses. The original code routed
+	# world input through _unhandled_input, but this match runs under EIMainController, a
+	# PanelContainer whose default STOP mouse_filter swallowed the click as GUI input before it could
+	# ever become "unhandled" — so map clicks never reached the controller (HUD buttons worked only
+	# because they are STOP Controls that handle their own clicks). A STOP catcher grabs the click
+	# deterministically, regardless of the nested-SubViewport input quirks; the HUD (IGNORE) and its
+	# buttons (STOP) sit above it, so buttons still win their own clicks and only true map clicks fall
+	# through to here.
+	_input_catcher = Control.new()
+	_input_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	_input_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_input_catcher.gui_input.connect(_on_world_gui_input)
+	add_child(_input_catcher)
 
 
 ## Called by EIMainController after instantiation (mirrors TD's battle setup contract).
@@ -274,22 +297,28 @@ func _flash(text: String) -> void:
 # Input
 # ---------------------------------------------------------------------------
 
+## Keyboard shortcuts only (god abilities 1–8). World mouse input is handled in
+## _on_world_gui_input on the STOP SubViewportContainer; ESC/back (cancel armed tool, then the
+## pause menu) flows through handle_back() from the CyberGIRL. The HUD ability buttons also arm
+## abilities, so they stay usable even where the hotkeys' unhandled-input path is unreliable.
 func _unhandled_input(event: InputEvent) -> void:
-	if _world == null or _end_overlay != null:
+	if _world == null or _end_overlay != null or _pause_overlay != null:
 		return
-	# God-ability hotkeys 1–8.
 	for i in range(EIGodAbilities.SLOT_COUNT):
 		if event.is_action_pressed("ei_ability_%d" % (i + 1)):
 			_arm_ability(i)
+			get_viewport().set_input_as_handled()
 			return
-	if event.is_action_pressed("ui_cancel"):
-		_placement.cancel()
-		_targeter.cancel()
-		return
 
+
+## World (map) mouse input, caught on the STOP SubViewportContainer (see _build_viewport) so the
+## parent PanelContainer can't swallow the click. Left/right click + wheel + motion behave exactly
+## as before — only the delivery path changed from _unhandled_input to this _gui_input handler.
+func _on_world_gui_input(event: InputEvent) -> void:
+	if _world == null or _rig == null or _end_overlay != null or _pause_overlay != null:
+		return
 	var camera := _rig.get_camera()
 	var mouse_local: Vector2 = _vp_container.get_local_mouse_position()
-
 	if event is InputEventMouseButton:
 		_handle_mouse_button(event, camera, mouse_local)
 	elif event is InputEventMouseMotion:
@@ -437,6 +466,7 @@ func _on_match_over(player_won: bool) -> void:
 
 
 func _show_end_overlay(player_won: bool) -> void:
+	_ended_won = player_won
 	_end_overlay = PanelContainer.new()
 	_end_overlay.set_anchors_preset(Control.PRESET_CENTER)
 	_end_overlay.position = Vector2(-160, -70)
@@ -453,16 +483,90 @@ func _show_end_overlay(player_won: bool) -> void:
 	add_child(_end_overlay)
 
 
-## Esc/back hook from the CyberGIRL — close any armed tool first, else surrender the match.
+## Esc/back hook from the CyberGIRL. A stray ESC must NOT drop the player out of the skirmish:
+## it closes an armed tool first, then toggles an in-match pause menu (Resume / Exit Skirmish).
+## Only the menu's Exit button (or ESC at the end-of-match screen) actually leaves the match.
 func handle_back() -> bool:
+	if _end_overlay != null:
+		# Match already decided — ESC returns to the Empire Icon menu, like the Return button.
+		match_finished.emit(StringName(map.get("id", &"")), _ended_won)
+		return true
 	if _targeter.is_armed():
 		_targeter.cancel()
+		_flash("")
 		return true
 	if _placement.is_armed():
 		_placement.cancel()
+		_flash("")
 		return true
-	if _end_overlay == null:
-		# Forfeit.
-		match_finished.emit(StringName(map.get("id", &"")), false)
-		return true
-	return false
+	if _pause_overlay != null:
+		_resume_from_pause()
+	else:
+		_show_pause_menu()
+	return true
+
+
+# ---------------------------------------------------------------------------
+# Pause menu (ESC during a live match)
+# ---------------------------------------------------------------------------
+
+func _show_pause_menu() -> void:
+	if _pause_overlay != null:
+		return
+	# Freeze the simulation while the menu is up (a true RTS pause). The camera rig and this
+	# controller live outside _world, so the menu stays responsive and the view still pans.
+	if _world != null:
+		_world.process_mode = Node.PROCESS_MODE_DISABLED
+
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_pause_overlay = overlay
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-170, -110)
+	panel.custom_minimum_size = Vector2(340, 220)
+	MenuStyle.apply_popup_panel(panel)
+	overlay.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+
+	var title := _make_label("PAUSED")
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	var resume := _make_menu_button("Resume")
+	resume.pressed.connect(_resume_from_pause)
+	vb.add_child(resume)
+
+	var exit := _make_menu_button("Exit Skirmish")
+	MenuStyle.style_exit_button(exit)
+	exit.pressed.connect(func(): match_finished.emit(StringName(map.get("id", &"")), false))
+	vb.add_child(exit)
+
+
+func _resume_from_pause() -> void:
+	if _pause_overlay == null:
+		return
+	_pause_overlay.queue_free()
+	_pause_overlay = null
+	if _world != null:
+		_world.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+func _make_menu_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	MenuStyle.style_menu_button(b, 24, 260, 48)
+	return b

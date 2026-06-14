@@ -1,8 +1,11 @@
-## EIResourceNode — a harvestable resource cluster (food bush, tree, stone, or ore) in the world.
+## EIResourceNode — a harvestable resource cluster (food bush, tree, stone, or ore vein) in the
+## world. Its visual is a REAL FF27 overworld prop (oak/pine/willow trees, plain bushes, faceted
+## rocks, gold-ore mineral rocks) chosen from the map's biome, swapped in for the old tinted
+## primitives. The sim role is unchanged — villagers chip away via harvest()/has_amount().
 ##
-## Bootstrap stand-in for the FF27 harvestable prop scenes: a tinted primitive that villagers
-## chip away at. (Follow-up: swap in RockHarvestable / OreVeinHarvestable / Tree/BushHarvestable
-## prop scenes — the gather seam here is just harvest()/has_amount().)
+## Only script-free decorative prop scenes are used (the berry/thorn bushes carry FF27 harvest
+## scripts that assume the overworld interaction system, so they're avoided here). If a prop scene
+## can't be loaded (e.g. ff27/ removed) the node falls back to the original tinted primitive.
 class_name EIResourceNode
 extends Node3D
 
@@ -10,16 +13,63 @@ extends Node3D
 var resource_type: int = EILibrary.ResourceKind.WOOD
 var amount: float = 0.0
 
-var _model: MeshInstance3D = null
+## Distance (world units) past which the prop stops rendering — keeps the much larger maps inside
+## the Compatibility-renderer draw-call budget (only props near the camera draw).
+const CULL_DISTANCE: float = 140.0
+
+var _model: Node3D = null
+## Visual config from the map biome: {scene, rock, mineral_color, scale}. Empty → primitive.
+var _visual_cfg: Dictionary = {}
 
 
-func setup(res: int, total: int) -> void:
+## res = EILibrary.ResourceKind; total = starting amount; visual = biome prop config (optional).
+func setup(res: int, total: int, visual: Dictionary = {}) -> void:
 	resource_type = res
 	amount = float(total)
+	_visual_cfg = visual
 	_build_visual()
 
 
 func _build_visual() -> void:
+	if _build_prop_visual():
+		return
+	_build_primitive_visual()
+
+
+## Instantiates the biome's real overworld prop. Returns false (→ primitive fallback) if there is
+## no scene configured or it can't be loaded.
+func _build_prop_visual() -> bool:
+	var scene_path: String = String(_visual_cfg.get("scene", ""))
+	if scene_path.is_empty():
+		return false
+	var packed: PackedScene = load(scene_path) as PackedScene
+	if packed == null:
+		return false
+	var inst: Node3D = packed.instantiate() as Node3D
+	if inst == null:
+		return false
+
+	# Rocks / ore veins ship with a placeholder body that RockMeshBuilder.dress swaps for a faceted
+	# boulder (and tints the ore blobs from mineral_color). dress() only reads these three keys, so
+	# we can hand it a config without going through SceneAssetRegistry.
+	if bool(_visual_cfg.get("rock", false)):
+		var entry: Dictionary = {RockMeshBuilder.ROCK_MESH_FLAG: true}
+		if _visual_cfg.has("mineral_color"):
+			entry["mineral_color"] = _visual_cfg["mineral_color"]
+		var variant: int = absi(int(global_position.x * 31.0 + global_position.z * 17.0))
+		RockMeshBuilder.dress(inst, entry, variant)
+
+	var scale: float = float(_visual_cfg.get("scale", 1.0))
+	inst.scale = Vector3.ONE * scale
+	inst.rotation.y = randf() * TAU
+	add_child(inst)
+	_apply_culling(inst)
+	_model = inst
+	return true
+
+
+## The original tinted primitive — kept as a graceful fallback when the prop scene is unavailable.
+func _build_primitive_visual() -> void:
 	var color: Color = EILibrary.RESOURCE_COLORS.get(resource_type, Color.GRAY)
 	var mesh: Mesh
 	match resource_type:
@@ -42,15 +92,26 @@ func _build_visual() -> void:
 			var box := BoxMesh.new()
 			box.size = Vector3(1.1, 0.9, 1.1)
 			mesh = box
-	_model = MeshInstance3D.new()
-	_model.mesh = mesh
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
 	var h: float = 1.2 if resource_type == EILibrary.ResourceKind.WOOD else 0.5
-	_model.position = Vector3(0.0, h, 0.0)
+	mi.position = Vector3(0.0, h, 0.0)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 1.0
-	_model.material_override = mat
-	add_child(_model)
+	mi.material_override = mat
+	mi.visibility_range_end = CULL_DISTANCE
+	add_child(mi)
+	_model = mi
+
+
+## Sets distance culling on every GeometryInstance3D under the prop so distant nodes don't draw.
+func _apply_culling(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).visibility_range_end = CULL_DISTANCE
+		(node as GeometryInstance3D).visibility_range_end_margin = 8.0
+	for child: Node in node.get_children():
+		_apply_culling(child)
 
 
 func has_amount() -> bool:
@@ -71,5 +132,5 @@ func harvest(want: float) -> float:
 func _deplete() -> void:
 	# Shrink the model to signal depletion, then remove.
 	if _model != null:
-		_model.scale = Vector3.ONE * 0.3
+		_model.scale *= 0.3
 	queue_free()

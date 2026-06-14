@@ -1,7 +1,9 @@
-## EIMainController — entry-point menu for Empire Icon, launched through the CyberGIRL.
-## Attached to empire_icon/scenes/ei_main.tscn. Mirrors TDMainController's back-navigation
-## contract: setup(context), GameLayerMgr.pop_layer() to leave, never queue_free()s itself.
-## UI is built in code (no editor available to author the .tscn safely).
+## EIMainController — entry-point menu for Empire Icon, launched through the CyberGIRL. Mirrors
+## TDMainController: a title screen (SKIRMISH / MODS / EXIT) with the shared UnifiedProfileBar on
+## top (doubloons + profile picture/banner + SHOP + a DECK button that opens the shared deck
+## builder, here limited to 4 Icons). SKIRMISH opens the faction/map setup; MODS opens the shared
+## Mods screen. Back-navigation contract: setup(context), GameLayerMgr.pop_layer() to leave, never
+## queue_free()s itself. UI is built in code (the .tscn is a bare PanelContainer).
 class_name EIMainController
 extends PanelContainer
 
@@ -21,13 +23,21 @@ var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
 
 var _menu: Control = null
+var _setup: Control = null
 var _faction_opt: OptionButton = null
 var _map_opt: OptionButton = null
+var _profile_bar: UnifiedProfileBar = null
+var _mods_instance: Control = null
 var _match_instance: Control = null
 
 
 func _ready() -> void:
-	_build_menu()
+	MenuStyle.apply_black_background(self)
+	_build_main_menu()
+	_build_setup_screen()
+	_setup.visible = false
+	_profile_bar = _make_profile_bar()
+	add_child(_profile_bar)
 
 
 func setup(ctx: Dictionary) -> void:
@@ -36,55 +46,117 @@ func setup(ctx: Dictionary) -> void:
 		season_filter = ctx["season_filter"]
 
 
-func _build_menu() -> void:
-	custom_minimum_size = Vector2(640, 480)
-	_menu = VBoxContainer.new()
-	_menu.set_anchors_preset(Control.PRESET_CENTER)
-	_menu.add_theme_constant_override("separation", 12)
-	add_child(_menu)
+## Builds the unified top bar wired to Empire Icon's deck (4 Icons) and an Icons-only shop.
+func _make_profile_bar() -> UnifiedProfileBar:
+	var bar := UnifiedProfileBar.new()
+	bar.shop_card_class = Constants.CardClass.ICON
+	bar.shop_seasons = season_filter
+	bar.deck_get = Callable(EmpireIconSaveManager, "get_hero_deck")
+	bar.deck_set = Callable(EmpireIconSaveManager, "set_hero_deck")
+	bar.deck_limit = EmpireIconSaveManager.HERO_DECK_SIZE
+	bar.deck_card_class = Constants.CardClass.ICON
+	bar.deck_seasons = season_filter
+	bar.deck_title = "HERO DECK"
+	return bar
+
+
+# ---------------------------------------------------------------------------
+# Main menu (SKIRMISH / MODS / EXIT)
+# ---------------------------------------------------------------------------
+
+func _build_main_menu() -> void:
+	var parts := _menu_frame()
+	_menu = parts[0]
+	var column: VBoxContainer = parts[1]
+
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(title_row)
+	var empire_word := Label.new()
+	MenuStyle.style_heading_word(empire_word, "EMPIRE", Color("#E0C341"), Color("#6B5A12"), 16, 108)
+	title_row.add_child(empire_word)
+	var icon_word := Label.new()
+	MenuStyle.style_heading_word(icon_word, "ICON", Color("#3FE0B0"), Color.WHITE, 16, 108)
+	title_row.add_child(icon_word)
+
+	var skirmish_btn := _menu_button("SKIRMISH")
+	skirmish_btn.pressed.connect(_show_setup)
+	column.add_child(skirmish_btn)
+
+	var mods_btn := _menu_button("MODS")
+	mods_btn.pressed.connect(_show_mods)
+	column.add_child(mods_btn)
+
+	var exit_btn := _menu_button("EXIT")
+	MenuStyle.style_exit_button(exit_btn)
+	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
+	column.add_child(exit_btn)
+
+	MenuStyle.normalize_button_fonts([skirmish_btn, mods_btn, exit_btn], 120, 16, 0.85)
+
+
+# ---------------------------------------------------------------------------
+# Skirmish setup (faction + map → Play)
+# ---------------------------------------------------------------------------
+
+func _build_setup_screen() -> void:
+	var parts := _menu_frame()
+	_setup = parts[0]
+	var column: VBoxContainer = parts[1]
 
 	var title := Label.new()
-	title.text = "EMPIRE ICON"
-	title.add_theme_font_size_override("font_size", 48)
-	title.add_theme_color_override("font_color", Color("#E0C341"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu.add_child(title)
+	MenuStyle.style_heading(title, "SKIRMISH", 72)
+	column.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "Season 25 RTS — command your guild as its deity"
+	subtitle.text = "Command your guild as its deity. Pick a faction and a map."
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu.add_child(subtitle)
+	subtitle.add_theme_font_size_override("font_size", 22)
+	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	column.add_child(subtitle)
 
-	# Faction picker.
-	_menu.add_child(_labeled_row("Faction", _make_faction_option()))
-	# Map picker.
-	_menu.add_child(_labeled_row("Map", _make_map_option()))
+	column.add_child(_labeled_row("Faction", _make_faction_option()))
+	column.add_child(_labeled_row("Map", _make_map_option()))
 
-	var play := _make_button("Play Skirmish")
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 24)
+	column.add_child(buttons)
+
+	var play := Button.new()
+	play.text = "PLAY"
+	MenuStyle.style_menu_button(play, 26, 240, 60)
+	MenuStyle.style_start_button(play)
 	play.pressed.connect(_on_play_pressed)
-	_menu.add_child(play)
-	var exit := _make_button("Exit")
-	exit.pressed.connect(func(): GameLayerMgr.pop_layer())
-	_menu.add_child(exit)
+	buttons.add_child(play)
+
+	var back := Button.new()
+	back.text = "BACK"
+	MenuStyle.style_menu_button(back, 26, 240, 60)
+	MenuStyle.style_back_button(back)
+	back.pressed.connect(_show_main)
+	buttons.add_child(back)
 
 
 func _labeled_row(text: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
 	var l := Label.new()
 	l.text = text
-	l.custom_minimum_size = Vector2(90, 0)
+	l.custom_minimum_size = Vector2(120, 0)
+	l.add_theme_font_size_override("font_size", 26)
+	l.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(l)
+	control.custom_minimum_size = Vector2(320, 44)
 	row.add_child(control)
 	return row
 
 
 func _make_faction_option() -> OptionButton:
 	_faction_opt = OptionButton.new()
-	_faction_opt.custom_minimum_size = Vector2(260, 0)
 	for guild: int in S25_GUILDS:
 		_faction_opt.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Guild %d" % guild), guild)
-	# Default to the saved faction if it's an S25 guild.
 	var saved: int = EmpireIconSaveManager.get_faction()
 	var idx: int = S25_GUILDS.find(saved)
 	_faction_opt.selected = maxi(idx, 0)
@@ -93,7 +165,6 @@ func _make_faction_option() -> OptionButton:
 
 func _make_map_option() -> OptionButton:
 	_map_opt = OptionButton.new()
-	_map_opt.custom_minimum_size = Vector2(260, 0)
 	var i: int = 0
 	for m: Dictionary in EILibrary.maps():
 		_map_opt.add_item(m.get("display_name", "Map"), i)
@@ -102,11 +173,38 @@ func _make_map_option() -> OptionButton:
 	return _map_opt
 
 
-func _make_button(text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(260, 40)
-	return b
+# ---------------------------------------------------------------------------
+# Screen switching
+# ---------------------------------------------------------------------------
+
+func _show_main() -> void:
+	_menu.visible = true
+	_setup.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = true
+
+
+func _show_setup() -> void:
+	_menu.visible = false
+	_setup.visible = true
+	if _profile_bar != null:
+		_profile_bar.visible = true
+
+
+func _show_mods() -> void:
+	_menu.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	_mods_instance = UnifiedMods.new()
+	add_child(_mods_instance)
+	_mods_instance.back_requested.connect(_on_mods_back)
+
+
+func _on_mods_back() -> void:
+	if _mods_instance != null:
+		_mods_instance.queue_free()
+		_mods_instance = null
+	_show_main()
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +222,7 @@ func _on_play_pressed() -> void:
 	var enemy_faction: int = enemy_pool[randi() % enemy_pool.size()]
 
 	var config := {
-		"map_id": m.get("id", &"ei_m1_twin_harbors"),
+		"map_id": m.get("id", &"ei_island_verdant"),
 		"player_faction": player_faction,
 		"enemy_faction": enemy_faction,
 		"hero_deck": _resolve_hero_deck(player_faction),
@@ -150,6 +248,9 @@ func _start_match(config: Dictionary) -> void:
 		push_warning("EIMainController: could not load ei_match.tscn")
 		return
 	_menu.visible = false
+	_setup.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
 	_match_instance = scene.instantiate()
 	add_child(_match_instance)
 	_match_instance.setup(config)
@@ -161,13 +262,73 @@ func _on_match_finished(map_id: StringName, won: bool) -> void:
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null
-	_menu.visible = true
+	_show_main()
 
 
-## Esc/back hook from the CyberGIRL.
+## Esc/back hook from the CyberGIRL. Drills out the deepest open screen first; returns false only at
+## the bare main menu so the CyberGIRL pops the whole Empire Icon layer.
 func handle_back() -> bool:
 	if _match_instance != null:
 		if _match_instance.has_method("handle_back"):
 			return _match_instance.handle_back()
 		return true
+	# Let ESC dismiss an open bar overlay (shop / deck builder / profile prefs) first.
+	if _profile_bar != null and _profile_bar.handle_back():
+		return true
+	if _mods_instance != null:
+		_on_mods_back()
+		return true
+	if _setup != null and _setup.visible:
+		_show_main()
+		return true
 	return false
+
+
+# ---------------------------------------------------------------------------
+# Layout helpers (mirror td_main.tscn's Frame → Row → ContentColumn shape)
+# ---------------------------------------------------------------------------
+
+## Builds a centered content column inside a margined frame. Returns [frame, column]: the frame
+## (MarginContainer) fills this PanelContainer and is the visibility toggle; the column holds content.
+func _menu_frame() -> Array:
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_constant_override("margin_left", 48)
+	frame.add_theme_constant_override("margin_right", 48)
+	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_bottom", 48)
+	add_child(frame)
+
+	var row := HBoxContainer.new()
+	frame.add_child(row)
+
+	var left_spacer := Control.new()
+	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_spacer.size_flags_stretch_ratio = 1.0
+	row.add_child(left_spacer)
+
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = 3.0
+	column.add_theme_constant_override("separation", 24)
+	row.add_child(column)
+
+	var right_spacer := Control.new()
+	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_spacer.size_flags_stretch_ratio = 1.0
+	row.add_child(right_spacer)
+
+	return [frame, column]
+
+
+func _menu_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	MenuStyle.style_menu_button(btn)
+	btn.size_flags_horizontal = Control.SIZE_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2.ZERO
+	btn.clip_text = true
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	return btn

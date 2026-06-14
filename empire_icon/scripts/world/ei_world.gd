@@ -25,6 +25,8 @@ var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
 var _terrain: EITerrain = null
+## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
+var _map_type: int = EITerrain.MapType.ISLAND
 var _over: bool = false
 
 
@@ -39,6 +41,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	if enemy_faction == player_faction:
 		enemy_faction = (player_faction + 3) % 6  # ensure a distinct S25 guild
 	_rng.seed = int(map.get("seed", 12345))
+	_map_type = int(map.get("map_type", EITerrain.MapType.ISLAND))
 
 	_content_root = Node3D.new()
 	_content_root.name = "Content"
@@ -81,7 +84,9 @@ func _build_environment() -> void:
 	e.ambient_light_energy = 1.0
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.6, 0.72, 0.9)
-	e.fog_density = 0.004
+	# Denser than the old small maps: on the 5×-larger field the resource props distance-cull at
+	# EIResourceNode.CULL_DISTANCE (~140 u), so the haze is tuned to swallow that cull edge.
+	e.fog_density = 0.008
 	env.environment = e
 	add_child(env)
 
@@ -122,7 +127,9 @@ func _spawn_resource_node(res: int, pos: Vector3) -> void:
 	var node := EIResourceNode.new()
 	_content_root.add_child(node)
 	node.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
-	node.setup(res, int(EILibrary.NODE_AMOUNT.get(res, 200)))
+	# Pick the biome's real overworld prop (oak/pine/willow, plain bush, rock, gold ore) for this kind.
+	var visual: Dictionary = EILibrary.resource_visual(_map_type, res, _rng)
+	node.setup(res, int(EILibrary.NODE_AMOUNT.get(res, 200)), visual)
 	node.tree_exited.connect(func(): _resource_nodes.erase(node))
 	_resource_nodes.append(node)
 
