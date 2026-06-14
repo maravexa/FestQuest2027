@@ -25,15 +25,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
 
-	if event.is_action_pressed("cybergirl_tab_left"):
-		_menu.slide_left()
-		get_viewport().set_input_as_handled()
+	# The triptych tab keys (Q / E) only navigate while the bare CyberGIRL menu is showing. When a
+	# child layer is pushed on top (e.g. the inventory loadout preview, where Q / E rotate the 3D
+	# model) the triptych is hidden — don't slide it underneath, and let the pushed layer own Q / E.
+	if _menu != null and _menu.visible:
+		if event.is_action_pressed("cybergirl_tab_left"):
+			_menu.slide_left()
+			get_viewport().set_input_as_handled()
+			return
+		elif event.is_action_pressed("cybergirl_tab_right"):
+			_menu.slide_right()
+			get_viewport().set_input_as_handled()
+			return
 
-	elif event.is_action_pressed("cybergirl_tab_right"):
-		_menu.slide_right()
-		get_viewport().set_input_as_handled()
-
-	elif event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel"):
 		_go_back_one_level()
 		get_viewport().set_input_as_handled()
 
