@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://jcmwcvdti12c"
-path="res://.godot/imported/cra_corsair_initiate.png-8244db8d82b2fc3cf6cd2d772bd3545c.ctex"
+path="res://.godot/imported/cra_corsair_initiate.png-88a842e51a3fd2d543254defa27d71b5.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/cra_corsair_initiate.png"
-dest_files=["res://.godot/imported/cra_corsair_initiate.png-8244db8d82b2fc3cf6cd2d772bd3545c.ctex"]
+dest_files=["res://.godot/imported/cra_corsair_initiate.png-88a842e51a3fd2d543254defa27d71b5.ctex"]
 
 [params]
 

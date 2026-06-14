@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bcg2xf0vf3sbt"
-path="res://.godot/imported/cra_storm_raider.png-fdcc37820712c7edbb5bb8a825890a19.ctex"
+path="res://.godot/imported/cra_storm_raider.png-a923cae6a6cefa263355d1e56f9f7918.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/cra_storm_raider.png"
-dest_files=["res://.godot/imported/cra_storm_raider.png-fdcc37820712c7edbb5bb8a825890a19.ctex"]
+dest_files=["res://.godot/imported/cra_storm_raider.png-a923cae6a6cefa263355d1e56f9f7918.ctex"]
 
 [params]
 

@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://djrpmf6udnf7q"
-path="res://.godot/imported/cra_ironhull_sentinel.png-354ef6b9e651c343fefe23a456bdcd77.ctex"
+path="res://.godot/imported/cra_ironhull_sentinel.png-a84ce5d38cc54ff89b60e976af9dd18a.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/cra_ironhull_sentinel.png"
-dest_files=["res://.godot/imported/cra_ironhull_sentinel.png-354ef6b9e651c343fefe23a456bdcd77.ctex"]
+dest_files=["res://.godot/imported/cra_ironhull_sentinel.png-a84ce5d38cc54ff89b60e976af9dd18a.ctex"]
 
 [params]
 
