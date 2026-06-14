@@ -211,7 +211,7 @@ the player cycle the ten roster characters with ◀ / ▶ or a numbered pick row
 (commit) or **Back** (discard).
 
 - **`CharacterRoster`** (`ff27/scripts/character_roster.gd`, pure data) is the catalogue of ten
-  characters. Each entry's `id` drives its model file name, `<id>.glb`, under
+  characters. Each entry's `file` key names its GLB (free-form, e.g. `Sci Fi Character.glb`) under
   `CharacterRoster.CHARACTER_DIR` = **`res://ff27/assets/characters/`** (a dedicated folder so
   character models are kept apart from prop/scenery art — see the README there). Optional per-entry
   `scale` / `y_offset` / `yaw_deg` keys (defaults: 1.0 / -0.9 / 0.0) place the GLB on the player
