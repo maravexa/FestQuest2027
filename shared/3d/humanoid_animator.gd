@@ -54,15 +54,32 @@ const NOMINAL_RUN_SPEED: float = 22.0
 const SPEED_SCALE_MIN: float = 0.7
 const SPEED_SCALE_MAX: float = 1.6
 
-## Optional supplemental animation-only .glb(s) on the SAME humanoid rig, merged into every
-## character's AnimationPlayer at attach time so their clips (jump / fall / crouch / swim / … which the
-## shipped 24-clip pack lacks) become available on every character with no per-character work. Drop a
-## download named to match one of these paths (see ff27/assets/characters/animations/README.md);
-## missing files are skipped silently. Clips must target the same bone names (Quaternius packs do) to
-## drive the character's skeleton; otherwise they merge but animate nothing.
+## Supplemental animation .glb(s) whose clips are merged into a character's AnimationPlayer at attach
+## time so the states the character's own baked clips lack (jump / fall / crouch / swim / sit / …)
+## light up with no per-character work. The list spans BOTH shipped rigs; the merge is rig-aware
+## (see `_merge_one` / `_rig_compatible`), so each character only absorbs the packs whose skeleton
+## matches its own — listing multiple rigs here is safe. Missing files are skipped silently.
 const SUPPLEMENTAL_ANIM_GLBS: Array[String] = [
+	# Optional zero-config drop-in on the shipped Quaternius "Ultimate Animated Characters" rig
+	# (see ff27/assets/characters/animations/README.md). Absent by default.
 	"res://ff27/assets/characters/animations/extra_animations.glb",
+	# Quaternius "Universal Animation Library" — full clip sets on the UE-Mannequin rig the Universal
+	# Base Characters use (root/pelvis/spine_01/…/thigh_l/calf_l/foot_l). These carry the locomotion
+	# + jump/fall/crouch/swim/sit/… those base characters (which ship with no baked clips) need.
+	"res://ff27/assets/characters/animations/UAL1_Standard.glb",
+	"res://ff27/assets/characters/animations/UAL2_Standard.glb",
+	# (UAL2_Mannequin_F.glb is a rig-reference mannequin carrying 0 clips — nothing to merge.)
 ]
+
+## Minimum fraction of a supplemental pack's bones that must exist on the target skeleton for its
+## clips to be merged. Same-rig packs score ~1.0; a different rig (e.g. UE-Mannequin clips against the
+## Quaternius rig) scores ~0 and is skipped, so a pack never merges clips that would animate nothing.
+const RIG_MATCH_THRESHOLD: float = 0.5
+
+## Session cache of each supplemental file's parsed contents, so a (possibly large, mesh-bearing)
+## .glb is instantiated at most once: path → { "bones": PackedStringArray, "clips": { name: Animation } }.
+## An empty Dictionary caches a missing / unusable file (negative result).
+static var _supp_cache: Dictionary = {}
 
 # ── Discovered model nodes ─────────────────────────────────────────────────────────────────────
 var _player: AnimationPlayer = null
@@ -92,14 +109,25 @@ static func attach(model_root: Node3D, overrides: Dictionary = {}) -> HumanoidAn
 	if model_root == null:
 		return null
 	var player: AnimationPlayer = _first_of_type(model_root, "AnimationPlayer") as AnimationPlayer
+	var skeleton: Skeleton3D = _first_of_type(model_root, "Skeleton3D") as Skeleton3D
+	# A character whose .glb ships no baked clips (e.g. the Universal Base Characters) imports with a
+	# Skeleton3D but NO AnimationPlayer — Godot's glTF importer only makes one when clips are present.
+	# Synthesise an empty player so the supplemental libraries below can drive the rig; with no
+	# skeleton either there is nothing to animate, so the caller falls back to the placeholder body.
 	if player == null:
-		return null
+		if skeleton == null:
+			return null
+		player = AnimationPlayer.new()
+		player.name = "AnimationPlayer"
+		model_root.add_child(player)
+		# Resolve bone-track paths relative to model_root (see _retarget_bone_tracks).
+		player.root_node = player.get_path_to(model_root)
 	var anim := HumanoidAnimator.new()
 	anim.name = "HumanoidAnimator"
 	anim._player = player
-	anim._skeleton = _first_of_type(model_root, "Skeleton3D") as Skeleton3D
-	# Merge any supplemental animation libraries (extra clips on the SAME rig) BEFORE resolving the
-	# clip map, so jump/fall/crouch/swim/… map immediately when the download is present.
+	anim._skeleton = skeleton
+	# Merge any supplemental animation libraries (extra clips on a MATCHING rig) BEFORE resolving the
+	# clip map, so jump/fall/crouch/swim/… map immediately when a compatible pack is present.
 	for extra_path: String in SUPPLEMENTAL_ANIM_GLBS:
 		anim._merge_one(extra_path)
 	anim._clips = HumanoidClipMap.resolve(player, overrides)
@@ -274,7 +302,7 @@ func _force_loops() -> void:
 		HumanoidClipMap.RUN_BACK, HumanoidClipMap.STRAFE_L, HumanoidClipMap.STRAFE_R,
 		HumanoidClipMap.CROUCH_IDLE, HumanoidClipMap.CROUCH_WALK,
 		HumanoidClipMap.SWIM, HumanoidClipMap.SWIM_IDLE,
-		HumanoidClipMap.FALL, HumanoidClipMap.SIT,
+		HumanoidClipMap.JUMP, HumanoidClipMap.FALL, HumanoidClipMap.SIT,
 	]
 	var done: Dictionary = {}
 	for state: StringName in looping:
@@ -303,29 +331,129 @@ func add_animation_glb(path: String) -> int:
 
 
 ## Copies clips from the animation .glb at `path` into the default library WITHOUT re-resolving (the
-## caller batches that). Returns the count added; 0 when the file is missing or has no AnimationPlayer.
-## Names already present are skipped so the character's own baked clips always win.
+## caller batches that). Returns the count added; 0 when the file is missing, carries no clips, or
+## targets an incompatible rig. Names already present are skipped so the character's own baked clips
+## always win. A pack that carries its own skeleton must share this character's bone names (the rig
+## gate); a clip-only pack (no skeleton) is trusted. Merged clips are duplicated and their bone-track
+## paths retargeted onto THIS character's skeleton, so a pack imported standalone drives this rig.
 func _merge_one(path: String) -> int:
-	if not ResourceLoader.exists(path):
+	if not is_instance_valid(_player):
 		return 0
-	var packed: PackedScene = load(path) as PackedScene
-	if packed == null:
+	var entry: Dictionary = _load_supplemental(path)
+	if entry.is_empty():
 		return 0
-	var temp: Node = packed.instantiate()
-	var src: AnimationPlayer = _first_of_type(temp, "AnimationPlayer") as AnimationPlayer
+	# Rig gate: a pack that ships a skeleton must match this character's bone names. A clip-only pack
+	# (no skeleton to compare) can't be checked, so it's trusted — the documented same-rig contract.
+	var src_bones: PackedStringArray = entry.get("bones", PackedStringArray())
+	if src_bones.size() > 0 and not _rig_compatible(src_bones):
+		return 0
+	var lib: AnimationLibrary = _ensure_default_library()
+	var skel_rel: String = _skeleton_track_prefix()
+	var target_bones: Dictionary = _target_bone_set()
+	var clips: Dictionary = entry.get("clips", {})
 	var added: int = 0
-	if src != null:
-		var lib: AnimationLibrary = _ensure_default_library()
-		for clip_name in src.get_animation_list():
-			var key: StringName = StringName(clip_name)
-			if lib.has_animation(key):
-				continue
-			var anim: Animation = src.get_animation(clip_name)
-			if anim != null:
-				lib.add_animation(key, anim.duplicate())
-				added += 1
-	temp.free()
+	for clip_name: String in clips:
+		var key: StringName = StringName(clip_name)
+		if lib.has_animation(key):
+			continue
+		var src_anim: Animation = clips[clip_name]
+		if src_anim == null:
+			continue
+		var anim_copy: Animation = src_anim.duplicate(true)
+		if skel_rel != "" and not target_bones.is_empty():
+			_retarget_bone_tracks(anim_copy, skel_rel, target_bones)
+		lib.add_animation(key, anim_copy)
+		added += 1
 	return added
+
+
+## Loads + parses a supplemental .glb once and caches the result for the session: its skeleton bone
+## names and a name→Animation map. Heavy (mesh-bearing) packs are instantiated at most once total.
+## Returns {} for a missing/unloadable file or one with no clips (cached as a negative result).
+static func _load_supplemental(path: String) -> Dictionary:
+	if _supp_cache.has(path):
+		return _supp_cache[path]
+	var result: Dictionary = {}
+	if ResourceLoader.exists(path):
+		var packed: PackedScene = load(path) as PackedScene
+		if packed != null:
+			var temp: Node = packed.instantiate()
+			var src_player: AnimationPlayer = _first_of_type(temp, "AnimationPlayer") as AnimationPlayer
+			var src_skel: Skeleton3D = _first_of_type(temp, "Skeleton3D") as Skeleton3D
+			var bones := PackedStringArray()
+			if src_skel != null:
+				for i: int in src_skel.get_bone_count():
+					bones.append(src_skel.get_bone_name(i))
+			var clips: Dictionary = {}
+			if src_player != null:
+				for clip_name: String in src_player.get_animation_list():
+					var a: Animation = src_player.get_animation(clip_name)
+					if a != null:
+						# Duplicate so the cached copy outlives `temp` and stays pristine (each merge
+						# re-duplicates before retargeting).
+						clips[clip_name] = a.duplicate(true)
+			temp.free()
+			if not clips.is_empty():
+				result = {"bones": bones, "clips": clips}
+	_supp_cache[path] = result
+	return result
+
+
+## True when `src_bones` (a supplemental pack's skeleton) shares at least RIG_MATCH_THRESHOLD of its
+## bones with this character's skeleton — i.e. its clips can actually drive this rig.
+func _rig_compatible(src_bones: PackedStringArray) -> bool:
+	if _skeleton == null or src_bones.is_empty():
+		return false
+	var target: Dictionary = _target_bone_set()
+	if target.is_empty():
+		return false
+	var hits: int = 0
+	for b: String in src_bones:
+		if target.has(b):
+			hits += 1
+	return float(hits) / float(src_bones.size()) >= RIG_MATCH_THRESHOLD
+
+
+## This character's skeleton bone names as a set ({ name: true }), or {} when there is no skeleton.
+func _target_bone_set() -> Dictionary:
+	var out: Dictionary = {}
+	if _skeleton == null:
+		return out
+	for i: int in _skeleton.get_bone_count():
+		out[_skeleton.get_bone_name(i)] = true
+	return out
+
+
+## The path from the node the player's tracks are relative to (its `root_node`) down to the skeleton,
+## used to rebuild merged bone-track paths so they resolve on this character. "" when unavailable.
+func _skeleton_track_prefix() -> String:
+	if _skeleton == null or not is_instance_valid(_player):
+		return ""
+	var anchor: Node = _player.get_node_or_null(_player.root_node)
+	if anchor == null:
+		anchor = _player.get_parent()
+	if anchor == null:
+		return ""
+	return String(anchor.get_path_to(_skeleton))
+
+
+## Rewrites every 3D bone-transform track in `anim` to address THIS character's skeleton
+## (`skel_rel`:bone), so a clip authored against another instance of the same rig drives this one.
+## Non-bone transform tracks (no bone subname) and bones absent from this skeleton are left untouched.
+func _retarget_bone_tracks(anim: Animation, skel_rel: String, target_bones: Dictionary) -> void:
+	for ti: int in anim.get_track_count():
+		var ttype: int = anim.track_get_type(ti)
+		if ttype != Animation.TYPE_POSITION_3D and ttype != Animation.TYPE_ROTATION_3D \
+				and ttype != Animation.TYPE_SCALE_3D:
+			continue
+		var p: NodePath = anim.track_get_path(ti)
+		var sub_count: int = p.get_subname_count()
+		if sub_count < 1:
+			continue  # a plain Node3D transform track, not a bone track
+		var bone: String = p.get_subname(sub_count - 1)
+		if not target_bones.has(bone):
+			continue
+		anim.track_set_path(ti, NodePath(skel_rel + ":" + bone))
 
 
 ## The AnimationPlayer's default ("") library, creating and attaching an empty one when absent.

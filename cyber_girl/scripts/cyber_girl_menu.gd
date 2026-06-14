@@ -22,6 +22,7 @@ const _NON_PLUGIN_LAYERS: Dictionary = {}
 const InventoryScene: PackedScene      = preload("res://cyber_girl/scenes/inventory_panel.tscn")
 const SaveMenuScene: PackedScene       = preload("res://cyber_girl/save_menu/save_menu.tscn")
 const DataShardUIScene: PackedScene    = preload("res://cyber_girl/tabs/DataShardUI.tscn")
+const ModsScene: PackedScene           = preload("res://cyber_girl/scenes/mods_panel.tscn")
 
 ## Screen effect shaders.
 const _CleanDigitalShader: Shader = preload("res://cyber_girl/theme/shaders/clean_digital.gdshader")
@@ -69,6 +70,7 @@ const _BOOT_MESSAGES: Dictionary = {
 	"icons_tcg": "LOADING CARD DATABASE...",
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
 	"datashard_detail": "DECRYPTING LORE FRAGMENTS...",
+	"mods_detail": "SCANNING MOD REGISTRY...",
 	"save_menu": "ACCESSING SAVE ARCHIVE...",
 	"map_detail": "LOADING FESTIVAL GRID...",
 	"default": "BOOTING PROGRAM...",
@@ -232,6 +234,8 @@ func _open_detail(detail_id: String) -> void:
 			scene = SaveMenuScene
 		"datashard_detail":
 			scene = DataShardUIScene
+		"mods_detail":
+			scene = ModsScene
 		_:
 			push_warning("CyberGirlMenu: unknown detail_id '%s'" % detail_id)
 			return
@@ -429,6 +433,10 @@ func _populate_controls_panel() -> void:
 	var settings_item := _make_item("Settings", "Audio, display, controls", "G")
 	settings_item.pressed.connect(func() -> void: _open_detail("settings_detail"))
 	_controls_panel.add_child(settings_item)
+
+	var mods_item := _make_item("Mods", "Toggles & developer tools", "M")
+	mods_item.pressed.connect(func() -> void: _open_detail("mods_detail"))
+	_controls_panel.add_child(mods_item)
 
 	var power_item := _make_item("Power Off", "Exit to desktop", "X")
 	power_item.is_danger = true
