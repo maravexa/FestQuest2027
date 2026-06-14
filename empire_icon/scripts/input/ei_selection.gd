@@ -63,7 +63,7 @@ func _single_pick(camera: Camera3D, player_units: Array) -> void:
 	var best = null
 	var best_d: float = PICK_RADIUS
 	for u in player_units:
-		if not is_instance_valid(u) or not u.is_alive():
+		if not is_instance_valid(u) or not u.is_selectable():
 			continue
 		if camera.is_position_behind(u.global_position):
 			continue
@@ -82,7 +82,7 @@ func _box_pick(camera: Camera3D, player_units: Array) -> void:
 	var rect: Rect2 = get_marquee_rect()
 	var hits: Array = []
 	for u in player_units:
-		if not is_instance_valid(u) or not u.is_alive():
+		if not is_instance_valid(u) or not u.is_selectable():
 			continue
 		if camera.is_position_behind(u.global_position):
 			continue
@@ -93,10 +93,11 @@ func _box_pick(camera: Camera3D, player_units: Array) -> void:
 	_set_selection(hits)
 
 
-## Prune freed units from the selection (call when a selected unit may have died).
+## Prune freed/garrisoned units from the selection (call when a selected unit may have died or
+## entered a garrison — both make it unselectable).
 func prune() -> void:
 	var alive: Array = []
 	for u in selected:
-		if is_instance_valid(u) and u.is_alive():
+		if is_instance_valid(u) and u.is_selectable():
 			alive.append(u)
 	selected = alive

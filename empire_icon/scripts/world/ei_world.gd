@@ -17,6 +17,12 @@ var half_size: float = 60.0
 var player_faction: int = Constants.GuildFaction.IMPERIAL_LEGION
 var enemy_faction: int = Constants.GuildFaction.SHADOW_LEGION
 
+## Sight radii (world units) that reveal fog of war around friendly things.
+const VISION_UNIT: float = 22.0
+const VISION_HERO: float = 26.0
+const VISION_BUILDING: float = 26.0
+const VISION_HQ: float = 34.0
+
 var _rng := RandomNumberGenerator.new()
 var _units: Array[EIUnit] = []
 var _buildings: Array[EIBuilding] = []
@@ -25,6 +31,8 @@ var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
 var _terrain: EITerrain = null
+var _fog: EIFogOfWar = null
+var _fog_t: float = 0.0
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
 var _map_type: int = EITerrain.MapType.ISLAND
 var _over: bool = false
@@ -55,6 +63,11 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	_content_root.add_child(_terrain.build_terrain_mesh())
 	_content_root.add_child(_terrain.build_water())
 
+	# Fog of war: dark everywhere except around the player's own units and buildings.
+	_fog = EIFogOfWar.new()
+	_content_root.add_child(_fog)
+	_fog.configure(half_size, Callable(self, "get_height_at"))
+
 	# Bases on land near opposite corners (scan inward to the coast on islands).
 	var p_hq := _terrain.nearest_land(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72))
 	var e_hq := _terrain.nearest_land(Vector3(half_size * 0.72, 0.0, half_size * 0.72))
@@ -82,11 +95,9 @@ func _build_environment() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.55, 0.58, 0.62)
 	e.ambient_light_energy = 1.0
-	e.fog_enabled = true
-	e.fog_light_color = Color(0.6, 0.72, 0.9)
-	# Denser than the old small maps: on the 5×-larger field the resource props distance-cull at
-	# EIResourceNode.CULL_DISTANCE (~140 u), so the haze is tuned to swallow that cull edge.
-	e.fog_density = 0.008
+	# No atmospheric haze — visibility is governed by the fog-of-war overlay (EIFogOfWar) instead, so
+	# explored ground reads crisp and only the unseen map is dark.
+	e.fog_enabled = false
 	env.environment = e
 	add_child(env)
 
@@ -208,19 +219,25 @@ func in_bounds(pos: Vector3) -> bool:
 ## True if a building of the given footprint can be placed at pos (in-bounds and not overlapping
 ## an existing building or resource node).
 func can_place_building(pos: Vector3, footprint: float) -> bool:
+	return placement_reason(pos, footprint) == ""
+
+
+## "" if a building of the given footprint can be placed at pos, else a short reason why not
+## (drives the red placement-ghost error text).
+func placement_reason(pos: Vector3, footprint: float) -> String:
 	if not in_bounds(pos):
-		return false
+		return "Out of bounds"
 	if _terrain != null and not _terrain.is_land(pos.x, pos.z):
-		return false  # no building on water
+		return "Cannot build on water"
 	for b in _buildings:
 		if not is_instance_valid(b):
 			continue
 		if b.global_position.distance_to(pos) < (footprint + b.def.footprint):
-			return false
+			return "Too close to a building"
 	for n in _resource_nodes:
 		if is_instance_valid(n) and n.global_position.distance_to(pos) < footprint + 0.8:
-			return false
-	return true
+			return "Blocked by resources"
+	return ""
 
 
 func player_economy() -> EIEconomy:
@@ -300,13 +317,53 @@ func acquire_target(unit: EIUnit, radius: float):
 	var best = null
 	var best_d: float = radius
 	for u in _units:
-		if not is_instance_valid(u) or not u.is_alive() or u.faction == unit.faction:
+		if not is_instance_valid(u) or not u.is_targetable() or u.faction == unit.faction:
 			continue
 		var d: float = u.global_position.distance_to(unit.global_position)
 		if d < best_d:
 			best_d = d
 			best = u
 	return best
+
+
+## Nearest enemy unit to a world position within radius (used by garrisoned-outpost projectile fire).
+func acquire_enemy_unit(faction: int, from_pos: Vector3, radius: float):
+	var best = null
+	var best_d: float = radius
+	for u in _units:
+		if not is_instance_valid(u) or not u.is_targetable() or u.faction == faction:
+			continue
+		var d: float = u.global_position.distance_to(from_pos)
+		if d < best_d:
+			best_d = d
+			best = u
+	return best
+
+
+## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival.
+func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> void:
+	var p := EIProjectile.new()
+	_content_root.add_child(p)
+	p.global_position = from_pos
+	p.setup(target, damage, color)
+
+
+## Brief floating world text (resource name on harvest, garrison confirmation, etc.).
+func spawn_floating_text(pos: Vector3, text: String, color: Color = Color.WHITE) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.font_size = 28
+	lbl.outline_size = 8
+	lbl.modulate = color
+	lbl.fixed_size = true
+	lbl.no_depth_test = true
+	_content_root.add_child(lbl)
+	lbl.global_position = pos
+	var tw := lbl.create_tween()
+	tw.tween_property(lbl, "global_position", pos + Vector3(0.0, 2.2, 0.0), 0.9)
+	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.9)
+	tw.tween_callback(lbl.queue_free)
 
 
 func get_units(faction: int) -> Array:
@@ -446,3 +503,53 @@ func _process(delta: float) -> void:
 		fs.god.tick(delta)
 	if _ai != null:
 		_ai.tick(delta)
+	_fog_t -= delta
+	if _fog_t <= 0.0:
+		_fog_t = EIFogOfWar.UPDATE_INTERVAL
+		_update_fog()
+
+
+# ---------------------------------------------------------------------------
+# Fog of war
+# ---------------------------------------------------------------------------
+
+## Recompute vision from the player's units/buildings, then hide everything the player can't see:
+## enemy units (only while currently in sight), enemy buildings + resource nodes (until explored).
+func _update_fog() -> void:
+	if _fog == null:
+		return
+	var sources: Array = []
+	for u in _units:
+		if not is_instance_valid(u) or not u.is_alive() or u.faction != player_faction or u.garrisoned:
+			continue
+		var r: float = VISION_HERO if u.role == EIUnit.Role.HERO else VISION_UNIT
+		sources.append({"pos": u.global_position, "radius": r})
+	for b in _buildings:
+		if not is_instance_valid(b) or b.faction != player_faction:
+			continue
+		var br: float = VISION_HQ if b.is_command_center() else VISION_BUILDING
+		sources.append({"pos": b.global_position, "radius": br})
+	_fog.update_vision(sources)
+	_apply_fog_visibility()
+
+
+func _apply_fog_visibility() -> void:
+	for u in _units:
+		if not is_instance_valid(u) or u.faction == player_faction or u.garrisoned:
+			continue
+		u.visible = _fog.is_visible_now(u.global_position)
+	for b in _buildings:
+		if not is_instance_valid(b):
+			continue
+		if b.faction == player_faction:
+			b.visible = true
+		else:
+			b.visible = _fog.explored_at(b.global_position)  # AoE-style building memory
+	for n in _resource_nodes:
+		if is_instance_valid(n):
+			n.visible = _fog.explored_at(n.global_position)
+
+
+## Read-only fog accessor (the match controller uses it to filter hover/target picks).
+func fog() -> EIFogOfWar:
+	return _fog

@@ -118,6 +118,29 @@ static func range_for_attack_type(attack_type: int) -> float:
 # Buildings
 # ---------------------------------------------------------------------------
 
+## All four RTS resources — the single faction camp accepts every one of them.
+const ALL_RESOURCES: Array[int] = [ResourceKind.FOOD, ResourceKind.WOOD, ResourceKind.STONE, ResourceKind.METAL]
+
+## Per-faction camp names (one consolidated drop-off camp, themed per guild).
+const CAMP_NAMES: Dictionary = {
+	Constants.GuildFaction.IMPERIAL_LEGION: "Imperial Camp",
+	Constants.GuildFaction.MAGES_GUILD:     "Mage Camp",
+	Constants.GuildFaction.TRASHFIGHTERS:   "Recycler Camp",
+	Constants.GuildFaction.BARDS_COLLEGE:   "Bard Camp",
+	Constants.GuildFaction.GOURMET_GUILD:   "Gourmet Camp",
+	Constants.GuildFaction.SHADOW_LEGION:   "Bandit Camp",
+}
+
+## Per-faction outpost names (garrisons fighters; fires one projectile/sec per garrisoned fighter).
+const OUTPOST_NAMES: Dictionary = {
+	Constants.GuildFaction.IMPERIAL_LEGION: "Imperial Outpost",
+	Constants.GuildFaction.MAGES_GUILD:     "Mage Tower",
+	Constants.GuildFaction.TRASHFIGHTERS:   "Recycler Outpost",
+	Constants.GuildFaction.BARDS_COLLEGE:   "Firedancer Outpost",
+	Constants.GuildFaction.GOURMET_GUILD:   "Griller Outpost",
+	Constants.GuildFaction.SHADOW_LEGION:   "Pirate Outpost",
+}
+
 static func building_defs() -> Array[EIBuildingDef]:
 	var out: Array[EIBuildingDef] = []
 
@@ -133,39 +156,52 @@ static func building_defs() -> Array[EIBuildingDef]:
 	cc.is_command_center = true
 	out.append(cc)
 
-	var food := EIBuildingDef.new()
-	food.id = &"food_camp"
-	food.display_name = "Food Camp"
-	food.cost = {ResourceKind.WOOD: 100}
-	food.build_time = 10.0
-	food.footprint = 2.0
-	food.hp = 400
-	food.model_shape = 2
-	food.accepts_resources = [ResourceKind.FOOD]
-	out.append(food)
+	# One consolidated camp per faction (replaces the old food/logging/mining trio). Accepts ALL
+	# resources, exactly like the command center; its display name is themed per guild.
+	var camp := EIBuildingDef.new()
+	camp.id = &"camp"
+	camp.display_name = "Camp"
+	camp.cost = {ResourceKind.WOOD: 100}
+	camp.build_time = 10.0
+	camp.footprint = 2.0
+	camp.hp = 400
+	camp.model_shape = 2
+	camp.faction_named = true
+	camp.accepts_resources = [ResourceKind.FOOD, ResourceKind.WOOD, ResourceKind.STONE, ResourceKind.METAL]
+	out.append(camp)
 
-	var log := EIBuildingDef.new()
-	log.id = &"logging_camp"
-	log.display_name = "Logging Camp"
-	log.cost = {ResourceKind.WOOD: 100}
-	log.build_time = 10.0
-	log.footprint = 2.0
-	log.hp = 400
-	log.model_shape = 2
-	log.accepts_resources = [ResourceKind.WOOD]
-	out.append(log)
+	# Outpost — garrison up to five fighters; fires one ranged projectile/sec per garrisoned fighter.
+	var outpost := EIBuildingDef.new()
+	outpost.id = &"outpost"
+	outpost.display_name = "Outpost"
+	outpost.cost = {ResourceKind.WOOD: 120, ResourceKind.STONE: 100}
+	outpost.build_time = 14.0
+	outpost.footprint = 1.8
+	outpost.hp = 700
+	outpost.model_shape = 1  # CYLINDER (tower)
+	outpost.model_height = 1.8 * 2.6
+	outpost.faction_named = true
+	outpost.garrison_kind = EIBuildingDef.Garrison.FIGHTER
+	outpost.garrison_capacity = 5
+	outpost.attack_range = 12.0
+	outpost.projectile_damage = 9
+	outpost.fire_interval = 1.0
+	out.append(outpost)
 
-	# Stone and ore share one camp.
-	var mine := EIBuildingDef.new()
-	mine.id = &"mining_camp"
-	mine.display_name = "Mining Camp"
-	mine.cost = {ResourceKind.WOOD: 120}
-	mine.build_time = 12.0
-	mine.footprint = 2.0
-	mine.hp = 400
-	mine.model_shape = 2
-	mine.accepts_resources = [ResourceKind.STONE, ResourceKind.METAL]
-	out.append(mine)
+	# Farm — garrison up to five villagers; food/sec scales with the garrisoned villager count.
+	var farm := EIBuildingDef.new()
+	farm.id = &"farm"
+	farm.display_name = "Farm"
+	farm.cost = {ResourceKind.WOOD: 100, ResourceKind.STONE: 40}
+	farm.build_time = 10.0
+	farm.footprint = 2.2
+	farm.hp = 350
+	farm.model_shape = 2
+	farm.model_height = 2.2 * 0.6
+	farm.garrison_kind = EIBuildingDef.Garrison.VILLAGER
+	farm.garrison_capacity = 5
+	farm.food_per_villager = 3.0
+	out.append(farm)
 
 	var tent := EIBuildingDef.new()
 	tent.id = &"tent"
@@ -186,15 +222,28 @@ static func building_def(id: StringName) -> EIBuildingDef:
 			return d
 	return null
 
-## The drop-off camp building id that accepts a given resource.
-static func camp_for_resource(res: int) -> StringName:
-	match res:
-		ResourceKind.FOOD:
-			return &"food_camp"
-		ResourceKind.WOOD:
-			return &"logging_camp"
+## Faction-resolved display name for a building def (camps/outposts are themed per guild; everything
+## else uses the def's own display_name).
+static func display_name_for(def: EIBuildingDef, faction: int) -> String:
+	if def == null:
+		return ""
+	match def.id:
+		&"camp":
+			return String(CAMP_NAMES.get(faction, def.display_name))
+		&"outpost":
+			return String(OUTPOST_NAMES.get(faction, def.display_name))
 		_:
-			return &"mining_camp"  # stone + metal
+			return def.display_name
+
+## Human-readable resource cost, e.g. "60 Food, 20 Metal" (stable FOOD→WOOD→STONE→METAL order).
+static func format_cost(cost: Dictionary) -> String:
+	if cost == null or cost.is_empty():
+		return "Free"
+	var parts: PackedStringArray = PackedStringArray()
+	for res: int in ALL_RESOURCES:
+		if cost.has(res):
+			parts.append("%d %s" % [int(cost[res]), RESOURCE_NAMES.get(res, "?")])
+	return ", ".join(parts)
 
 # ---------------------------------------------------------------------------
 # Resource node scatter (per map)

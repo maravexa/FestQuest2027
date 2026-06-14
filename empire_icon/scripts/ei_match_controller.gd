@@ -37,6 +37,19 @@ var _fighter_btn: Button = null
 var _ability_btns: Array[Button] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
+## Cost labels under buttons, each {label: Label, cost: Callable() -> Dictionary} → text + afford tint.
+var _cost_rows: Array[Dictionary] = []
+## Build-bar entries {def: EIBuildingDef, button: Button} so faction-themed names refresh after setup.
+var _build_entries: Array[Dictionary] = []
+## Hover tooltip (unit / resource / building info under the cursor).
+var _hover_panel: PanelContainer = null
+var _hover_title: Label = null
+var _hover_body: Label = null
+var _hover_entity = null
+## Red placement-ghost error text ("Cannot build on water", "Insufficient resources", …).
+var _place_error: Label = null
+## Last known world-mouse position (HUD space) for live hover/placement refresh between motion events.
+var _last_mouse_local: Vector2 = Vector2.ZERO
 ## True once the match is decided (set when the end overlay is shown) so ESC at the end screen
 ## returns to the menu with the correct result rather than reporting a fresh forfeit.
 var _ended_won: bool = false
@@ -141,37 +154,45 @@ func _build_hud() -> void:
 	_tier_label = _make_label("Tier: Common")
 	top.add_child(_tier_label)
 
-	# Bottom-left command column.
+	# Bottom-left command column. Each entry is a button + a small cost label beneath it.
 	var cmd := VBoxContainer.new()
 	cmd.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	cmd.position = Vector2(14, -150)
-	cmd.add_theme_constant_override("separation", 4)
+	cmd.position = Vector2(14, -220)
+	cmd.add_theme_constant_override("separation", 6)
 	cmd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cmd)
-	_villager_btn = _make_button("Spawn Villager")
-	_villager_btn.pressed.connect(func(): _world.player_state().try_spawn_villager(); _refresh_hud())
-	cmd.add_child(_villager_btn)
-	_fighter_btn = _make_button("Recruit Fighter")
-	_fighter_btn.pressed.connect(func(): _world.player_state().try_recruit_fighter(); _refresh_hud())
-	cmd.add_child(_fighter_btn)
-	_research_btn = _make_button("Research")
-	_research_btn.pressed.connect(_on_research_pressed)
-	cmd.add_child(_research_btn)
-	_levelup_btn = _make_button("Level Up")
-	_levelup_btn.pressed.connect(func(): _world.player_state().try_start_level_up(); _refresh_hud())
-	cmd.add_child(_levelup_btn)
 
-	# Bottom-center build bar.
+	_villager_btn = _add_cost_button(cmd, "Spawn Villager", func() -> Dictionary: return EILibrary.VILLAGER_COST)
+	_villager_btn.pressed.connect(func(): _world.player_state().try_spawn_villager(); _refresh_hud())
+	_fighter_btn = _add_cost_button(cmd, "Recruit Fighter", func() -> Dictionary: return EILibrary.FIGHTER_COST)
+	_fighter_btn.pressed.connect(func(): _world.player_state().try_recruit_fighter(); _refresh_hud())
+	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"))
+	_research_btn.pressed.connect(_on_research_pressed)
+	_levelup_btn = _add_cost_button(cmd, "Level Up", Callable(self, "_current_levelup_cost"))
+	_levelup_btn.pressed.connect(func(): _world.player_state().try_start_level_up(); _refresh_hud())
+
+	# Bottom-center build bar. Each building is a button + cost label; camp/outpost names are themed
+	# per faction and filled in on the first refresh (after setup() builds the world).
 	var build := HBoxContainer.new()
 	build.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	build.position = Vector2(-260, -44)
-	build.add_theme_constant_override("separation", 4)
+	build.position = Vector2(-330, -56)
+	build.add_theme_constant_override("separation", 6)
 	build.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(build)
 	for def: EIBuildingDef in EILibrary.building_defs():
+		var entry := VBoxContainer.new()
+		entry.add_theme_constant_override("separation", 0)
+		# STOP so a click on the cost caption is absorbed rather than falling through to the world.
+		entry.mouse_filter = Control.MOUSE_FILTER_STOP
+		build.add_child(entry)
 		var b := _make_button(def.display_name)
+		b.custom_minimum_size = Vector2(124, 30)
 		b.pressed.connect(_arm_building.bind(def))
-		build.add_child(b)
+		entry.add_child(b)
+		var cl := _make_cost_label()
+		entry.add_child(cl)
+		_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
+		_build_entries.append({"def": def, "button": b})
 
 	# Bottom-right ability bar (1–8).
 	var abilities := HBoxContainer.new()
@@ -192,8 +213,40 @@ func _build_hud() -> void:
 	_status_label.position = Vector2(-100, 40)
 	hud.add_child(_status_label)
 
+	_build_hover_panel(hud)
+
+	# Placement-ghost error text that follows the cursor (only while an invalid build is armed).
+	_place_error = _make_label("")
+	_place_error.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
+	_place_error.add_theme_font_size_override("font_size", 15)
+	_place_error.visible = false
+	hud.add_child(_place_error)
+
 	_marquee = EIMarqueeOverlay.new()
 	add_child(_marquee)
+
+
+## A small cursor-following info panel: title (entity name) + body (HP / activity / amount).
+func _build_hover_panel(hud: Control) -> void:
+	_hover_panel = PanelContainer.new()
+	MenuStyle.apply_popup_panel(_hover_panel)
+	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_panel.visible = false
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 1)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_panel.add_child(vb)
+	_hover_title = Label.new()
+	_hover_title.add_theme_font_size_override("font_size", 16)
+	_hover_title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_hover_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_hover_title)
+	_hover_body = Label.new()
+	_hover_body.add_theme_font_size_override("font_size", 13)
+	_hover_body.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_hover_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_hover_body)
+	hud.add_child(_hover_panel)
 
 
 func _make_label(text: String) -> Label:
@@ -210,6 +263,59 @@ func _make_button(text: String) -> Button:
 	b.custom_minimum_size = Vector2(150, 30)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
+
+
+## Small cost caption shown under a button ("60 Food, 20 Metal"); tinted red when unaffordable.
+func _make_cost_label() -> Label:
+	var l := Label.new()
+	l.text = ""
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+## Add a [button + cost caption] entry to a column, register the caption for refresh, return the button.
+func _add_cost_button(column: VBoxContainer, text: String, cost_getter: Callable) -> Button:
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation", 0)
+	# STOP so a click on the cost caption is absorbed rather than falling through to the world.
+	entry.mouse_filter = Control.MOUSE_FILTER_STOP
+	column.add_child(entry)
+	var b := _make_button(text)
+	entry.add_child(b)
+	var cl := _make_cost_label()
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	entry.add_child(cl)
+	_cost_rows.append({"label": cl, "cost": cost_getter})
+	return b
+
+
+## Cost to research the next un-researched gear node of the current tier ({} when the tier is done).
+func _current_research_cost() -> Dictionary:
+	if _world == null:
+		return {}
+	var st := _world.player_state()
+	if st == null:
+		return {}
+	for c in st.civ.gear_for_tier(st.civ.current_tier):
+		if not st.civ.is_researched(c.id):
+			return EILibrary.gear_research_cost(c.rarity)
+	return {}
+
+
+## Cost to purchase the advance into the next civ tier ({} at max tier).
+func _current_levelup_cost() -> Dictionary:
+	if _world == null:
+		return {}
+	var st := _world.player_state()
+	if st == null:
+		return {}
+	var target: int = EILibrary.next_tier(st.civ.current_tier)
+	if target < 0:
+		return {}
+	return EILibrary.LEVEL_UP_COST.get(target, {})
 
 
 func _refresh_hud() -> void:
@@ -249,6 +355,34 @@ func _refresh_hud() -> void:
 				btn.disabled = cd > 0.0
 				btn.text = (str(i + 1)) if cd <= 0.0 else ("%ds" % int(ceil(cd)))
 
+	_refresh_costs(eco)
+	_refresh_build_names()
+
+
+## Update every button's cost caption text + affordability tint (red when unaffordable).
+func _refresh_costs(eco: EIEconomy) -> void:
+	for row: Dictionary in _cost_rows:
+		var label: Label = row["label"]
+		var getter: Callable = row["cost"]
+		var cost: Dictionary = getter.call()
+		if cost.is_empty():
+			label.text = "—"
+			label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+			continue
+		label.text = EILibrary.format_cost(cost)
+		var afford: bool = eco != null and eco.can_afford(cost)
+		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6) if afford else Color(1.0, 0.45, 0.4))
+
+
+## Fill in faction-themed build-button names (camp/outpost) once the world (and faction) exist.
+func _refresh_build_names() -> void:
+	if _world == null:
+		return
+	for entry: Dictionary in _build_entries:
+		var def: EIBuildingDef = entry["def"]
+		var button: Button = entry["button"]
+		button.text = EILibrary.display_name_for(def, _world.player_faction)
+
 
 func _tier_name(tier: int) -> String:
 	match tier:
@@ -274,8 +408,9 @@ func _on_research_pressed() -> void:
 func _arm_building(def: EIBuildingDef) -> void:
 	_targeter.cancel()
 	_selection.clear()
+	_hide_hover()
 	_placement.arm(def, _world)
-	_flash("Placing %s — left-click to build, right-click to cancel" % def.display_name)
+	_flash("Placing %s — left-click to build, right-click to cancel" % EILibrary.display_name_for(def, _world.player_faction))
 
 
 func _arm_ability(slot: int) -> void:
@@ -283,6 +418,8 @@ func _arm_ability(slot: int) -> void:
 	if st == null or not st.god.can_cast(slot):
 		return
 	_placement.cancel()
+	_hide_place_error()
+	_hide_hover()
 	var def := st.god.get_def(slot)
 	_targeter.arm(slot, def, _world)
 	_flash("%s armed — left-click to cast" % def.display_name)
@@ -340,6 +477,7 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 			elif _placement.is_armed():
 				_confirm_placement(camera, mouse_local)
 			else:
+				_hide_hover()
 				_selection.begin(mouse_local)
 				_left_dragging = true
 		else:
@@ -354,22 +492,125 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 			_targeter.cancel()
 		elif _placement.is_armed():
 			_placement.cancel()
+			_hide_place_error()
 		else:
 			_issue_command(camera, mouse_local)
 
 
 func _handle_mouse_motion(camera: Camera3D, mouse_local: Vector2) -> void:
+	_last_mouse_local = mouse_local
 	var ground := _ground_at(camera, mouse_local)
 	if _left_dragging:
 		_selection.drag(mouse_local)
 		_marquee.rect = _selection.get_marquee_rect()
 		_marquee.active = true
 		_marquee.queue_redraw()
+		_hide_hover()
 	elif _placement.is_armed():
 		var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
 		_placement.update(ground, afford)
+		_update_place_error(mouse_local)
+		_hide_hover()
 	elif _targeter.is_armed():
 		_targeter.update(ground)
+		_hide_hover()
+	else:
+		_update_hover(camera, mouse_local)
+
+
+# ---------------------------------------------------------------------------
+# Hover tooltip + placement error
+# ---------------------------------------------------------------------------
+
+func _update_hover(camera: Camera3D, mouse_local: Vector2) -> void:
+	var e = _hover_pick(camera, mouse_local)
+	_hover_entity = e
+	if e == null:
+		_hide_hover()
+		return
+	_refresh_hover_text()
+	_hover_panel.visible = true
+	_position_hover(mouse_local)
+
+
+func _hide_hover() -> void:
+	_hover_entity = null
+	if _hover_panel != null:
+		_hover_panel.visible = false
+
+
+## Nearest visible unit / building / resource node to the cursor (within a px radius), for the tooltip.
+func _hover_pick(camera: Camera3D, mouse_local: Vector2):
+	var best = null
+	var best_d: float = 36.0
+	var candidates: Array = []
+	candidates.append_array(_world.get_units(_world.player_faction))
+	candidates.append_array(_world.get_units(_world.enemy_faction))
+	candidates.append_array(_world.get_all_buildings())
+	candidates.append_array(_world.get_resource_nodes())
+	for c in candidates:
+		if not is_instance_valid(c) or not c.visible:
+			continue
+		var wp: Vector3 = c.global_position + Vector3(0.0, 0.6, 0.0)
+		if camera.is_position_behind(wp):
+			continue
+		var sp: Vector2 = camera.unproject_position(wp)
+		var d: float = sp.distance_to(mouse_local)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+func _refresh_hover_text() -> void:
+	var e = _hover_entity
+	if e == null or not is_instance_valid(e):
+		_hide_hover()
+		return
+	if e is EIUnit:
+		_hover_title.text = e.display_name()
+		var lines: PackedStringArray = PackedStringArray()
+		lines.append("HP: %d/%d" % [maxi(e.current_hp, 0), e.max_hp])
+		lines.append(e.activity_text())
+		var carry: String = e.carry_text()
+		if carry != "":
+			lines.append(carry)
+		_hover_body.text = "\n".join(lines)
+	elif e is EIResourceNode:
+		_hover_title.text = e.resource_name()
+		_hover_body.text = "Remaining: %d" % e.amount_left()
+	elif e is EIBuilding:
+		_hover_title.text = EILibrary.display_name_for(e.def, e.faction)
+		var blines: PackedStringArray = PackedStringArray()
+		blines.append("HP: %d/%d" % [maxi(e.current_hp, 0), e.max_hp])
+		if e.under_construction:
+			blines.append("Under construction")
+		elif e.garrison_kind() != EIBuildingDef.Garrison.NONE:
+			blines.append("Garrison: %d/%d" % [e.garrison_count(), e.garrison_capacity()])
+		_hover_body.text = "\n".join(blines)
+	else:
+		_hide_hover()
+
+
+func _position_hover(mouse_local: Vector2) -> void:
+	_hover_panel.reset_size()
+	var sz: Vector2 = _hover_panel.size
+	var vp: Vector2 = get_viewport_rect().size
+	var p: Vector2 = mouse_local + Vector2(18.0, 18.0)
+	p.x = clampf(p.x, 0.0, maxf(0.0, vp.x - sz.x))
+	p.y = clampf(p.y, 0.0, maxf(0.0, vp.y - sz.y))
+	_hover_panel.position = p
+
+
+func _update_place_error(mouse_local: Vector2) -> void:
+	if _place_error == null:
+		return
+	if not _placement.is_armed() or _placement.valid or _placement.reason == "":
+		_place_error.visible = false
+		return
+	_place_error.text = _placement.reason
+	_place_error.visible = true
+	_place_error.position = mouse_local + Vector2(18.0, -30.0)
 
 
 ## Ray-march the cursor onto the actual terrain surface (terrain is no longer flat).
@@ -382,14 +623,21 @@ func _confirm_placement(camera: Camera3D, mouse_local: Vector2) -> void:
 	var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
 	_placement.update(ground, afford)
 	if not _placement.valid:
-		_flash("Cannot build there")
+		_flash(_placement.reason if _placement.reason != "" else "Cannot build there")
 		return
 	if not _world.player_economy().spend(_placement.armed_def.cost):
-		_flash("Not enough resources")
+		_flash("Insufficient resources")
 		return
 	_world.place_building(_placement.armed_def, _world.player_faction, true, ground, false)
 	_placement.cancel()
+	_hide_place_error()
+	_flash("")
 	_refresh_hud()
+
+
+func _hide_place_error() -> void:
+	if _place_error != null:
+		_place_error.visible = false
 
 
 func _cast_armed_ability(camera: Camera3D, mouse_local: Vector2) -> void:
@@ -407,7 +655,16 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 		return
 	var ground := _ground_at(camera, mouse_local)
 	var target = _pick_target(camera, mouse_local)
+
+	# Feedback: highlight a harvest target + float its resource name.
+	if target is EIResourceNode:
+		target.flash_highlight()
+		_world.spawn_floating_text(target.global_position + Vector3(0.0, 1.8, 0.0),
+			target.resource_name(), EILibrary.RESOURCE_COLORS.get(target.resource_type, Color.WHITE))
+
 	var idx: int = 0
+	var garrisoned_any: bool = false
+	var to_remove: Array = []
 	for u in _selection.selected:
 		if not is_instance_valid(u):
 			continue
@@ -415,6 +672,13 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			u.command_attack(target)
 		elif target is EIBuilding and target.faction != u.faction:
 			u.command_attack(target)
+		elif target is EIBuilding and target.faction == u.faction and target.garrison_kind() != EIBuildingDef.Garrison.NONE:
+			# Right-click a friendly outpost/farm → garrison (fighters man outposts, villagers farms).
+			if target.garrison(u):
+				to_remove.append(u)
+				garrisoned_any = true
+			else:
+				u.command_move(target.global_position)
 		elif target is EIResourceNode:
 			u.command_gather(target)
 		else:
@@ -423,8 +687,15 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			u.command_move(ground + off)
 		idx += 1
 
+	for u in to_remove:
+		_selection.selected.erase(u)
+	if garrisoned_any and target is EIBuilding:
+		_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.2, 0.0), "Garrisoned", Color(0.6, 1.0, 0.7))
 
-## Project enemies/buildings/resource nodes to screen and return the nearest within a px radius.
+
+## Project visible enemies/buildings/resource nodes to screen and return the nearest within a px
+## radius. Friendly buildings are included so a right-click can garrison them; fogged/garrisoned
+## entities are skipped (you can't target what you can't see).
 func _pick_target(camera: Camera3D, mouse_local: Vector2):
 	var best = null
 	var best_d: float = 32.0
@@ -433,7 +704,9 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 	candidates.append_array(_world.get_all_buildings())
 	candidates.append_array(_world.get_resource_nodes())
 	for c in candidates:
-		if not is_instance_valid(c):
+		if not is_instance_valid(c) or not c.visible:
+			continue
+		if c is EIUnit and not c.is_targetable():
 			continue
 		var wp: Vector3 = c.global_position + Vector3(0.0, 0.6, 0.0)
 		if camera.is_position_behind(wp):
@@ -457,6 +730,21 @@ func _process(delta: float) -> void:
 	if _hud_dirty_t <= 0.0:
 		_hud_dirty_t = 0.2
 		_refresh_hud()
+
+	# Live-refresh the hover tooltip (amounts/HP change while the cursor sits still); drop it if the
+	# entity died or slipped into fog.
+	if _hover_entity != null:
+		if not is_instance_valid(_hover_entity) or not _hover_entity.visible:
+			_hide_hover()
+		else:
+			_refresh_hover_text()
+			_position_hover(_last_mouse_local)
+
+	# Keep the placement ghost + error text current as resources tick in while the cursor is still.
+	if _placement.is_armed():
+		var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
+		_placement.update(_placement.ground_pos, afford)
+		_update_place_error(_last_mouse_local)
 
 
 func _on_match_over(player_won: bool) -> void:
@@ -497,11 +785,13 @@ func handle_back() -> bool:
 		return true
 	if _placement.is_armed():
 		_placement.cancel()
+		_hide_place_error()
 		_flash("")
 		return true
 	if _pause_overlay != null:
 		_resume_from_pause()
 	else:
+		_hide_hover()
 		_show_pause_menu()
 	return true
 
