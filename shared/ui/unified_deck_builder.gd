@@ -251,6 +251,9 @@ func _make_tile(card: CardDefinition, in_deck: bool, is_deck_slot: bool) -> Cont
 	var art: TextureRect = TextureRect.new()
 	art.custom_minimum_size = Vector2(72, 72)
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# EXPAND_IGNORE_SIZE keeps the tile at custom_minimum_size; without it the TextureRect reports the
+	# full card-art dimensions as its minimum and blows the deck-builder grids past the screen.
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tex: Texture2D = CardDatabase.get_card_texture(card.id)
 	if tex != null:

@@ -146,7 +146,13 @@ func _build_bar() -> void:
 
 	_profile_pic = TextureRect.new()
 	_profile_pic.custom_minimum_size = Vector2(96, 96)
-	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# A pre-cropped square atlas (built in _refresh_pic via ArtFocus.make_atlas) painted into the
+	# square frame — STRETCH_SCALE fits it with no distortion, exactly like the Icons & Minions bar.
+	# EXPAND_IGNORE_SIZE is REQUIRED: without it a TextureRect reports the full source-image
+	# dimensions (e.g. 756x512 card art) as its minimum size, which balloons the frame, the profile
+	# row, and the whole bar down over the menu underneath.
+	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
+	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_pic_frame.add_child(_profile_pic)
@@ -307,7 +313,11 @@ func _refresh_pic(prof: Node, has_profile: bool) -> void:
 		return
 	var pic_id: StringName = prof.get_profile_picture()
 	if pic_id != &"":
-		_profile_pic.texture = prof.get_picture_source_texture(pic_id)
+		# Build the square crop the bar shows from the source image + its authored focus, exactly like
+		# the Icons & Minions ProfileBar — so card and achievement-photo pictures both render as a
+		# framed square instead of the raw (wide) source texture.
+		_profile_pic.texture = ArtFocus.make_atlas(
+			prof.get_picture_source_texture(pic_id), prof.get_picture_focus(pic_id))
 	else:
 		_profile_pic.texture = null
 
