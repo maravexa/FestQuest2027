@@ -1626,6 +1626,10 @@ func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 	# Rocks (and the ore / gem mineral rocks) get their faceted mesh + blob tint here so
 	# placements, restores and ghosts all match the WorldBuilder-scattered look.
 	RockMeshBuilder.dress(inst, entry)
+	# Aquatic plants get their blade mesh, and GLB-backed assets get their art model, so hand
+	# placements / restores / ghosts match the WorldBuilder scatter. Both no-op without their flag.
+	AquaticMeshBuilder.dress(inst, entry)
+	ModelMeshBuilder.dress(inst, entry)
 	return inst
 
 
@@ -1964,8 +1968,11 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 	# Strip scripts before entering the tree so a scripted asset (the chest, or an
 	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
 	inst.set_script(null)
-	# Rocks preview with their real faceted mesh (and mineral tint), not the placeholder.
+	# Rocks preview with their real faceted mesh (and mineral tint), aquatic plants with their
+	# blades, and GLB-backed assets with their art model — so thumbnails match the placed look.
 	RockMeshBuilder.dress(inst, entry)
+	AquaticMeshBuilder.dress(inst, entry)
+	ModelMeshBuilder.dress(inst, entry)
 	inst.scale = Vector3.ONE * float(entry.scale)
 	# NPCs are tinted at runtime by their (now-stripped) script, so paint the
 	# thumbnail body in its guild colour here instead, to keep the cells distinct.

@@ -874,6 +874,9 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var is_aquatic: bool = bool(entry.get(AquaticMeshBuilder.AQUATIC_MESH_FLAG, false))
 	if is_aquatic:
 		AquaticMeshBuilder.dress(inst, entry)
+	# GLB art models dress BEFORE anchoring (like aquatic) so the seat uses the real model bounds, not
+	# the placeholder primitive's. A no-op for assets without a "model" path.
+	ModelMeshBuilder.dress(inst, entry)
 	_anchor_to_ground(inst, pos)
 	if not is_aquatic:
 		RockMeshBuilder.dress(inst, entry)
@@ -991,6 +994,8 @@ func _spawn_mushroom(asset_id: StringName, pos: Vector3) -> void:
 	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	inst.set_meta(SceneAssetRegistry.VEG_ASSET_META, asset_id)
 	inst.set_meta(SceneAssetRegistry.VEG_LAYER_META, ZoneProfiles.LAYER_FUNGUS)
+	# Swap in the GLB cap model before seating (no-op without a "model" path).
+	ModelMeshBuilder.dress(inst, entry)
 	_anchor_to_ground(inst, pos)
 	apply_distance_culling(inst, VEG_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
 	inst.add_to_group(ProfilerGroups.VEGETATION)

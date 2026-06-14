@@ -201,6 +201,14 @@ meshes mounted on those points.
   both listen and re-skin their avatars, so equipping in the menu updates the character in the world.
   Visual-only for now (no stats yet). Serialized into the FF27 save by `FF27SaveManager`
   (`save_data["equipment"]`).
+- **GLB gear models.** An `EquipmentData` entry may carry a `model` (a GLB under
+  `ff27/assets/gear/`) plus optional `model_height`/`model_size` (auto-fit via `ModelMeshBuilder`)
+  and `model_pos`/`model_rot` grip offsets. `PlayerAvatar._build_equipment_visual()` loads + fits the
+  GLB when present and **falls back to the procedural primitive builder** when the entry has no model
+  or the GLB can't load. Mapped: sword→`Sword.glb`, hunting bow→`Wooden Bow.glb`, shield→`Shield
+  Round.glb`, leather armor→`Armor Leather.glb`, Mara's amulet→`Necklace.glb`. **Gap:** there is no
+  helmet or quiver GLB in the asset set, so those two keep their procedural meshes. The grip offsets
+  are conservative starting values and still want a per-rig tune.
 
 ### Character selection (Character Creator)
 
@@ -1013,6 +1021,77 @@ static meshes into a single ArrayMesh with a vertex-color toon path (the biggest
 draw-call win, but it conflicts with per-part material overrides); and replacing the
 per-plant `Area3D` interaction spheres with a single player-side proximity query if CPU
 physics ever shows up in the panel (thousands of static bodies sit in the broadphase).
+
+## GLB Art Assets — the Model dressing pipeline
+
+The hand-authored low-poly GLBs under `ff27/assets/{terrain,gear,props}/` replace the old
+AI-generated **primitive placeholder** meshes (Cylinder/Sphere/Box toon prims baked into the prop
+`.tscn`s) without rewriting any scene or spawner. The mechanism mirrors the existing
+`RockMeshBuilder` / `AquaticMeshBuilder`:
+
+- **`ModelMeshBuilder`** (`ff27/scripts/model_mesh_builder.gd`) — `dress(inst, entry)` is a no-op
+  unless the catalogue `entry` carries a **`model`** field (a `res://…glb` path). When it does, it
+  hides the scene's placeholder `MeshInstance3D`s and parents the GLB under a child named `Model`,
+  uniform-scaled by **`model_height`** (fit the Y extent) or **`model_size`** (fit the largest extent,
+  for flat items like path tiles/coins) via the GLB's native AABB — so models can be sized without a
+  Godot session. Optional `model_scale` / `model_y` / `model_yaw` fine-tune. **Fallback-safe:** a
+  missing/unloadable GLB leaves the placeholder visible.
+- **One field, both consumers.** Because the build menu *and* the procedural scatter both resolve
+  `SceneAssetRegistry.get_entry(id).scene` then call the dressing builders, adding `model` to a
+  registry entry flows the GLB to **both** the dev build menu and the procedural generation. The
+  `ModelMeshBuilder.dress()` call sits at all five spawn seams: `WorldBuilder._spawn_vegetation` /
+  `_spawn_mushroom`, `ChunkManager._spawn_row`, and `BuildModeController`'s placement + thumbnail
+  paths. (The build-menu paths also gained the previously-missing `AquaticMeshBuilder.dress()` for
+  parity.)
+- **`model_keep_overlay`** keeps the procedural meshes inside a harvest container (`Berries` /
+  `Blossom` / `Mushrooms`) visible *over* the GLB body — used where the gameplay bit has no GLB
+  (fruit, berries, palm coconuts).
+- GLBs keep their **own authored (textured) materials** — the toon shader is not re-applied.
+- New decoration entries (the bulk of the GLB set) wrap a lightweight scene: `tree_oak` / `bush_plain`
+  / `rock` (collider + harvest kind, so they chop/mine) or the bare `ff27/scenes/props/model_prop.tscn`
+  (small collider, no harvest) for loot/gear set-dressing. All are placeable from the dev menu's
+  Objects tab; they are **not** added to the biome scatter tables (set-dressing only — add an id to a
+  `ZoneProfiles` layer table to scatter it).
+
+### Asset mapping (what was replaced)
+
+| System | Existing id(s) | GLB(s) |
+|---|---|---|
+| Oak / Pine / Willow trees (+variants) | `tree_oak*`, `tree_pine*`, `tree_willow*` | `Tree*` / `Pine*` / `Twisted Tree*` (one variant each) |
+| Palm | `palm_tree` | `Palm Trees.glb` (+ coconut overlay) |
+| Fruit trees | `fruit_tree_apple/plum/peach/pear/cherry/orange/mango/frostplum/bogfig` | deciduous GLB body (`Tree*`/`Birch`/`Maple`) + procedural fruit overlay |
+| Plain / thorn / berry bushes | `bush_plain*`, `bush_thorn*`, `bush_*berry` | `Bush.glb` / `Bushes.glb` (berries keep procedural overlay) |
+| Flowers (10) | `flower_*` | `Flower Single/Petal/Group/Flowers.glb` |
+| Herbs (9) | `herb_*` | `Plant`/`Fern`/`Clover.glb` |
+| Grass tufts | `grass_tuft_*` | `Grass.glb` / `Tall Grass.glb` |
+| Mushrooms (5) | `mushroom_*` | `Mushroom.glb` / `Mushroom Laetiporus.glb` |
+| Base rock | `rock` | `Rock Medium.glb` |
+| Worn gear | `sword`,`hunting_bow`,`shield`,`leather_armor`,`maras_amulet` | `Sword`/`Wooden Bow`/`Shield Round`/`Armor Leather`/`Necklace.glb` |
+| New dev-menu decorations | `deco_*`, `prop_*` (≈99 entries) | every remaining terrain/props/gear GLB (dead trees, birch/maple, pebbles, rock paths, skulls, coins, crowns, all weapons/armor/shields/keys, …) |
+
+### Gaps — still AI-generated / placeholder (no matching GLB)
+
+- **Berry bushes:** no per-colour berry GLB — bodies are swapped, the coloured berries stay procedural.
+- **Fruit on fruit trees:** no individual fruit GLBs — procedural fruit overlay retained.
+- **Cactus** (`fruit_tree_cactus`): no cactus GLB — fully procedural.
+- **Mineral / ore / gem rocks** (`rock_ore_*`, `rock_gem_*`): keep the faceted `RockMeshBuilder` mesh +
+  tinted blobs (no ore/gem GLBs).
+- **Onion / leeks herbs:** no allium GLB — mapped to generic plant models.
+- **Reed / cattail:** keep the `AquaticMeshBuilder` blades (no aquatic GLBs).
+- **Worn helmet & arrow quiver:** no GLB — procedural.
+- **Decoration props with no GLB:** `barrel`, `bench`, `market_stall`, `lantern_post`, `sign_post`,
+  `spawn_marker`, and the functional terminals (`normal_chest` — animated lid, `crafting_bench`,
+  `cooking_station`, `card_table`, `access_point`) keep their primitive meshes. (`Chest.glb` ships as a
+  separate static `prop_chest` decoration; the animated chest terminal is unchanged.)
+- **System-B runtime harvestables** (`harvesting/*_harvestable`) build geometry from
+  `HarvestMeshLibrary` at runtime — not a scene mesh swap; out of scope here.
+- **Creatures** (`Deer/Fox/Horse/Stag/Wolf.glb`): belong to the wander/NPC system, not static
+  placement — left for a follow-up.
+
+> **Budget caveat (per CLAUDE.md):** GLBs are denser than the toon primitives. The scatter caps
+> (`VegetationSuccession.GLOBAL_CAP`, `ChunkScatter.CHUNK_CAP`) and distance culling are unchanged and
+> the GLBs import with LODs, but a **Pause → Performance → "Measure Scene Costs"** pass should be run
+> in-editor (no Godot in CI) before relying on these in shipping maps.
 
 ## Current State
 
