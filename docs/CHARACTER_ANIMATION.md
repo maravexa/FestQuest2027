@@ -1,0 +1,207 @@
+# Character Animation, IK & Attachments
+
+Reusable skeletal-animation system for humanoid GLB characters, shared by the **FF27 third-person
+overworld** and the **3D minigames** (Empire Icon today; any layer that loads a humanoid `.glb`
+tomorrow). Read this before touching `shared/3d/humanoid_*`, the player controller's animation
+hooks, or the character/animation assets.
+
+---
+
+## 1. The key fact: one shared rig
+
+The ten overworld characters in `ff27/assets/characters/` are the **Quaternius "Ultimate Animated
+Characters"** pack. They are not ten unrelated models — they share **one identical rig**:
+
+- Same armature `CharacterArmature` → one `Skeleton3D` of **62 bones** with identical names on every
+  model (`Hips`, `Abdomen`, `Torso`, `Chest`, `Neck`, `Head`, `Shoulder.L/R`, `UpperArm.L/R`,
+  `LowerArm.L/R`, `Wrist.L/R`, finger chains, `UpperLeg.L/R`, `LowerLeg.L/R`, `Foot.L/R`, `PT.L/R`).
+- Same **24 baked animation clips** on every file, imported as `CharacterArmature|<Name>`:
+  `Idle`, `Idle_Neutral`, `Idle_Sword`, `Idle_Gun`, `Idle_Gun_Pointing`, `Idle_Gun_Shoot`, `Walk`,
+  `Run`, `Run_Back`, `Run_Left`, `Run_Right`, `Run_Shoot`, `Roll`, `Sword_Slash`, `Punch_Left`,
+  `Punch_Right`, `Kick_Left`, `Kick_Right`, `Gun_Shoot`, `HitRecieve`, `HitRecieve_2`, `Death`,
+  `Wave`, `Interact`.
+- **All locomotion is in-place** — the root/`Body` bone stays at X≈0, Z≈0 across `Walk`/`Run`/`Idle`.
+  There is **no root motion**, which is exactly what the code-driven `CharacterBody3D` overworld
+  controller wants: gameplay moves the body; the animation only cycles the legs.
+
+Because the rig is shared, **one driver animates all of them**, and the same driver works for any
+other humanoid GLB a minigame loads (Mixamo, other Quaternius packs, custom exports) as long as the
+bones/clips are recognizable — see the clip map and the override hook.
+
+The 24-clip set is missing **jump, fall, crouch, swim, sit**. Those logical states exist in the
+driver and degrade gracefully (locomotion keeps showing, body still moves) until you drop in a
+supplemental clip pack — see §6.
+
+---
+
+## 2. Components (all under `shared/3d/`, autoload-free, reusable)
+
+| Script | Role |
+|--------|------|
+| `humanoid_clip_map.gd` | `HumanoidClipMap` — maps **logical states** (`IDLE`/`WALK`/`RUN`/`ROLL`/`ATTACK`/…) to the rig's **actual clip names** by fuzzy keyword match + caller overrides + fallback chains. The rig-agnostic layer. |
+| `humanoid_animator.gd` | `HumanoidAnimator` — the driver. Discovers the model's `AnimationPlayer`/`Skeleton3D`, plays/crossfades clips from a per-frame `tick()`, fires one-shot actions, holds death, and can hot-merge supplemental clip libraries. **This is the component both the overworld and minigames use.** |
+| `humanoid_ik.gd` | `HumanoidIK` — optional head look-at + two-bone foot placement, wired by bone name, **off by default**. |
+| `humanoid_attachments.gd` | `HumanoidAttachments` — builds `BoneAttachment3D` mount points on the skeleton (hand/head/chest/…) so worn equipment follows the animated bones. |
+
+### Why direct-AnimationPlayer crossfade, not a code-built `AnimationTree`
+
+The build environment has **no Godot binary** (see `CLAUDE.md`), so a code-built `AnimationTree`
+blend graph can't be validated — and a mis-wired tree fails *silently* (animates nothing) because of
+`root_node`/parameter-path subtleties. The driver instead crossfades the importer's `AnimationPlayer`
+directly and scales `speed_scale` to movement: this is path-unambiguous, never pops, and matches foot
+speed per clip. Upgrading the **ground-locomotion sub-state** to an `AnimationNodeBlendSpace1D` for a
+true simultaneous walk⇄run blend is an isolated future enhancement that does **not** change the
+`HumanoidAnimator` public API (see §8).
+
+---
+
+## 3. `HumanoidAnimator` API (the contract both layers use)
+
+```gdscript
+# Build: discovers AnimationPlayer + Skeleton3D under model_root, merges supplemental clips,
+# resolves the clip map, parents itself under model_root, starts idling.
+# Returns null when the model has no AnimationPlayer (e.g. the procedural placeholder body).
+static func attach(model_root: Node3D, overrides := {}) -> HumanoidAnimator
+
+# Per (physics) frame — picks & crossfades the looping clip for the current mode + speed.
+func tick(planar_speed: float, grounded: bool, vertical_vel: float, delta: float) -> void
+
+# Context flags (set before tick; cheap to call every frame). Priority sit > swim > crouch > air.
+func set_crouching(on: bool) -> void
+func set_swimming(on: bool) -> void
+func set_sitting(on: bool) -> void
+
+# One-shot actions (ATTACK / ROLL / WAVE / CAST / INTERACT / HIT / …). Returns false if the rig
+# lacks the clip. lock_time: <0 = clip length, 0 = no lock (cancelable), >0 = explicit seconds.
+func request_action(state: StringName, lock_time := -1.0) -> bool
+func is_action_playing() -> bool
+func set_dead(on: bool) -> void          # plays Death, holds last frame; tick() inert until cleared
+
+# Introspection / wiring
+func get_skeleton() -> Skeleton3D
+func get_player() -> AnimationPlayer
+func has_state(state: StringName) -> bool
+func add_animation_glb(path: String) -> int   # hot-merge a clip set at runtime, re-resolves map
+signal action_finished(state: StringName)
+```
+
+Logical-state constants live on `HumanoidClipMap` (`HumanoidClipMap.RUN`, `.ATTACK`, …). Full list:
+`IDLE, WALK, RUN, RUN_BACK, STRAFE_L, STRAFE_R, JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
+SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT`.
+
+---
+
+## 4. Overworld integration (third-person player)
+
+- `PlayerAvatar.build_player()` / `build_entry()` instance the chosen GLB, then `_setup_rig()` calls
+  `HumanoidAnimator.attach()` and `HumanoidAttachments.build_mount_points()`. They **return the
+  animator** (null for the procedural placeholder body).
+- `PlayerController` stores `_animator` (+ optional `_ik`) and calls `_drive_animator(delta)` from
+  **every** movement path (ground / swim / fly / roll). It maps state automatically:
+  - planar speed → `Idle` / `Walk` / `Run` (speed-matched cycle).
+  - `set_crouching` / `set_swimming` / `set_sitting` from the existing crouch / swim / mount state.
+  - airborne → `Jump`/`Fall` when the rig has them, else holds locomotion (current pack lacks them).
+- New player actions (registered in `KeybindManager`, rebindable in the pause-menu Controls panel):
+  - **Dodge roll** — `dodge_roll` (default **C**): a grounded evade in the input/facing direction,
+    costs stamina, locks movement to the roll for `ROLL_DURATION` while the `Roll` clip plays.
+  - **Wave emote** — `emote_wave` (default **T**): cosmetic one-shot, on foot.
+  - **Cast** — the existing `cast_spell` (Q) now plays a cast gesture on a successful cast.
+- IK is attached but **disabled**; toggle with `PlayerController.set_ik_enabled(head, foot)`.
+
+The **Character Creator** preview also gets an animator (it instances bodies through `PlayerAvatar`),
+so the turntable now shows each character **idling**, not frozen in rest pose.
+
+---
+
+## 5. Minigame reuse (Empire Icon `EIUnit`, and the pattern for others)
+
+`UnitModelFactory.build()` returns a primitive by default, but honors `CardDefinition.model_scene`
+(an authored `PackedScene`). `EIUnit` now calls `HumanoidAnimator.attach(_model)` after building:
+
+- **Primitive units (all current cards):** no `AnimationPlayer` → `attach()` returns null → every
+  animator hook is skipped. **Current content is byte-for-byte unaffected.**
+- **Humanoid units (assign a `.glb` to a card's `model_scene`):** the unit derives locomotion speed
+  from its own displacement and drives `Idle/Walk/Run`; `_tick_attack` fires `ATTACK`; `_die` plays
+  `Death` and lingers `DEATH_LINGER` before freeing.
+
+To animate a minigame unit: set `model_scene` on its `CardDefinition` to a humanoid `.glb`. The rest
+is automatic. The same recipe works for any future 3D layer — call `HumanoidAnimator.attach()` on the
+model and feed it `tick()` / `request_action()`.
+
+---
+
+## 6. Adding the missing clips — what to download (file types)
+
+Put supplemental clips in **`ff27/assets/characters/animations/`** (see its `README.md`).
+
+| You want | Download file type | Source (open source / CC0) |
+|----------|--------------------|----------------------------|
+| Jump / fall / crouch / swim / sit / climb / block on the **shared rig** | **`.glb`** (preferred — single file, export-safe) | **Quaternius "Universal Animation Library" / Ultimate Animated Character** extra packs (CC0, quaternius.com) — same rig as the shipped characters. |
+| More humanoid characters for minigames | **`.glb`** (same rig) | Quaternius / other CC0 packs with matching bone names. |
+| Mixamo clips | **`.fbx`** → convert to **`.glb`** | mixamo.com (free). Convert via FBX2glTF/Blender **and rename bones** to this rig; prefer glb-on-rig to skip that. |
+| Loose glTF (only if no glb) | **`.gltf` + `.bin` + `.png`** | works in-editor, but glb is strongly preferred (loose sets and folder scans don't survive export). |
+
+**Fastest wiring (zero code):** name an animation `.glb` `extra_animations.glb` and drop it in that
+folder — it's already in `HumanoidAnimator.SUPPLEMENTAL_ANIM_GLBS`, so its clips merge into every
+character on load and `HumanoidClipMap` maps them by name. For other names/multiple files, add paths
+to that const or call `animator.add_animation_glb(path)`.
+
+A clip plays only if (1) its tracks address the **same bone names** and (2) its name is recognizable
+to the keyword matcher (or you pass an override). See the animations README for details.
+
+---
+
+## 7. Inverse kinematics
+
+`HumanoidIK` (off by default, like sun shadows — the Compatibility renderer / 4 GB target makes IK
+opt-in):
+
+- **Head look-at** — `LookAtModifier3D` (Godot 4.4+) bound to the `Head` bone, follows a target
+  `Node3D` (camera focus, NPC, aim point). Cheap; the natural first one to turn on. Guarded so it
+  no-ops on engine builds without the class.
+- **Foot placement** — per-foot `SkeletonIK3D` (thigh→foot) with a downward ray that plants the foot
+  on slopes/steps. Heavier; reserve for the hero/player.
+
+Enable on the player via `PlayerController.set_ik_enabled(head, foot)` (e.g. wire to a future pause
+Video toggle). Both resolve bones by name with candidates, so they work on other rigs too. **This is
+scaffolding:** the wiring and bone resolution are complete; the per-rig fine-tune (look angle limits,
+knee magnet poles, foot offset) wants an editor pass once a Godot binary is available.
+
+---
+
+## 8. Performance notes (Compatibility / integrated-GPU budget)
+
+- An animated character is **4 skinned `MeshInstance3D`s** + a `Skeleton3D`. Fine for the player and
+  a handful of minigame heroes. **Do not** turn thousands of RTS units into skinned humanoids — keep
+  the `UnitModelFactory` primitive path for mass units and reserve humanoid models for heroes, or LOD
+  to primitives at distance. Tag any new animated spawners with the right `ProfilerGroups` group.
+- Crossfade locomotion costs one `AnimationPlayer` per character (cheap). IK costs per-frame CPU only
+  while enabled (foot IK does 2 raycasts/char/frame) — hence off by default.
+- Re-run Pause → Performance → "Measure Scene Costs" if you add animated content en masse, per
+  `CLAUDE.md`.
+
+---
+
+## 9. Known follow-ups (scaffolded, want an in-editor pass)
+
+1. **Jump / fall / crouch / swim / sit clips** — none in the shipped 24-clip pack; drop in a
+   supplemental `.glb` (§6). States are already wired.
+2. **Locomotion blend** — optional upgrade of the ground sub-state to `AnimationNodeBlendSpace1D` for
+   simultaneous walk⇄run blending (current crossfade looks good and is safe; this is polish).
+3. **Equipment grip offsets** — `HumanoidAttachments` mount points are placed; per-item hand-grip
+   rotation/scale wants a visual tune (hand-bone rest orientation differs per pack).
+4. **IK tuning** — enable + tune look limits / knee poles / foot offset in-editor.
+5. **Duplicate model** — the roster's `Animated Woman.glb` and `Animated Woman-nIItLV9nxS.glb` are
+   the same character; swap one for a distinct model when available.
+
+## 10. Verification (no Godot binary here — review by hand, then test in-editor)
+
+Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open the project in Godot:
+
+- [ ] Walk the overworld player: Idle ↔ Walk ↔ Run crossfade with movement; legs don't slide badly.
+- [ ] Crouch (Ctrl) / swim / mount → corresponding clips (or graceful fallback) play.
+- [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
+- [ ] Character Creator turntable shows characters idling.
+- [ ] Equip a weapon → it appears at the hand bone (tune grip offset if mis-oriented).
+- [ ] Assign a humanoid `.glb` to a card's `model_scene`, spawn it in Empire Icon → it walks/attacks.
+- [ ] Drop `extra_animations.glb` in `animations/` → jump/fall/crouch/swim light up automatically.

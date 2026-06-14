@@ -39,6 +39,13 @@ const CROUCH_SPEED_MULT: float = 0.5
 const CROUCH_MODEL_SCALE: float = 0.5
 const CROUCH_MODEL_DROP: float = -0.3
 
+# Dodge roll — a quick grounded evade in the input/facing direction. While rolling, horizontal
+# movement is locked to the roll direction and the animator holds the roll clip. Costs stamina, so it
+# can't be spammed when the pool is dry. Bound to the rebindable `dodge_roll` action (default C).
+const ROLL_SPEED: float = 9.0             # horizontal speed during the roll (m/s)
+const ROLL_DURATION: float = 0.6          # seconds the roll movement + clip lock lasts
+const ROLL_STAMINA_COST: int = 18         # stamina per roll
+
 # Character rotation
 const ROTATION_SPEED: float = 10.0        # lerp factor for character turning
 
@@ -137,6 +144,13 @@ var _underwater_depth: float = 0.0        # how far the head sits below the surf
 signal underwater_changed(submerged: bool, depth: float)
 var _sprint_accum: float = 0.0            # fractional sprint-stamina spend carried between frames
 var _crouching: bool = false              # crouch pose active (half height, half speed)
+# Animation rig — drives the GLB body's baked clips (idle/walk/run/roll/…) from movement state. Null
+# for the procedural placeholder body (which renders unanimated). _ik is the optional IK rig (head
+# look-at + foot placement), off by default. _roll_timer / _roll_dir drive the active dodge roll.
+var _animator: HumanoidAnimator = null
+var _ik: HumanoidIK = null
+var _roll_timer: float = 0.0
+var _roll_dir: Vector3 = Vector3.FORWARD
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -186,8 +200,15 @@ func _ready() -> void:
 func _build_player_model() -> void:
 	# The body is the character chosen in the Character Creator (PlayerCharacter) — its GLB model
 	# when present, else the shared procedural humanoid. Built by PlayerAvatar so the live player
-	# and the CyberGIRL inventory 3D preview render the exact same character.
-	PlayerAvatar.build_player(player_model)
+	# and the CyberGIRL inventory 3D preview render the exact same character. The returned animator
+	# drives the GLB body's baked clips each physics frame (see _drive_animator); it is null for the
+	# procedural placeholder, which simply renders without animation.
+	_animator = PlayerAvatar.build_player(player_model)
+	# Optional inverse kinematics on the real rig. Wired and reusable, but left DISABLED by default
+	# for the Compatibility / integrated-GPU budget (like sun shadows) — opt in via set_ik_enabled().
+	_ik = null
+	if _animator != null and _animator.get_skeleton() != null:
+		_ik = HumanoidIK.attach(_animator.get_skeleton())
 
 ## Rebuilds the player model when the chosen character changes (PlayerCharacter.selection_changed):
 ## clears the old body, builds the new one, and re-applies the worn equipment.
@@ -252,6 +273,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# press doesn't fall through to the camera handlers below.
 	if event.is_action_pressed("cast_spell"):
 		_try_cast_spell()
+		get_viewport().set_input_as_handled()
+		return
+
+	# Wave emote: a cosmetic one-shot, played only when on foot. The animator's action lock lets the
+	# wave finish before locomotion resumes (and a no-op when the body has no wave clip / no animator).
+	if event.is_action_pressed("emote_wave"):
+		if _animator != null and _mounted_horse == null:
+			_animator.request_action(HumanoidClipMap.WAVE)
 		get_viewport().set_input_as_handled()
 		return
 
@@ -328,6 +357,7 @@ func _physics_process(delta: float) -> void:
 	# Build-mode free flight bypasses gravity and the grounded walk entirely.
 	if _fly_mode:
 		_process_fly(delta)
+		_drive_animator(delta)
 		return
 
 	# Water: decide whether the player is dry, wading (slowed walk) or swimming (buoyant
@@ -339,6 +369,7 @@ func _physics_process(delta: float) -> void:
 			_was_swimming = true
 			floor_snap_length = 0.0
 		_process_swim(delta)
+		_drive_animator(delta)
 		return
 	elif _was_swimming:
 		# Just climbed out / shallowed up: restore ground physics and stop the drain.
@@ -351,6 +382,23 @@ func _physics_process(delta: float) -> void:
 	# Crouch: half height + half speed. Skipped while mounted (and forced off on mount) so the
 	# squash/drop never fights the horse-seat model lift. Driven by the held crouch action.
 	_update_crouch(Input.is_action_pressed("crouch") and _mounted_horse == null)
+
+	# Dodge roll: start a quick grounded evade on the dodge key (on foot, costs stamina).
+	if _roll_timer <= 0.0 and Input.is_action_just_pressed("dodge_roll") \
+			and is_on_floor() and _mounted_horse == null and not _swimming:
+		_try_start_roll()
+
+	# While a dodge roll is active, lock horizontal movement to the roll direction (still applying
+	# gravity) and let the animator hold the roll clip — bypassing the normal input-driven movement.
+	if _roll_timer > 0.0:
+		_roll_timer -= delta
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		velocity.x = _roll_dir.x * ROLL_SPEED
+		velocity.z = _roll_dir.z * ROLL_SPEED
+		move_and_slide()
+		_drive_animator(delta)
+		return
 
 	# Gravity — falling pulls harder than rising (FALL_GRAVITY_MULT) so the jump doesn't float.
 	if not is_on_floor():
@@ -458,6 +506,8 @@ func _physics_process(delta: float) -> void:
 	elif _mounted_horse != null:
 		# The horse was freed out from under us (e.g. teardown) — drop the ride cleanly.
 		_dismount()
+
+	_drive_animator(delta)
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -622,9 +672,11 @@ func _update_crouch(want_crouch: bool) -> void:
 
 ## Casts a spell: spends a fixed chunk of magic, fizzling (spending nothing) when the pool is too
 ## low. Stub — the spell's projectile / buff effect lands in a later pass; spending magic now makes
-## the blue pool live and drives the HUD's magic bar.
+## the blue pool live and drives the HUD's magic bar. On a successful cast the animator plays the cast
+## gesture (no-op when the body has no animator / cast clip).
 func _try_cast_spell() -> void:
-	PlayerVitals.spend_magic(SPELL_MAGIC_COST)
+	if PlayerVitals.spend_magic(SPELL_MAGIC_COST) and _animator != null:
+		_animator.request_action(HumanoidClipMap.CAST)
 
 
 ## Gravity-free flight step (build mode only). Movement is relative to the full camera
@@ -661,6 +713,62 @@ func _process_fly(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 	move_and_slide()
+
+
+## Feeds the current movement state to the body's HumanoidAnimator so the GLB character plays the
+## matching baked clip (idle/walk/run, crouch/swim variants, jump/fall when the rig has them), and
+## ticks foot IK when enabled. Called from every movement path (ground / swim / fly / roll). No-op for
+## the procedural placeholder body, which has no animator.
+func _drive_animator(delta: float) -> void:
+	if _animator == null:
+		return
+	_animator.set_crouching(_crouching)
+	_animator.set_swimming(_swimming)
+	_animator.set_sitting(_mounted_horse != null)
+	var planar: float = Vector2(velocity.x, velocity.z).length()
+	_animator.tick(planar, is_on_floor(), velocity.y, delta)
+	if _ik != null:
+		_ik.tick(delta)
+
+
+## Begins a dodge roll if there's stamina for it: spends stamina, snaps the model to the roll
+## direction, starts the roll timer, and fires the roll action on the animator (locked for the roll
+## duration). Gated by the caller to on-foot, grounded, non-swimming states.
+func _try_start_roll() -> void:
+	if not PlayerVitals.spend_stamina(ROLL_STAMINA_COST):
+		return
+	var dir: Vector3 = _roll_direction()
+	_roll_dir = dir
+	_roll_timer = ROLL_DURATION
+	player_model.rotation.y = atan2(dir.x, dir.z)
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ROLL, ROLL_DURATION)
+
+
+## The horizontal direction a roll should travel: the camera-relative move input when one is held,
+## otherwise the model's current facing. Always normalized and flat (y = 0).
+func _roll_direction() -> Vector3:
+	var input_dir := _read_move_input()
+	if input_dir.length_squared() > 0.01:
+		var forward := -camera_gimbal.global_basis.z
+		forward.y = 0.0
+		forward = forward.normalized()
+		var right := camera_gimbal.global_basis.x
+		right.y = 0.0
+		right = right.normalized()
+		return (forward * (-input_dir.y) + right * input_dir.x).normalized()
+	# No input: roll forward along the model's current heading (model faces -Z at yaw 0).
+	return Vector3(sin(player_model.rotation.y), 0.0, cos(player_model.rotation.y))
+
+
+## Toggles the optional IK features on the player rig (both off by default for the integrated-GPU
+## budget). head = head look-at; foot = ground-conforming foot placement. No-op when the current body
+## has no skeleton (the procedural placeholder). Exposed for a future pause-menu Video toggle.
+func set_ik_enabled(head: bool, foot: bool) -> void:
+	if _ik == null:
+		return
+	_ik.set_look_enabled(head)
+	_ik.set_foot_enabled(foot)
 
 
 ## The head's current depth below the water surface (0 when not submerged) — the screen-tint

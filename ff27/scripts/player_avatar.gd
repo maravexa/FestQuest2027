@@ -14,9 +14,11 @@
 ## equipped)` (re)builds the equipment meshes to match an equipped dictionary ({ slot_int: item_id })
 ## — used by both the live player (on EquipmentMgr's loadout_changed) and the preview. The meshes
 ## themselves are simple primitives kept within the overworld scene budget (explicit low
-## tessellation, ≤ a handful of MeshInstance3Ds each). NOTE: a GLB character carries no procedural
-## attachment points, so apply_loadout safely no-ops on it — worn-equipment meshes currently show
-## only on the humanoid fallback (per-model attachment points are a later pass).
+## tessellation, ≤ a handful of MeshInstance3Ds each). A GLB character gets bone-followed attachment
+## points built by HumanoidAttachments (same six names, mounted to the rig's hand/head/chest bones),
+## so apply_loadout drives worn gear on the real animated characters too — apply_loadout finds the
+## points recursively, matching both the procedural body's direct children and the GLB's bone mounts.
+## (The held-item grip offsets are conservative starting values pending a per-rig editor tune.)
 ##
 ## build_humanoid / apply_loadout / _build_glb are pure (no autoload/scene-tree assumptions), so
 ## they work inside a SubViewport world as well as in the live overworld; only build_player consults
@@ -52,27 +54,43 @@ const _FLETCH: Color = Color(0.80, 0.30, 0.25)
 ## Builds the player's body under `model_root` from the CURRENT selection (PlayerCharacter): the
 ## chosen character's GLB model when its file is present, otherwise the procedural humanoid. This is
 ## the entry point the live overworld player and the CyberGIRL inventory preview both use, so they
-## always render the same character.
-static func build_player(model_root: Node3D) -> void:
-	build_entry(model_root, PlayerCharacter.get_selected())
+## always render the same character. Returns the body's HumanoidAnimator (so the live player can drive
+## locomotion / actions), or null when the body is the non-animated procedural placeholder.
+static func build_player(model_root: Node3D) -> HumanoidAnimator:
+	return build_entry(model_root, PlayerCharacter.get_selected())
 
 
 ## Builds the body for a SPECIFIC roster entry (a normalised dict from CharacterRoster) under
 ## `model_root`: instances its GLB when the file is present (applying the entry's scale / y_offset /
 ## yaw_deg), else falls back to the procedural humanoid. Used by build_player and by the Character
-## Creator's preview (which shows a highlighted character that isn't the saved selection yet).
-static func build_entry(model_root: Node3D, entry: Dictionary) -> void:
+## Creator's preview (which shows a highlighted character that isn't the saved selection yet). Returns
+## the GLB body's HumanoidAnimator (already idling), or null for the procedural placeholder.
+static func build_entry(model_root: Node3D, entry: Dictionary) -> HumanoidAnimator:
 	if model_root == null:
-		return
+		return null
 	var glb: String = str(entry.get("glb", ""))
 	if glb != "" and ResourceLoader.exists(glb):
 		if _build_glb(model_root, glb,
 				float(entry.get("scale", 1.0)),
 				float(entry.get("y_offset", 0.0)),
 				float(entry.get("yaw_deg", 0.0))):
-			return
+			return _setup_rig(model_root)
 	# No model (none chosen / not dropped in yet / failed to load): procedural placeholder body.
 	build_humanoid(model_root)
+	return null
+
+
+## Wires the animation rig onto a freshly-instanced GLB body: discovers its AnimationPlayer/Skeleton3D
+## via HumanoidAnimator, and builds bone-followed equipment mount points on the skeleton so worn gear
+## tracks the animated bones. Returns the animator (null only if the GLB unexpectedly carried no
+## AnimationPlayer, in which case the static model still renders — just unanimated).
+static func _setup_rig(model_root: Node3D) -> HumanoidAnimator:
+	var animator: HumanoidAnimator = HumanoidAnimator.attach(model_root)
+	if animator != null:
+		var skel: Skeleton3D = animator.get_skeleton()
+		if skel != null:
+			HumanoidAttachments.build_mount_points(skel)
+	return animator
 
 
 ## Instances a character GLB under `model_root`, named CHARACTER_NODE, applying the placement
@@ -180,7 +198,7 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		return
 	# Clear existing equipment from every attachment point.
 	for attach_name: StringName in ATTACH_POINTS:
-		var ap: Node = model_root.get_node_or_null(NodePath(String(attach_name)))
+		var ap: Node = model_root.find_child(String(attach_name), true, false)
 		if ap == null:
 			continue
 		var existing: Node = ap.get_node_or_null(NodePath(String(EQUIP_NODE)))
@@ -192,7 +210,7 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		var attach_name: StringName = EquipmentData.attach_for(item_id)
 		if attach_name == &"":
 			continue
-		var ap: Node = model_root.get_node_or_null(NodePath(String(attach_name)))
+		var ap: Node = model_root.find_child(String(attach_name), true, false)
 		if ap == null:
 			continue
 		var visual: Node3D = _build_equipment_visual(item_id)

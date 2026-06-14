@@ -19,6 +19,7 @@ const SELECT_RING_RADIUS: float = 0.7
 const AGGRO_RADIUS: float = 9.0
 const ARRIVE_EPS: float = 0.35
 const ATTACK_BASE_COOLDOWN: float = 1.2
+const DEATH_LINGER: float = 1.6           # seconds a humanoid unit lingers to play its death clip
 
 # --- identity / stats ---
 var definition: CardDefinition = null
@@ -44,6 +45,8 @@ var _attack_cd: float = 0.0
 var selected: bool = false
 
 var _model: Node3D = null
+var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
+var _anim_prev_pos: Vector3 = Vector3.ZERO  # last position, to derive locomotion speed for the animator
 var _select_ring: MeshInstance3D = null
 
 
@@ -88,6 +91,11 @@ func _build_visual() -> void:
 			shape = UnitModelFactory.Shape.CAPSULE
 	_model = UnitModelFactory.build(definition, shape)
 	add_child(_model)
+	# If the card supplies a real humanoid model (CardDefinition.model_scene), drive its baked clips
+	# with the shared HumanoidAnimator. Primitive models have no AnimationPlayer, so attach() returns
+	# null and every animator hook below is skipped — the current primitive units are unaffected.
+	_animator = HumanoidAnimator.attach(_model)
+	_anim_prev_pos = global_position
 	_select_ring = _make_select_ring()
 	add_child(_select_ring)
 	_select_ring.visible = false
@@ -167,7 +175,15 @@ func _die() -> void:
 	state = State.DEAD
 	if world != null and world.has_method("report_unit_died"):
 		world.report_unit_died(self)
-	queue_free()
+	# A humanoid unit plays its death clip and lingers briefly before removal; primitives (or rigs
+	# without a death clip) are removed at once as before. is_alive() already returns false here, so
+	# nothing targets the lingering body.
+	if _animator != null and _animator.has_state(HumanoidClipMap.DEATH):
+		_animator.set_dead(true)
+		var timer: SceneTreeTimer = get_tree().create_timer(DEATH_LINGER)
+		timer.timeout.connect(queue_free)
+	else:
+		queue_free()
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +210,15 @@ func _physics_process(delta: float) -> void:
 			_tick_attack(delta)
 
 	_stick_to_ground()
+
+	# Drive the humanoid animator (when this unit uses a real model). Speed is derived from actual
+	# displacement so idle/walk/run pick themselves; clamped so a placement teleport can't blur the
+	# run cycle. No-op for primitive units (null animator).
+	if _animator != null:
+		var flat := Vector2(global_position.x - _anim_prev_pos.x, global_position.z - _anim_prev_pos.z)
+		var planar: float = minf(flat.length() / maxf(delta, 0.0001), move_speed * 1.5)
+		_animator.tick(planar, true, 0.0, delta)
+	_anim_prev_pos = global_position
 
 
 func _tick_idle() -> void:
@@ -258,6 +283,8 @@ func _tick_attack(delta: float) -> void:
 		return
 	# In range — face and fire on cooldown.
 	if _attack_cd <= 0.0:
+		if _animator != null:
+			_animator.request_action(HumanoidClipMap.ATTACK)
 		combat_target.take_hit(attack_damage, self)
 		_attack_cd = ATTACK_BASE_COOLDOWN
 
