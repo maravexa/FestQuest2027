@@ -328,7 +328,7 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 
 
 func _handle_mouse_motion(camera: Camera3D, mouse_local: Vector2) -> void:
-	var ground := WorldPicker.ray_plane(camera, mouse_local, 0.0)
+	var ground := _ground_at(camera, mouse_local)
 	if _left_dragging:
 		_selection.drag(mouse_local)
 		_marquee.rect = _selection.get_marquee_rect()
@@ -341,8 +341,13 @@ func _handle_mouse_motion(camera: Camera3D, mouse_local: Vector2) -> void:
 		_targeter.update(ground)
 
 
+## Ray-march the cursor onto the actual terrain surface (terrain is no longer flat).
+func _ground_at(camera: Camera3D, mouse_local: Vector2) -> Vector3:
+	return WorldPicker.pick_terrain(camera, mouse_local, Callable(_world, "get_height_at"))
+
+
 func _confirm_placement(camera: Camera3D, mouse_local: Vector2) -> void:
-	var ground := WorldPicker.ray_plane(camera, mouse_local, 0.0)
+	var ground := _ground_at(camera, mouse_local)
 	var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
 	_placement.update(ground, afford)
 	if not _placement.valid:
@@ -357,7 +362,7 @@ func _confirm_placement(camera: Camera3D, mouse_local: Vector2) -> void:
 
 
 func _cast_armed_ability(camera: Camera3D, mouse_local: Vector2) -> void:
-	var ground := WorldPicker.ray_plane(camera, mouse_local, 0.0)
+	var ground := _ground_at(camera, mouse_local)
 	var st := _world.player_state()
 	if st.god.cast(_targeter.armed_slot, _world, ground):
 		_flash("")
@@ -369,7 +374,7 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 	_selection.prune()
 	if _selection.selected.is_empty():
 		return
-	var ground := WorldPicker.ray_plane(camera, mouse_local, 0.0)
+	var ground := _ground_at(camera, mouse_local)
 	var target = _pick_target(camera, mouse_local)
 	var idx: int = 0
 	for u in _selection.selected:

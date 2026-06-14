@@ -24,6 +24,7 @@ var _resource_nodes: Array[EIResourceNode] = []
 var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
+var _terrain: EITerrain = null
 var _over: bool = false
 
 
@@ -44,12 +45,18 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	add_child(_content_root)
 
 	_build_environment()
-	_build_ground()
-	_scatter_resources(int(map.get("resource_nodes", 60)))
 
-	# Player side (negative corner), enemy side (positive corner).
-	var p_hq := Vector3(-half_size * 0.7, 0.0, -half_size * 0.7)
-	var e_hq := Vector3(half_size * 0.7, 0.0, half_size * 0.7)
+	# Bounded, typed terrain (island / meadows / archipelago / highlands).
+	_terrain = EITerrain.new()
+	_terrain.configure(int(map.get("map_type", EITerrain.MapType.ISLAND)), int(map.get("seed", 12345)), half_size)
+	_content_root.add_child(_terrain.build_terrain_mesh())
+	_content_root.add_child(_terrain.build_water())
+
+	# Bases on land near opposite corners (scan inward to the coast on islands).
+	var p_hq := _terrain.nearest_land(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72))
+	var e_hq := _terrain.nearest_land(Vector3(half_size * 0.72, 0.0, half_size * 0.72))
+	_scatter_resources(int(map.get("resource_nodes", 60)), [p_hq, e_hq])
+
 	_setup_faction(player_faction, true, hero_deck, p_hq)
 	_setup_faction(enemy_faction, false, [], e_hq)
 
@@ -79,35 +86,36 @@ func _build_environment() -> void:
 	add_child(env)
 
 
-func _build_ground() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(half_size * 2.2, half_size * 2.2)
-	var mi := MeshInstance3D.new()
-	mi.name = "Ground"
-	mi.mesh = plane
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.34, 0.45, 0.27)
-	mat.roughness = 1.0
-	mi.material_override = mat
-	_content_root.add_child(mi)
-
-
-func _scatter_resources(count: int) -> void:
-	for _i in range(count):
-		var pos := Vector3(
-			_rng.randf_range(-half_size, half_size), 0.0,
-			_rng.randf_range(-half_size, half_size))
-		# Bias resource type: forests/food in the green band, ore/stone outward.
-		var dist: float = Vector2(pos.x, pos.z).length() / half_size
+## Scatter resource nodes on LAND only, away from the two base sites. Resource type is biased by
+## elevation: forests/food on the low coast, stone/metal on the high ground.
+func _scatter_resources(count: int, avoid: Array) -> void:
+	var placed: int = 0
+	var attempts: int = 0
+	var max_attempts: int = count * 15
+	while placed < count and attempts < max_attempts:
+		attempts += 1
+		var x: float = _rng.randf_range(-half_size, half_size)
+		var z: float = _rng.randf_range(-half_size, half_size)
+		if not _terrain.is_land(x, z):
+			continue
+		var too_close: bool = false
+		for a in avoid:
+			if Vector2(x - a.x, z - a.z).length() < 12.0:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var h: float = _terrain.height_at(x, z)
 		var roll: float = _rng.randf()
 		var res: int
-		if dist < 0.45:
+		if h < 2.0:
 			res = EILibrary.Resource.FOOD if roll < 0.5 else EILibrary.Resource.WOOD
-		elif dist < 0.8:
-			res = EILibrary.Resource.WOOD if roll < 0.55 else EILibrary.Resource.STONE
+		elif h < 5.0:
+			res = EILibrary.Resource.WOOD if roll < 0.5 else EILibrary.Resource.STONE
 		else:
-			res = EILibrary.Resource.STONE if roll < 0.55 else EILibrary.Resource.METAL
-		_spawn_resource_node(res, pos)
+			res = EILibrary.Resource.STONE if roll < 0.5 else EILibrary.Resource.METAL
+		_spawn_resource_node(res, Vector3(x, 0.0, z))
+		placed += 1
 
 
 func _spawn_resource_node(res: int, pos: Vector3) -> void:
@@ -134,10 +142,12 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 		fs.god.unlock_for_tier(tier)
 		fs.summon_hero_for_tier(tier))
 
-	# Three starting villagers.
+	# Three starting villagers, spawned toward the map center (inland from a coastal HQ).
+	var to_center := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
+	to_center = to_center.normalized() if to_center.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
+	var perp := Vector3(-to_center.z, 0.0, to_center.x)
 	for i in range(3):
-		var angle: float = float(i) * 0.7
-		var vpos: Vector3 = hq_pos + Vector3(cos(angle) * 4.0, 0.0, sin(angle) * 4.0 + 4.0)
+		var vpos: Vector3 = hq_pos + to_center * 5.0 + perp * (float(i) - 1.0) * 1.6
 		var cost: int = EILibrary.pop_cost_for(Constants.Rarity.COMMON)
 		fs.economy.add_pop_used(cost)
 		var v := spawn_unit(fs.villager_card(), guild, is_player, vpos)
@@ -176,8 +186,12 @@ func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vect
 # Sim helper API (called by EIUnit / EIBuilding / EIAIController / EIGodAbilities)
 # ---------------------------------------------------------------------------
 
-func get_height_at(_x: float, _z: float) -> float:
-	return 0.0  # flat field (seam for real terrain later)
+## Surface height for units/picking. Clamped to the waterline so units wade on the water
+## surface instead of sinking when they cross shallow water.
+func get_height_at(x: float, z: float) -> float:
+	if _terrain == null:
+		return 0.0
+	return maxf(_terrain.height_at(x, z), EITerrain.WATER_LEVEL)
 
 
 func in_bounds(pos: Vector3) -> bool:
@@ -189,6 +203,8 @@ func in_bounds(pos: Vector3) -> bool:
 func can_place_building(pos: Vector3, footprint: float) -> bool:
 	if not in_bounds(pos):
 		return false
+	if _terrain != null and not _terrain.is_land(pos.x, pos.z):
+		return false  # no building on water
 	for b in _buildings:
 		if not is_instance_valid(b):
 			continue

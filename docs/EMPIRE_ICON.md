@@ -78,20 +78,32 @@ IconsTD's tower translation:
   faction.
 - **Special cards** (`CardClass.SPECIAL`) become the deity's **god abilities** (keys 1–8).
 
-## Resources & gathering
+## Maps & terrain (`EITerrain`)
 
-The match world (`EIWorld`) renders a flat ground field through the `RTSCameraRig` and scatters
-`EIResourceNode` clusters (tinted primitives) across it. This bootstrap uses a flat field + primitive
-nodes deliberately: it gives consistent picking/placement and does not need a baked terrain collider
-(the editor isn't available to bake one here). The reuse seams to the FF27 overworld are explicit and
-narrow:
+Matches play on a **bounded, procedurally generated** map (not the FF27 streamed world).
+`EITerrain.configure(map_type, seed, half_size)` bakes an elevation grid from a map-type formula,
+then builds one vertex-colored terrain mesh (single draw call) + a water plane. Height/land queries
+bilinear-sample the same baked grid the mesh is built from, so units stand and the cursor picks
+exactly on the visible surface (`WorldPicker.pick_terrain` ray-marches `EIWorld.get_height_at`).
 
-- **Terrain** — `EIWorld.get_height_at(x, z)` is the single seam; point it at `TerrainGenerator`
-  (and give units a real heightmap) to get hills back.
-- **Scatter** — `EIWorld._spawn_resource_node()` is the seam; swap `EIResourceNode` for the FF27
-  `RockHarvestable` / `OreVeinHarvestable` / tree & bush harvestable prop scenes.
+Four map types ship, each a menu option:
 
-Harvestable drops map to the four RTS resources:
+| Type | Shape |
+|---|---|
+| **Island** | one central landmass, irregular coast, open sea around it |
+| **Meadows** | land almost to the edge, gentle rolling hills, thin water rim |
+| **Archipelago** | scattered islands in open water |
+| **Highlands** | large land mass with tall ridged hills |
+
+Bases are placed on land near opposite corners (scanning inland to the coast on islands);
+building on water is rejected; units wade on the water surface (`get_height_at` clamps to the
+waterline). This is structurally compatible with swapping in `TerrainGenerator` later — the seam is
+`EIWorld.get_height_at` plus the `EITerrain.build_*` mesh calls.
+
+`EIResourceNode` clusters (tinted primitives) scatter on **land only**, biased by elevation
+(food/wood on the low coast, stone/metal on high ground). Swapping in the FF27
+`RockHarvestable` / `OreVeinHarvestable` / tree & bush prop scenes is the remaining art seam
+(`EIWorld._spawn_resource_node`). Harvestable drops map to the four RTS resources:
 
 | RTS resource | Harvest source (overworld) |
 |---|---|
@@ -156,8 +168,11 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - `ei_match.tscn` / `EIMatchController` — the match root (Control → nested `SubViewport`
   `own_world_3d` holding the 3D world + `RTSCameraRig`, plus the HUD). Owns the sim tick,
   input routing, win/lose, and reports `match_finished(map_id, won)`.
-- `ei_world.gd` (`EIWorld`, Node3D) — builds the field + lighting + resource scatter + buildings +
-  units, and serves the sim helper API (height, spawn, camps, target acquisition, area effects, win/lose).
+- `ei_terrain.gd` (`EITerrain`, RefCounted) — bounded procedural map generator: bakes the elevation
+  grid per map type, builds the terrain mesh + water, and answers height/land/nearest-land queries.
+- `ei_world.gd` (`EIWorld`, Node3D) — builds the field (via `EITerrain`) + lighting + resource scatter
+  + buildings + units, and serves the sim helper API (height, spawn, camps, target acquisition, area
+  effects, win/lose).
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps

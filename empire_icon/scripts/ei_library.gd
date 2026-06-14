@@ -209,29 +209,41 @@ const NODE_AMOUNT: Dictionary = {
 # Skirmish maps
 # ---------------------------------------------------------------------------
 
-## Code-defined skirmish maps. half_size is the playable half-extent (world units from center).
+## Code-defined skirmish maps, one per terrain type. half_size is the playable half-extent
+## (world units from center); map_type is an EITerrain.MapType.
 static func maps() -> Array[Dictionary]:
 	return [
 		{
-			"id": &"ei_m1_twin_harbors",
-			"display_name": "Twin Harbors",
+			"id": &"ei_island_verdant",
+			"display_name": "Verdant Isle (Island)",
+			"map_type": EITerrain.MapType.ISLAND,
 			"seed": 13705,
-			"half_size": 60.0,
-			"resource_nodes": 60,
+			"half_size": 64.0,
+			"resource_nodes": 70,
 		},
 		{
-			"id": &"ei_m2_ironwood_vale",
-			"display_name": "Ironwood Vale",
+			"id": &"ei_meadows_open",
+			"display_name": "Open Meadows (Meadows)",
+			"map_type": EITerrain.MapType.MEADOWS,
 			"seed": 28891,
 			"half_size": 72.0,
-			"resource_nodes": 80,
+			"resource_nodes": 90,
 		},
 		{
-			"id": &"ei_m3_ashen_reach",
-			"display_name": "Ashen Reach",
+			"id": &"ei_archipelago_shattered",
+			"display_name": "Shattered Reach (Archipelago)",
+			"map_type": EITerrain.MapType.ARCHIPELAGO,
 			"seed": 41023,
-			"half_size": 84.0,
-			"resource_nodes": 100,
+			"half_size": 80.0,
+			"resource_nodes": 120,
+		},
+		{
+			"id": &"ei_highlands_stormcrag",
+			"display_name": "Stormcrag (Highlands)",
+			"map_type": EITerrain.MapType.HIGHLANDS,
+			"seed": 56118,
+			"half_size": 76.0,
+			"resource_nodes": 95,
 		},
 	]
 
