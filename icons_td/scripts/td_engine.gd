@@ -182,6 +182,16 @@ func get_tower_at(cell: Vector2i) -> TDTower:
 			return t
 	return null
 
+## Toggles the stance (ATTACK ⇄ DEFENSE) of the tower on a cell. Returns true if one was
+## found and flipped. ATTACK towers fire on creeps; DEFENSE towers project a slow bubble.
+func toggle_tower_stance(cell: Vector2i) -> bool:
+	var t: TDTower = get_tower_at(cell)
+	if t == null:
+		return false
+	t.toggle_stance()
+	towers_changed.emit()
+	return true
+
 # ---------------------------------------------------------------------------
 # Main update
 # ---------------------------------------------------------------------------
@@ -245,7 +255,9 @@ func _update_enemies(delta: float) -> void:
 func _update_towers(delta: float) -> void:
 	for t: TDTower in towers:
 		t.tick_cooldown(delta)
-		if not t.can_fire():
+		# DEFENSE-stance towers hold and slow instead of firing (their ward bubble is applied
+		# in _apply_ward_bubbles); only ATTACK-stance towers shoot.
+		if not t.is_attacking() or not t.can_fire():
 			continue
 		var target: TDEnemy = _acquire_target(t)
 		if target == null:
@@ -301,6 +313,9 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 		"t": 0.0,
 		"life": PROJECTILE_LIFE,
 		"splash_px": splash_px,
+		# Beam thickness (px) equals the hit's damage, so harder-hitting towers fire visibly
+		# fatter beams. Floored at 1 so a 0-damage edge case still renders a hairline.
+		"width": float(maxi(dmg, 1)),
 	})
 	t.kills += 1 if bool(primary.get("killed", false)) else 0
 
