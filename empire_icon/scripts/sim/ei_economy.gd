@@ -9,7 +9,7 @@ extends RefCounted
 signal resources_changed
 signal population_changed
 
-## EILibrary.Resource int → amount.
+## EILibrary.ResourceKind int → amount.
 var _stock: Dictionary = {}
 var pop_used: int = 0
 var pop_cap: int = EILibrary.BASE_POP_CAP
@@ -29,7 +29,7 @@ func add(res: int, amount: int) -> void:
 	resources_changed.emit()
 
 
-## True if every resource in cost (an EILibrary.Resource→amount dict) is affordable.
+## True if every resource in cost (an EILibrary.ResourceKind→amount dict) is affordable.
 func can_afford(cost: Dictionary) -> bool:
 	for res: int in cost.keys():
 		if get_amount(res) < int(cost[res]):

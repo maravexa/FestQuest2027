@@ -109,11 +109,11 @@ func _scatter_resources(count: int, avoid: Array) -> void:
 		var roll: float = _rng.randf()
 		var res: int
 		if h < 2.0:
-			res = EILibrary.Resource.FOOD if roll < 0.5 else EILibrary.Resource.WOOD
+			res = EILibrary.ResourceKind.FOOD if roll < 0.5 else EILibrary.ResourceKind.WOOD
 		elif h < 5.0:
-			res = EILibrary.Resource.WOOD if roll < 0.5 else EILibrary.Resource.STONE
+			res = EILibrary.ResourceKind.WOOD if roll < 0.5 else EILibrary.ResourceKind.STONE
 		else:
-			res = EILibrary.Resource.STONE if roll < 0.5 else EILibrary.Resource.METAL
+			res = EILibrary.ResourceKind.STONE if roll < 0.5 else EILibrary.ResourceKind.METAL
 		_spawn_resource_node(res, Vector3(x, 0.0, z))
 		placed += 1
 
