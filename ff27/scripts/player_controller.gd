@@ -52,7 +52,14 @@ const ROTATION_SPEED: float = 10.0        # lerp factor for character turning
 # Camera
 const MOUSE_SENSITIVITY: float = 0.002    # radians per pixel
 const CAMERA_DISTANCE: float = 8.0        # meters behind player
-const CAMERA_HEIGHT: float = 2.0          # meters above player pivot
+## Orbit-pivot height above the player's body centre. The body centre sits PLAYER_FOOT_OFFSET (0.9m)
+## above the feet, so this lands roughly at the standing character's eyes — a shoulder-height
+## third-person framing rather than looking down from above the head. Combined with the close zoom,
+## rotating round to the front at full zoom gives a face close-up.
+const CAMERA_HEIGHT: float = 0.7          # meters above player pivot (≈ eye level)
+## Over-the-shoulder lateral offset: the camera sits this far to the player's RIGHT of the orbit line,
+## so the character is framed off to one side instead of dead-centre.
+const CAMERA_SHOULDER_OFFSET: float = 0.6
 const CAMERA_PITCH_MIN: float = -60.0     # degrees (looking down limit)
 const CAMERA_PITCH_MAX: float = 70.0      # degrees (looking up limit — enough to see sky/sun/moon at zenith)
 const AUTO_CENTER_DELAY: float = 2.0              # seconds of steady movement before auto-center engages
@@ -176,10 +183,12 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(FLOOR_MAX_ANGLE)
 	floor_block_on_wall = false
 
-	# Position camera arm above pivot and camera behind arm
+	# Position camera arm at eye level over the pivot, and the camera behind + offset to the right
+	# (over-the-shoulder). The shoulder offset is on the camera's local X so it stays "to the right"
+	# as the rig orbits; only the local Z (distance) is animated by the zoom lerp.
 	camera_arm.position = Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	camera_arm.rotation.x = deg_to_rad(CAMERA_START_PITCH)
-	camera.position = Vector3(0.0, 0.0, CAMERA_DISTANCE)
+	camera.position = Vector3(CAMERA_SHOULDER_OFFSET, 0.0, CAMERA_DISTANCE)
 	camera.fov = 65.0
 
 	# Start camera roughly facing west (toward The Capitol from spawn Cell 6)
@@ -565,7 +574,7 @@ func _enter_orbit() -> void:
 	_camera_mode = CameraMode.ORBIT
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.rotation = Vector3.ZERO
-	camera.position = Vector3(0.0, 0.0, _saved_orbit_distance)
+	camera.position = Vector3(CAMERA_SHOULDER_OFFSET, 0.0, _saved_orbit_distance)
 	_target_camera_pitch = _saved_orbit_pitch
 	_target_camera_distance = _saved_orbit_distance
 

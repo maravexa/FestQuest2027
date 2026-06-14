@@ -108,13 +108,18 @@ func open() -> void:
 	_update_tab_indicators()
 
 
-## Public: slide one step left (toward panel 0).
+## Public: slide one step left (toward panel 0). No-op while a detail scene is open (its panel strip
+## is hidden, and the detail — e.g. the inventory loadout preview — owns Q / E for its own use).
 func slide_left() -> void:
+	if _active_detail != null:
+		return
 	_slide_to_tab(current_tab - 1)
 
 
-## Public: slide one step right (toward panel 2).
+## Public: slide one step right (toward panel 2). No-op while a detail scene is open (see slide_left).
 func slide_right() -> void:
+	if _active_detail != null:
+		return
 	_slide_to_tab(current_tab + 1)
 
 

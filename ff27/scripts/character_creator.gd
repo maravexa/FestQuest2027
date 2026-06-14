@@ -1,7 +1,8 @@
 ## CharacterCreator — the "create your character" screen reached from the main menu. Offers the two
-## playable Universal Base characters (The Hero / The Heroine) on a rotating 3D turntable and lets the
-## player fully customise their look — hairstyle, eyebrow style, and hair / eye / skin colour — with a
-## live preview. The chosen character and its cosmetics are saved to PlayerCharacter and become the
+## playable Universal Base characters (The Hero / The Heroine) on a static 3D preview (starts facing
+## the character; rotate manually with Q / E, and toggle the framing Full Body → Portrait → Face) and
+## lets the player fully customise their look — hairstyle, eyebrow style, and hair / eye / skin colour
+## — with a live preview. The chosen character and its cosmetics are saved to PlayerCharacter and become the
 ## body (and look) the player walks around as in every overworld scene. The other roster characters
 ## are NPC-only bodies and are not offered here. Built in code (like MainMenu) for styling consistency.
 class_name CharacterCreator
@@ -9,8 +10,19 @@ extends Control
 
 const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 
-## Turntable speed for the preview model (radians/sec).
-const SPIN_SPEED: float = 0.6
+## Manual model-rotation speed (radians/sec) while Q / E are held. The preview no longer
+## auto-rotates — it starts facing the character and the player turns it themselves.
+const MANUAL_ROTATE_SPEED: float = 1.6
+
+## The three preview framings the zoom button cycles. Each entry parks the camera at a height `y`
+## (looking straight ahead, so that height is screen-centred) and a distance `z` from the model:
+## the whole body, a chest-up portrait, and a tight face/neck close-up. The model stands with its
+## feet near y ≈ -0.9 and head near y ≈ +0.9.
+const ZOOM_VIEWS: Array[Dictionary] = [
+	{"label": "Full Body", "y": 0.0,  "z": 3.4},
+	{"label": "Portrait",  "y": 0.45, "z": 1.5},
+	{"label": "Face",      "y": 0.72, "z": 0.85},
+]
 
 ## The currently highlighted roster index (not committed until "Select").
 var _index: int = 0
@@ -21,7 +33,10 @@ var _entries: Array[Dictionary] = []
 var _working: Dictionary = {}
 
 var _preview_viewport: SubViewport = null
+var _preview_camera: Camera3D = null
 var _preview_model: Node3D = null
+var _zoom_index: int = 0
+var _zoom_btn: Button = null
 var _name_label: Label = null
 var _index_label: Label = null
 var _desc_label: Label = null
@@ -49,9 +64,17 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	# Slow turntable so the previewed character reads in 3D.
-	if _preview_model != null and is_instance_valid(_preview_model):
-		_preview_model.rotation.y += SPIN_SPEED * delta
+	# No auto-turntable — the player rotates the model manually with Q / E (physical-key positions,
+	# so the binding is keyboard-layout independent). The view starts facing the character.
+	if _preview_model == null or not is_instance_valid(_preview_model):
+		return
+	var turn: float = 0.0
+	if Input.is_physical_key_pressed(KEY_Q):
+		turn += 1.0
+	if Input.is_physical_key_pressed(KEY_E):
+		turn -= 1.0
+	if turn != 0.0:
+		_preview_model.rotation.y += turn * MANUAL_ROTATE_SPEED * delta
 
 
 ## The index of the currently-saved character within the playable list (0 when not found).
@@ -127,11 +150,11 @@ func _build_ui() -> void:
 	light.light_energy = 1.2
 	_preview_viewport.add_child(light)
 
-	var cam: Camera3D = Camera3D.new()
-	cam.position = Vector3(0.0, 0.1, 4.0)
-	cam.fov = 45.0
-	cam.current = true
-	_preview_viewport.add_child(cam)
+	_preview_camera = Camera3D.new()
+	_preview_camera.fov = 45.0
+	_preview_camera.current = true
+	_preview_viewport.add_child(_preview_camera)
+	_apply_zoom()  # park the camera at the current framing (full body by default)
 
 	_name_label = Label.new()
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -158,6 +181,20 @@ func _build_ui() -> void:
 	_status_label.add_theme_font_size_override("font_size", 14)
 	_status_label.add_theme_color_override("font_color", Color(0.9, 0.6, 0.3))
 	preview_col.add_child(_status_label)
+
+	# Zoom toggle (Full Body → Portrait → Face) and a manual-rotate hint.
+	_zoom_btn = Button.new()
+	MenuStyle.style_menu_button(_zoom_btn, 16, 200, 36)
+	_zoom_btn.pressed.connect(_on_zoom_toggle)
+	preview_col.add_child(_zoom_btn)
+	_refresh_zoom_label()
+
+	var rotate_hint: Label = Label.new()
+	rotate_hint.text = "Q / E to rotate"
+	rotate_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rotate_hint.add_theme_font_size_override("font_size", 13)
+	rotate_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	preview_col.add_child(rotate_hint)
 
 	var next_btn: Button = Button.new()
 	next_btn.text = "▶"
@@ -310,6 +347,28 @@ func _rebuild_preview() -> void:
 func _apply_preview_cosmetics() -> void:
 	if _preview_model != null and is_instance_valid(_preview_model):
 		PlayerAvatar.apply_cosmetics(_preview_model, _working)
+
+
+## Cycles to the next preview framing (Full Body → Portrait → Face → …) and re-parks the camera.
+func _on_zoom_toggle() -> void:
+	_zoom_index = (_zoom_index + 1) % ZOOM_VIEWS.size()
+	_apply_zoom()
+	_refresh_zoom_label()
+
+
+## Parks the preview camera at the current framing's height + distance. Looks straight ahead (no
+## tilt), so the framing's `y` height is screen-centred on the model.
+func _apply_zoom() -> void:
+	if _preview_camera == null:
+		return
+	var view: Dictionary = ZOOM_VIEWS[_zoom_index]
+	_preview_camera.position = Vector3(0.0, float(view["y"]), float(view["z"]))
+
+
+## Updates the zoom button's caption to the current framing.
+func _refresh_zoom_label() -> void:
+	if _zoom_btn != null:
+		_zoom_btn.text = "View: %s" % str(ZOOM_VIEWS[_zoom_index]["label"])
 
 
 ## Updates the name / index / description / status labels and the character-button highlight.

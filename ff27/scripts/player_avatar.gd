@@ -94,7 +94,9 @@ static func _setup_rig(model_root: Node3D) -> HumanoidAnimator:
 	if animator != null:
 		var skel: Skeleton3D = animator.get_skeleton()
 		if skel != null:
-			HumanoidAttachments.build_mount_points(skel)
+			# Pass model_root so the mounts orient gear to the model's frame (face the front),
+			# not each rig's arbitrary bone-rest orientation.
+			HumanoidAttachments.build_mount_points(skel, model_root)
 	return animator
 
 

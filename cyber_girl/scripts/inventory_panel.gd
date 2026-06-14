@@ -3,6 +3,9 @@
 class_name InventoryPanel
 extends PanelContainer
 
+## Manual model-rotation speed (radians/sec) while Q / E are held in the 3D loadout preview.
+const PREVIEW_ROTATE_SPEED: float = 1.6
+
 var back_callback: Callable
 
 # --- Solo mode state ---
@@ -111,7 +114,8 @@ func _build_ui() -> void:
 	anchors_preset = PRESET_FULL_RECT
 	anchor_right = 1.0
 	anchor_bottom = 1.0
-	# Keep running while the tree is paused (CyberGIRL pauses the game) so the 3D preview spins.
+	# Keep running while the tree is paused (CyberGIRL pauses the game) so the 3D preview can be
+	# rotated with Q / E.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	# --- Solo content wrapper (a column that fills the panel; the rows below size to fit) ---
@@ -845,13 +849,21 @@ func _update_loadout_label() -> void:
 	_loadout_label.text = "Worn: " + ", ".join(parts) if not parts.is_empty() else "Nothing equipped"
 
 
-## Slow turntable for the 3D preview. Runs while the tree is paused (process_mode = ALWAYS) and is
-## paused during trading (when the preview is hidden).
+## Manual rotation for the 3D preview: the model starts facing the player and is turned by holding
+## Q / E (no auto-turntable). Runs while the tree is paused (process_mode = ALWAYS) and is idle during
+## trading (when the preview is hidden). Physical-key positions, so it's keyboard-layout independent.
 func _process(delta: float) -> void:
 	if trading_mode:
 		return
-	if _preview_model != null and is_instance_valid(_preview_model):
-		_preview_model.rotate_y(delta * 0.6)
+	if _preview_model == null or not is_instance_valid(_preview_model):
+		return
+	var turn: float = 0.0
+	if Input.is_physical_key_pressed(KEY_Q):
+		turn += 1.0
+	if Input.is_physical_key_pressed(KEY_E):
+		turn -= 1.0
+	if turn != 0.0:
+		_preview_model.rotate_y(turn * PREVIEW_ROTATE_SPEED * delta)
 
 
 func _on_back_pressed() -> void:

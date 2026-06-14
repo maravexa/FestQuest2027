@@ -206,9 +206,11 @@ meshes mounted on those points.
 
 The body the player walks around as is chosen on the **main menu → "Character Creator"**
 (`ff27/scenes/character_creator.tscn`, `character_creator.gd`, `class_name CharacterCreator`). It
-shows a rotating 3D preview (a SubViewport, same pattern as the inventory loadout preview) and lets
-the player cycle the ten roster characters with ◀ / ▶ or a numbered pick row, then **Select**
-(commit) or **Back** (discard).
+shows a **static 3D preview** (a SubViewport, same pattern as the inventory loadout preview) that
+**starts facing the character** — no auto-turntable; the player rotates the model manually with
+**Q / E** and cycles the framing with a **zoom toggle** (Full Body → Portrait → Face). They cycle the
+ten roster characters with ◀ / ▶ or a numbered pick row, then **Select** (commit) or **Back**
+(discard). The inventory loadout preview is the same: static, manually rotated with Q / E.
 
 - **`CharacterRoster`** (`ff27/scripts/character_roster.gd`, pure data) is the catalogue of ten
   characters. Each entry's `file` key names its GLB (free-form, e.g. `Sci Fi Character.glb`) under
@@ -227,9 +229,13 @@ the player cycle the ten roster characters with ◀ / ▶ or a numbered pick row
   degrades gracefully if one is missing. `build_entry(model_root, entry)` builds a specific roster
   entry (the Character Creator's highlighted-but-not-saved preview). The live player also rebuilds
   its body on `PlayerCharacter.selection_changed`.
-- A GLB character carries no procedural attachment points, so `apply_loadout` safely no-ops on it —
-  worn-equipment meshes currently show only on the humanoid fallback (per-model attachment points
-  are a later pass).
+- A GLB character gets bone-followed attachment points (the same six names) built on its skeleton by
+  `HumanoidAttachments.build_mount_points(skeleton, model_root)`, so `apply_loadout` skins worn gear
+  on the real animated characters too. Each mount resolves its bone by name across the Quaternius,
+  UE-Mannequin (Universal Base: `hand_l/r`, `neck_01`, `spine_0n`) and Mixamo rigs, and is **aligned
+  to model space** by cancelling its bone's rest orientation — so the helmet faces front, the quiver
+  sits on the back and the amulet hangs at the neck on any rig (the per-item grip/scale offsets are
+  still conservative starting values pending an editor tune).
 
 ### Swimming & water
 
@@ -264,7 +270,7 @@ Skipped while mounted (the horse fords the water), in build/fly mode, and when a
 
 Three camera modes form a playlist cycled with **V** (`toggle_camera_mode` input action): **Orbit → RTS → Birds-eye → Orbit**.
 
-- **Orbit** (default): the third-person hybrid camera described above — free mouse-look with pitch clamping, scroll-zoom, and auto-center after sustained steady movement.
+- **Orbit** (default): the third-person hybrid camera described above — free mouse-look with pitch clamping, scroll-zoom, and auto-center after sustained steady movement. The orbit pivot sits at **eye level** (`CAMERA_HEIGHT` above the body centre, ≈ the standing character's eyes — not above the head) and the camera is pushed **to the player's right** (`CAMERA_SHOULDER_OFFSET` on its local X) for an over-the-shoulder framing, so rotating round to the front at full zoom gives a face close-up. The shoulder offset rides the camera's local X (only the local Z / distance is zoom-animated), so it stays "to the right" as the rig orbits.
 - **RTS / isometric**: a fixed overhead angle (`RTS_PITCH = -45°`) pulled wide (`RTS_DISTANCE = 24m` on entry), like a standard real-time-strategy view. Mouse-look (yaw + pitch) is suspended so the camera stays level and pans with the player; scroll-zoom still works, multiplicatively (`RTS_ZOOM_FACTOR`) against its own wide clamps (`RTS_DISTANCE_MIN = 1m` … `RTS_DISTANCE_MAX = 600m`) so the view reaches both a tight close-up and a most-of-the-map survey. Auto-center is disabled.
 - **Birds-eye (full map)**: a map-locked, straight-down (`BIRDS_EYE_PITCH = -90°`) **orthographic** camera for large-scale terraforming. Unlike the two follow-cam modes it does **not** follow the player — `_apply_birds_eye_camera` (run each physics frame) parks it `BIRDS_EYE_ALTITUDE` (1000m) above the centre of the world and sets the orthographic span so the entire terrain is framed at once (`BIRDS_EYE_SIZE_FULL = TerrainGenerator.WORLD_SIZE × 1.15`). The straight-down ortho projection makes the build cursor's downward ray map 1:1 onto world X/Z, so build-mode sculpting reaches anywhere on the map without flying around. Scroll-zoom tightens/widens the span multiplicatively (`BIRDS_EYE_ZOOM_FACTOR`, clamped `BIRDS_EYE_SIZE_MIN = 10`..`BIRDS_EYE_SIZE_FULL`) — close enough to inspect single props; mouse-look is suspended. The player can still walk/fly underneath the locked view.
 

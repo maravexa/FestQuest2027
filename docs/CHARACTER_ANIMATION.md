@@ -129,7 +129,7 @@ SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INT
 - IK is attached but **disabled**; toggle with `PlayerController.set_ik_enabled(head, foot)`.
 
 The **Character Creator** preview also gets an animator (it instances bodies through `PlayerAvatar`),
-so the turntable now shows each character **idling**, not frozen in rest pose.
+so the (now manually rotated, Q/E) preview shows each character **idling**, not frozen in rest pose.
 
 ---
 
@@ -210,8 +210,10 @@ knee magnet poles, foot offset) wants an editor pass once a Godot binary is avai
    supplemental `.glb` (§6). States are already wired.
 2. **Locomotion blend** — optional upgrade of the ground sub-state to `AnimationNodeBlendSpace1D` for
    simultaneous walk⇄run blending (current crossfade looks good and is safe; this is polish).
-3. **Equipment grip offsets** — `HumanoidAttachments` mount points are placed; per-item hand-grip
-   rotation/scale wants a visual tune (hand-bone rest orientation differs per pack).
+3. **Equipment grip offsets** — `HumanoidAttachments` mount points are placed and **orientation is
+   solved** (each mount cancels its bone's rest orientation so gear aligns to model space — helmet
+   faces front, quiver on the back, amulet at the neck — on any rig). Remaining tune is the per-item
+   grip **position/scale** (e.g. seating a held weapon into the palm), still conservative values.
 4. **IK tuning** — enable + tune look limits / knee poles / foot offset in-editor.
 5. **Duplicate model** — the roster's `Animated Woman.glb` and `Animated Woman-nIItLV9nxS.glb` are
    the same character; swap one for a distinct model when available.
@@ -227,8 +229,11 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Walk the overworld player: Idle ↔ Walk ↔ Run crossfade with movement; legs don't slide badly.
 - [ ] Crouch (Ctrl) / swim / mount → corresponding clips (or graceful fallback) play.
 - [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
-- [ ] Character Creator turntable shows characters idling.
-- [ ] Equip a weapon → it appears at the hand bone (tune grip offset if mis-oriented).
+- [ ] Character Creator preview starts facing the character, idles, rotates with Q/E, and the zoom
+  button cycles Full Body → Portrait → Face. (Inventory loadout preview: same Q/E manual rotation.)
+- [ ] Equip each piece on a Universal Base character → sword/bow at the right hand, shield at the
+  left, helmet facing front, armor on the chest, Mara's amulet at the neck, quiver on the back
+  (orientation correct; fine-tune grip position/scale only).
 - [ ] Assign a humanoid `.glb` to a card's `model_scene`, spawn it in Empire Icon → it walks/attacks.
 - [ ] Drop `extra_animations.glb` in `animations/` → jump/fall/crouch/swim light up automatically.
 - [ ] Character Creator (Hero/Heroine): cycle Hair / Eyebrows → the mesh attaches at the head and
