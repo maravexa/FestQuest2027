@@ -84,7 +84,9 @@ func setup(cfg: Dictionary) -> void:
 		int(cfg.get("ai_personality", Constants.AIPersonalityMode.ATTRITION)))
 
 	_rig.bounds_half = _world.half_size
-	var hq := _world.player_state().hq
+	# hq is the untyped EIBuilding cross-reference on EIFactionState (see `var hq = null`
+	# there); use `=` rather than `:=` so the type isn't inferred from an untyped value.
+	var hq = _world.player_state().hq
 	if hq != null:
 		_rig.set_focus(hq.global_position)
 	_refresh_hud()
