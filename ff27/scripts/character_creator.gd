@@ -198,7 +198,8 @@ func _refresh() -> void:
 	if CharacterRoster.model_exists(id):
 		_status_label.text = ""
 	else:
-		_status_label.text = "Placeholder body — add %s.glb to the characters folder" % String(id)
+		var missing: String = str(entry.get("glb", "")).get_file()
+		_status_label.text = "Placeholder body — model file not found (%s)" % missing
 
 	# Highlight the current pick button.
 	for i: int in range(_pick_buttons.size()):

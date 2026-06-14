@@ -2,17 +2,19 @@
 ## Character Creator offers and that the player walks around as in the 3D overworld).
 ##
 ## Pure data, no scene/autoload dependencies — any script can call CharacterRoster.all(). Each
-## character is backed by its own GLB model file under CHARACTER_DIR, named "<id>.glb". The GLB
-## files are hand-dropped art assets: until a character's model is present, the avatar builder
-## (PlayerAvatar) falls back to the procedural low-poly humanoid, so the roster is safe to ship
-## before the models arrive.
+## character is backed by its own GLB model file under CHARACTER_DIR, named by the entry's `file`
+## key (the art files keep their free-form names like "Sci Fi Character.glb", so the filename is
+## stored per entry rather than derived from the id). The GLB files are hand-dropped art assets:
+## until a character's model is present, the avatar builder (PlayerAvatar) falls back to the
+## procedural low-poly humanoid, so the roster is safe to ship before the models arrive.
 ##
 ## The current selection lives in the PlayerCharacter autoload (which persists it); this script is
 ## only the static "what characters exist" table.
 class_name CharacterRoster
 
-## Folder that holds the character GLB models, one per roster id ("<id>.glb"). Kept separate from
-## the prop / scenery art so character models are easy to find and manage — see the README there.
+## Folder that holds the character GLB models (one per roster entry, named by its `file` key). Kept
+## separate from the prop / scenery art so character models are easy to find and manage — see the
+## README there.
 const CHARACTER_DIR: String = "res://ff27/assets/characters/"
 
 ## Per-character placement defaults, applied to the instanced GLB so a standard "feet at the
@@ -27,21 +29,21 @@ const DEFAULT_Y_OFFSET: float = -0.9
 ## a model that imports facing the other way.
 const DEFAULT_YAW_DEG: float = 0.0
 
-## The ten characters. `id` drives the model filename ("<id>.glb") and the saved selection, so keep
-## ids stable. `display_name` / `description` are free to edit. Add the optional `scale` /
-## `y_offset` / `yaw_deg` keys to an entry to correct a model that imports too big / small, sunk /
-## floating, or facing the wrong way.
+## The ten characters. `id` is the stable saved-selection key (keep ids stable); `file` is the GLB
+## filename under CHARACTER_DIR for that character; `display_name` / `description` are free to edit.
+## Add the optional `scale` / `y_offset` / `yaw_deg` keys to an entry to correct a model that imports
+## too big / small, sunk / floating, or facing the wrong way.
 const CHARACTERS: Array[Dictionary] = [
-	{"id": &"legate",       "display_name": "The Legate",       "description": "Banner-bearer of the festival guard."},
-	{"id": &"mage",         "display_name": "The Mage",         "description": "Scholar of the elemental matrix."},
-	{"id": &"trashfighter", "display_name": "The Trashfighter", "description": "Scrappy brawler from the back alleys."},
-	{"id": &"bard",         "display_name": "The Bard",         "description": "Wandering player of crowd-pleasing tunes."},
-	{"id": &"gourmet",      "display_name": "The Gourmet",      "description": "Connoisseur of herb-infused festival fare."},
-	{"id": &"adventurer",   "display_name": "The Adventurer",   "description": "An all-rounder ready for the open world."},
-	{"id": &"knight",       "display_name": "The Knight",       "description": "Heavy-armoured veteran of the brackets."},
-	{"id": &"rogue",        "display_name": "The Rogue",        "description": "Light-fingered, and lighter on their feet."},
-	{"id": &"ranger",       "display_name": "The Ranger",       "description": "Sharp-eyed tracker of the wilds."},
-	{"id": &"mystic",       "display_name": "The Mystic",       "description": "Keeper of quiet, cyber-arcane secrets."},
+	{"id": &"adventurer", "display_name": "The Adventurer", "file": "Adventurer.glb",                "description": "An all-rounder ready for the open world."},
+	{"id": &"soldier",    "display_name": "The Soldier",    "file": "Soldier.glb",                   "description": "Disciplined veteran of the festival guard."},
+	{"id": &"knight",     "display_name": "The Knight",     "file": "Medieval.glb",                  "description": "Heavy-armoured champion of the brackets."},
+	{"id": &"punk",       "display_name": "The Punk",       "file": "Punk.glb",                      "description": "Scrappy brawler from the back alleys."},
+	{"id": &"spacer",     "display_name": "The Spacer",     "file": "Sci Fi Character.glb",          "description": "Cyber-clad traveller from beyond the grid."},
+	{"id": &"suit",       "display_name": "The Suit",       "file": "Suit.glb",                      "description": "Smooth-talking deal-maker in sharp attire."},
+	{"id": &"witch",      "display_name": "The Witch",      "file": "Witch.glb",                     "description": "Scholar of the elemental matrix."},
+	{"id": &"worker",     "display_name": "The Worker",     "file": "Worker.glb",                     "description": "Hard-hatted hand of the festival grounds."},
+	{"id": &"wanderer",   "display_name": "The Wanderer",   "file": "Animated Woman.glb",            "description": "Free spirit roaming the festival circuit."},
+	{"id": &"traveller",  "display_name": "The Traveller",  "file": "Animated Woman-nIItLV9nxS.glb", "description": "Seasoned roamer chasing the next bracket."},
 ]
 
 
@@ -86,10 +88,21 @@ static func index_of(id: StringName) -> int:
 	return 0
 
 
-## The GLB model path for `id` ("<CHARACTER_DIR>/<id>.glb"). Does not check the file exists — the
-## avatar builder does that and falls back to the procedural humanoid when it doesn't.
+## The GLB model path for `id` (CHARACTER_DIR + the entry's `file`). Returns "" when `id` isn't a
+## roster character or has no `file` set. Does not check the file exists — the avatar builder does
+## that and falls back to the procedural humanoid when it doesn't.
 static func glb_path_for(id: StringName) -> String:
-	return CHARACTER_DIR + String(id) + ".glb"
+	for raw: Dictionary in CHARACTERS:
+		if raw["id"] == id:
+			return _glb_path(str(raw.get("file", "")))
+	return ""
+
+
+## Joins a model filename to CHARACTER_DIR, or returns "" for an empty filename.
+static func _glb_path(file: String) -> String:
+	if file == "":
+		return ""
+	return CHARACTER_DIR + file
 
 
 ## True when `id`'s GLB model file is present on disk (imported). Used by the Character Creator to
@@ -105,7 +118,7 @@ static func _normalize(raw: Dictionary) -> Dictionary:
 		"id": id,
 		"display_name": str(raw.get("display_name", String(id))),
 		"description": str(raw.get("description", "")),
-		"glb": glb_path_for(id),
+		"glb": _glb_path(str(raw.get("file", ""))),
 		"scale": float(raw.get("scale", DEFAULT_SCALE)),
 		"y_offset": float(raw.get("y_offset", DEFAULT_Y_OFFSET)),
 		"yaw_deg": float(raw.get("yaw_deg", DEFAULT_YAW_DEG)),

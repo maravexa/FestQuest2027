@@ -4,29 +4,31 @@ This folder holds the **player character GLB models** offered by the Character C
 (main menu → "Character Creator"). It is kept separate from prop / scenery / building art so
 character models are easy to find and manage.
 
-## Drop your files here
+## The files
 
-One `.glb` per character, named exactly `<id>.glb`. The ids are defined in
-`ff27/scripts/character_roster.gd` (`CharacterRoster.CHARACTERS`). With the shipped roster the
-ten expected files are:
+Each character points at a `.glb` in this folder via the `file` key of its entry in
+`ff27/scripts/character_roster.gd` (`CharacterRoster.CHARACTERS`). The filename is free-form — it
+need not match the `id`, so asset-pack models keep their original names. The shipped roster maps its
+ten characters to these files:
 
-| # | File name            | Shown as          |
-|---|----------------------|-------------------|
-| 1 | `legate.glb`         | The Legate        |
-| 2 | `mage.glb`           | The Mage          |
-| 3 | `trashfighter.glb`   | The Trashfighter  |
-| 4 | `bard.glb`           | The Bard          |
-| 5 | `gourmet.glb`        | The Gourmet       |
-| 6 | `adventurer.glb`     | The Adventurer    |
-| 7 | `knight.glb`         | The Knight        |
-| 8 | `rogue.glb`          | The Rogue         |
-| 9 | `ranger.glb`         | The Ranger        |
-| 10| `mystic.glb`         | The Mystic        |
+| #  | File name                       | Shown as       |
+|----|---------------------------------|----------------|
+| 1  | `Adventurer.glb`                | The Adventurer |
+| 2  | `Soldier.glb`                   | The Soldier    |
+| 3  | `Medieval.glb`                  | The Knight     |
+| 4  | `Punk.glb`                      | The Punk       |
+| 5  | `Sci Fi Character.glb`          | The Spacer     |
+| 6  | `Suit.glb`                      | The Suit       |
+| 7  | `Witch.glb`                     | The Witch      |
+| 8  | `Worker.glb`                    | The Worker     |
+| 9  | `Animated Woman.glb`            | The Wanderer   |
+| 10 | `Animated Woman-nIItLV9nxS.glb` | The Traveller  |
 
-Rename / re-theme freely by editing `CharacterRoster.CHARACTERS` — just keep each entry's `id`
-matching its file name. Until a character's file is present, the game falls back to the procedural
-low-poly humanoid for that slot (the Character Creator shows a "Placeholder body" note), so things
-work before the art arrives and degrade gracefully if a file is missing.
+Rename / re-theme freely by editing `CharacterRoster.CHARACTERS`: point an entry's `file` at any
+`.glb` here and edit its `display_name` / `description`; keep `id` stable (it's the saved-selection
+key). Until a character's file is present, the game falls back to the procedural low-poly humanoid
+for that slot (the Character Creator shows a "Placeholder body" note), so things work before the art
+arrives and degrade gracefully if a file is missing.
 
 ## How the model is placed
 
