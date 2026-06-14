@@ -6,6 +6,7 @@ class_name MainMenu
 extends Control
 
 const OVERWORLD_SCENE: String = "res://ff27/scenes/overworld.tscn"
+const CHARACTER_CREATOR_SCENE: String = "res://ff27/scenes/character_creator.tscn"
 
 var _seed_input: LineEdit = null
 
@@ -55,6 +56,9 @@ func _build_ui() -> void:
 	var overworld_btn: Button = _add_button(column, "Enter the Overworld")
 	MenuStyle.style_start_button(overworld_btn)
 	overworld_btn.pressed.connect(_on_enter_overworld_pressed)
+
+	var character_btn: Button = _add_button(column, "Character Creator")
+	character_btn.pressed.connect(_on_character_creator_pressed)
 
 	var procgen_btn: Button = _add_button(column, "Procedural Map Test")
 	procgen_btn.pressed.connect(_on_procedural_pressed)
@@ -138,6 +142,10 @@ func _on_continue_pressed() -> void:
 func _on_enter_overworld_pressed() -> void:
 	OverworldBootParams.initial_map_id = &"festival"
 	_start_overworld()
+
+
+func _on_character_creator_pressed() -> void:
+	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
 
 
 func _on_procedural_pressed() -> void:
