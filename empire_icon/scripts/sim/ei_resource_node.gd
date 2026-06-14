@@ -6,8 +6,8 @@
 class_name EIResourceNode
 extends Node3D
 
-## EILibrary.Resource int.
-var resource_type: int = EILibrary.Resource.WOOD
+## EILibrary.ResourceKind int.
+var resource_type: int = EILibrary.ResourceKind.WOOD
 var amount: float = 0.0
 
 var _model: MeshInstance3D = null
@@ -23,7 +23,7 @@ func _build_visual() -> void:
 	var color: Color = EILibrary.RESOURCE_COLORS.get(resource_type, Color.GRAY)
 	var mesh: Mesh
 	match resource_type:
-		EILibrary.Resource.WOOD:
+		EILibrary.ResourceKind.WOOD:
 			var cyl := CylinderMesh.new()
 			cyl.top_radius = 0.15
 			cyl.bottom_radius = 0.35
@@ -31,7 +31,7 @@ func _build_visual() -> void:
 			cyl.radial_segments = 8
 			cyl.rings = 1
 			mesh = cyl
-		EILibrary.Resource.FOOD:
+		EILibrary.ResourceKind.FOOD:
 			var sph := SphereMesh.new()
 			sph.radius = 0.6
 			sph.height = 1.0
@@ -44,7 +44,7 @@ func _build_visual() -> void:
 			mesh = box
 	_model = MeshInstance3D.new()
 	_model.mesh = mesh
-	var h: float = 1.2 if resource_type == EILibrary.Resource.WOOD else 0.5
+	var h: float = 1.2 if resource_type == EILibrary.ResourceKind.WOOD else 0.5
 	_model.position = Vector3(0.0, h, 0.0)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color

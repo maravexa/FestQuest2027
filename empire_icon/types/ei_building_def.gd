@@ -6,7 +6,7 @@ extends Resource
 
 @export var id: StringName
 @export var display_name: String
-## Resource cost keyed by EILibrary.Resource enum int → amount.
+## Resource cost keyed by EILibrary.ResourceKind enum int → amount.
 @export var cost: Dictionary = {}
 ## Seconds to construct.
 @export var build_time: float = 5.0
@@ -20,5 +20,5 @@ extends Resource
 @export var pop_provided: int = 0
 ## True for the command center (research / recruit / level-up host).
 @export var is_command_center: bool = false
-## If this is a resource drop-off camp, which EILibrary.Resource ids it accepts (else empty).
+## If this is a resource drop-off camp, which EILibrary.ResourceKind ids it accepts (else empty).
 @export var accepts_resources: Array[int] = []

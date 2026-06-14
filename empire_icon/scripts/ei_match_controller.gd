@@ -24,7 +24,7 @@ var _targeter := EIAbilityTargeter.new()
 var _left_dragging: bool = false
 
 # HUD refs
-var _res_labels: Dictionary = {}   # EILibrary.Resource → Label
+var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label
 var _pop_label: Label = null
 var _tier_label: Label = null
 var _research_btn: Button = null
@@ -106,7 +106,7 @@ func _build_hud() -> void:
 	top.position = Vector2(14, 8)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(top)
-	for res: int in [EILibrary.Resource.FOOD, EILibrary.Resource.WOOD, EILibrary.Resource.STONE, EILibrary.Resource.METAL]:
+	for res: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD, EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
 		var lbl := _make_label("%s: 0" % EILibrary.RESOURCE_NAMES[res])
 		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
 		top.add_child(lbl)

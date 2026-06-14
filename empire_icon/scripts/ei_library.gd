@@ -10,25 +10,25 @@ extends RefCounted
 # Resources
 # ---------------------------------------------------------------------------
 
-enum Resource { FOOD = 0, WOOD = 1, STONE = 2, METAL = 3 }
+enum ResourceKind { FOOD = 0, WOOD = 1, STONE = 2, METAL = 3 }
 
 const RESOURCE_NAMES: Dictionary = {
-	Resource.FOOD: "Food",
-	Resource.WOOD: "Wood",
-	Resource.STONE: "Stone",
-	Resource.METAL: "Metal",
+	ResourceKind.FOOD: "Food",
+	ResourceKind.WOOD: "Wood",
+	ResourceKind.STONE: "Stone",
+	ResourceKind.METAL: "Metal",
 }
 
 const RESOURCE_COLORS: Dictionary = {
-	Resource.FOOD: Color("#E0524A"),   # berry red
-	Resource.WOOD: Color("#5AA336"),   # forest green
-	Resource.STONE: Color("#9AA0A6"),  # grey
-	Resource.METAL: Color("#B5793A"),  # ore brown
+	ResourceKind.FOOD: Color("#E0524A"),   # berry red
+	ResourceKind.WOOD: Color("#5AA336"),   # forest green
+	ResourceKind.STONE: Color("#9AA0A6"),  # grey
+	ResourceKind.METAL: Color("#B5793A"),  # ore brown
 }
 
 ## Starting stockpile for every faction.
 const START_RESOURCES: Dictionary = {
-	Resource.FOOD: 200, Resource.WOOD: 200, Resource.STONE: 100, Resource.METAL: 50,
+	ResourceKind.FOOD: 200, ResourceKind.WOOD: 200, ResourceKind.STONE: 100, ResourceKind.METAL: 50,
 }
 
 ## Each villager carries this much per trip; gather rate is amount/sec while harvesting.
@@ -64,9 +64,9 @@ const LEVEL_UP_SECONDS: float = 30.0
 
 ## Resource cost to PURCHASE the advance INTO the given tier (keyed by target tier).
 const LEVEL_UP_COST: Dictionary = {
-	Constants.Rarity.ODD:    {Resource.FOOD: 200, Resource.WOOD: 100},
-	Constants.Rarity.RARE:   {Resource.FOOD: 400, Resource.WOOD: 200, Resource.METAL: 100},
-	Constants.Rarity.EXOTIC: {Resource.FOOD: 700, Resource.STONE: 300, Resource.METAL: 250},
+	Constants.Rarity.ODD:    {ResourceKind.FOOD: 200, ResourceKind.WOOD: 100},
+	Constants.Rarity.RARE:   {ResourceKind.FOOD: 400, ResourceKind.WOOD: 200, ResourceKind.METAL: 100},
+	Constants.Rarity.EXOTIC: {ResourceKind.FOOD: 700, ResourceKind.STONE: 300, ResourceKind.METAL: 250},
 }
 
 static func next_tier(current: int) -> int:
@@ -79,21 +79,21 @@ static func next_tier(current: int) -> int:
 static func gear_research_cost(rarity: int) -> Dictionary:
 	match rarity:
 		Constants.Rarity.COMMON:
-			return {Resource.WOOD: 40, Resource.STONE: 20}
+			return {ResourceKind.WOOD: 40, ResourceKind.STONE: 20}
 		Constants.Rarity.ODD:
-			return {Resource.WOOD: 80, Resource.STONE: 60, Resource.METAL: 30}
+			return {ResourceKind.WOOD: 80, ResourceKind.STONE: 60, ResourceKind.METAL: 30}
 		Constants.Rarity.RARE:
-			return {Resource.STONE: 120, Resource.METAL: 90}
+			return {ResourceKind.STONE: 120, ResourceKind.METAL: 90}
 		_:  # EXOTIC
-			return {Resource.STONE: 200, Resource.METAL: 180, Resource.FOOD: 150}
+			return {ResourceKind.STONE: 200, ResourceKind.METAL: 180, ResourceKind.FOOD: 150}
 
 # ---------------------------------------------------------------------------
 # Units (villager spawn / fighter recruit costs)
 # ---------------------------------------------------------------------------
 
-const VILLAGER_COST: Dictionary = {Resource.FOOD: 50}
+const VILLAGER_COST: Dictionary = {ResourceKind.FOOD: 50}
 const VILLAGER_BUILD_TIME: float = 8.0
-const FIGHTER_COST: Dictionary = {Resource.FOOD: 60, Resource.METAL: 20}
+const FIGHTER_COST: Dictionary = {ResourceKind.FOOD: 60, ResourceKind.METAL: 20}
 const FIGHTER_BUILD_TIME: float = 12.0
 
 ## Base move speed (world units/sec) per speed point on the card.
@@ -124,7 +124,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	var cc := EIBuildingDef.new()
 	cc.id = &"command_center"
 	cc.display_name = "Command Center"
-	cc.cost = {Resource.WOOD: 250, Resource.STONE: 150}
+	cc.cost = {ResourceKind.WOOD: 250, ResourceKind.STONE: 150}
 	cc.build_time = 20.0
 	cc.footprint = 3.5
 	cc.hp = 1500
@@ -136,41 +136,41 @@ static func building_defs() -> Array[EIBuildingDef]:
 	var food := EIBuildingDef.new()
 	food.id = &"food_camp"
 	food.display_name = "Food Camp"
-	food.cost = {Resource.WOOD: 100}
+	food.cost = {ResourceKind.WOOD: 100}
 	food.build_time = 10.0
 	food.footprint = 2.0
 	food.hp = 400
 	food.model_shape = 2
-	food.accepts_resources = [Resource.FOOD]
+	food.accepts_resources = [ResourceKind.FOOD]
 	out.append(food)
 
 	var log := EIBuildingDef.new()
 	log.id = &"logging_camp"
 	log.display_name = "Logging Camp"
-	log.cost = {Resource.WOOD: 100}
+	log.cost = {ResourceKind.WOOD: 100}
 	log.build_time = 10.0
 	log.footprint = 2.0
 	log.hp = 400
 	log.model_shape = 2
-	log.accepts_resources = [Resource.WOOD]
+	log.accepts_resources = [ResourceKind.WOOD]
 	out.append(log)
 
 	# Stone and ore share one camp.
 	var mine := EIBuildingDef.new()
 	mine.id = &"mining_camp"
 	mine.display_name = "Mining Camp"
-	mine.cost = {Resource.WOOD: 120}
+	mine.cost = {ResourceKind.WOOD: 120}
 	mine.build_time = 12.0
 	mine.footprint = 2.0
 	mine.hp = 400
 	mine.model_shape = 2
-	mine.accepts_resources = [Resource.STONE, Resource.METAL]
+	mine.accepts_resources = [ResourceKind.STONE, ResourceKind.METAL]
 	out.append(mine)
 
 	var tent := EIBuildingDef.new()
 	tent.id = &"tent"
 	tent.display_name = "Tent"
-	tent.cost = {Resource.WOOD: 50}
+	tent.cost = {ResourceKind.WOOD: 50}
 	tent.build_time = 6.0
 	tent.footprint = 1.2
 	tent.hp = 150
@@ -189,9 +189,9 @@ static func building_def(id: StringName) -> EIBuildingDef:
 ## The drop-off camp building id that accepts a given resource.
 static func camp_for_resource(res: int) -> StringName:
 	match res:
-		Resource.FOOD:
+		ResourceKind.FOOD:
 			return &"food_camp"
-		Resource.WOOD:
+		ResourceKind.WOOD:
 			return &"logging_camp"
 		_:
 			return &"mining_camp"  # stone + metal
@@ -202,7 +202,7 @@ static func camp_for_resource(res: int) -> StringName:
 
 ## How much each resource node holds before depletion.
 const NODE_AMOUNT: Dictionary = {
-	Resource.FOOD: 150, Resource.WOOD: 250, Resource.STONE: 400, Resource.METAL: 300,
+	ResourceKind.FOOD: 150, ResourceKind.WOOD: 250, ResourceKind.STONE: 400, ResourceKind.METAL: 300,
 }
 
 # ---------------------------------------------------------------------------
