@@ -24,7 +24,7 @@ var context: Dictionary = {}
 @onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
-var _profile_bar: TDProfileBar = null
+var _profile_bar: UnifiedProfileBar = null
 var _campaign_instance: Control = null
 var _level_select_instance: Control = null
 var _mods_instance: Control = null
@@ -32,12 +32,26 @@ var _battle_instance: Control = null
 
 func _ready() -> void:
 	_setup_styling()
-	_profile_bar = TDProfileBar.new()
+	_profile_bar = _make_profile_bar()
 	add_child(_profile_bar)
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
+
+
+## Builds the shared top bar wired to IconsTD's tower deck (10 Icons) and an Icons-only shop.
+func _make_profile_bar() -> UnifiedProfileBar:
+	var bar := UnifiedProfileBar.new()
+	bar.shop_card_class = Constants.CardClass.ICON
+	bar.shop_seasons = season_filter
+	bar.deck_get = Callable(IconsTDSaveManager, "get_deck")
+	bar.deck_set = Callable(IconsTDSaveManager, "set_deck")
+	bar.deck_limit = IconsTDSaveManager.DECK_SIZE
+	bar.deck_card_class = Constants.CardClass.ICON
+	bar.deck_seasons = season_filter
+	bar.deck_title = "TOWER ROSTER"
+	return bar
 
 func _setup_styling() -> void:
 	MenuStyle.apply_black_background(self)
@@ -143,12 +157,9 @@ func _on_level_select_back() -> void:
 
 func _show_mods() -> void:
 	_menu_container.visible = false
-	var scene: PackedScene = load(MODS_PATH)
-	if scene == null:
-		push_warning("TDMainController: could not load td_mods.tscn")
-		_menu_container.visible = true
-		return
-	_mods_instance = scene.instantiate()
+	if _profile_bar != null:
+		_profile_bar.visible = false  # UnifiedMods hosts its own bar; avoid a double bar.
+	_mods_instance = UnifiedMods.new()
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
 
@@ -157,6 +168,8 @@ func _on_mods_back() -> void:
 		_mods_instance.queue_free()
 		_mods_instance = null
 	_menu_container.visible = true
+	if _profile_bar != null:
+		_profile_bar.visible = true
 
 # ---------------------------------------------------------------------------
 # Battle
