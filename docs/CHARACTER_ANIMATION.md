@@ -32,6 +32,26 @@ The 24-clip set is missing **jump, fall, crouch, swim, sit**. Those logical stat
 driver and degrade gracefully (locomotion keeps showing, body still moves) until you drop in a
 supplemental clip pack — see §6.
 
+### A second rig: the Universal Base Characters
+
+The roster also includes the Quaternius **"Universal Base Characters"** (`The Hero` / `The Heroine`),
+which use a **different**, UE-Mannequin-style rig — 65 bones named `root`, `pelvis`, `spine_01…03`,
+`thigh_l`, `calf_l`, `foot_l`, … (vs the Quaternius `Hips`/`Chest`/`UpperLeg.L`). They ship with
+**zero baked clips and therefore no `AnimationPlayer`**, so the driver:
+
+1. **Synthesises an `AnimationPlayer`** in `attach()` when a model has a `Skeleton3D` but no player.
+2. **Merges the matching clip packs only.** The merge is **rig-aware** (`_rig_compatible`): a
+   supplemental pack is merged into a character only when its skeleton shares ≥ `RIG_MATCH_THRESHOLD`
+   (50%) of its bone names with that character's skeleton. So the UE-Mannequin **Universal Animation
+   Library** packs (`UAL1_Standard.glb`, `UAL2_Standard.glb`) drive the base characters, and are
+   silently skipped on the Quaternius ten (and vice-versa for a `CharacterArmature` pack). Listing
+   both rigs' packs in `SUPPLEMENTAL_ANIM_GLBS` is safe.
+3. **Retargets merged bone tracks** onto the character's own skeleton (`_retarget_bone_tracks`), so a
+   pack authored against another instance of the rig drives this one regardless of node naming.
+
+Net effect: the base characters are animated **entirely** by the merged UAL packs, while the original
+ten are byte-for-byte unaffected.
+
 ---
 
 ## 2. Components (all under `shared/3d/`, autoload-free, reusable)
@@ -141,13 +161,15 @@ Put supplemental clips in **`ff27/assets/characters/animations/`** (see its `REA
 | Mixamo clips | **`.fbx`** → convert to **`.glb`** | mixamo.com (free). Convert via FBX2glTF/Blender **and rename bones** to this rig; prefer glb-on-rig to skip that. |
 | Loose glTF (only if no glb) | **`.gltf` + `.bin` + `.png`** | works in-editor, but glb is strongly preferred (loose sets and folder scans don't survive export). |
 
-**Fastest wiring (zero code):** name an animation `.glb` `extra_animations.glb` and drop it in that
-folder — it's already in `HumanoidAnimator.SUPPLEMENTAL_ANIM_GLBS`, so its clips merge into every
-character on load and `HumanoidClipMap` maps them by name. For other names/multiple files, add paths
-to that const or call `animator.add_animation_glb(path)`.
+**Fastest wiring (zero code):** name a Quaternius-rig animation `.glb` `extra_animations.glb` and
+drop it in that folder — it's already in `HumanoidAnimator.SUPPLEMENTAL_ANIM_GLBS` (alongside the
+shipped UE-Mannequin `UAL*_Standard.glb` packs), so the rig-aware merge feeds its clips to the
+matching characters and `HumanoidClipMap` maps them by name. For other names/multiple files, add
+paths to that const or call `animator.add_animation_glb(path)`.
 
-A clip plays only if (1) its tracks address the **same bone names** and (2) its name is recognizable
-to the keyword matcher (or you pass an override). See the animations README for details.
+A clip plays only if (1) its rig's bone names match the target character's (a non-matching pack is
+**skipped**, not force-fed) and (2) its name is recognizable to the keyword matcher (or you pass an
+override). See the animations README for details.
 
 ---
 

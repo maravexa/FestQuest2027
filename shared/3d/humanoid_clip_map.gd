@@ -64,27 +64,33 @@ const ALL_STATES: Array[StringName] = [
 ## synonyms so a different humanoid rig dropped into a minigame still maps cleanly.
 ## Keys are the logical-state StringName VALUES (literals, identical to the IDLE/WALK/… constants
 ## above) so this stays an unambiguous constant-literal dictionary.
+## NOTE on the two shipped rigs: the bare keywords (`idle`, `walk`, `run`, …) exact-match the
+## Quaternius "Ultimate Animated Characters" clip names (`Idle`, `Walk`, `Run`, …). The `*_loop` /
+## `*_fwd` keywords exact-match the Quaternius "Universal Animation Library" (UE-Mannequin-rig) clip
+## names used by the Universal Base Characters (`Idle_Loop`, `Walk_Loop`, `Sprint_Loop`,
+## `Jump_Loop`, `Crouch_Idle_Loop`, …). Because the exact-name pass tries every keyword before any
+## substring match, each rig resolves to its own clean primary clip with no cross-talk.
 const _CANDIDATES: Dictionary = {
-	&"idle":         ["idle", "idle_neutral", "breathing idle", "stand", "idle_a"],
-	&"walk":         ["walk", "walking", "walk_a", "walk forward"],
-	&"run":          ["run", "running", "jog", "sprint", "run_a", "fast run"],
-	&"run_back":     ["run_back", "walk_back", "running backward", "run backward", "back"],
+	&"idle":         ["idle", "idle_loop", "idle_neutral", "breathing idle", "stand", "idle_a"],
+	&"walk":         ["walk", "walk_loop", "walking", "walk_a", "walk forward"],
+	&"run":          ["run", "sprint_loop", "jog_fwd_loop", "running", "jog", "sprint", "run_a", "fast run"],
+	&"run_back":     ["run_back", "walk_back", "running backward", "run backward"],
 	&"strafe_left":  ["run_left", "strafe_left", "left strafe", "strafe left", "walk_left"],
 	&"strafe_right": ["run_right", "strafe_right", "right strafe", "strafe right", "walk_right"],
-	&"jump":         ["jump", "jump_up", "jumping", "jump_start", "jump_a"],
-	&"fall":         ["fall", "falling", "fall_idle", "falling idle", "fall_a", "in_air"],
+	&"jump":         ["jump", "jump_loop", "jump_up", "jumping", "jump_start", "jump_a"],
+	&"fall":         ["fall", "falling", "fall_idle", "falling idle", "fall_a", "in_air", "jump_loop"],
 	&"land":         ["land", "landing", "jump_down", "jump_land"],
-	&"crouch_idle":  ["crouch_idle", "crouch", "crouching idle", "sneak_idle", "crouch idle"],
-	&"crouch_walk":  ["crouch_walk", "sneak", "crouching walk", "sneak_walk", "crouch forward"],
+	&"crouch_idle":  ["crouch_idle", "crouch_idle_loop", "crouch", "crouching idle", "sneak_idle", "crouch idle"],
+	&"crouch_walk":  ["crouch_walk", "crouch_fwd_loop", "crouch_fwd", "sneak", "crouching walk", "sneak_walk", "crouch forward"],
 	&"roll":         ["roll", "dodge", "dodge_roll", "evade", "dive"],
-	&"swim":         ["swim", "swimming", "swim_forward"],
-	&"swim_idle":    ["swim_idle", "tread", "treading water", "float", "swim idle"],
-	&"sit":          ["sit", "sitting", "mount", "ride", "seated"],
-	&"attack":       ["sword_slash", "attack", "slash", "melee", "punch_right", "punch", "attack_a"],
+	&"swim":         ["swim", "swim_fwd_loop", "swimming", "swim_forward"],
+	&"swim_idle":    ["swim_idle", "swim_idle_loop", "tread", "treading water", "float", "swim idle"],
+	&"sit":          ["sit", "sitting_idle_loop", "sitting", "mount", "ride", "seated"],
+	&"attack":       ["sword_slash", "attack", "sword_attack", "slash", "melee", "punch_right", "punch", "attack_a"],
 	&"attack_2":     ["punch_left", "attack_2", "slash_2", "combo", "attack_b"],
 	&"kick":         ["kick_right", "kick", "kick_left"],
-	&"cast":         ["cast", "spell", "spellcast", "idle_gun_pointing", "magic", "gun_shoot"],
-	&"block":        ["block", "guard", "shield", "defend"],
+	&"cast":         ["cast", "spell_simple_shoot", "spell", "spellcast", "idle_gun_pointing", "magic", "gun_shoot"],
+	&"block":        ["block", "sword_block", "guard", "shield", "defend"],
 	&"hit":          ["hitrecieve", "hit_react", "hit", "damage", "impact", "flinch"],
 	&"death":        ["death", "dying", "die", "dead", "ko"],
 	&"wave":         ["wave", "waving", "greeting", "hello"],

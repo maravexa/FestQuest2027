@@ -29,10 +29,16 @@ const DEFAULT_Y_OFFSET: float = -0.9
 ## a model that imports facing the other way.
 const DEFAULT_YAW_DEG: float = 0.0
 
-## The ten characters. `id` is the stable saved-selection key (keep ids stable); `file` is the GLB
-## filename under CHARACTER_DIR for that character; `display_name` / `description` are free to edit.
-## Add the optional `scale` / `y_offset` / `yaw_deg` keys to an entry to correct a model that imports
-## too big / small, sunk / floating, or facing the wrong way.
+## The selectable characters. `id` is the stable saved-selection key (keep ids stable); `file` is the
+## model filename (relative to CHARACTER_DIR) for that character; `display_name` / `description` are
+## free to edit. Add the optional `scale` / `y_offset` / `yaw_deg` keys to an entry to correct a model
+## that imports too big / small, sunk / floating, or facing the wrong way.
+##
+## The first ten are the Quaternius "Ultimate Animated Characters" (their own rig + 24 baked clips).
+## The last two are the Quaternius "Universal Base Characters" (the UE-Mannequin rig); they ship with
+## NO baked clips, so they're animated entirely by the Universal Animation Library packs the
+## HumanoidAnimator merges in (see shared/3d/humanoid_animator.gd → SUPPLEMENTAL_ANIM_GLBS). They are
+## ~1.8 m tall with feet at the origin, so the default placement (scale 1, y_offset -0.9) fits.
 const CHARACTERS: Array[Dictionary] = [
 	{"id": &"adventurer", "display_name": "The Adventurer", "file": "Adventurer.glb",                "description": "An all-rounder ready for the open world."},
 	{"id": &"soldier",    "display_name": "The Soldier",    "file": "Soldier.glb",                   "description": "Disciplined veteran of the festival guard."},
@@ -44,6 +50,8 @@ const CHARACTERS: Array[Dictionary] = [
 	{"id": &"worker",     "display_name": "The Worker",     "file": "Worker.glb",                     "description": "Hard-hatted hand of the festival grounds."},
 	{"id": &"wanderer",   "display_name": "The Wanderer",   "file": "Animated Woman.glb",            "description": "Free spirit roaming the festival circuit."},
 	{"id": &"traveller",  "display_name": "The Traveller",  "file": "Animated Woman-nIItLV9nxS.glb", "description": "Seasoned roamer chasing the next bracket."},
+	{"id": &"hero",       "display_name": "The Hero",       "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",   "description": "Universal-build champion, fully animated."},
+	{"id": &"heroine",    "display_name": "The Heroine",    "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf", "description": "Universal-build champion, fully animated."},
 ]
 
 
