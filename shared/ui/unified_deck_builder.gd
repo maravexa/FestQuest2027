@@ -44,9 +44,13 @@ var _note_label: Label = null
 
 
 func _ready() -> void:
-	# Full-rect: code-instantiated and added under a plain Control (the profile bar), which unlike a
-	# Container does not auto-fit children, so anchor it to fill the screen explicitly.
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Cover the whole screen. This is code-instantiated and added as a child of the profile bar (a
+	# plain Control), so anchoring to PRESET_FULL_RECT alone only sizes it to *that bar's* rect — which
+	# is why the deck builder popped over too small in IconsTD / Empire Icon. Going top-level anchors
+	# it directly to the viewport instead, so it always fills the screen no matter the bar's size or
+	# position — exactly how the Icons & Minions deck-builder scene (a baked full-rect root) pops over.
+	top_level = true
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
 	_working = _load_working()
 	_build_pool()

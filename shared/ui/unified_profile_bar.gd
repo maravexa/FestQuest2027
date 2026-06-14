@@ -355,6 +355,16 @@ func _update_dev_visibility() -> void:
 # Overlays
 # ---------------------------------------------------------------------------
 
+## Forces an overlay this bar just parented to cover the WHOLE viewport. The bar is a plain Control
+## inside each mini-game's menu, so a child overlay anchored PRESET_FULL_RECT only fills the bar's
+## own rect — which is why the shop / deck / profile screens popped over too small in IconsTD and
+## Empire Icon. Going top-level re-anchors the overlay to the viewport directly, so it always fills
+## the screen regardless of the bar's size or position. Call right after add_child().
+func _present_fullscreen(overlay: Control) -> void:
+	overlay.top_level = true
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
 ## Opens the shared shop as a full-screen overlay (Icons-only by default).
 func open_shop() -> void:
 	if not shop_navigation_enabled or _shop_overlay != null:
@@ -404,6 +414,7 @@ func _open_dev_console() -> void:
 		return
 	var console: Control = scene.instantiate()
 	add_child(console)
+	_present_fullscreen(console)
 	_dev_console_overlay = console
 	if console.has_signal("back_requested"):
 		console.back_requested.connect(_close_dev_console)
@@ -434,6 +445,7 @@ func _open_player_profile() -> void:
 		return
 	var screen: Control = scene.instantiate()
 	add_child(screen)
+	_present_fullscreen(screen)
 	_player_profile_overlay = screen
 	if screen.has_signal("back_requested"):
 		screen.back_requested.connect(_close_player_profile)
