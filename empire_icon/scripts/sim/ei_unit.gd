@@ -43,6 +43,9 @@ var carry_amount: float = 0.0
 var combat_target = null    # EIUnit or EIBuilding
 var _attack_cd: float = 0.0
 var selected: bool = false
+## True while garrisoned inside an outpost/farm: hidden, frozen, and invulnerable until released.
+var garrisoned: bool = false
+var garrison_building = null  # EIBuilding currently garrisoning this unit
 
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
@@ -156,19 +159,103 @@ func command_attack(target) -> void:
 func set_selected(v: bool) -> void:
 	selected = v
 	if _select_ring != null:
-		_select_ring.visible = v
+		_select_ring.visible = v and not garrisoned
 
 
 func is_alive() -> bool:
 	return state != State.DEAD and current_hp > 0
 
 
+## Can this unit be targeted by attacks / commands? (Garrisoned units are safe inside a building.)
+func is_targetable() -> bool:
+	return is_alive() and not garrisoned
+
+
+## Can the player click/box-select this unit? (Hidden + garrisoned units are not selectable.)
+func is_selectable() -> bool:
+	return is_alive() and not garrisoned and visible
+
+
 func take_hit(dmg: int, _attacker = null) -> void:
-	if not is_alive():
+	if not is_alive() or garrisoned:
 		return
 	current_hp -= maxi(dmg, 0)
 	if current_hp <= 0:
 		_die()
+
+
+# ---------------------------------------------------------------------------
+# Garrison (outposts garrison fighters, farms garrison villagers)
+# ---------------------------------------------------------------------------
+
+## Enter a building's garrison: hide, freeze, and become invulnerable until released.
+func enter_garrison(building) -> void:
+	garrisoned = true
+	garrison_building = building
+	combat_target = null
+	gather_node = null
+	state = State.IDLE
+	set_selected(false)
+	visible = false
+
+
+## Leave a garrison (the building was destroyed): reappear at pos and idle.
+func leave_garrison(pos: Vector3) -> void:
+	garrisoned = false
+	garrison_building = null
+	visible = true
+	if world != null and world.has_method("get_height_at"):
+		global_position = Vector3(pos.x, world.get_height_at(pos.x, pos.z), pos.z)
+	else:
+		global_position = pos
+	state = State.IDLE
+
+
+# ---------------------------------------------------------------------------
+# Hover-panel info
+# ---------------------------------------------------------------------------
+
+## Short name shown in the hover panel (villagers read "Villager"; fighters/heroes show their card).
+func display_name() -> String:
+	match role:
+		Role.VILLAGER:
+			return "Villager"
+		Role.FIGHTER:
+			return definition.card_name if definition != null else "Fighter"
+		_:
+			return definition.card_name if definition != null else "Hero"
+
+
+## What the unit is currently doing, e.g. "Harvesting Wood" / "Idle" / "Attacking" / "Garrisoned".
+func activity_text() -> String:
+	if garrisoned:
+		return "Garrisoned"
+	match state:
+		State.MOVE:
+			return "Moving"
+		State.GATHER:
+			return "Harvesting %s" % _gather_res_name()
+		State.RETURN:
+			return "Returning %s" % _gather_res_name()
+		State.ATTACK:
+			return "Attacking"
+		_:
+			return "Idle"
+
+
+## "Carrying 10 Wood" while a villager is hauling resources, else "".
+func carry_text() -> String:
+	if carry_res >= 0 and carry_amount > 0.0:
+		return "Carrying %d %s" % [int(round(carry_amount)), EILibrary.RESOURCE_NAMES.get(carry_res, "")]
+	return ""
+
+
+func _gather_res_name() -> String:
+	if gather_node != null and is_instance_valid(gather_node):
+		return String(EILibrary.RESOURCE_NAMES.get(gather_node.resource_type, "resources"))
+	if carry_res >= 0:
+		return String(EILibrary.RESOURCE_NAMES.get(carry_res, "resources"))
+	return "resources"
 
 
 func _die() -> void:
@@ -191,7 +278,7 @@ func _die() -> void:
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
-	if state == State.DEAD:
+	if state == State.DEAD or garrisoned:
 		return
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
@@ -273,6 +360,11 @@ func _tick_return(delta: float) -> void:
 
 func _tick_attack(delta: float) -> void:
 	if combat_target == null or not is_instance_valid(combat_target) or not combat_target.is_alive():
+		combat_target = null
+		state = State.IDLE
+		return
+	# A unit that garrisoned mid-fight is now untouchable — drop it and stand down.
+	if combat_target is EIUnit and not combat_target.is_targetable():
 		combat_target = null
 		state = State.IDLE
 		return

@@ -20,6 +20,9 @@ const CULL_DISTANCE: float = 140.0
 var _model: Node3D = null
 ## Visual config from the map biome: {scene, rock, mineral_color, scale}. Empty → primitive.
 var _visual_cfg: Dictionary = {}
+## Transient harvest-highlight ring (built lazily on first flash) + its fade tween.
+var _highlight: MeshInstance3D = null
+var _highlight_tween: Tween = null
 
 
 ## res = EILibrary.ResourceKind; total = starting amount; visual = biome prop config (optional).
@@ -116,6 +119,54 @@ func _apply_culling(node: Node) -> void:
 
 func has_amount() -> bool:
 	return amount > 0.0
+
+
+## Display name of this resource (for hover previews + harvest popups).
+func resource_name() -> String:
+	return String(EILibrary.RESOURCE_NAMES.get(resource_type, "Resource"))
+
+
+## Whole units of resource left in the node (for hover previews).
+func amount_left() -> int:
+	return int(ceil(amount))
+
+
+## Flash a highlight ring over the node — feedback when a villager is sent to harvest it.
+func flash_highlight() -> void:
+	_ensure_highlight()
+	if _highlight == null:
+		return
+	if _highlight_tween != null and _highlight_tween.is_valid():
+		_highlight_tween.kill()
+	_highlight.visible = true
+	var mat: StandardMaterial3D = _highlight.material_override
+	if mat != null:
+		mat.albedo_color.a = 0.95
+		_highlight_tween = create_tween()
+		_highlight_tween.tween_property(mat, "albedo_color:a", 0.0, 1.4)
+		_highlight_tween.tween_callback(func() -> void:
+			if is_instance_valid(_highlight):
+				_highlight.visible = false)
+
+
+func _ensure_highlight() -> void:
+	if _highlight != null:
+		return
+	var torus := TorusMesh.new()
+	torus.inner_radius = 1.1
+	torus.outer_radius = 1.35
+	torus.rings = 12
+	torus.ring_segments = 6
+	_highlight = MeshInstance3D.new()
+	_highlight.mesh = torus
+	_highlight.position = Vector3(0.0, 0.12, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.9, 0.25, 0.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_highlight.material_override = mat
+	add_child(_highlight)
+	_highlight.visible = false
 
 
 ## Harvest up to `want` units; returns how many were actually taken (depletes the node).

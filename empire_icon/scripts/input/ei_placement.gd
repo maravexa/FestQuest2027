@@ -8,6 +8,8 @@ extends RefCounted
 var armed_def: EIBuildingDef = null
 var ground_pos: Vector3 = Vector3.ZERO
 var valid: bool = false
+## When invalid, a short reason why ("Insufficient resources", "Cannot build on water", …).
+var reason: String = ""
 
 var _ghost: Node3D = null
 var _world = null  # EIWorld
@@ -34,12 +36,21 @@ func arm(def: EIBuildingDef, world) -> void:
 
 
 ## Move the ghost to a ground point and recompute validity (in-bounds, no overlap, affordable).
+## Also computes `reason` (a placement-site problem takes priority over affordability, so the text
+## flips to "Insufficient resources" only once the cursor is over otherwise-buildable ground).
 func update(pos: Vector3, can_afford: bool) -> void:
 	if not is_armed() or _ghost == null:
 		return
 	ground_pos = pos
 	_ghost.global_position = Vector3(pos.x, _world.get_height_at(pos.x, pos.z), pos.z)
-	valid = can_afford and _world.can_place_building(pos, armed_def.footprint)
+	var site_reason: String = _world.placement_reason(pos, armed_def.footprint)
+	if site_reason != "":
+		reason = site_reason
+	elif not can_afford:
+		reason = "Insufficient resources"
+	else:
+		reason = ""
+	valid = reason == ""
 	if _mat != null:
 		var c: Color = Color(0.3, 1.0, 0.3, 0.5) if valid else Color(1.0, 0.3, 0.3, 0.5)
 		_mat.albedo_color = c
@@ -48,6 +59,7 @@ func update(pos: Vector3, can_afford: bool) -> void:
 func cancel() -> void:
 	armed_def = null
 	valid = false
+	reason = ""
 	if _ghost != null and is_instance_valid(_ghost):
 		_ghost.queue_free()
 	_ghost = null

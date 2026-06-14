@@ -112,9 +112,12 @@ waterline). This is structurally compatible with swapping in `TerrainGenerator` 
 | **Stone** | rock clusters (`RockHarvestable`) |
 | **Metal** | ore veins (`OreVeinHarvestable`) |
 
-Each resource has a dedicated **drop-off camp** built near its cluster. **Three camps total**:
-**Food Camp**, **Logging Camp**, **Mining Camp** (stone *and* ore share the Mining Camp).
-Villagers gather → carry to the nearest matching camp → deposit into the per-match `EIEconomy` ledger.
+Resources drop off at the faction's **single consolidated Camp** (or the command center — both
+accept all four resources, AoE-town-center style). The three old per-resource camps (Food / Logging
+/ Mining) were collapsed into **one camp building** themed per guild — Imperial Camp, Mage Camp,
+Recycler Camp, Bard Camp, Gourmet Camp, Bandit Camp (`EILibrary.CAMP_NAMES`, resolved through
+`EILibrary.display_name_for`). Villagers gather → carry to the nearest camp/command-center → deposit
+into the per-match `EIEconomy` ledger.
 
 > The per-match economy is its own ledger (`EIEconomy`), **not** the persistent `ResourceInventory`
 > autoload — match resources are transient and must never pollute the FF27 crafting inventory.
@@ -123,13 +126,27 @@ Villagers gather → carry to the nearest matching camp → deposit into the per
 
 | Building | Role |
 |---|---|
-| **Command Center** (guild HQ model) | spawn villagers, recruit fighters, research the tech tree, purchase civ level-ups |
-| **Food / Logging / Mining Camp** | resource drop-off near a cluster |
+| **Command Center** (guild HQ model) | spawn villagers, recruit fighters, research the tech tree, purchase civ level-ups; accepts all resources |
+| **Camp** (per-faction name) | one consolidated resource drop-off near a cluster (accepts all four resources) |
+| **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
+| **Farm** | garrison up to **5 villagers**; produces food/sec scaling with the garrisoned villager count |
 | **Tent** | raises the population cap |
+
+Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` (Imperial Outpost, Mage Tower,
+Recycler Outpost, Firedancer Outpost, Griller Outpost, Pirate Outpost). Garrison data is authored on
+`EIBuildingDef` (`garrison_kind`/`garrison_capacity`/`attack_range`/`projectile_damage`/
+`fire_interval`/`food_per_villager`); the behavior lives in `EIBuilding` (outpost fire via
+`EIProjectile`, farm food deposit), and units carry a `garrisoned` flag (`EIUnit.enter_garrison` /
+`leave_garrison`, `is_targetable`/`is_selectable`).
 
 Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`, modeled on FF27's
 `BuildModeController`): a translucent model follows the cursor on the terrain, left-click commits if
-resources allow, right-click cancels.
+resources allow, right-click cancels. An invalid (red) ghost shows a cursor-following **reason**
+("Insufficient resources", "Cannot build on water", "Too close to a building", "Blocked by
+resources", "Out of bounds") sourced from `EIWorld.placement_reason` via `EIPlacement.reason`.
+
+**Garrison command:** select a fighter (or villager) and right-click a friendly outpost (or farm) to
+garrison it.
 
 ## Civilization levels (rarity tiers)
 
@@ -159,9 +176,37 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 ## Controls
 
 - **Left-drag** marquee box-select; **left-click** single-select.
-- **Right-click** issues context command (move / gather / attack / deposit).
+- **Right-click** issues context command (move / gather / attack / **garrison** a friendly
+  outpost/farm). Right-clicking a resource node flashes a **highlight ring** on it and floats the
+  resource name.
 - **1–8** arm god abilities. **Build menu** (HUD) arms building placement.
 - Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig).
+
+## HUD & on-map feedback
+
+- **Cost captions** sit under every economy/build button (spawn villager, recruit fighter, research,
+  level up, and every building), formatted by `EILibrary.format_cost` and tinted **red when
+  unaffordable**. Research/level-up captions track the current tier's next node/advance cost.
+- **Hover panel** (`EIMatchController._hover_pick` → cursor-following `PanelContainer`): hovering a
+  villager/fighter/hero shows its name, HP, current activity ("Harvesting Wood", "Returning Wood",
+  "Idle", "Attacking", "Garrisoned") and any carried resources; hovering a resource node shows its
+  name + amount remaining; hovering a building shows HP and (for outposts/farms) the garrison count.
+  Only entities the player can currently see (not fogged) are hoverable.
+- **Placement error text** follows the ghost when a build is invalid (see Buildings, above).
+
+## Fog of war
+
+`EIFogOfWar` (one Node3D under the match world). The old atmospheric depth fog is **off**; visibility
+is now a true RTS fog of war: you see only around your own units and buildings.
+
+- A tiny RGBA **vision texture** (R = currently visible, recomputed each ~0.2 s from friendly sight
+  radii; G = ever-explored, sticky) is stamped on the CPU and uploaded via `ImageTexture.update`.
+- A **terrain-conforming overlay mesh** with an inline spatial shader samples that texture by world
+  XZ: unexplored ground is near-opaque dark, explored-but-unseen ground is a dimmer haze (map
+  memory), and ground inside a friendly sight radius is fully clear.
+- `EIWorld._apply_fog_visibility` hides what you can't see: enemy **units** only while currently in
+  sight; enemy **buildings** and **resource nodes** until first explored (then remembered). Sight
+  radii: `VISION_UNIT`/`VISION_HERO`/`VISION_BUILDING`/`VISION_HQ` on `EIWorld`.
 
 ## Engine layout
 
@@ -175,6 +220,8 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   effects, win/lose).
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
+- `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost fires.
+- `EIFogOfWar` (`scripts/world/`) — vision texture + conforming fog overlay + visibility queries.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps
   (migrate to `.tres` later, exactly like `td_level_library.gd`).
 
@@ -184,6 +231,7 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   (`tower_defense_constants.gd` sibling).
 - Pathfinding is simple steering (no baked NavMesh — the editor isn't available to bake one);
   upgrade to `NavigationServer3D` later.
-- Authored per-faction starting rosters, richer AI, formations, fog-of-war, multiplayer.
+- Authored per-faction starting rosters, richer AI (the AI does not yet build/use camps, outposts,
+  or farms), formations, multiplayer.
 - Performance pass with Pause → Measure Scene Costs once the scene ships real scatter.
 </content>

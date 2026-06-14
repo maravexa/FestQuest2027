@@ -24,6 +24,12 @@ var _produce_remaining: float = 0.0
 ## Where freshly produced units are told to gather/stand.
 var rally_point: Vector3 = Vector3.ZERO
 
+## Units garrisoned inside (outpost = fighters, farm = villagers).
+var garrisoned: Array = []
+## Fractional shot/food accumulators (production scales with garrison count).
+var _fire_accum: float = 0.0
+var _food_accum: float = 0.0
+
 var selected: bool = false
 var _model: Node3D = null
 var _select_ring: MeshInstance3D = null
@@ -48,7 +54,8 @@ func _build_visual() -> void:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5))
 	var edge: Color = Color(0.85, 0.85, 0.85)
 	var size: float = def.footprint
-	_model = UnitModelFactory.build_primitive(def.model_shape, fill, edge, size * 1.2, size)
+	var height: float = def.model_height if def.model_height > 0.0 else size * 1.2
+	_model = UnitModelFactory.build_primitive(def.model_shape, fill, edge, height, size)
 	add_child(_model)
 	_select_ring = _make_select_ring(size + 0.4)
 	add_child(_select_ring)
@@ -104,6 +111,7 @@ func take_hit(dmg: int, _attacker = null) -> void:
 
 
 func _die() -> void:
+	_release_garrison()
 	if world != null and world.has_method("report_building_died"):
 		world.report_building_died(self)
 	queue_free()
@@ -111,6 +119,73 @@ func _die() -> void:
 
 func is_command_center() -> bool:
 	return def != null and def.is_command_center
+
+
+# ---------------------------------------------------------------------------
+# Garrison (outpost = fighters → projectiles; farm = villagers → food)
+# ---------------------------------------------------------------------------
+
+func garrison_kind() -> int:
+	return def.garrison_kind if def != null else EIBuildingDef.Garrison.NONE
+
+
+func garrison_count() -> int:
+	return garrisoned.size()
+
+
+func garrison_capacity() -> int:
+	return def.garrison_capacity if def != null else 0
+
+
+## True if `unit` may garrison here right now (kind matches, has room, finished, same faction).
+func can_garrison(unit) -> bool:
+	if def == null or def.garrison_kind == EIBuildingDef.Garrison.NONE:
+		return false
+	if under_construction or unit == null or not is_instance_valid(unit):
+		return false
+	if unit.faction != faction or not unit.is_alive() or unit.garrisoned:
+		return false
+	if garrisoned.size() >= def.garrison_capacity:
+		return false
+	match def.garrison_kind:
+		EIBuildingDef.Garrison.FIGHTER:
+			return unit.role != EIUnit.Role.VILLAGER  # fighters + heroes man an outpost
+		EIBuildingDef.Garrison.VILLAGER:
+			return unit.role == EIUnit.Role.VILLAGER   # villagers work a farm
+		_:
+			return false
+
+
+## Garrison `unit`. Returns true on success.
+func garrison(unit) -> bool:
+	if not can_garrison(unit):
+		return false
+	garrisoned.append(unit)
+	unit.enter_garrison(self)
+	return true
+
+
+## Release every garrisoned unit around the building (called when it is destroyed).
+func _release_garrison() -> void:
+	var n: int = garrisoned.size()
+	for i in range(n):
+		var u = garrisoned[i]
+		if u != null and is_instance_valid(u):
+			var ang: float = TAU * float(i) / float(maxi(n, 1))
+			var ring: float = def.footprint + 1.6
+			var pos: Vector3 = global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring)
+			u.leave_garrison(pos)
+	garrisoned.clear()
+
+
+## Prune freed garrisoned units (defensive — garrisoned units are invulnerable so this is rare).
+func _prune_garrison() -> void:
+	var alive: Array = []
+	for u in garrisoned:
+		if u != null and is_instance_valid(u) and u.is_alive():
+			alive.append(u)
+	if alive.size() != garrisoned.size():
+		garrisoned = alive
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +223,15 @@ func _process(delta: float) -> void:
 			_apply_finished()
 		return
 
+	# Garrison output: outposts fire projectiles, farms produce food. Both scale with the count.
+	if def != null and def.garrison_kind != EIBuildingDef.Garrison.NONE and not garrisoned.is_empty():
+		_prune_garrison()
+		match def.garrison_kind:
+			EIBuildingDef.Garrison.FIGHTER:
+				_tick_outpost_fire(delta)
+			EIBuildingDef.Garrison.VILLAGER:
+				_tick_farm_production(delta)
+
 	if _queue.is_empty():
 		return
 	_produce_remaining -= delta
@@ -155,6 +239,47 @@ func _process(delta: float) -> void:
 		var entry: Dictionary = _queue.pop_front()
 		_spawn_produced(entry)
 		_advance_queue()
+
+
+## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count.
+func _tick_outpost_fire(delta: float) -> void:
+	var count: int = garrisoned.size()
+	if count <= 0 or def.fire_interval <= 0.0:
+		return
+	_fire_accum += float(count) * delta / def.fire_interval
+	# Never bank more than one full volley, so an outpost can't burst after sitting idle.
+	_fire_accum = minf(_fire_accum, float(count))
+	while _fire_accum >= 1.0:
+		if not _fire_one_projectile():
+			_fire_accum = 0.0  # no target in range — don't hoard shots
+			break
+		_fire_accum -= 1.0
+
+
+func _fire_one_projectile() -> bool:
+	if world == null or not world.has_method("acquire_enemy_unit"):
+		return false
+	var target = world.acquire_enemy_unit(faction, global_position, def.attack_range)
+	if target == null or not is_instance_valid(target):
+		return false
+	if world.has_method("spawn_projectile"):
+		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var muzzle: Vector3 = global_position + Vector3(0.0, def.model_height if def.model_height > 0.0 else 2.0, 0.0)
+		world.spawn_projectile(muzzle, target, def.projectile_damage, color)
+	return true
+
+
+## Food/sec scales with the garrisoned villager count; deposited into the faction economy.
+func _tick_farm_production(delta: float) -> void:
+	var count: int = garrisoned.size()
+	if count <= 0 or def.food_per_villager <= 0.0:
+		return
+	_food_accum += float(count) * def.food_per_villager * delta
+	if _food_accum >= 1.0:
+		var whole: int = int(floor(_food_accum))
+		_food_accum -= float(whole)
+		if world != null and world.has_method("deposit"):
+			world.deposit(faction, EILibrary.ResourceKind.FOOD, whole)
 
 
 func _spawn_produced(entry: Dictionary) -> void:
