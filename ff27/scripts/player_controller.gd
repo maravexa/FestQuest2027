@@ -196,6 +196,9 @@ func _ready() -> void:
 	# The normal flow picks the selection up here in _ready, since the Character Creator runs on the
 	# main menu before this scene loads.
 	PlayerCharacter.selection_changed.connect(_on_character_selection_changed)
+	# Re-apply cosmetics (hair / brows / colours) live when they change for the active character —
+	# no rebuild needed, apply_cosmetics resyncs the look on the existing body.
+	PlayerCharacter.cosmetics_changed.connect(_on_cosmetics_changed)
 
 func _build_player_model() -> void:
 	# The body is the character chosen in the Character Creator (PlayerCharacter) — its GLB model
@@ -220,6 +223,13 @@ func _on_character_selection_changed(_id: StringName) -> void:
 		child.free()
 	_build_player_model()
 	_refresh_equipment()
+
+## Re-applies cosmetics to the live body when the active character's look changes (e.g. edited at a
+## future in-world booth). Ignores changes to a character that isn't the one currently in the world.
+func _on_cosmetics_changed(id: StringName) -> void:
+	if id != PlayerCharacter.get_selected_id():
+		return
+	PlayerAvatar.apply_cosmetics(player_model, PlayerCharacter.get_cosmetics(id))
 
 ## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
 func _refresh_equipment() -> void:

@@ -52,12 +52,17 @@ const _FLETCH: Color = Color(0.80, 0.30, 0.25)
 
 
 ## Builds the player's body under `model_root` from the CURRENT selection (PlayerCharacter): the
-## chosen character's GLB model when its file is present, otherwise the procedural humanoid. This is
-## the entry point the live overworld player and the CyberGIRL inventory preview both use, so they
-## always render the same character. Returns the body's HumanoidAnimator (so the live player can drive
-## locomotion / actions), or null when the body is the non-animated procedural placeholder.
+## chosen character's GLB model when its file is present, otherwise the procedural humanoid, then
+## applies the character's saved cosmetics (hair / brows / colours). This is the entry point the live
+## overworld player and the CyberGIRL inventory preview both use, so they always render the same
+## customised character. Returns the body's HumanoidAnimator (so the live player can drive locomotion /
+## actions), or null when the body is the non-animated procedural placeholder.
 static func build_player(model_root: Node3D) -> HumanoidAnimator:
-	return build_entry(model_root, PlayerCharacter.get_selected())
+	var animator: HumanoidAnimator = build_entry(model_root, PlayerCharacter.get_selected())
+	var sel: StringName = PlayerCharacter.get_selected_id()
+	if CharacterRoster.is_playable(sel):
+		apply_cosmetics(model_root, PlayerCharacter.get_cosmetics(sel))
+	return animator
 
 
 ## Builds the body for a SPECIFIC roster entry (a normalised dict from CharacterRoster) under
@@ -220,7 +225,98 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		ap.add_child(visual)
 
 
+## (Re)applies hair / eyebrow meshes and hair / eye / skin colour tints to a base character's model
+## (`model_root` as built by build_entry / build_player). `cosmetics` is a CosmeticsCatalog dict
+## ({ hair, hair_color, brows, eye_color, skin }). Clears any previously-applied cosmetics first, so it
+## fully resyncs on every call (cheap — called on customisation changes, not per frame). No-op when the
+## model has no Skeleton3D (the procedural placeholder body, or a non-base rig), so it's always safe to
+## call regardless of which character is built.
+static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
+	if model_root == null:
+		return
+	var skel: Skeleton3D = _find_skeleton(model_root)
+	if skel == null:
+		return
+	HumanoidCosmetics.clear(skel)
+	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
+	# Hair mesh (reskinned onto the character's head bone).
+	var hair_path: String = CosmeticsCatalog.hair_path(cos["hair"])
+	if hair_path != "":
+		HumanoidCosmetics.attach(skel, hair_path, "Hair")
+	# Eyebrows: keep the built-in brows for "default", hide them otherwise; attach a swap mesh when one
+	# is chosen (Arched / Soft).
+	var brow_id: StringName = cos["brows"]
+	_set_builtin_brows_visible(model_root, brow_id == &"default")
+	var brow_path: String = CosmeticsCatalog.brow_path(brow_id)
+	if brow_path != "":
+		HumanoidCosmetics.attach(skel, brow_path, "Brows")
+	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass.
+	_tint_cosmetics(model_root,
+			CosmeticsCatalog.hair_color(int(cos["hair_color"])),
+			CosmeticsCatalog.eye_color(int(cos["eye_color"])),
+			CosmeticsCatalog.skin_tone(int(cos["skin"])))
+
+
 # ── Internal builders ───────────────────────────────────────────────────────────────────
+
+## First Skeleton3D anywhere under `model_root`, or null (procedural body / no rig).
+static func _find_skeleton(model_root: Node3D) -> Skeleton3D:
+	var found: Array[Node] = model_root.find_children("*", "Skeleton3D", true, false)
+	if found.is_empty():
+		return null
+	return found[0] as Skeleton3D
+
+
+## Shows / hides the base mesh's built-in "Eyebrows" surface (a separate MeshInstance3D on the
+## Universal Base characters), used when the player swaps to a different brow style or removes them.
+static func _set_builtin_brows_visible(model_root: Node3D, vis: bool) -> void:
+	var brows: Node = model_root.find_child("Eyebrows", true, false)
+	if brows is MeshInstance3D:
+		(brows as MeshInstance3D).visible = vis
+
+
+## Tints the character's hair / eye / skin materials by overriding each matching surface with an
+## albedo-tinted duplicate. Matches by glTF material name (MI_Hair_* for hair + built-in brows,
+## MI_Eyes for eyes, MI_Superhero_* for skin), so one pass recolours the body, the built-in brows, and
+## any attached cosmetic meshes. Re-runnable: it tints a fresh duplicate and sets albedo absolutely, so
+## repeated applies don't compound.
+static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: Color) -> void:
+	var meshes: Array[Node] = model_root.find_children("*", "MeshInstance3D", true, false)
+	for m: Node in meshes:
+		var mi: MeshInstance3D = m as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			# Read the PRISTINE material off the (shared, unmutated) mesh — not get_active_material,
+			# which would return a prior tint override on re-apply. This keeps the source name + base
+			# colour stable across repeated applies, and naturally skips primitive equipment meshes
+			# (whose colour lives in a material_override, so the mesh surface itself has none).
+			var src: Material = mi.mesh.surface_get_material(s)
+			if src == null:
+				continue
+			var mat_name: String = str(src.resource_name).to_lower()
+			var col: Color
+			if mat_name.contains("eye"):
+				col = eye
+			elif mat_name.contains("hair"):
+				col = hair
+			elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
+				col = skin
+			else:
+				continue
+			var dup: Material = src.duplicate() as Material
+			_set_albedo(dup, col)
+			mi.set_surface_override_material(s, dup)
+
+
+## Sets a material's albedo tint, supporting both the glTF StandardMaterial3D / ORMMaterial3D and the
+## toon ShaderMaterial used by the procedural body / equipment.
+static func _set_albedo(mat: Material, col: Color) -> void:
+	if mat is BaseMaterial3D:
+		(mat as BaseMaterial3D).albedo_color = col
+	elif mat is ShaderMaterial:
+		(mat as ShaderMaterial).set_shader_parameter("albedo_color", col)
+
 
 static func _add_attach(model_root: Node3D, attach_name: StringName, pos: Vector3) -> void:
 	var node := Node3D.new()
