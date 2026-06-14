@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "Crimson Armada"
+card_ids = Array[StringName]([&"s26_cra_admiral_kael", &"s26_cra_admiral_voss", &"s26_cra_boarding_lancer", &"s26_cra_boarding_lancer", &"s26_cra_boarding_lancer", &"s26_cra_corsair_initiate", &"s26_cra_corsair_initiate", &"s26_cra_crimson_fang", &"s26_cra_crimson_fang", &"s26_cra_deck_burner", &"s26_cra_deck_burner", &"s26_cra_ironhull_sentinel", &"s26_cra_ironhull_sentinel", &"s26_cra_night_raider", &"s26_cra_night_raider", &"s26_cra_silver_breaker", &"s26_cra_storm_raider", &"s26_cra_storm_raider", &"s26_cra_venom_blade", &"s26_cra_venom_blade", &"s26_cra_war_priestess", &"s26_cra_war_priestess", &"s26_cra_boarding_hook", &"s26_cra_boarding_hook", &"s26_cra_crimson_flintlock", &"s26_cra_flamespitter", &"s26_cra_iron_cutlass", &"s26_cra_iron_cutlass", &"s26_cra_silver_edge_blade", &"s26_cra_silver_edge_blade", &"s26_cra_sunscreen_salve", &"s26_cra_warlords_standard", &"s26_cra_special_bloodlust", &"s26_cra_special_boarding_broadside", &"s26_cra_special_crimson_tithe", &"s26_cra_special_drain_the_prize", &"s26_cra_special_feeding_frenzy", &"s26_cra_special_no_survivors", &"s26_cra_special_powder_keg", &"s26_cra_special_wrath_of_rachel"])

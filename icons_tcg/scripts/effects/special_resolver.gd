@@ -92,6 +92,30 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"s26_bb_special_dead_mans_chest": {"damage": 2, "element": Constants.ElementType.HEX},
 	&"s26_bb_special_smoke_and_mirrors": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
 	&"s26_bb_special_no_quarter": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "speed", "amount": 1}]},
+	# ── New S26 specials: Crimson Armada (aggro lifesteal) / Gilded Galley (gourmet fire+feast) / Painted Sirens (song magic) ──
+	&"s26_cra_special_boarding_broadside": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"s26_cra_special_crimson_tithe": {"damage": 3, "element": Constants.ElementType.SANGUINE},
+	&"s26_cra_special_bloodlust": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"s26_cra_special_feeding_frenzy": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "speed", "amount": 1}]},
+	&"s26_cra_special_powder_keg": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_cra_special_drain_the_prize": {"damage": 5, "element": Constants.ElementType.SANGUINE},
+	&"s26_cra_special_wrath_of_rachel": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_cra_special_no_survivors": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	&"s26_gg_special_galley_fire": {"damage": 3, "element": Constants.ElementType.FIRE},
+	&"s26_gg_special_hearty_broth": {"heal": 3},
+	&"s26_gg_special_spiced_rations": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"s26_gg_special_mise_en_place": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
+	&"s26_gg_special_flambe": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_gg_special_second_helping": {"heal": 4},
+	&"s26_gg_special_raiding_party": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_gg_special_grand_feast": {"heal_to_full": true},
+	&"s26_ps_special_sirens_verse": {"damage": 3, "element": Constants.ElementType.MAGIC},
+	&"s26_ps_special_tidal_mend": {"heal": 3},
+	&"s26_ps_special_resonant_ward": {"buffs": [{"stat": "defense", "amount": 2}]},
+	&"s26_ps_special_crashing_wave": {"damage": 4, "element": Constants.ElementType.FROST},
+	&"s26_ps_special_inked_empowerment": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"s26_ps_special_chorus_of_the_deep": {"damage": 4, "element": Constants.ElementType.STORM},
+	&"s26_ps_special_hannahs_aria": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}]},
 	# NOTE: s26_bb_special_plunder (steal gear) and s26_bb_special_press_gang (resurrect) carry no
 	# previewable number — like sl_special_steal / sl_special_necromancy, they are intentionally absent.
 	# NOTE: salvage_the_wreck (resurrect) and pick_the_bones (steal gear) carry no previewable
@@ -636,6 +660,133 @@ static func resolve_special(
 			# No quarter — the whole crew turns vicious: +2 ATK and +1 SPD for 2 turns.
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 2, 2)
+				creature.apply_buff("speed", 1, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		# ── New S26 specials (Crimson Armada / Gilded Galley / Painted Sirens) ──
+		# ── Crimson Armada (S26) ──
+		&"s26_cra_special_boarding_broadside":
+			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 3, 0, results)
+
+		&"s26_cra_special_crimson_tithe":
+			if target:
+				_single_damage(target, Constants.ElementType.SANGUINE, 3, 0, results)
+			_aoe_heal(friendly, 2, false, false, results)
+
+		&"s26_cra_special_bloodlust":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_cra_special_feeding_frenzy":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 1, 2)
+				creature.apply_buff("speed", 1, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_cra_special_powder_keg":
+			if target:
+				_single_damage(target, Constants.ElementType.FIRE, 4, 2, results)
+
+		&"s26_cra_special_drain_the_prize":
+			if target:
+				_single_damage(target, Constants.ElementType.SANGUINE, 5, 0, results)
+			_aoe_heal(friendly, 3, false, false, results)
+
+		&"s26_cra_special_wrath_of_rachel":
+			_aoe_damage(enemies, Constants.ElementType.SANGUINE, 4, 0, results)
+
+		&"s26_cra_special_no_survivors":
+			if target and target.is_alive():
+				var dmg_result: Dictionary = target.take_true_damage(5)
+				results["targets_hit"].append({"creature": target, "damage": 5, "result": dmg_result})
+				results["total_damage"] = 5
+			results["special_effect"] = "assassinate"
+
+		# ── Gilded Galley (S26) ──
+		&"s26_gg_special_galley_fire":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 2, results)
+
+		&"s26_gg_special_hearty_broth":
+			_aoe_heal(friendly, 3, false, false, results)
+
+		&"s26_gg_special_spiced_rations":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_gg_special_mise_en_place":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 1, 2)
+				creature.apply_buff("defense", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_gg_special_flambe":
+			if target:
+				_single_damage(target, Constants.ElementType.FIRE, 4, 2, results)
+
+		&"s26_gg_special_second_helping":
+			_aoe_heal(friendly, 4, false, false, results)
+
+		&"s26_gg_special_raiding_party":
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 0, results)
+
+		&"s26_gg_special_grand_feast":
+			for creature: TCGCardInstance in friendly:
+				if not creature.is_alive():
+					continue
+				var healed: int = creature.max_hp - creature.current_hp
+				creature.current_hp = creature.max_hp
+				creature.apply_buff("hp", 1, 1)
+				creature.apply_buff("attack", 1, 1)
+				creature.apply_buff("defense", 1, 1)
+				creature.apply_buff("speed", 1, 1)
+				results["targets_hit"].append({"creature": creature, "healed": healed})
+				results["total_healed"] += healed
+			results["special_effect"] = "feast"
+
+		# ── Painted Sirens (S26) ──
+		&"s26_ps_special_sirens_verse":
+			_aoe_damage(enemies, Constants.ElementType.MAGIC, 3, 0, results)
+
+		&"s26_ps_special_tidal_mend":
+			_aoe_heal(friendly, 3, false, false, results)
+
+		&"s26_ps_special_lullaby_of_the_deep":
+			if target:
+				target.lost_turn_count += 2
+				target.is_stunned = true
+				results["targets_hit"].append({"creature": target})
+			results["special_effect"] = "stun"
+
+		&"s26_ps_special_resonant_ward":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("defense", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_ps_special_crashing_wave":
+			if target:
+				_single_damage(target, Constants.ElementType.FROST, 4, 1, results)
+
+		&"s26_ps_special_inked_empowerment":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				results["targets_hit"].append({"creature": creature})
+			results["special_effect"] = "buff"
+
+		&"s26_ps_special_chorus_of_the_deep":
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 4, 1, 50, "stun", results)
+
+		&"s26_ps_special_hannahs_aria":
+			for creature: TCGCardInstance in friendly:
+				creature.apply_buff("attack", 2, 2)
+				creature.apply_buff("defense", 2, 2)
 				creature.apply_buff("speed", 1, 2)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"

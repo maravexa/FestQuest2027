@@ -9,12 +9,16 @@
 ## coming-soon tier overlays a translucent black status band across its centre 20% carrying the
 ## state line and (when locked) the unlock requirement.
 ##
-## All tiers are gated by the Campaign win track owned by StatsMgr: Common is always
-## playable, while Odd/Rare/Exotic and Tournament stay locked (keeping their themed border,
-## but dimmed, with their win prerequisite shown along the bottom) until earned —
-## Tournament unlocking after 10 Exotic wins. Hosted as a child of TCGMainController, which
-## shows/hides its menu and listens for back_requested — it never frees itself or touches
-## the parent layer directly.
+## The board is paged across seasons with Q/E. The Season 25 tiers are gated by the Campaign win
+## track owned by StatsMgr: Common is always playable, while Odd/Rare/Exotic and Tournament stay
+## locked (keeping their themed border, but dimmed, with their win prerequisite shown along the
+## bottom) until earned — Tournament unlocking after 25 Exotic wins. The Season 26 board is live too,
+## but every one of its tiers (Common included) stays locked behind a single cheat-unlock flag —
+## there is no in-play unlock path; the Dev Console's `opensesame` opens all five S26 posters at once
+## (StatsMgr.is_s26_campaign_unlocked). Season 27 still shows "Coming Soon". Each live season rolls
+## its own bounty opponents from its own deck folders (S25 → decks/<tier>/, S26 → decks/s26/<tier>/).
+## Hosted as a child of TCGMainController, which shows/hides its menu and listens for back_requested —
+## it never frees itself or touches the parent layer directly.
 class_name CampaignMainController
 extends PanelContainer
 
@@ -70,12 +74,19 @@ const SUBTITLE_PIPE_HEIGHT: float = 34.0
 const HINT_SLOT_WIDTH: float = 150.0
 
 ## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL
-## triptych. Only S25 is live; later seasons display their posters greyed-out as
-## "Coming Soon". `available` gates whether the season's posters can be played.
+## triptych. S25 and S26 are live; S27 still displays its posters greyed-out as "Coming Soon".
+## Per entry:
+##   `available`  — whether the season's posters can be played at all (false → "Coming Soon").
+##   `deck_root`  — the directory each tier's opponent decks live under (joined with the tier id;
+##                  e.g. "res://shared/data/decks/s26/" + "rare" + "/"). Empty for unreleased seasons.
+##   `cheat_locked` — when true, EVERY tier (Common included) is locked until the season's cheat
+##                  unlock flips, rather than following the S25 win-based TIER_PREREQS track. S26 is
+##                  cheat-locked: its only unlock path is the Dev Console's `opensesame` command
+##                  (StatsMgr.is_s26_campaign_unlocked / unlock_s26_campaign).
 const SEASONS: Array[Dictionary] = [
-	{"label": "Season 25", "available": true},
-	{"label": "Season 26", "available": false},
-	{"label": "Season 27", "available": false},
+	{"label": "Season 25", "available": true, "deck_root": "res://shared/data/decks/", "cheat_locked": false},
+	{"label": "Season 26", "available": true, "deck_root": "res://shared/data/decks/s26/", "cheat_locked": true},
+	{"label": "Season 27", "available": false, "deck_root": "", "cheat_locked": false},
 ]
 
 ## Horizontal travel of the slide-in when paging between seasons.
@@ -127,31 +138,40 @@ const REWARD_OUTLINE_SIZE: int = 12
 const PREVIEW_BORDER_WIDTH: int = 6
 const PREVIEW_CAPTION_HEIGHT: int = 28
 
-## Per-tier AI deck directories. Each bounty tier draws its opponent deck from its own deck-group
-## folder, so decks are added to or removed from a tier's playlist purely by moving .tres files
-## between folders — no name tags or code changes. Owned here so the next-deck roll lives on the
-## Campaign screen, not in the match controller.
-const TIER_DECK_DIRS: Dictionary = {
-	"common": "res://shared/data/decks/common/",
-	"odd": "res://shared/data/decks/odd/",
-	"rare": "res://shared/data/decks/rare/",
-	"exotic": "res://shared/data/decks/exotic/",
-	"tournament": "res://shared/data/decks/tournament/",
-}
+## Resolves the directory a (season, tier) draws its opponent decks from: the season's deck_root
+## joined with the tier id (e.g. S26 + "rare" → "res://shared/data/decks/s26/rare/"). Decks are
+## added to or removed from a tier's playlist purely by moving .tres files between folders — no name
+## tags or code changes. Owned here so the next-deck roll lives on the Campaign screen, not in the
+## match controller. Returns "" for a season with no deck_root (an unreleased "Coming Soon" season).
+func _tier_deck_dir(season_index: int, tier_id: String) -> String:
+	var root: String = String(SEASONS[season_index].get("deck_root", ""))
+	if root.is_empty():
+		return ""
+	return root + tier_id + "/"
 
-## The S25 poster row — rebuilt whenever stats change so newly met unlock prerequisites
-## flip a locked poster to playable without leaving the menu. Later seasons are static
-## "Coming Soon" rows and are not tracked here.
-var _tiers_box: HBoxContainer = null
+## The live poster rows, keyed by season index → its tiers HBoxContainer. Every page (S25, S26, and
+## the "Coming Soon" S27) registers its row here so a stats change — a met S25 prerequisite or the
+## S26 cheat unlock — rebuilds them all in place without leaving the menu.
+var _live_boards: Dictionary = {}
 
-## The bounty roll: per-tier the AI deck the next match against that tier will use, plus the
-## card_id whose art represents it on the poster. Rolled in _ready() and re-rolled by
-## reroll_bounties() after every Campaign match, so each visit to the board shows a fresh
-## line-up of opponents. The poster art is drawn at random from the deck's tier playlist (all of
-## that tier's creatures — see DeckDefinition.get_profile_card_ids) and avoids repeating the
-## card it last showed, so the bounties rotate through every creature instead of a fixed face.
+## The bounty roll: per (season, tier) the AI deck the next match against that bounty will use, plus
+## the card_id whose art represents it on the poster. Both dictionaries are keyed by `_key(season,
+## tier)`. Rolled in _ready() and re-rolled by reroll_bounties() after every Campaign match, so each
+## visit to the board shows a fresh line-up of opponents. The poster art is drawn at random from the
+## deck's tier playlist (all of that tier's creatures — see DeckDefinition.get_profile_card_ids) and
+## avoids repeating the card it last showed, so the bounties rotate through every creature instead of
+## a fixed face.
 var _tier_decks: Dictionary = {}
 var _tier_card_ids: Dictionary = {}
+
+## Season index of the most recently clicked bounty. Stamped when a poster is pressed so a Tournament
+## launch (whose extra rivals the host rolls via roll_tournament_opponent) draws from the same
+## season's Tournament deck group the player chose.
+var _active_match_season: int = 0
+
+## Builds the dictionary key for a (season index, tier id) bounty entry.
+func _key(season_index: int, tier_id: String) -> String:
+	return "%d|%s" % [season_index, tier_id]
 
 ## The clip viewport that holds the season pages and crops the slide-in.
 var _season_area: Control = null
@@ -243,12 +263,11 @@ func _build_ui() -> void:
 	add_child(ProfileBar.new())
 
 ## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing a
-## "Bounty Board | Season NN" caption) above that season's bounty board. The board for an
-## unavailable season is built once with greyed-out "Coming Soon" posters; the live S25
-## board is tracked in _tiers_box so it can be rebuilt as tiers unlock.
+## "Bounty Board | Season NN" caption) above that season's bounty board. An unavailable season's
+## board renders greyed-out "Coming Soon" posters; every board is tracked in _live_boards so it can
+## be rebuilt as tiers unlock.
 func _build_season_page(index: int) -> Control:
 	var info: Dictionary = SEASONS[index]
-	var available: bool = info["available"]
 
 	var page: VBoxContainer = VBoxContainer.new()
 	# Name the container after its season (Season25 / Season26 / Season27) — the subtitle
@@ -273,12 +292,10 @@ func _build_season_page(index: int) -> Control:
 	tiers_box.add_theme_constant_override("separation", 18)
 	board_margin.add_child(tiers_box)
 
-	if available:
-		# The live board: keep a handle so stats changes can rebuild it in place.
-		_tiers_box = tiers_box
-		_populate_tiers()
-	else:
-		_fill_tiers(tiers_box, false)
+	# Register every page's board (live S25/S26 and the "Coming Soon" S27 alike) so a stats change
+	# rebuilds them in place. _fill_tiers reads the season's availability and lock state per poster.
+	_live_boards[index] = tiers_box
+	_fill_tiers(tiers_box, index)
 
 	return page
 
@@ -419,18 +436,16 @@ func _make_board_style() -> StyleBoxFlat:
 	style.set_corner_radius_all(10)
 	return style
 
-## (Re)builds one poster per tier across the board. Common is always playable; every other
-## tier (Odd/Rare/Exotic and Tournament) is locked (dimmed, themed border kept) until its
-## win prerequisite is met.
+## (Re)builds every registered season's poster row. Called on stats changes so a met S25
+## prerequisite or the S26 cheat unlock flips a locked poster to playable without leaving the menu.
 func _populate_tiers() -> void:
-	if _tiers_box == null:
-		return
-	_fill_tiers(_tiers_box, true)
+	for season_index: int in _live_boards:
+		_fill_tiers(_live_boards[season_index], season_index)
 
-## (Re)builds one poster per tier into the given row. `available` is the season's
-## availability: the live S25 row (true) shows real lock/unlock state, while a future
-## season's row (false) renders every poster greyed-out as "Coming Soon".
-func _fill_tiers(box: HBoxContainer, available: bool) -> void:
+## (Re)builds one poster per tier into the given season's row. The poster reads its own lock state
+## from the season: S25 follows the win-based track (Common always open), S26 is all-or-nothing on
+## its cheat unlock, and an unreleased season renders every poster greyed-out as "Coming Soon".
+func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 	for child: Node in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
@@ -438,7 +453,7 @@ func _fill_tiers(box: HBoxContainer, available: bool) -> void:
 	var title_labels: Array = []
 	var spins_entries: Array = []
 	for tier: Dictionary in TIERS:
-		box.add_child(_build_poster(tier, available, title_labels, spins_entries))
+		box.add_child(_build_poster(tier, season_index, title_labels, spins_entries))
 	# Normalize every poster's title to one shared, responsive font size so they read at an
 	# identical size rather than each autoscaling independently.
 	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
@@ -454,21 +469,22 @@ func _fill_tiers(box: HBoxContainer, available: bool) -> void:
 ## spacer, and the reward lines pinned to the foot. A locked or coming-soon tier overlays a
 ## translucent black status band across its centre 20%. `title_labels` collects each poster's
 ## title so the caller can normalize them to one shared font size.
-func _build_poster(tier: Dictionary, season_available: bool = true, title_labels: Array = [], spins_entries: Array = []) -> Button:
+func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = [], spins_entries: Array = []) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
 	var multiplier: float = tier["multiplier"]
+	var season_available: bool = bool(SEASONS[season_index].get("available", false))
 
-	# Determine the poster's state up front so styling and content stay in sync. Posters in
-	# a not-yet-released season are uniformly greyed-out and never playable. Otherwise every
-	# tier — Tournament included — is gated by its win prerequisite (Common is always open;
-	# Tournament unlocks at 10 Exotic wins), with the requirement shown in the status band
-	# until met.
-	var unlocked: bool = season_available and _stats().is_tier_unlocked(tier_id)
+	# Determine the poster's state up front so styling and content stay in sync. Posters in a
+	# not-yet-released season are uniformly greyed-out and never playable. Otherwise the lock state
+	# comes from the season: S25 follows the win-based track (Common always open, the rest gated by
+	# their prerequisite); S26 is all-or-nothing on its cheat unlock, with every tier locked until
+	# `opensesame` flips it.
+	var unlocked: bool = season_available and _is_tier_unlocked(season_index, tier_id)
 
 	var bottom_note: String = ""
 	if season_available and not unlocked:
-		bottom_note = _stats().get_unlock_requirement_text(tier_id)
+		bottom_note = _unlock_note(season_index, tier_id)
 
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -482,9 +498,13 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 		# Hand the pre-rolled opponent deck — and the exact card whose art this poster is
 		# showing — to the host so the match inherits this bounty's chosen deck instead of
 		# rolling its own, and the in-match AI face matches the poster the player clicked.
-		var opponent_deck: DeckDefinition = _tier_decks.get(tier_id, null)
-		var profile_card_id: StringName = _tier_card_ids.get(tier_id, &"")
-		poster.pressed.connect(func() -> void: tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id))
+		var opponent_deck: DeckDefinition = _tier_decks.get(_key(season_index, tier_id), null)
+		var profile_card_id: StringName = _tier_card_ids.get(_key(season_index, tier_id), &"")
+		# Stamp the active season so a Tournament launch rolls its extra rivals from the same
+		# season's Tournament deck group (the host calls roll_tournament_opponent right after).
+		poster.pressed.connect(func() -> void:
+			_active_match_season = season_index
+			tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id))
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -540,7 +560,7 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 	# season has no bounty to preview, so it gets nothing here — the spacer below pins the
 	# (absent) rewards row to the same baseline as its siblings.
 	if season_available:
-		stack.add_child(_build_deck_preview(tier_id, text_color, unlocked))
+		stack.add_child(_build_deck_preview(season_index, tier_id, text_color, unlocked))
 
 	# Expanding spacer pins whatever follows to the foot of the poster.
 	var spacer: Control = Control.new()
@@ -561,6 +581,21 @@ func _build_poster(tier: Dictionary, season_available: bool = true, title_labels
 		poster.add_child(_build_status_bar("LOCKED", bottom_note, Color(0.9, 0.32, 0.3)))
 
 	return poster
+
+## Whether a tier on the given season's board is playable. A cheat-locked season (S26) gates every
+## tier behind its single cheat-unlock flag; otherwise the season follows the S25 win-based track
+## (Common always open).
+func _is_tier_unlocked(season_index: int, tier_id: String) -> bool:
+	if bool(SEASONS[season_index].get("cheat_locked", false)):
+		return _stats().is_s26_campaign_unlocked()
+	return _stats().is_tier_unlocked(tier_id)
+
+## The line shown beneath "LOCKED" on a locked poster. A cheat-locked season points the player at the
+## Dev Console; the S25 track shows the win prerequisite with current progress.
+func _unlock_note(season_index: int, tier_id: String) -> String:
+	if bool(SEASONS[season_index].get("cheat_locked", false)):
+		return "Unlock via Dev Console (opensesame)"
+	return _stats().get_unlock_requirement_text(tier_id)
 
 ## Builds the poster's status band: a translucent black bar spanning the full poster width and
 ## occupying its centre 20% vertically, carrying a two-line message — `line1` (e.g. "LOCKED",
@@ -818,8 +853,8 @@ func _poster_style(fill: Color, border: Color) -> StyleBoxFlat:
 ## colour with a thick border, captioned beneath with the card's name. Mirrors the in-match AI
 ## card flash. Locked tiers show the same preview dimmed (the matchup still exists, it just
 ## isn't playable yet).
-func _build_deck_preview(tier_id: String, text_color: Color, unlocked: bool) -> Control:
-	var card_id: StringName = _tier_card_ids.get(tier_id, &"")
+func _build_deck_preview(season_index: int, tier_id: String, text_color: Color, unlocked: bool) -> Control:
+	var card_id: StringName = _tier_card_ids.get(_key(season_index, tier_id), &"")
 	var card: CardDefinition = CardDatabase.get_card(card_id) if card_id != &"" else null
 	var faction: Constants.GuildFaction = card.faction if card != null else Constants.GuildFaction.IMPERIAL_LEGION
 	var border_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color.WHITE)
@@ -909,40 +944,44 @@ func reroll_bounties() -> void:
 	_roll_bounties()
 	_populate_tiers()
 
-## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the Tournament
-## deck group plus a representative Exotic Icon for the in-match identity square. Returns
-## {"deck": DeckDefinition, "card_id": StringName}; deck is null only when the Tournament group is
-## empty. Called by the host (TCGMainController) so the five Tournament matches face a varied
-## line-up of opponents.
+## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the
+## last-clicked season's Tournament deck group plus a representative Exotic Icon for the in-match
+## identity square. Returns {"deck": DeckDefinition, "card_id": StringName}; deck is null only when
+## that Tournament group is empty. Called by the host (TCGMainController) so the five Tournament
+## matches face a varied line-up of opponents from the season the player chose.
 func roll_tournament_opponent() -> Dictionary:
-	var deck: DeckDefinition = _pick_opponent_deck("tournament")
-	var card_id: StringName = _pick_representative_card("tournament", deck) if deck != null else &""
+	var deck: DeckDefinition = _pick_opponent_deck(_active_match_season, "tournament")
+	var card_id: StringName = _pick_representative_card(_active_match_season, "tournament", deck) if deck != null else &""
 	return {"deck": deck, "card_id": card_id}
 
-## Picks, for every tier, the AI deck its next match will use plus a representative card whose
-## art previews it. Each tier draws from its own deck-group folder.
+## Picks, for every available season and tier, the AI deck its next match will use plus a
+## representative card whose art previews it. Each (season, tier) draws from its own deck-group
+## folder. Unreleased "Coming Soon" seasons are skipped — they show no preview.
 func _roll_bounties() -> void:
-	for tier: Dictionary in TIERS:
-		var tier_id: String = tier["id"]
-		var deck: DeckDefinition = _pick_opponent_deck(tier_id)
-		_tier_decks[tier_id] = deck
-		_tier_card_ids[tier_id] = _pick_representative_card(tier_id, deck)
+	for season_index: int in SEASONS.size():
+		if not bool(SEASONS[season_index].get("available", false)):
+			continue
+		for tier: Dictionary in TIERS:
+			var tier_id: String = tier["id"]
+			var deck: DeckDefinition = _pick_opponent_deck(season_index, tier_id)
+			_tier_decks[_key(season_index, tier_id)] = deck
+			_tier_card_ids[_key(season_index, tier_id)] = _pick_representative_card(season_index, tier_id, deck)
 
-## Picks a random AI deck for the given tier from that tier's deck-group folder. Returns null when
-## the tier has no folder or the folder holds no decks.
-func _pick_opponent_deck(tier_id: String) -> DeckDefinition:
-	var pool: Array[DeckDefinition] = _load_tier_decks(tier_id)
+## Picks a random AI deck for the given (season, tier) from that tier's deck-group folder. Returns
+## null when the tier has no folder or the folder holds no decks.
+func _pick_opponent_deck(season_index: int, tier_id: String) -> DeckDefinition:
+	var pool: Array[DeckDefinition] = _load_tier_decks(season_index, tier_id)
 	if pool.is_empty():
-		push_warning("CampaignMain: no decks for tier '%s'" % tier_id)
+		push_warning("CampaignMain: no decks for season %d tier '%s'" % [season_index, tier_id])
 		return null
 	return pool[randi() % pool.size()]
 
-## Loads every DeckDefinition .tres from the given tier's deck-group directory.
-func _load_tier_decks(tier_id: String) -> Array[DeckDefinition]:
+## Loads every DeckDefinition .tres from the given (season, tier)'s deck-group directory.
+func _load_tier_decks(season_index: int, tier_id: String) -> Array[DeckDefinition]:
 	var decks: Array[DeckDefinition] = []
-	var dir_path: String = TIER_DECK_DIRS.get(tier_id, "")
+	var dir_path: String = _tier_deck_dir(season_index, tier_id)
 	if dir_path.is_empty():
-		push_warning("CampaignMain: no deck directory for tier '%s'" % tier_id)
+		push_warning("CampaignMain: no deck directory for season %d tier '%s'" % [season_index, tier_id])
 		return decks
 	var dir: DirAccess = DirAccess.open(dir_path)
 	if dir == null:
@@ -977,7 +1016,7 @@ func _load_tier_decks(tier_id: String) -> Array[DeckDefinition]:
 ## the poster visibly changes each time. The playlist is driven by the campaign tier_id (not the
 ## deck name) so an Exotic/Tournament deck still rotates its Exotic Icons. Returns &"" for an empty
 ## or null deck; the preview then falls back to a guild-colored square with no caption.
-func _pick_representative_card(tier_id: String, deck: DeckDefinition) -> StringName:
+func _pick_representative_card(season_index: int, tier_id: String, deck: DeckDefinition) -> StringName:
 	if deck == null or deck.card_ids.is_empty():
 		return &""
 	var profile_filter: Array = _tier_profile_filter(tier_id)
@@ -986,7 +1025,7 @@ func _pick_representative_card(tier_id: String, deck: DeckDefinition) -> StringN
 		return &""
 	var pick: StringName = playlist[randi() % playlist.size()]
 	# Avoid an immediate repeat so the poster changes each roll; step to the next entry on a clash.
-	var prev: StringName = _tier_card_ids.get(tier_id, &"")
+	var prev: StringName = _tier_card_ids.get(_key(season_index, tier_id), &"")
 	if playlist.size() > 1 and pick == prev:
 		pick = playlist[(playlist.find(pick) + 1) % playlist.size()]
 	return pick

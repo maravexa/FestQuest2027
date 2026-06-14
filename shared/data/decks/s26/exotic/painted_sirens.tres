@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "The Muse's Chorus"
+card_ids = Array[StringName]([&"s26_ps_the_muse_hannah", &"s26_ps_grand_conductor_thessaly", &"s26_ps_resonance_lord_abyssara", &"s26_ps_tide_marshal_nerissa", &"s26_ps_whisperer_hadal", &"s26_ps_abyssal_hexvoice", &"s26_ps_abyssal_hexvoice", &"s26_ps_coralline_striker", &"s26_ps_coralline_striker", &"s26_ps_gloomreef_whisperer", &"s26_ps_gloomreef_whisperer", &"s26_ps_luminous_medic", &"s26_ps_luminous_medic", &"s26_ps_pearlshield_warden", &"s26_ps_pearlshield_warden", &"s26_ps_reefwall_guardian", &"s26_ps_reefwall_guardian", &"s26_ps_reefwall_guardian", &"s26_ps_riptide_duelist", &"s26_ps_riptide_duelist", &"s26_ps_tidecaller_lancer", &"s26_ps_tidecaller_lancer", &"s26_ps_venomtide_singer", &"s26_ps_venomtide_singer", &"s26_ps_hannahs_living_canvas", &"s26_ps_tattoo_burning_tide", &"s26_ps_tattoo_deep", &"s26_ps_tattoo_resonance", &"s26_ps_tattoo_sirens_mark", &"s26_ps_tattoo_still_water", &"s26_ps_tattoo_undertow", &"s26_ps_tattoo_wandering_eye", &"s26_ps_special_chorus_of_the_deep", &"s26_ps_special_crashing_wave", &"s26_ps_special_hannahs_aria", &"s26_ps_special_inked_empowerment", &"s26_ps_special_lullaby_of_the_deep", &"s26_ps_special_resonant_ward", &"s26_ps_special_sirens_verse", &"s26_ps_special_tidal_mend"])
