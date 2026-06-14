@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3 uid="uid://cportalredfq27a"]
+[gd_scene format=3 uid="uid://drsc7empgjjqq"]
 
 [ext_resource type="Script" path="res://ff27/scripts/portal.gd" id="1_portal"]
 

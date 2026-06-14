@@ -1,4 +1,4 @@
-[gd_scene load_steps=4 format=3 uid="uid://dmapprocgen27a"]
+[gd_scene format=3 uid="uid://b6vhn1n40so73"]
 
 [ext_resource type="Script" path="res://ff27/scripts/map_procedural.gd" id="1_map"]
 [ext_resource type="Script" uid="uid://bnaioch605ll8" path="res://ff27/scripts/terrain_generator.gd" id="2_terrain"]
