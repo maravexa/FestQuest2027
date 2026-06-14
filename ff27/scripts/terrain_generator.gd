@@ -5,14 +5,36 @@
 class_name TerrainGenerator
 extends Node3D
 
-## Number of quad subdivisions per axis. 48×48 = 2304 quads, smooth enough for gentle slopes.
-## The underlying surface is a bilinear blend of the 3×3 cell elevations, so it stays smooth
-## even when the world is scaled up — keeping the vert count fixed also keeps it cheap on the
-## target integrated-graphics hardware.
-const RESOLUTION: int = 48
 ## Full ground-plane extent on each axis, derived from ZoneData so a single WORLD_SCALE
 ## controls both the terrain mesh and the cell layout placed on it.
 const WORLD_SIZE: float = ZoneData.BASE_WORLD_SIZE * ZoneData.WORLD_SCALE
+
+## Number of quad subdivisions per axis. This is no longer a fixed constant: it is derived from
+## WORLD_SIZE and the player's Terrain Density video setting so the mesh actually scales with the
+## world (a fixed 48 over a WORLD_SCALE-stretched 1200-unit world left 25 units between vertices,
+## which read as obviously low-poly under the flat toon shading). TERRAIN_SPACING is the target
+## world-units between vertices for each density tier (Conservative / Balanced / High); the result
+## is clamped to [MIN_RES, MAX_RES] to keep the single ground mesh inside the integrated-GPU
+## triangle budget (MAX_RES 320 → ~205k tris worst case). The underlying surface is still a
+## bilinear blend of the 3×3 cell elevations, so it stays smooth at any tier.
+const TERRAIN_SPACING: Array[float] = [8.0, 6.0, 4.0]  # indexed by VideoSettings.terrain_density()
+const MIN_RES: int = 48
+const MAX_RES: int = 320
+## Live subdivision count, set from the density tier at (re)generation time. Index math throughout
+## this file uses (verts_per_side = _resolution + 1); never assume a fixed value.
+var _resolution: int = MIN_RES
+
+## Quad subdivisions for `tier` (0 = Conservative, 1 = Balanced, 2 = High), derived from WORLD_SIZE
+## and TERRAIN_SPACING. Static so map_generator can size the BuildLayout arrays it bakes without a
+## live TerrainGenerator instance — it must agree with the value an instance computes for the same
+## tier, so both go through here.
+static func resolution_for_density(tier: int) -> int:
+	var spacing: float = TERRAIN_SPACING[clampi(tier, 0, TERRAIN_SPACING.size() - 1)]
+	return clampi(int(round(WORLD_SIZE / spacing)), MIN_RES, MAX_RES)
+
+## The subdivision count for the player's current Terrain Density setting.
+static func current_resolution() -> int:
+	return resolution_for_density(VideoSettings.terrain_density())
 
 ## Elevation and color grids indexed [t_idx][s_idx], populated from ZoneData at startup.
 ## t_idx 0 = north (row 3), t_idx 1 = mid (row 2), t_idx 2 = south (row 1).
@@ -23,7 +45,7 @@ var _color_grid: Array = []
 var _cell_spacing: float = 0.0
 
 ## Runtime sculpting state. _base_positions / _base_colors hold the undeformed
-## surface (vertices in row-major order: index = z_idx * (RESOLUTION+1) + x_idx);
+## surface (vertices in row-major order: index = z_idx * (_resolution+1) + x_idx);
 ## _height_offsets stores the per-vertex Y delta applied by the build-mode sculpt
 ## tool. The visual mesh and its trimesh collision are both rebuilt from
 ## base + offsets on every edit, so collision never drifts from what is drawn.
@@ -85,6 +107,8 @@ func _ready() -> void:
 	_build_zone_grids()
 	_generate_terrain()
 	_add_boundary_walls()
+	# Live re-tessellation when the player changes the Terrain Density video setting.
+	VideoSettings.changed.connect(_on_video_setting_changed)
 
 ## Populates _elev_grid, _color_grid, and _cell_spacing from ZoneData cell definitions.
 ## Mapping: t_idx = 3 - grid_row, s_idx = 3 - grid_col.
@@ -107,17 +131,42 @@ func _build_zone_grids() -> void:
 	_cell_spacing = ZoneData.get_cell_center(8).x - ZoneData.get_cell_center(9).x
 
 func _generate_terrain() -> void:
-	var verts_per_side: int = RESOLUTION + 1
+	_resolution = TerrainGenerator.current_resolution()
+	_rebuild_base_arrays()
+
+	_mesh_instance = MeshInstance3D.new()
+	_mesh_instance.name = "TerrainMesh"
+	_mesh_instance.add_to_group(ProfilerGroups.TERRAIN)
+	add_child(_mesh_instance)
+
+	var static_body := StaticBody3D.new()
+	static_body.name = "TerrainBody"
+	add_child(static_body)
+
+	_col_shape = CollisionShape3D.new()
+	static_body.add_child(_col_shape)
+
+	_rebuild_surface()
+	_build_veg_overlay()
+	_build_path_overlay()
+	_build_territory_overlay()
+
+## (Re)builds the per-vertex base arrays (undeformed positions, procedural colours, the
+## zone-inherited vegetation default) and resets the editable masks to their baselines, all sized
+## (_resolution + 1)². Split out of _generate_terrain so a density change can rebuild the grid at a
+## new resolution without recreating the mesh/collision/overlay nodes.
+func _rebuild_base_arrays() -> void:
+	var verts_per_side: int = _resolution + 1
 
 	# Cache the undeformed surface so the sculpt tool can rebuild from a stable base.
-	# z_idx=0 → north edge (z=0), z_idx=RESOLUTION → south edge.
+	# z_idx=0 → north edge (z=0), z_idx=_resolution → south edge.
 	_base_positions = PackedVector3Array()
 	_base_colors = PackedColorArray()
 	_base_veg_mask = PackedFloat32Array()
 	for z_idx in range(verts_per_side):
 		for x_idx in range(verts_per_side):
-			var x: float = float(x_idx) * WORLD_SIZE / float(RESOLUTION)
-			var z: float = -float(z_idx) * WORLD_SIZE / float(RESOLUTION)
+			var x: float = float(x_idx) * WORLD_SIZE / float(_resolution)
+			var z: float = -float(z_idx) * WORLD_SIZE / float(_resolution)
 			_base_positions.append(Vector3(x, _sample_elevation(x, z), z))
 			_base_colors.append(_sample_color(x, z))
 			# Seed the vegetation mask from the zone the vertex sits in, so the natural
@@ -143,29 +192,57 @@ func _generate_terrain() -> void:
 	_territory_mask.resize(_base_positions.size())
 	_territory_mask.fill(-1)
 
-	_mesh_instance = MeshInstance3D.new()
-	_mesh_instance.name = "TerrainMesh"
-	_mesh_instance.add_to_group(ProfilerGroups.TERRAIN)
-	add_child(_mesh_instance)
+## Re-tessellates the terrain when the Terrain Density video setting changes. The editable layers
+## (sculpt offsets, painted colours, vegetation/path/territory masks) are resampled from the old
+## grid onto the new one so a density change keeps the hand-edited world rather than wiping it.
+func _on_video_setting_changed(key: StringName) -> void:
+	if key != &"terrain_density" and key != &"":
+		return
+	var new_res: int = TerrainGenerator.current_resolution()
+	if new_res == _resolution or _base_positions.is_empty():
+		return
+	var old_res: int = _resolution
+	# Snapshot the editable layers, and whether each was actually edited, before _rebuild_base_arrays
+	# resets them. Only edited layers are resampled across; untouched layers keep the freshly computed
+	# new-resolution baseline (which is the exact procedural value, not a resample of a resample).
+	var old_offsets: PackedFloat32Array = _height_offsets
+	var old_colors: PackedColorArray = _vertex_colors
+	var old_veg: PackedFloat32Array = _veg_mask
+	var old_path: PackedFloat32Array = _path_mask
+	var old_terr: PackedInt32Array = _territory_mask
+	var had_sculpt: bool = has_sculpt_edits()
+	var had_paint: bool = has_paint_edits()
+	var had_veg: bool = has_vegetation_edits()
+	var had_path: bool = has_path_edits()
+	var had_terr: bool = has_territory_edits()
 
-	var static_body := StaticBody3D.new()
-	static_body.name = "TerrainBody"
-	add_child(static_body)
+	_resolution = new_res
+	_rebuild_base_arrays()
 
-	_col_shape = CollisionShape3D.new()
-	static_body.add_child(_col_shape)
+	# Carry edited layers across onto the new grid (bilinear for continuous data, nearest for the
+	# categorical territory ids).
+	if had_sculpt:
+		_height_offsets = _resample_floats(old_offsets, old_res, new_res)
+	if had_paint:
+		_vertex_colors = _resample_colors(old_colors, old_res, new_res)
+	if had_veg:
+		_veg_mask = _resample_floats(old_veg, old_res, new_res)
+	if had_path:
+		_path_mask = _resample_floats(old_path, old_res, new_res)
+	if had_terr:
+		_territory_mask = _resample_ints(old_terr, old_res, new_res)
 
 	_rebuild_surface()
-	_build_veg_overlay()
-	_build_path_overlay()
-	_build_territory_overlay()
+	_rebuild_veg_overlay()
+	_rebuild_path_overlay()
+	_rebuild_territory_overlay()
 
 ## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
 ## current _height_offsets. Runs once at startup and after every sculpt edit; both
 ## the drawn mesh and the collision shape are committed from the same vertex data so
 ## they can never drift apart.
 func _rebuild_surface() -> void:
-	var verts_per_side: int = RESOLUTION + 1
+	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -175,8 +252,8 @@ func _rebuild_surface() -> void:
 		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i], base.z))
 
 	# Build triangle indices (two triangles per quad, consistent winding).
-	for z_idx in range(RESOLUTION):
-		for x_idx in range(RESOLUTION):
+	for z_idx in range(_resolution):
+		for x_idx in range(_resolution):
 			var tl: int = z_idx * verts_per_side + x_idx
 			var tr: int = tl + 1
 			var bl: int = (z_idx + 1) * verts_per_side + x_idx
@@ -343,7 +420,7 @@ func smooth(center: Vector3, radius: float, strength: float) -> void:
 	var s: float = clampf(strength, 0.0, 1.0)
 	if s <= 0.0:
 		return
-	var verts_per_side: int = RESOLUTION + 1
+	var verts_per_side: int = _resolution + 1
 	# Snapshot the current deformed heights so every vertex reads stable neighbours.
 	var deformed: PackedFloat32Array = PackedFloat32Array()
 	deformed.resize(_base_positions.size())
@@ -390,10 +467,10 @@ func smooth(center: Vector3, radius: float, strength: float) -> void:
 func sample_color_at(x: float, z: float) -> Color:
 	if _vertex_colors.is_empty():
 		return Color.WHITE
-	var verts_per_side: int = RESOLUTION + 1
-	var cell: float = WORLD_SIZE / float(RESOLUTION)
-	var xi: int = clampi(int(round(x / cell)), 0, RESOLUTION)
-	var zi: int = clampi(int(round(-z / cell)), 0, RESOLUTION)
+	var verts_per_side: int = _resolution + 1
+	var cell: float = WORLD_SIZE / float(_resolution)
+	var xi: int = clampi(int(round(x / cell)), 0, _resolution)
+	var zi: int = clampi(int(round(-z / cell)), 0, _resolution)
 	return _vertex_colors[zi * verts_per_side + xi]
 
 ## Brushes `color` onto the terrain's vertex colours around world position `center`
@@ -461,14 +538,14 @@ func paint_vegetation(center: Vector3, radius: float, value: float, strength: fl
 func sample_vegetation(x: float, z: float) -> float:
 	if _veg_mask.is_empty():
 		return 0.0
-	var verts_per_side: int = RESOLUTION + 1
-	var cell: float = WORLD_SIZE / float(RESOLUTION)
-	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
-	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var verts_per_side: int = _resolution + 1
+	var cell: float = WORLD_SIZE / float(_resolution)
+	var fx: float = clampf(x / cell, 0.0, float(_resolution))
+	var fz: float = clampf(-z / cell, 0.0, float(_resolution))
 	var x0: int = int(floor(fx))
 	var z0: int = int(floor(fz))
-	var x1: int = mini(x0 + 1, RESOLUTION)
-	var z1: int = mini(z0 + 1, RESOLUTION)
+	var x1: int = mini(x0 + 1, _resolution)
+	var z1: int = mini(z0 + 1, _resolution)
 	var tx: float = fx - float(x0)
 	var tz: float = fz - float(z0)
 	var m00: float = _veg_mask[z0 * verts_per_side + x0]
@@ -489,15 +566,16 @@ func has_vegetation_edits() -> bool:
 func get_vegetation_mask() -> PackedFloat32Array:
 	return _veg_mask.duplicate()
 
-## Restores a previously saved vegetation mask and rebuilds the overlay. Mismatched data
-## (different grid size) is ignored with a warning rather than corrupting the mask.
+## Restores a previously saved vegetation mask and rebuilds the overlay. Data authored at a
+## different resolution (e.g. a layout saved under another density tier) is resampled onto the
+## current grid; only malformed data is dropped with a warning.
 func apply_vegetation_mask(mask: PackedFloat32Array, resolution: int) -> void:
 	if _base_positions.is_empty():
 		return
-	if resolution != RESOLUTION or mask.size() != _veg_mask.size():
-		push_warning("TerrainGenerator: saved vegetation mask doesn't match current grid — ignoring.")
+	var adapted: PackedFloat32Array = _adapt_floats(mask, resolution, "vegetation mask")
+	if adapted.is_empty():
 		return
-	_veg_mask = mask.duplicate()
+	_veg_mask = adapted
 	_rebuild_veg_overlay()
 
 ## Shows or hides the vegetation mask overlay (the build-mode Vegetation painter toggles it).
@@ -530,15 +608,15 @@ func _build_veg_overlay() -> void:
 func _rebuild_veg_overlay() -> void:
 	if _veg_overlay == null or _base_positions.is_empty():
 		return
-	var verts_per_side: int = RESOLUTION + 1
+	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(_base_positions.size()):
 		var base: Vector3 = _base_positions[i]
 		st.set_color(Color(0.2, 0.95, 0.4, _veg_mask[i] * 0.55))
 		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.3, base.z))
-	for z_idx in range(RESOLUTION):
-		for x_idx in range(RESOLUTION):
+	for z_idx in range(_resolution):
+		for x_idx in range(_resolution):
 			var tl: int = z_idx * verts_per_side + x_idx
 			var tr: int = tl + 1
 			var bl: int = (z_idx + 1) * verts_per_side + x_idx
@@ -592,14 +670,14 @@ func paint_path(center: Vector3, radius: float, value: float, strength: float) -
 func sample_path(x: float, z: float) -> float:
 	if _path_mask.is_empty():
 		return 0.0
-	var verts_per_side: int = RESOLUTION + 1
-	var cell: float = WORLD_SIZE / float(RESOLUTION)
-	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
-	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var verts_per_side: int = _resolution + 1
+	var cell: float = WORLD_SIZE / float(_resolution)
+	var fx: float = clampf(x / cell, 0.0, float(_resolution))
+	var fz: float = clampf(-z / cell, 0.0, float(_resolution))
 	var x0: int = int(floor(fx))
 	var z0: int = int(floor(fz))
-	var x1: int = mini(x0 + 1, RESOLUTION)
-	var z1: int = mini(z0 + 1, RESOLUTION)
+	var x1: int = mini(x0 + 1, _resolution)
+	var z1: int = mini(z0 + 1, _resolution)
 	var tx: float = fx - float(x0)
 	var tz: float = fz - float(z0)
 	var m00: float = _path_mask[z0 * verts_per_side + x0]
@@ -620,15 +698,15 @@ func has_path_edits() -> bool:
 func get_path_mask() -> PackedFloat32Array:
 	return _path_mask.duplicate()
 
-## Restores a previously saved path mask and rebuilds the overlay. Mismatched data (different grid
-## size) is ignored with a warning rather than corrupting the mask.
+## Restores a previously saved path mask and rebuilds the overlay. Data authored at a different
+## resolution is resampled onto the current grid; only malformed data is dropped with a warning.
 func apply_path_mask(mask: PackedFloat32Array, resolution: int) -> void:
 	if _base_positions.is_empty():
 		return
-	if resolution != RESOLUTION or mask.size() != _path_mask.size():
-		push_warning("TerrainGenerator: saved path mask doesn't match current grid — ignoring.")
+	var adapted: PackedFloat32Array = _adapt_floats(mask, resolution, "path mask")
+	if adapted.is_empty():
 		return
-	_path_mask = mask.duplicate()
+	_path_mask = adapted
 	_rebuild_path_overlay()
 
 ## Shows or hides the path mask overlay (the build-mode Path painter toggles it). Rebuilds it on
@@ -662,15 +740,15 @@ func _build_path_overlay() -> void:
 func _rebuild_path_overlay() -> void:
 	if _path_overlay == null or _base_positions.is_empty():
 		return
-	var verts_per_side: int = RESOLUTION + 1
+	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(_base_positions.size()):
 		var base: Vector3 = _base_positions[i]
 		st.set_color(Color(0.85, 0.7, 0.4, _path_mask[i] * 0.6))
 		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.35, base.z))
-	for z_idx in range(RESOLUTION):
-		for x_idx in range(RESOLUTION):
+	for z_idx in range(_resolution):
+		for x_idx in range(_resolution):
 			var tl: int = z_idx * verts_per_side + x_idx
 			var tr: int = tl + 1
 			var bl: int = (z_idx + 1) * verts_per_side + x_idx
@@ -716,10 +794,10 @@ func paint_territory(center: Vector3, radius: float, territory: int) -> void:
 func sample_territory(x: float, z: float) -> int:
 	if _territory_mask.is_empty():
 		return -1
-	var verts_per_side: int = RESOLUTION + 1
-	var cell: float = WORLD_SIZE / float(RESOLUTION)
-	var xi: int = clampi(int(round(x / cell)), 0, RESOLUTION)
-	var zi: int = clampi(int(round(-z / cell)), 0, RESOLUTION)
+	var verts_per_side: int = _resolution + 1
+	var cell: float = WORLD_SIZE / float(_resolution)
+	var xi: int = clampi(int(round(x / cell)), 0, _resolution)
+	var zi: int = clampi(int(round(-z / cell)), 0, _resolution)
 	return _territory_mask[zi * verts_per_side + xi]
 
 ## True when any vertex carries a painted territory override. Lets the save pipeline
@@ -734,15 +812,16 @@ func has_territory_edits() -> bool:
 func get_territory_mask() -> PackedInt32Array:
 	return _territory_mask.duplicate()
 
-## Restores a previously saved territory mask and rebuilds the overlay. Mismatched data
-## (different grid size) is ignored with a warning rather than corrupting the mask.
+## Restores a previously saved territory mask and rebuilds the overlay. Data authored at a
+## different resolution is resampled (nearest-neighbour, since territory ids are categorical) onto
+## the current grid; only malformed data is dropped with a warning.
 func apply_territory_mask(mask: PackedInt32Array, resolution: int) -> void:
 	if _base_positions.is_empty():
 		return
-	if resolution != RESOLUTION or mask.size() != _territory_mask.size():
-		push_warning("TerrainGenerator: saved territory mask doesn't match current grid — ignoring.")
+	var adapted: PackedInt32Array = _adapt_ints(mask, resolution, "territory mask")
+	if adapted.is_empty():
 		return
-	_territory_mask = mask.duplicate()
+	_territory_mask = adapted
 	_rebuild_territory_overlay()
 
 ## Shows or hides the territory overlay (the build-mode Zone painter toggles it).
@@ -775,7 +854,7 @@ func _build_territory_overlay() -> void:
 func _rebuild_territory_overlay() -> void:
 	if _territory_overlay == null or _base_positions.is_empty():
 		return
-	var verts_per_side: int = RESOLUTION + 1
+	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(_base_positions.size()):
@@ -784,8 +863,8 @@ func _rebuild_territory_overlay() -> void:
 		var tint: Color = ZoneData.TERRITORY_COLORS.get(territory, Color.WHITE)
 		st.set_color(Color(tint.r, tint.g, tint.b, 0.5 if territory >= 0 else 0.0))
 		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i] + 0.4, base.z))
-	for z_idx in range(RESOLUTION):
-		for x_idx in range(RESOLUTION):
+	for z_idx in range(_resolution):
+		for x_idx in range(_resolution):
 			var tl: int = z_idx * verts_per_side + x_idx
 			var tr: int = tl + 1
 			var bl: int = (z_idx + 1) * verts_per_side + x_idx
@@ -810,21 +889,21 @@ func has_paint_edits() -> bool:
 func get_vertex_colors() -> PackedColorArray:
 	return _vertex_colors.duplicate()
 
-## Restores previously saved vertex colours and rebuilds the surface. Mismatched data
-## (different grid size) is ignored with a warning rather than corrupting the mesh.
+## Restores previously saved vertex colours and rebuilds the surface. Data authored at a different
+## resolution is resampled onto the current grid; only malformed data is dropped with a warning.
 func apply_vertex_colors(colors: PackedColorArray, resolution: int) -> void:
 	if _base_positions.is_empty():
 		return
-	if resolution != RESOLUTION or colors.size() != _vertex_colors.size():
-		push_warning("TerrainGenerator: saved paint data doesn't match current grid — ignoring.")
+	var adapted: PackedColorArray = _adapt_colors(colors, resolution, "paint")
+	if adapted.is_empty():
 		return
-	_vertex_colors = colors.duplicate()
+	_vertex_colors = adapted
 	_rebuild_surface()
 
-## Grid subdivisions per axis — stamped alongside saved offsets so a load can refuse
-## data authored against a different resolution.
+## Grid subdivisions per axis — stamped alongside saved offsets/masks so a load knows the
+## resolution the data was authored at (and can resample it onto the live grid if they differ).
 func get_sculpt_resolution() -> int:
-	return RESOLUTION
+	return _resolution
 
 ## True when the terrain has been deformed from its generated baseline. Lets the
 ## save pipeline skip writing an all-zero offset array when nothing was sculpted.
@@ -838,15 +917,15 @@ func has_sculpt_edits() -> bool:
 func get_height_offsets() -> PackedFloat32Array:
 	return _height_offsets.duplicate()
 
-## Restores previously saved height offsets and rebuilds the surface. Mismatched
-## data (different grid size) is ignored with a warning rather than corrupting the mesh.
+## Restores previously saved height offsets and rebuilds the surface. Data authored at a different
+## resolution is resampled onto the current grid; only malformed data is dropped with a warning.
 func apply_height_offsets(offsets: PackedFloat32Array, resolution: int) -> void:
 	if _base_positions.is_empty():
 		return
-	if resolution != RESOLUTION or offsets.size() != _height_offsets.size():
-		push_warning("TerrainGenerator: saved sculpt data doesn't match current grid — ignoring.")
+	var adapted: PackedFloat32Array = _adapt_floats(offsets, resolution, "sculpt")
+	if adapted.is_empty():
 		return
-	_height_offsets = offsets.duplicate()
+	_height_offsets = adapted
 	_rebuild_surface()
 
 ## Returns the current terrain surface height (base elevation PLUS any sculpt/flatten
@@ -857,15 +936,15 @@ func apply_height_offsets(offsets: PackedFloat32Array, resolution: int) -> void:
 func get_height_at(x: float, z: float) -> float:
 	if _base_positions.is_empty():
 		return _sample_elevation(x, z)
-	var verts_per_side: int = RESOLUTION + 1
-	var cell: float = WORLD_SIZE / float(RESOLUTION)
+	var verts_per_side: int = _resolution + 1
+	var cell: float = WORLD_SIZE / float(_resolution)
 	# Vertex grid coords: x runs +east from 0, z runs -south, so z_idx uses -z.
-	var fx: float = clampf(x / cell, 0.0, float(RESOLUTION))
-	var fz: float = clampf(-z / cell, 0.0, float(RESOLUTION))
+	var fx: float = clampf(x / cell, 0.0, float(_resolution))
+	var fz: float = clampf(-z / cell, 0.0, float(_resolution))
 	var x0: int = int(floor(fx))
 	var z0: int = int(floor(fz))
-	var x1: int = mini(x0 + 1, RESOLUTION)
-	var z1: int = mini(z0 + 1, RESOLUTION)
+	var x1: int = mini(x0 + 1, _resolution)
+	var z1: int = mini(z0 + 1, _resolution)
 	var tx: float = fx - float(x0)
 	var tz: float = fz - float(z0)
 	var h00: float = _deformed_vertex_y(x0, z0, verts_per_side)
@@ -878,3 +957,109 @@ func get_height_at(x: float, z: float) -> float:
 func _deformed_vertex_y(x_idx: int, z_idx: int, verts_per_side: int) -> float:
 	var i: int = z_idx * verts_per_side + x_idx
 	return _base_positions[i].y + _height_offsets[i]
+
+# ── Resolution adaptation (density toggle / save-load across tiers) ──────────────────
+#
+# The editable layers are flat (res+1)² grids keyed only by linear index, so loading data authored
+# at one resolution onto a grid at another requires resampling rather than a 1:1 copy. The _adapt_*
+# helpers validate the source against its declared resolution and either pass it through (matching
+# grid) or resample it onto the live _resolution; _resample_* do the grid-to-grid interpolation.
+
+## Validates a saved float layer against `src_res` and returns it sized to the live grid (a straight
+## copy when the resolutions match, a bilinear resample otherwise). Returns an empty array — the
+## "ignore this layer" signal callers check — only when the data is malformed.
+func _adapt_floats(src: PackedFloat32Array, src_res: int, label: String) -> PackedFloat32Array:
+	if src_res <= 0 or src.size() != (src_res + 1) * (src_res + 1):
+		push_warning("TerrainGenerator: saved %s data is malformed — ignoring." % label)
+		return PackedFloat32Array()
+	if src_res == _resolution:
+		return src.duplicate()
+	return _resample_floats(src, src_res, _resolution)
+
+## Colour-array counterpart of _adapt_floats.
+func _adapt_colors(src: PackedColorArray, src_res: int, label: String) -> PackedColorArray:
+	if src_res <= 0 or src.size() != (src_res + 1) * (src_res + 1):
+		push_warning("TerrainGenerator: saved %s data is malformed — ignoring." % label)
+		return PackedColorArray()
+	if src_res == _resolution:
+		return src.duplicate()
+	return _resample_colors(src, src_res, _resolution)
+
+## Int-array counterpart of _adapt_floats (territory ids; nearest-neighbour, never blended).
+func _adapt_ints(src: PackedInt32Array, src_res: int, label: String) -> PackedInt32Array:
+	if src_res <= 0 or src.size() != (src_res + 1) * (src_res + 1):
+		push_warning("TerrainGenerator: saved %s data is malformed — ignoring." % label)
+		return PackedInt32Array()
+	if src_res == _resolution:
+		return src.duplicate()
+	return _resample_ints(src, src_res, _resolution)
+
+## Bilinearly resamples a (src_res+1)² float grid onto a (dst_res+1)² grid. dst_res is always
+## ≥ MIN_RES, so the normalising divisions are safe.
+static func _resample_floats(src: PackedFloat32Array, src_res: int, dst_res: int) -> PackedFloat32Array:
+	var src_side: int = src_res + 1
+	var dst_side: int = dst_res + 1
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(dst_side * dst_side)
+	if src.size() != src_side * src_side:
+		out.fill(0.0)
+		return out
+	for zi in range(dst_side):
+		var fz: float = float(zi) / float(dst_res) * float(src_res)
+		var z0: int = int(floor(fz))
+		var z1: int = mini(z0 + 1, src_res)
+		var tz: float = fz - float(z0)
+		for xi in range(dst_side):
+			var fx: float = float(xi) / float(dst_res) * float(src_res)
+			var x0: int = int(floor(fx))
+			var x1: int = mini(x0 + 1, src_res)
+			var tx: float = fx - float(x0)
+			var v00: float = src[z0 * src_side + x0]
+			var v10: float = src[z0 * src_side + x1]
+			var v01: float = src[z1 * src_side + x0]
+			var v11: float = src[z1 * src_side + x1]
+			out[zi * dst_side + xi] = lerpf(lerpf(v00, v10, tx), lerpf(v01, v11, tx), tz)
+	return out
+
+## Bilinear colour counterpart of _resample_floats.
+static func _resample_colors(src: PackedColorArray, src_res: int, dst_res: int) -> PackedColorArray:
+	var src_side: int = src_res + 1
+	var dst_side: int = dst_res + 1
+	var out: PackedColorArray = PackedColorArray()
+	out.resize(dst_side * dst_side)
+	if src.size() != src_side * src_side:
+		out.fill(Color.WHITE)
+		return out
+	for zi in range(dst_side):
+		var fz: float = float(zi) / float(dst_res) * float(src_res)
+		var z0: int = int(floor(fz))
+		var z1: int = mini(z0 + 1, src_res)
+		var tz: float = fz - float(z0)
+		for xi in range(dst_side):
+			var fx: float = float(xi) / float(dst_res) * float(src_res)
+			var x0: int = int(floor(fx))
+			var x1: int = mini(x0 + 1, src_res)
+			var tx: float = fx - float(x0)
+			var c00: Color = src[z0 * src_side + x0]
+			var c10: Color = src[z0 * src_side + x1]
+			var c01: Color = src[z1 * src_side + x0]
+			var c11: Color = src[z1 * src_side + x1]
+			out[zi * dst_side + xi] = c00.lerp(c10, tx).lerp(c01.lerp(c11, tx), tz)
+	return out
+
+## Nearest-neighbour resamples a (src_res+1)² int grid onto a (dst_res+1)² grid. Used for the
+## categorical territory mask, where blending ids would be meaningless. Empty cells default to -1.
+static func _resample_ints(src: PackedInt32Array, src_res: int, dst_res: int) -> PackedInt32Array:
+	var src_side: int = src_res + 1
+	var dst_side: int = dst_res + 1
+	var out: PackedInt32Array = PackedInt32Array()
+	out.resize(dst_side * dst_side)
+	if src.size() != src_side * src_side:
+		out.fill(-1)
+		return out
+	for zi in range(dst_side):
+		var sz: int = clampi(int(round(float(zi) / float(dst_res) * float(src_res))), 0, src_res)
+		for xi in range(dst_side):
+			var sx: int = clampi(int(round(float(xi) / float(dst_res) * float(src_res))), 0, src_res)
+			out[zi * dst_side + xi] = src[sz * src_side + sx]
+	return out

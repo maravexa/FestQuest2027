@@ -26,7 +26,13 @@ class_name ChunkManager
 extends Node3D
 
 const CHUNK_SIZE: float = 192.0
+## Per-chunk quad subdivisions. CHUNK_RES is the Conservative / pre-VideoSettings baseline (24 →
+## 8 world units/vertex); CHUNK_RES_BY_DENSITY scales it with the player's Terrain Density setting
+## (Balanced 32 → 6u, High 48 → 4u) so the streamed ground stops reading as obviously low-poly. The
+## live value is _chunk_res, snapshotted per chunk inside the worker build so a mid-stream toggle
+## never tears a single chunk's mesh.
 const CHUNK_RES: int = 24
+const CHUNK_RES_BY_DENSITY: Array[int] = [24, 32, 48]  # Conservative, Balanced, High
 ## Chunks are loaded within a ring around the player's chunk and freed beyond an unload ring (the
 ## extra ring stops thrashing at borders). The load ring radius is the player's Render Distance
 ## (VideoSettings) — default 2 ⇒ ≤ 25 live chunks — and the object cull range scales with it so the
@@ -109,6 +115,9 @@ var map_id: String = ""
 
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
+## Live per-chunk subdivision count, driven by the Terrain Density setting. Set in _ready before the
+## first chunk builds and on every density change; the worker snapshots it per chunk.
+var _chunk_res: int = CHUNK_RES
 
 ## Chunks submitted to JobSystem's STREAMING lane but not yet finalized into nodes (main thread only;
 ## bounds the lane backlog to MAX_INFLIGHT). The lane's worker threads and result queues live in
@@ -132,6 +141,10 @@ var _preload_ring: Dictionary = {}
 func _ready() -> void:
 	# Resolvable by the loading veil (MapRouter.await_map_ready) so it can poll is_preload_ready().
 	add_to_group("chunk_manager")
+	# Lock in the per-chunk resolution for the current Terrain Density before any chunk is built, and
+	# react to live changes from the Video panel.
+	_chunk_res = _density_chunk_res()
+	VideoSettings.changed.connect(_on_video_setting_changed)
 	# Warm the procgen caches (BiomeMap noise/roster) on the main thread BEFORE any streaming worker
 	# reads them — from here the workers only ever read the warm caches (ChunkScatter's lazy cache is
 	# likewise warmed by the synchronous spawn-chunk build below).
@@ -191,6 +204,40 @@ func _unload_radius() -> int:
 ## The preload-ring radius (player's Chunk Preload setting), 1 as a pre-VideoSettings fallback.
 func _preload_radius() -> int:
 	return VideoSettings.preload_radius() if VideoSettings else 1
+
+
+## The per-chunk subdivision count for the player's current Terrain Density setting (CHUNK_RES as a
+## pre-VideoSettings fallback).
+func _density_chunk_res() -> int:
+	if VideoSettings == null:
+		return CHUNK_RES
+	return CHUNK_RES_BY_DENSITY[clampi(VideoSettings.terrain_density(), 0, CHUNK_RES_BY_DENSITY.size() - 1)]
+
+
+## Re-tessellates the streamed map when the Terrain Density setting changes: locks in the new
+## per-chunk resolution and rebuilds every loaded chunk at it. The chunk under the player is rebuilt
+## synchronously so they never lose collision underfoot during the toggle; the rest re-stream via
+## _physics_process. Unlike the finite map there is nothing to resample — chunks are purely
+## procedural, so they regenerate cleanly from the seed at the new resolution.
+func _on_video_setting_changed(key: StringName) -> void:
+	if key != &"terrain_density" and key != &"":
+		return
+	var new_res: int = _density_chunk_res()
+	if new_res == _chunk_res:
+		return
+	_chunk_res = new_res
+	# Drop in-flight work and every built chunk, then rebuild from scratch at the new resolution.
+	JobSystem.cancel_streaming()
+	_inflight.clear()
+	_pending_scatter.clear()
+	for coords: Vector2i in _chunks:
+		(_chunks[coords] as Node3D).queue_free()
+	_chunks.clear()
+	# Keep ground under the player immediately; _physics_process streams the surrounding ring back in.
+	var player: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
+	if player != null:
+		var center: Vector2i = _chunk_of(player.global_position)
+		_finalize_chunk(center, _compute_chunk_data(center))
 
 
 ## True once every chunk of the initial spawn preload ring has finalized AND none of those chunks
@@ -315,11 +362,14 @@ func _compute_chunk_data(coords: Vector2i) -> Dictionary:
 ## then builds the ground mesh arrays + per-vertex heightmap-collision data + the water mesh arrays.
 ## Pure: only reads the (warm, immutable-after-warm) procgen functions, so it runs on the worker.
 func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
+	# Snapshot the density-driven resolution once so this chunk's whole mesh is internally consistent
+	# even if the player toggles Terrain Density mid-stream (the toggle rebuilds chunks anyway).
+	var res: int = _chunk_res
 	var origin_x: float = float(coords.x) * CHUNK_SIZE
 	var origin_z: float = float(coords.y) * CHUNK_SIZE
-	var spacing: float = CHUNK_SIZE / float(CHUNK_RES)
-	var grid_side: int = CHUNK_RES + 3  # vertices + 1 margin on each side
-	var verts_per_side: int = CHUNK_RES + 1
+	var spacing: float = CHUNK_SIZE / float(res)
+	var grid_side: int = res + 3  # vertices + 1 margin on each side
+	var verts_per_side: int = res + 1
 
 	# Heights over the margin grid (index [gz * grid_side + gx], grid index 1 = chunk
 	# vertex 0), and colours for the interior vertices.
@@ -341,7 +391,7 @@ func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
 			if path_m > 0.0:
 				h = BiomeMap.level_height(seed_value, x, z, h, path_m)
 			heights[gz * grid_side + gx] = h
-			if gx >= 1 and gx <= CHUNK_RES + 1 and gz >= 1 and gz <= CHUNK_RES + 1:
+			if gx >= 1 and gx <= res + 1 and gz >= 1 and gz <= res + 1:
 				colors[(gz - 1) * verts_per_side + (gx - 1)] = BiomeMap._color_for_weights(weights)
 
 	# Per-vertex heightmap for the HeightMapShape3D collision (interior grid, z-major like the mesh).
@@ -367,8 +417,8 @@ func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
 			st.set_normal(normal)
 			st.add_vertex(Vector3(x, h, z))
 	# Two clockwise-wound triangles per quad (Godot front face = clockwise).
-	for iz in range(CHUNK_RES):
-		for ix in range(CHUNK_RES):
+	for iz in range(res):
+		for ix in range(res):
 			var a: int = iz * verts_per_side + ix
 			var b: int = a + 1
 			var c: int = (iz + 1) * verts_per_side + ix
@@ -387,7 +437,7 @@ func _compute_terrain_arrays(coords: Vector2i) -> Dictionary:
 		"spacing": spacing,
 		"origin_x": origin_x,
 		"origin_z": origin_z,
-		"water": _compute_water_arrays(heights, grid_side, spacing, origin_x, origin_z),
+		"water": _compute_water_arrays(heights, grid_side, spacing, origin_x, origin_z, res),
 	}
 
 
@@ -403,15 +453,15 @@ static func _get_water_material() -> StandardMaterial3D:
 ## SAME margin height grid the ground mesh was built from (grid index 1 = chunk vertex 0), and only
 ## pure per-position biome lookups, so it is worker-safe and water heights match across chunk seams.
 func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing: float,
-		origin_x: float, origin_z: float) -> Dictionary:
+		origin_x: float, origin_z: float, res: int) -> Dictionary:
 	var g: TerrainGenProfile = BiomeMap.gen_profile()
 	var fall_density: float = g.waterfall_density_for(BiomeMap.quality())
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any: bool = false
 	var falls: Array = []
-	for iz in range(CHUNK_RES):
-		for ix in range(CHUNK_RES):
+	for iz in range(res):
+		for ix in range(res):
 			var cx: float = origin_x + (float(ix) + 0.5) * spacing
 			var cz: float = origin_z + (float(iz) + 0.5) * spacing
 			# Blended water surface: feathers across biome borders (no per-biome snap) and reads
