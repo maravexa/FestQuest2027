@@ -550,7 +550,10 @@ func _path_hint() -> String:
 	return "res://shared/data/themes/%s/%s.tres" % [_context, _working.theme_id]
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## Escape closes the editor. Handled at the _input phase (not _unhandled_input) and consumed,
+## so it intercepts hosts that read Escape in their own _input (Icons TCG, Empire Icon) — the
+## editor is the last-added node in the viewport, so its _input runs first.
+func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		accept_event()
+		get_viewport().set_input_as_handled()
 		_on_close_pressed()
