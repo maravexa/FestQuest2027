@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.3.1-Alpha"
+const BUILD_VERSION: String = "0.4.0-Alpha"
 
 # ---------------------------------------------------------------------------
 # Domain file imports

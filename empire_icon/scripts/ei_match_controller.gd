@@ -12,11 +12,27 @@ signal match_finished(map_id: StringName, won: bool)
 ## Height of the shared combat-log top bar; the resource-readout strip sits just below it.
 const COMBAT_LOG_BAR_HEIGHT: float = 34.0
 
-## Thick bottom command bar geometry, and the square-button sizes for its three clusters.
+## Thick bottom command bar geometry. The bar is split into three EQUAL-WIDTH sections (build grid /
+## center cluster / god abilities), each filling the bar's full height; their buttons stretch to fill.
 const BOTTOM_BAR_HEIGHT: float = 168.0
-const BUILD_BTN: float = 64.0      ## building/IDLE grid buttons (two rows of four)
-const ABILITY_BTN: float = 60.0    ## god-ability buttons (two rows of four, far right)
-const PROFILE_SIZE: float = 96.0   ## player profile picture (center)
+## Inner padding inside each of the three bottom-bar sections.
+const SECTION_PAD: float = 8.0
+## Picture size inside the horizontal (picture-left / text-right) build + ability buttons.
+const BUILD_BTN_ICON: float = 50.0
+const ABILITY_BTN_ICON: float = 52.0
+## Player profile picture (center): fills the bar height; this is its (square-ish) width, plus the
+## height of the translucent name strip along its bottom.
+const PROFILE_WIDTH: float = 150.0
+const PROFILE_NAME_H: float = 26.0
+## Equal minimum width for the two columns flanking the profile picture (resource table on the left,
+## research / level-up buttons on the right). Forcing them equal — and wider than either's content —
+## keeps the fixed-width profile picture at the EXACT center of the section (== the screen center).
+const CENTER_SIDE_W: float = 170.0
+## Rarity-tinted borders: THICK around the profile picture, THIN around the resource table and around
+## the research / level-up buttons. All recolored to the civilization tier's rarity color as the
+## command center levels up (common = copper, odd = silver, rare = gold, exotic = purple).
+const PROFILE_BORDER_W: int = 4
+const RARITY_PANEL_BORDER_W: int = 2
 
 ## Bottom-bar building grid in row-major order (2 rows × 4). The 8th cell is the IDLE finder folded
 ## into the grid (id &"_idle"), not a placeable building. `badge` is the corner hotkey label; the
@@ -54,9 +70,8 @@ var _targeter := EIAbilityTargeter.new()
 var _left_dragging: bool = false
 
 # HUD refs
-var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label
+var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label (the right-aligned VALUE cell)
 var _pop_label: Label = null
-var _tier_label: Label = null
 ## Always-on bottom-bar Research + Level Up buttons (copies of the command-center popup's), to the
 ## RIGHT of the profile picture. They act on the faction's DEFAULT command center (player_state().hq)
 ## so the player can research / advance the civ at any time without opening a popup. Refreshed live in
@@ -65,11 +80,20 @@ var _bar_research_btn: Button = null
 var _bar_research_cost: RichTextLabel = null
 var _bar_levelup_btn: Button = null
 var _bar_levelup_cost: RichTextLabel = null
-## Player profile picture (center of the bottom bar) — a square-cropped (focus-framed) card art, set
-## once from ProfileMgr. The backing panel's style is recolored to the guild as the fallback.
+## Player profile picture (center of the bottom bar) — a square-cropped (focus-framed) card art that
+## fills the bar's full height, with a thick rarity-colored border and a translucent name strip along
+## its bottom (inspired by the Icons & Minions IdentitySquare). Set once from ProfileMgr.
 var _profile_pic: TextureRect = null
 var _profile_panel_style: StyleBoxFlat = null
+var _profile_name_label: Label = null
 var _profile_applied: bool = false
+## Rarity-tinted border styleboxes recolored to the civ tier as the command center levels up: the thick
+## profile border, and the thin borders around the resource table + the research/level-up buttons.
+## `_border_tier` caches the last applied tier so the recolor only runs on a change.
+var _profile_border_style: StyleBoxFlat = null
+var _res_panel_style: StyleBoxFlat = null
+var _info_panel_style: StyleBoxFlat = null
+var _border_tier: int = -1
 ## Idle Villager button (far bottom-left of the bottom bar): a big square button reading "IDLE: N";
 ## click jumps the camera+selection to the nearest idle villager (Spawn Villager is in the CC popup).
 var _idle_btn: Button = null
@@ -294,9 +318,31 @@ func _build_hud() -> void:
 	_thumb_root.name = "BuildThumbnails"
 	hud.add_child(_thumb_root)
 
-	_build_building_grid(hud)
-	_build_center_cluster(hud)
-	_build_ability_bar(hud)
+	# The bar is divided into THREE EQUAL-WIDTH sections (each a third of the screen) that fill the bar's
+	# full height: build grid (left), center cluster (middle), god abilities (right). An HBox pinned over
+	# the bottom bar gives the equal thirds; each section is a padded container its content stretches into.
+	var sections := HBoxContainer.new()
+	sections.anchor_left = 0.0
+	sections.anchor_right = 1.0
+	sections.anchor_top = 1.0
+	sections.anchor_bottom = 1.0
+	sections.offset_top = -BOTTOM_BAR_HEIGHT
+	sections.offset_bottom = 0.0
+	sections.offset_left = 0.0
+	sections.offset_right = 0.0
+	sections.add_theme_constant_override("separation", 0)
+	sections.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(sections)
+	var left_section := _make_bottom_section()
+	var center_section := _make_bottom_section()
+	var right_section := _make_bottom_section()
+	sections.add_child(left_section)
+	sections.add_child(center_section)
+	sections.add_child(right_section)
+
+	_build_building_grid(left_section)
+	_build_center_cluster(center_section)
+	_build_ability_bar(right_section)
 
 	_status_label = _make_label("")
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -325,29 +371,68 @@ func _build_hud() -> void:
 
 # ---------------------------------------------------------------------------
 # Bottom-bar clusters: building grid (far left) · center cluster · ability bar (far right)
+# Each lives in one of three EQUAL-WIDTH sections that fill the bar's full height.
 # ---------------------------------------------------------------------------
 
-## The building buttons: two rows of four square buttons in the bottom-left, each a 3D thumbnail of the
-## building with a SHIFT-hotkey badge and an in-button cost caption. The 8th slot is the IDLE finder.
-func _build_building_grid(hud: Control) -> void:
+## One of the three equal-width bottom-bar sections: a padded container that fills exactly a third of
+## the bar width and its full height, so its content (build grid / center cluster / ability grid)
+## stretches into the same footprint on the left, center, and right.
+func _make_bottom_section() -> MarginContainer:
+	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m.size_flags_stretch_ratio = 1.0
+	m.add_theme_constant_override("margin_left", int(SECTION_PAD))
+	m.add_theme_constant_override("margin_right", int(SECTION_PAD))
+	m.add_theme_constant_override("margin_top", int(SECTION_PAD))
+	m.add_theme_constant_override("margin_bottom", int(SECTION_PAD))
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return m
+
+
+## Lay a bottom-bar button out as PICTURE-LEFT / TEXT-RIGHT: a square icon on the left and a text column
+## on the right, both mouse-transparent overlays anchored over the Button so it still gets the click +
+## hover. Returns {icon, col, content}: `icon` is the (empty) TextureRect to assign art to later, `col`
+## the text VBox the caller fills (name, and for build buttons a cost caption), `content` the HBox root.
+func _make_picture_text_content(b: Button, icon_size: float) -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.offset_left = 6.0
+	hb.offset_right = -6.0
+	hb.offset_top = 4.0
+	hb.offset_bottom = -4.0
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(hb)
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(icon_size, icon_size)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(icon)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(col)
+	return {"icon": icon, "col": col, "content": hb}
+
+
+## The building buttons: two rows of four buttons filling the LEFT section. Each is a PICTURE-LEFT /
+## TEXT-RIGHT button (3D thumbnail + faction-resolved name + per-resource cost) with a SHIFT-hotkey
+## badge; the buttons stretch to fill the section. The 8th slot is the IDLE finder.
+func _build_building_grid(parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	# Anchored to the bar's bottom-left corner, growing right + up to its content size (no manual
-	# width math — robust against the exact cell sizes).
-	grid.anchor_left = 0.0
-	grid.anchor_top = 1.0
-	grid.anchor_right = 0.0
-	grid.anchor_bottom = 1.0
-	grid.grow_horizontal = Control.GROW_DIRECTION_END
-	grid.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	grid.offset_left = 12.0
-	grid.offset_right = 12.0
-	grid.offset_top = -10.0
-	grid.offset_bottom = -10.0
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(grid)
+	parent.add_child(grid)
 	for spec: Dictionary in BUILDING_GRID:
 		if spec["id"] == &"_idle":
 			grid.add_child(_make_idle_cell(spec["badge"]))
@@ -369,35 +454,52 @@ func _grid_hotkey(id: StringName) -> int:
 		_: return KEY_NONE
 
 
-## One building cell: a square button (its 3D model thumbnail filled in by _refresh_build_names, or the
-## procedural pictograph as a fallback) + hotkey badge + an in-button cost caption (anchored along the
-## button's bottom, each resource green/red by affordability). Hovering pops up the building's details.
+## One building cell: a stretching PICTURE-LEFT / TEXT-RIGHT button — its 3D model thumbnail (filled in
+## by _refresh_build_names, or the procedural pictograph as a fallback) on the left, the faction-resolved
+## name + per-resource cost caption on the right — plus a SHIFT-hotkey badge. Hovering pops the details.
 func _make_building_cell(spec: Dictionary) -> Control:
 	var def: EIBuildingDef = EILibrary.building_def(spec["id"])
-	var b := _make_square_button()
-	b.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.clip_contents = true
 	b.pressed.connect(_arm_building.bind(def))
-	# Cost caption INSIDE the button, anchored along its bottom edge (not beneath it). Added before the
-	# hotkey badge so the badge draws on top; refreshed per-resource by _refresh_costs.
-	var cost := _make_button_cost_overlay()
-	b.add_child(cost)
+	var parts := _make_picture_text_content(b, BUILD_BTN_ICON)
+	var icon: TextureRect = parts["icon"]
+	var col: VBoxContainer = parts["col"]
+	# Building name (text, right of the picture); the faction-resolved name is filled in by
+	# _refresh_build_names once the world (and faction) exist.
+	var name_lbl := Label.new()
+	name_lbl.text = def.display_name
+	name_lbl.add_theme_font_size_override("font_size", 12)
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(name_lbl)
+	# Per-resource cost caption under the name (each component green/red by affordability). Wraps + uses a
+	# smaller font so a multi-resource cost fits the narrow button instead of clipping.
+	var cost := _make_cost_label()
+	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost.add_theme_font_size_override("normal_font_size", 10)
+	col.add_child(cost)
 	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost)})
 	_add_hotkey_badge(b, spec["badge"])
 	# Hovering the button opens a popup with the building's full details + stats.
 	b.mouse_entered.connect(_show_build_detail.bind(def, b))
 	b.mouse_exited.connect(_hide_build_detail)
-	_build_entries.append({"def": def, "button": b})
+	_build_entries.append({"def": def, "button": b, "icon": icon, "name_label": name_lbl})
 	return b
 
 
-## The IDLE villager finder, folded into the building grid's 8th slot: a square button reading
+## The IDLE villager finder, folded into the building grid's 8th slot: a stretching button reading
 ## "IDLE: N" (jumps the camera + selection to the nearest idle villager), with a ⇧F hotkey badge.
 func _make_idle_cell(badge: String) -> Control:
 	_idle_btn = Button.new()
 	_idle_btn.text = "IDLE: 0"
-	_idle_btn.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
+	_idle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_idle_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	_idle_btn.add_theme_font_size_override("font_size", 12)
+	_idle_btn.add_theme_font_size_override("font_size", 14)
 	_idle_btn.clip_text = true
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
 	_add_hotkey_badge(_idle_btn, badge)
@@ -419,114 +521,218 @@ func _add_hotkey_badge(btn: Button, text: String) -> void:
 	btn.add_child(badge)
 
 
-## The center cluster: resources + Pop (colored, left of the picture) · profile picture · Tier /
-## Research / Level Up (right of the picture). Centered in the bottom bar via a CenterContainer. The
-## Pop line sits in the left column under Metal (not to the right of the picture).
-func _build_center_cluster(hud: Control) -> void:
-	var row := Control.new()
-	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -BOTTOM_BAR_HEIGHT
-	row.offset_bottom = 0.0
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(row)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(center)
-
+## The center cluster, filling the CENTER section: a resource TABLE (left of the picture) · the player
+## profile picture · the Research / Level Up buttons (right of the picture). The flanking columns are
+## EQUAL-WIDTH expanders and the picture is a fixed width, so the picture sits at the EXACT screen
+## center; the resource table hugs its left edge and the buttons hug its right edge.
+func _build_center_cluster(parent: Control) -> void:
 	var box := HBoxContainer.new()
-	box.add_theme_constant_override("separation", 16)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 8)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(box)
+	parent.add_child(box)
 
-	# Resources column (left of the picture), each line in its resource color, with the Pop line at the
-	# bottom (under Metal) instead of to the right of the picture.
-	var res_col := VBoxContainer.new()
-	res_col.add_theme_constant_override("separation", 2)
-	res_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(res_col)
-	for res: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD, EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
-		var lbl := _make_label("%s: 0" % EILibrary.RESOURCE_NAMES[res])
-		lbl.add_theme_font_size_override("font_size", 15)
-		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
-		res_col.add_child(lbl)
-		_res_labels[res] = lbl
-	_pop_label = _make_label("Pop: 0/0")
-	_pop_label.add_theme_font_size_override("font_size", 15)
-	_pop_label.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
-	res_col.add_child(_pop_label)
+	# Resource table, pushed to the RIGHT of its (equal-width, expanding) wrapper so it hugs the picture.
+	var left_wrap := HBoxContainer.new()
+	left_wrap.alignment = BoxContainer.ALIGNMENT_END
+	left_wrap.custom_minimum_size = Vector2(CENTER_SIDE_W, 0)
+	left_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(left_wrap)
+	left_wrap.add_child(_build_resource_table())
 
-	# Profile picture (center).
+	# Profile picture (fixed width) — dead center of the section, i.e. the exact center of the screen.
 	box.add_child(_build_profile_pic())
 
-	# Tier / Research / Level Up (right of the picture).
-	var info_col := VBoxContainer.new()
-	info_col.add_theme_constant_override("separation", 2)
-	info_col.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_child(info_col)
-	_tier_label = _make_label("Tier: Common")
-	_tier_label.add_theme_font_size_override("font_size", 15)
-	info_col.add_child(_tier_label)
-
-	# Research + Level Up: copies of the command-center popup's buttons, acting on the default HQ so
-	# they work any time (progress bars driven by the same civ-state getters as the popup).
-	_bar_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"))
-	_bar_research_btn.custom_minimum_size = Vector2(168, 28)
-	_bar_research_btn.pressed.connect(func() -> void:
-		_cc_research_or_queue()
-		_refresh_hud())
-	info_col.add_child(_bar_research_btn)
-	_bar_research_cost = _make_cost_label()
-	info_col.add_child(_bar_research_cost)
-
-	_bar_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"))
-	_bar_levelup_btn.custom_minimum_size = Vector2(168, 28)
-	_bar_levelup_btn.pressed.connect(func() -> void:
-		_cc_levelup_or_queue()
-		_refresh_hud())
-	info_col.add_child(_bar_levelup_btn)
-	_bar_levelup_cost = _make_cost_label()
-	info_col.add_child(_bar_levelup_cost)
+	# Research / Level Up buttons, pushed to the LEFT of their (equal-width, expanding) wrapper. The two
+	# wraps share CENTER_SIDE_W as their minimum, so they stay equal width and the picture stays centered.
+	var right_wrap := HBoxContainer.new()
+	right_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+	right_wrap.custom_minimum_size = Vector2(CENTER_SIDE_W, 0)
+	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(right_wrap)
+	right_wrap.add_child(_build_info_buttons())
 
 
-## The profile-picture panel: a guild-colored SQUARE that the player's (focus-cropped) avatar fills.
-## Kept square by shrink-centering the panel (so the surrounding HBox can't stretch it vertically to
-## the taller info column) and by drawing the texture with KEEP_ASPECT_CENTERED.
-func _build_profile_pic() -> Control:
+## A thin rarity-tinted stylebox over a translucent dark fill, recolored to the civ tier by
+## _update_rarity_borders. Used for the resource-table and info-button borders (the profile picture
+## builds its own thicker variant in _build_profile_pic).
+func _make_rarity_panel_style(width: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.30)
+	sb.set_corner_radius_all(4)
+	sb.set_border_width_all(width)
+	sb.border_color = Constants.RARITY_COLORS.get(Constants.Rarity.COMMON, Color.WHITE)
+	sb.set_content_margin_all(6)
+	return sb
+
+
+## The resource readout, formatted as a TABLE (name | value) so the numbers line up in a right-aligned
+## vertical column; Pop sits in the last row under Metal. Wrapped in a thin rarity-colored border.
+func _build_resource_table() -> Control:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
-	# Don't let the BoxContainer fill this panel to the row height — pin it to a centered square.
-	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.clip_contents = true
-	_profile_panel_style = StyleBoxFlat.new()
-	_profile_panel_style.bg_color = Color(0.2, 0.2, 0.25)
-	_profile_panel_style.set_corner_radius_all(4)
-	_profile_panel_style.set_border_width_all(2)
-	_profile_panel_style.border_color = Color(1.0, 1.0, 1.0, 0.25)
-	panel.add_theme_stylebox_override("panel", _profile_panel_style)
-	_profile_pic = TextureRect.new()
-	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_profile_pic.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
-	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_profile_pic.visible = false
-	panel.add_child(_profile_pic)
+	_res_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	panel.add_theme_stylebox_override("panel", _res_panel_style)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(center)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(grid)
+	for res: int in EILibrary.ALL_RESOURCES:
+		var name_lbl := _make_label(EILibrary.RESOURCE_NAMES[res])
+		name_lbl.add_theme_font_size_override("font_size", 15)
+		name_lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
+		grid.add_child(name_lbl)
+		var val_lbl := _make_label("0")
+		val_lbl.add_theme_font_size_override("font_size", 15)
+		val_lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
+		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val_lbl.size_flags_horizontal = Control.SIZE_FILL
+		grid.add_child(val_lbl)
+		_res_labels[res] = val_lbl
+	# Pop row (under Metal), in the same two columns so its number lines up with the resource values.
+	var pop_name := _make_label("Pop")
+	pop_name.add_theme_font_size_override("font_size", 15)
+	pop_name.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
+	grid.add_child(pop_name)
+	_pop_label = _make_label("0/0")
+	_pop_label.add_theme_font_size_override("font_size", 15)
+	_pop_label.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
+	_pop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_pop_label.size_flags_horizontal = Control.SIZE_FILL
+	grid.add_child(_pop_label)
 	return panel
 
 
-## Set the profile picture from the player's chosen avatar (ProfileMgr), square-cropped with the card's
+## The Research / Level Up buttons (right of the picture), wrapped in a thin rarity-colored border.
+## They are copies of the command-center popup's buttons (same EIProgressButton overlays + queue /
+## affordability logic), acting on the faction's DEFAULT command center so they work without a popup.
+## They stretch to fill the available vertical space.
+func _build_info_buttons() -> Control:
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_info_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	panel.add_theme_stylebox_override("panel", _info_panel_style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_child(col)
+
+	_bar_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"))
+	_bar_research_btn.custom_minimum_size = Vector2(130, 28)
+	_bar_research_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bar_research_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_bar_research_btn.pressed.connect(func() -> void:
+		_cc_research_or_queue()
+		_refresh_hud())
+	col.add_child(_bar_research_btn)
+	# Wrap the cost captions so a multi-resource cost can't widen this panel past CENTER_SIDE_W (which
+	# would push the profile picture off-center).
+	_bar_research_cost = _make_cost_label()
+	_bar_research_cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_bar_research_cost)
+
+	_bar_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"))
+	_bar_levelup_btn.custom_minimum_size = Vector2(130, 28)
+	_bar_levelup_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bar_levelup_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_bar_levelup_btn.pressed.connect(func() -> void:
+		_cc_levelup_or_queue()
+		_refresh_hud())
+	col.add_child(_bar_levelup_btn)
+	_bar_levelup_cost = _make_cost_label()
+	_bar_levelup_cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_bar_levelup_cost)
+	return panel
+
+
+## The profile-picture panel (inspired by the Icons & Minions IdentitySquare): a fixed-width column that
+## FILLS the bar's full height, with a THICK rarity-colored border (recolored to the civ tier by
+## _update_rarity_borders), the player's focus-cropped avatar covering the area, and a translucent black
+## name strip with the player's name along its bottom. The guild color shows through as the fallback.
+func _build_profile_pic() -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(PROFILE_WIDTH, 0)
+	# Fill the bar height; fixed width keeps it square-ish and (with equal-width flanks) dead center.
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.clip_contents = true
+	_profile_border_style = StyleBoxFlat.new()
+	_profile_border_style.bg_color = Color(0.2, 0.2, 0.25)
+	_profile_border_style.set_corner_radius_all(5)
+	_profile_border_style.set_border_width_all(PROFILE_BORDER_W)
+	_profile_border_style.border_color = Constants.RARITY_COLORS.get(Constants.Rarity.COMMON, Color.WHITE)
+	panel.add_theme_stylebox_override("panel", _profile_border_style)
+	# Alias kept for _apply_profile_picture's guild-fallback recolor (it recolors this panel's bg).
+	_profile_panel_style = _profile_border_style
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(vbox)
+
+	# Avatar fills the area above the name strip (cover-cropped so it fills without letterbox bars). Kept
+	# visible with a null texture so the panel's guild-colored bg shows through as the fallback.
+	_profile_pic = TextureRect.new()
+	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_profile_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_profile_pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_profile_pic)
+
+	# Translucent black name strip along the bottom, with the player's name centered (the IdentitySquare).
+	var strip := PanelContainer.new()
+	strip.custom_minimum_size = Vector2(0, PROFILE_NAME_H)
+	strip.size_flags_vertical = Control.SIZE_SHRINK_END
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var strip_style := StyleBoxFlat.new()
+	strip_style.bg_color = Color(0.0, 0.0, 0.0, 0.55)
+	strip_style.set_content_margin_all(2)
+	strip.add_theme_stylebox_override("panel", strip_style)
+	vbox.add_child(strip)
+	_profile_name_label = Label.new()
+	_profile_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_profile_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_profile_name_label.clip_text = true
+	_profile_name_label.add_theme_font_size_override("font_size", 14)
+	_profile_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_profile_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(_profile_name_label)
+	return panel
+
+
+## Set the profile picture + player name from ProfileMgr. The avatar is square-cropped with the card's
 ## authored focus — the SAME consumer as the TCG profile pics (ArtFocus.make_atlas). Recolors the
-## fallback panel to the guild. Called once, after the world (and faction) exist.
+## fallback panel bg to the guild (shown through a null avatar). Called once, after the world exists.
 func _apply_profile_picture() -> void:
 	if _profile_panel_style != null and _world != null:
 		var guild: Color = Constants.GUILD_FILL_COLORS.get(_world.player_faction, Color(0.2, 0.2, 0.25))
 		_profile_panel_style.bg_color = guild
+	var pm := get_node_or_null("/root/ProfileMgr")
+	if _profile_name_label != null:
+		var uname: String = pm.get_username() if pm != null else ""
+		_profile_name_label.text = uname if uname.strip_edges() != "" else "Player"
 	if _profile_pic == null:
 		return
-	var pm := get_node_or_null("/root/ProfileMgr")
 	var tex: Texture2D = null
 	if pm != null:
 		var pic_id: StringName = pm.get_profile_picture()
@@ -534,73 +740,62 @@ func _apply_profile_picture() -> void:
 			var src: Texture2D = pm.get_picture_source_texture(pic_id)
 			if src != null:
 				tex = ArtFocus.make_atlas(src, pm.get_picture_focus(pic_id), 1.0)
+	# Kept visible either way: with art it shows the avatar, with null the guild bg shows through.
 	_profile_pic.texture = tex
-	_profile_pic.visible = tex != null
 
 
-## God-ability bar (1–8) on the far right: a 2×4 grid (matching the building grid's two-row layout) of
-## square buttons showing each special's square-cropped CARD ART (filled in by _refresh_ability_bar),
-## each with a LARGE hotkey number to the LEFT of the picture and the name captioned beneath; lock /
-## cooldown reflected.
-func _build_ability_bar(hud: Control) -> void:
+## God-ability bar (1–8), filling the RIGHT section: a 2×4 grid of PICTURE-LEFT / TEXT-RIGHT buttons
+## showing each special's square-cropped CARD ART + name (filled in by _refresh_ability_bar), each with
+## a hotkey-number badge and a cooldown overlay (grey-out + circular countdown). Buttons stretch to fill.
+func _build_ability_bar(parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	# Anchored to the bar's bottom-right corner, growing left + up to its content size (no manual
-	# width math — robust against the exact cell sizes).
-	grid.anchor_left = 1.0
-	grid.anchor_top = 1.0
-	grid.anchor_right = 1.0
-	grid.anchor_bottom = 1.0
-	grid.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	grid.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	grid.offset_left = -16.0
-	grid.offset_right = -16.0
-	grid.offset_top = -10.0
-	grid.offset_bottom = -10.0
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(grid)
+	parent.add_child(grid)
 	for i in range(EIGodAbilities.SLOT_COUNT):
 		grid.add_child(_make_ability_cell(i))
 
 
-## One god-ability cell: [ large hotkey number ] [ VBox: card-art button + name ]. The number sits to
-## the left of the picture (the key 1–8 that arms the ability).
+## One god-ability cell: a stretching PICTURE-LEFT / TEXT-RIGHT button — the special's square card-art
+## crop (filled in by _refresh_ability_bar) on the left, its name on the right — with a hotkey-number
+## badge in the corner and an EIAbilityCooldown overlay that greys it out + draws a circular countdown
+## while the ability is on cooldown.
 func _make_ability_cell(i: int) -> Control:
-	var cell := HBoxContainer.new()
-	cell.add_theme_constant_override("separation", 3)
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var num := Label.new()
-	num.text = str(i + 1)
-	num.add_theme_font_size_override("font_size", 30)
-	num.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
-	num.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
-	num.add_theme_constant_override("outline_size", 5)
-	num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	num.custom_minimum_size = Vector2(22, 0)
-	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cell.add_child(num)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	col.mouse_filter = Control.MOUSE_FILTER_STOP
-	cell.add_child(col)
-	var ab := _make_square_button()
-	ab.custom_minimum_size = Vector2(ABILITY_BTN, ABILITY_BTN)
-	ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
-	ab.pressed.connect(_arm_ability.bind(i))
-	col.add_child(ab)
-	var nl := _make_small_center_label(str(i + 1))
-	nl.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
-	# Single line (clipped) so a long special name can't grow the row down out of the bar.
-	nl.autowrap_mode = TextServer.AUTOWRAP_OFF
-	nl.clip_text = true
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.clip_contents = true
+	b.pressed.connect(_arm_ability.bind(i))
+	var parts := _make_picture_text_content(b, ABILITY_BTN_ICON)
+	var icon: TextureRect = parts["icon"]
+	var col: VBoxContainer = parts["col"]
+	var content: Control = parts["content"]
+	var nl := Label.new()
+	nl.text = str(i + 1)
+	nl.add_theme_font_size_override("font_size", 13)
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(nl)
-	_ability_entries.append({"button": ab, "name_label": nl, "number_label": num, "slot": i})
-	return cell
+	# Hotkey-number badge (top-left), same affordance as the build buttons' ⇧ badges.
+	_add_hotkey_badge(b, str(i + 1))
+	# Cooldown overlay: greys the button out + a circular seconds countdown while on cooldown. Polls the
+	# live faction state for this slot, so it tracks casts without per-frame wiring from _refresh_hud.
+	var cd := EIAbilityCooldown.new()
+	cd.remaining_source = func() -> float:
+		if _world == null:
+			return 0.0
+		var s := _world.player_state()
+		if s == null or s.god == null:
+			return 0.0
+		return s.god.cooldown_remaining(i)
+	b.add_child(cd)
+	_ability_entries.append({"button": b, "name_label": nl, "icon": icon, "content": content, "cooldown": cd, "slot": i})
+	return b
 
 
 ## The cursor-following info panel, also used (pinned) as the left-click popup for units/resources. A
@@ -704,36 +899,6 @@ func _make_cost_label() -> RichTextLabel:
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	l.add_theme_font_size_override("normal_font_size", 12)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
-
-
-## A per-resource cost caption that sits INSIDE a build button, anchored along its bottom edge (item:
-## "cost text inside the button, not beneath it"). A translucent dark strip keeps it legible over the
-## 3D thumbnail; _refresh_costs fills it with per-resource green/red text.
-func _make_button_cost_overlay() -> RichTextLabel:
-	var l := RichTextLabel.new()
-	l.bbcode_enabled = true
-	l.fit_content = false
-	l.scroll_active = false
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("normal_font_size", 10)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.0, 0.0, 0.0, 0.5)
-	sb.set_corner_radius_all(3)
-	sb.content_margin_top = 1.0
-	sb.content_margin_bottom = 1.0
-	sb.content_margin_left = 2.0
-	sb.content_margin_right = 2.0
-	l.add_theme_stylebox_override("normal", sb)
-	l.anchor_left = 0.0
-	l.anchor_right = 1.0
-	l.anchor_top = 1.0
-	l.anchor_bottom = 1.0
-	l.offset_left = 0.0
-	l.offset_right = 0.0
-	l.offset_top = -26.0
-	l.offset_bottom = 0.0
 	return l
 
 
@@ -915,11 +1080,14 @@ func _refresh_hud() -> void:
 	var eco := _world.player_economy()
 	var st := _world.player_state()
 	if eco != null:
+		# Resource TABLE: each value cell is just the number (right-aligned), so they line up in a column.
 		for res: int in _res_labels.keys():
-			_res_labels[res].text = "%s: %d" % [EILibrary.RESOURCE_NAMES[res], eco.get_amount(res)]
-		_pop_label.text = "Pop: %d/%d" % [eco.pop_used, eco.pop_cap]
+			_res_labels[res].text = "%d" % eco.get_amount(res)
+		_pop_label.text = "%d/%d" % [eco.pop_used, eco.pop_cap]
 	if st != null:
-		_tier_label.text = "Tier: %s" % _tier_name(st.civ.current_tier)
+		# Recolor the profile / resource-table / info-button borders to the civ tier's rarity color (only
+		# when the tier actually changes — common = copper, odd = silver, rare = gold, exotic = purple).
+		_update_rarity_borders(st.civ.current_tier)
 		# Always-on bottom-bar Research + Level Up (copies of the command-center buttons, acting on the
 		# default HQ) refreshed live: text/enabled/queue state + cost caption.
 		_update_research_button(_bar_research_btn, _bar_research_cost)
@@ -952,11 +1120,12 @@ func _refresh_costs(eco: EIEconomy) -> void:
 		_set_cost_label(label, getter.call(), eco)
 
 
-## Fill in each building button's picture once the world (and faction) exist. The picture is the ACTUAL
-## 3D asset, rendered as an isometric view into an off-screen SubViewport whose ViewportTexture becomes
-## the button's icon (the proven build_mode_controller thumbnail pattern — the viewport is parked under
-## _thumb_root, not the button, so it renders reliably). When the model can't load (e.g.
-## empire_icon/assets stripped) it falls back to the procedural pictograph. Done once (guarded by "art_done").
+## Fill in each building button's picture + faction-resolved name once the world (and faction) exist.
+## The picture is the ACTUAL 3D asset, rendered as an isometric view into an off-screen SubViewport whose
+## ViewportTexture becomes the button's left-hand icon (the proven build_mode_controller thumbnail
+## pattern — the viewport is parked under _thumb_root, not the button, so it renders reliably). When the
+## model can't load (e.g. empire_icon/assets stripped) it falls back to the procedural pictograph. The
+## name (camp/outpost/barracks are themed per guild) is the button's right-hand text. Done once.
 func _refresh_build_names() -> void:
 	if _world == null:
 		return
@@ -965,19 +1134,21 @@ func _refresh_build_names() -> void:
 			continue
 		entry["art_done"] = true
 		var def: EIBuildingDef = entry["def"]
-		var button: Button = entry["button"]
-		button.expand_icon = true
+		var icon: TextureRect = entry["icon"]
+		var name_label: Label = entry["name_label"]
+		name_label.text = EILibrary.display_name_for(def, _world.player_faction)
 		var thumb := EIModelThumbnail.new()
 		_thumb_root.add_child(thumb)
 		if thumb.setup_building(def.id, _world.player_faction, 1):
-			button.icon = thumb.get_texture()  # live isometric render of the real building model
+			icon.texture = thumb.get_texture()  # live isometric render of the real building model
 		else:
 			thumb.queue_free()  # no 3D asset — fall back to the procedural pictograph
-			button.icon = EIBuildingIcon.building_texture(def, _world.player_faction)
+			icon.texture = EIBuildingIcon.building_texture(def, _world.player_faction)
 
 
-## Fill each ability button with its special's CARD ART (baked once) + caption (hotkey + name), and
-## reflect lock / cooldown state. Slots with no special card (a guild with < 8 specials) show a dash.
+## Fill each ability button with its special's CARD ART (baked once, the left-hand picture) + name (the
+## right-hand text), and reflect lock state. The cooldown is handled by the per-button EIAbilityCooldown
+## overlay. Slots with no special card (a guild with < 8 specials) read dimmed with a dash.
 func _refresh_ability_bar(st: EIFactionState) -> void:
 	if st == null:
 		return
@@ -985,39 +1156,50 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 		var slot: int = entry["slot"]
 		var btn: Button = entry["button"]
 		var nl: Label = entry["name_label"]
+		var icon: TextureRect = entry["icon"]
+		var content: Control = entry["content"]
+		var cd_overlay: EIAbilityCooldown = entry["cooldown"]
 		var def: EIGodAbilityDef = st.god.get_def(slot)
 		if def == null:
 			btn.disabled = true
-			btn.text = str(slot + 1)
+			content.modulate = Color(1.0, 1.0, 1.0, 0.4)
 			nl.text = "—"
 			continue
-		# Bake the card art onto the button once: a SQUARE crop framed by the card's authored focus
-		# (the same ArtFocus consumer as the profile pictures), not the raw landscape art. Once it has
-		# art, drop the placeholder number text.
-		if btn.icon == null:
+		# Bake the card art onto the icon once: a SQUARE crop framed by the card's authored focus (the
+		# same ArtFocus consumer as the profile pictures), not the raw landscape art.
+		if icon.texture == null:
 			var src: Texture2D = CardDatabase.get_card_texture(def.card_id)
 			if src != null:
 				var card: CardDefinition = CardDatabase.get_card(def.card_id)
-				btn.icon = ArtFocus.make_atlas(src, card.art_focus if card != null else null, 1.0)
-				btn.text = ""
+				icon.texture = ArtFocus.make_atlas(src, card.art_focus if card != null else null, 1.0)
 			btn.tooltip_text = def.display_name
-		# The hotkey number is shown as the big label to the left of the button, so the caption is just
-		# the special's name (+ Locked / cooldown state).
+		cd_overlay.total = def.cooldown
+		# Locked slots read dimmed + "(Locked)"; unlocked slots show the plain name. The cooldown overlay
+		# greys the button out + counts the cooldown down on its own, so no "(Ns)" text is needed here, and
+		# the button stays enabled on cooldown (a cast while cooling down is a no-op via god.can_cast).
 		if not st.god.is_unlocked(slot):
 			btn.disabled = true
+			content.modulate = Color(1.0, 1.0, 1.0, 0.4)
 			nl.text = "%s (Locked)" % def.display_name
 		else:
-			var cd: float = st.god.cooldown_remaining(slot)
-			btn.disabled = cd > 0.0
-			nl.text = def.display_name if cd <= 0.0 else ("%s (%ds)" % [def.display_name, int(ceil(cd))])
+			btn.disabled = false
+			content.modulate = Color(1.0, 1.0, 1.0, 1.0)
+			nl.text = def.display_name
 
 
-func _tier_name(tier: int) -> String:
-	match tier:
-		Constants.Rarity.COMMON: return "Common"
-		Constants.Rarity.ODD: return "Odd"
-		Constants.Rarity.RARE: return "Rare"
-		_: return "Exotic"
+## Recolor the rarity-tinted borders (profile picture, resource table, info buttons) to the current civ
+## tier's rarity color as the command center levels up. Only runs when the tier actually changes.
+func _update_rarity_borders(tier: int) -> void:
+	if tier == _border_tier:
+		return
+	_border_tier = tier
+	var col: Color = Constants.RARITY_COLORS.get(tier, Color.WHITE)
+	if _profile_border_style != null:
+		_profile_border_style.border_color = col
+	if _res_panel_style != null:
+		_res_panel_style.border_color = col
+	if _info_panel_style != null:
+		_info_panel_style.border_color = col
 
 
 func _on_research_pressed() -> void:

@@ -22,7 +22,7 @@
 - TCG_OPENING_HAND_SIZE: 5 (combat-tuning section of tcg_constants.gd, with the damage multipliers / proc chances)
 - CARDS_DRAWN_PER_TURN: 3
 - MAX_HAND_SIZE: 7
-- BUILD_VERSION: "0.2.0"
+- BUILD_VERSION: "0.4.0-Alpha" (single source of truth in `autoloads/constants/constants.gd`, shared by the overworld + every minigame; surfaced in the shared About screen)
 
 ## Enums (in Constants)
 
