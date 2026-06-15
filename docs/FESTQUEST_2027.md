@@ -214,13 +214,33 @@ meshes mounted on those points.
 ### Character selection (Character Creator)
 
 The body the player walks around as is chosen on the **main menu → "Character Creator"**
-(`ff27/scenes/character_creator.tscn`, `character_creator.gd`, `class_name CharacterCreator`). It
-shows a **static 3D preview** (a SubViewport, same pattern as the inventory loadout preview) that
-**starts facing the character** — no auto-turntable; the player rotates the model manually with
-**Q / E** and cycles the framing by **scrolling the mouse wheel over the preview** (Full Body →
-Portrait → Face). They cycle the ten roster characters with ◀ / ▶ or a numbered pick row, then
-**Select** (commit) or **Back** (discard). The inventory loadout preview is the same: static,
-manually rotated with Q / E, with the same scroll-wheel zoom when hovering it.
+(`ff27/scenes/character_creator.tscn`, `character_creator.gd`, `class_name CharacterCreator`). The
+screen is **split into two equal panels**:
+
+- **Left — the preview.** A **3D preview** (a SubViewport, same pattern as the inventory loadout
+  preview) that **starts facing the character** — no auto-turntable; the player rotates the model
+  manually with **Q / E**, **scrolls to zoom smoothly** (a continuous full-body↔face zoom eased in
+  `_process`, no locked stops), and **left-drags to make the character look around** (a `HumanoidIK`
+  head look-at follows a draggable target; the gaze eases back to level on release, which also
+  corrects the idle's slightly-downward rest gaze). The character name sits above it with ◀ / ▶ to
+  switch between the playable
+  characters (the two Universal Base characters), and a **small "Animation" dropdown** sits beneath
+  it listing **every clip the character's rig can play** (its own + the merged Universal Animation
+  Library packs); picking one previews it on the model via `HumanoidAnimator.play_named`, with
+  one-shots re-issued on `animation_finished` so they loop for study. The dropdown disables (and shows
+  "No animations") when the body can't animate (e.g. a character whose GLB isn't present yet).
+- **Right — two tabs.** **Appearance** holds the hairstyle / eyebrow cyclers and the three colour
+  axes (hair / eyes / skin); each colour axis has a **palette cycler AND a `ColorPickerButton`** whose
+  popup carries a **hex field**, so the player can pick any colour, not just a preset (stepping a
+  preset clears the custom override; the swatch sets it). **Clothing** lists **every equipable gear
+  piece** (`EquipmentData.all_ids()`) grouped by body slot — equipping one shows it **worn on the live
+  preview** (`PlayerAvatar.apply_loadout`) so you can see how it looks; one piece per slot, with a
+  "None" toggle to clear it.
+
+**Select** commits the chosen character, its cosmetics (incl. custom colours) and the worn loadout
+(pushed to `EquipmentMgr` — visual-only, no inventory cost); **Back** discards. The inventory loadout
+preview shares the same preview pattern: manually rotated with Q / E, with the same scroll-wheel zoom
+when hovering it.
 
 - **`CharacterRoster`** (`ff27/scripts/character_roster.gd`, pure data) is the catalogue of ten
   characters. Each entry's `file` key names its GLB (free-form, e.g. `Sci Fi Character.glb`) under

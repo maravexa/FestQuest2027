@@ -277,11 +277,27 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	var brow_path: String = CosmeticsCatalog.brow_path(brow_id)
 	if brow_path != "":
 		HumanoidCosmetics.attach(skel, brow_path, "Brows")
-	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass.
+	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass. Each
+	# axis honours its custom hex override (Character Creator colour picker) when set, else its preset.
 	_tint_cosmetics(model_root,
-			CosmeticsCatalog.hair_color(int(cos["hair_color"])),
-			CosmeticsCatalog.eye_color(int(cos["eye_color"])),
-			CosmeticsCatalog.skin_tone(int(cos["skin"])))
+			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_eye_color(cos),
+			CosmeticsCatalog.effective_skin_color(cos))
+
+
+## Re-applies ONLY the hair / eye / skin colour tints to an already-built, already-cosmeticked model —
+## no hair / brow mesh re-attach. Cheap enough for live colour-picker dragging (the Character Creator
+## uses this for colour-only edits and the full apply_cosmetics only for hairstyle / eyebrow swaps).
+## Each axis honours its custom hex override when set, else its palette preset. No-op without a
+## Skeleton3D (the procedural placeholder body / a non-base rig), like apply_cosmetics.
+static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
+	if model_root == null or _find_skeleton(model_root) == null:
+		return
+	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
+	_tint_cosmetics(model_root,
+			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_eye_color(cos),
+			CosmeticsCatalog.effective_skin_color(cos))
 
 
 # ── Internal builders ───────────────────────────────────────────────────────────────────

@@ -130,6 +130,9 @@ SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INT
 
 The **Character Creator** preview also gets an animator (it instances bodies through `PlayerAvatar`),
 so the (now manually rotated, Q/E) preview shows each character **idling**, not frozen in rest pose.
+It keeps the returned `HumanoidAnimator` and feeds its left-panel **"Animation" dropdown** from
+`get_player().get_animation_list()`, playing the picked clip with `play_named` (one-shots re-issued on
+`animation_finished` so they loop for study) — see `docs/FESTQUEST_2027.md` → "Character selection".
 
 ---
 
@@ -213,14 +216,18 @@ opt-in):
 
 - **Head look-at** — `LookAtModifier3D` (Godot 4.4+) bound to the `Head` bone, follows a target
   `Node3D` (camera focus, NPC, aim point). Cheap; the natural first one to turn on. Guarded so it
-  no-ops on engine builds without the class.
+  no-ops on engine builds without the class. **The Character Creator is the first live consumer:** it
+  `HumanoidIK.attach`es to the preview rig, enables head look-at, and **drives the target from a
+  click-drag** so the character looks around (the default level gaze also corrects the idle's slight
+  downward tilt). See `docs/FESTQUEST_2027.md` → "Character selection".
 - **Foot placement** — per-foot `SkeletonIK3D` (thigh→foot) with a downward ray that plants the foot
   on slopes/steps. Heavier; reserve for the hero/player.
 
 Enable on the player via `PlayerController.set_ik_enabled(head, foot)` (e.g. wire to a future pause
 Video toggle). Both resolve bones by name with candidates, so they work on other rigs too. **This is
 scaffolding:** the wiring and bone resolution are complete; the per-rig fine-tune (look angle limits,
-knee magnet poles, foot offset) wants an editor pass once a Godot binary is available.
+the head bone's forward axis, knee magnet poles, foot offset) wants an editor pass once a Godot binary
+is available — so if the Character Creator's gaze reads slightly off, that forward-axis is the knob.
 
 ---
 
@@ -264,9 +271,12 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Walk the overworld player: Idle ↔ Walk ↔ Run crossfade with movement; legs don't slide badly.
 - [ ] Crouch (Ctrl) / swim / mount → corresponding clips (or graceful fallback) play.
 - [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
-- [ ] Character Creator preview starts facing the character (front, not back), idles, rotates with
-  Q/E, and **scrolling over the preview** cycles Full Body → Portrait → Face. (Inventory loadout
-  preview: same Q/E manual rotation + scroll-zoom when hovering it.)
+- [ ] Character Creator is **two equal panels**: left preview starts facing the character (front, not
+  back), idles, rotates with Q/E, **scrolls to zoom smoothly** (continuous full-body↔face, no locked
+  stops), and **left-drag turns the head to look around** (eases back to a level gaze on release).
+  (Inventory loadout preview: same Q/E manual rotation + scroll-zoom when hovering it.)
+- [ ] Left-panel **Animation dropdown** lists the rig's clips; picking one plays it on the preview
+  (and one-shots loop). Right-panel **Appearance / Clothing** tabs switch cleanly.
 - [ ] Equip each piece on a Universal Base character → sword/bow at the right hand, shield at the
   left, helmet facing front, armor on the chest, Mara's amulet at the neck, quiver on the back
   (orientation correct; fine-tune grip position/scale only).
@@ -274,9 +284,14 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Drop `extra_animations.glb` in `animations/` → jump/fall/crouch/swim light up automatically.
 - [ ] Character Creator (Hero/Heroine): cycle Hair / Eyebrows → the mesh attaches at the head and
   **follows the head bone while the turntable idle plays** (i.e. the reskin in §11 bound by name).
-- [ ] Cycle Hair / Eye / Skin colour → the matching surfaces tint live; eyebrows track the hair colour.
-- [ ] Select, return to overworld → the live player shows the same hair + colours; equip a helmet →
-  it sits over the hair without removing it. Re-open the inventory preview → same look.
+- [ ] Cycle Hair / Eye / Skin colour preset → surfaces tint live; eyebrows track the hair colour.
+- [ ] Open a colour axis's **picker swatch**, type a **hex code** (or drag) → the surface retints live
+  to that exact colour; stepping ◀ / ▶ back to a preset clears the custom override.
+- [ ] **Clothing tab**: equip each slot's pieces → they show worn on the live preview (rigid gear on
+  its bone mount, skinned outfits deforming with the body); "None" clears the slot.
+- [ ] Select, return to overworld → the live player shows the same hair + colours (incl. a custom hex)
+  **and** the chosen worn loadout; equip a helmet → it sits over the hair without removing it. Re-open
+  the inventory preview → same look.
 
 ---
 
@@ -289,14 +304,14 @@ two. Pieces:
 
 | Script | Role |
 |--------|------|
-| `ff27/scripts/cosmetics_catalog.gd` | `CosmeticsCatalog` — pure data: the 6 hairstyles + 2 eyebrow styles (the pack's *"Rigged to Head Bone"* GLTFs) and the hair/eye/skin colour palettes. Colours are stored as a palette **index** (index 0 = "Natural" = `Color.WHITE`). |
+| `ff27/scripts/cosmetics_catalog.gd` | `CosmeticsCatalog` — pure data: the 6 hairstyles + 2 eyebrow styles (the pack's *"Rigged to Head Bone"* GLTFs) and the hair/eye/skin colour palettes. Each colour axis is stored as a palette **index** (index 0 = "Natural" = `Color.WHITE`) **plus an optional custom hex override** (`*_hex`, "" = use the preset) so the Character Creator's colour picker can store any code; `effective_*_color(cos)` resolves the override-or-preset, `normalize` canonicalises the hex. |
 | `shared/3d/humanoid_cosmetics.gd` | `HumanoidCosmetics` — `attach(skeleton, scene_path, label)` lifts a cosmetic's `MeshInstance3D` out of its GLTF, **rebuilds its `Skin` with `add_named_bind` (bone-name binds)**, and reparents it under the target `Skeleton3D` (`skeleton = ".."`). Because both meshes are the same rig with the same bone names/bind pose, it then skins to the character's own bones and follows the head — the cosmetic analogue of the animator's name-based track retarget. `clear()` strips a prior loadout (nodes are named `Cosmetic_*`). Falls back to the `Head` BoneAttachment3D mount for a non-skinned cosmetic. |
-| `PlayerAvatar.apply_cosmetics(model_root, cosmetics)` | Orchestrates it: clears, attaches the chosen hair + (optional) eyebrow swap, toggles the base mesh's built-in `Eyebrows` surface, then tints by **material name** (`MI_Hair_*`→hair *and* the built-in brows, `MI_Eyes`→eye, `MI_Superhero_*`→skin) via per-surface albedo override. `build_player` calls it automatically from the saved selection, so the live player **and** the inventory preview pick cosmetics up unchanged. |
+| `PlayerAvatar.apply_cosmetics(model_root, cosmetics)` | Orchestrates it: clears, attaches the chosen hair + (optional) eyebrow swap, toggles the base mesh's built-in `Eyebrows` surface, then tints by **material name** (`MI_Hair_*`→hair *and* the built-in brows, `MI_Eyes`→eye, `MI_Superhero_*`→skin) via per-surface albedo override, using each axis's **effective colour** (custom hex override or preset). `build_player` calls it automatically from the saved selection, so the live player **and** the inventory preview pick cosmetics up unchanged. `retint_cosmetics(model_root, cosmetics)` re-runs *only* the tint pass (no hair/brow re-attach) — the Character Creator uses it for live colour-picker dragging. |
 | `PlayerCharacter` | Persists per-character cosmetics in `user://settings/character.json` (`{ selected, cosmetics: { <id>: {...} } }`) and emits `cosmetics_changed`; `PlayerController` re-applies live on that signal. |
 
-Colour tint is a **multiply**, so index 0 leaves the texture as authored and the palette can only
-shade it (see §9.6). Adding a hairstyle = drop its skinned GLTF in the pack folder and add a row to
-`CosmeticsCatalog.HAIR`; no other code changes.
+Colour tint is a **multiply**, so index 0 / the "Natural" preset leaves the texture as authored and a
+picked colour (preset or custom hex) can only shade it (see §9.6). Adding a hairstyle = drop its
+skinned GLTF in the pack folder and add a row to `CosmeticsCatalog.HAIR`; no other code changes.
 
 ---
 

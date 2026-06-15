@@ -77,21 +77,27 @@ const SKIN_TONES: Array[Dictionary] = [
 
 ## The default cosmetics for a character (used before the player customises them). The Heroine
 ## defaults to long hair, the Hero to a buzzed cut; both keep natural colours and built-in brows.
+## Each colour axis carries a palette INDEX plus an optional custom hex OVERRIDE ("" = use the
+## palette preset); the override lets the Character Creator's colour picker store any hex code.
 static func default_for(id: StringName) -> Dictionary:
 	if id == &"heroine":
-		return {"hair": &"long", "hair_color": 0, "brows": &"default", "eye_color": 0, "skin": 0}
-	return {"hair": &"short", "hair_color": 0, "brows": &"default", "eye_color": 0, "skin": 0}
+		return {"hair": &"long", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
+	return {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
 
 
 ## Sanitises a (possibly disk-loaded) cosmetics dict: coerces ids to StringName, validates them
-## against the catalogue, and clamps colour indices into range. Always returns all five keys.
+## against the catalogue, clamps colour indices into range, and canonicalises each axis's custom hex
+## override (to "#rrggbb" or "" when absent/invalid). Always returns all eight keys.
 static func normalize(cos: Dictionary) -> Dictionary:
 	return {
 		"hair": _valid_id(HAIR, cos.get("hair", &"short"), &"none"),
 		"hair_color": clampi(int(cos.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
+		"hair_color_hex": _valid_hex(cos.get("hair_color_hex", "")),
 		"brows": _valid_id(BROWS, cos.get("brows", &"default"), &"default"),
 		"eye_color": clampi(int(cos.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
+		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
 		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
+		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
 	}
 
 
@@ -116,6 +122,21 @@ static func eye_color(i: int) -> Color:
 
 static func skin_tone(i: int) -> Color:
 	return _col(SKIN_TONES, i)
+
+
+## The EFFECTIVE colour for an axis, given a (normalised) cosmetics dict: the custom hex override when
+## one is set, else the palette preset at the stored index. PlayerAvatar.apply_cosmetics resolves the
+## tint through these so the live player and every preview honour a picked colour exactly.
+static func effective_hair_color(cos: Dictionary) -> Color:
+	return _effective_color(HAIR_COLORS, int(cos.get("hair_color", 0)), str(cos.get("hair_color_hex", "")))
+
+
+static func effective_eye_color(cos: Dictionary) -> Color:
+	return _effective_color(EYE_COLORS, int(cos.get("eye_color", 0)), str(cos.get("eye_color_hex", "")))
+
+
+static func effective_skin_color(cos: Dictionary) -> Color:
+	return _effective_color(SKIN_TONES, int(cos.get("skin", 0)), str(cos.get("skin_hex", "")))
 
 
 ## The index of a hairstyle id in HAIR (0 when not found) — used by the creator's option cycler.
@@ -150,6 +171,27 @@ static func _col(list: Array[Dictionary], i: int) -> Color:
 	if i < 0 or i >= list.size():
 		return Color.WHITE
 	return list[i]["color"]
+
+
+## Canonicalises a custom-colour override to "#rrggbb", or "" when blank/invalid. Cosmetic colours are
+## an albedo MULTIPLY tint (see PlayerAvatar.apply_cosmetics), so a freely-picked colour is stored as a
+## hex code that overrides the palette index for its axis.
+static func _valid_hex(raw: Variant) -> String:
+	var s: String = str(raw).strip_edges()
+	if s == "":
+		return ""
+	if not s.begins_with("#"):
+		s = "#" + s
+	if not Color.html_is_valid(s):
+		return ""
+	return "#" + Color.html(s).to_html(false)
+
+
+## Resolves an axis colour: the custom hex when valid/non-empty, else the palette entry at `index`.
+static func _effective_color(palette: Array[Dictionary], index: int, hex: String) -> Color:
+	if hex != "" and Color.html_is_valid(hex):
+		return Color.html(hex)
+	return _col(palette, index)
 
 
 static func _index_in(list: Array[Dictionary], id: StringName) -> int:
