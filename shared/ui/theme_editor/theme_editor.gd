@@ -24,14 +24,20 @@ var _context_dropdown: OptionButton
 var _fields_container: VBoxContainer
 var _status_label: Label
 
-# Live preview widget references
-var _pv_panel: PanelContainer
-var _pv_vbox: VBoxContainer
-var _pv_heading: Label
-var _pv_body: Label
-var _pv_btn_normal: Button
-var _pv_btn_danger: Button
-var _pv_cell: Panel
+# Body layout references (the field list is hidden while the preview is fullscreen).
+var _fields_scroll: ScrollContainer
+var _preview_col: VBoxContainer
+
+# Live "scene mock" preview. Rebuilds a representative, themed facsimile of the selected
+# context's screen — a real menu layout whose buttons react to hover/press but do nothing — and
+# restyles it from the working theme on every edit. A fullscreen toggle hides the field list so
+# the mock fills the body between the top and bottom bars.
+var _pv_frame: PanelContainer
+var _pv_scene_root: Control
+var _pv_bg: Panel
+var _pv_widgets: Array[Control] = []
+var _pv_fullscreen: bool = false
+var _pv_fullscreen_btn: Button
 
 
 func _ready() -> void:
@@ -146,65 +152,80 @@ func _build_body(parent: VBoxContainer) -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(body)
 
-	# Left: scrollable field list.
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_stretch_ratio = 1.4
-	body.add_child(scroll)
+	# Left: scrollable field list. Hidden while the preview is fullscreen.
+	_fields_scroll = ScrollContainer.new()
+	_fields_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fields_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_fields_scroll.size_flags_stretch_ratio = 1.4
+	body.add_child(_fields_scroll)
 
 	_fields_container = VBoxContainer.new()
 	_fields_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fields_container.add_theme_constant_override("separation", 6)
-	scroll.add_child(_fields_container)
+	_fields_scroll.add_child(_fields_container)
 
-	# Right: live preview.
-	var preview_col := VBoxContainer.new()
-	preview_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	preview_col.size_flags_stretch_ratio = 1.0
-	preview_col.add_theme_constant_override("separation", 8)
-	body.add_child(preview_col)
+	# Right: live preview. When the field list is hidden (fullscreen), this column keeps its
+	# EXPAND_FILL and takes over the whole body, while the top and bottom bars stay put.
+	_preview_col = VBoxContainer.new()
+	_preview_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview_col.size_flags_stretch_ratio = 1.0
+	_preview_col.add_theme_constant_override("separation", 8)
+	body.add_child(_preview_col)
+
+	_build_preview_area(_preview_col)
+
+
+func _build_preview_area(parent: VBoxContainer) -> void:
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	parent.add_child(header)
 
 	var pv_title := Label.new()
 	pv_title.text = "PREVIEW"
 	pv_title.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
-	preview_col.add_child(pv_title)
+	header.add_child(pv_title)
 
-	_build_preview_widgets(preview_col)
+	var hint := Label.new()
+	hint.text = "live · buttons inert"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
+	header.add_child(hint)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(spacer)
+
+	_pv_fullscreen_btn = Button.new()
+	_pv_fullscreen_btn.text = "⛶ Fullscreen"
+	_pv_fullscreen_btn.focus_mode = Control.FOCUS_NONE
+	MenuStyle.style_menu_button(_pv_fullscreen_btn, 14, 140, 32)
+	_pv_fullscreen_btn.pressed.connect(_toggle_preview_fullscreen)
+	header.add_child(_pv_fullscreen_btn)
+
+	# The framed stage the mock screen is drawn into. Clips so an oversized mock never spills past
+	# the preview area in the small (docked) state.
+	_pv_frame = PanelContainer.new()
+	_pv_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pv_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pv_frame.clip_contents = true
+	var frame_style := StyleBoxFlat.new()
+	frame_style.bg_color = Color(0.02, 0.02, 0.03, 1.0)
+	frame_style.border_color = Color(0.3, 0.3, 0.35, 0.8)
+	frame_style.set_border_width_all(1)
+	frame_style.set_corner_radius_all(6)
+	_pv_frame.add_theme_stylebox_override("panel", frame_style)
+	parent.add_child(_pv_frame)
 
 
-func _build_preview_widgets(parent: VBoxContainer) -> void:
-	_pv_panel = PanelContainer.new()
-	parent.add_child(_pv_panel)
-
-	_pv_vbox = VBoxContainer.new()
-	_pv_panel.add_child(_pv_vbox)
-
-	_pv_heading = Label.new()
-	_pv_heading.text = "Heading Text"
-	_pv_vbox.add_child(_pv_heading)
-
-	_pv_body = Label.new()
-	_pv_body.text = "Body copy and subtitle text reads in the dimmed tone."
-	_pv_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_pv_vbox.add_child(_pv_body)
-
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
-	_pv_vbox.add_child(btn_row)
-
-	_pv_btn_normal = Button.new()
-	_pv_btn_normal.text = "Button"
-	btn_row.add_child(_pv_btn_normal)
-
-	_pv_btn_danger = Button.new()
-	_pv_btn_danger.text = "Danger"
-	btn_row.add_child(_pv_btn_danger)
-
-	_pv_cell = Panel.new()
-	_pv_cell.custom_minimum_size = Vector2(0, 40)
-	_pv_vbox.add_child(_pv_cell)
+## Fullscreen toggle: hides the field list so the preview column (which keeps its EXPAND_FILL)
+## takes over the whole body. The top bar (title / context / close) and bottom bar (Save to Core /
+## Reset / Revert) stay visible, so edits are still reachable while previewing big.
+func _toggle_preview_fullscreen() -> void:
+	_pv_fullscreen = not _pv_fullscreen
+	if _fields_scroll != null:
+		_fields_scroll.visible = not _pv_fullscreen
+	_pv_fullscreen_btn.text = "⛶ Exit Fullscreen" if _pv_fullscreen else "⛶ Fullscreen"
 
 
 func _build_bottom_bar(parent: VBoxContainer) -> void:
@@ -420,50 +441,337 @@ func _add_text_overrides_section() -> void:
 
 func _on_field_changed() -> void:
 	UIThemeMgr.preview_theme(_working)
-	_refresh_preview()
+	_restyle_preview()
 
 
+## Rebuilds the mock for the current context, then restyles it. Called when the context (and so
+## the mock's layout) changes; per-field edits call _restyle_preview() alone so the live mock —
+## and any button the user is hovering — isn't torn down mid-interaction.
 func _refresh_preview() -> void:
-	if _working == null or _pv_panel == null:
+	if _working == null or _pv_frame == null:
 		return
-	_pv_vbox.add_theme_constant_override("separation", _working.separation)
-	_pv_panel.add_theme_stylebox_override("panel", _style_box(_working.bg_panel, _working.border_accent))
-
-	_pv_heading.add_theme_color_override("font_color", _working.text_primary)
-	_pv_heading.add_theme_font_size_override("font_size", _working.heading_size)
-	_pv_heading.add_theme_constant_override("outline_size", _working.outline_size)
-	_pv_heading.add_theme_color_override("font_outline_color", _working.outline_color)
-	_apply_weight(_pv_heading, "font")
-
-	_pv_body.add_theme_color_override("font_color", _working.text_dim)
-	_pv_body.add_theme_font_size_override("font_size", _working.body_size)
-	_apply_weight(_pv_body, "font")
-
-	_style_button(_pv_btn_normal, _working.bg_cell)
-	_style_button(_pv_btn_danger, _working.danger)
-
-	_pv_cell.add_theme_stylebox_override("panel", _style_box(_working.bg_cell, _working.border_faint))
+	_rebuild_preview_scene()
+	_restyle_preview()
 
 
-func _style_box(fill: Color, border: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(_working.border_width)
-	sb.set_corner_radius_all(_working.corner_radius)
-	sb.content_margin_left = _working.content_margin_h
-	sb.content_margin_right = _working.content_margin_h
-	sb.content_margin_top = _working.content_margin_v
-	sb.content_margin_bottom = _working.content_margin_v
-	return sb
+# ──────────────────────────────────────────────────────────────────────────
+# Scene mock — a representative facsimile of the selected context's screen
+# ──────────────────────────────────────────────────────────────────────────
+# Laid out like the real menu so edits read in context. Every themeable widget is tagged with a
+# "pv_role" meta and collected in _pv_widgets; _restyle_preview() walks that list and paints each
+# from the working theme. Buttons are built enabled (so hover/press states show) but wired to
+# nothing — pure dummies that demonstrate the styling without performing any action.
+
+func _rebuild_preview_scene() -> void:
+	_pv_widgets.clear()
+	_pv_bg = null
+	if _pv_scene_root != null and is_instance_valid(_pv_scene_root):
+		_pv_frame.remove_child(_pv_scene_root)
+		_pv_scene_root.queue_free()
+
+	_pv_scene_root = Control.new()
+	_pv_scene_root.clip_contents = true
+	_pv_frame.add_child(_pv_scene_root)
+
+	# Background fills the whole stage (themed to bg_solid in _restyle_preview).
+	_pv_bg = Panel.new()
+	_pv_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pv_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pv_scene_root.add_child(_pv_bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_%s" % side, 24)
+	_pv_scene_root.add_child(margin)
+
+	var content := VBoxContainer.new()
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 14)
+	margin.add_child(content)
+
+	match _preview_family(_context):
+		&"title": _build_pv_title(content)
+		&"cybergirl": _build_pv_cybergirl(content)
+		&"play": _build_pv_play(content)
+		&"profile": _build_pv_profile(content)
+		_: _build_pv_menu(content)
 
 
-func _style_button(btn: Button, fill: Color) -> void:
-	btn.add_theme_stylebox_override("normal", _style_box(fill, _working.border_normal))
-	btn.add_theme_stylebox_override("hover", _style_box(_working.bg_hover, _working.border_normal))
-	btn.add_theme_stylebox_override("pressed", _style_box(_working.bg_pressed, _working.border_normal))
-	btn.add_theme_color_override("font_color", _working.text_primary)
-	btn.add_theme_color_override("font_hover_color", _working.text_hover)
+## Generic mini-game menu: a heading over a centered button stack with a primary and a back/exit.
+func _build_pv_menu(content: VBoxContainer) -> void:
+	content.add_child(_pv_label(_preview_heading_text(_context), &"title"))
+	content.add_child(_pv_label("— Main Menu —", &"faint"))
+	content.add_child(_pv_spacer(6))
+	var col := _pv_column()
+	content.add_child(col)
+	col.add_child(_pv_button("Play", &"btn_primary"))
+	col.add_child(_pv_button("Deck Builder", &"btn_plain"))
+	col.add_child(_pv_button("Collection", &"btn_plain"))
+	col.add_child(_pv_button("Settings", &"btn_plain"))
+	col.add_child(_pv_button("Back", &"btn_danger"))
+
+
+## Title screen: the two-column layout (Overworld | Mini-Games), CyberGIRL included.
+func _build_pv_title(content: VBoxContainer) -> void:
+	content.add_child(_pv_label("FESTQUEST 2027", &"title"))
+	content.add_child(_pv_spacer(8))
+	var cols := HBoxContainer.new()
+	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	cols.add_theme_constant_override("separation", 36)
+	content.add_child(cols)
+
+	var left := _pv_column()
+	cols.add_child(left)
+	left.add_child(_pv_label("— Overworld —", &"heading"))
+	left.add_child(_pv_button("Continue", &"btn_plain"))
+	left.add_child(_pv_button("Enter the Overworld", &"btn_primary"))
+	left.add_child(_pv_button("Quit", &"btn_danger"))
+
+	var right := _pv_column()
+	cols.add_child(right)
+	right.add_child(_pv_label("— Mini-Games —", &"heading"))
+	right.add_child(_pv_button("Icons & Minions", &"btn_plain"))
+	right.add_child(_pv_button("Empire Icon", &"btn_plain"))
+	right.add_child(_pv_button("CyberGIRL", &"btn_plain"))
+
+
+## CyberGIRL: the diegetic triptych of layer options over an Open / Power Off row.
+func _build_pv_cybergirl(content: VBoxContainer) -> void:
+	content.add_child(_pv_label("CYBERGIRL", &"title"))
+	content.add_child(_pv_label("Gameplay Inventory Reality Link", &"faint"))
+	content.add_child(_pv_spacer(8))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	content.add_child(row)
+	for opt: String in ["Icons TCG", "FestQuest", "Datashards"]:
+		row.add_child(_pv_option_cell(opt))
+	content.add_child(_pv_spacer(8))
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 12)
+	content.add_child(btns)
+	btns.add_child(_pv_button("Open", &"btn_primary"))
+	btns.add_child(_pv_button("Power Off", &"btn_danger"))
+
+
+## In-match HUD: a stretched top bar with readouts over a centered action row.
+func _build_pv_play(content: VBoxContainer) -> void:
+	var top := _pv_panel(&"panel")
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	top.add_child(top_row)
+	top_row.add_child(_pv_label(_preview_heading_text(_context), &"heading"))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(sp)
+	top_row.add_child(_pv_label("HP 100    ◆ 250", &"body"))
+	content.add_child(top)
+	content.add_child(_pv_spacer(6))
+	content.add_child(_pv_label("— In-Match HUD —", &"faint"))
+	content.add_child(_pv_spacer(6))
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 10)
+	content.add_child(actions)
+	actions.add_child(_pv_button("Attack", &"btn_primary"))
+	actions.add_child(_pv_button("Ability", &"btn_plain"))
+	actions.add_child(_pv_button("End Turn", &"btn_plain"))
+	actions.add_child(_pv_button("Forfeit", &"btn_danger"))
+
+
+## Profile bar: a stretched bar of cell chips with a trailing menu button.
+func _build_pv_profile(content: VBoxContainer) -> void:
+	content.add_child(_pv_label(_preview_heading_text(_context), &"heading"))
+	content.add_child(_pv_label("Profile Bar", &"faint"))
+	content.add_child(_pv_spacer(8))
+	var bar := _pv_panel(&"panel")
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	bar.add_child(row)
+	row.add_child(_pv_label("Player One", &"body"))
+	for chip: String in ["Shop", "Decks", "Console"]:
+		row.add_child(_pv_chip(chip))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp)
+	row.add_child(_pv_button("Menu", &"btn_plain"))
+	content.add_child(bar)
+
+
+# ── Mock element factories (each tags + registers a themeable widget) ──────
+
+func _pv_label(text: String, role: StringName) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.set_meta("pv_role", role)
+	_pv_widgets.append(l)
+	return l
+
+
+func _pv_button(text: String, role: StringName) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE   # inert dummy: shows hover/press, never holds focus or acts
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.custom_minimum_size = Vector2(210, 42)
+	b.set_meta("pv_role", role)
+	_pv_widgets.append(b)
+	return b
+
+
+func _pv_panel(role: StringName) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.set_meta("pv_role", role)
+	_pv_widgets.append(p)
+	return p
+
+
+func _pv_option_cell(title: String) -> PanelContainer:
+	var panel := _pv_panel(&"panel")
+	panel.custom_minimum_size = Vector2(150, 110)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 6)
+	panel.add_child(v)
+	v.add_child(_pv_label(title, &"heading"))
+	v.add_child(_pv_label("Select ▸", &"body"))
+	return panel
+
+
+func _pv_chip(text: String) -> PanelContainer:
+	var chip := _pv_panel(&"cell")
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 10)
+	m.add_theme_constant_override("margin_right", 10)
+	m.add_theme_constant_override("margin_top", 4)
+	m.add_theme_constant_override("margin_bottom", 4)
+	chip.add_child(m)
+	m.add_child(_pv_label(text, &"body"))
+	return chip
+
+
+func _pv_column() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 10)
+	return col
+
+
+func _pv_spacer(height: int) -> Control:
+	var s := Control.new()
+	s.custom_minimum_size = Vector2(0, height)
+	return s
+
+
+## Which mock layout a context maps to.
+func _preview_family(context: StringName) -> StringName:
+	var s := String(context)
+	if context == &"main_title":
+		return &"title"
+	if context == &"cybergirl":
+		return &"cybergirl"
+	if s.ends_with("_play"):
+		return &"play"
+	if s.ends_with("_profile"):
+		return &"profile"
+	return &"menu"
+
+
+## The branded heading text shown in the mock for a context.
+func _preview_heading_text(context: StringName) -> String:
+	var s := String(context)
+	if context == &"main_title":
+		return "FESTQUEST 2027"
+	if context == &"cybergirl":
+		return "CYBERGIRL"
+	if s.begins_with("tcg"):
+		return "ICONS & MINIONS"
+	if s.begins_with("td"):
+		return "ICONS TD"
+	if s.begins_with("empire"):
+		return "EMPIRE ICON"
+	if s.begins_with("fq"):
+		return "FESTQUEST"
+	return UIThemeMgr.get_context_display_name(context)
+
+
+# ── Restyle: paint the mock from the working theme ─────────────────────────
+
+func _restyle_preview() -> void:
+	if _working == null or _pv_scene_root == null:
+		return
+	var t := _working
+	if _pv_bg != null:
+		MenuStyle.apply_themed_background(_pv_bg, t)
+	for w: Control in _pv_widgets:
+		if not is_instance_valid(w):
+			continue
+		var role: StringName = w.get_meta("pv_role", &"")
+		match role:
+			&"title":
+				_skin_label(w as Label, t.accent, t.heading_size)
+			&"heading":
+				_skin_label(w as Label, t.text_primary, maxi(14, t.heading_size * 2 / 3))
+			&"body":
+				_skin_label(w as Label, t.text_dim, t.body_size)
+			&"faint":
+				_skin_label(w as Label, t.text_faint, t.body_size)
+			&"btn_plain":
+				MenuStyle.apply_button_theme(w as Button, t)
+				_apply_weight(w, "font")
+			&"btn_primary":
+				_skin_accent_button(w as Button, t)
+			&"btn_danger":
+				_skin_danger_button(w as Button, t)
+			&"panel":
+				w.add_theme_stylebox_override("panel", MenuStyle.themed_box(t, t.bg_panel, t.border_accent))
+			&"cell":
+				w.add_theme_stylebox_override("panel", MenuStyle.themed_box(t, t.bg_cell, t.border_faint))
+
+
+func _skin_label(lbl: Label, color: Color, size: int) -> void:
+	if lbl == null:
+		return
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_font_size_override("font_size", size)
+	lbl.add_theme_constant_override("outline_size", _working.outline_size)
+	lbl.add_theme_color_override("font_outline_color", _working.outline_color)
+	_apply_weight(lbl, "font")
+
+
+## A "primary/start"-flavoured button: themed fill, but bordered and lettered in the accent so the
+## accent token reads in a menu context — mirroring how the real menus mark their primary action.
+func _skin_accent_button(btn: Button, t: UITheme) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", MenuStyle.themed_box(t, t.bg_cell, t.accent))
+	var hover := MenuStyle.themed_box(t, t.bg_hover, t.accent.lightened(0.25))
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("focus", hover)
+	btn.add_theme_stylebox_override("pressed", MenuStyle.themed_box(t, t.bg_pressed, t.accent))
+	btn.add_theme_color_override("font_color", t.accent)
+	btn.add_theme_color_override("font_hover_color", t.accent.lightened(0.3))
+	btn.add_theme_color_override("font_pressed_color", t.text_dim)
+	_apply_weight(btn, "font")
+
+
+## A "danger/exit"-flavoured button: danger fill with primary-text lettering. Mirrors
+## MenuStyle.style_exit_button but sourced from the theme's danger tokens.
+func _skin_danger_button(btn: Button, t: UITheme) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", MenuStyle.themed_box(t, t.danger, t.text_primary))
+	btn.add_theme_stylebox_override("hover", MenuStyle.themed_box(t, t.danger.lightened(0.12), t.text_primary))
+	btn.add_theme_stylebox_override("focus", MenuStyle.themed_box(t, t.danger.lightened(0.12), t.text_primary))
+	btn.add_theme_stylebox_override("pressed", MenuStyle.themed_box(t, t.danger_dim, t.text_primary))
+	btn.add_theme_color_override("font_color", t.text_primary)
+	btn.add_theme_color_override("font_hover_color", t.text_hover)
+	btn.add_theme_color_override("font_pressed_color", t.text_dim)
 	_apply_weight(btn, "font")
 
 

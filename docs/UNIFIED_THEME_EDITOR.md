@@ -60,7 +60,15 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   button-less contexts (profile bars, mini-game menus) are reached.
 - Grouped token fields (color pickers, spinboxes) + a **Button/Label Text** override editor.
 - **Live preview**: edits call `UIThemeMgr.preview_theme()` (emits `theme_changed`, so any
-  wired live screen restyles) and update an in-editor preview pane.
+  wired live screen restyles) and restyle an in-editor **scene mock** — a representative facsimile
+  of the *selected context's* screen (title two-column / CyberGIRL triptych / mini-game menu /
+  in-match HUD / profile bar), laid out like the real menu and painted from the working theme via
+  the same `MenuStyle` helpers the real screens use. Its buttons react to hover/press but are
+  inert dummies (`focus_mode = FOCUS_NONE`, no `pressed` wiring). The mock is rebuilt on a context
+  switch and re-skinned (not rebuilt) on each field edit, so the widget you are hovering survives.
+  A **Fullscreen** toggle on the preview hides the field list so the mock fills the body between
+  the top bar (title / context / close) and bottom bar (Save / Reset / Revert) — letting you read
+  the live menu big without leaving the editor.
 - **Save to Core / Revert / Reset to Default** + a status line.
 
 ### Entry points
@@ -96,8 +104,9 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 
 ## Status
 - **Done:** `UITheme` + `UIThemeMgr` + committed defaults; the editor (dropdown, fields,
-  text overrides, live preview, Save to Core, Revert/Reset); entry points (title, CyberGIRL
-  Settings, all four pause screens); the shared `PauseOverlay`; the **CyberGIRL bridge** (the
+  text overrides, context-aware **scene-mock live preview** with a fullscreen toggle, Save to
+  Core, Revert/Reset); entry points (title, CyberGIRL Settings, all four pause screens); the
+  shared `PauseOverlay`; the **CyberGIRL bridge** (the
   whole CyberGIRL UI is live-themeable + savable); the **title screen** and the **TCG / TD /
   Empire menus** (background + plain buttons restyle live via `MenuStyle.apply_button_theme`,
   font sizes left to `normalize_button_fonts`); and the **profile bar** (bounded — its bottom
