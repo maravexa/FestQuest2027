@@ -232,6 +232,25 @@ func is_action_playing() -> bool:
 	return _action_lock
 
 
+## Plays clip `clip_name` directly by its actual (rig) name, bypassing the logical-state map and the
+## locomotion driver — for tooling that previews ANY specific clip a rig (or a merged supplemental
+## pack) carries, not just the ~24 logical states. Returns false when the player has no such clip.
+## The 3D Object Editor drives this instead of tick(), so locomotion never overrides the chosen clip;
+## it clears any death / action lock first so the preview always takes. It does NOT mutate the clip's
+## loop_mode (those Animation resources are shared across scene instances) — a caller that wants a
+## one-shot to repeat in a preview re-issues it on the player's `animation_finished` signal.
+func play_named(clip_name: String) -> bool:
+	if not is_instance_valid(_player) or not _player.has_animation(clip_name):
+		return false
+	_dead = false
+	_action_lock = false
+	_action_state = &""
+	_player.speed_scale = 1.0
+	_player.play(clip_name, ACTION_BLEND)
+	_current_clip = clip_name
+	return true
+
+
 ## Plays the death clip and freezes on its last frame; tick()/actions go inert until cleared with
 ## set_dead(false). No-op visual when the rig has no death clip (state still latches).
 func set_dead(on: bool) -> void:
@@ -422,26 +441,59 @@ static func _load_supplemental(path: String) -> Dictionary:
 ## True when `src_bones` (a supplemental pack's skeleton) shares at least RIG_MATCH_THRESHOLD of its
 ## bones with this character's skeleton — i.e. its clips can actually drive this rig.
 func _rig_compatible(src_bones: PackedStringArray) -> bool:
-	if _skeleton == null or src_bones.is_empty():
+	if _skeleton == null:
 		return false
-	var target: Dictionary = _target_bone_set()
-	if target.is_empty():
-		return false
+	return rig_match_fraction(src_bones, _target_bone_set()) >= RIG_MATCH_THRESHOLD
+
+
+## Peeks an animation-bearing .glb / .gltf WITHOUT instancing it into a live scene: returns its
+## skeleton bone names and the names + lengths of every baked clip, reusing the same cached parse the
+## supplemental merge uses (so a file is loaded at most once per session). Public, reusable
+## introspection for tooling — the 3D Object Editor's project-wide animation index calls this on every
+## model file to learn which carry clips and on which rig. Returns {} for a missing / unloadable file
+## or one carrying no clips. Shape: { "bones": PackedStringArray, "clips": Array[Dictionary] } where
+## each clip is { "name": String, "length": float }.
+static func inspect_glb(path: String) -> Dictionary:
+	var entry: Dictionary = _load_supplemental(path)
+	if entry.is_empty():
+		return {}
+	var clips_in: Dictionary = entry.get("clips", {})
+	var clips_out: Array[Dictionary] = []
+	for clip_name: String in clips_in:
+		var a: Animation = clips_in[clip_name]
+		clips_out.append({"name": clip_name, "length": a.length if a != null else 0.0})
+	return {"bones": entry.get("bones", PackedStringArray()), "clips": clips_out}
+
+
+## Fraction of `src_bones` (a candidate clip pack's skeleton) whose names also exist in `target_bones`
+## (a { bone_name: true } set, e.g. from skeleton_bone_set()) — the rig-match score the merge gate and
+## the 3D Object Editor's animation index both rank by: ~1.0 for the same rig, ~0 for an unrelated one.
+## Static + public so tooling can score / filter animation sources without an attached animator. Returns
+## 0.0 when either side is empty (nothing to match against).
+static func rig_match_fraction(src_bones: PackedStringArray, target_bones: Dictionary) -> float:
+	if src_bones.is_empty() or target_bones.is_empty():
+		return 0.0
 	var hits: int = 0
 	for b: String in src_bones:
-		if target.has(b):
+		if target_bones.has(b):
 			hits += 1
-	return float(hits) / float(src_bones.size()) >= RIG_MATCH_THRESHOLD
+	return float(hits) / float(src_bones.size())
+
+
+## A skeleton's bone names as a set ({ name: true }) for fast membership tests, or {} when null.
+## Static so tooling can build the rig-match target set straight from a model's Skeleton3D.
+static func skeleton_bone_set(skel: Skeleton3D) -> Dictionary:
+	var out: Dictionary = {}
+	if skel == null:
+		return out
+	for i: int in skel.get_bone_count():
+		out[skel.get_bone_name(i)] = true
+	return out
 
 
 ## This character's skeleton bone names as a set ({ name: true }), or {} when there is no skeleton.
 func _target_bone_set() -> Dictionary:
-	var out: Dictionary = {}
-	if _skeleton == null:
-		return out
-	for i: int in _skeleton.get_bone_count():
-		out[_skeleton.get_bone_name(i)] = true
-	return out
+	return skeleton_bone_set(_skeleton)
 
 
 ## The path from the node the player's tracks are relative to (its `root_node`) down to the skeleton,

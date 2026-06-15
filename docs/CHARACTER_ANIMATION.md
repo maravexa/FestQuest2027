@@ -297,3 +297,54 @@ two. Pieces:
 Colour tint is a **multiply**, so index 0 leaves the texture as authored and the palette can only
 shade it (see §9.6). Adding a hairstyle = drop its skinned GLTF in the pack folder and add a row to
 `CosmeticsCatalog.HAIR`; no other code changes.
+
+---
+
+## 12. 3D Object Editor (dev tool) — browse every GLB, preview any compatible animation
+
+`ObjectEditor` (`shared/ui/object_editor/object_editor.{gd,tscn}`) is a **dev-only overlay for rapid
+prototyping**: it fetches **every** `.glb` / `.gltf` in the project and lets you inspect and preview
+each one without leaving the game. It exists to answer, fast, "what 3D assets do we have, what do they
+cost, and what can they animate with?".
+
+- **Reach (overworld + every minigame).** A drop-in overlay like `ThemeEditor`: `ObjectEditor.open_for(host)`
+  instantiates it on a dedicated high `CanvasLayer` (layer 200, so it draws above hosts that sit on
+  their own CanvasLayer — the overworld pause is layer 100) and runs while the tree is paused
+  (`PROCESS_MODE_ALWAYS`). Entry points: the **title screen** right column (bottom), the shared
+  **`PauseOverlay`** ("3D Objects", so every minigame's pause screen has it), and the **overworld pause
+  menu**. Esc / Close frees the wrapper layer with it.
+- **Three regions.** A category-filterable + searchable **file list**; a **detail pane** (the file's
+  metadata + *game data*: mesh / surface / **triangle counts measured against the CLAUDE.md per-prop
+  budget** — green within, red over — plus materials, bounds, rig family + bone names, and the clips
+  **baked into the file**); and a **viewer pane** — the model in a live `SubViewport` you orbit (drag),
+  zoom (wheel), pan (right-drag), turntable, and reset.
+- **Animations dropdown (bottom of the viewer).** Fetches **all animations in the project** and, for
+  the selected model's rig, offers the playable ones: its own clips first, then every project source
+  whose rig matches (with the **% match** shown); a "Show incompatible" toggle lists the rest disabled.
+  Picking a compatible clip **merges + retargets it onto the model and plays it on the model itself** —
+  the exact rig-aware path gameplay uses — so what you preview is what a unit would do.
+
+### How it reuses the rig system (no duplicated logic)
+
+The editor is a thin consumer; the animation knowledge stays in `HumanoidAnimator`. Four small public
+hooks were added there (and `_rig_compatible` / `_target_bone_set` refactored to use them, unchanged in
+behaviour):
+
+| API | Role |
+|-----|------|
+| `HumanoidAnimator.inspect_glb(path)` | Peeks a GLB's bone names + clip names/lengths **without** instancing it live, via the same cached parse the supplemental merge uses. Backs the project-wide animation index. |
+| `HumanoidAnimator.rig_match_fraction(src_bones, target_bones)` | The bone-overlap score the merge gate ranks by (≥ `RIG_MATCH_THRESHOLD` = compatible). The editor uses it to filter/rank sources per selected model. |
+| `HumanoidAnimator.skeleton_bone_set(skel)` | A skeleton's bone names as a membership set (the `target_bones` above). |
+| `HumanoidAnimator.play_named(clip)` | Plays an arbitrary clip by its real name (not a logical state), **without** mutating the shared `Animation.loop_mode` — so previewing a one-shot never leaks a loop into gameplay. The editor re-issues a finished one-shot on the player's `animation_finished` so previews repeat for study. |
+| `add_animation_glb(path)` (existing) | Merges + retargets a compatible source's clips onto the model so `play_named` can play them. |
+
+`GlbLibrary` (`shared/util/glb_library.gd`) is the project-wide model index that backs the editor:
+`scan_models()` (cheap `res://` directory walk, cached), `animation_sources()` (the one-time, lazily
+built, session-cached list of every clip-bearing GLB, delegating each parse to `inspect_glb`), and
+`describe_model(root)` (the detail-pane structure + scene-cost from a live instance). It is
+self-contained within `shared/` (it does **not** reach into `ff27/`), so the "delete `ff27/` and the
+shared layers still work" invariant holds.
+
+**Cost note:** building the animation index loads every GLB once (a one-time, session-cached hitch the
+editor shows an "Indexing…" hint for); the per-model viewer load is one instance. This is a dev/editor
+tool — it relies on a readable `res://` asset tree.

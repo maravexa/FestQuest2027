@@ -145,6 +145,13 @@ func _build_right_column(column: VBoxContainer) -> void:
 	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
 	_plain_buttons.append(cybergirl_btn)
 
+	# Dev tool, anchored at the bottom of the right column.
+	column.add_child(_make_spacer(16))
+	var object_editor_btn: Button = _add_button(column, "3D Object Editor")
+	object_editor_btn.tooltip_text = "Dev: browse every GLB model in the project and preview its animations"
+	object_editor_btn.pressed.connect(_on_object_editor_pressed)
+	_plain_buttons.append(object_editor_btn)
+
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
 func _make_column_header(text: String) -> Label:
@@ -222,6 +229,12 @@ func _on_enter_overworld_pressed() -> void:
 
 func _on_character_creator_pressed() -> void:
 	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+
+
+## Opens the shared 3D Object Editor (dev tool) as an overlay on the title screen — browse every GLB
+## in the project, inspect its metadata / scene-cost, and preview rig-compatible animations on it.
+func _on_object_editor_pressed() -> void:
+	ObjectEditor.open_for(self)
 
 
 ## Opens the Unified Theme Editor as an overlay on the title screen, pre-selected to the
