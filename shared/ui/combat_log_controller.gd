@@ -1,21 +1,55 @@
-## CombatLogController — dropdown log panel from the top of the screen.
-## Collapses to a thin top bar; expands as a floating overlay that does not resize the board.
+## CombatLogController — the shared in-match top bar + combat log used by ALL THREE mini-games
+## (Icons & Minions card battles, IconsTD waves, Empire Icon skirmishes). It collapses to a thin top
+## bar carrying the log toggle, a one-line preview, a category filter, and the always-present Exit (X)
+## button (top-right) that asks the host to quit; it expands into a floating overlay log that does not
+## resize the game beneath it. The expanded log pins a chat/command box to its bottom.
+##
+## Time stamps. Every line is prefixed with a timestamp captured when the event is appended (so
+## scrolling back never rewrites it). The format depends on `time_mode`: TURN_PHASE shows the literal
+## `[<turn>:<phase>]` (Icons & Minions, driven by set_turn_context); ELAPSED shows `[mm:ss]` of match
+## time (IconsTD / Empire Icon, accumulated by this node).
+##
+## Chat + cheats. The bottom box is ALWAYS available: a message with no leading slash is posted to the
+## log as chat; a message starting with "/" is a dev command. Cheats only run while Dev Tools is on,
+## and are filtered by `game_context` through the shared DevCheats registry — `/help` / `/ilovemoney`
+## everywhere, the rest only in Icons & Minions. `/clear` (this log) is handled here; anything DevCheats
+## doesn't own is emitted via `command_submitted` for the host (e.g. Icons & Minions' `/sandbox`).
 class_name CombatLogController
 extends VBoxContainer
 
 signal exit_requested
 
-## Emitted when the developer types a command into the dev-console input and presses Enter.
-## Carries the raw (stripped, non-empty) command text. The hosting battle controller interprets it.
+## Emitted for a slash command Dev Tools is on for but neither this log (/clear) nor DevCheats owns —
+## i.e. a host-specific command. Carries the command text with the leading slash already stripped
+## (e.g. "sandbox"). Hosts without custom commands can ignore it (or warn).
 signal command_submitted(command: String)
+
+## How the per-line timestamp is rendered. TURN_PHASE → `[<turn>:<phase>]` (Icons & Minions);
+## ELAPSED → `[mm:ss]` of accumulated match time (IconsTD / Empire Icon).
+enum TimeMode { TURN_PHASE, ELAPSED }
+
+## Set by the host before add_child(). TURN_PHASE is the Icons & Minions default.
+var time_mode: int = TimeMode.TURN_PHASE
+
+## Which mini-game this log runs under — forwarded to DevCheats so cheats filter per game.
+var game_context: int = DevCheats.Game.ICONS_MINIONS
+
+## The author label prepended to a chat line ("You: …"). Hosts may set a username.
+var chat_author: String = "You"
+
+## Help lines for host-specific commands (e.g. Icons & Minions' /sandbox), shown in /help after the
+## shared cheats. This log always advertises its own /clear on top of these.
+var extra_command_help: Array = []
 
 var _is_expanded: bool = false
 var _all_events: Array[Dictionary] = []  ## [{prefix, text, type}]
 var _active_filter: String = "All"
 
-## Syslog-style line context. Every logged line is prefixed with `[<turn>:<phase>]`
-## (e.g. `[02:P]`) captured at the moment the event is appended, so scrolling back never
-## rewrites an old line's turn/phase. Updated by the hosting controller via set_turn_context().
+## Accumulated match time (seconds) for ELAPSED time_mode; unused in TURN_PHASE.
+var _elapsed: float = 0.0
+
+## Syslog-style turn/phase context for TURN_PHASE mode. Captured at the moment each event is
+## appended so scrolling back never rewrites an old line. Updated via set_turn_context().
 var _cur_turn: int = 0
 var _cur_phase: String = "-"
 
@@ -30,8 +64,8 @@ var _filter_btn: OptionButton = null
 var _exit_btn: Button = null
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
-## Dev-console command input pinned to the bottom of the expanded log panel. Only visible while the
-## Dev Tools console toggle is on (DevTools.is_button_visible()); hidden otherwise.
+## Chat / command box pinned to the bottom of the expanded log panel — always present. Plain text
+## posts a chat line; a "/"-prefixed message runs a dev command (gated on Dev Tools).
 var _command_input: LineEdit = null
 
 const EVENT_COLORS: Dictionary = {
@@ -42,6 +76,7 @@ const EVENT_COLORS: Dictionary = {
 	"error": "#CC2222",
 	"warning": "#CCCC22",
 	"keywords": "#88FF88",
+	"chat": "#9AD8FF",
 }
 
 const FILTER_OPTIONS: Array[String] = ["All", "Combat", "Elements", "Specials", "Errors", "Keywords"]
@@ -49,6 +84,12 @@ const LOG_PANEL_HEIGHT_RATIO: float = 0.50  # 50% of viewport height
 
 func _ready() -> void:
 	_build_ui()
+
+## In ELAPSED time_mode, accumulates match time so each logged line stamps `[mm:ss]`. Pauses with the
+## node (a paused layer freezes the clock). A no-op in TURN_PHASE mode (Icons & Minions stamps turns).
+func _process(delta: float) -> void:
+	if time_mode == TimeMode.ELAPSED:
+		_elapsed += delta
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -134,19 +175,17 @@ func _build_ui() -> void:
 	_log_text.add_theme_font_size_override("normal_font_size", 24)
 	log_scroll.add_child(_log_text)
 
-	# Dev-console command input — bottom of the combat log. A developer types commands here (e.g.
-	# "sandbox") and the hosting controller acts on `command_submitted`. Present only while the Dev
-	# Tools console toggle is on; it appears/disappears live with that toggle via DevTools.
+	# Chat / command box — pinned to the bottom of the combat log and ALWAYS present. Plain text is
+	# posted to the log as chat; a "/"-prefixed message is a dev command (only runs while Dev Tools is
+	# on). The hosting controller acts on `command_submitted` for any command this log/DevCheats don't
+	# own. Because it's a focused LineEdit, the host's hotkeys skip while it holds focus.
 	_command_input = LineEdit.new()
-	_command_input.placeholder_text = "Enter dev command (e.g. sandbox)…"
+	_command_input.placeholder_text = "Chat… or /help for dev commands"
 	_command_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_command_input.add_theme_font_size_override("font_size", 20)
 	_command_input.clear_button_enabled = true
 	_command_input.text_submitted.connect(_on_command_input_submitted)
-	_command_input.visible = DevTools.is_button_visible()
 	log_vbox.add_child(_command_input)
-
-	DevTools.button_visible_changed.connect(_on_dev_console_visibility_changed)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -203,25 +242,54 @@ func set_filter(filter: String) -> void:
 		_rebuild_visible_log()
 
 # ---------------------------------------------------------------------------
-# Dev console command input
+# Chat / command box
 # ---------------------------------------------------------------------------
 
-## Forwards a submitted dev command to the host controller, then clears the field for the next one.
-## Empty / whitespace-only input is ignored. Keeps focus so a developer can fire several commands.
+## Handles a submitted line, then clears the field and keeps focus so the player can keep typing.
+## No leading slash → a chat message posted straight to the log (always allowed). Leading slash →
+## a dev command (see _run_slash_command). Empty / whitespace-only input is ignored.
 func _on_command_input_submitted(text: String) -> void:
-	var cmd: String = text.strip_edges()
+	var entry: String = text.strip_edges()
 	_command_input.clear()
-	if cmd.is_empty():
+	if entry.is_empty():
 		return
-	command_submitted.emit(cmd)
+	if entry.begins_with("/"):
+		_run_slash_command(entry)
+	else:
+		add_event("%s: %s" % [chat_author, entry], "chat", "chat")
 	_command_input.grab_focus()
 
-## Shows/hides the command input live as the Dev Tools console toggle flips in the Mods menu.
-func _on_dev_console_visibility_changed(button_visible: bool) -> void:
-	if _command_input != null:
-		_command_input.visible = button_visible
-		if not button_visible:
-			_command_input.release_focus()
+## Runs a "/"-prefixed command. Cheats only work while Dev Tools is on (chatting never needs it).
+## `/clear` wipes this log; any cheat DevCheats owns (filtered by game_context) runs there and its
+## output is printed; anything else is emitted via command_submitted for the host to interpret.
+func _run_slash_command(slash_text: String) -> void:
+	if not DevTools.is_button_visible():
+		add_event("Dev commands need Dev Tools (Mods → Dev Tools). Type without '/' to chat.", "warning", "dev")
+		return
+	var body: String = slash_text.substr(1).strip_edges()
+	if body.is_empty():
+		return
+	var base: String = body.split(" ", false)[0].to_lower()
+	if base == "clear":
+		clear()
+		return
+	if DevCheats.is_available(base, game_context):
+		var extra: Array = ["  /clear                 clear the combat log"] + extra_command_help
+		for entry: Dictionary in DevCheats.run(body, game_context, extra):
+			add_event(str(entry.get("text", "")), _level_to_type(str(entry.get("level", "info"))), "dev")
+		return
+	# Not a shared cheat (and not /clear) — let the host handle it (e.g. Icons & Minions' /sandbox).
+	command_submitted.emit(body)
+
+## Maps a DevCheats output level to a combat-log event type / colour.
+func _level_to_type(level: String) -> String:
+	match level:
+		"ok":
+			return "keywords"
+		"error":
+			return "error"
+		_:
+			return "normal"
 
 # ---------------------------------------------------------------------------
 # Internal
@@ -283,9 +351,15 @@ func _rebuild_visible_log() -> void:
 # Syslog prefix + BBCode helpers
 # ---------------------------------------------------------------------------
 
-## Builds the `[<turn>:<phase>]` (optionally ` [action]`) prefix from the current context.
+## Builds the timestamp (optionally ` [action]`) prefix for the current context. TURN_PHASE →
+## `[<turn>:<phase>]` (Icons & Minions); ELAPSED → `[mm:ss]` of match time (IconsTD / Empire Icon).
 func _format_prefix(action: String) -> String:
-	var prefix: String = "[%02d:%s]" % [_cur_turn, _cur_phase]
+	var prefix: String
+	if time_mode == TimeMode.ELAPSED:
+		var secs: int = int(_elapsed)
+		prefix = "[%02d:%02d]" % [secs / 60, secs % 60]
+	else:
+		prefix = "[%02d:%s]" % [_cur_turn, _cur_phase]
 	if not action.is_empty():
 		prefix += " [%s]" % action
 	return prefix

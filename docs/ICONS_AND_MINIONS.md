@@ -302,7 +302,7 @@ as Scholars pile permanent stat buffs onto them across the match.
 
 ## Sandbox Mode
 
-Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `sandbox` into the combat-log dev console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
+Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `/sandbox` into the combat-log console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
 
 While `sandbox_mode` is on, the same UI as quickplay gains Ctrl+Click tools:
 
@@ -321,25 +321,50 @@ The debug overlays (and their card browsers) are built lazily the first time san
 
 `StyledConfirmDialog` (`shared/ui/styled_confirm_dialog.gd`) is a reusable, in-scene confirmation popup that wears the same gold-border / translucent-black chrome instead of the native `ConfirmationDialog` window: a dimmed full-screen catcher behind a centred framed panel with a title, message, and Cancel (neutral) / OK (red exit) buttons. It emits `confirmed` / `canceled`, hides itself on either, focuses the safe Cancel button on `popup()`, and handles its own Escape in `_unhandled_input` (accept_event'd so a host screen's Esc handler doesn't double-fire). It replaces the **exit-match** (`CardBattleController._show_quit_confirmation` / `_show_viewer_quit_confirmation`), **exit-game** (`CyberGirlMenu._show_exit_confirmation`), and **delete-profile** (`PlayerProfileController._confirm_delete_profile`) dialogs. Because it is an in-scene overlay (not a modal Window), `card_battle_controller._is_popup_open()` now also reports it open so SPACE/TAB/ENTER stay blocked behind it; `_handle_escape()` still returns false so the dialog's own `_unhandled_input` cancels it.
 
-### Dev Console
+### Dev Console (combat-log chat + slash commands)
 
-The expanded combat log carries a command `LineEdit` pinned to its bottom (`CombatLogController.command_submitted`). It is present only while the **Dev Tools** console toggle is on (`DevTools.is_button_visible()`) — it appears/disappears live with that toggle and is hidden by default. `CardBattleController._on_dev_command` interprets submitted commands; `sandbox` toggles sandbox mode. Because the field is a focused `LineEdit`, the battle's hotkeys (`_input`) already skip while it holds focus.
+The expanded combat log pins a chat / command `LineEdit` to its bottom — **always present** now (no
+longer gated on Dev Tools). A message with **no leading slash** is posted to the log as a chat line
+(`"You: …"`, the `chat` event type); a message that **starts with `/`** is a dev command. Cheats only
+*run* while the **Dev Tools** console toggle is on (`DevTools.is_button_visible()`) — otherwise the log
+prints a "needs Dev Tools" hint — but chatting always works. This is the slash convention that lets the
+one box double as chat and console.
 
-## Combat Log (syslog format)
+Command routing (`CombatLogController._run_slash_command`): `/clear` wipes the log; any cheat the shared
+`DevCheats` registry owns (filtered by the log's `game_context`) runs there and its output lines are
+printed back; anything else is emitted via `command_submitted` for the host. `CardBattleController._on_dev_command`
+handles the one host-specific Icons & Minions command, `/sandbox` (toggles sandbox mode), and advertises
+it in `/help` via the log's `extra_command_help`. Because the field is a focused `LineEdit`, the battle's
+hotkeys (`_input`) skip while it holds focus.
 
-Combat-log lines follow a syslog-style layout instead of "new turn" banners. There are no turn-header
-lines; every line is prefixed `[<turn>:<phase>] [<action>]` — the literal game-turn number zero-padded
-to two digits, a single-letter phase code (DRAW→**D**, PLAY→**P**, COMBAT→**C**, END→**E**), and a
-fine-grained action tag. Example: spawning during turn 2's play phase logs `[02:P] [spawn] You spawned
-… in front row slot 1`.
+**Shared cheats (`DevCheats`, `shared/util/dev_cheats.gd`).** The cheat registry is shared by this
+combat-log console *and* the title-screen Dev Console (the `>_` overlay), and filtered by mini-game:
+`/help` and `/ilovemoney` work in all three mini-games; `/cardcollector`, `/unlock`, `/achieve`, and
+`/opensesame` are Icons & Minions only (and `/help` lists only the commands available under the asking
+game). The standalone `DevConsoleController` requires the same leading slash and routes through the same
+`DevCheats.run(line, game_context)`.
 
-- **Prefix context.** `CombatLogController` holds the live `(_cur_turn, _cur_phase)` and captures the
-  prefix at the moment each event is appended (so scrolling back never rewrites an old line). The host
-  pushes context via `CombatLogController.set_turn_context(turn, phase_letter)` from
-  `CardBattleController._on_turn_started` (opens at "D") and `_on_phase_changed` (refines via
-  `_phase_letter`); the LAN spectator/guest path pushes it from `apply_snapshot` (the snapshot carries
-  `turn`/`phase`). `add_event(text, type, action)` builds `[<turn>:<phase>] [<action>]`; pass `""` for
-  the action to omit that tag.
+## Combat Log (shared top bar + syslog format)
+
+`CombatLogController` (`shared/ui/combat_log_controller.gd`) is the **shared in-match top bar + combat
+log used by all three mini-games** — Icons & Minions card battles, IconsTD waves, and Empire Icon
+skirmishes. It collapses to a thin top bar (log toggle, one-line preview, category filter, and the
+always-present **Exit (X)** that asks the host to quit) and expands into a floating overlay log that does
+not resize the game beneath it.
+
+Lines follow a syslog-style layout instead of "new turn" banners: every line is prefixed
+`[<time>] [<action>]` — a timestamp plus a fine-grained action tag. The timestamp depends on the log's
+`time_mode`: **TURN_PHASE** (Icons & Minions) shows `[<turn>:<phase>]` — the game-turn number zero-padded
+to two digits and a single-letter phase code (DRAW→**D**, PLAY→**P**, COMBAT→**C**, END→**E**), e.g.
+`[02:P] [spawn] You spawned … in front row slot 1`; **ELAPSED** (IconsTD / Empire Icon) shows `[mm:ss]`
+of accumulated match time. The host sets `time_mode` (and `game_context`) before `add_child`.
+
+- **Prefix context.** `CombatLogController` captures the prefix at the moment each event is appended (so
+  scrolling back never rewrites an old line). In TURN_PHASE mode it holds the live `(_cur_turn,
+  _cur_phase)`, pushed via `set_turn_context(turn, phase_letter)` from `CardBattleController._on_turn_started`
+  (opens at "D") and `_on_phase_changed` (refines via `_phase_letter`); the LAN spectator/guest path pushes
+  it from `apply_snapshot`. In ELAPSED mode the node accumulates match time itself in `_process`.
+  `add_event(text, type, action)` builds `[<time>] [<action>]`; pass `""` for the action to omit that tag.
 - **Coloured tokens (BBCode).** Two reusable static formatters on `CombatLogController` produce the
   inline colour: `fmt_creature(name, faction)` wraps a card/creature name in its faction's
   `GUILD_FILL_COLORS` colour (lifted via a luminance check so dark factions stay legible), and

@@ -44,10 +44,12 @@ const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
 ## Green used for the ">_" Dev Console button (border + text), brighter on hover.
 const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
 const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
-## Teal used for the optional DECK button (border + text), brighter on hover. Shown only on the
-## mini-game bars (IconsTD / Empire Icon), which carry both a SHOP and a DECK button.
-const DECK_TEAL: Color = Color("#3FE0B0")
-const DECK_TEAL_BRIGHT: Color = Color("#7CF2D4")
+## Exotic-rarity purple used for the DECK button (border + text), brighter on hover. The DECK button
+## sits beside SHOP on EVERY top bar (Icons & Minions and both mini-games) and is painted in the
+## exotic rarity colour (Constants.RARITY_COLORS[Rarity.EXOTIC] = #631EA3); the brighter hover tint is
+## the project's exotic-banner amethyst.
+const DECK_PURPLE: Color = Color("#631EA3")
+const DECK_PURPLE_BRIGHT: Color = Color("#8E44AD")
 ## Profile picture frame border colour before a profile exists (gold on hover). Once a profile is
 ## active the frame border is inherited from the selected banner's colour (see _pic_border_color).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
@@ -108,10 +110,17 @@ var shop_navigation_enabled: bool = true
 ## can't recursively reopen itself.
 var show_dev_console_button: bool = true
 
-## When true the bar shows a teal DECK button (left of SHOP) that opens the deck builder straight
-## on its Deck Builder tab. Off for Icons & Minions (whose single SHOP button reaches the builder
-## and its in-scene tabs); on for the mini-games, which want a dedicated DECK button beside SHOP.
-var show_deck_button: bool = false
+## When true the bar shows a purple DECK button (left of SHOP) that opens the deck builder straight
+## on its Deck Builder tab. On by default so the DECK button sits beside SHOP on EVERY top bar —
+## Icons & Minions and both mini-games alike. It is still suppressed automatically on the bars that
+## live INSIDE a card-tooling screen (deck builder / card editor), where shop_navigation_enabled is
+## false and the button would be a no-op (see _build_bar's visibility rule).
+var show_deck_button: bool = true
+
+## Which mini-game this bar (and the Dev Console it opens) is running under — drives the Dev Console's
+## per-game cheat filtering (see DevCheats). Defaults to Icons & Minions; the mini-game hosts set it
+## to ICONS_TD / EMPIRE_ICON before add_child().
+var game_context: int = DevCheats.Game.ICONS_MINIONS
 
 ## Roster mode — set on the mini-game bars (IconsTD / Empire Icon) so the SHOP and DECK buttons open
 ## the SAME Icons & Minions deck builder, but configured to edit that game's flat Icon roster (its
@@ -281,19 +290,21 @@ func _build_bar() -> void:
 	_dev_console_label = _make_shop_text(">_", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
 	_dev_console_button.add_child(_dev_console_label)
 
-	# Optional DECK button (teal), left of SHOP. Shown only on the mini-game bars, which carry
-	# both a SHOP and a DECK button. Opens the shared deck builder on its Deck Builder tab.
+	# DECK button (exotic-rarity purple), left of SHOP — present on every bar. It opens the shared
+	# deck builder on its Deck Builder tab (a roster, in the mini-games' roster mode). Hidden only
+	# where it would be a no-op: the bars inside a card-tooling screen set shop_navigation_enabled
+	# false (open_editor early-returns there), so we don't paint a dead button on them.
 	_deck_button = PanelContainer.new()
 	_deck_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_deck_button.tooltip_text = "Build your roster"
+	_deck_button.tooltip_text = "Open the Deck Builder"
 	_deck_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	_deck_button.visible = show_deck_button
-	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_TEAL))
+	_deck_button.visible = show_deck_button and shop_navigation_enabled
+	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_PURPLE))
 	_deck_button.gui_input.connect(_on_deck_button_input)
 	_deck_button.mouse_entered.connect(_on_deck_hover.bind(true))
 	_deck_button.mouse_exited.connect(_on_deck_hover.bind(false))
 	bar.add_child(_deck_button)
-	_deck_label = _make_shop_text("DECK", SHOP_FONT_SIZE, DECK_TEAL, Color.BLACK, 12)
+	_deck_label = _make_shop_text("DECK", SHOP_FONT_SIZE, DECK_PURPLE, Color.BLACK, 12)
 	_deck_button.add_child(_deck_label)
 
 	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
@@ -471,9 +482,9 @@ func _on_dev_console_hover(hovering: bool) -> void:
 	if _dev_console_button != null:
 		_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(color))
 
-## Lifts the DECK button's panel border to the brighter teal on hover. The "DECK" title stays teal.
+## Lifts the DECK button's panel border to the brighter purple on hover. The "DECK" title stays purple.
 func _on_deck_hover(hovering: bool) -> void:
-	var color: Color = DECK_TEAL_BRIGHT if hovering else DECK_TEAL
+	var color: Color = DECK_PURPLE_BRIGHT if hovering else DECK_PURPLE
 	if _deck_button != null:
 		_deck_button.add_theme_stylebox_override("panel", _shop_button_style(color))
 
@@ -509,6 +520,10 @@ func _open_dev_console() -> void:
 		push_warning("ProfileBar: could not load dev_console.tscn")
 		return
 	var console: Control = scene.instantiate()
+	# Tell the console which mini-game it is running under so it filters its cheats accordingly
+	# (set before add_child so the console reads it in _ready).
+	if console is DevConsoleController:
+		(console as DevConsoleController).game_context = game_context
 	add_child(console)
 	_dev_console_overlay = console
 	console.back_requested.connect(_close_dev_console)

@@ -9,6 +9,9 @@ extends Control
 
 signal match_finished(map_id: StringName, won: bool)
 
+## Height of the shared combat-log top bar; the resource-readout strip sits just below it.
+const COMBAT_LOG_BAR_HEIGHT: float = 34.0
+
 var config: Dictionary = {}
 var map: Dictionary = {}
 
@@ -47,6 +50,8 @@ var _cc_research_cost: Label = null
 var _ability_entries: Array[Dictionary] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
+## Shared in-match top bar + combat log (elapsed-time stamps, Exit button, chat + DevCheats console).
+var _combat_log: CombatLogController = null
 ## Cost labels under buttons, each {label: Label, cost: Callable() -> Dictionary} → text + afford tint.
 var _cost_rows: Array[Dictionary] = []
 ## Build-bar entries {def: EIBuildingDef, button: Button} so faction-themed names refresh after setup.
@@ -184,24 +189,42 @@ func _build_hud() -> void:
 	add_child(hud)
 	_hud = hud
 
-	# Top bar: a slim strip across the top of the screen carrying the resource readout, a SKIRMISH
-	# label and an Exit (✕) button at the right — an always-visible way to leave the match (it opens
-	# the same pause / quit prompt as Esc). Added first so it sits BEHIND the readout labels; the
-	# button + label are added last (below) so they stay on top and clickable.
+	# Shared top bar + combat log across the very top: elapsed-time-stamped event log, chat + the
+	# Empire-Icon-filtered DevCheats console, and the always-present Exit (X) that opens the same
+	# pause / quit prompt as Esc (routed through handle_back). Created first; the resource readout
+	# sits on its own strip just below it.
+	_combat_log = CombatLogController.new()
+	_combat_log.time_mode = CombatLogController.TimeMode.ELAPSED
+	_combat_log.game_context = DevCheats.Game.EMPIRE_ICON
+	_combat_log.anchor_left = 0.0
+	_combat_log.anchor_right = 1.0
+	_combat_log.anchor_top = 0.0
+	_combat_log.anchor_bottom = 0.0
+	_combat_log.offset_left = 0.0
+	_combat_log.offset_right = 0.0
+	_combat_log.offset_top = 0.0
+	_combat_log.offset_bottom = COMBAT_LOG_BAR_HEIGHT
+	_combat_log.exit_requested.connect(func() -> void: handle_back())
+	_combat_log.command_submitted.connect(_on_combat_log_command)
+	hud.add_child(_combat_log)
+
+	# Resource-readout backing strip, tucked just below the combat-log bar. Mouse-transparent; the
+	# readout labels are added on top of it next.
 	var top_bar := ColorRect.new()
 	top_bar.color = Color(0.0, 0.0, 0.0, 0.4)
 	top_bar.anchor_left = 0.0
 	top_bar.anchor_top = 0.0
 	top_bar.anchor_right = 1.0
 	top_bar.anchor_bottom = 0.0
-	top_bar.offset_bottom = 40.0
+	top_bar.offset_top = COMBAT_LOG_BAR_HEIGHT
+	top_bar.offset_bottom = COMBAT_LOG_BAR_HEIGHT + 40.0
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(top_bar)
 
 	# Top resource bar.
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)
-	top.position = Vector2(14, 8)
+	top.position = Vector2(14, COMBAT_LOG_BAR_HEIGHT + 8.0)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(top)
 	for res: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD, EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
@@ -304,7 +327,7 @@ func _build_hud() -> void:
 
 	_status_label = _make_label("")
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_status_label.position = Vector2(-100, 40)
+	_status_label.position = Vector2(-100, COMBAT_LOG_BAR_HEIGHT + 44.0)
 	hud.add_child(_status_label)
 
 	_build_hover_panel(hud)
@@ -316,43 +339,15 @@ func _build_hud() -> void:
 	_place_error.visible = false
 	hud.add_child(_place_error)
 
-	# Top-bar SKIRMISH label + Exit (✕) button, at the top-right (clear of the left-aligned resource
-	# readout). Both are added to the HUD last so they draw on top of the bar strip and the ✕ catches
-	# its own click. The ✕ routes through handle_back() so it opens the pause menu (Resume / Exit
-	# Skirmish) — the same confirm prompt as Esc — rather than quitting the match outright.
-	var bar_label := _make_label("SKIRMISH")
-	bar_label.add_theme_color_override("font_color", Color(0.82, 0.86, 0.95))
-	bar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	bar_label.anchor_left = 1.0
-	bar_label.anchor_right = 1.0
-	bar_label.anchor_top = 0.0
-	bar_label.anchor_bottom = 0.0
-	bar_label.offset_left = -240.0
-	bar_label.offset_top = 8.0
-	bar_label.offset_right = -52.0
-	bar_label.offset_bottom = 34.0
-	bar_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(bar_label)
-
-	var exit_btn := Button.new()
-	exit_btn.text = "✕"
-	exit_btn.tooltip_text = "Pause / Exit Skirmish (Esc)"
-	exit_btn.focus_mode = Control.FOCUS_NONE
-	exit_btn.add_theme_font_size_override("font_size", 22)
-	exit_btn.anchor_left = 1.0
-	exit_btn.anchor_right = 1.0
-	exit_btn.anchor_top = 0.0
-	exit_btn.anchor_bottom = 0.0
-	exit_btn.offset_left = -42.0
-	exit_btn.offset_top = 5.0
-	exit_btn.offset_right = -8.0
-	exit_btn.offset_bottom = 35.0
-	exit_btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	exit_btn.pressed.connect(func() -> void: handle_back())
-	hud.add_child(exit_btn)
+	# (The match title and the top-right Exit button now live on the shared combat-log top bar created
+	# above; its X routes through handle_back() to the same Resume / Exit Skirmish pause prompt.)
 
 	_marquee = EIMarqueeOverlay.new()
 	add_child(_marquee)
+
+	# Attach the combat log's expandable panel over the match and open it with a start line.
+	_combat_log.attach_overlay(self, COMBAT_LOG_BAR_HEIGHT)
+	_combat_log.add_event("Skirmish started.", "normal", "match")
 
 
 ## A small cursor-following info panel: title (entity name) + body (HP / activity / amount).
@@ -673,6 +668,15 @@ func _arm_ability(slot: int) -> void:
 func _flash(text: String) -> void:
 	if _status_label != null:
 		_status_label.text = text
+	# Mirror status flashes into the combat log so the skirmish keeps a timestamped event trail.
+	if _combat_log != null and not text.strip_edges().is_empty():
+		_combat_log.add_event(text, "combat", "status")
+
+## The combat log already ran any shared DevCheats cheat and /clear itself; Empire Icon has no extra
+## commands, so anything emitted here is an unknown command.
+func _on_combat_log_command(command: String) -> void:
+	if _combat_log != null:
+		_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
 
 
 # ---------------------------------------------------------------------------
@@ -1793,6 +1797,10 @@ func _process(delta: float) -> void:
 func _on_match_over(player_won: bool) -> void:
 	if _end_overlay != null:
 		return
+	if _combat_log != null:
+		_combat_log.add_event(
+			"VICTORY — the map is yours!" if player_won else "DEFEAT — your empire has fallen.",
+			"keywords" if player_won else "error", "result")
 	_show_end_overlay(player_won)
 
 

@@ -56,6 +56,7 @@ func _make_profile_bar() -> ProfileBar:
 		EmpireIconSaveManager.HERO_DECK_SIZE,
 		"HERO DECK",
 		season_filter)
+	bar.game_context = DevCheats.Game.EMPIRE_ICON
 	return bar
 
 
@@ -201,6 +202,7 @@ func _show_mods() -> void:
 		EmpireIconSaveManager.HERO_DECK_SIZE,
 		"HERO DECK",
 		season_filter)
+	mods.game_context = DevCheats.Game.EMPIRE_ICON
 	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)

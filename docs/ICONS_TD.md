@@ -21,8 +21,9 @@ You can delete `icons_td/` and `addons/icons_td/` and the rest of the project st
 ## Menu shell (mirrors Icons & Minions)
 
 - `td_main.tscn` / `TDMainController` — title screen: **Campaign / Quick Play / Mods / Exit**.
-  Hosts `TDProfileBar` (top bar: doubloon counter, SHOP button → deck builder, `>_` Dev
-  Console button gated by the global `DevTools` toggle).
+  Hosts the shared `ProfileBar` (top bar: doubloon counter, **SHOP** + **DECK** buttons → deck
+  builder/roster, `>_` Dev Console button gated by the global `DevTools` toggle). The DECK button
+  (exotic-rarity purple) sits on every top bar across all three mini-games now.
 - `td_mods.tscn` / `TDModsController` — faithful copy of the Icons Mods screen. The single
   **DEV TOOLS** toggle flips `DevTools` (dev console + log + editor buttons), same as Icons.
 - `td_campaign.tscn` / `TDCampaignController` — the **bounty-board** format: tier-coloured
@@ -88,6 +89,9 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
 - `td_battle.tscn` / `TDBattleController` — HUD (Essence / Base HP / wave, tower palette,
   Start Wave, 1x/2x, Forfeit) + the end-of-match overlay; reports `match_finished(level_id, won, stars)`.
+  Carries the shared `CombatLogController` top bar (`shared/ui/combat_log_controller.gd`) in **ELAPSED**
+  time mode — `[mm:ss]`-stamped event lines (engine status, waves, result), chat + the IconsTD-filtered
+  DevCheats console, and an **Exit (X)** that confirms before forfeiting (like the FORFEIT button).
 
 ## Levels (`td_level_library.gd`)
 
