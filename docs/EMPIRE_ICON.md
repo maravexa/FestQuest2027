@@ -289,11 +289,20 @@ spawn. The rally point is marked by a billboarded **triangle** (`EIRallyFlag`).
 ## Picture build buttons
 
 The HUD build bar uses **big square buttons showing the ACTUAL 3D ASSET of each building** — an
-`EIModelThumbnail` (`scripts/ui/`) overlays each button with a tiny isolated `SubViewport` (own
-world, orthographic iso camera, ambient + key light) rendering the building's authored GLB (the same
-`EILibrary.building_model_path` art the in-world building uses). If the GLB can't load (e.g.
-`empire_icon/assets` stripped) the button falls back to `EIBuildingIcon`'s procedural pictograph, so
-the bar always renders. The dock's ship menu still uses the `EIBuildingIcon` ship pictographs.
+`EIModelThumbnail` (`scripts/ui/`) renders the building's authored GLB (the same
+`EILibrary.building_model_path` art the in-world building uses) as an **isometric view into a small
+off-screen `SubViewport`** (own world, orthographic iso camera, ambient + key light) and exposes its
+`ViewportTexture` as the button's `icon`. The viewports are parked under a hidden `_thumb_root` holder
+(not under the buttons) so they render reliably — this mirrors the proven palette-thumbnail pattern in
+`ff27/scripts/build_mode_controller.gd`. (The earlier approach embedded a `SubViewportContainer` inside
+each `Button`, which rendered blank.) If the GLB can't load (e.g. `empire_icon/assets` stripped) the
+button falls back to `EIBuildingIcon`'s procedural pictograph, so the bar always renders. The dock's
+ship menu still uses the `EIBuildingIcon` ship pictographs.
+
+Each build button carries its **resource cost INSIDE the button, anchored along the bottom edge** (over
+a translucent dark strip), with **each resource component tinted green when affordable / red when not**.
+**Hovering** a build button opens a **details popup** with the building's full stats (HP, build labour,
+footprint, max level, population, garrison + attack/harvest, dock shoreline note) and its cost.
 
 ## Civilization levels (rarity tiers)
 
@@ -317,9 +326,11 @@ terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click 
 (area damage/heal/buff) reuse the shared element pipeline. The HUD ability bar uses **big square
 buttons showing the special's CARD ART as a SQUARE crop** — `ArtFocus.make_atlas(CardDatabase.
 get_card_texture(def.card_id), card.art_focus, 1.0)`, the **same focus-framed square crop the profile
-pictures use** (not the raw landscape art) — with the **special name + hotkey** captioned beneath, and
-reflects lock/cooldown state (`_refresh_ability_bar`). The ability bar is anchored to the **far-right
-bottom corner** of the thick bottom command bar (see "HUD & on-map feedback").
+pictures use** (not the raw landscape art) — with a **large hotkey number (1–8) to the LEFT of the
+picture** and the **special name** captioned beneath, reflecting lock/cooldown state
+(`_refresh_ability_bar`). Like the building buttons, the ability bar is a **2×4 grid** (two rows of
+four) anchored to the **far-right bottom corner** of the thick bottom command bar (see "HUD & on-map
+feedback").
 
 ## Factions & AI
 
@@ -337,6 +348,9 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   finder (the bottom-bar grid; SHIFT keeps them off the camera's WASD/Q/E). The HUD buttons do the same.
 - Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig) — suspended while **SHIFT** is held so
   the building hotkeys don't also pan/rotate (`suspend_keys_on_shift`).
+- **Tab** opens / closes the **combat-log dropdown** and **never cycles UI focus** in skirmish. It is
+  handled in `EIMatchController._input` (which runs before the viewport's focus navigation) and consumed,
+  so it can't tab through the HUD buttons; while typing in the chat box it is simply swallowed.
 - **Esc** (or the **Exit (X)** on the shared combat-log top bar) opens the in-match **pause menu** (Resume / Exit Skirmish) —
   that menu IS the quit confirm prompt, so neither route quits the match outright. Esc first cancels
   an armed tool / closes an open popup. It works whether the match is launched **standalone** from the
@@ -353,22 +367,26 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - **Bottom command bar.** A single **thick bar** spans the bottom and is laid out left → center → right:
   - **Building buttons (far LEFT)** — a **2×4 grid** of square 3D-thumbnail buttons. **Row 1:** Command
     Center, House, Camp, Farm. **Row 2:** Barracks, Dock, Outpost, **IDLE** (the idle-villager finder
-    folded into the grid's 8th slot). Each button carries a **SHIFT-hotkey badge** in its corner and a
-    cost caption: **⇧Q** Command Center, **⇧W** House, **⇧E** Camp, **⇧R** Farm / **⇧A** Barracks, **⇧S**
-    Dock, **⇧D** Outpost, **⇧F** IDLE. The hotkeys require **SHIFT** so they never collide with the
-    camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera ignore those
-    keys while SHIFT is held) or the 1–8 ability keys.
+    folded into the grid's 8th slot). Each button carries a **SHIFT-hotkey badge** in its corner and its
+    **resource cost INSIDE the button, anchored along the bottom** (per-resource green/red): **⇧Q**
+    Command Center, **⇧W** House, **⇧E** Camp, **⇧R** Farm / **⇧A** Barracks, **⇧S** Dock, **⇧D** Outpost,
+    **⇧F** IDLE. The hotkeys require **SHIFT** so they never collide with the camera's WASD/Q/E (the
+    `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera ignore those keys while SHIFT is held)
+    or the 1–8 ability keys. **Hovering** a button opens a details popup (see "Picture build buttons").
   - **Center cluster** — the **player's profile picture** (a focus-framed **square crop** of their
-    ProfileMgr avatar via `ArtFocus.make_atlas`, guild-colored fallback), flanked by the **resource
-    readout** (Food/Wood/Stone/Metal, each in its resource color) on the **left** and **Pop · Tier ·
-    Research · Level Up** on the **right**. The **Research** and **Level Up** buttons are **copies of the
-    command-center popup's** (same `EIProgressButton` progress overlays, queue/affordability logic) and
-    act on the faction's **default command center**, so you can research / advance the civ at any time
-    without opening a popup.
-  - **God-ability buttons (far RIGHT)** — the 8 square card-art buttons (see "God abilities").
-- **Cost captions** sit under every economy/build button (summon, level up, research, and every
-  building), formatted by `EILibrary.format_cost` and tinted **red when unaffordable**. Research/
-  level-up captions track the current tier's next node/advance cost.
+    ProfileMgr avatar via `ArtFocus.make_atlas`, guild-colored fallback; the panel is **shrink-centered
+    + drawn KEEP_ASPECT so it stays square**, never stretched vertically by the taller info column),
+    flanked by the **resource readout** (Food/Wood/Stone/Metal, each in its resource color, **with Pop
+    on the line under Metal**) on the **left** and **Tier · Research · Level Up** on the **right**. The
+    **Research** and **Level Up** buttons are **copies of the command-center popup's** (same
+    `EIProgressButton` progress overlays, queue/affordability logic) and act on the faction's **default
+    command center**, so you can research / advance the civ at any time without opening a popup.
+  - **God-ability buttons (far RIGHT)** — a **2×4 grid** of square card-art buttons, each with a large
+    hotkey number to its left (see "God abilities").
+- **Cost captions** are **per-resource colored** (each "N Resource" component green when affordable, red
+  when not): inside every build button, and under every economy button (summon, level up, research,
+  every building popup action). Research / level-up captions track the current tier's next node / advance
+  cost. (`EILibrary.format_cost` is still used for plain tooltips.)
 - **Default command center.** The bottom-bar Research / Level Up (and the blue research / purple
   civ-level-up rings) act on the faction's **default HQ** (`EIFactionState.hq`). At match start the lone
   command center is the default; a command center's popup carries a **"Set as Default HQ"** button to
@@ -377,12 +395,20 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - **Idle Villager finder** (grid's 8th slot, **⇧F**): a square button reading **"IDLE: N"** (N = live
   idle count); pressing it jumps the camera + selection to the nearest idle villager. (Spawn Villager
   still lives only in the command-center popup.)
-- **Hover panel** (`EIMatchController._hover_pick` → cursor-following `PanelContainer`): hovering a
-  villager/fighter/hero shows its name, HP, current activity ("Harvesting Wood", "Returning Wood",
-  "Idle", "Attacking", "Garrisoned") and any carried resources; hovering a resource node shows its
-  name + amount remaining; hovering a building shows HP and (for outposts/farms) the garrison count
-  **and lights that building's faction-colored perimeter border** (see Buildings).
-  Only entities the player can currently see (not fogged) are hoverable.
+- **Hover / selection preview panel** (`EIMatchController._hover_pick` → cursor-following
+  `PanelContainer`): hovering a villager/fighter/hero shows its name, HP, current activity ("Harvesting
+  Wood", "Returning Wood", "Idle", "Attacking", "Garrisoned") and any carried resources; hovering a
+  resource node shows its name + amount remaining; hovering a building shows HP and (for outposts/farms)
+  the garrison count **and lights that building's faction-colored perimeter border** (see Buildings).
+  Only entities the player can currently see (not fogged) are hoverable. Every preview carries the
+  **asset's portrait in its TOP-LEFT** — card art for units, a pictograph for buildings/ships, a color
+  swatch for resources.
+  - **The preview doubles as the left-click popup.** Left-clicking (single-selecting) a land unit, or
+    clicking a resource node, **pins** this same panel to that entity (`_set_pinned` → `_pinned_entity`):
+    it stays shown — locked beside the entity, not following the cursor — until the unit is deselected /
+    a different entity is picked. Single-clicking a **ship** opens its richer ship action popup, and
+    clicking a **building** opens its action popup (both now also carry the asset portrait top-left);
+    those keep their own controls rather than the bare preview.
 - **Placement error text** follows the ghost when a build is invalid (see Buildings, above).
 
 ## Fog of war
@@ -418,9 +444,11 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   (`EIWorld.spawn_hit_spark`, fired from both `take_hit` paths) so the player can see combat connecting.
 - `EIShipDef` (`types/`) — authored water-unit stats (garrison, fire window, fishing); built in `EILibrary.ship_defs()`.
 - `EIRallyFlag` (`scripts/world/`) — billboarded triangle marking a building's rally point.
-- `EIModelThumbnail` (`scripts/ui/`) — a `SubViewportContainer` that renders a building/ship GLB into a
-  small HUD thumbnail (own world, iso ortho camera, ambient + key light), so the build buttons show the
-  real 3D asset. Returns false when the model can't load, so the caller falls back to `EIBuildingIcon`.
+- `EIModelThumbnail` (`scripts/ui/`) — a fixed-size off-screen `SubViewport` (own world, iso ortho
+  camera, ambient + key light) that renders a building/ship GLB; its `ViewportTexture` becomes a build
+  button's `icon`, so the buttons show the real 3D asset. Parked under the HUD's `_thumb_root` holder so
+  it renders reliably. `setup_*` returns false when the model can't load, so the caller falls back to
+  `EIBuildingIcon`.
 - `EIBuildingIcon` (`scripts/ui/`) — procedural building/ship pictographs; now the **fallback** for the
   build buttons (when the GLB can't load) and the art for the dock's ship-summon menu.
 - `EIProgressButton` (`scripts/ui/`) — a `Button` that paints a translucent progress overlay across

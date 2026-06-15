@@ -1,35 +1,46 @@
-## EIModelThumbnail — renders an Empire Icon building/ship's ACTUAL 3D GLB asset into a small HUD
-## thumbnail, so the bottom-bar build buttons show the real model instead of a procedural pictograph.
+## EIModelThumbnail — renders an Empire Icon building/ship's ACTUAL 3D GLB asset into a small
+## off-screen viewport, so the bottom-bar build buttons can show the real model (an isometric view)
+## instead of a procedural pictograph.
 ##
-## It is a self-contained SubViewportContainer hosting an isolated SubViewport (own_world_3d) with a
-## fixed isometric orthographic camera, even ambient + key lighting, and the fitted model centered on
-## the origin. Overlay it (full-rect, mouse-transparent) on a Button so the model sits on the button
-## face; the caller still owns the button's hotkey badge / cost caption.
+## It IS a fixed-size `SubViewport` (own_world_3d) holding an isometric orthographic camera, even
+## ambient + key lighting, and the fitted model centered on the origin. Park it anywhere in the tree
+## (a hidden holder node), then assign `get_texture()` to a Button's `icon` (with `expand_icon`). This
+## mirrors the proven thumbnail pattern in ff27/scripts/build_mode_controller.gd (render to a sized
+## SubViewport, expose its ViewportTexture as the button art) — the previous SubViewportContainer-
+## embedded-in-a-Button approach rendered blank.
 ##
-## Fallback-safe: setup_*() returns FALSE when the GLB can't load (e.g. empire_icon/assets stripped),
-## so the caller can drop back to the EIBuildingIcon pictograph and the HUD always renders.
+## Fallback-safe: setup_*() returns FALSE (and builds no 3D scene) when the GLB can't load (e.g.
+## empire_icon/assets stripped), so the caller can drop back to the EIBuildingIcon pictograph and the
+## HUD always renders.
 class_name EIModelThumbnail
-extends SubViewportContainer
+extends SubViewport
 
+## Render resolution (square) of the off-screen thumbnail. Larger than the on-screen button so the
+## downscaled icon stays crisp.
+const RENDER_SIZE: int = 128
 ## Largest model extent (world units) the GLB is fit to, so tall and flat-wide buildings alike sit
 ## inside one consistent framing box.
 const FIT_SIZE: float = 2.0
 ## Isometric view direction (front / right / above), matching the in-match camera's feel.
 const VIEW_DIR: Vector3 = Vector3(0.85, 0.9, 1.0)
 
-var _vp: SubViewport = null
 var _cam: Camera3D = null
 var _model: Node3D = null
 
 
 func _init() -> void:
-	stretch = true  # the SubViewport tracks this container's size (renders at the button's resolution)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	own_world_3d = true
+	transparent_bg = true
+	msaa_3d = Viewport.MSAA_2X
+	# Keep rendering every frame so the icon is never a blank first frame (the static model makes this
+	# cheap — a 128² viewport with a handful of surfaces).
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	size = Vector2i(RENDER_SIZE, RENDER_SIZE)
 
 
 ## Dress with a building's GLB (faction + level pick the art set, exactly like EIBuilding). Returns
 ## false (and builds nothing) when the model can't load, so the caller falls back to the pictograph.
-## Call AFTER this node is in the tree (so the thumbnail camera/viewport build cleanly).
+## Call AFTER this node is in the tree (so get_texture() is valid).
 func setup_building(building_id: StringName, faction: int, level: int) -> bool:
 	return _setup_model(EILibrary.building_model_path(building_id, faction, level))
 
@@ -42,24 +53,17 @@ func setup_ship(ship_id: StringName) -> bool:
 func _setup_model(path: String) -> bool:
 	var model: Node3D = ModelMeshBuilder.build_fitted(path, 0.0, FIT_SIZE, 1.0) if path != "" else null
 	if model == null:
-		return false  # no viewport built on the fallback path — the caller uses the pictograph instead
-	_build_viewport()
+		return false  # no 3D scene built on the fallback path — the caller uses the pictograph instead
+	_build_scene()
 	_model = model
-	_vp.add_child(model)
+	add_child(model)
 	_frame_camera(model)
 	return true
 
 
-## The isolated render viewport with even ambient (so unlit faces aren't black) plus a single key
-## directional light for a little form, and the orthographic iso camera.
-func _build_viewport() -> void:
-	_vp = SubViewport.new()
-	_vp.own_world_3d = true
-	_vp.transparent_bg = true
-	_vp.msaa_3d = Viewport.MSAA_2X
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(_vp)
-
+## Even ambient (so unlit faces aren't black) plus a single key directional light for a little form,
+## and the orthographic iso camera. All direct children of this SubViewport (its own World3D).
+func _build_scene() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -68,18 +72,18 @@ func _build_viewport() -> void:
 	env.ambient_light_energy = 1.0
 	var we := WorldEnvironment.new()
 	we.environment = env
-	_vp.add_child(we)
+	add_child(we)
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
 	key.light_energy = 1.1
 	key.shadow_enabled = false
-	_vp.add_child(key)
+	add_child(key)
 
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.current = true
-	_vp.add_child(_cam)
+	add_child(_cam)
 
 
 ## Aim the orthographic camera at the model's center from the iso direction, sized to the (fitted)
