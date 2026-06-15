@@ -133,6 +133,7 @@ into the per-match `EIEconomy` ledger.
 | **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
 | **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits **25 food per garrisoned villager** |
 | **Tent** | raises the population cap |
+| **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water, sits half-submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
 
 Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` / `BARRACKS_NAMES`. Garrison data
 is authored on `EIBuildingDef` (`garrison_kind`/`garrison_capacity`/`attack_range`/
@@ -160,6 +161,53 @@ and garrisons only once it's **inside** the building (no teleport). **Left-click
 building** to open its popup: garrison buildings show **portrait thumbnails (card art) of the
 garrisoned units — click one to release it**; a barracks shows its three Odd-minion summon entries +
 the upgrade button; the command center shows Spawn Villager.
+
+## The Dock & ships (water units)
+
+The **Dock** (`EILibrary.building_def(&"dock")`, `EIBuildingDef.is_dock`/`requires_shoreline`/
+`spawns_ships`) is the only **shoreline** building: placement requires a coast cell — some land AND
+some water under the footprint (`EITerrain.is_shoreline`) — instead of solid land, and it seats
+half-submerged at the waterline. On placement the world faces it toward the sea
+(`EITerrain.water_direction`) and remembers a seaward `water_spawn` point (`EITerrain.nearest_water`)
+where produced ships appear.
+
+Ships are **`EIUnit`s with `Role.SHIP`** (configured by `setup_ship` from an **`EIShipDef`**, not a
+card), defined in `EILibrary.ship_defs()`. They float at the waterline (`_stick_to_water`), are
+selectable/fog-tracked/targetable like any unit, and every player command snaps to the nearest water
+(`EIWorld.nearest_water`) so they stay at sea.
+
+| Ship | Garrison | Max shots / 2 s (full) | Extra |
+|---|---|---|---|
+| **Light Boat** | 3 | 4 | can **fish** the sea |
+| **Transport Ship** | 10 | 11 | — |
+| **War Ship** | 16 | 17 | — |
+
+- **Fire:** every ship auto-fires at the nearest enemy in range — **one base shot per `fire_window`
+  (2 s) plus one extra per garrisoned unit** (`_tick_ship_fire`), so a full garrison reaches
+  `1 + capacity` shots / 2 s. Shots are `EIProjectile`s (shared with the outpost).
+- **Garrison host:** ships mirror the building garrison API (`can_garrison`/`garrison`/
+  `release_unit`/`garrison_radius`) so the existing garrison-walk works — select land units and
+  **right-click a friendly ship** to board it (boarded units spill into the water if the ship sinks).
+- **Fishing (light boat):** click the boat to open its popup and press **Fish** — it enters a fishing
+  mode that fills with **1 food/sec up to 30**, then sails to the nearest dock to deposit and resumes
+  (`command_fish` → `State.FISH`/`RETURN` → `EIWorld.find_nearest_dock`).
+
+Clicking a single ship opens its **ship popup** (`_open_ship_panel`): name/HP, garrison count + shot
+rate, the **Fish** toggle (light boat) with a live count, and portrait thumbnails of boarded units
+(click to release).
+
+## Rally points
+
+Every producer building (`EIBuilding.produces_units()` — command center, barracks, **dock**) supports
+a rally point. Open the building's popup, then **right-click the ground** to set it
+(`set_rally_point`); freshly produced units (and ships, snapped to water) immediately move there on
+spawn. The rally point is marked by a billboarded **triangle** (`EIRallyFlag`).
+
+## Picture build buttons
+
+The HUD build bar (and the dock's ship menu) use **big square buttons showing a picture of each
+building/ship**. There is no authored building art, so `EIBuildingIcon` draws a distinct procedural
+pictograph per structure (faction-tinted, baked once into an `ImageTexture`, cached).
 
 ## Civilization levels (rarity tiers)
 
@@ -233,7 +281,10 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   effects, win/lose).
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
-- `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost fires.
+- `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost / ship fires.
+- `EIShipDef` (`types/`) — authored water-unit stats (garrison, fire window, fishing); built in `EILibrary.ship_defs()`.
+- `EIRallyFlag` (`scripts/world/`) — billboarded triangle marking a building's rally point.
+- `EIBuildingIcon` (`scripts/ui/`) — procedural building/ship pictographs for the square build buttons.
 - `EIRadialProgress` (`scripts/world/`) — billboarded circular progress bar (the farm harvest timer).
 - `EIFogOfWar` (`scripts/world/`) — vision texture + conforming fog overlay + visibility queries.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps

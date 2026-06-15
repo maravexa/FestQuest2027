@@ -67,7 +67,7 @@ func update(pos: Vector3, can_afford: bool) -> void:
 		return
 	ground_pos = pos
 	_ghost.global_position = Vector3(pos.x, _world.get_height_at(pos.x, pos.z), pos.z)
-	var site_reason: String = _world.placement_reason(pos, armed_def.footprint)
+	var site_reason: String = _world.placement_reason(pos, armed_def.footprint, armed_def.requires_shoreline)
 	if site_reason != "":
 		reason = site_reason
 	elif not can_afford:

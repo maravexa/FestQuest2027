@@ -38,6 +38,10 @@ var _produce_progress = null  # EIRadialProgress
 var _produce_label: Label3D = null
 ## Where freshly produced units are told to gather/stand.
 var rally_point: Vector3 = Vector3.ZERO
+## Dock only: the seaward water point where produced ships appear.
+var water_spawn: Vector3 = Vector3.ZERO
+## Triangle marker shown at a custom rally point (lazily created).
+var _rally_flag = null  # EIRallyFlag
 
 ## Units garrisoned inside (outpost = fighters, farm = villagers).
 var garrisoned: Array = []
@@ -293,6 +297,49 @@ func is_barracks() -> bool:
 	return def != null and def.is_barracks
 
 
+func is_dock() -> bool:
+	return def != null and def.is_dock
+
+
+## True if this building produces units (command center, barracks, or dock) — it supports a rally point.
+func produces_units() -> bool:
+	return def != null and (def.is_command_center or def.is_barracks or def.spawns_ships)
+
+
+func set_water_spawn(pos: Vector3) -> void:
+	water_spawn = pos
+
+
+## Reach (world units) a unit must be within to garrison this host — parallels a ship's radius so the
+## same garrison-walk code works for buildings and ships.
+func garrison_radius() -> float:
+	return def.footprint if def != null else 1.0
+
+
+# ---------------------------------------------------------------------------
+# Rally point (producer buildings: command center / barracks / dock)
+# ---------------------------------------------------------------------------
+
+## True once the player has set a rally point away from the building itself.
+func has_rally() -> bool:
+	return rally_point.distance_to(global_position) > 0.5
+
+
+## Set the rally point freshly produced units move to, and drop a triangle marker there.
+func set_rally_point(pos: Vector3) -> void:
+	rally_point = pos
+	_update_rally_flag()
+
+
+func _update_rally_flag() -> void:
+	if _rally_flag == null:
+		_rally_flag = EIRallyFlag.new()
+		add_child(_rally_flag)
+		_rally_flag.set_color(Color(0.2, 1.0, 0.4) if is_player else Color(1.0, 0.4, 0.2))
+	_rally_flag.global_position = rally_point
+	_rally_flag.visible = has_rally()
+
+
 # ---------------------------------------------------------------------------
 # Upgrade (barracks levels)
 # ---------------------------------------------------------------------------
@@ -401,6 +448,13 @@ func _prune_garrison() -> void:
 
 func enqueue(card: CardDefinition, build_time: float, pop: int) -> void:
 	_queue.append({"card": card, "time": build_time, "pop": pop})
+	if _produce_remaining <= 0.0:
+		_advance_queue()
+
+
+## Queue a ship (dock production). Shares the unit production queue + progress ring/label.
+func enqueue_ship(sdef: EIShipDef, build_time: float, pop: int) -> void:
+	_queue.append({"ship": sdef, "time": build_time, "pop": pop})
 	if _produce_remaining <= 0.0:
 		_advance_queue()
 
@@ -550,12 +604,28 @@ func _update_farm_progress(frac: float, show: bool) -> void:
 
 
 func _spawn_produced(entry: Dictionary) -> void:
-	if world == null or not world.has_method("spawn_unit"):
+	if world == null:
+		return
+	if entry.has("ship"):
+		_spawn_produced_ship(entry["ship"])
+		return
+	if not world.has_method("spawn_unit"):
 		return
 	var spawn_pos: Vector3 = global_position + Vector3(def.footprint + 1.5, 0.0, 0.0)
 	var unit = world.spawn_unit(entry["card"], faction, is_player, spawn_pos)
-	if unit != null and rally_point != global_position:
+	if unit != null and has_rally():
 		unit.command_move(rally_point)
+
+
+## Spawn a produced ship on the dock's seaward water point and send it to the rally (snapped to water).
+func _spawn_produced_ship(sdef: EIShipDef) -> void:
+	if not world.has_method("spawn_ship"):
+		return
+	var spawn_pos: Vector3 = water_spawn if water_spawn != Vector3.ZERO else global_position
+	var ship = world.spawn_ship(sdef, faction, is_player, spawn_pos)
+	if ship != null and has_rally():
+		var dest: Vector3 = world.nearest_water(rally_point) if world.has_method("nearest_water") else rally_point
+		ship.command_move(dest)
 
 
 func _apply_finished() -> void:

@@ -56,6 +56,10 @@ var _hover_entity = null
 ## left-clicking a friendly building. _panel_sig caches its state so it only rebuilds on change.
 var _building_panel: PanelContainer = null
 var _panel_building = null  # EIBuilding
+## When the popup is a selected ship (EIUnit, is_ship) instead of a building.
+var _panel_ship = null      # EIUnit
+## Live "Fish: n/cap" label inside the ship popup (refreshed without a full rebuild).
+var _ship_fish_label: Label = null
 var _panel_sig: String = ""
 ## Cost-bearing buttons in the open panel, refreshed for affordability each tick: {button, cost}.
 var _panel_actions: Array = []
@@ -208,28 +212,32 @@ func _build_hud() -> void:
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
 	cmd.add_child(_idle_btn)
 
-	# Bottom-center build bar. Each building is a button + cost label; camp/outpost names are themed
-	# per faction and filled in on the first refresh (after setup() builds the world).
+	# Bottom-center build bar. Each building is a BIG SQUARE button showing a picture of the building,
+	# with its name + cost beneath. Camp/outpost/dock names are themed per faction and the icons are
+	# baked on the first refresh (after setup() builds the world, so the faction tint is known).
 	var build := HBoxContainer.new()
 	build.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	build.position = Vector2(-390, -56)  # widened to center the six build buttons (added barracks)
+	build.position = Vector2(-300, -136)  # centered above the bottom edge for the seven square buttons
 	build.add_theme_constant_override("separation", 6)
 	build.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(build)
 	for def: EIBuildingDef in EILibrary.building_defs():
 		var entry := VBoxContainer.new()
 		entry.add_theme_constant_override("separation", 0)
-		# STOP so a click on the cost caption is absorbed rather than falling through to the world.
+		entry.custom_minimum_size = Vector2(80, 0)
+		# STOP so a click on the caption is absorbed rather than falling through to the world.
 		entry.mouse_filter = Control.MOUSE_FILTER_STOP
 		build.add_child(entry)
-		var b := _make_button(def.display_name)
-		b.custom_minimum_size = Vector2(124, 30)
+		var b := _make_square_button()
+		b.tooltip_text = def.display_name
 		b.pressed.connect(_arm_building.bind(def))
 		entry.add_child(b)
+		var nl := _make_small_center_label(def.display_name)
+		entry.add_child(nl)
 		var cl := _make_cost_label()
 		entry.add_child(cl)
 		_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
-		_build_entries.append({"def": def, "button": b})
+		_build_entries.append({"def": def, "button": b, "name_label": nl})
 
 	# Bottom-right ability bar (1–8).
 	var abilities := HBoxContainer.new()
@@ -300,6 +308,27 @@ func _make_button(text: String) -> Button:
 	b.custom_minimum_size = Vector2(150, 30)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
+
+
+## A big square button (icon only) used for the build bar + the dock's ship-summon menu.
+func _make_square_button() -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(76, 76)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.expand_icon = true
+	return b
+
+
+## A small centered caption (building/ship name) under a square button.
+func _make_small_center_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 11)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.custom_minimum_size = Vector2(78, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
 
 ## Small cost caption shown under a button ("60 Food, 20 Metal"); tinted red when unaffordable.
@@ -421,14 +450,19 @@ func _refresh_costs(eco: EIEconomy) -> void:
 		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6) if afford else Color(1.0, 0.45, 0.4))
 
 
-## Fill in faction-themed build-button names (camp/outpost) once the world (and faction) exist.
+## Fill in the faction-tinted building picture + themed name (camp/outpost/dock) once the world (and
+## faction) exist. Icons are baked once (cached in EIBuildingIcon) and reused.
 func _refresh_build_names() -> void:
 	if _world == null:
 		return
 	for entry: Dictionary in _build_entries:
 		var def: EIBuildingDef = entry["def"]
 		var button: Button = entry["button"]
-		button.text = EILibrary.display_name_for(def, _world.player_faction)
+		if button.icon == null:
+			button.icon = EIBuildingIcon.building_texture(def, _world.player_faction)
+		var nl = entry.get("name_label", null)
+		if nl != null and is_instance_valid(nl):
+			nl.text = EILibrary.display_name_for(def, _world.player_faction)
 
 
 func _tier_name(tier: int) -> String:
@@ -562,8 +596,11 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 				_left_dragging = false
 				_marquee.active = false
 				_marquee.queue_redraw()
+				# A single selected ship opens its command popup (Fish / garrison roster).
+				if _selection.selected.size() == 1 and _selection.selected[0] is EIUnit and _selection.selected[0].is_ship:
+					_open_ship_panel(_selection.selected[0])
 				# A click that grabbed no unit but landed on a friendly building → open its popup.
-				if was_click and _selection.selected.is_empty():
+				elif was_click and _selection.selected.is_empty():
 					var b = _pick_friendly_building(camera, mouse_local)
 					if b != null:
 						_open_building_panel(b)
@@ -573,8 +610,11 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 		elif _placement.is_armed():
 			_placement.cancel()
 			_hide_place_error()
+		elif _panel_building != null and is_instance_valid(_panel_building) and _panel_building.produces_units():
+			# A producer building's popup is open → right-click sets its rally point (popup stays open).
+			_panel_building.set_rally_point(_ground_at(camera, mouse_local))
+			_flash("Rally point set")
 		else:
-			_close_building_panel()
 			_issue_command(camera, mouse_local)
 
 
@@ -755,8 +795,21 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 	for u in _selection.selected:
 		if not is_instance_valid(u):
 			continue
+		# Ships are water-locked: every command snaps to the nearest water (they auto-fire on enemies
+		# in range, so a "move near the enemy" is also how they attack).
+		if u.is_ship:
+			var dest: Vector3 = ground
+			if target != null and is_instance_valid(target):
+				dest = target.global_position
+			u.command_move(_world.nearest_water(dest))
+			idx += 1
+			continue
 		if target is EIUnit and target.faction != u.faction:
 			u.command_attack(target)
+		elif target is EIUnit and target.faction == u.faction and target.is_ship and target.can_garrison(u):
+			# Board a friendly ship: walk to it, garrison on arrival (boosts the ship's fire rate).
+			u.command_garrison(target)
+			garrison_any = true
 		elif target is EIBuilding and target.faction != u.faction:
 			u.command_attack(target)
 		elif target is EIBuilding and target.faction == u.faction:
@@ -779,7 +832,7 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			u.command_move(ground + off)
 		idx += 1
 
-	if target is EIBuilding:
+	if target != null and is_instance_valid(target):
 		if build_any:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Building", Color(0.7, 0.85, 1.0))
 		elif garrison_any:
@@ -794,6 +847,8 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 	var best_d: float = 32.0
 	var candidates: Array = []
 	candidates.append_array(_world.get_units(_world.enemy_faction))
+	# Friendly ships are pickable so selected land units can right-click one to board it.
+	candidates.append_array(_world.get_units_by_role(_world.player_faction, EIUnit.Role.SHIP))
 	candidates.append_array(_world.get_all_buildings())
 	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
 	candidates.append_array(_world.nodes_near(_ground_at(camera, mouse_local), 6.0))
@@ -852,6 +907,8 @@ func _close_building_panel() -> void:
 		_building_panel.queue_free()
 	_building_panel = null
 	_panel_building = null
+	_panel_ship = null
+	_ship_fish_label = null
 	_panel_sig = ""
 	_panel_actions.clear()
 	_cc_levelup_btn = null
@@ -869,6 +926,9 @@ func _panel_signature_for(b) -> String:
 
 
 func _refresh_building_panel() -> void:
+	if _panel_ship != null:
+		_refresh_ship_panel()
+		return
 	var b = _panel_building
 	if b == null or not is_instance_valid(b) or not b.is_alive() or not b.visible \
 			or b.faction != _world.player_faction:
@@ -928,8 +988,163 @@ func _rebuild_building_panel_content() -> void:
 		_build_cc_levelup(vb)
 	elif b.is_barracks():
 		_build_barracks_panel(vb, b)
+	elif b.is_dock():
+		_build_dock_panel(vb, b)
 	elif b.garrison_kind() != EIBuildingDef.Garrison.NONE:
 		_build_garrison_panel(vb, b)
+
+
+## Dock: big square buttons (a picture per ship) to summon the three water units, + a rally hint.
+func _build_dock_panel(vb: VBoxContainer, b) -> void:
+	var hint := Label.new()
+	hint.text = "Right-click the water to set rally"
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	vb.add_child(hint)
+
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 2)
+	vb.add_child(grid)
+	for sdef: EIShipDef in EILibrary.ship_defs():
+		grid.add_child(_make_ship_summon_entry(sdef, b))
+
+
+## A [square picture button → summon, name, cost] entry for one ship in the dock popup.
+func _make_ship_summon_entry(sdef: EIShipDef, dock) -> Control:
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation", 0)
+	var btn := _make_square_button()
+	btn.icon = EIBuildingIcon.ship_texture(sdef, _world.player_faction)
+	btn.tooltip_text = "%s — garrison %d, %s" % [sdef.display_name, sdef.garrison_capacity, EILibrary.format_cost(sdef.cost)]
+	btn.pressed.connect(func():
+		_world.player_state().try_spawn_ship(sdef, dock)
+		_refresh_hud())
+	entry.add_child(btn)
+	entry.add_child(_make_small_center_label(sdef.display_name))
+	var cl := _make_cost_label()
+	cl.text = EILibrary.format_cost(sdef.cost)
+	entry.add_child(cl)
+	_panel_actions.append({"button": btn, "cost": sdef.cost})
+	return entry
+
+
+# ---------------------------------------------------------------------------
+# Ship command popup (Fish toggle + garrison roster), opened by selecting a single ship
+# ---------------------------------------------------------------------------
+
+func _open_ship_panel(ship) -> void:
+	_close_building_panel()
+	if ship == null or not is_instance_valid(ship) or _hud == null:
+		return
+	_panel_ship = ship
+	_building_panel = PanelContainer.new()
+	MenuStyle.apply_popup_panel(_building_panel)
+	_building_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hud.add_child(_building_panel)
+	_panel_sig = ""
+	_refresh_ship_panel()
+
+
+func _refresh_ship_panel() -> void:
+	var s = _panel_ship
+	if s == null or not is_instance_valid(s) or not s.is_alive() or not s.visible \
+			or s.faction != _world.player_faction or not s.is_ship:
+		_close_building_panel()
+		return
+	var sig: String = _ship_panel_signature(s)
+	if sig != _panel_sig:
+		_panel_sig = sig
+		_rebuild_ship_panel_content()
+	# Live fishing readout (updated without a full rebuild).
+	if _ship_fish_label != null and is_instance_valid(_ship_fish_label):
+		_ship_fish_label.text = ("Fish: %d/%d" % [int(s.carry_amount), s.fish_capacity]) if s.is_fishing() else ""
+	_position_building_panel(s)
+
+
+## Membership + fishing toggle drive the rebuild; the live fish count is shown by a separate label.
+func _ship_panel_signature(s) -> String:
+	var ids := PackedStringArray()
+	for u in s.hosted:
+		ids.append(str(u.get_instance_id()) if is_instance_valid(u) else "x")
+	return "%d|%s" % [int(s.is_fishing()), ",".join(ids)]
+
+
+func _rebuild_ship_panel_content() -> void:
+	if _building_panel == null:
+		return
+	_panel_actions.clear()
+	_ship_fish_label = null
+	for child in _building_panel.get_children():
+		child.queue_free()
+	var s = _panel_ship
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	vb.custom_minimum_size = Vector2(220, 0)
+	_building_panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = s.display_name()
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	vb.add_child(title)
+
+	var hp := Label.new()
+	hp.text = "HP: %d/%d" % [maxi(s.current_hp, 0), s.max_hp]
+	hp.add_theme_font_size_override("font_size", 13)
+	hp.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	vb.add_child(hp)
+
+	var cap := Label.new()
+	cap.text = "Garrison: %d/%d  (%d shots/2s)" % [s.garrison_count(), s.garrison_capacity(), 1 + s.garrison_count()]
+	cap.add_theme_font_size_override("font_size", 13)
+	cap.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	vb.add_child(cap)
+
+	# Fishing (light boat only): a toggle button + a live count label.
+	if s.ship_def != null and s.ship_def.can_fish:
+		var fb := _make_button("Stop Fishing" if s.is_fishing() else "Fish")
+		fb.custom_minimum_size = Vector2(200, 30)
+		fb.pressed.connect(func():
+			if s.is_fishing():
+				s.stop_fishing()
+			else:
+				s.command_fish()
+			_panel_sig = ""
+			_refresh_ship_panel())
+		vb.add_child(fb)
+		_ship_fish_label = Label.new()
+		_ship_fish_label.add_theme_font_size_override("font_size", 12)
+		_ship_fish_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6))
+		vb.add_child(_ship_fish_label)
+
+	# Garrison roster: a portrait per boarded unit, click to release.
+	if s.hosted.is_empty():
+		var none := Label.new()
+		none.text = "No units aboard — right-click this ship with units selected to board them"
+		none.add_theme_font_size_override("font_size", 11)
+		none.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.custom_minimum_size = Vector2(210, 0)
+		vb.add_child(none)
+	else:
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", 4)
+		grid.add_theme_constant_override("v_separation", 4)
+		vb.add_child(grid)
+		for u in s.hosted:
+			if not is_instance_valid(u):
+				continue
+			var p := _make_garrison_portrait(u)
+			p.pressed.connect(_on_ungarrison.bind(s, u))
+			grid.add_child(p)
+		var hint := Label.new()
+		hint.text = "Click a portrait to release"
+		hint.add_theme_font_size_override("font_size", 11)
+		hint.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
+		vb.add_child(hint)
 
 
 ## Command-center civilization Level Up control (moved here off the main HUD). Built into the CC

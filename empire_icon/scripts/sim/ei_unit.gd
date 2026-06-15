@@ -12,8 +12,11 @@
 class_name EIUnit
 extends Node3D
 
-enum Role { VILLAGER, FIGHTER, HERO }
-enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD, GARRISON, BUILD }
+enum Role { VILLAGER, FIGHTER, HERO, SHIP }
+enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD, GARRISON, BUILD, FISH }
+
+## Ships float this far below the waterline so the hull reads as half-submerged.
+const SHIP_DRAFT: float = 0.3
 
 const SELECT_RING_RADIUS: float = 0.7
 const AGGRO_RADIUS: float = 9.0
@@ -47,9 +50,25 @@ var garrison_target = null  # EIBuilding
 var build_target = null     # EIBuilding
 var _attack_cd: float = 0.0
 var selected: bool = false
-## True while garrisoned inside an outpost/farm: hidden, frozen, and invulnerable until released.
+## True while garrisoned inside an outpost/farm/ship: hidden, frozen, and invulnerable until released.
 var garrisoned: bool = false
-var garrison_building = null  # EIBuilding currently garrisoning this unit
+var garrison_building = null  # EIBuilding/ship currently garrisoning this unit
+
+# --- ship (Role.SHIP) ---
+## True for water units summoned at a dock (light boat / transport / war ship).
+var is_ship: bool = false
+var ship_def: EIShipDef = null
+## Units garrisoned INSIDE this ship (it is the host). Drives the bonus fire rate.
+var hosted: Array = []
+## Fractional shot accumulator (ship fire = 1 base + 1 per hosted unit per fire_window).
+var _fire_accum: float = 0.0
+## Reach within which a unit may board this ship.
+var ship_radius: float = 1.4
+var _ship_height: float = 0.7
+## Fishing (light boat): the water point being fished, and the food capacity/rate.
+var fish_point: Vector3 = Vector3.ZERO
+var fish_capacity: int = 0
+var fish_rate: float = 0.0
 
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
@@ -135,6 +154,46 @@ func _role_for_rarity(rarity: int) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Ship construction (water units summoned at a dock)
+# ---------------------------------------------------------------------------
+
+## Configure this unit as a SHIP from an EIShipDef (instead of a card). Ships move on the water,
+## garrison other units, auto-fire (1 base shot + 1 per garrisoned unit per fire_window), and — for
+## the light boat — fish.
+func setup_ship(sdef: EIShipDef, faction_id: int, player_owned: bool, world_ref) -> void:
+	is_ship = true
+	ship_def = sdef
+	definition = null
+	faction = faction_id
+	is_player = player_owned
+	world = world_ref
+	role = Role.SHIP
+	pop_cost = maxi(sdef.pop_cost, 0)
+	max_hp = maxi(sdef.hp, 1)
+	current_hp = max_hp
+	attack_damage = maxi(sdef.projectile_damage, 0)
+	attack_range = sdef.attack_range
+	move_speed = sdef.move_speed
+	fish_capacity = sdef.fish_capacity
+	fish_rate = sdef.fish_rate
+	_ship_height = sdef.model_height
+	ship_radius = sdef.model_radius + 0.8
+	_build_ship_visual()
+
+
+func _build_ship_visual() -> void:
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.6))
+	var edge := Color(0.85, 0.88, 0.92)
+	_model = UnitModelFactory.build_primitive(ship_def.model_shape, fill, edge, ship_def.model_height, ship_def.model_radius)
+	# Stretch the hull lengthwise so ships read as boats rather than cubes.
+	_model.scale = Vector3(1.0, 1.0, ship_def.length_scale)
+	add_child(_model)
+	_select_ring = _make_select_ring()
+	add_child(_select_ring)
+	_select_ring.visible = false
+
+
+# ---------------------------------------------------------------------------
 # Commands (issued by the player / AI)
 # ---------------------------------------------------------------------------
 
@@ -175,6 +234,25 @@ func command_build(building) -> void:
 	_clear_tasks()
 	build_target = building
 	state = State.BUILD
+
+
+## Light boat: enter fishing mode — fill with food at the current sea spot, then auto-deposit at a dock.
+func command_fish() -> void:
+	if not is_ship or ship_def == null or not ship_def.can_fish:
+		return
+	_clear_tasks()
+	fish_point = global_position
+	carry_res = EILibrary.ResourceKind.FOOD
+	state = State.FISH
+
+
+func stop_fishing() -> void:
+	if state == State.FISH or state == State.RETURN:
+		state = State.IDLE
+
+
+func is_fishing() -> bool:
+	return is_ship and (state == State.FISH or (state == State.RETURN and carry_res == EILibrary.ResourceKind.FOOD))
 
 
 ## Drop every pending task target (called when a fresh command is issued).
@@ -228,7 +306,7 @@ func enter_garrison(building) -> void:
 	visible = false
 
 
-## Leave a garrison (the building was destroyed): reappear at pos and idle.
+## Leave a garrison (the host was destroyed / released): reappear at pos and idle.
 func leave_garrison(pos: Vector3) -> void:
 	garrisoned = false
 	garrison_building = null
@@ -241,6 +319,76 @@ func leave_garrison(pos: Vector3) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Ship as a garrison HOST (mirrors EIBuilding's garrison API so the same garrison-walk code works)
+# ---------------------------------------------------------------------------
+
+func can_garrison(unit) -> bool:
+	if not is_ship or ship_def == null:
+		return false
+	if unit == null or not is_instance_valid(unit) or unit == self:
+		return false
+	if unit.is_ship:
+		return false  # ships don't board ships
+	if unit.faction != faction or not unit.is_alive() or unit.garrisoned:
+		return false
+	return hosted.size() < ship_def.garrison_capacity
+
+
+func garrison(unit) -> bool:
+	if not can_garrison(unit):
+		return false
+	hosted.append(unit)
+	unit.enter_garrison(self)
+	return true
+
+
+func garrison_radius() -> float:
+	return ship_radius
+
+
+func garrison_count() -> int:
+	return hosted.size()
+
+
+func garrison_capacity() -> int:
+	return ship_def.garrison_capacity if ship_def != null else 0
+
+
+## Release ONE boarded unit (player ungarrison from the ship popup). Returns true on success.
+func release_unit(unit) -> bool:
+	var idx: int = hosted.find(unit)
+	if idx < 0:
+		return false
+	hosted.remove_at(idx)
+	if unit != null and is_instance_valid(unit):
+		var ang: float = randf() * TAU
+		var ring: float = ship_radius + 1.2
+		unit.leave_garrison(global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring))
+	return true
+
+
+## Spill every boarded unit into the water around the ship (called when it sinks).
+func _release_hosted() -> void:
+	var n: int = hosted.size()
+	for i in range(n):
+		var u = hosted[i]
+		if u != null and is_instance_valid(u):
+			var ang: float = TAU * float(i) / float(maxi(n, 1))
+			var ring: float = ship_radius + 1.2
+			u.leave_garrison(global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring))
+	hosted.clear()
+
+
+func _prune_hosted() -> void:
+	var alive: Array = []
+	for u in hosted:
+		if u != null and is_instance_valid(u) and u.is_alive():
+			alive.append(u)
+	if alive.size() != hosted.size():
+		hosted = alive
+
+
+# ---------------------------------------------------------------------------
 # Hover-panel info
 # ---------------------------------------------------------------------------
 
@@ -249,6 +397,8 @@ func display_name() -> String:
 	match role:
 		Role.VILLAGER:
 			return "Villager"
+		Role.SHIP:
+			return ship_def.display_name if ship_def != null else "Ship"
 		Role.FIGHTER:
 			return definition.card_name if definition != null else "Fighter"
 		_:
@@ -272,6 +422,8 @@ func activity_text() -> String:
 			return "Garrisoning"
 		State.BUILD:
 			return "Building"
+		State.FISH:
+			return "Fishing"
 		_:
 			return "Idle"
 
@@ -293,6 +445,8 @@ func _gather_res_name() -> String:
 
 func _die() -> void:
 	state = State.DEAD
+	if is_ship:
+		_release_hosted()  # boarded units spill into the water as the ship sinks
 	if world != null and world.has_method("report_unit_died"):
 		world.report_unit_died(self)
 	# A humanoid unit plays its death clip and lingers briefly before removal; primitives (or rigs
@@ -312,6 +466,9 @@ func _die() -> void:
 
 func _physics_process(delta: float) -> void:
 	if state == State.DEAD or garrisoned:
+		return
+	if is_ship:
+		_tick_ship(delta)
 		return
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
@@ -427,10 +584,10 @@ func _tick_garrison_move(delta: float) -> void:
 		return
 	var bpos: Vector3 = b.global_position
 	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
-	if dist > b.def.footprint + 0.3:
+	if dist > b.garrison_radius() + 0.3:
 		_move_toward(bpos, delta)
 		return
-	# Inside the building → garrison (enter_garrison hides + freezes the unit).
+	# Inside the host → garrison (enter_garrison hides + freezes the unit).
 	garrison_target = null
 	if not b.garrison(self):
 		state = State.IDLE
@@ -452,6 +609,96 @@ func _tick_build(delta: float) -> void:
 	if not is_instance_valid(b) or not b.under_construction:
 		build_target = null
 		state = State.IDLE
+
+
+# ---------------------------------------------------------------------------
+# Ship tick (water unit: auto-fire scaling with garrison, fishing, water-locked movement)
+# ---------------------------------------------------------------------------
+
+func _tick_ship(delta: float) -> void:
+	_prune_hosted()
+	_tick_ship_fire(delta)
+	match state:
+		State.MOVE:
+			if _move_toward(move_target, delta):
+				state = State.IDLE
+		State.FISH:
+			_tick_fish(delta)
+		State.RETURN:
+			_tick_ship_return(delta)
+		_:
+			pass
+	_stick_to_water()
+
+
+## One base shot per fire_window plus one extra per garrisoned unit → (1 + hosted) shots/fire_window.
+func _tick_ship_fire(delta: float) -> void:
+	if ship_def == null or ship_def.fire_window <= 0.0:
+		return
+	var shots: int = 1 + hosted.size()
+	_fire_accum += float(shots) * delta / ship_def.fire_window
+	# Never bank more than one full volley so a ship can't burst after sitting idle.
+	_fire_accum = minf(_fire_accum, float(shots))
+	while _fire_accum >= 1.0:
+		if not _fire_ship_projectile():
+			_fire_accum = 0.0  # no target in range — don't hoard shots
+			break
+		_fire_accum -= 1.0
+
+
+func _fire_ship_projectile() -> bool:
+	if world == null or not world.has_method("acquire_enemy_unit"):
+		return false
+	var target = world.acquire_enemy_unit(faction, global_position, attack_range)
+	if target == null or not is_instance_valid(target):
+		return false
+	if world.has_method("spawn_projectile"):
+		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var muzzle: Vector3 = global_position + Vector3(0.0, _ship_height + 0.4, 0.0)
+		world.spawn_projectile(muzzle, target, attack_damage, color)
+	return true
+
+
+## Fishing: hold position at the fishing spot and fill with food up to capacity, then go deposit.
+func _tick_fish(delta: float) -> void:
+	if ship_def == null or not ship_def.can_fish:
+		state = State.IDLE
+		return
+	var to_spot := Vector3(fish_point.x - global_position.x, 0.0, fish_point.z - global_position.z)
+	if to_spot.length() > 1.2:
+		_move_toward(fish_point, delta)
+		return
+	carry_res = EILibrary.ResourceKind.FOOD
+	carry_amount = minf(carry_amount + fish_rate * delta, float(fish_capacity))
+	if carry_amount >= float(fish_capacity):
+		state = State.RETURN
+
+
+## Carry a full hold of fish back to the nearest dock, deposit it, then resume fishing.
+func _tick_ship_return(delta: float) -> void:
+	var dock = null
+	if world != null and world.has_method("find_nearest_dock"):
+		dock = world.find_nearest_dock(faction, global_position)
+	if dock == null or not is_instance_valid(dock):
+		state = State.FISH  # nowhere to deposit — keep the catch and resume
+		return
+	var dpos: Vector3 = dock.global_position
+	if Vector3(dpos.x - global_position.x, 0.0, dpos.z - global_position.z).length() > dock.garrison_radius() + 1.5:
+		_move_toward(dpos, delta)
+		return
+	var amount: int = int(round(carry_amount))
+	if world.has_method("deposit"):
+		world.deposit(faction, EILibrary.ResourceKind.FOOD, amount)
+	if world.has_method("spawn_floating_text"):
+		world.spawn_floating_text(global_position + Vector3(0.0, _ship_height + 1.0, 0.0),
+			"+%d Food" % amount, EILibrary.RESOURCE_COLORS.get(EILibrary.ResourceKind.FOOD, Color.WHITE))
+	carry_amount = 0.0
+	state = State.FISH  # FISH paths back to fish_point
+
+
+## Ships float at the waterline regardless of the seabed below them.
+func _stick_to_water() -> void:
+	global_position.y = EITerrain.WATER_LEVEL - SHIP_DRAFT
 
 
 # ---------------------------------------------------------------------------
