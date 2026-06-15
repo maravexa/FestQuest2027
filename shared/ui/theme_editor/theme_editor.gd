@@ -55,6 +55,15 @@ func open(context_id: StringName) -> void:
 	_set_status("Editing: %s" % UIThemeMgr.get_context_display_name(_context), false)
 
 
+## Convenience: instantiate the editor into `host`'s viewport (so it overlays the same
+## screen, viewport-correct) and open it at `context_id`. Returns the editor instance.
+static func open_for(context_id: StringName, host: Node) -> ThemeEditor:
+	var editor: ThemeEditor = (load("res://shared/ui/theme_editor/theme_editor.tscn") as PackedScene).instantiate() as ThemeEditor
+	host.get_viewport().add_child(editor)
+	editor.open(context_id)
+	return editor
+
+
 # ──────────────────────────────────────────────────────────────────────────
 # UI construction
 # ──────────────────────────────────────────────────────────────────────────

@@ -121,6 +121,9 @@ func _build_right_column(column: VBoxContainer) -> void:
 	var character_btn: Button = _add_button(column, "Character Creator")
 	character_btn.pressed.connect(_on_character_creator_pressed)
 
+	var theme_btn: Button = _add_button(column, "Theme Editor")
+	theme_btn.pressed.connect(_on_theme_editor_pressed)
+
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
 func _make_column_header(text: String) -> Label:
@@ -198,6 +201,12 @@ func _on_enter_overworld_pressed() -> void:
 
 func _on_character_creator_pressed() -> void:
 	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+
+
+## Opens the Unified Theme Editor as an overlay on the title screen, pre-selected to the
+## main-title context. The dropdown inside reaches every other context.
+func _on_theme_editor_pressed() -> void:
+	ThemeEditor.open_for(&"main_title", self)
 
 
 ## Launches a mini-game layer's main scene standalone. GameLayerMgr remembers this title screen as
