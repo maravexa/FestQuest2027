@@ -103,17 +103,19 @@ func get_attack_type() -> Constants.AttackType:
 		return ab.attack_type
 	return Constants.AttackType.MELEE
 
-## Range in pixels, derived from the attack type tier and the field's cell size.
-func get_range_px(cell_size: float) -> float:
-	var cells: float = RANGE_RANGED_CELLS
+## Range in grid cells, by the attack type tier (melee short, ranged far, spell farthest).
+func get_range_cells() -> float:
 	match get_attack_type():
 		Constants.AttackType.MELEE:
-			cells = RANGE_MELEE_CELLS
+			return RANGE_MELEE_CELLS
 		Constants.AttackType.SPELL:
-			cells = RANGE_SPELL_CELLS
+			return RANGE_SPELL_CELLS
 		_:
-			cells = RANGE_RANGED_CELLS
-	return cells * cell_size
+			return RANGE_RANGED_CELLS
+
+## Range in pixels, derived from the attack type tier and the field's cell size.
+func get_range_px(cell_size: float) -> float:
+	return get_range_cells() * cell_size
 
 ## Per-hit damage = base card attack + the attack ability's damage modifier. Floored at 1.
 func get_damage() -> int:

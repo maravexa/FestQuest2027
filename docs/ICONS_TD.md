@@ -78,6 +78,14 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
   `_process`, and handles placement input. Left-click places the armed Icon (or selects a tower
   to show its range); right-click disarms the armed Icon, or toggles the hovered tower's stance
   (ATTACK ⇄ DEFENSE). **Shift+right-click** sells the tower (the old plain-right-click sell).
+- `TDPreviewPopup` (`td_preview_popup.gd`, a `PanelContainer`) — the floating info card TDField
+  parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
+  transient popup; **left-clicking** one pins it until you click elsewhere. Towers read name /
+  rarity / type, damage, element, attack type, range (cells), fire rate, splash, ward-slow,
+  cost, stance, kills, keywords; creeps read name / rarity / type, **live HP**, attack/defense/
+  speed, element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
+  come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
+  the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
 - `td_battle.tscn` / `TDBattleController` — HUD (Essence / Base HP / wave, tower palette,
   Start Wave, 1x/2x, Forfeit) + the end-of-match overlay; reports `match_finished(level_id, won, stars)`.
 
