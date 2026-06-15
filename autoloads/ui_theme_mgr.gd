@@ -55,6 +55,10 @@ var _active: Dictionary = {}
 func _ready() -> void:
 	_load_all_themes()
 	_load_active_selection()
+	# Bridge: drive the legacy CyberGIRL theme manager from the unified "cybergirl" context so
+	# every existing CyberGIRL _apply_theme() handler restyles from edits made in the editor.
+	theme_changed.connect(_on_theme_changed)
+	_sync_cyberdeck()
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -331,6 +335,50 @@ func _make_cyber_default(context_id: StringName) -> UITheme:
 	t.content_margin_v = 8
 	t.separation = 8
 	return t
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Bridge to the legacy CyberGIRL theme manager (CyberDeckThemeMgr)
+# ──────────────────────────────────────────────────────────────────────────
+
+## When the unified "cybergirl" theme changes (edit, preview, save, revert), push it into
+## CyberDeckThemeMgr so all the existing CyberGIRL UI nodes — which read CyberDeckThemeMgr
+## .get_color()/.get_font() and listen to its theme_changed — restyle live. There is no
+## shipped CyberDeck scheme picker (only F9/F10 debug cycling), so the unified theme is the
+## de-facto source for CyberGIRL colors; this reuses every CyberGIRL _apply_theme() handler
+## instead of re-wiring each screen.
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"cybergirl":
+		_sync_cyberdeck()
+
+
+func _sync_cyberdeck() -> void:
+	var t := get_theme(&"cybergirl")
+
+	var scheme := CyberDeckColorScheme.new()
+	scheme.scheme_id = &"unified"
+	scheme.display_name = t.display_name
+	scheme.primary = t.text_primary
+	scheme.dim = t.text_dim
+	scheme.faint = t.text_faint
+	scheme.danger = t.danger
+	scheme.danger_dim = t.danger_dim
+	scheme.bg_solid = t.bg_solid
+	scheme.bg_cell = t.bg_cell
+	scheme.bg_hover = t.bg_hover
+	scheme.border_normal = t.border_normal
+	scheme.border_faint = t.border_faint
+	scheme.disabled = t.text_disabled
+	CyberDeckThemeMgr.active_colors = scheme
+
+	var fonts := CyberDeckFontSet.new()
+	fonts.font_id = &"unified"
+	fonts.heading_font = t.heading_font
+	fonts.body_font = t.body_font
+	fonts.mono_font = t.mono_font
+	CyberDeckThemeMgr.active_fonts = fonts
+
+	CyberDeckThemeMgr.theme_changed.emit()
 
 
 # ──────────────────────────────────────────────────────────────────────────
