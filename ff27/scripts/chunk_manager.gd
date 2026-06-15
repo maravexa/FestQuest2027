@@ -26,13 +26,27 @@ class_name ChunkManager
 extends Node3D
 
 const CHUNK_SIZE: float = 192.0
-## Per-chunk quad subdivisions. CHUNK_RES is the Conservative / pre-VideoSettings baseline (24 →
-## 8 world units/vertex); CHUNK_RES_BY_DENSITY scales it with the player's Terrain Density setting
-## (Balanced 32 → 6u, High 48 → 4u) so the streamed ground stops reading as obviously low-poly. The
-## live value is _chunk_res, snapshotted per chunk inside the worker build so a mid-stream toggle
-## never tears a single chunk's mesh.
-const CHUNK_RES: int = 24
-const CHUNK_RES_BY_DENSITY: Array[int] = [24, 32, 48]  # Conservative, Balanced, High
+## Per-chunk quad subdivisions, derived from a TARGET VERTEX SPACING (world units per vertex) for each
+## Terrain Density tier rather than a fixed count. The streamed map's heights come from fractal biome
+## NOISE (BiomeMap), which carries far more high-frequency detail than the finite map's smooth bilinear
+## zone blend — so a spacing that looks perfectly smooth on the finite map (its [8,6,4] tiers) still
+## reads as low-poly / "single-vertex spikes" here, where each hill is built from too few vertices to
+## round off. The streamed terrain therefore targets roughly DOUBLE the finite map's density
+## ([4,3,2] u/vertex), then the result is held under TERRAIN_TRI_BUDGET below so a wide Render Distance
+## (which multiplies the live chunk count) eases the spacing back out instead of blowing the triangle
+## budget. _chunk_res is the live value, snapshotted per chunk inside the worker build so a mid-stream
+## density/render-distance toggle never tears a single chunk's mesh. (CHUNK_RES is only the
+## pre-VideoSettings fallback for the field initializer below.)
+const CHUNK_TARGET_SPACING: Array[float] = [4.0, 3.0, 2.0]  # Conservative, Balanced, High (u/vertex)
+const CHUNK_RES_MIN: int = 16
+const CHUNK_RES_MAX: int = 128
+## Triangle budget for the WHOLE streamed terrain ring (ground mesh only; the distance-culled scatter
+## is bounded separately). (2·render_distance+1)² chunks stay live, each 2·res² tris, so the per-chunk
+## resolution is capped at √(budget / live_chunks / 2). ~600k keeps the ground comfortably under the
+## 1.5M-tri frame cap (CLAUDE.md) with headroom for the scatter, props and water. At every tier and
+## render distance this still resolves to ≥ the old fixed [24,32,48], so it never regresses.
+const TERRAIN_TRI_BUDGET: int = 600000
+const CHUNK_RES: int = 48
 ## Chunks are loaded within a ring around the player's chunk and freed beyond an unload ring (the
 ## extra ring stops thrashing at borders). The load ring radius is the player's Render Distance
 ## (VideoSettings) — default 2 ⇒ ≤ 25 live chunks — and the object cull range scales with it so the
@@ -115,8 +129,9 @@ var map_id: String = ""
 
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
-## Live per-chunk subdivision count, driven by the Terrain Density setting. Set in _ready before the
-## first chunk builds and on every density change; the worker snapshots it per chunk.
+## Live per-chunk subdivision count, driven by the Terrain Density setting and (through the triangle
+## budget) the Render Distance. Set in _ready before the first chunk builds and on every change to
+## either; the worker snapshots it per chunk.
 var _chunk_res: int = CHUNK_RES
 
 ## Chunks submitted to JobSystem's STREAMING lane but not yet finalized into nodes (main thread only;
@@ -206,21 +221,34 @@ func _preload_radius() -> int:
 	return VideoSettings.preload_radius() if VideoSettings else 1
 
 
-## The per-chunk subdivision count for the player's current Terrain Density setting (CHUNK_RES as a
-## pre-VideoSettings fallback).
+## The per-chunk subdivision count for the player's current Terrain Density + Render Distance: the
+## tier's target spacing (CHUNK_TARGET_SPACING) gives a desired resolution, then it is capped so the
+## whole live chunk ring stays under TERRAIN_TRI_BUDGET — a wide Render Distance eases the spacing
+## back out rather than over-spending triangles. A single uniform res keeps every chunk seam-
+## compatible with its neighbours. CHUNK_RES is the pre-VideoSettings fallback.
 func _density_chunk_res() -> int:
 	if VideoSettings == null:
 		return CHUNK_RES
-	return CHUNK_RES_BY_DENSITY[clampi(VideoSettings.terrain_density(), 0, CHUNK_RES_BY_DENSITY.size() - 1)]
+	var tier: int = clampi(VideoSettings.terrain_density(), 0, CHUNK_TARGET_SPACING.size() - 1)
+	var target: int = int(round(CHUNK_SIZE / CHUNK_TARGET_SPACING[tier]))
+	# Hold the whole ring under the triangle budget: it keeps (2·load_radius+1)² chunks live, each
+	# 2·res² tris, so cap res at √(budget / live_chunks / 2).
+	var ring: int = 2 * _load_radius() + 1
+	var max_for_budget: int = int(floor(sqrt(float(TERRAIN_TRI_BUDGET) / float(maxi(1, ring * ring)) / 2.0)))
+	return clampi(mini(target, max_for_budget), CHUNK_RES_MIN, CHUNK_RES_MAX)
 
 
-## Re-tessellates the streamed map when the Terrain Density setting changes: locks in the new
-## per-chunk resolution and rebuilds every loaded chunk at it. The chunk under the player is rebuilt
+## Re-tessellates the streamed map when the resolution it would build changes — either the Terrain
+## Density tier or (because the triangle-budget cap reads it) the Render Distance. Locks in the new
+## per-chunk resolution and rebuilds every loaded chunk at it so the whole ring stays one uniform
+## resolution (mixed resolutions would crack the seams). The chunk under the player is rebuilt
 ## synchronously so they never lose collision underfoot during the toggle; the rest re-stream via
-## _physics_process. Unlike the finite map there is nothing to resample — chunks are purely
-## procedural, so they regenerate cleanly from the seed at the new resolution.
+## _physics_process. When the resolution is unchanged (e.g. a render-distance step both sides of the
+## budget cap) this no-ops and _physics_process just grows/shrinks the ring at the same resolution.
+## Unlike the finite map there is nothing to resample — chunks are purely procedural, so they
+## regenerate cleanly from the seed at the new resolution.
 func _on_video_setting_changed(key: StringName) -> void:
-	if key != &"terrain_density" and key != &"":
+	if key != &"terrain_density" and key != &"render_distance" and key != &"":
 		return
 	var new_res: int = _density_chunk_res()
 	if new_res == _chunk_res:
