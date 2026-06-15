@@ -132,7 +132,9 @@ func get_all_themes(context_id: StringName) -> Array[UITheme]:
 
 
 func get_context_ids() -> Array[StringName]:
-	return CONTEXTS.duplicate()
+	var out: Array[StringName] = []
+	out.assign(CONTEXTS)
+	return out
 
 
 func get_context_display_name(context_id: StringName) -> String:
