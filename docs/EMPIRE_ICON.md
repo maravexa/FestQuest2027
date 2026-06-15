@@ -274,6 +274,12 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   resource name.
 - **1–8** arm god abilities. **Build menu** (HUD) arms building placement.
 - Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig).
+- **Esc** (or the **✕** in the top bar) opens the in-match **pause menu** (Resume / Exit Skirmish) —
+  that menu IS the quit confirm prompt, so neither route quits the match outright. Esc first cancels
+  an armed tool / closes an open popup. It works whether the match is launched **standalone** from the
+  title screen (`EIMainController._unhandled_input` routes it, since there is no CyberGIRL host) or
+  **hosted** by the CyberGIRL (`CyberGirlController` routes it); both feed the same
+  `EIMatchController.handle_back()`.
 
 ## HUD & on-map feedback
 

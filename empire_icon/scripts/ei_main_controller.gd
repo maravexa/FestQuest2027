@@ -271,8 +271,24 @@ func _on_match_finished(map_id: StringName, won: bool) -> void:
 	_show_main()
 
 
-## Esc/back hook from the CyberGIRL. Drills out the deepest open screen first; returns false only at
-## the bare main menu so the CyberGIRL pops the whole Empire Icon layer.
+## Esc routing for a STANDALONE (title-screen) launch. Launched via change_scene_to_file there is no
+## CyberGIRL in the tree to route Esc to handle_back() — that path only exists when this menu is
+## pushed as a CyberGIRL layer (CyberGirlController calls get_active_layer().handle_back()). So a
+## stray Esc did nothing: notably it left the player with no keyboard way to bring up the skirmish's
+## pause menu. Feed ui_cancel through the SAME handle_back() (which delegates into the live match), and
+## when nothing is open back out one level like the CyberGIRL would (pop_layer → the title screen).
+## Gated on the CyberGIRL being absent so the hosted path never double-handles Esc.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel") or GameLayerMgr.cyber_girl_visible:
+		return
+	get_viewport().set_input_as_handled()
+	if not handle_back():
+		GameLayerMgr.pop_layer()
+
+
+## Esc/back hook from the CyberGIRL (and the standalone _unhandled_input above). Drills out the
+## deepest open screen first; returns false only at the bare main menu so the caller pops the whole
+## Empire Icon layer.
 func handle_back() -> bool:
 	if _match_instance != null:
 		if _match_instance.has_method("handle_back"):

@@ -12,8 +12,8 @@
 ## instances, every one distance-culled (cull range scales with render distance so the fog
 ## hides the pop), and one terrain mesh + one collision body per chunk. Render distance and
 ## the preload-ring radius are read live from VideoSettings. One terrain chunk is built per
-## frame; the much larger scatter is spread across frames (SCATTER_PER_FRAME) so streaming a
-## chunk in no longer hitches. Only the SPAWN chunk (0,0) is built synchronously in _ready (so the
+## frame; the much larger scatter is spread across frames (time-boxed by SCATTER_BUDGET_MS) so
+## streaming a chunk in no longer hitches. Only the SPAWN chunk (0,0) is built synchronously in _ready (so the
 ## player never falls through on arrival); the rest of the preload ring streams on the STREAMING
 ## lane behind the loading veil — MapRouter.await_map_ready() holds the veil until is_preload_ready(),
 ## so the spinner animates instead of the old ~25-chunk main-thread freeze.
@@ -66,9 +66,12 @@ const LOAD_RADIUS_FALLBACK: int = 2
 ## chunks per frame while a heavy frame still yields. MAX_INFLIGHT bounds how many chunks may be in
 ## flight on the lane at once.
 const MAX_INFLIGHT: int = 8
-## How many scatter instances are spawned per physics frame, drained from a queue across however
-## many frames a chunk needs. Amortising this is part of the chunk-load smoothing.
-const SCATTER_PER_FRAME: int = 18
+## Wall-clock budget (ms) spent spawning scatter instances per physics frame, drained from a queue
+## across however many frames a chunk needs. Time-boxed rather than a fixed COUNT because per-row
+## cost varies wildly — a row that instantiates a real GLB prop model is far heavier than a
+## primitive — so a fixed count per frame stuttered the loading veil ("lags and buffers"); a time
+## budget keeps each frame bounded regardless. Amortising this is part of the chunk-load smoothing.
+const SCATTER_BUDGET_MS: float = 5.0
 ## Predictive prefetch: missing chunks are prioritised by distance to a point this far (world units)
 ## ahead of the player along their current heading, so ground in the direction of travel is generated
 ## first and is ready before arrival — important now that a sprinting horse crosses chunks quickly.
@@ -141,8 +144,8 @@ var _inflight: Dictionary = {}            # Vector2i -> true
 ## Scatter jobs awaiting incremental spawning, FIFO. Each entry:
 ##   { coords: Vector2i, chunk: Node3D, rows: Array, removed: Dictionary, index: int,
 ##     rng: RandomNumberGenerator, hosts: Array[Node3D] }
-## Terrain is built immediately when a chunk loads; its scatter is enqueued here and drained at
-## SCATTER_PER_FRAME so no single frame pays for a whole chunk's props.
+## Terrain is built immediately when a chunk loads; its scatter is enqueued here and drained under a
+## per-frame time budget (SCATTER_BUDGET_MS) so no single frame pays for a whole chunk's props.
 var _pending_scatter: Array[Dictionary] = []
 
 ## The chunk coords of the initial spawn preload ring (set in _ready), keyed Vector2i -> true. The
@@ -694,12 +697,14 @@ func _enqueue_scatter(chunk: Node3D, coords: Vector2i, rows: Array) -> void:
 	})
 
 
-## Drains up to SCATTER_PER_FRAME scatter instances from the pending jobs (FIFO), spawning each row
-## that the player hasn't removed. When a job's rows are exhausted its vines are strung and the job
-## is dropped. Bounded per frame so chunk streaming never hitches regardless of scatter density.
+## Drains scatter instances from the pending jobs (FIFO), spawning each row that the player hasn't
+## removed, until this frame's SCATTER_BUDGET_MS wall-clock budget is spent. When a job's rows are
+## exhausted its vines are strung and the job is dropped. Time-boxed (not a fixed count) so chunk
+## streaming never hitches regardless of how heavy each row is to spawn — a row that instantiates a
+## real GLB prop model costs far more than a primitive, so a fixed per-frame count stuttered.
 func _process_scatter_queue() -> void:
-	var budget: int = SCATTER_PER_FRAME
-	while budget > 0 and not _pending_scatter.is_empty():
+	var start: int = Time.get_ticks_usec()
+	while not _pending_scatter.is_empty():
 		var job: Dictionary = _pending_scatter[0]
 		var chunk: Node3D = job.chunk as Node3D
 		if not is_instance_valid(chunk):
@@ -709,23 +714,23 @@ func _process_scatter_queue() -> void:
 		var removed: Dictionary = job.removed
 		var rng: RandomNumberGenerator = job.rng
 		var hosts: Array[Node3D] = job.hosts
-		while budget > 0 and int(job.index) < rows.size():
+		while int(job.index) < rows.size():
 			var i: int = int(job.index)
 			job.index = i + 1
-			budget -= 1
-			if removed.has(i):
-				continue  # harvested / destroyed by the player — stays gone
-			var row: Dictionary = rows[i]
-			var inst: Node3D = _spawn_row(chunk, row, rng, job.coords, i)
-			if inst == null:
-				continue
-			var layer: int = int(row.layer)
-			if layer >= ZoneProfiles.LAYER_TALL_TREES and layer <= ZoneProfiles.LAYER_BUSHES \
-					and int(row.units) >= VineSystem.HOST_MIN_UNITS:
-				hosts.append(inst)
-		if int(job.index) >= rows.size():
-			_build_vines(chunk, hosts, rng)
-			_pending_scatter.pop_front()
+			if not removed.has(i):  # skip rows the player harvested / destroyed — they stay gone
+				var row: Dictionary = rows[i]
+				var inst: Node3D = _spawn_row(chunk, row, rng, job.coords, i)
+				if inst != null:
+					var layer: int = int(row.layer)
+					if layer >= ZoneProfiles.LAYER_TALL_TREES and layer <= ZoneProfiles.LAYER_BUSHES \
+							and int(row.units) >= VineSystem.HOST_MIN_UNITS:
+						hosts.append(inst)
+			# Time-box: stop once this frame's budget is spent; the partly-drained job stays at the
+			# front of the queue and resumes next frame (its vines are strung only once it finishes).
+			if float(Time.get_ticks_usec() - start) / 1000.0 >= SCATTER_BUDGET_MS:
+				return
+		_build_vines(chunk, hosts, rng)
+		_pending_scatter.pop_front()
 
 
 ## Spawns one scatter row, mirroring WorldBuilder._spawn_vegetation: registry scene,
