@@ -99,6 +99,15 @@ var _crouching: bool = false
 var _swimming: bool = false
 var _sitting: bool = false
 
+# Per-instance locomotion tuning, initialised from the consts above (so a caller that never touches
+# them keeps the player's exact behaviour) and overridable via configure_locomotion(). The shipped
+# values suit the overworld player's arcade speeds; a slow ambient quadruped (the overworld
+# creatures) sets a much lower walk→run threshold and nominal gait speeds so its Walk⇄Gallop reads
+# at its own ~1.5/6 m/s instead of never reaching the 9 m/s player threshold.
+var _walk_run_threshold: float = WALK_RUN_THRESHOLD
+var _nominal_walk_speed: float = NOMINAL_WALK_SPEED
+var _nominal_run_speed: float = NOMINAL_RUN_SPEED
+
 
 ## Discovers `model_root`'s AnimationPlayer (and Skeleton3D), wires up the clip map, parents a new
 ## HumanoidAnimator under `model_root`, and starts it idling. Returns the animator, or null when the
@@ -180,12 +189,12 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 	else:
 		if not moving:
 			clip = _clip(HumanoidClipMap.IDLE)
-		elif planar_speed < WALK_RUN_THRESHOLD:
+		elif planar_speed < _walk_run_threshold:
 			clip = _clip(HumanoidClipMap.WALK)
-			speed_scale = _gait_scale(planar_speed, NOMINAL_WALK_SPEED)
+			speed_scale = _gait_scale(planar_speed, _nominal_walk_speed)
 		else:
 			clip = _clip(HumanoidClipMap.RUN)
-			speed_scale = _gait_scale(planar_speed, NOMINAL_RUN_SPEED)
+			speed_scale = _gait_scale(planar_speed, _nominal_run_speed)
 
 	if clip == "":
 		clip = _clip(HumanoidClipMap.IDLE)
@@ -250,6 +259,17 @@ func set_swimming(on: bool) -> void:
 
 func set_sitting(on: bool) -> void:
 	_sitting = on
+
+
+## Retunes the speed→gait mapping for a non-player rig. `walk_run_threshold` is the planar speed
+## (m/s) at/above which ground locomotion switches from WALK to RUN; `nominal_walk` / `nominal_run`
+## are the speeds at which the WALK / RUN clip plays at its natural rate (speed_scale 1.0), so the
+## feet track the actual movement. Defaults (kept when this is never called) are the player's arcade
+## values; the ambient creatures call this with their own slow walk / gallop speeds.
+func configure_locomotion(walk_run_threshold: float, nominal_walk: float, nominal_run: float) -> void:
+	_walk_run_threshold = walk_run_threshold
+	_nominal_walk_speed = maxf(nominal_walk, 0.01)
+	_nominal_run_speed = maxf(nominal_run, 0.01)
 
 
 # ── Introspection (UI / debug / IK wiring) ──────────────────────────────────────────────────────

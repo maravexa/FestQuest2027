@@ -377,7 +377,7 @@ Build mode no longer locks the view to a fixed angle. Because the cursor is free
 
 Placed objects are seated by `_anchor_to_ground`, which samples the terrain height across the object's whole footprint (a `FOOTPRINT_SAMPLES`² grid, via `TerrainGenerator.get_height_at`) and rests the object's bottom on the **highest** sampled height. This models a body settling under **gravity** that is also **buoyed** out of the ground: the highest point under the footprint is the first surface a falling object contacts (so a floating object is pulled down onto the ground) and is the point that must clear the surface for nothing to stay buried (so a submerged object is lifted back to the surface). Seating at the *lowest* point instead — the previous behaviour — let raised terrain bulge up through the object so it read as submerged, and left it floating over dug-out hollows; the highest-point rule fixes both. `get_height_at` bilinearly samples the *deformed* vertex grid (base elevation + live sculpt offsets), i.e. the exact surface that is drawn. After any sculpt/flatten edit the controller calls `_reanchor_all_placements(center, radius)` so every object over the edited patch re-settles onto the reshaped ground instead of clipping into it or floating. This covers **both** hand-placed build-mode objects (children of `_spawn_root`, stamped `ASSET_ID_META`) **and** the procedurally built default scenery (children of `WorldBuilder`, stamped `WORLD_OBJECT_ID_META` — trees, rocks, buildings, NPCs, terminals, …), so the default world reacts to terrain edits exactly like hand-placed props. Re-anchoring is culled to objects whose footprint overlaps the brush (an axis-aligned `center ± (radius + footprint half-extent)` test, exact for the flatten square and generous for the sculpt circle), so untouched parts of the map never shift and the cost stays bounded regardless of object count. Assets can declare a `pin_offset` in the registry — how far they sink BELOW their computed seat (stamped as `PIN_OFFSET_META`, applied in both anchor chokepoints so sculpt re-anchoring keeps the sink). The portals carry 1.0 so their ring's lower arc buries and the membrane reaches the ground — nothing can walk underneath them any more; layouts saved before the offset existed re-anchor their pinned placements once on restore.
 
-### Palette tabs (Objects / Terrain / Harvest / NPCs / Travel / Zone / Performance)
+### Palette tabs (Objects / Terrain / Harvest / NPCs / Creatures / Travel / Zone / Performance)
 
 The Tab-toggled palette is a `TabContainer`. Every asset cell still binds a single global index into `BuildModeController.ASSETS`, so selection, placement and serialisation are unchanged — the only thing the `category` field decides is which tab a cell lives under (a missing category defaults to **Objects**). Palette controls are focus-less so the **Tab** key is never swallowed by UI focus navigation and always toggles the palette.
 
@@ -385,6 +385,7 @@ The Tab-toggled palette is a `TabContainer`. Every asset cell still binds a sing
 - **Terrain** — the Terrain Sculpt, Plane Normalizer, Smooth and Delete tools (`"category": &"terrain"`), plus dedicated **Ground Paint**, **Vegetation**, **Paths**, and **Zones** sections (see below); a cell files under Vegetation when `_is_vegetation`, Paths when `_is_path`, Zones when `_is_zone`, Ground Paint when `_is_paint`, otherwise under Sculpt Tools.
 - **Harvest** — the axe and pickaxe (`"category": &"harvest_tab"`; moved out of Terrain).
 - **NPCs** — one spawnable villager per guild (entries tagged `"category": &"npc"`), all sharing `npc.tscn` and differing only by guild colour and bark lines.
+- **Creatures** — the six animated GLB animals (entries tagged `"category": &"creature"`): **Deer / Fox / Stag / Wolf** (`creature.tscn` → `Creature`) and **Horse (White) / Horse (Brown)** (`horse.tscn` → `Horse`). Like NPCs they keep their script on placement, so a placed creature wanders + animates (Idle / Walk / Gallop) where it lands; its GLB is dressed on through the `"model"` seam so the palette thumbnail, ghost and placement all show + animate the same art.
 - **Travel** — the portals and spawn markers (`"category": &"functional"`).
 - **Zone** — the zone editor (`ZoneTabPanel`): per-territory fog tint + density scale, the editable 9-layer vegetation tables (species / weight / density / cluster sliders), a **structures table** (the biome's landmark buildings + weights — what the infinite map spawns at road waypoints in this biome), the zone border painter trigger, and a deterministic "Regenerate vegetation" button. Edits live in `ZoneProfiles` and persist through Save to Core.
 - **Performance** — debug-draw toggles (Normal / Overdraw / Wireframe; deliberately NOT reset when dev mode closes, so the modes can be inspected during play), a live FPS readout, and the switch for the always-on **PerfHud** overlay (top-right: FPS, frame/GPU/CPU times, draw calls, primitives, objects, video memory, node count at 4 Hz). The pause menu's Performance panel remains the full profiler (Measure Scene Costs).
@@ -665,19 +666,49 @@ climb a wall it couldn't walk up. Wandering is skipped while the host is beyond 
 the player, so off-screen ambience is free. Attached opt-in by spawners (`WanderMover.attach`) —
 generic villagers and horses wander; hand-placed and special/quest NPCs stay put.
 
-**`Horse`** (`ff27/scripts/horse.gd`, `horse.tscn`) is a simple rideable mount: a horizontal capsule
-body on four cylinder legs (built in code, like the player's humanoid). Riderless, it wanders via a
-`WanderMover`. Walk up and press **interact (E)** to mount — the `PlayerController` takes over and
-rides on its back at **2× the player's normal move speed (6× sprinting — a fast gallop)**, seating the horse on the
-ground under the rider each physics frame (turned **180° from the rider's heading** in
-`set_ridden_transform`, since the model's head is built toward −Z while the rider faces +Z — so a
-mounted horse gallops head-first in the direction of travel) and lifting the rider model onto the back. Pressing E
-again dismounts. Mount/dismount lives in `PlayerController` (not the horse) so one key press can't
-do both; the horse just registers itself as the player's nearby mount via its Area3D
-(`set_nearby_horse`). On mount the horse **reparents onto the persistent shell**, so riding it out
-of the streaming chunk it spawned in doesn't free it mid-gallop. Horses spawn across every biome on
-the infinite map (`ChunkManager._build_creatures`) and a few on the festival map
-(`WorldBuilder._build_horses`).
+**`Horse`** (`ff27/scripts/horse.gd`, `horse.tscn`) is a simple rideable mount. Its visual is now a
+**GLB model** (Quaternius "Ultimate Animated Animals" — `HorseWhite.glb` / `HorseBrown.glb`),
+dressed onto the node by `ModelMeshBuilder` through the shared `"model"` registry seam (the same one
+props use), with a code-built capsule body kept only as a graceful fallback when no GLB was dressed.
+The two colours spawn **50/50** in the overworld (`WorldBuilder._build_horses` and
+`ChunkManager._spawn_horse` each roll `creature_horse_white` vs `creature_horse_brown`). Riderless,
+it wanders via a `WanderMover`. Walk up and press **interact (E)** to mount — the `PlayerController`
+takes over and rides on its back at **2× the player's normal move speed (6× sprinting — a fast
+gallop)**, seating the horse on the ground under the rider each physics frame and lifting the rider
+model onto the back. Pressing E again dismounts. Mount/dismount lives in `PlayerController` (not the
+horse) so one key press can't do both; the horse just registers itself as the player's nearby mount
+via its Area3D (`set_nearby_horse`). On mount the horse **reparents onto the persistent shell**, so
+riding it out of the streaming chunk it spawned in doesn't free it mid-gallop.
+
+The GLB rig is **animated** by the shared `HumanoidAnimator` (see `docs/CHARACTER_ANIMATION.md` →
+"Quadruped creatures"): the horse drives it each physics frame from its own measured planar speed, so
+it plays **Idle** standing, **Walk** strolling, and **Gallop** while ridden at speed. The rig is
+dressed with `model_yaw = 180` so its head leads the node's +Z (the way `WanderMover` steers it);
+`set_ridden_transform` therefore faces the rider's heading directly (no extra half-turn), the **same**
+world orientation the old −Z primitive produced — so riding is unchanged. NOTE: this pairs with
+`model_yaw = 180`; if the animal rig turns out to face +Z in-editor, flip both (`model_yaw → 0` and
+restore `set_ridden_transform`'s `+ PI`).
+
+### Wildlife creatures (`Creature`)
+
+**`Creature`** (`ff27/scripts/creature.gd`, `creature.tscn`) is the ambient, animated, non-rideable
+counterpart for the four other GLB animals — **Deer / Fox / Stag / Wolf**. It shares the horse's
+recipe: the GLB is dressed via the `"model"` seam, the shared `HumanoidAnimator` plays Idle / Walk /
+Gallop driven by measured speed, and a `WanderMover` (with opt-in **run bursts** — `run_speed` /
+`run_chance`, off for villagers) makes it stroll and occasionally break into a gallop. Tagged
+`ProfilerGroups.NPCS`, distance-culled + object-shadowed by its spawner.
+
+Wildlife spawns only where a biome carries a **creature spawn table** (`ZoneData.CREATURE_SPAWN_TABLES`
+— **Highlands** and **Meadow** today; deer/fox/stag/wolf in each). `WorldBuilder._build_creatures`
+scatters a few per qualifying festival cell (only the Highlands cells qualify there — Meadow exists
+only on the painted/infinite map), and `ChunkManager._build_creatures` scatters biome-gated wildlife
+into infinite-map chunks (bounded by `MAX_WILDLIFE_PER_CHUNK`). Horses are *not* in that table — they
+spawn everywhere, separately.
+
+All six creatures are placeable from the **Dev Menu → "Creatures" tab** (catalogue category
+`CATEGORY_CREATURE`); like NPCs they keep their script on placement so the dressed GLB wanders and
+animates where it lands. Per-species `model_height` (fit size), the run-burst tuning, the rider seat
+(`Horse.BACK_HEIGHT`) and the `model_yaw` facing are first-pass values that want an in-editor tune.
 
 ## Mushrooms (one-per-zone harvestables)
 

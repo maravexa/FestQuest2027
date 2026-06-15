@@ -19,6 +19,12 @@ extends Node
 
 ## Stroll speed in world units / second (kept slow — this is idle ambience).
 @export var move_speed: float = 1.2
+## Optional faster "run" gait. When run_speed > 0, each new leg has a run_chance of being travelled
+## at run_speed instead of move_speed, so a wanderer occasionally bursts into a run between strolls.
+## Left at 0 (disabled) for villagers; the ambient creatures opt in so their Gallop animation
+## actually triggers (the host reads its own movement speed to pick the matching clip).
+@export var run_speed: float = 0.0
+@export var run_chance: float = 0.0
 ## How far the host may stray from its spawn home.
 @export var home_radius: float = 16.0
 ## New-target distance range from the host's current position.
@@ -48,6 +54,8 @@ var _terrain: TerrainGenerator = null
 var _home: Vector3 = Vector3.ZERO
 var _target: Vector3 = Vector3.ZERO
 var _has_target: bool = false
+## True while the current leg is being travelled at run_speed (rolled per target in _choose_target).
+var _running: bool = false
 var _idle: float = 0.0
 var _foot_offset: float = 0.0
 var _started: bool = false
@@ -143,6 +151,9 @@ func _choose_target() -> bool:
 		if _path_traversable(origin, cand):
 			_target = cand
 			_has_target = true
+			# Roll this leg's gait: an opted-in runner occasionally bursts into a run. The host reads
+			# its resulting speed from its own movement to drive a speed-matched animator.
+			_running = run_speed > 0.0 and _rng.randf() < run_chance
 			return true
 	return false
 
@@ -173,7 +184,8 @@ func _step_toward(delta: float) -> void:
 		_idle = _rng.randf_range(idle_min, idle_max)
 		return
 	var dir: Vector3 = to / d
-	var new_pos: Vector3 = pos + dir * move_speed * delta
+	var speed: float = run_speed if _running else move_speed
+	var new_pos: Vector3 = pos + dir * speed * delta
 	new_pos.y = _terrain_height(new_pos.x, new_pos.z) + _foot_offset
 	_host.global_position = new_pos
 	if _face != null and is_instance_valid(_face):

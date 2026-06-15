@@ -148,6 +148,39 @@ To animate a minigame unit: set `model_scene` on its `CardDefinition` to a human
 is automatic. The same recipe works for any future 3D layer — call `HumanoidAnimator.attach()` on the
 model and feed it `tick()` / `request_action()`.
 
+### Quadruped creatures (the overworld animals)
+
+The same driver animates the **four-legged overworld creatures** (Quaternius "Ultimate Animated
+Animals" — `ff27/assets/creatures/{Deer,Fox,Stag,Wolf,HorseWhite,HorseBrown}.glb`), even though they
+ride a **different rig** (`AnimalArmature`: `Body`/`Back`/`Torso`/`Neck1‑3`/`Head`/`FrontUpperLeg.L`/
+`BackUpperLeg.L`/`Tail1‑N`/…) and are nothing like a biped. Nothing about the *driver* is humanoid —
+it just plays clips by logical state — so reuse is clean:
+
+- **Locomotion clips map by keyword.** Each GLB ships baked `Idle` / `Walk` / `Gallop` (plus
+  `Eating` / `Death` / `Attack*` one-shots we don't drive yet). `HumanoidClipMap` resolves `IDLE`→
+  `Idle` and `WALK`→`Walk` for free; **`gallop`** was added to the `RUN` keyword list so `RUN`→
+  `Gallop` (base-name match, robust to the `AnimalArmature|` prefix). **No animations needed
+  downloading — walk + run already exist in the assets.**
+- **Supplemental packs are auto-skipped.** The merge is rig-aware (`_rig_compatible`, ≥ 50% shared
+  bone names); the animal rig shares ~0 bones with the humanoid packs, so the UAL / extra-animation
+  GLBs are silently skipped on animals (and the animal clips never leak onto characters).
+- **Slow gaits via `configure_locomotion()`.** The player's 9 m/s walk→run threshold would never let
+  a ~1.5 m/s wanderer reach `RUN`. `HumanoidAnimator.configure_locomotion(threshold, nominal_walk,
+  nominal_run)` (added; defaults preserve the player's exact behaviour) retunes the speed→gait
+  mapping per instance, so a creature's walk reads as `Walk` and its run burst as `Gallop` at its own
+  speeds with matched foot cadence.
+- **Driven by measured speed.** `Creature` / `Horse` feed `tick()` their own world-position delta
+  each physics frame (works whether a `WanderMover` or a rider moves them); a `WanderMover` run burst
+  (`run_speed` / `run_chance`) makes wildlife actually gallop sometimes. See
+  `docs/FESTQUEST_2027.md` → "Wildlife creatures".
+- **Facing.** The rig is dressed with `model_yaw = 180` so the head leads the node's +Z (the way
+  `WanderMover` steers). This is a best-guess that **wants an in-editor confirm** (no Godot binary
+  here): if the animals travel tail-first, flip every creature entry's `model_yaw` to 0 **and**
+  restore the `+ PI` in `Horse.set_ridden_transform`.
+
+`Jump`/`crouch`/`swim`/etc. are not in the animal clip set and are not driven (the creatures don't
+need them); their gallop/attack/eat/death clips are available for future use via the same API.
+
 ---
 
 ## 6. Adding the missing clips — what to download (file types)

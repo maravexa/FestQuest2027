@@ -75,6 +75,9 @@ const TERRAIN_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_TERRAIN
 const OBJECT_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_OBJECT
 ## The harvest tools (axe / pickaxe) file under their own "Harvest" tab.
 const HARVEST_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_HARVEST
+## Animated creatures (deer/fox/stag/wolf/horses) file under their own "Creatures" tab and, like
+## NPCs, KEEP their script on placement so the dressed GLB wanders and animates.
+const CREATURE_CATEGORY: StringName = SceneAssetRegistry.CATEGORY_CREATURE
 const BRUSH_RADIUS_DEFAULT: float = 80.0
 const BRUSH_RADIUS_MIN: float = 25.0
 const BRUSH_RADIUS_MAX: float = 320.0
@@ -690,6 +693,12 @@ func _is_npc(index: int) -> bool:
 ## placed like a prop but keeps its script, configured from a per-placement extra dict.
 func _is_functional(index: int) -> bool:
 	return index >= 0 and ASSETS[index].get("category", &"") == FUNCTIONAL_CATEGORY
+
+
+## True when the asset at `index` is an animated creature — placed like a prop but keeps its
+## Creature / Horse script (and its dressed GLB) so it wanders and animates where it lands.
+func _is_creature(index: int) -> bool:
+	return index >= 0 and ASSETS[index].get("category", &"") == CREATURE_CATEGORY
 
 
 ## Applies one frame of terrain deformation under the cursor. `direction` is +1 to raise
@@ -1586,6 +1595,10 @@ func _try_place() -> void:
 		# NPCs keep their NPCInteractable script and are configured for their guild
 		# (set before add_child so _ready paints the right colours) — a real villager.
 		_configure_npc(inst, ASSETS[_selected_index])
+	elif _is_creature(_selected_index):
+		# Creatures keep their Creature / Horse script; the GLB was dressed on by
+		# _instantiate_asset, so _ready finds it, attaches the animator and starts wandering.
+		pass
 	elif _is_functional(_selected_index):
 		# Functional placements (portal / spawn marker) keep their scripts and are
 		# configured from the pending target / an auto-generated spawn name. The config
@@ -2206,11 +2219,13 @@ func _build_ui() -> void:
 	var terrain_zone_grid := _make_palette_grid()
 	var harvest_grid := _make_palette_grid()
 	var npc_grid := _make_palette_grid()
+	var creature_grid := _make_palette_grid()
 	var functional_grid := _make_palette_grid()
 	tabs.add_child(_wrap_objects_scroll(deco_grid, veg_objects_grid, stone_grid))
 	tabs.add_child(_wrap_terrain_scroll(terrain_tools_grid, terrain_paint_grid, terrain_veg_grid, terrain_path_grid, terrain_zone_grid))
 	tabs.add_child(_wrap_palette_scroll(harvest_grid, "Harvest"))
 	tabs.add_child(_wrap_palette_scroll(npc_grid, "NPCs"))
+	tabs.add_child(_wrap_palette_scroll(creature_grid, "Creatures"))
 	tabs.add_child(_wrap_palette_scroll(functional_grid, "Travel"))
 	tabs.add_child(_build_zone_tab())
 	tabs.add_child(_build_systems_tab())
@@ -2234,6 +2249,8 @@ func _build_ui() -> void:
 				harvest_grid.add_child(_build_palette_cell(i))
 			NPC_CATEGORY:
 				npc_grid.add_child(_build_palette_cell(i))
+			CREATURE_CATEGORY:
+				creature_grid.add_child(_build_palette_cell(i))
 			FUNCTIONAL_CATEGORY:
 				functional_grid.add_child(_build_palette_cell(i))
 			_:
@@ -3396,9 +3413,11 @@ func _spawn_restored(asset_id: StringName, position: Vector3, rotation: Vector3,
 	var inst: Node3D = _instantiate_asset(index, scale_mult)
 	if inst == null:
 		return
-	# NPCs and functional placements keep + configure their scripts; everything else is decor.
+	# NPCs, creatures and functional placements keep + configure their scripts; everything else is decor.
 	if _is_npc(index):
 		_configure_npc(inst, ASSETS[index])
+	elif _is_creature(index):
+		pass  # keep the Creature / Horse script; the dressed GLB animates + wanders on _ready
 	elif _is_functional(index):
 		_configure_functional(inst, extra)
 		inst.set_meta(EXTRA_META, extra)

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://creature_ff27_wildlife"]
+
+[ext_resource type="Script" path="res://ff27/scripts/creature.gd" id="1"]
+
+[node name="Creature" type="Node3D"]
+script = ExtResource("1")

@@ -70,10 +70,14 @@ const ALL_STATES: Array[StringName] = [
 ## names used by the Universal Base Characters (`Idle_Loop`, `Walk_Loop`, `Sprint_Loop`,
 ## `Jump_Loop`, `Crouch_Idle_Loop`, …). Because the exact-name pass tries every keyword before any
 ## substring match, each rig resolves to its own clean primary clip with no cross-talk.
+## The `gallop` RUN keyword exact-matches the Quaternius "Ultimate Animated Animals" rig (the
+## overworld creatures — Deer/Fox/Stag/Wolf/Horse), whose run clip is `Gallop`, not `Run`. The
+## quadruped rig shares no bone names with either humanoid rig (so its supplemental packs are
+## skipped) but its locomotion clips (`Idle`/`Walk`/`Gallop`) drive the same logical states.
 const _CANDIDATES: Dictionary = {
 	&"idle":         ["idle", "idle_loop", "idle_neutral", "breathing idle", "stand", "idle_a"],
 	&"walk":         ["walk", "walk_loop", "walking", "walk_a", "walk forward"],
-	&"run":          ["run", "sprint_loop", "jog_fwd_loop", "running", "jog", "sprint", "run_a", "fast run"],
+	&"run":          ["run", "sprint_loop", "jog_fwd_loop", "running", "jog", "sprint", "run_a", "fast run", "gallop"],
 	&"run_back":     ["run_back", "walk_back", "running backward", "run backward"],
 	&"strafe_left":  ["run_left", "strafe_left", "left strafe", "strafe left", "walk_left"],
 	&"strafe_right": ["run_right", "strafe_right", "right strafe", "strafe right", "walk_right"],
