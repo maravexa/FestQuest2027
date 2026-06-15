@@ -56,6 +56,9 @@ var _hover_panel: PanelContainer = null
 var _hover_title: Label = null
 var _hover_body: Label = null
 var _hover_entity = null
+## The building currently showing its faction-colored perimeter border because the cursor is over it
+## (null when none). Cleared/reassigned by _set_hover_perimeter; bypassed while placing (all show then).
+var _perimeter_hover = null  # EIBuilding
 ## Building command popup (garrison roster / barracks summon+upgrade / CC spawn), opened by
 ## left-clicking a friendly building. _panel_sig caches its state so it only rebuilds on change.
 var _building_panel: PanelContainer = null
@@ -64,6 +67,8 @@ var _panel_building = null  # EIBuilding
 var _panel_ship = null      # EIUnit
 ## Live "Fish: n/cap" label inside the ship popup (refreshed without a full rebuild).
 var _ship_fish_label: Label = null
+## The Fish toggle button in the ship popup, refreshed live (greyed until the spot is free, then green).
+var _ship_fish_btn: Button = null
 var _panel_sig: String = ""
 ## Cost-bearing buttons in the open panel, refreshed for affordability each tick: {button, cost}.
 var _panel_actions: Array = []
@@ -648,6 +653,8 @@ func _arm_building(def: EIBuildingDef) -> void:
 	_hide_hover()
 	_close_building_panel()
 	_placement.arm(def, _world)
+	# While placing, reveal every building's faction-colored keep-out border so the player can see spacing.
+	_set_all_perimeters(true)
 	_flash("Placing %s — left-click to build, right-click to cancel" % EILibrary.display_name_for(def, _world.player_faction))
 
 
@@ -655,8 +662,7 @@ func _arm_ability(slot: int) -> void:
 	var st := _world.player_state()
 	if st == null or not st.god.can_cast(slot):
 		return
-	_placement.cancel()
-	_hide_place_error()
+	_disarm_placement()
 	_hide_hover()
 	_close_building_panel()
 	var def := st.god.get_def(slot)
@@ -740,8 +746,7 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 		if _targeter.is_armed():
 			_targeter.cancel()
 		elif _placement.is_armed():
-			_placement.cancel()
-			_hide_place_error()
+			_disarm_placement()
 		elif _panel_building != null and is_instance_valid(_panel_building) and _panel_building.produces_units():
 			# A producer building's popup is open → right-click sets its rally point (popup stays open).
 			_panel_building.set_rally_point(_ground_at(camera, mouse_local))
@@ -778,6 +783,8 @@ func _handle_mouse_motion(camera: Camera3D, mouse_local: Vector2) -> void:
 func _update_hover(camera: Camera3D, mouse_local: Vector2) -> void:
 	var e = _hover_pick(camera, mouse_local)
 	_hover_entity = e
+	# Light up the hovered building's faction-colored perimeter border (cleared when off a building).
+	_set_hover_perimeter(e if e is EIBuilding else null)
 	if e == null:
 		_hide_hover()
 		return
@@ -790,6 +797,37 @@ func _hide_hover() -> void:
 	_hover_entity = null
 	if _hover_panel != null:
 		_hover_panel.visible = false
+	_set_hover_perimeter(null)
+
+
+## Show the faction-colored perimeter border on the hovered building only (and hide the previous one).
+## A no-op during placement, where _set_all_perimeters already shows every building's border.
+func _set_hover_perimeter(b) -> void:
+	if _placement.is_armed():
+		return
+	if _perimeter_hover == b:
+		return
+	if _perimeter_hover != null and is_instance_valid(_perimeter_hover):
+		_perimeter_hover.set_perimeter_visible(false)
+	_perimeter_hover = b
+	if b != null and is_instance_valid(b):
+		b.set_perimeter_visible(true)
+
+
+## Reveal / hide every building's perimeter border at once (used while placing a building so all
+## keep-out borders are visible). Resets the single hover-perimeter tracker when hiding.
+func _set_all_perimeters(v: bool) -> void:
+	if _world != null:
+		_world.set_all_building_perimeters(v)
+	if not v:
+		_perimeter_hover = null
+
+
+## Cancel an armed placement ghost and hide the now-irrelevant perimeter borders + error text.
+func _disarm_placement() -> void:
+	_placement.cancel()
+	_hide_place_error()
+	_set_all_perimeters(false)
 
 
 ## Nearest visible unit / building / resource node to the cursor (within a px radius), for the tooltip.
@@ -888,8 +926,7 @@ func _confirm_placement(camera: Camera3D, mouse_local: Vector2) -> void:
 	for u in _selection.selected:
 		if is_instance_valid(u):
 			u.command_build(b)
-	_placement.cancel()
-	_hide_place_error()
+	_disarm_placement()
 	_flash("Building placed — selected units will construct it")
 	_refresh_hud()
 
@@ -1049,6 +1086,7 @@ func _close_building_panel() -> void:
 	_panel_building = null
 	_panel_ship = null
 	_ship_fish_label = null
+	_ship_fish_btn = null
 	_panel_sig = ""
 	_panel_actions.clear()
 	_cc_levelup_btn = null
@@ -1065,9 +1103,10 @@ func _panel_signature_for(b) -> String:
 	for u in b.garrisoned:
 		ids.append(str(u.get_instance_id()) if is_instance_valid(u) else "x")
 	# Include leveling state + the (civ-capped) ceiling so the Level Up section rebuilds when a level-up
-	# starts/finishes or the civilization advances (raising the cap).
-	return "%s|%d|%d|%d|%d|%s" % [str(b.under_construction), b.level, int(b.leveling),
-		b.effective_max_level(), b.queue_size(), ",".join(ids)]
+	# starts/finishes or the civilization advances (raising the cap), plus the queued-task slot so the
+	# Level Up button flips between "Queue"/"Queued ✓"/immediate as production starts and the queue toggles.
+	return "%s|%d|%d|%d|%d|%s|%s" % [str(b.under_construction), b.level, int(b.leveling),
+		b.effective_max_level(), b.queue_size(), str(b.queued_task), ",".join(ids)]
 
 
 func _refresh_building_panel() -> void:
@@ -1238,10 +1277,32 @@ func _refresh_ship_panel() -> void:
 	if sig != _panel_sig:
 		_panel_sig = sig
 		_rebuild_ship_panel_content()
-	# Live fishing readout (updated without a full rebuild).
+	# Live fishing readout + Fish-button state (updated without a full rebuild — the spot can free up or
+	# get crowded as boats move, which doesn't change the panel signature).
 	if _ship_fish_label != null and is_instance_valid(_ship_fish_label):
 		_ship_fish_label.text = ("Fish: %d/%d" % [int(s.carry_amount), s.fish_capacity]) if s.is_fishing() else ""
+	_update_fish_button(s)
 	_position_building_panel(s)
+
+
+## Refresh the ship popup's Fish toggle live: while fishing it reads "Stop Fishing"; otherwise it is
+## greyed out until the spot is free (no other fishing boat's bubble overlaps), then enabled and GREEN
+## ("good to fish"). Mirrors EIUnit.command_fish's own spot check so the button can't start a bad fish.
+func _update_fish_button(s) -> void:
+	if _ship_fish_btn == null or not is_instance_valid(_ship_fish_btn) or s == null or not is_instance_valid(s):
+		return
+	if s.is_fishing():
+		_ship_fish_btn.text = "Stop Fishing"
+		_ship_fish_btn.disabled = false
+		_ship_fish_btn.remove_theme_color_override("font_color")
+	else:
+		var clear: bool = _world != null and _world.fishing_spot_clear(s, s.global_position, EIUnit.FISH_BUBBLE_RADIUS)
+		_ship_fish_btn.text = "Fish"
+		_ship_fish_btn.disabled = not clear
+		if clear:
+			_ship_fish_btn.add_theme_color_override("font_color", Color(0.4, 1.0, 0.45))  # green: good to fish
+		else:
+			_ship_fish_btn.remove_theme_color_override("font_color")
 
 
 ## Membership + fishing toggle drive the rebuild; the live fish count is shown by a separate label.
@@ -1283,18 +1344,20 @@ func _rebuild_ship_panel_content() -> void:
 	cap.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
 	vb.add_child(cap)
 
-	# Fishing (light boat only): a toggle button + a live count label.
+	# Fishing (light boat only): a toggle button + a live count label. The button is refreshed live by
+	# _update_fish_button (greyed until the spot is free, then green) rather than only on rebuild.
 	if s.ship_def != null and s.ship_def.can_fish:
-		var fb := _make_button("Stop Fishing" if s.is_fishing() else "Fish")
-		fb.custom_minimum_size = Vector2(200, 30)
-		fb.pressed.connect(func():
+		_ship_fish_btn = _make_button("Fish")
+		_ship_fish_btn.custom_minimum_size = Vector2(200, 30)
+		_ship_fish_btn.pressed.connect(func():
 			if s.is_fishing():
 				s.stop_fishing()
 			else:
 				s.command_fish()
 			_panel_sig = ""
 			_refresh_ship_panel())
-		vb.add_child(fb)
+		vb.add_child(_ship_fish_btn)
+		_update_fish_button(s)
 		_ship_fish_label = Label.new()
 		_ship_fish_label.add_theme_font_size_override("font_size", 12)
 		_ship_fish_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6))
@@ -1328,6 +1391,32 @@ func _rebuild_ship_panel_content() -> void:
 		vb.add_child(hint)
 
 
+## Command-center Research button press: research now if the CC is free, else QUEUE it to start when
+## the CC finishes spawning its villager(s) (one progress bar at a time). Tapping again toggles it off.
+func _cc_research_or_queue() -> void:
+	var st := _world.player_state()
+	if st == null:
+		return
+	var hq = st.hq
+	if hq != null and is_instance_valid(hq) and hq.is_producing():
+		hq.queue_task(&"research")
+	else:
+		_on_research_pressed()
+
+
+## Command-center Level Up (civ advance) press: advance now if the CC is free, else QUEUE it to start
+## when the CC finishes spawning its villager(s). Tapping again toggles the queued level-up off.
+func _cc_levelup_or_queue() -> void:
+	var st := _world.player_state()
+	if st == null:
+		return
+	var hq = st.hq
+	if hq != null and is_instance_valid(hq) and hq.is_producing():
+		hq.queue_task(&"level_up")
+	else:
+		st.try_start_level_up()
+
+
 ## Command-center civilization Level Up control (moved here off the main HUD). Built into the CC
 ## popup; its text/enabled state is refreshed live by _update_cc_levelup while the popup is open.
 func _build_cc_levelup(vb: VBoxContainer) -> void:
@@ -1345,7 +1434,7 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	_cc_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"), null)
 	_cc_levelup_btn.custom_minimum_size = Vector2(200, 30)
 	_cc_levelup_btn.pressed.connect(func():
-		_world.player_state().try_start_level_up()
+		_cc_levelup_or_queue()
 		_refresh_hud()
 		_update_cc_levelup())
 	entry.add_child(_cc_levelup_btn)
@@ -1363,7 +1452,7 @@ func _build_cc_research(vb: VBoxContainer) -> void:
 	_cc_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"), null)
 	_cc_research_btn.custom_minimum_size = Vector2(200, 30)
 	_cc_research_btn.pressed.connect(func():
-		_on_research_pressed()
+		_cc_research_or_queue()
 		_update_cc_levelup())
 	entry.add_child(_cc_research_btn)
 	_cc_research_cost = _make_cost_label()
@@ -1379,15 +1468,24 @@ func _update_cc_levelup() -> void:
 	var st := _world.player_state()
 	if st == null:
 		return
-	# The command center runs ONE timed task at a time: Spawn Villager, Research, and Level Up are
-	# mutually exclusive so only one of its progress bars ever advances.
-	var cc_producing: bool = st.hq != null and is_instance_valid(st.hq) and st.hq.is_producing()
+	# The command center runs ONE timed task at a time. While it is spawning a villager the Level Up
+	# button QUEUES the civ advance (it fires when the villager is done) instead of being blocked.
+	var hq = st.hq
+	var cc_producing: bool = hq != null and is_instance_valid(hq) and hq.is_producing()
+	var queued: bool = hq != null and is_instance_valid(hq) and hq.queued_task == &"level_up"
 	if st.civ.leveling:
 		_cc_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
 		_cc_levelup_btn.disabled = true
+	elif not st.civ.can_start_level_up() or st.civ.is_researching():
+		# Tier not fully researched / at max tier / busy researching → can't level up or queue it.
+		_cc_levelup_btn.text = "Level Up"
+		_cc_levelup_btn.disabled = true
+	elif cc_producing or queued:
+		_cc_levelup_btn.text = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up"
+		_cc_levelup_btn.disabled = false
 	else:
 		_cc_levelup_btn.text = "Level Up"
-		_cc_levelup_btn.disabled = not st.civ.can_start_level_up() or cc_producing or st.civ.is_researching()
+		_cc_levelup_btn.disabled = false
 	if _cc_levelup_cost != null and is_instance_valid(_cc_levelup_cost):
 		var cost: Dictionary = _current_levelup_cost()
 		_cc_levelup_cost.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
@@ -1408,18 +1506,31 @@ func _update_research_button(btn: Button, cost_label: Label) -> void:
 	for c in gear:
 		if st.civ.is_researched(c.id):
 			done += 1
-	# The command center can't research while it is spawning a villager or advancing the civ (one
-	# timed task / progress bar at a time).
-	var cc_busy: bool = (st.hq != null and is_instance_valid(st.hq) and st.hq.is_producing()) or st.civ.leveling
+	# One timed task at a time: while the CC is spawning a villager the button QUEUES the research (it
+	# fires when the villager is done); while it is advancing the civ, research is fully blocked.
+	var hq = st.hq
+	var producing: bool = hq != null and is_instance_valid(hq) and hq.is_producing()
+	var queued: bool = hq != null and is_instance_valid(hq) and hq.queued_task == &"research"
+	var nothing: bool = done >= gear.size()
 	if st.civ.is_researching():
 		btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
 		btn.disabled = true
-	elif cc_busy:
+	elif st.civ.leveling:
 		btn.text = "Research (%d/%d)" % [done, gear.size()]
 		btn.disabled = true
+	elif producing or queued:
+		if nothing:
+			btn.text = "Research (%d/%d)" % [done, gear.size()]
+			btn.disabled = true
+		elif queued:
+			btn.text = "Queued ✓ Research (tap to cancel)"
+			btn.disabled = false
+		else:
+			btn.text = "Queue Research (%d/%d)" % [done, gear.size()]
+			btn.disabled = false
 	else:
 		btn.text = "Research (%d/%d)" % [done, gear.size()]
-		btn.disabled = done >= gear.size()
+		btn.disabled = nothing
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_research_cost()
 		cost_label.text = "—" if cost.is_empty() else EILibrary.format_cost(cost)
@@ -1464,10 +1575,27 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		vb.add_child(gated)
 		return
 
+	# A level-up is available. While the building is busy producing units it can't run a second progress
+	# bar, so the button QUEUES the level-up (it fires when production ends); tapping it again cancels.
+	if b.is_producing() or b.queued_task == &"level_up":
+		var queued: bool = b.queued_task == &"level_up"
+		var qtext: String = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up → Lv %d" % (b.level + 1)
+		var qb := _make_button(qtext)
+		qb.custom_minimum_size = Vector2(200, 30)
+		qb.pressed.connect(func() -> void:
+			if is_instance_valid(b):
+				b.queue_task(&"level_up")
+			_panel_sig = ""
+			_refresh_building_panel())
+		vb.add_child(qb)
+		var qcost := _make_cost_label()
+		qcost.text = EILibrary.format_cost(b.upgrade_cost())
+		vb.add_child(qcost)
+		return
+
+	# Free → start the level-up immediately.
 	_add_panel_action(vb, "Level Up → Lv %d" % (b.level + 1), b.upgrade_cost(), _begin_building_upgrade.bind(b),
 		func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
-	# Can't start a level-up while the building is producing a unit (one progress bar at a time).
-	_gate_last_action(func() -> bool: return is_instance_valid(b) and not b.is_producing())
 
 
 ## Barracks: the three Odd-minion entries (level-gated). The Level Up control is added generically
@@ -1654,6 +1782,8 @@ func _process(delta: float) -> void:
 		var afford: bool = _world.player_economy().can_afford(_placement.armed_def.cost)
 		_placement.update(_placement.ground_pos, afford)
 		_update_place_error(_last_mouse_local)
+		# Keep every building's keep-out border lit (covers buildings finishing / leaving the fog).
+		_set_all_perimeters(true)
 
 	# Keep the building popup in sync (garrison roster / barracks level / production) + on-screen.
 	if _building_panel != null:
@@ -1701,8 +1831,7 @@ func handle_back() -> bool:
 		_flash("")
 		return true
 	if _placement.is_armed():
-		_placement.cancel()
-		_hide_place_error()
+		_disarm_placement()
 		_flash("")
 		return true
 	if _building_panel != null:

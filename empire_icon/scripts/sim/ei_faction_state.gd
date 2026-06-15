@@ -188,6 +188,15 @@ func try_upgrade_building(building) -> bool:
 	return building.start_upgrade()
 
 
+## Research the next un-researched gear node of the current tier (used by a building's queued-research
+## task firing when production ends). Returns true if research started.
+func try_research_next() -> bool:
+	for c in civ.gear_for_tier(civ.current_tier):
+		if not civ.is_researched(c.id):
+			return try_research(c)
+	return false
+
+
 func try_research(card: CardDefinition) -> bool:
 	if card == null or card.card_class != Constants.CardClass.GEAR:
 		return false
@@ -232,7 +241,11 @@ func summon_hero_for_tier(tier: int) -> void:
 	var cost: int = EILibrary.pop_cost_for(card.rarity)
 	economy.add_pop_cap(cost)  # heroes never blocked by pop; grant headroom
 	economy.add_pop_used(cost)
-	var pos: Vector3 = global_hq_pos() + Vector3(0.0, 0.0, 3.0)
+	# Spawn clear of the command center's footprint (it's larger now) so the hero isn't inside it.
+	var off: float = 3.0
+	if hq != null and is_instance_valid(hq) and hq.def != null:
+		off = hq.def.footprint + 2.5
+	var pos: Vector3 = global_hq_pos() + Vector3(0.0, 0.0, off)
 	world.spawn_unit(card, faction, is_player, pos)
 	_heroes_summoned += 1
 	hero_summoned.emit(card)

@@ -95,8 +95,10 @@ Four map types ship, each a menu option:
 | **Archipelago** | scattered islands in open water |
 | **Highlands** | large land mass with tall ridged hills |
 
-Bases are placed on land near opposite corners (scanning inland to the coast on islands);
-building on water is rejected; units wade on the water surface (`get_height_at` clamps to the
+Bases are placed on land near opposite corners, **set back from the shore** so the (larger) command
+center sits fully on land instead of half on the water: `EIWorld._base_position` walks inland from the
+first coast point until the command center's whole footprint clears the coast (`_footprint_on_land`).
+Building on water is rejected; units wade on the water surface (`get_height_at` clamps to the
 waterline). This is structurally compatible with swapping in `TerrainGenerator` later — the seam is
 `EIWorld.get_height_at` plus the `EITerrain.build_*` mesh calls.
 
@@ -142,6 +144,14 @@ when that resource is exhausted map-wide.
 | **Tent** | raises the population cap by `pop_provided` (5) — and grants **another +5 per level-up**, so a levelled tent is worth 5 × its level |
 | **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water, sits half-submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
 
+Building footprints/sizes (tuned in `EILibrary.building_defs`): the **command center is 50% larger**
+(footprint 5.25), **houses/tents are twice as large** (2.4), **farms are 3× larger** (6.6, low/flat
+model height kept proportional), and the **dock matches the barracks** (footprint 2.4, auto model
+height) — it was previously tiny. Footprint drives the placeholder model size, the (auto) model height,
+placement spacing, the garrison radius, and the interaction border, so a building's logical and visual
+size stay in step. Spawn offsets for the command center's starting villagers / barracks / heroes are
+footprint-relative so nothing spawns inside the enlarged HQ.
+
 Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` / `BARRACKS_NAMES`. Garrison data
 is authored on `EIBuildingDef` (`garrison_kind`/`garrison_capacity`/`attack_range`/
 `projectile_damage`/`fire_interval`/`harvest_interval`/`food_per_harvest`); the behavior lives in
@@ -174,12 +184,28 @@ automatically **chains to the nearest friendly construction site still in sight*
 (`BUILD_CONTINUE_RADIUS`, `EIWorld.nearest_construction`) instead of going idle, so a builder works
 its way across a cluster of placed ghosts; it idles only when none is in range.
 
-**One progress bar per building.** A building runs only **one timed task at a time** — it can't
-research and spawn at once, nor level up while producing. `EIBuilding.can_produce()` blocks production
-during a level-up and `can_upgrade()` blocks a level-up during production; the command center's
-**Spawn Villager / Research / Level Up** are made mutually exclusive in `EIFactionState`
-(`try_spawn_villager` / `try_research` / `try_start_level_up`), with the popup buttons greyed
-accordingly (`_gate_last_action`, `_update_research_button`, `_update_cc_levelup`).
+**One progress bar per building — with a queue.** A building runs only **one timed task at a time** —
+it can't research and spawn at once, nor level up while producing. `EIBuilding.can_produce()` blocks
+production during a level-up and `can_upgrade()` blocks a level-up during production; the command
+center's **Spawn Villager / Research / Level Up** are made mutually exclusive in `EIFactionState`
+(`try_spawn_villager` / `try_research` / `try_start_level_up`). But rather than just greying the
+blocked button, a building **busy producing units lets you QUEUE the next task**: clicking Research /
+Level Up while it is spawning sets a single deferred-task slot (`EIBuilding.queue_task` →
+`queued_task`, `&"level_up"` for any building, `&"research"` for the command center), and the building
+fires it automatically once production ends (`_try_start_queued_task`, routed back through the faction
+state so resources are spent the same as a manual click). The popup button reflects the slot —
+"Queue …" → "Queued ✓ (tap to cancel)" — and tapping it again toggles the queue off
+(`_cc_research_or_queue` / `_cc_levelup_or_queue`, the generic building Level Up in
+`_build_building_levelup`, `_update_research_button` / `_update_cc_levelup`).
+
+**Faction perimeter border + interaction padding.** Every building carries a translucent
+**faction-colored perimeter ring** on the ground at `EIBuilding.interaction_radius()` (footprint +
+`PERIMETER_PADDING`). It is **hidden by default**, shown on **hover** (the match controller's
+`_set_hover_perimeter`) and shown for **every building while placing** a new one
+(`_set_all_perimeters` → `EIWorld.set_all_building_perimeters`, so you can see all keep-out borders).
+Units now **stop at that outer border** instead of clipping toward the centre when attacking a
+building, dropping resources off, or building/repairing (`EIUnit._tick_attack` / `_tick_return` /
+`_tick_build` all stop at `interaction_radius()`).
 
 Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`): a translucent model follows the
 cursor, left-click commits if resources allow (and the selected units are sent to build it),
@@ -219,7 +245,9 @@ locked entries in the dock popup). Level the dock up (capped at the civ level) t
 Ships are **`EIUnit`s with `Role.SHIP`** (configured by `setup_ship` from an **`EIShipDef`**, not a
 card), defined in `EILibrary.ship_defs()`. They float at the waterline (`_stick_to_water`), are
 selectable/fog-tracked/targetable like any unit, and every player command snaps to the nearest water
-(`EIWorld.nearest_water`) so they stay at sea. Conversely, **land units never travel on water** — only
+(`EIWorld.nearest_water`) so they stay at sea. The authored hulls are modelled facing the opposite way
+to Godot's `look_at()` forward, so `_build_ship_visual` **spins the hull 180° about Y** (all three
+ships) — the bow now leads when a ship moves instead of sailing stern-first. Conversely, **land units never travel on water** — only
 dock ships do: `EIUnit._move_toward` rejects any step onto a non-land cell (`EIWorld.is_land_at`),
 sliding along the coast where it can (`_coast_slide`) and otherwise stopping at the shoreline.
 
@@ -238,10 +266,14 @@ sliding along the coast where it can (`_coast_slide`) and otherwise stopping at 
 - **Fishing (light boat):** click the boat to open its popup and press **Fish** — it enters a fishing
   mode that fills with **0.5 food/sec up to 15** (nerfed from 1/sec up to 30 — half the haul, and each
   fish takes twice as long), then sails to the nearest dock to deposit and resumes (`command_fish` →
-  `State.FISH`/`RETURN` → `EIWorld.find_nearest_dock`). While fishing, a translucent **faction-colored
-  bubble** (`FISH_BUBBLE_RADIUS`, **doubled to 12**) rings the boat. A boat may only start fishing where
-  no other fishing boat's bubble overlaps (`EIWorld.fishing_spot_clear`) — so the wider bubble now
-  spaces fishing boats out twice as far, capping early food from an uncontested sea even harder.
+  `State.FISH`/`RETURN` → `EIWorld.find_nearest_dock`). The fishing-radius indicator
+  (`FISH_BUBBLE_RADIUS`, **doubled to 12**) has two states (`EIUnit._update_fish_indicator`): a thin
+  faction-colored **outline ring** while the boat is **selected but idle** (a preview of the patch),
+  filling into the full translucent **disc** while **actively fishing**. The popup's **Fish button** is
+  **greyed out until the spot is free** (no other fishing boat's bubble overlaps,
+  `EIWorld.fishing_spot_clear`) and **turns green** when good to fish (`_update_fish_button`, refreshed
+  live as boats move). The wider bubble spaces fishing boats out twice as far, capping early food from
+  an uncontested sea even harder.
 
 Clicking a single ship opens its **ship popup** (`_open_ship_panel`): name/HP, garrison count + shot
 rate, the **Fish** toggle (light boat) with a live count, and portrait thumbnails of boarded units
@@ -320,7 +352,8 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - **Hover panel** (`EIMatchController._hover_pick` → cursor-following `PanelContainer`): hovering a
   villager/fighter/hero shows its name, HP, current activity ("Harvesting Wood", "Returning Wood",
   "Idle", "Attacking", "Garrisoned") and any carried resources; hovering a resource node shows its
-  name + amount remaining; hovering a building shows HP and (for outposts/farms) the garrison count.
+  name + amount remaining; hovering a building shows HP and (for outposts/farms) the garrison count
+  **and lights that building's faction-colored perimeter border** (see Buildings).
   Only entities the player can currently see (not fogged) are hoverable.
 - **Placement error text** follows the ghost when a build is invalid (see Buildings, above).
 
@@ -360,7 +393,10 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 - `EIBuildingIcon` (`scripts/ui/`) — procedural building/ship pictographs for the square build buttons.
 - `EIProgressButton` (`scripts/ui/`) — a `Button` that paints a translucent progress overlay across
   itself from a progress callable; used for every timed action button (research, level-ups, production).
-- `EIRadialProgress` (`scripts/world/`) — billboarded circular progress bar (the farm harvest timer).
+- `EIRadialProgress` (`scripts/world/`) — billboarded circular **donut** progress bar, the unified
+  in-world timer: **green** for the farm harvest cycle and **blue** for unit production
+  (`EIBuilding._update_produce_progress`). For production it shows the **count of units still queued in
+  the donut's hole** (`set_center_text` — 3 → 2 → 1 as a three-unit batch is produced).
 - `EIFogOfWar` (`scripts/world/`) — vision texture + conforming fog overlay + visibility queries.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps
   (migrate to `.tres` later, exactly like `td_level_library.gd`).

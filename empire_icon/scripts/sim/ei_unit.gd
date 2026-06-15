@@ -83,8 +83,11 @@ var fish_rate: float = 0.0
 ## with overlapping bubbles, so this also sets the minimum spacing between fishing spots. Doubled from
 ## 6.0 → the boat claims a wider patch of sea, spacing fishing boats out twice as far.
 const FISH_BUBBLE_RADIUS: float = 12.0
-## Translucent faction-colored disc shown around the boat while fishing (built lazily).
+## Translucent faction-colored disc shown FILLED around the boat while it is actively fishing (lazy).
 var _fish_bubble: MeshInstance3D = null
+## Thin faction-colored outline ring at the same radius, shown while the boat is SELECTED but not yet
+## fishing — a preview of the fishing patch (and its spacing). The filled disc replaces it once fishing.
+var _fish_ring: MeshInstance3D = null
 
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
@@ -213,24 +216,38 @@ func _build_ship_visual() -> void:
 		_model = UnitModelFactory.build_primitive(ship_def.model_shape, fill, edge, ship_def.model_height, ship_def.model_radius)
 		# Stretch the hull lengthwise so the primitive reads as a boat rather than a cube.
 		_model.scale = Vector3(1.0, 1.0, ship_def.length_scale)
+	# The authored hulls are modelled facing the opposite way to Godot's look_at() forward (-Z), so all
+	# three ships sailed stern-first. Spin the hull 180° about Y so the bow leads when the ship moves.
+	_model.rotation.y += PI
 	add_child(_model)
 	_select_ring = _make_select_ring()
 	add_child(_select_ring)
 	_select_ring.visible = false
 
 
-## Show/hide the translucent faction-colored fishing bubble around this boat (built on first use).
-func _show_fish_bubble(v: bool) -> void:
-	if v and _fish_bubble == null:
+## Refresh the fishing indicators for a light boat: the FILLED disc shows while actively fishing; the
+## thin outline RING shows while the boat is selected but not fishing (a preview of where it would
+## fish). A no-op for non-fishing ships. Both are built on first use.
+func _update_fish_indicator() -> void:
+	if not is_ship or ship_def == null or not ship_def.can_fish:
+		return
+	var fishing: bool = is_fishing()
+	if fishing and _fish_bubble == null:
 		_fish_bubble = _make_fish_bubble()
 		add_child(_fish_bubble)
 	if _fish_bubble != null:
-		_fish_bubble.visible = v
+		_fish_bubble.visible = fishing
+	var show_ring: bool = selected and not fishing
+	if show_ring and _fish_ring == null:
+		_fish_ring = _make_fish_ring()
+		add_child(_fish_ring)
+	if _fish_ring != null:
+		_fish_ring.visible = show_ring
 
 
-## A flat translucent disc (faction-tinted) sitting on the water around the boat — the "fishing
-## bubble". Cheap: one low-segment cylinder, unshaded. Kept circular (not stretched by the hull's
-## length_scale) since it's a child of the unit, not the hull model.
+## A flat translucent disc (faction-tinted) sitting on the water around the boat — the FILLED "fishing
+## bubble" shown while actively fishing. Cheap: one low-segment cylinder, unshaded. Kept circular (not
+## stretched by the hull's length_scale) since it's a child of the unit, not the hull model.
 func _make_fish_bubble() -> MeshInstance3D:
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = FISH_BUBBLE_RADIUS
@@ -245,6 +262,29 @@ func _make_fish_bubble() -> MeshInstance3D:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.4, 0.7, 1.0))
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.18)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	return mi
+
+
+## A thin translucent faction-colored OUTLINE ring at the fishing radius — shown while the boat is
+## selected and not yet fishing, so the player can see the patch (and the spacing it needs) before
+## committing. One low-poly torus lying flat on the water; unshaded.
+func _make_fish_ring() -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = FISH_BUBBLE_RADIUS - 0.2
+	torus.outer_radius = FISH_BUBBLE_RADIUS + 0.1
+	torus.rings = 28
+	torus.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = torus
+	mi.position = Vector3(0.0, SHIP_DRAFT + 0.08, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.4, 0.7, 1.0))
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.4)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -320,13 +360,13 @@ func command_fish() -> void:
 	fish_point = global_position
 	carry_res = EILibrary.ResourceKind.FOOD
 	state = State.FISH
-	_show_fish_bubble(true)
+	_update_fish_indicator()
 
 
 func stop_fishing() -> void:
 	if state == State.FISH or state == State.RETURN:
 		state = State.IDLE
-		_show_fish_bubble(false)
+		_update_fish_indicator()
 
 
 func is_fishing() -> bool:
@@ -347,6 +387,8 @@ func set_selected(v: bool) -> void:
 	selected = v
 	if _select_ring != null:
 		_select_ring.visible = v and not garrisoned
+	# A selected light boat previews its fishing patch with the outline ring (hidden again when deselected).
+	_update_fish_indicator()
 
 
 func is_alive() -> bool:
@@ -624,7 +666,8 @@ func _tick_return(delta: float) -> void:
 		state = State.GATHER
 		return
 	var camp_pos: Vector3 = camp.global_position
-	if global_position.distance_to(camp_pos) > 1.6:
+	# Stop at the camp's outer border so the worker drops off at the edge instead of walking into it.
+	if global_position.distance_to(camp_pos) > camp.interaction_radius():
 		_move_toward(camp_pos, delta)
 		return
 	# Deposit.
@@ -666,7 +709,12 @@ func _tick_attack(delta: float) -> void:
 		return
 	var tpos: Vector3 = combat_target.global_position
 	var dist: float = global_position.distance_to(tpos)
-	if dist > attack_range:
+	# Against a building, stop at its outer border (so melee units don't clip toward the centre); a
+	# ranged unit already standing beyond that border keeps its full range.
+	var stop_dist: float = attack_range
+	if combat_target is EIBuilding:
+		stop_dist = maxf(attack_range, combat_target.interaction_radius())
+	if dist > stop_dist:
 		_move_toward(tpos, delta)
 		return
 	# In range — face and fire on cooldown.
@@ -719,7 +767,8 @@ func _tick_build(delta: float) -> void:
 		return
 	var bpos: Vector3 = b.global_position
 	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
-	if dist > b.def.footprint + 1.0:
+	# Work from the outer border (interaction_radius == footprint + pad) rather than clipping inside.
+	if dist > b.interaction_radius():
 		_move_toward(bpos, delta)
 		return
 	if b.under_construction:
@@ -775,6 +824,8 @@ func _tick_ship(delta: float) -> void:
 		_:
 			pass
 	_stick_to_water()
+	# Keep the fishing disc/ring in sync with the live state + selection (e.g. a move order ends fishing).
+	_update_fish_indicator()
 
 
 ## One base shot per fire_window plus one extra per garrisoned unit → (1 + hosted) shots/fire_window.
@@ -809,7 +860,7 @@ func _fire_ship_projectile() -> bool:
 func _tick_fish(delta: float) -> void:
 	if ship_def == null or not ship_def.can_fish:
 		state = State.IDLE
-		_show_fish_bubble(false)
+		_update_fish_indicator()
 		return
 	var to_spot := Vector3(fish_point.x - global_position.x, 0.0, fish_point.z - global_position.z)
 	if to_spot.length() > 1.2:
