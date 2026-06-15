@@ -16,16 +16,26 @@ extends Node3D
 ## roughly this height while mounted.
 const BACK_HEIGHT: float = 1.45
 
+## Gait speeds (world units/sec) the shared HumanoidAnimator is tuned to: a riderless stroll
+## (move_speed 2.0) reads as Walk, a ridden canter/gallop (≈2–3× the player's 5.0) reads as Gallop.
+const WALK_NOMINAL: float = 2.5
+const GALLOP_NOMINAL: float = 12.0
+
 var _mounted: bool = false
 var _player: Node3D = null              # the player while in range / riding
 var _wander: WanderMover = null
 var _prompt: Label3D = null
+## Animator driving the GLB rig's Idle / Walk / Gallop (null when the primitive fallback is used —
+## it has no baked clips). Fed the horse's measured planar speed each physics frame.
+var _animator: HumanoidAnimator = null
+var _last_pos: Vector3 = Vector3.ZERO
+var _has_last: bool = false
 
 
 func _ready() -> void:
 	add_to_group(ProfilerGroups.NPCS)
 	add_to_group("horse")
-	_build_model()
+	_setup_model()
 	_build_prompt()
 	_build_interaction_area()
 	# Riderless wandering — a touch faster and roaming a bit wider than a strolling villager.
@@ -36,7 +46,34 @@ func _ready() -> void:
 	add_child(_wander)
 
 
+## Drives the GLB rig from the horse's ACTUAL planar speed (its world-position delta), so it walks
+## while wandering and gallops while being ridden at speed, regardless of which system moves it.
+## No-op on the primitive fallback (no animator).
+func _physics_process(delta: float) -> void:
+	if _animator == null or delta <= 0.0:
+		return
+	var p: Vector3 = global_position
+	var speed: float = 0.0
+	if _has_last:
+		speed = Vector2(p.x - _last_pos.x, p.z - _last_pos.z).length() / delta
+	_last_pos = p
+	_has_last = true
+	_animator.tick(speed, true, 0.0, delta)
+
+
 # ── Construction ───────────────────────────────────────────────────────────────
+
+## Resolves the horse's visual: the GLB "Model" dressed on by ModelMeshBuilder (HorseWhite or
+## HorseBrown, chosen by the spawner / dev-menu entry), animated via the shared quadruped gait. Falls
+## back to the primitive capsule body when no GLB was dressed, which has no AnimationPlayer and so
+## stays unanimated — the same GLB-or-placeholder philosophy as the player avatar and props.
+func _setup_model() -> void:
+	var model: Node3D = get_node_or_null("Model") as Node3D
+	if model == null:
+		_build_model()
+		return
+	_animator = Creature.attach_gait(model, WALK_NOMINAL, GALLOP_NOMINAL)
+
 
 func _build_model() -> void:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
@@ -187,12 +224,15 @@ func on_dismounted() -> void:
 ## Seats the (ridden) horse on the ground under the rider, facing the rider's heading. Called each
 ## physics frame by the PlayerController while mounted.
 ##
-## The model is built with its head toward -Z (its natural "forward"), but the rider faces +Z while
-## seated, so a ridden horse is turned 180° from the rider's heading to keep it galloping head-first
-## in the direction of travel rather than backing along.
+## The GLB rig is dressed with a 180° model_yaw (see SceneAssetRegistry) so its head leads the node's
+## +Z — the direction WanderMover steers it while riderless. That same +Z lead means a ridden horse
+## faces the rider's heading directly (no extra half-turn), which is the SAME world orientation the
+## old primitive (head toward -Z, turned 180°) produced — so riding is unchanged. NOTE: this pairs
+## with model_yaw=180; if the animal rig turns out to face +Z in-editor, flip BOTH (model_yaw→0 here
+## restore `+ PI`).
 func set_ridden_transform(ground_pos: Vector3, yaw: float) -> void:
 	global_position = ground_pos
-	rotation.y = yaw + PI
+	rotation.y = yaw
 
 
 ## Reparents to `new_parent`, preserving the world transform. No-op when already there or invalid.

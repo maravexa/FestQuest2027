@@ -102,10 +102,12 @@ const TERRAIN_MATERIAL: Material = preload("res://ff27/materials/toon_terrain.tr
 const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
 const VINE_LINK_SCENE: PackedScene = preload("res://ff27/scenes/props/vine_link.tscn")
 const NPC_SCENE: PackedScene = preload("res://ff27/scenes/npc/npc.tscn")
-const HORSE_SCENE: PackedScene = preload("res://ff27/scenes/npc/horse.tscn")
+# Horses + wildlife are instantiated by catalogue id through _instantiate_creature (dressed GLBs),
+# not preloaded here.
 
-## Ambient creatures (wandering NPCs + horses) are scattered into every chunk, so the endless map
-## is populated in all biomes. Kept sparse and bounded per chunk (few instances, distance-culled).
+## Ambient creatures (wandering NPCs, horses + biome wildlife) are scattered into every chunk, so
+## the endless map is populated in all biomes. Kept sparse and bounded per chunk (few instances,
+## distance-culled).
 ## Biome structures (landmark buildings) — at most one spawns at each road waypoint that rolls one
 ## (RoadNetwork.structure_in_region), so they land in their own biome and the road web that links
 ## waypoints runs between them as roads. Scaled up to read as a landmark and culled at a longer
@@ -118,6 +120,10 @@ const STRUCTURE_CULL_MULT: float = 2.2       # landmarks stay visible further ou
 const CREATURE_MARGIN: float = 16.0           # keep creatures clear of the chunk edge
 const MAX_NPCS_PER_CHUNK: int = 2
 const HORSE_CHANCE: float = 0.3               # at most one horse per chunk, this often
+## Wildlife (deer/fox/stag/wolf) only spawns where the chunk's biome carries a creature spawn table
+## (Highlands / Meadow). Bounded per chunk and distance-culled, like the other ambient creatures.
+const MAX_WILDLIFE_PER_CHUNK: int = 2
+const WILDLIFE_CHANCE: float = 0.5
 const CREATURE_ATTEMPTS: int = 8
 ## A candidate spot is "flat enough to traverse" when the ground over this sample step rises/falls
 ## by less than FLAT_MAX_RISE — so creatures spawn on walkable plains, not cliffs.
@@ -963,30 +969,39 @@ func _build_structures(chunk: Node3D, coords: Vector2i) -> void:
 			chunk.add_child(inst)
 
 
-# ── Ambient creatures (wandering NPCs + horses, all biomes) ────────────────────────
+# ── Ambient creatures (wandering NPCs, horses + biome wildlife) ────────────────────
 
 ## Scatters a few wandering creatures into the chunk on flat, traversable, dry ground (off roads),
 ## so the endless world is populated across every biome. Deterministic per chunk; bounded to a
-## couple of NPCs and at most one horse. Creatures are children of the chunk, so they're freed when
-## it unloads (a ridden horse reparents itself onto the shell first, so a ride out of the chunk is
-## safe). Done inline (not amortised) since it's only a handful of instances per chunk.
+## couple of NPCs, at most one horse, and a little biome-gated wildlife (deer/fox/stag/wolf in
+## Highlands / Meadow). Creatures are children of the chunk, so they're freed when it unloads (a
+## ridden horse reparents itself onto the shell first, so a ride out of the chunk is safe). Done
+## inline (not amortised) since it's only a handful of instances per chunk.
 func _build_creatures(chunk: Node3D, coords: Vector2i) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = (seed_value * 2654435761) ^ (coords.x * 40503) ^ (coords.y * 1073676287)
 	var origin_x: float = float(coords.x) * CHUNK_SIZE
 	var origin_z: float = float(coords.y) * CHUNK_SIZE
 	var table: Array = NPCData.path_table()
+	var creature_tables: Dictionary = ZoneData.creature_spawn_tables()
 	var npcs: int = 0
 	var horse_placed: bool = false
+	var wildlife: int = 0
 	for _i in range(CREATURE_ATTEMPTS):
-		if npcs >= MAX_NPCS_PER_CHUNK and horse_placed:
+		if npcs >= MAX_NPCS_PER_CHUNK and horse_placed and wildlife >= MAX_WILDLIFE_PER_CHUNK:
 			break
 		var x: float = origin_x + rng.randf_range(CREATURE_MARGIN, CHUNK_SIZE - CREATURE_MARGIN)
 		var z: float = origin_z + rng.randf_range(CREATURE_MARGIN, CHUNK_SIZE - CREATURE_MARGIN)
 		if not _is_flat_traversable(x, z):
 			continue
 		var pos: Vector3 = Vector3(x, BiomeMap.height_at(seed_value, x, z), z)
-		if not horse_placed and rng.randf() < HORSE_CHANCE:
+		# Wildlife belongs to specific biomes (Highlands / Meadow): roll it first where the biome
+		# under the spot carries a creature table, so those biomes read as alive with animals.
+		var biome_table: Array = creature_tables.get(BiomeMap.biome_at(seed_value, x, z), [])
+		if wildlife < MAX_WILDLIFE_PER_CHUNK and not biome_table.is_empty() and rng.randf() < WILDLIFE_CHANCE:
+			_spawn_creature(chunk, pos, rng, biome_table[rng.randi() % biome_table.size()])
+			wildlife += 1
+		elif not horse_placed and rng.randf() < HORSE_CHANCE:
 			_spawn_horse(chunk, pos, rng)
 			horse_placed = true
 		elif npcs < MAX_NPCS_PER_CHUNK and not table.is_empty():
@@ -1012,7 +1027,9 @@ func _is_flat_traversable(x: float, z: float) -> bool:
 
 
 func _spawn_horse(chunk: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
-	var horse: Node3D = HORSE_SCENE.instantiate() as Node3D
+	# 50/50 white / brown — the two new horse GLB models, dressed via the shared "model" seam.
+	var horse_id: StringName = &"creature_horse_white" if rng.randf() < 0.5 else &"creature_horse_brown"
+	var horse: Node3D = _instantiate_creature(horse_id)
 	if horse == null:
 		return
 	horse.position = pos
@@ -1020,6 +1037,39 @@ func _spawn_horse(chunk: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> vo
 	chunk.add_child(horse)
 	WorldBuilder.apply_distance_culling(horse, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
 	VideoSettings.apply_object_shadows_to(horse)
+
+
+## Spawns one wandering, animated wildlife creature (deer/fox/stag/wolf) of the given catalogue id,
+## dressed + animated like the dev-menu placements. Child of the chunk (freed on unload), like the
+## NPCs and horses.
+func _spawn_creature(chunk: Node3D, pos: Vector3, rng: RandomNumberGenerator, asset_id: StringName) -> void:
+	var creature: Node3D = _instantiate_creature(asset_id)
+	if creature == null:
+		return
+	creature.position = pos
+	creature.rotation.y = rng.randf() * TAU
+	chunk.add_child(creature)
+	WorldBuilder.apply_distance_culling(creature, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(creature)
+
+
+## Instantiates a creature/horse catalogue asset and dresses its GLB through the shared "model" seam
+## (ModelMeshBuilder), so the streamed animal shows + animates the same art as the dev-menu
+## placements. Returns null on a bad id / unloadable scene. The Creature / Horse script is kept, so
+## _ready finds the dressed "Model" and animates it.
+func _instantiate_creature(asset_id: StringName) -> Node3D:
+	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
+	if entry.is_empty() or not entry.has("scene"):
+		return null
+	var scene: PackedScene = _load_scene(String(entry.scene))
+	if scene == null:
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0))
+	ModelMeshBuilder.dress(inst, entry)
+	return inst
 
 
 ## Spawns and configures one wandering villager from a path-table entry (id/name/guild/barks). Props

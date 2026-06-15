@@ -47,6 +47,10 @@ const CATEGORY_NPC: StringName = &"npc"
 const CATEGORY_FUNCTIONAL: StringName = &"functional"
 ## The harvest tools (axe / pickaxe) file under their own "Harvest" tab.
 const CATEGORY_HARVEST: StringName = &"harvest_tab"
+## Animated four-legged creatures (Quaternius "Ultimate Animated Animals"). Placed like NPCs — they
+## KEEP their Creature / Horse script so the dressed GLB wanders and animates (Idle/Walk/Gallop), and
+## file under the dev menu's "Creatures" tab.
+const CATEGORY_CREATURE: StringName = &"creature"
 
 ## Objects-tab subtypes: which labelled section of the "Objects" tab an entry files
 ## under. Like `category` the grouping is purely presentational — entries without a
@@ -501,6 +505,20 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"npc_gourmet", "name": "Gourmet Cook", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": CATEGORY_NPC, "guild": ZoneData.Guild.GOURMET_GUILD, "barks": ["Hungry? Everyone looks hungry to me.", "Cooking is alchemy.", "The secret ingredient is always love."]},
 	{"id": &"npc_bard", "name": "Bard", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": CATEGORY_NPC, "guild": ZoneData.Guild.BARDS_COLLEGE, "barks": ["Every guild has a story.", "I'm composing a ballad — care to hear it?", "The show opens at dusk."]},
 	{"id": &"npc_shadow", "name": "Shadow Agent", "scene": "res://ff27/scenes/npc/npc.tscn", "scale": 1.0, "category": CATEGORY_NPC, "guild": ZoneData.Guild.SHADOW_LEGION, "barks": ["The Shadow Legion sees everything.", "You didn't see me.", "..."]},
+
+	# ── Creatures (Quaternius "Ultimate Animated Animals") ───────────────────────
+	# Each dresses its GLB via the shared "model" seam, so the palette thumbnail/ghost, dev-menu
+	# placement and the world spawners all show + animate the same art. model_yaw=180 turns the rig
+	# to lead with the node's +Z (the way WanderMover steers it), keeping it head-first; this wants an
+	# in-editor confirm (see horse.gd's set_ridden_transform). model_height fits each animal's standing
+	# height (first-pass values — eyeball-tune in editor). Wildlife uses creature.tscn (Creature); the
+	# rideable horses keep horse.tscn (Horse) and ship as two colours for the 50/50 overworld split.
+	{"id": &"creature_deer", "name": "Deer", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Deer.glb", "model_height": 1.7, "model_yaw": 180.0},
+	{"id": &"creature_fox", "name": "Fox", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Fox.glb", "model_height": 0.6, "model_yaw": 180.0},
+	{"id": &"creature_stag", "name": "Stag", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Stag.glb", "model_height": 2.0, "model_yaw": 180.0},
+	{"id": &"creature_wolf", "name": "Wolf", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Wolf.glb", "model_height": 0.9, "model_yaw": 180.0},
+	{"id": &"creature_horse_white", "name": "Horse (White)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseWhite.glb", "model_height": 2.4, "model_yaw": 180.0},
+	{"id": &"creature_horse_brown", "name": "Horse (Brown)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseBrown.glb", "model_height": 2.4, "model_yaw": 180.0},
 ]
 
 

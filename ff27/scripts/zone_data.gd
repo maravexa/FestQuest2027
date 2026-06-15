@@ -263,6 +263,23 @@ static func mushroom_spawn_tables() -> Dictionary:
 		return def.mushroom_spawn_tables
 	return MUSHROOM_SPAWN_TABLES
 
+# ── Creature spawn tables ───────────────────────────────────────────────────────
+# Which ambient wildlife (SceneAssetRegistry creature ids) may spawn in each territory. Consumed by
+# WorldBuilder (festival map, per-cell) and ChunkManager (infinite map, per-biome) to scatter a few
+# wandering, animated animals that each pick a species from the owning territory's list here. Horses
+# spawn separately (all biomes, 50/50 white/brown — see those spawners), so they are NOT listed
+# here. A territory absent from this table grows no wildlife. Asset ids must exist in
+# SceneAssetRegistry.ASSETS (category CATEGORY_CREATURE).
+const CREATURE_SPAWN_TABLES: Dictionary = {
+	Territory.TRASHFIGHTER_HIGHLANDS: [&"creature_deer", &"creature_fox", &"creature_stag", &"creature_wolf"],
+	Territory.MEADOW: [&"creature_deer", &"creature_fox", &"creature_stag", &"creature_wolf"],
+}
+
+## The wildlife creature spawn tables (Territory -> Array[StringName] of creature asset ids). A thin
+## accessor mirroring mushroom_spawn_tables() so the spawners read creature tables the same way.
+static func creature_spawn_tables() -> Dictionary:
+	return CREATURE_SPAWN_TABLES
+
 
 ## The vegetation table (Array[StringName] of asset ids) for the territory owning `pos`.
 ## Empty when out of bounds or the owning territory has no vegetation.

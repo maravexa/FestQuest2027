@@ -183,6 +183,7 @@ func _build_world() -> void:
 			return
 		_build_npcs()
 		_build_horses()
+		_build_creatures()
 		_build_mushrooms()
 		_build_shopkeepers()
 		_build_terminals()
@@ -1384,7 +1385,6 @@ func _build_npcs() -> void:
 ## anchoring here. Added before _stamp_world_objects so it gets a stable world id (deletable/saved
 ## like other scenery). Anchored AFTER add_child so its just-built mesh bounds are seated correctly.
 func _build_horses() -> void:
-	var scene: PackedScene = preload("res://ff27/scenes/npc/horse.tscn")
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 91237
 	var cells: Array = ZoneData.cells().keys()
@@ -1399,7 +1399,9 @@ func _build_horses() -> void:
 		var pos: Vector3 = center + Vector3(rng.randf_range(-12.0, 12.0), 0.0, rng.randf_range(-12.0, 12.0))
 		if _is_on_path_corridor(pos):
 			continue
-		var horse: Node3D = scene.instantiate() as Node3D
+		# 50/50 white / brown — the two new horse GLB models, dressed via the shared "model" seam.
+		var horse_id: StringName = &"creature_horse_white" if rng.randf() < 0.5 else &"creature_horse_brown"
+		var horse: Node3D = _instantiate_creature(horse_id)
 		if horse == null:
 			continue
 		horse.rotation.y = rng.randf() * TAU
@@ -1408,6 +1410,79 @@ func _build_horses() -> void:
 		horse.add_to_group(ProfilerGroups.NPCS)
 		VideoSettings.apply_object_shadows_to(horse)
 		count += 1
+
+
+# ── Wildlife creatures ───────────────────────────────────────────────────────────
+#
+# A few wandering, animated animals (deer/fox/stag/wolf) are scattered into each cell whose biome
+# carries a creature spawn table (ZoneData.CREATURE_SPAWN_TABLES — Highlands on the festival map;
+# Meadow exists only on the painted/infinite map, handled by ChunkManager). Each picks its species
+# from the owning territory's table and is dressed + animated exactly like a dev-menu placement.
+# Horses are spawned separately (_build_horses, all biomes, 50/50 colour).
+
+## Scatters wildlife into the qualifying cells. Deterministic via a dedicated seed and sorted cell
+## order, bounded per cell, off path corridors — mirroring _build_horses / _build_mushrooms.
+func _build_creatures() -> void:
+	var tables: Dictionary = ZoneData.creature_spawn_tables()
+	if tables.is_empty():
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 53113
+	var cell_ids: Array = ZoneData.cells().keys()
+	cell_ids.sort()
+	for cell_id: int in cell_ids:
+		var territory: int = ZoneData.cells()[cell_id].territory
+		var table: Array = tables.get(territory, [])
+		if table.is_empty():
+			continue
+		var n: int = rng.randi_range(2, 3)
+		for _i in range(n):
+			var asset_id: StringName = table[rng.randi() % table.size()]
+			var creature: Node3D = _instantiate_creature(asset_id)
+			if creature == null:
+				continue
+			creature.rotation.y = rng.randf() * TAU
+			add_child(creature)
+			_anchor_to_ground(creature, _pick_creature_position(cell_id, rng))
+			creature.add_to_group(ProfilerGroups.NPCS)
+			# Animated GLBs are heavier than primitives — cull distant ones into the fog like the
+			# scattered scenery and the infinite-map creatures.
+			apply_distance_culling(creature, NPC_VISIBILITY_RANGE, VEG_VISIBILITY_MARGIN)
+			VideoSettings.apply_object_shadows_to(creature)
+
+
+## A random in-cell spot for a creature, avoiding path corridors (falls back to the cell centre).
+## Y is left at 0 — _anchor_to_ground seats it on the terrain. Mirrors _pick_mushroom_position.
+func _pick_creature_position(cell_id: int, rng: RandomNumberGenerator) -> Vector3:
+	var center: Vector3 = ZoneData.get_cell_center(cell_id)
+	var half: float = 16.0 * ZoneData.WORLD_SCALE
+	for _i in range(24):
+		var dx: float = rng.randf_range(-half, half)
+		var dz: float = rng.randf_range(-half, half)
+		var candidate: Vector3 = Vector3(center.x + dx, 0.0, center.z + dz)
+		if not _is_on_path_corridor(candidate):
+			return candidate
+	return Vector3(center.x, 0.0, center.z)
+
+
+## Instantiates a creature/horse catalogue asset and dresses its GLB through the shared "model" seam
+## (ModelMeshBuilder), so the spawned animal shows + animates the same art as the dev-menu placements
+## and the palette preview. Returns null on a bad id / unloadable scene. The Creature / Horse script
+## is kept (the scene carries it), so _ready finds the dressed "Model" and animates it.
+func _instantiate_creature(asset_id: StringName) -> Node3D:
+	var entry: Dictionary = SceneAssetRegistry.get_entry(asset_id)
+	if entry.is_empty() or not entry.has("scene"):
+		push_warning("WorldBuilder: creature asset '%s' has no scene" % String(asset_id))
+		return null
+	var scene: PackedScene = _veg_load(String(entry.scene))
+	if scene == null:
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0))
+	ModelMeshBuilder.dress(inst, entry)
+	return inst
 
 
 # ── Shopkeepers ───────────────────────────────────────────────────────────────
