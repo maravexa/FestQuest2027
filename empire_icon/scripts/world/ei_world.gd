@@ -17,6 +17,10 @@ var half_size: float = 60.0
 var player_faction: int = Constants.GuildFaction.IMPERIAL_LEGION
 var enemy_faction: int = Constants.GuildFaction.SHADOW_LEGION
 
+## Clear gap (world units) required between a new building's footprint and any existing building's,
+## so structures keep breathing room instead of stacking flush. The placement ghost shows it as a ring.
+const PLACEMENT_BUFFER: float = 2.0
+
 ## Sight radii (world units) that reveal fog of war around friendly things.
 const VISION_UNIT: float = 22.0
 const VISION_HERO: float = 26.0
@@ -86,7 +90,14 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	# Bases on land near opposite corners (scan inward to the coast on islands).
 	var p_hq := _terrain.nearest_land(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72))
 	var e_hq := _terrain.nearest_land(Vector3(half_size * 0.72, 0.0, half_size * 0.72))
-	_scatter_resources(map, [p_hq, e_hq])
+
+	# Plan the resource scatter on a background thread (pure terrain reads + RNG → plain data), then
+	# instantiate the nodes on the main thread spread across frames. Node creation MUST happen on the
+	# main thread (Godot's scene tree is not thread-safe), so the heavy part is amortized behind the
+	# loading veil — whose spinner keeps animating because we yield each batch — exactly like the FF27
+	# overworld defers a finite map's WorldBuilder pass across frames.
+	var plan: Array = await _plan_scatter_threaded(map, [p_hq, e_hq])
+	await _instantiate_scatter(plan)
 
 	_setup_faction(player_faction, true, hero_deck, p_hq)
 	_setup_faction(enemy_faction, false, [], e_hq)
@@ -137,40 +148,88 @@ func _build_environment() -> void:
 	add_child(env)
 
 
-## Scatter the four resource kinds on LAND only, away from the two base sites:
-##   • Trees (wood)  — a very dense forest (each tree worth only 30–50 wood).
-##   • Bushes (food) — scattered, low-coast biased.
-##   • Stone / metal — random-sized clusters (1–20 rocks each, 60–80 per rock).
-func _scatter_resources(map: Dictionary, avoid: Array) -> void:
-	_scatter_scattered(EILibrary.ResourceKind.WOOD, int(map.get("tree_count", 12000)), avoid, -1.0)
-	_scatter_scattered(EILibrary.ResourceKind.FOOD, int(map.get("food_count", 1000)), avoid, 2.5)
-	_scatter_clusters(EILibrary.ResourceKind.STONE, int(map.get("stone_clusters", 48)), avoid)
-	_scatter_clusters(EILibrary.ResourceKind.METAL, int(map.get("metal_clusters", 32)), avoid)
+## Nodes instantiated per yielded batch during the scatter build (keeps each frame cheap so the
+## loading veil stays smooth).
+const SCATTER_BATCH: int = 80
+## Holds the thread's scatter plan until the main thread consumes it (synchronised by the task
+## completion check + wait_for_task_completion, so no lock is needed).
+var _scatter_plan: Array = []
 
 
-## Scatter `count` single nodes of `res` on land away from the bases. max_height < 0 = any elevation;
-## otherwise the node is rejected above that height (keeps food on the low coast).
-func _scatter_scattered(res: int, count: int, avoid: Array, max_height: float) -> void:
+## Plans the whole resource scatter on a WorkerThreadPool task, yielding frames until it finishes so
+## the loading veil animates. The task only reads the (already-baked) terrain grid + a local RNG and
+## builds plain data, so it never touches the scene tree. Returns the plan: Array of
+## {res, x, z, amount, visual}.
+func _plan_scatter_threaded(map: Dictionary, avoid: Array) -> Array:
+	_scatter_plan = []
+	var task_id: int = WorkerThreadPool.add_task(func() -> void:
+		_scatter_plan = _plan_scatter(map, avoid))
+	while not WorkerThreadPool.is_task_completed(task_id):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task_id)
+	return _scatter_plan
+
+
+## Build the scatter plan (thread-safe — no scene access). Trees and food scatter in GROVES with open
+## ground between them (so the map reads as forests/meadows with clearings, not a uniform fill);
+## stone/metal scatter in tight clusters. Each entry carries its rolled yield + biome visual config.
+func _plan_scatter(map: Dictionary, avoid: Array) -> Array:
+	var plan: Array = []
+	_plan_groves(plan, EILibrary.ResourceKind.WOOD, int(map.get("tree_count", 1500)), avoid, -1.0, 10.0, 40)
+	_plan_groves(plan, EILibrary.ResourceKind.FOOD, int(map.get("food_count", 260)), avoid, 2.5, 6.0, 18)
+	_plan_clusters(plan, EILibrary.ResourceKind.STONE, int(map.get("stone_clusters", 14)), avoid)
+	_plan_clusters(plan, EILibrary.ResourceKind.METAL, int(map.get("metal_clusters", 10)), avoid)
+	return plan
+
+
+## Plan `total` nodes of `res` distributed across spaced-out groves (so open "fields" of bare ground
+## remain between them). grove_radius is each grove's spread; per_grove the target nodes per grove.
+## max_height < 0 = any elevation; otherwise nodes above that height are skipped (keeps food coastal).
+func _plan_groves(plan: Array, res: int, total: int, avoid: Array, max_height: float,
+		grove_radius: float, per_grove: int) -> void:
+	if total <= 0:
+		return
+	var grove_count: int = maxi(1, int(ceil(float(total) / float(maxi(per_grove, 1)))))
+	# Pick spaced grove centres on land; the min-spacing leaves clearings between groves.
+	var centers: Array = []
+	var c_attempts: int = 0
+	var max_c_attempts: int = grove_count * 50
+	while centers.size() < grove_count and c_attempts < max_c_attempts:
+		c_attempts += 1
+		var cx: float = _rng.randf_range(-half_size, half_size)
+		var cz: float = _rng.randf_range(-half_size, half_size)
+		if not _terrain.is_land(cx, cz) or _too_close(cx, cz, avoid, 14.0):
+			continue
+		if _too_close(cx, cz, centers, grove_radius * 2.4):
+			continue
+		centers.append(Vector3(cx, 0.0, cz))
+	if centers.is_empty():
+		return
+	var per: int = maxi(1, int(round(float(total) / float(centers.size()))))
 	var placed: int = 0
-	var attempts: int = 0
-	var max_attempts: int = count * 4
-	while placed < count and attempts < max_attempts:
-		attempts += 1
-		var x: float = _rng.randf_range(-half_size, half_size)
-		var z: float = _rng.randf_range(-half_size, half_size)
-		if not _terrain.is_land(x, z):
-			continue
-		if max_height >= 0.0 and _terrain.height_at(x, z) > max_height:
-			continue
-		if _too_close(x, z, avoid, 12.0):
-			continue
-		_spawn_resource_node(res, Vector3(x, 0.0, z))
-		placed += 1
+	for c in centers:
+		var made: int = 0
+		var attempts: int = 0
+		var max_attempts: int = per * 6
+		while made < per and placed < total and attempts < max_attempts:
+			attempts += 1
+			var ang: float = _rng.randf() * TAU
+			var rr: float = sqrt(_rng.randf()) * grove_radius
+			var x: float = c.x + cos(ang) * rr
+			var z: float = c.z + sin(ang) * rr
+			if absf(x) > half_size or absf(z) > half_size or not _terrain.is_land(x, z):
+				continue
+			if max_height >= 0.0 and _terrain.height_at(x, z) > max_height:
+				continue
+			if _too_close(x, z, avoid, 9.0):
+				continue
+			plan.append(_plan_entry(res, x, z))
+			made += 1
+			placed += 1
 
 
-## Scatter `cluster_count` clusters of `res`; each cluster is CLUSTER_MIN..MAX rocks packed around a
-## center (high-ground biased). Metal rocks each pick a random ore variant.
-func _scatter_clusters(res: int, cluster_count: int, avoid: Array) -> void:
+## Plan `cluster_count` tight clusters of `res` (CLUSTER_MIN..MAX nodes each), away from the bases.
+func _plan_clusters(plan: Array, res: int, cluster_count: int, avoid: Array) -> void:
 	var made: int = 0
 	var attempts: int = 0
 	var max_attempts: int = cluster_count * 30
@@ -188,8 +247,19 @@ func _scatter_clusters(res: int, cluster_count: int, avoid: Array) -> void:
 			var rx: float = cx + cos(ang) * rr
 			var rz: float = cz + sin(ang) * rr
 			if _terrain.is_land(rx, rz):
-				_spawn_resource_node(res, Vector3(rx, 0.0, rz))
+				plan.append(_plan_entry(res, rx, rz))
 		made += 1
+
+
+## One scatter-plan entry: position + rolled yield + biome visual config (all thread-safe data).
+func _plan_entry(res: int, x: float, z: float) -> Dictionary:
+	return {
+		"res": res,
+		"x": x,
+		"z": z,
+		"amount": EILibrary.roll_node_amount(res, _rng),
+		"visual": EILibrary.resource_visual(_map_type, res, _rng),
+	}
 
 
 func _too_close(x: float, z: float, avoid: Array, min_dist: float) -> bool:
@@ -199,13 +269,26 @@ func _too_close(x: float, z: float, avoid: Array, min_dist: float) -> bool:
 	return false
 
 
-func _spawn_resource_node(res: int, pos: Vector3) -> void:
+## Instantiate the planned scatter on the main thread, yielding a frame every SCATTER_BATCH nodes so
+## the loading veil's spinner keeps animating instead of freezing during the multi-thousand-node build.
+func _instantiate_scatter(plan: Array) -> void:
+	var i: int = 0
+	for entry: Dictionary in plan:
+		_instantiate_node(entry)
+		i += 1
+		if i % SCATTER_BATCH == 0:
+			await get_tree().process_frame
+
+
+## Create one resource node from a plan entry (main thread only — touches the scene tree).
+func _instantiate_node(entry: Dictionary) -> void:
+	var res: int = int(entry["res"])
+	var x: float = float(entry["x"])
+	var z: float = float(entry["z"])
 	var node := EIResourceNode.new()
 	_content_root.add_child(node)
-	node.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
-	# Lightweight tree (wood) or real prop (bush/rock/ore), with a rolled per-node yield.
-	var visual: Dictionary = EILibrary.resource_visual(_map_type, res, _rng)
-	node.setup(res, EILibrary.roll_node_amount(res, _rng), visual)
+	node.global_position = Vector3(x, get_height_at(x, z), z)
+	node.setup(res, int(entry["amount"]), entry["visual"])
 	var is_blocker: bool = res == EILibrary.ResourceKind.STONE or res == EILibrary.ResourceKind.METAL
 	var cell: Vector2i = _cell_of(node.global_position)
 	node.tree_exited.connect(func():
@@ -266,10 +349,13 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 	var hq := place_building(EILibrary.building_def(&"command_center"), guild, is_player, hq_pos, true)
 	fs.hq = hq
 
-	# A starting (level-1) barracks inland from the HQ — fighters are summoned here, not at the HQ.
-	var to_hub := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
-	to_hub = to_hub.normalized() if to_hub.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
-	place_building(EILibrary.building_def(&"barracks"), guild, is_player, hq_pos + to_hub * 8.0, true)
+	# The player starts with ONLY the command center — build your own barracks (it's in the build bar)
+	# to train fighters. The AI still gets a free starting barracks so it can field an army (it does
+	# not yet build its own).
+	if not is_player:
+		var to_hub := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
+		to_hub = to_hub.normalized() if to_hub.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
+		place_building(EILibrary.building_def(&"barracks"), guild, is_player, hq_pos + to_hub * 8.0, true)
 
 	# Wire civ-tier listeners: each level-up unlocks two god abilities + summons a hero.
 	fs.civ.levelup_finished.connect(func(tier: int):
@@ -360,7 +446,9 @@ func placement_reason(pos: Vector3, footprint: float) -> String:
 	for b in _buildings:
 		if not is_instance_valid(b):
 			continue
-		if b.global_position.distance_to(pos) < (footprint + b.def.footprint):
+		# Require a clear BUFFER beyond the two footprints so buildings never sit flush against each
+		# other (the placement ghost draws this radius as a ring — see EIPlacement).
+		if b.global_position.distance_to(pos) < (footprint + b.def.footprint + PLACEMENT_BUFFER):
 			return "Too close to a building"
 	# Only rock/ore clusters block (trees/bushes under the footprint are cleared on placement).
 	for n in _blocking_nodes:
@@ -518,6 +606,18 @@ func get_combat_units(faction: int) -> Array:
 	var out: Array = []
 	for u in _units:
 		if is_instance_valid(u) and u.is_alive() and u.faction == faction and u.role != EIUnit.Role.VILLAGER:
+			out.append(u)
+	return out
+
+
+## Idle villagers owned by `faction` (not gathering / building / moving / garrisoned) — for the HUD's
+## Idle Villager button, which jumps the camera+selection to one so the player can put it to work.
+func get_idle_villagers(faction: int) -> Array:
+	var out: Array = []
+	for u in _units:
+		if not is_instance_valid(u) or not u.is_alive() or u.faction != faction:
+			continue
+		if u.role == EIUnit.Role.VILLAGER and not u.garrisoned and u.state == EIUnit.State.IDLE:
 			out.append(u)
 	return out
 

@@ -63,6 +63,48 @@ func _build_visual() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_tree_visual() -> void:
+	# Prefer the real Quaternius tree model; fall back to the built trunk+foliage if it won't load.
+	if _build_tree_model_visual():
+		return
+	_build_fallback_tree_visual()
+
+
+## Instantiate the biome's real tree GLB, scaled by the node's wood yield, distance-culled.
+## Returns false (→ fallback built tree) if no scene is configured or it can't be loaded.
+func _build_tree_model_visual() -> bool:
+	var scene_path: String = String(_visual_cfg.get("tree_scene", ""))
+	if scene_path.is_empty():
+		return false
+	var packed: PackedScene = load(scene_path) as PackedScene
+	if packed == null:
+		return false
+	var inst: Node3D = packed.instantiate() as Node3D
+	if inst == null:
+		return false
+	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
+	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
+		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
+	inst.scale = Vector3.ONE * lerpf(0.85, 1.5, t)
+	inst.rotation.y = randf() * TAU
+	add_child(inst)
+	_apply_tree_culling(inst)
+	_model = inst
+	return true
+
+
+## Distance-cull every GeometryInstance3D under a tree model so distant trees don't draw (the many
+## trees per map would otherwise blow the draw-call budget).
+func _apply_tree_culling(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).visibility_range_end = TREE_CULL_DISTANCE
+		(node as GeometryInstance3D).visibility_range_end_margin = 8.0
+	for child: Node in node.get_children():
+		_apply_tree_culling(child)
+
+
+## The original lightweight built tree (trunk + foliage), kept as a graceful fallback when the GLB
+## model is unavailable (e.g. ff27/ removed). Uses shared cached meshes so it stays cheap en masse.
+func _build_fallback_tree_visual() -> void:
 	var root := Node3D.new()
 	var trunk := MeshInstance3D.new()
 	trunk.mesh = _shared_trunk_mesh()

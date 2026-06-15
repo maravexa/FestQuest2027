@@ -145,8 +145,8 @@ func command_move(pos: Vector3) -> void:
 
 
 func command_gather(node) -> void:
-	if role != Role.VILLAGER or node == null:
-		command_move(node.global_position if node != null else global_position)
+	# Any unit can harvest now (villagers, fighters, and heroes) — not just villagers.
+	if node == null:
 		return
 	_clear_tasks()
 	gather_node = node
