@@ -87,7 +87,8 @@ a coroutine that brackets the swap with the veil:
    `JobSystem`'s STREAMING lane; a finite map's `WorldBuilder._build_world` is deferred.
 3. **`await_map_ready()`** waits, while the spinner animates, for the new map to be showable:
    finite/procedural maps build deferred **and spread across frames** (yield between phase groups,
-   scatter batched at `BUILD_SPAWN_PER_FRAME`) and report through `WorldBuilder.is_world_built()`;
+   scatter spawn **time-boxed** per frame by `BUILD_SPAWN_BUDGET_MS`) and report through
+   `WorldBuilder.is_world_built()`;
    the infinite map streams its spawn ring on the STREAMING lane and reports through
    `ChunkManager.is_preload_ready()` (whole ring finalized + its scatter drained). Reporters are
    resolved fresh from their groups (`world_builder` / `chunk_manager`); a map kind that lacks one
@@ -762,11 +763,15 @@ the finite proc map test. Proper biome generation: a flat plane, biomes painted 
 freeform organic shapes, THEN height derived from the painted biome's own variables.
 
 - **BiomeMap** (`procgen/biome_map.gd`): domain-warped cellular noise paints one biome per
-  warped cell blob (weighted by `roster_weight`); `biome_weights_at` blends a 3×3 kernel with
-  each biome's `blend_hardness` sharpening its falloff (City snaps, Meadow feathers);
-  `height_at` = Σ weight × (base_height + fbm(hill_frequency) × height_amplitude). All
-  functions are **pure on (seed, world position)** — never feed per-chunk state into terrain
-  shape — so chunk seams match by construction.
+  warped cell blob (weighted by `roster_weight`); `biome_weights_at` is a CONTINUOUS bilinear
+  blend of that discrete biome field over a world-fixed lattice (cell size `BLEND_SAMPLE_SPACING`),
+  with each biome's `blend_hardness` sharpening its falloff (City snaps, Meadow feathers). The
+  bilinear weights are C1 (smootherstep'd), so the base-height blend ramps smoothly across borders
+  instead of stair-stepping into spikes — the old fixed-coefficient kernel voted in binary, making
+  the weights piecewise-constant and the streamed terrain read low-poly/jagged next to the finite
+  map. `height_at` = Σ weight × (base_height + fbm(hill_frequency) × slope). All functions are
+  **pure on (seed, world position)** — never feed per-chunk state into terrain shape — so chunk
+  seams match by construction.
 - **RoadNetwork** (`procgen/road_network.gd`): one hash-jittered waypoint per 512-unit
   region, linked E/S by hash chance → a deterministic road web; `path_mask_at` mirrors the
   finite path mask (ground darkens, NOTHING scatters on roads — minerals included). ~35% of
@@ -802,7 +807,8 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   baking a trimesh), and builds the scene-instancing passes (water/portals/structures/ambient
   creatures). Delivery is paced by `JobSystem.pump`'s per-frame budget so a backlog from fast travel
   is worked off over a few frames, and the ~200-instance scatter is still spawned across frames
-  (`SCATTER_PER_FRAME`). This removes the old per-chunk synchronous spike (the previous path sampled,
+  (**time-boxed** per frame by `SCATTER_BUDGET_MS`, so a heavy GLB-prop row can't blow a frame). This
+  removes the old per-chunk synchronous spike (the previous path sampled,
   committed the mesh AND baked a trimesh collision on the main thread, one chunk/frame — the load
   lag). Missing chunks are requested with a **predictive prefetch**: submitted with a `sort_key` of
   distance to a point ahead of the player along their heading (`PREFETCH_LOOKAHEAD`), bounded by

@@ -53,12 +53,14 @@ var _terrain: TerrainGenerator
 ## _regenerate_scatter).
 const VEG_MASK_MIN: float = 0.05        # below this mask value a spawn is skipped outright
 
-## How many scattered objects the INITIAL world build (_build_world, behind the loading veil) spawns
-## per frame before yielding, so the build amortises across frames instead of freezing one — the
-## veil's spinner keeps animating between batches. Only the spread (initial-build) path yields; a
-## build-mode brush-stroke regeneration (_regenerate_scatter) keeps spawning synchronously so the
-## edit reflects immediately. Mirrors ChunkManager.SCATTER_PER_FRAME (higher here: the veil is up).
-const BUILD_SPAWN_PER_FRAME: int = 80
+## Wall-clock budget (ms) the INITIAL world build (_build_world, behind the loading veil) spends
+## spawning scattered objects per frame before yielding, so the build amortises across frames instead
+## of freezing one — the veil's spinner keeps animating between batches. Time-boxed rather than a
+## fixed COUNT because per-object cost varies wildly (a real GLB prop model is far heavier to
+## instantiate than a primitive), so a fixed count per frame stuttered. Only the spread (initial-build)
+## path yields; a build-mode brush-stroke regeneration (_regenerate_scatter) keeps spawning
+## synchronously so the edit reflects immediately. Mirrors ChunkManager.SCATTER_BUDGET_MS.
+const BUILD_SPAWN_BUDGET_MS: float = 6.0
 
 ## Visual cull distances for scattered content, in world units. Beyond `*_VISIBILITY_RANGE`
 ## (plus a hysteresis margin so instances at the boundary don't flicker) the renderer skips
@@ -156,7 +158,7 @@ func _ready() -> void:
 func _build_world() -> void:
 	await get_tree().physics_frame
 	# The build is amortised across frames (a yield between phase groups, and the scatter spawn
-	# batched at BUILD_SPAWN_PER_FRAME) so it never freezes a single frame — the loading veil's
+	# time-boxed by BUILD_SPAWN_BUDGET_MS per frame) so it never freezes a single frame — the loading veil's
 	# spinner keeps animating, and MapRouter.await_map_ready() holds the veil until world_built fires
 	# at the end. is_inside_tree() guards each resume: if a map swap frees this subtree mid-build
 	# (e.g. the shipped map torn down by a boot transition to a different map), the coroutine bails
@@ -715,14 +717,15 @@ func _build_vegetation(spread: bool = false) -> void:
 	_veg_rng.seed = 1337
 	var succession: VegetationSuccession = VegetationSuccession.new()
 	var rows: Array[Dictionary] = succession.generate(_terrain, 1337, Callable(self, "_is_on_path_corridor"))
-	var spawned: int = 0
+	var frame_start: int = Time.get_ticks_usec()
 	for row: Dictionary in rows:
 		_spawn_vegetation(StringName(row.asset_id), row.pos, int(row.units), _veg_rng, false, int(row.layer))
-		spawned += 1
-		if spread and spawned % BUILD_SPAWN_PER_FRAME == 0:
+		# Time-box each frame so a heavy run of GLB-prop spawns can't freeze the loading veil.
+		if spread and float(Time.get_ticks_usec() - frame_start) / 1000.0 >= BUILD_SPAWN_BUDGET_MS:
 			await get_tree().process_frame
 			if not is_inside_tree():
 				return
+			frame_start = Time.get_ticks_usec()
 
 
 ## Live scattered-plant count (deterministic scatter + runtime offspring still in the
@@ -1091,7 +1094,7 @@ func _build_path_npcs(spread: bool = false) -> void:
 	var world: float = TerrainGenerator.WORLD_SIZE
 	var steps: int = int(world / spacing)
 	_path_rng.seed = PATH_NPC_SEED
-	var spawned: int = 0
+	var frame_start: int = Time.get_ticks_usec()
 	for ix in range(steps):
 		for iz in range(steps):
 			var jx: float = _path_rng.randf_range(-1.0, 1.0) * spacing * PATH_NPC_JITTER
@@ -1109,11 +1112,12 @@ func _build_path_npcs(spread: bool = false) -> void:
 				continue
 			var npc_def: Dictionary = table[_path_rng.randi() % table.size()]
 			_spawn_path_npc(npc_def, Vector3(cx, 0.0, cz))
-			spawned += 1
-			if spread and spawned % BUILD_SPAWN_PER_FRAME == 0:
+			# Time-box each frame so a dense painted path can't freeze the loading veil.
+			if spread and float(Time.get_ticks_usec() - frame_start) / 1000.0 >= BUILD_SPAWN_BUDGET_MS:
 				await get_tree().process_frame
 				if not is_inside_tree():
 					return
+				frame_start = Time.get_ticks_usec()
 
 
 ## Instantiates one path NPC from `npc_def` (a path-table entry: id / name / guild / barks) at `pos`,

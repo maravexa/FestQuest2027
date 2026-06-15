@@ -175,6 +175,20 @@ func _build_hud() -> void:
 	add_child(hud)
 	_hud = hud
 
+	# Top bar: a slim strip across the top of the screen carrying the resource readout, a SKIRMISH
+	# label and an Exit (✕) button at the right — an always-visible way to leave the match (it opens
+	# the same pause / quit prompt as Esc). Added first so it sits BEHIND the readout labels; the
+	# button + label are added last (below) so they stay on top and clickable.
+	var top_bar := ColorRect.new()
+	top_bar.color = Color(0.0, 0.0, 0.0, 0.4)
+	top_bar.anchor_left = 0.0
+	top_bar.anchor_top = 0.0
+	top_bar.anchor_right = 1.0
+	top_bar.anchor_bottom = 0.0
+	top_bar.offset_bottom = 40.0
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(top_bar)
+
 	# Top resource bar.
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)
@@ -266,6 +280,41 @@ func _build_hud() -> void:
 	_place_error.add_theme_font_size_override("font_size", 15)
 	_place_error.visible = false
 	hud.add_child(_place_error)
+
+	# Top-bar SKIRMISH label + Exit (✕) button, at the top-right (clear of the left-aligned resource
+	# readout). Both are added to the HUD last so they draw on top of the bar strip and the ✕ catches
+	# its own click. The ✕ routes through handle_back() so it opens the pause menu (Resume / Exit
+	# Skirmish) — the same confirm prompt as Esc — rather than quitting the match outright.
+	var bar_label := _make_label("SKIRMISH")
+	bar_label.add_theme_color_override("font_color", Color(0.82, 0.86, 0.95))
+	bar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bar_label.anchor_left = 1.0
+	bar_label.anchor_right = 1.0
+	bar_label.anchor_top = 0.0
+	bar_label.anchor_bottom = 0.0
+	bar_label.offset_left = -240.0
+	bar_label.offset_top = 8.0
+	bar_label.offset_right = -52.0
+	bar_label.offset_bottom = 34.0
+	bar_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(bar_label)
+
+	var exit_btn := Button.new()
+	exit_btn.text = "✕"
+	exit_btn.tooltip_text = "Pause / Exit Skirmish (Esc)"
+	exit_btn.focus_mode = Control.FOCUS_NONE
+	exit_btn.add_theme_font_size_override("font_size", 22)
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -42.0
+	exit_btn.offset_top = 5.0
+	exit_btn.offset_right = -8.0
+	exit_btn.offset_bottom = 35.0
+	exit_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	exit_btn.pressed.connect(func() -> void: handle_back())
+	hud.add_child(exit_btn)
 
 	_marquee = EIMarqueeOverlay.new()
 	add_child(_marquee)

@@ -11,10 +11,11 @@
 ## chunk borders are seamless by construction.
 ##
 ##   biome_at()         — the single biome owning a position (organic blob borders).
-##   biome_weights_at() — the blended biome influences around a position. Each biome's
-##                        blend_hardness (BiomeData) sharpens its falloff: soft biomes
-##                        (Meadow, Bog) melt into neighbours over the whole kernel
-##                        radius, hard ones (City, Badlands) snap over a few units.
+##   biome_weights_at() — the blended biome influences around a position (a CONTINUOUS bilinear
+##                        blend of the discrete biome field, so height/colour ramp smoothly across
+##                        borders instead of stair-stepping). Each biome's blend_hardness (BiomeData)
+##                        sharpens its falloff: soft biomes (Meadow, Bog) melt into neighbours over
+##                        the whole lattice cell, hard ones (City, Badlands) snap over a few units.
 ##   height_at()        — Σ weight × (biome base_height + fbm × biome slope), with each
 ##                        biome's hill_frequency scaling the noise — flats stay flat,
 ##                        mountains get mountains, and the base-height gap between two
@@ -31,10 +32,10 @@ const REGION_FREQUENCY: float = 1.0 / 3800.0
 ## Domain warp bends the cell borders into organic coastlines instead of straight
 ## Voronoi walls. Scaled with the cell size (≈0.29 × cell) to keep borders equally wavy.
 const WARP_AMPLITUDE: float = 1100.0
-## Radius of the 3×3 blend kernel — the widest a soft biome border can feather. Widened ~5× (was
-## 60u) in the "much wider blending" pass so neighbouring biomes melt — colour AND elevation — over
-## a broad band rather than a narrow seam: standing at a border, the paint gradients and the
-## height ramp between the two biomes now span hundreds of units instead of tens.
+## Cell size (world units) of the world-fixed lattice the biome blend interpolates over — i.e. the
+## width of the band a soft biome border feathers across (colour AND elevation). At 300u neighbouring
+## biomes melt over a broad band rather than a narrow seam; biome_weights_at bilinearly blends the
+## four lattice corners around a position, so the blend is smooth and CONTINUOUS (no stair-stepping).
 const BLEND_SAMPLE_SPACING: float = 300.0
 ## Base frequency of the shared hill noise (each biome scales it by hill_frequency). Lowered
 ## from 0.004 so hill features are broader and the slopes between them are gentler — keeps the
@@ -57,13 +58,12 @@ const PATH_LEVEL_STRENGTH: float = 0.72
 const PATH_SMOOTH: float = 0.85
 const PATH_SMOOTH_RADIUS: float = 16.0
 
-## Blend kernel: centre weighted 4, edges 2, corners 1 (sums to 16).
-const _KERNEL: Array = [
-	[Vector2(0, 0), 4.0],
-	[Vector2(1, 0), 2.0], [Vector2(-1, 0), 2.0], [Vector2(0, 1), 2.0], [Vector2(0, -1), 2.0],
-	[Vector2(1, 1), 1.0], [Vector2(1, -1), 1.0], [Vector2(-1, 1), 1.0], [Vector2(-1, -1), 1.0],
-]
-const _KERNEL_TOTAL: float = 16.0
+## The biome height/colour blend is a CONTINUOUS bilinear interpolation of the discrete biome field
+## over a world-fixed lattice of cell size BLEND_SAMPLE_SPACING (see biome_weights_at) — there is no
+## fixed-coefficient kernel any more: a fixed kernel made the blend weights piecewise-CONSTANT, which
+## stair-stepped the blended base-height into single-vertex spikes/cliffs at every biome border (the
+## big base-height gaps between biomes made each step several units tall). That is what made the
+## streamed map read low-poly and jagged next to the bilinear finite map.
 
 ## Cached noise instances + weighted roster, rebuilt when the seed changes.
 static var _seed_cached: int = 0
@@ -219,26 +219,61 @@ static func biome_at(seed_value: int, x: float, z: float) -> int:
 
 
 ## Blended biome influences around (x, z): Territory id -> weight (weights sum to 1).
-## Sampled on a 3×3 kernel, then each biome's share is raised by an exponent driven by
-## its blend_hardness and renormalised — hard biomes' influence collapses quickly off
-## their home turf, so their borders read abrupt; soft biomes feather out.
+##
+## A CONTINUOUS bilinear blend of the discrete biome field over a world-fixed lattice (cell size
+## BLEND_SAMPLE_SPACING): the four lattice corners around (x, z) each vote their biome, weighted by
+## the smootherstep'd fractional position within the cell. A corner's weight eases to zero — with
+## ZERO slope — exactly as (x, z) crosses its lattice line, so the weight of every biome is a smooth
+## (C1) function of position. The height and colour that blend through these weights therefore ramp
+## smoothly across biome borders. (The old fixed-coefficient 3×3 kernel voted in binary — each sample
+## fully one biome — so its weights were piecewise-constant and the blended base-height stair-stepped
+## into spikes; see the lattice note above.) Each biome's blend_hardness still sharpens its falloff
+## (weight exponent) — hard biomes collapse off their turf so borders read abrupt — and the weights
+## are renormalised to sum 1.
 static func biome_weights_at(seed_value: int, x: float, z: float) -> Dictionary:
+	var s: float = BLEND_SAMPLE_SPACING
+	var gx: float = x / s
+	var gz: float = z / s
+	var i0: int = int(floor(gx))
+	var j0: int = int(floor(gz))
+	# Smootherstep the in-cell fractions so the corner weights are C1 (zero slope at the lattice
+	# lines) — no kink in the blended surface as (x, z) crosses from one lattice cell to the next.
+	var fx: float = gx - float(i0)
+	var fz: float = gz - float(j0)
+	fx = fx * fx * (3.0 - 2.0 * fx)
+	fz = fz * fz * (3.0 - 2.0 * fz)
 	var raw: Dictionary = {}
-	for sample: Array in _KERNEL:
-		var off: Vector2 = (sample[0] as Vector2) * BLEND_SAMPLE_SPACING
-		var b: int = biome_at(seed_value, x + off.x, z + off.y)
-		raw[b] = float(raw.get(b, 0.0)) + float(sample[1])
+	_accumulate_corner(seed_value, i0, j0, s, (1.0 - fx) * (1.0 - fz), raw)
+	_accumulate_corner(seed_value, i0 + 1, j0, s, fx * (1.0 - fz), raw)
+	_accumulate_corner(seed_value, i0, j0 + 1, s, (1.0 - fx) * fz, raw)
+	_accumulate_corner(seed_value, i0 + 1, j0 + 1, s, fx * fz, raw)
 	var sharpened: Dictionary = {}
 	var total: float = 0.0
 	for b: int in raw:
-		var w: float = float(raw[b]) / _KERNEL_TOTAL
+		var w: float = float(raw[b])
 		var exponent: float = 1.0 + BiomeData.blend_hardness(b) * HARDNESS_EXPONENT_SPAN
 		var sw: float = pow(w, exponent)
 		sharpened[b] = sw
 		total += sw
+	if total <= 0.0:
+		# Defensive: the bilinear weights always sum to 1 so this can't normally happen, but never
+		# return an empty blend — fall back to the single owning biome at full weight.
+		var only: Dictionary = {}
+		only[biome_at(seed_value, x, z)] = 1.0
+		return only
 	for b: int in sharpened:
 		sharpened[b] = float(sharpened[b]) / total
 	return sharpened
+
+
+## Adds the biome owning lattice corner (ci, cj) — world position (ci·s, cj·s) — to `raw` with
+## `weight`. Helper for biome_weights_at's bilinear blend; pure on (seed, corner) so the matching
+## border vertex of a neighbouring chunk samples the identical corners and seams stay seamless.
+static func _accumulate_corner(seed_value: int, ci: int, cj: int, s: float, weight: float, raw: Dictionary) -> void:
+	if weight <= 0.0:
+		return
+	var b: int = biome_at(seed_value, float(ci) * s, float(cj) * s)
+	raw[b] = float(raw.get(b, 0.0)) + weight
 
 
 ## Terrain height at (x, z): the flat plane deformed per biome — each contributing

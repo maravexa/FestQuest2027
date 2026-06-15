@@ -148,9 +148,12 @@ func _build_environment() -> void:
 	add_child(env)
 
 
-## Nodes instantiated per yielded batch during the scatter build (keeps each frame cheap so the
-## loading veil stays smooth).
-const SCATTER_BATCH: int = 80
+## Wall-clock budget (ms) spent instantiating scatter nodes each frame before yielding, so every
+## frame of the build stays short enough that the loading veil's spinner animates smoothly. A fixed
+## node COUNT per frame stuttered ("lags and buffers") because per-node cost varies wildly — a real
+## GLB tree model is far heavier to instantiate than a primitive — so a heavy batch blew the frame.
+## Time-boxing bounds the frame regardless of how expensive each node turns out to be.
+const SCATTER_FRAME_BUDGET_MS: float = 6.0
 ## Holds the thread's scatter plan until the main thread consumes it (synchronised by the task
 ## completion check + wait_for_task_completion, so no lock is needed).
 var _scatter_plan: Array = []
@@ -269,15 +272,18 @@ func _too_close(x: float, z: float, avoid: Array, min_dist: float) -> bool:
 	return false
 
 
-## Instantiate the planned scatter on the main thread, yielding a frame every SCATTER_BATCH nodes so
-## the loading veil's spinner keeps animating instead of freezing during the multi-thousand-node build.
+## Instantiate the planned scatter on the main thread, yielding a frame whenever this frame's
+## instantiation has spent SCATTER_FRAME_BUDGET_MS, so the loading veil's spinner keeps animating
+## instead of freezing during the multi-thousand-node build. Node creation can't leave the main
+## thread (Godot's scene tree isn't thread-safe), so only the cheap-but-numerous node creation is
+## amortized here — the heavy planning already ran on a worker (_plan_scatter_threaded).
 func _instantiate_scatter(plan: Array) -> void:
-	var i: int = 0
+	var frame_start: int = Time.get_ticks_usec()
 	for entry: Dictionary in plan:
 		_instantiate_node(entry)
-		i += 1
-		if i % SCATTER_BATCH == 0:
+		if float(Time.get_ticks_usec() - frame_start) / 1000.0 >= SCATTER_FRAME_BUDGET_MS:
 			await get_tree().process_frame
+			frame_start = Time.get_ticks_usec()
 
 
 ## Create one resource node from a plan entry (main thread only — touches the scene tree).
