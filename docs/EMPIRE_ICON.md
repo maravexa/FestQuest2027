@@ -104,7 +104,7 @@ waterline). This is structurally compatible with swapping in `TerrainGenerator` 
 
 | RTS resource | Scatter | Per-node yield |
 |---|---|---|
-| **Wood** | a **very dense forest** — ~12 000–14 000 **lightweight trees** (trunk + foliage from shared cached meshes, no collision), ~100× the old count, sized by their yield, tightly distance-culled | **30–50** each |
+| **Wood** | a forest of **lightweight trees** (trunk + foliage from shared cached meshes, no collision), sized by their yield. **No longer distance-culled** — trees (and every harvestable resource) now stay visible across the whole field for the far-seeing isometric camera (see Performance note) | **30–50** each |
 | **Food** | scattered bush props, low-coast biased | 120 each |
 | **Stone** | **random-sized clusters** of **1–20** rock props | **60–80** per rock |
 | **Metal** | random-sized clusters of 1–20 ore rocks, each a **random ore variant** (Iron / Copper / Tin / Silver / Gold / Cobalt — all deposit Metal, tinted via `RockMeshBuilder`) | **60–80** per rock |
@@ -139,7 +139,7 @@ when that resource is exhausted map-wide.
 | **Camp** (per-faction name) | one consolidated resource drop-off near a cluster (accepts all four resources) |
 | **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
 | **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits **25 food per garrisoned villager** |
-| **Tent** | raises the population cap |
+| **Tent** | raises the population cap by `pop_provided` (5) — and grants **another +5 per level-up**, so a levelled tent is worth 5 × its level |
 | **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water, sits half-submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
 
 Per-faction names live in `EILibrary.CAMP_NAMES` / `OUTPOST_NAMES` / `BARRACKS_NAMES`. Garrison data
@@ -164,6 +164,22 @@ As progress climbs, the model **wipes up from the ground** (an inline constructi
 **% label**, and its HP scales from 1 → full. Per-building labour cost (`EIBuildingDef.build_cost`):
 command center 100, barracks 30, outpost 25, camp 20, farm 18, tent 15. Damaged buildings fade under
 a **black overlay** (0 → 80 % opacity as HP drops). Research a gear node now takes **20 s**.
+
+**Repair & build-chaining.** A *finished but damaged* building is **repairable**: right-click it with
+units (any role) and they walk over and heal it at **`EILibrary.REPAIR_RATE` (3) HP/sec each** — N
+units repair at 3·N HP/sec (`EIBuilding.add_repair`/`needs_repair`, accumulated as whole HP off the
+tracked damage). Repair reuses the **BUILD** state (`EIUnit._tick_build`), so the same right-click
+that builds a ghost repairs a finished structure. And once a unit **finishes** a build, it
+automatically **chains to the nearest friendly construction site still in sight**
+(`BUILD_CONTINUE_RADIUS`, `EIWorld.nearest_construction`) instead of going idle, so a builder works
+its way across a cluster of placed ghosts; it idles only when none is in range.
+
+**One progress bar per building.** A building runs only **one timed task at a time** — it can't
+research and spawn at once, nor level up while producing. `EIBuilding.can_produce()` blocks production
+during a level-up and `can_upgrade()` blocks a level-up during production; the command center's
+**Spawn Villager / Research / Level Up** are made mutually exclusive in `EIFactionState`
+(`try_spawn_villager` / `try_research` / `try_start_level_up`), with the popup buttons greyed
+accordingly (`_gate_last_action`, `_update_research_button`, `_update_cc_levelup`).
 
 Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`): a translucent model follows the
 cursor, left-click commits if resources allow (and the selected units are sent to build it),
@@ -195,6 +211,11 @@ half-submerged at the waterline. On placement the world faces it toward the sea
 (`EITerrain.water_direction`) and remembers a seaward `water_spawn` point (`EITerrain.nearest_water`)
 where produced ships appear.
 
+The dock **gates its three ships by level**, exactly like the barracks gates its Odd minions: a fresh
+**level-1 dock builds ONLY the light boat**; the **transport ship unlocks at Lv 2** and the **war ship
+at Lv 3** (`EILibrary.ship_unlock_level`, enforced in `EIFactionState.try_spawn_ship` and shown as
+locked entries in the dock popup). Level the dock up (capped at the civ level) to unlock the rest.
+
 Ships are **`EIUnit`s with `Role.SHIP`** (configured by `setup_ship` from an **`EIShipDef`**, not a
 card), defined in `EILibrary.ship_defs()`. They float at the waterline (`_stick_to_water`), are
 selectable/fog-tracked/targetable like any unit, and every player command snaps to the nearest water
@@ -215,11 +236,12 @@ sliding along the coast where it can (`_coast_slide`) and otherwise stopping at 
   `release_unit`/`garrison_radius`) so the existing garrison-walk works — select land units and
   **right-click a friendly ship** to board it (boarded units spill into the water if the ship sinks).
 - **Fishing (light boat):** click the boat to open its popup and press **Fish** — it enters a fishing
-  mode that fills with **1 food/sec up to 30**, then sails to the nearest dock to deposit and resumes
-  (`command_fish` → `State.FISH`/`RETURN` → `EIWorld.find_nearest_dock`). While fishing, a translucent
-  **faction-colored bubble** (`FISH_BUBBLE_RADIUS`) rings the boat. A boat may only start fishing where
-  no other fishing boat's bubble overlaps (`EIWorld.fishing_spot_clear`) — so fishing boats can't be
-  stacked on one spot, capping early food from an uncontested sea.
+  mode that fills with **0.5 food/sec up to 15** (nerfed from 1/sec up to 30 — half the haul, and each
+  fish takes twice as long), then sails to the nearest dock to deposit and resumes (`command_fish` →
+  `State.FISH`/`RETURN` → `EIWorld.find_nearest_dock`). While fishing, a translucent **faction-colored
+  bubble** (`FISH_BUBBLE_RADIUS`, **doubled to 12**) rings the boat. A boat may only start fishing where
+  no other fishing boat's bubble overlaps (`EIWorld.fishing_spot_clear`) — so the wider bubble now
+  spaces fishing boats out twice as far, capping early food from an uncontested sea even harder.
 
 Clicking a single ship opens its **ship popup** (`_open_ship_panel`): name/HP, garrison count + shot
 rate, the **Fish** toggle (light boat) with a live count, and portrait thumbnails of boarded units
@@ -258,7 +280,9 @@ terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click 
 (area damage/heal/buff) reuse the shared element pipeline. The HUD ability bar uses **big square
 buttons showing the special's CARD ART** (`CardDatabase.get_card_texture(def.card_id)`) with the
 **special name + hotkey** captioned beneath, and reflects lock/cooldown state (`_refresh_ability_bar`).
-The bar sits one row above the build bar so the two bottom bars don't overlap.
+The ability bar is anchored to the **far-right bottom corner** of the thick bottom command bar — the
+build bar sits on the left and this on the right, so they share the one bar without overlapping (see
+"HUD & on-map feedback").
 
 ## Factions & AI
 
@@ -283,12 +307,16 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 
 ## HUD & on-map feedback
 
-- **Cost captions** sit under every economy/build button (research, summon, level up, and every
+- **Bottom command bar.** A single **thick bar** spans the bottom of the screen and holds all the
+  bottom-row buttons, left → right: the **IDLE finder in the far-left corner**, the **building buttons**
+  just right of it, and the **god-ability buttons in the far-right corner**. There is **no Research
+  button on the HUD** — research lives only in the command-center popup.
+- **Cost captions** sit under every economy/build button (summon, level up, research, and every
   building), formatted by `EILibrary.format_cost` and tinted **red when unaffordable**. Research/
   level-up captions track the current tier's next node/advance cost.
-- **Idle Villager finder** (bottom-left): a **big square button reading "IDLE: N"** (N = live idle
-  count); pressing it jumps the camera + selection to the nearest idle villager so you can put it back
-  to work. (Spawn Villager is no longer on the HUD — it lives in the command-center popup.)
+- **Idle Villager finder** (far-left bottom corner): a **big square button reading "IDLE: N"** (N =
+  live idle count); pressing it jumps the camera + selection to the nearest idle villager so you can
+  put it back to work. (Spawn Villager / Research / Level Up all live in the command-center popup.)
 - **Hover panel** (`EIMatchController._hover_pick` → cursor-following `PanelContainer`): hovering a
   villager/fighter/hero shows its name, HP, current activity ("Harvesting Wood", "Returning Wood",
   "Idle", "Attacking", "Garrisoned") and any carried resources; hovering a resource node shows its
@@ -322,7 +350,11 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   effects, win/lose).
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
-- `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost / ship fires.
+- `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost, a ship, **or a RANGED/SPELL
+  unit** fires (now homes onto units **and** buildings, via `_is_target_live`). Melee units still hit
+  instantly; ranged units lob a visible bolt that deals its damage on arrival (`EIUnit._deal_attack`,
+  gated by `is_ranged_attacker`). Anything that **takes damage** flashes a **red hit spark**
+  (`EIWorld.spawn_hit_spark`, fired from both `take_hit` paths) so the player can see combat connecting.
 - `EIShipDef` (`types/`) — authored water-unit stats (garrison, fire window, fishing); built in `EILibrary.ship_defs()`.
 - `EIRallyFlag` (`scripts/world/`) — billboarded triangle marking a building's rally point.
 - `EIBuildingIcon` (`scripts/ui/`) — procedural building/ship pictographs for the square build buttons.
@@ -341,8 +373,10 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   upgrade to `NavigationServer3D` later.
 - Authored per-faction starting rosters, richer AI (the AI uses its starting barracks but does not
   yet build camps, outposts, or farms), formations, multiplayer.
-- Performance pass with Pause → Measure Scene Costs. The 100×-denser forests are individual
-  distance-culled nodes; instantiating ~12 000 trees costs a short load hitch and the on-screen
-  count is bounded by `TREE_CULL_DISTANCE`. A `MultiMeshInstance3D` for the trees is the proper
-  long-term fix (one draw call for the whole forest).
+- Performance pass with Pause → Measure Scene Costs. Harvestable resource nodes (trees, rocks,
+  bushes, ore) are **no longer distance-culled** — by request, they stay visible as far as the
+  isometric camera sees (`EIResourceNode.CULL_DISTANCE`/`TREE_CULL_DISTANCE` are now `0.0`, Godot's
+  "no end-range check" sentinel). Fog of war still hides unexplored nodes, so only explored ground
+  draws, but a fully-explored map renders every node at once. A `MultiMeshInstance3D` for the forest
+  (one draw call for the whole thing) is the proper long-term fix if the draw-call budget gets tight.
 </content>

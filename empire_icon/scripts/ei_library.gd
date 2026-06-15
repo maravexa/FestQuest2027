@@ -149,6 +149,10 @@ const BARRACKS_UPGRADE_COST: Dictionary = {
 ## Seconds a building level-up takes (the button shows a translucent progress bar over this time).
 const BUILDING_LEVEL_SECONDS: float = 20.0
 
+## HP a single unit repairs per second when told to repair a damaged friendly building. Stacks per
+## builder exactly like construction labour, so N units repairing heal the structure at 3·N HP/sec.
+const REPAIR_RATE: float = 3.0
+
 ## Cost to upgrade a building from its current level to the next ({} if not upgradeable / maxed). The
 ## barracks keeps its hand-tuned table; every other building scales its own base cost by the target
 ## level so all buildings can be levelled up (capped at the civ level — see EIBuilding).
@@ -326,7 +330,8 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 # ---------------------------------------------------------------------------
 # Every ship fires one base projectile per fire_window (2 s) plus one extra shot per garrisoned
 # unit, so a full garrison reaches (1 + capacity) shots / 2 s: light boat 4, transport 11, war
-# ship 17. The light boat alone can fish (fill to 30 food, +1/sec, then deposit at a dock).
+# ship 17. The light boat alone can fish (fill to 15 food at 0.5/sec, then deposit at a dock). The
+# dock gates these three by level (see ship_unlock_level): a level-1 dock builds only the light boat.
 
 static func ship_defs() -> Array[EIShipDef]:
 	var out: Array[EIShipDef] = []
@@ -343,8 +348,10 @@ static func ship_defs() -> Array[EIShipDef]:
 	light.projectile_damage = 7
 	light.fire_window = 2.0
 	light.can_fish = true
-	light.fish_capacity = 30
-	light.fish_rate = 1.0
+	# Fishing nerf: a light boat now hauls only 15 food and catches at half rate (0.5 food/sec, i.e.
+	# twice as long per fish), so the sea is no longer an early food faucet.
+	light.fish_capacity = 15
+	light.fish_rate = 0.5
 	light.move_speed = 6.0
 	light.model_height = 0.6
 	light.model_radius = 0.8
@@ -392,6 +399,17 @@ static func ship_def(id: StringName) -> EIShipDef:
 		if d.id == id:
 			return d
 	return null
+
+
+## Dock level at which a ship unlocks: light boat at Lv1, transport at Lv2, war ship at Lv3 (the dock
+## gates its three water units by level, exactly like the barracks gates its three Odd minions). So a
+## fresh level-1 dock can build ONLY the light boat — transport/war need the dock levelled up.
+static func ship_unlock_level(ship_id: StringName) -> int:
+	var defs: Array[EIShipDef] = ship_defs()
+	for i in range(defs.size()):
+		if defs[i].id == ship_id:
+			return i + 1
+	return 1
 
 
 ## Human-readable resource cost, e.g. "60 Food, 20 Metal" (stable FOOD→WOOD→STONE→METAL order).

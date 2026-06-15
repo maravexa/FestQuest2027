@@ -31,13 +31,14 @@ var _left_dragging: bool = false
 var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label
 var _pop_label: Label = null
 var _tier_label: Label = null
-var _research_btn: Button = null
+## Research lives only in the command-center popup now — there is no HUD Research button.
 var _levelup_btn: Button = null  # null now — Level Up lives in the command-center popup, not the HUD
-## Idle Villager button (bottom-left): a big square button reading "IDLE: N"; click jumps the
-## camera+selection to the nearest idle villager (Spawn Villager moved to the command-center popup).
+## Idle Villager button (far bottom-left of the bottom bar): a big square button reading "IDLE: N";
+## click jumps the camera+selection to the nearest idle villager (Spawn Villager is in the CC popup).
 var _idle_btn: Button = null
 var _idle_cycle: int = 0
-## Command-center popup's Level Up + Research controls (refreshed live while the popup is open).
+## Command-center popup's Level Up + Research controls (refreshed live while the popup is open so the
+## CC's Spawn/Research/Level Up stay mutually exclusive — one CC task / progress bar at a time).
 var _cc_levelup_btn: Button = null
 var _cc_levelup_cost: Label = null
 var _cc_research_btn: Button = null
@@ -208,37 +209,46 @@ func _build_hud() -> void:
 	_tier_label = _make_label("Tier: Common")
 	top.add_child(_tier_label)
 
-	# Bottom-left command column. Each entry is a button + a small cost label beneath it.
-	var cmd := VBoxContainer.new()
-	cmd.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	cmd.position = Vector2(14, -220)
-	cmd.add_theme_constant_override("separation", 6)
-	cmd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(cmd)
+	# Thick bottom command bar spanning the full width. It carries (left → right) the IDLE finder in
+	# the far-left corner, the building buttons just right of it, and the god-ability buttons in the
+	# far-right corner. Added before those buttons so it sits behind them. The Research button was
+	# removed from the HUD entirely — research now lives only in the command-center popup.
+	var bottom_bar := ColorRect.new()
+	bottom_bar.color = Color(0.0, 0.0, 0.0, 0.42)
+	bottom_bar.anchor_left = 0.0
+	bottom_bar.anchor_right = 1.0
+	bottom_bar.anchor_top = 1.0
+	bottom_bar.anchor_bottom = 1.0
+	bottom_bar.offset_top = -150.0
+	bottom_bar.offset_bottom = 0.0
+	bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(bottom_bar)
 
-	# Spawn Villager moved entirely to the command-center popup (click the CC) now that the CC has its
-	# own Spawn Villager button. Fighters come from a barracks. Research stays civ-wide on the HUD (and
-	# is mirrored into the CC popup); the Research button shows a progress bar while a node researches.
-	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"),
-		Callable(self, "_research_progress"))
-	_research_btn.pressed.connect(_on_research_pressed)
-	# Level Up moved into the command-center popup (click the CC) — it's no longer on the main HUD.
-	# Idle Villager finder: a big square button reading "IDLE: N"; pressing it jumps the camera +
-	# selection to the nearest idle villager so you can put it back to work.
+	# Idle Villager finder: a big square button reading "IDLE: N" anchored to the FAR-LEFT bottom
+	# corner; pressing it jumps the camera + selection to the nearest idle villager so you can put it
+	# back to work. (Spawn Villager / Research / Level Up all live in the command-center popup.)
 	_idle_btn = Button.new()
 	_idle_btn.text = "IDLE: 0"
-	_idle_btn.custom_minimum_size = Vector2(96, 96)
 	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	_idle_btn.add_theme_font_size_override("font_size", 18)
+	_idle_btn.anchor_left = 0.0
+	_idle_btn.anchor_right = 0.0
+	_idle_btn.anchor_top = 1.0
+	_idle_btn.anchor_bottom = 1.0
+	_idle_btn.offset_left = 12.0
+	_idle_btn.offset_top = -120.0
+	_idle_btn.offset_right = 108.0
+	_idle_btn.offset_bottom = -24.0
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
-	cmd.add_child(_idle_btn)
+	hud.add_child(_idle_btn)
 
-	# Bottom-center build bar. Each building is a BIG SQUARE button showing a picture of the building,
-	# with its name + cost beneath. Camp/outpost/dock names are themed per faction and the icons are
-	# baked on the first refresh (after setup() builds the world, so the faction tint is known).
+	# Build bar, anchored to the bottom-left just RIGHT of the IDLE button. Each building is a BIG
+	# SQUARE button showing a picture of the building, with its name + cost beneath. Camp/outpost/dock
+	# names are themed per faction and the icons are baked on the first refresh (after setup() builds
+	# the world, so the faction tint is known).
 	var build := HBoxContainer.new()
-	build.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	build.position = Vector2(-300, -136)  # centered above the bottom edge for the seven square buttons
+	build.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	build.position = Vector2(120, -134)  # x=120 sits right of the IDLE button (which ends at 108)
 	build.add_theme_constant_override("separation", 6)
 	build.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(build)
@@ -260,12 +270,13 @@ func _build_hud() -> void:
 		_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
 		_build_entries.append({"def": def, "button": b, "name_label": nl})
 
-	# Bottom-right ability bar (1–8): BIG SQUARE buttons showing each special's CARD ART, with its
-	# name + hotkey beneath. Raised a row above the build bar so the two bottom bars don't overlap.
-	# Art + names are filled in after setup() (per-faction specials) by _refresh_ability_bar.
+	# God-ability bar (1–8): BIG SQUARE buttons showing each special's CARD ART, with its name + hotkey
+	# beneath, anchored to the FAR-RIGHT bottom corner of the bottom bar. The build bar sits on the
+	# left and this on the right, so the two clusters share the one bar without overlapping (1920-wide
+	# window). Art + names are filled in after setup() (per-faction specials) by _refresh_ability_bar.
 	var abilities := HBoxContainer.new()
 	abilities.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	abilities.position = Vector2(-664, -244)
+	abilities.position = Vector2(-664, -134)
 	abilities.add_theme_constant_override("separation", 4)
 	abilities.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(abilities)
@@ -427,24 +438,6 @@ func _make_cost_label() -> Label:
 	return l
 
 
-## Add a [button + cost caption] entry to a column, register the caption for refresh, return the
-## button. A progress_getter (optional) makes it an EIProgressButton with a translucent task bar.
-func _add_cost_button(column: VBoxContainer, text: String, cost_getter: Callable,
-		progress_getter: Callable = Callable()) -> Button:
-	var entry := VBoxContainer.new()
-	entry.add_theme_constant_override("separation", 0)
-	# STOP so a click on the cost caption is absorbed rather than falling through to the world.
-	entry.mouse_filter = Control.MOUSE_FILTER_STOP
-	column.add_child(entry)
-	var b: Button = _make_progress_button(text, progress_getter, null) if progress_getter.is_valid() else _make_button(text)
-	entry.add_child(b)
-	var cl := _make_cost_label()
-	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	entry.add_child(cl)
-	_cost_rows.append({"label": cl, "cost": cost_getter})
-	return b
-
-
 ## Cost to research the next un-researched gear node of the current tier ({} when the tier is done).
 func _current_research_cost() -> Dictionary:
 	if _world == null:
@@ -498,9 +491,8 @@ func _refresh_hud() -> void:
 		_pop_label.text = "Pop: %d/%d" % [eco.pop_used, eco.pop_cap]
 	if st != null:
 		_tier_label.text = "Tier: %s" % _tier_name(st.civ.current_tier)
-		# Research label / level-up state (shared with the command-center popup's Research button).
-		_update_research_button(_research_btn, null)
-		# Level Up lives in the command-center popup now; refresh it there if open (null on the HUD).
+		# Research + Level Up both live in the command-center popup now; they're refreshed there while
+		# the popup is open (see _update_cc_levelup / _update_research_button), not on the main HUD.
 		if _levelup_btn != null:
 			if st.civ.leveling:
 				_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
@@ -932,6 +924,7 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 	var idx: int = 0
 	var garrison_any: bool = false
 	var build_any: bool = false
+	var repair_any: bool = false
 	for u in _selection.selected:
 		if not is_instance_valid(u):
 			continue
@@ -961,6 +954,11 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 				# Walk into the outpost/farm, then garrison on arrival (no teleport from afar).
 				u.command_garrison(target)
 				garrison_any = true
+			elif target.needs_repair():
+				# Damaged friendly building → walk over and repair it (3 HP/sec per unit). Reuses the
+				# BUILD state (see EIUnit._tick_build), so any role can repair.
+				u.command_build(target)
+				repair_any = true
 			else:
 				var boff := Vector3(float(idx % 4) * 1.2, 0.0, float(idx / 4) * 1.2)
 				u.command_move(target.global_position + boff)
@@ -975,6 +973,8 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 	if target != null and is_instance_valid(target):
 		if build_any:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Building", Color(0.7, 0.85, 1.0))
+		elif repair_any:
+			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Repairing", Color(0.6, 1.0, 0.85))
 		elif garrison_any:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Garrisoning", Color(0.6, 1.0, 0.7))
 
@@ -1083,12 +1083,18 @@ func _refresh_building_panel() -> void:
 	if sig != _panel_sig:
 		_panel_sig = sig
 		_rebuild_building_panel_content()
-	# Live affordability on cost-bearing buttons.
+	# Live affordability on cost-bearing buttons, ANDed with an optional per-action `enabled` predicate
+	# (used to grey out production buttons while their building is busy with another timed task — see
+	# _gate_last_action, so research/spawn/level-up never run two progress bars at once on one building).
 	var eco := _world.player_economy()
 	for a in _panel_actions:
 		var btn: BaseButton = a["button"]
-		if is_instance_valid(btn):
-			btn.disabled = eco == null or not eco.can_afford(a["cost"])
+		if not is_instance_valid(btn):
+			continue
+		var ok: bool = eco != null and eco.can_afford(a["cost"])
+		if ok and a.has("enabled"):
+			ok = bool((a["enabled"] as Callable).call())
+		btn.disabled = not ok
 	# Keep the command-center Level Up button's text/enabled state live (researched gate, leveling %).
 	_update_cc_levelup()
 	_position_building_panel(b)
@@ -1129,6 +1135,11 @@ func _rebuild_building_panel_content() -> void:
 	if b.is_command_center():
 		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, Callable(self, "_cc_spawn_villager"),
 			func() -> float: return b.production_fraction() if is_instance_valid(b) and b.is_producing() else 0.0)
+		# Grey Spawn Villager out while the CC is researching or advancing the civ (one task at a time;
+		# queueing more villagers is still fine — that's still the one production progress bar).
+		_gate_last_action(func() -> bool:
+			var s := _world.player_state()
+			return s != null and not (s.civ.is_researching() or s.civ.leveling))
 		_build_cc_research(vb)
 		_build_cc_levelup(vb)
 	elif b.is_barracks():
@@ -1144,7 +1155,9 @@ func _rebuild_building_panel_content() -> void:
 		_build_building_levelup(vb, b)
 
 
-## Dock: big square buttons (a picture per ship) to summon the three water units, + a rally hint.
+## Dock: big square buttons (a picture per ship) to summon its water units, + a rally hint. The three
+## ships are gated by dock level (light boat Lv1 → transport Lv2 → war ship Lv3), so a fresh level-1
+## dock offers only the light boat; the others show as locked until the dock is levelled up.
 func _build_dock_panel(vb: VBoxContainer, b) -> void:
 	var hint := Label.new()
 	hint.text = "Right-click the water to set rally"
@@ -1158,14 +1171,28 @@ func _build_dock_panel(vb: VBoxContainer, b) -> void:
 	grid.add_theme_constant_override("v_separation", 2)
 	vb.add_child(grid)
 	for sdef: EIShipDef in EILibrary.ship_defs():
-		grid.add_child(_make_ship_summon_entry(sdef, b))
+		var unlocked: bool = b.level >= EILibrary.ship_unlock_level(sdef.id)
+		grid.add_child(_make_ship_summon_entry(sdef, b, unlocked))
 
 
 ## A [square picture button → summon, name, cost] entry for one ship in the dock popup. The button
-## shows a translucent progress bar while THIS ship is the one the dock is currently producing.
-func _make_ship_summon_entry(sdef: EIShipDef, dock) -> Control:
+## shows a translucent progress bar while THIS ship is the one the dock is currently producing. When
+## `unlocked` is false (dock level too low) the entry is disabled and captioned with its unlock level.
+func _make_ship_summon_entry(sdef: EIShipDef, dock, unlocked: bool) -> Control:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
+	if not unlocked:
+		var locked_btn := _make_square_button()
+		locked_btn.icon = EIBuildingIcon.ship_texture(sdef, _world.player_faction)
+		locked_btn.disabled = true
+		locked_btn.tooltip_text = "%s — unlocks at Dock Lv %d" % [sdef.display_name, EILibrary.ship_unlock_level(sdef.id)]
+		entry.add_child(locked_btn)
+		entry.add_child(_make_small_center_label(sdef.display_name))
+		var ll := _make_cost_label()
+		ll.text = "Locked (Lv %d)" % EILibrary.ship_unlock_level(sdef.id)
+		ll.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		entry.add_child(ll)
+		return entry
 	var btn := _make_square_button(
 		func() -> float: return dock.production_fraction() if is_instance_valid(dock) and dock.producing_id() == sdef.id else 0.0)
 	btn.icon = EIBuildingIcon.ship_texture(sdef, _world.player_faction)
@@ -1179,6 +1206,8 @@ func _make_ship_summon_entry(sdef: EIShipDef, dock) -> Control:
 	cl.text = EILibrary.format_cost(sdef.cost)
 	entry.add_child(cl)
 	_panel_actions.append({"button": btn, "cost": sdef.cost})
+	# Can't summon while the dock is mid level-up (one progress bar at a time).
+	_gate_last_action(func() -> bool: return is_instance_valid(dock) and dock.can_produce())
 	return entry
 
 
@@ -1350,12 +1379,15 @@ func _update_cc_levelup() -> void:
 	var st := _world.player_state()
 	if st == null:
 		return
+	# The command center runs ONE timed task at a time: Spawn Villager, Research, and Level Up are
+	# mutually exclusive so only one of its progress bars ever advances.
+	var cc_producing: bool = st.hq != null and is_instance_valid(st.hq) and st.hq.is_producing()
 	if st.civ.leveling:
 		_cc_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
 		_cc_levelup_btn.disabled = true
 	else:
 		_cc_levelup_btn.text = "Level Up"
-		_cc_levelup_btn.disabled = not st.civ.can_start_level_up()
+		_cc_levelup_btn.disabled = not st.civ.can_start_level_up() or cc_producing or st.civ.is_researching()
 	if _cc_levelup_cost != null and is_instance_valid(_cc_levelup_cost):
 		var cost: Dictionary = _current_levelup_cost()
 		_cc_levelup_cost.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
@@ -1376,8 +1408,14 @@ func _update_research_button(btn: Button, cost_label: Label) -> void:
 	for c in gear:
 		if st.civ.is_researched(c.id):
 			done += 1
+	# The command center can't research while it is spawning a villager or advancing the civ (one
+	# timed task / progress bar at a time).
+	var cc_busy: bool = (st.hq != null and is_instance_valid(st.hq) and st.hq.is_producing()) or st.civ.leveling
 	if st.civ.is_researching():
 		btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
+		btn.disabled = true
+	elif cc_busy:
+		btn.text = "Research (%d/%d)" % [done, gear.size()]
 		btn.disabled = true
 	else:
 		btn.text = "Research (%d/%d)" % [done, gear.size()]
@@ -1428,6 +1466,8 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 
 	_add_panel_action(vb, "Level Up → Lv %d" % (b.level + 1), b.upgrade_cost(), _begin_building_upgrade.bind(b),
 		func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
+	# Can't start a level-up while the building is producing a unit (one progress bar at a time).
+	_gate_last_action(func() -> bool: return is_instance_valid(b) and not b.is_producing())
 
 
 ## Barracks: the three Odd-minion entries (level-gated). The Level Up control is added generically
@@ -1451,6 +1491,8 @@ func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 		if i < b.level:
 			_add_panel_action(col, "Summon", EILibrary.FIGHTER_COST, _summon_fighter.bind(card, b),
 				func() -> float: return b.production_fraction() if is_instance_valid(b) and b.producing_id() == card.id else 0.0)
+			# Can't summon while the barracks is mid level-up (one progress bar at a time).
+			_gate_last_action(func() -> bool: return is_instance_valid(b) and b.can_produce())
 		else:
 			var locked := _make_button("Locked (Lv %d)" % (i + 1))
 			locked.custom_minimum_size = Vector2(160, 28)
@@ -1506,7 +1548,7 @@ func _on_ungarrison(building, unit) -> void:
 ## translucent task bar (spawn / summon / level-up). Pass on_press as a bound Callable (not a
 ## multi-line lambda) so the trailing progress_getter parses unambiguously.
 func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press: Callable,
-		progress_getter: Callable = Callable()) -> void:
+		progress_getter: Callable = Callable()) -> Button:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
 	parent.add_child(entry)
@@ -1519,6 +1561,16 @@ func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press
 		cl.text = EILibrary.format_cost(cost)
 		entry.add_child(cl)
 		_panel_actions.append({"button": b, "cost": cost})
+	return b
+
+
+## Attach an extra `enabled` predicate to the most-recently-registered panel action (ANDed with
+## affordability in _refresh_building_panel). Used to grey out a production button while its building
+## is busy with another timed task, so a building never advances two progress bars at once. No-op if
+## the last call registered no cost-bearing action.
+func _gate_last_action(enabled: Callable) -> void:
+	if not _panel_actions.is_empty():
+		_panel_actions[-1]["enabled"] = enabled
 
 
 ## A non-interactive card-art thumbnail (guild-color fallback when the card has no art).

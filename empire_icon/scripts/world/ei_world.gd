@@ -651,6 +651,34 @@ func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> v
 	p.setup(target, damage, color)
 
 
+## A brief RED "hit spark" sphere at pos — shown wherever a unit or building takes damage so the
+## player can see combat actually landing (called from EIUnit/EIBuilding.take_hit). Cheap: one
+## low-poly unshaded sphere that scales up and fades, then frees itself.
+func spawn_hit_spark(pos: Vector3) -> void:
+	var sph := SphereMesh.new()
+	sph.radius = 0.5
+	sph.height = 1.0
+	sph.radial_segments = 8
+	sph.rings = 4
+	var mi := MeshInstance3D.new()
+	mi.mesh = sph
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.22, 0.18, 0.85)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.2, 0.15)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	_content_root.add_child(mi)
+	mi.global_position = pos
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale", Vector3.ONE * 1.6, 0.25)
+	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.25)
+	tw.tween_callback(mi.queue_free)
+
+
 ## Brief floating world text (resource name on harvest, garrison confirmation, etc.).
 func spawn_floating_text(pos: Vector3, text: String, color: Color = Color.WHITE) -> void:
 	var lbl := Label3D.new()
@@ -719,6 +747,22 @@ func enemy_hq(faction: int):
 func enemy_hq_pos(faction: int) -> Vector3:
 	var hq = enemy_hq(faction)
 	return hq.global_position if hq != null else Vector3.ZERO
+
+
+## Nearest friendly building still UNDER CONSTRUCTION within `radius` of `pos`, excluding `exclude`.
+## Lets a unit that just finished a build hop to the next nearby construction site (within sight)
+## instead of going idle — only construction sites qualify (repairs aren't auto-sought).
+func nearest_construction(faction: int, pos: Vector3, radius: float, exclude = null) -> EIBuilding:
+	var best: EIBuilding = null
+	var best_d: float = radius
+	for b in _buildings:
+		if not is_instance_valid(b) or b == exclude or b.faction != faction or not b.under_construction:
+			continue
+		var d: float = b.global_position.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
 
 
 ## First finished barracks owned by `faction` (where that faction summons fighters), or null.
@@ -790,8 +834,15 @@ func report_building_died(b: EIBuilding) -> void:
 
 
 func on_building_finished(b: EIBuilding) -> void:
+	grant_building_pop(b)
+
+
+## Grant a building's population contribution (pop_provided) to its faction's cap. Called once when
+## the building finishes construction AND again on each level-up, so levelling a tent raises the pop
+## cap by pop_provided (5) per level. Buildings with pop_provided == 0 are a no-op.
+func grant_building_pop(b: EIBuilding) -> void:
 	var eco: EIEconomy = economy(b.faction)
-	if eco != null and b.def.pop_provided > 0:
+	if eco != null and b.def != null and b.def.pop_provided > 0:
 		eco.add_pop_cap(b.def.pop_provided)
 
 
