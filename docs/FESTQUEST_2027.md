@@ -783,9 +783,16 @@ freeform organic shapes, THEN height derived from the painted biome's own variab
   recursion). The finite procedural map does the same in `MapGenerator` (`_level_offset`, baked into
   `terrain_offsets`; `surface_height` mirrors it so seeded spawn/portal points seat on the leveled
   road instead of floating).
-- **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks (24×24 quads) stream in a
+- **ChunkManager / ChunkScatter / ChunkTerrain**: 192-unit chunks stream in a
   ring around the player whose radius is the player's **Render Distance** (`VideoSettings`,
-  default 2 ⇒ ≤ 25 live), freed one ring beyond. **Generation runs on background threads** via the
+  default 2 ⇒ ≤ 25 live), freed one ring beyond. Each chunk's quad subdivision is **derived from a
+  target vertex spacing** (`CHUNK_TARGET_SPACING`, `[4,3,2]` u/vertex by Terrain Density tier —
+  roughly **double** the finite map's `[8,6,4]` because the streamed heights come from fractal biome
+  *noise* rather than the finite map's smooth bilinear zone blend, so they need more vertices per
+  hill to stop reading as low-poly / single-vertex spikes), then capped so the whole live ring stays
+  under `TERRAIN_TRI_BUDGET` (a wide Render Distance eases the spacing back out instead of blowing the
+  triangle budget). Changing either setting re-tessellates every loaded chunk to one uniform
+  resolution (so seams never crack). **Generation runs on background threads** via the
   `JobSystem` autoload's **STREAMING lane** (≈2 workers on the 4-core target — see "Parallelism"
   below). A chunk's heavy work — height sampling, the ground mesh arrays, the heightmap-collision
   data, the water mesh arrays and its deterministic scatter rows — is pure data, so it is computed on
