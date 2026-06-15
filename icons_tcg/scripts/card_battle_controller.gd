@@ -965,6 +965,9 @@ func _is_popup_open() -> bool:
 ## Handles SPACE / TAB / ENTER / ESC hotkeys.
 ## Using _input() (not _unhandled_input()) so TAB is consumed before Godot's focus
 ## system cycles focus between UI elements.
+## The shared pause overlay (Resume / Theme / Quit), shown on Escape during an active match.
+var _pause_overlay: PauseOverlay = null
+
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
@@ -981,8 +984,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
-	# Don't fire the remaining hotkeys when a debug/editor popup is open
-	if _is_popup_open():
+	# Don't fire the remaining hotkeys when the pause overlay or a debug/editor popup is open
+	if (_pause_overlay != null and is_instance_valid(_pause_overlay)) or _is_popup_open():
 		return
 
 	match event.keycode:
@@ -1007,6 +1010,10 @@ func _handle_escape() -> bool:
 	# Let an open confirmation dialog manage its own Escape (cancel button).
 	if _quit_confirm != null and _quit_confirm.visible:
 		return false
+	# The pause overlay closes first when it's open.
+	if _pause_overlay != null and is_instance_valid(_pause_overlay):
+		_close_pause_overlay()
+		return true
 	if _sandbox.debug_menu_open:
 		_sandbox.close_debug_menus()
 		return true
@@ -1019,8 +1026,8 @@ func _handle_escape() -> bool:
 	if _has_active_selection():
 		_cancel_current_selection()
 		return true
-	# No overlay menu and no pending selection: mirror the X / exit button.
-	_on_exit_requested()
+	# No overlay menu and no pending selection: open the pause menu.
+	_show_pause_overlay()
 	return true
 
 ## True while the player has an in-progress selection that Escape should cancel rather than
@@ -2907,6 +2914,27 @@ func _show_quit_confirmation() -> void:
 		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("forfeit", "back"))
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
+
+## Shows the shared pause overlay (Resume / Theme / Quit) for the Icons TCG play context.
+## Quit routes to the normal exit flow so the campaign defeat warning still appears.
+func _show_pause_overlay() -> void:
+	if _pause_overlay != null and is_instance_valid(_pause_overlay):
+		return
+	var overlay := PauseOverlay.new()
+	overlay.setup(&"tcg_play", "Quit Match")
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.resumed.connect(func() -> void: _pause_overlay = null)
+	overlay.quit_requested.connect(func() -> void:
+		_pause_overlay = null
+		_on_exit_requested()
+	)
+	add_child(overlay)
+	_pause_overlay = overlay
+
+func _close_pause_overlay() -> void:
+	if _pause_overlay != null and is_instance_valid(_pause_overlay):
+		_pause_overlay.queue_free()
+	_pause_overlay = null
 
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded

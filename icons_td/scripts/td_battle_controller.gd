@@ -273,6 +273,35 @@ func _on_forfeit() -> void:
 # Exit / forfeit — the top-bar Exit (X) and the FORFEIT button both confirm first
 # ---------------------------------------------------------------------------
 
+## The shared pause overlay (Resume / Theme / Quit), shown on Escape during a live level.
+var _pause_overlay: PauseOverlay = null
+
+## Escape opens the shared pause menu (the combat-log X still forfeits directly). The overlay
+## handles its own Escape-to-resume, so this only opens one when none is showing.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode != KEY_ESCAPE:
+		return
+	if _pause_overlay != null and is_instance_valid(_pause_overlay):
+		return
+	get_viewport().set_input_as_handled()
+	_show_pause_overlay()
+
+## Builds and shows the shared pause overlay for the Icons TD play context. Quit forfeits the
+## level through the same confirm dialog the X button uses.
+func _show_pause_overlay() -> void:
+	var overlay := PauseOverlay.new()
+	overlay.setup(&"td_play", "Forfeit Level")
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.resumed.connect(func() -> void: _pause_overlay = null)
+	overlay.quit_requested.connect(func() -> void:
+		_pause_overlay = null
+		_confirm_quit()
+	)
+	add_child(overlay)
+	_pause_overlay = overlay
+
 ## The combat-log Exit (X). Once the end-of-match overlay is up there is nothing to forfeit, so it
 ## leaves straight away with the decided result; otherwise it asks before abandoning the level.
 func _on_exit_requested() -> void:
