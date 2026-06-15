@@ -59,16 +59,21 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 - **Context dropdown** (top) switches which context's theme is edited — this is how
   button-less contexts (profile bars, mini-game menus) are reached.
 - Grouped token fields (color pickers, spinboxes) + a **Button/Label Text** override editor.
-- **Live preview**: edits call `UIThemeMgr.preview_theme()` (emits `theme_changed`, so any
-  wired live screen restyles) and restyle an in-editor **scene mock** — a representative facsimile
-  of the *selected context's* screen (title two-column / CyberGIRL triptych / mini-game menu /
-  in-match HUD / profile bar), laid out like the real menu and painted from the working theme via
-  the same `MenuStyle` helpers the real screens use. Its buttons react to hover/press but are
-  inert dummies (`focus_mode = FOCUS_NONE`, no `pressed` wiring). The mock is rebuilt on a context
-  switch and re-skinned (not rebuilt) on each field edit, so the widget you are hovering survives.
-  A **Fullscreen** toggle on the preview hides the field list so the mock fills the body between
-  the top bar (title / context / close) and bottom bar (Save / Reset / Revert) — letting you read
-  the live menu big without leaving the editor.
+- **Live preview**: edits call `UIThemeMgr.preview_theme()` (emits `theme_changed`, so every wired
+  live screen restyles). The preview pane loads the **actual scene** for the selected context into an
+  off-screen `SubViewport` (rendered at the project's design resolution) and shows it scaled-to-fit
+  via a `TextureRect` (`EXPAND_IGNORE_SIZE` + `STRETCH_KEEP_ASPECT_CENTERED`), so the docked pane is a
+  true thumbnail and **Fullscreen** just lets the *same render* grow rather than re-laying-out the
+  scene. Because the real title / CyberGIRL / mini-game-menu / profile-bar scenes already restyle on
+  `theme_changed`, the preview updates live on every edit with no per-widget mirroring — what you see
+  is the real screen, not a facsimile. It's non-interactive (input is never routed into the viewport,
+  so the loaded scene's wired buttons can't navigate). Mapped in `_PREVIEW_SCENES`; the `*_profile`
+  contexts reuse their game's menu scene, which already floats the themeable `ProfileBar` on top, and
+  the instance is kept (not reinstanced) when switching `*_menu ↔ *_profile`. Contexts with no single
+  previewable scene yet — the battle/`*_play` screens (not theme-wired) and the FestQuest menus
+  (scattered child controllers) — show a **placeholder** instead of a stand-in mock; the SubViewport
+  is set to `UPDATE_DISABLED` for those. A **Fullscreen** toggle hides the field list so the preview
+  fills the body between the top bar (title / context / close) and bottom bar (Save / Reset / Revert).
 - **Save to Core / Revert / Reset to Default** + a status line.
 
 ### Entry points
@@ -104,8 +109,9 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 
 ## Status
 - **Done:** `UITheme` + `UIThemeMgr` + committed defaults; the editor (dropdown, fields,
-  text overrides, context-aware **scene-mock live preview** with a fullscreen toggle, Save to
-  Core, Revert/Reset); entry points (title, CyberGIRL Settings, all four pause screens); the
+  text overrides, context-aware **real-scene live preview** — the actual scene rendered into a
+  scaled, fullscreenable `SubViewport`, with placeholders for the not-yet-themed play screens —
+  Save to Core, Revert/Reset); entry points (title, CyberGIRL Settings, all four pause screens); the
   shared `PauseOverlay`; the **CyberGIRL bridge** (the
   whole CyberGIRL UI is live-themeable + savable); the **title screen** and the **TCG / TD /
   Empire menus** (background + plain buttons restyle live via `MenuStyle.apply_button_theme`,
