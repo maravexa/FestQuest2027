@@ -470,6 +470,21 @@ func in_bounds(pos: Vector3) -> bool:
 	return absf(pos.x) <= half_size and absf(pos.z) <= half_size
 
 
+## True if (x,z) is dry land (above the waterline margin). Land units steer with this so only ships
+## may travel on water — see EIUnit._move_toward.
+func is_land_at(x: float, z: float) -> bool:
+	return _terrain != null and _terrain.is_land(x, z)
+
+
+## Nearest land point to `pos` (walking toward map center, ring-search fallback). A land-unit move
+## ordered onto water snaps here, so it walks to the shore instead of sliding along the coastline.
+func nearest_land_point(pos: Vector3) -> Vector3:
+	if _terrain == null:
+		return pos
+	var land: Vector3 = _terrain.nearest_land(pos)
+	return land if land != Vector3.ZERO else pos
+
+
 ## True if a building of the given footprint can be placed at pos (in-bounds and not overlapping
 ## an existing building or resource node).
 func can_place_building(pos: Vector3, footprint: float, requires_shoreline: bool = false) -> bool:
@@ -578,6 +593,20 @@ func nearest_resource_node(pos: Vector3, res: int) -> EIResourceNode:
 		if best != null:
 			return best
 	return null
+
+
+## True if a ship may begin fishing at `pos`: no OTHER fishing boat's bubble (radius each) overlaps,
+## so fishing boats can't be stacked on one spot — each needs its own patch of open sea. This caps
+## how much food a contested coastline yields and stops early fishing-boat spam.
+func fishing_spot_clear(asker, pos: Vector3, radius: float) -> bool:
+	var min_d: float = radius * 2.0
+	for u in _units:
+		if u == asker or not is_instance_valid(u) or not u.is_alive():
+			continue
+		if u.is_ship and u.is_fishing():
+			if Vector2(u.fish_point.x - pos.x, u.fish_point.z - pos.z).length() < min_d:
+				return false
+	return true
 
 
 ## Nearest enemy unit to `unit` within radius (no buildings — keeps villagers from being hunted).

@@ -32,8 +32,10 @@ const START_RESOURCES: Dictionary = {
 }
 
 ## Each villager carries this much per trip; gather rate is amount/sec while harvesting.
+## Base harvesting speed is a deliberate 1 unit/sec (villagers AND fighters, all four resources) —
+## gathering used to be ~4×/sec, which filled stockpiles far too quickly.
 const CARRY_CAPACITY: int = 10
-const GATHER_RATE: float = 4.0
+const GATHER_RATE: float = 1.0
 
 # ---------------------------------------------------------------------------
 # Population
@@ -144,11 +146,24 @@ const BARRACKS_UPGRADE_COST: Dictionary = {
 	3: {ResourceKind.WOOD: 200, ResourceKind.METAL: 120, ResourceKind.STONE: 80},
 }
 
-## Cost to upgrade a building from its current level to the next ({} if not upgradeable / maxed).
+## Seconds a building level-up takes (the button shows a translucent progress bar over this time).
+const BUILDING_LEVEL_SECONDS: float = 20.0
+
+## Cost to upgrade a building from its current level to the next ({} if not upgradeable / maxed). The
+## barracks keeps its hand-tuned table; every other building scales its own base cost by the target
+## level so all buildings can be levelled up (capped at the civ level — see EIBuilding).
 static func upgrade_cost(building_id: StringName, current_level: int) -> Dictionary:
 	if building_id == &"barracks":
 		return BARRACKS_UPGRADE_COST.get(current_level + 1, {})
-	return {}
+	var def: EIBuildingDef = building_def(building_id)
+	if def == null or def.is_command_center:
+		return {}  # the command center advances via the civilization level-up, not a building upgrade
+	var target: int = current_level + 1
+	var mult: float = 0.6 * float(target - 1)
+	var out: Dictionary = {}
+	for res: int in def.cost.keys():
+		out[res] = int(ceil(float(def.cost[res]) * mult))
+	return out
 
 ## Per-faction camp names (one consolidated drop-off camp, themed per guild).
 const CAMP_NAMES: Dictionary = {
@@ -211,6 +226,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	camp.hp = 400
 	camp.model_shape = 2
 	camp.faction_named = true
+	camp.max_level = 4
 	camp.accepts_resources = [ResourceKind.FOOD, ResourceKind.WOOD, ResourceKind.STONE, ResourceKind.METAL]
 	out.append(camp)
 
@@ -225,6 +241,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	outpost.model_shape = 1  # CYLINDER (tower)
 	outpost.model_height = 1.8 * 2.6
 	outpost.faction_named = true
+	outpost.max_level = 4
 	outpost.garrison_kind = EIBuildingDef.Garrison.FIGHTER
 	outpost.garrison_capacity = 5
 	outpost.attack_range = 12.0
@@ -243,6 +260,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	farm.hp = 350
 	farm.model_shape = 2
 	farm.model_height = 2.2 * 0.6
+	farm.max_level = 4
 	farm.garrison_kind = EIBuildingDef.Garrison.VILLAGER
 	farm.garrison_capacity = 5
 	farm.harvest_interval = FARM_HARVEST_INTERVAL
@@ -258,6 +276,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	tent.hp = 150
 	tent.model_shape = 3  # CAPSULE-ish tent
 	tent.pop_provided = 5
+	tent.max_level = 4
 	out.append(tent)
 
 	# Dock — the ship yard. Buildable ONLY on a shoreline (straddling land + water); it produces the
@@ -275,6 +294,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	dock.is_dock = true
 	dock.requires_shoreline = true
 	dock.spawns_ships = true
+	dock.max_level = 4
 	dock.accepts_resources = [ResourceKind.FOOD]
 	out.append(dock)
 

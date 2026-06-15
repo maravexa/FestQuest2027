@@ -33,14 +33,17 @@ var _pop_label: Label = null
 var _tier_label: Label = null
 var _research_btn: Button = null
 var _levelup_btn: Button = null  # null now — Level Up lives in the command-center popup, not the HUD
-var _villager_btn: Button = null
-## Idle Villager button (bottom-left): shows the live idle count; click jumps camera+selection to one.
+## Idle Villager button (bottom-left): a big square button reading "IDLE: N"; click jumps the
+## camera+selection to the nearest idle villager (Spawn Villager moved to the command-center popup).
 var _idle_btn: Button = null
 var _idle_cycle: int = 0
-## Command-center popup's Level Up control (refreshed live while the popup is open).
+## Command-center popup's Level Up + Research controls (refreshed live while the popup is open).
 var _cc_levelup_btn: Button = null
 var _cc_levelup_cost: Label = null
-var _ability_btns: Array[Button] = []
+var _cc_research_btn: Button = null
+var _cc_research_cost: Label = null
+## Ability-bar entries {button, name_label, slot} so each special's card art + name refresh after setup.
+var _ability_entries: Array[Dictionary] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
 ## Cost labels under buttons, each {label: Label, cost: Callable() -> Dictionary} → text + afford tint.
@@ -199,16 +202,20 @@ func _build_hud() -> void:
 	cmd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cmd)
 
-	_villager_btn = _add_cost_button(cmd, "Spawn Villager", func() -> Dictionary: return EILibrary.VILLAGER_COST)
-	_villager_btn.pressed.connect(func(): _world.player_state().try_spawn_villager(); _refresh_hud())
-	# Fighters are no longer recruited here — they're summoned at a barracks (click it). Villagers
-	# still come from the command center (this button), research + level-up stay civ-wide.
-	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"))
+	# Spawn Villager moved entirely to the command-center popup (click the CC) now that the CC has its
+	# own Spawn Villager button. Fighters come from a barracks. Research stays civ-wide on the HUD (and
+	# is mirrored into the CC popup); the Research button shows a progress bar while a node researches.
+	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"),
+		Callable(self, "_research_progress"))
 	_research_btn.pressed.connect(_on_research_pressed)
 	# Level Up moved into the command-center popup (click the CC) — it's no longer on the main HUD.
-	# Idle Villager finder: a button showing the live idle-villager count; pressing it jumps the
-	# camera + selection to the nearest idle villager so you can put it back to work.
-	_idle_btn = _make_button("Idle Villagers: 0")
+	# Idle Villager finder: a big square button reading "IDLE: N"; pressing it jumps the camera +
+	# selection to the nearest idle villager so you can put it back to work.
+	_idle_btn = Button.new()
+	_idle_btn.text = "IDLE: 0"
+	_idle_btn.custom_minimum_size = Vector2(96, 96)
+	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	_idle_btn.add_theme_font_size_override("font_size", 18)
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
 	cmd.add_child(_idle_btn)
 
@@ -239,19 +246,31 @@ func _build_hud() -> void:
 		_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
 		_build_entries.append({"def": def, "button": b, "name_label": nl})
 
-	# Bottom-right ability bar (1–8).
+	# Bottom-right ability bar (1–8): BIG SQUARE buttons showing each special's CARD ART, with its
+	# name + hotkey beneath. Raised a row above the build bar so the two bottom bars don't overlap.
+	# Art + names are filled in after setup() (per-faction specials) by _refresh_ability_bar.
 	var abilities := HBoxContainer.new()
 	abilities.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	abilities.position = Vector2(-360, -44)
-	abilities.add_theme_constant_override("separation", 3)
+	abilities.position = Vector2(-664, -244)
+	abilities.add_theme_constant_override("separation", 4)
 	abilities.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(abilities)
 	for i in range(EIGodAbilities.SLOT_COUNT):
-		var ab := _make_button(str(i + 1))
-		ab.custom_minimum_size = Vector2(40, 36)
+		var entry := VBoxContainer.new()
+		entry.add_theme_constant_override("separation", 0)
+		entry.custom_minimum_size = Vector2(78, 0)
+		entry.mouse_filter = Control.MOUSE_FILTER_STOP
+		abilities.add_child(entry)
+		var ab := _make_square_button()
+		ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
 		ab.pressed.connect(_arm_ability.bind(i))
-		abilities.add_child(ab)
-		_ability_btns.append(ab)
+		entry.add_child(ab)
+		var nl := _make_small_center_label(str(i + 1))
+		# Single line (clipped) so a long special name can't grow the row down into the build bar.
+		nl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		nl.clip_text = true
+		entry.add_child(nl)
+		_ability_entries.append({"button": ab, "name_label": nl, "slot": i})
 
 	_status_label = _make_label("")
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -310,12 +329,29 @@ func _make_button(text: String) -> Button:
 	return b
 
 
-## A big square button (icon only) used for the build bar + the dock's ship-summon menu.
-func _make_square_button() -> Button:
-	var b := Button.new()
+## A regular-sized button that paints a translucent progress bar over itself while a timed task runs
+## (research / level-up / production). progress_getter returns 0..1 and should self-guard any captured
+## node with is_instance_valid; source (optional) is an extra validity guard polled by the button.
+func _make_progress_button(text: String, progress_getter: Callable, source: Object = null) -> EIProgressButton:
+	var b := EIProgressButton.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(150, 30)
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.progress_source = progress_getter
+	b.source_node = source
+	return b
+
+
+## A big square button (icon only) used for the build bar, ship-summon menu, and ability bar. When a
+## progress getter is supplied it is an EIProgressButton (a translucent task bar fills across it). The
+## getter is the last parameter so an inline lambda closes cleanly (it must self-guard captured nodes).
+func _make_square_button(progress_getter: Callable = Callable()) -> Button:
+	var b: Button = EIProgressButton.new() if progress_getter.is_valid() else Button.new()
 	b.custom_minimum_size = Vector2(76, 76)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.expand_icon = true
+	if progress_getter.is_valid():
+		(b as EIProgressButton).progress_source = progress_getter
 	return b
 
 
@@ -342,14 +378,16 @@ func _make_cost_label() -> Label:
 	return l
 
 
-## Add a [button + cost caption] entry to a column, register the caption for refresh, return the button.
-func _add_cost_button(column: VBoxContainer, text: String, cost_getter: Callable) -> Button:
+## Add a [button + cost caption] entry to a column, register the caption for refresh, return the
+## button. A progress_getter (optional) makes it an EIProgressButton with a translucent task bar.
+func _add_cost_button(column: VBoxContainer, text: String, cost_getter: Callable,
+		progress_getter: Callable = Callable()) -> Button:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
 	# STOP so a click on the cost caption is absorbed rather than falling through to the world.
 	entry.mouse_filter = Control.MOUSE_FILTER_STOP
 	column.add_child(entry)
-	var b := _make_button(text)
+	var b: Button = _make_progress_button(text, progress_getter, null) if progress_getter.is_valid() else _make_button(text)
 	entry.add_child(b)
 	var cl := _make_cost_label()
 	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -369,6 +407,22 @@ func _current_research_cost() -> Dictionary:
 		if not st.civ.is_researched(c.id):
 			return EILibrary.gear_research_cost(c.rarity)
 	return {}
+
+
+## 0..1 progress of the current gear-node research (0 when idle) — drives the Research button bar.
+func _research_progress() -> float:
+	if _world == null:
+		return 0.0
+	var st := _world.player_state()
+	return st.civ.research_fraction() if st != null and st.civ.is_researching() else 0.0
+
+
+## 0..1 progress of the in-flight civilization level-up (0 when idle) — drives the Level Up button bar.
+func _levelup_progress() -> float:
+	if _world == null:
+		return 0.0
+	var st := _world.player_state()
+	return st.civ.level_up_fraction() if st != null and st.civ.leveling else 0.0
 
 
 ## Cost to purchase the advance into the next civ tier ({} at max tier).
@@ -395,18 +449,8 @@ func _refresh_hud() -> void:
 		_pop_label.text = "Pop: %d/%d" % [eco.pop_used, eco.pop_cap]
 	if st != null:
 		_tier_label.text = "Tier: %s" % _tier_name(st.civ.current_tier)
-		# Research label / level-up state.
-		var gear: Array = st.civ.gear_for_tier(st.civ.current_tier)
-		var done: int = 0
-		for c in gear:
-			if st.civ.is_researched(c.id):
-				done += 1
-		if st.civ.is_researching():
-			_research_btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
-			_research_btn.disabled = true
-		else:
-			_research_btn.text = "Research (%d/%d)" % [done, gear.size()]
-			_research_btn.disabled = done >= gear.size()
+		# Research label / level-up state (shared with the command-center popup's Research button).
+		_update_research_button(_research_btn, null)
 		# Level Up lives in the command-center popup now; refresh it there if open (null on the HUD).
 		if _levelup_btn != null:
 			if st.civ.leveling:
@@ -418,18 +462,10 @@ func _refresh_hud() -> void:
 		# Idle Villager finder: live count + enabled only when there's an idle villager to jump to.
 		if _idle_btn != null:
 			var idle_count: int = _world.get_idle_villagers(_world.player_faction).size()
-			_idle_btn.text = "Idle Villagers: %d" % idle_count
+			_idle_btn.text = "IDLE: %d" % idle_count
 			_idle_btn.disabled = idle_count <= 0
-		# Ability buttons.
-		for i in range(_ability_btns.size()):
-			var btn := _ability_btns[i]
-			if not st.god.is_unlocked(i):
-				btn.disabled = true
-				btn.text = str(i + 1)
-			else:
-				var cd: float = st.god.cooldown_remaining(i)
-				btn.disabled = cd > 0.0
-				btn.text = (str(i + 1)) if cd <= 0.0 else ("%ds" % int(ceil(cd)))
+		# Ability bar: each special's card art + name + cooldown / lock state.
+		_refresh_ability_bar(st)
 
 	_refresh_costs(eco)
 	_refresh_build_names()
@@ -465,6 +501,38 @@ func _refresh_build_names() -> void:
 			nl.text = EILibrary.display_name_for(def, _world.player_faction)
 
 
+## Fill each ability button with its special's CARD ART (baked once) + caption (hotkey + name), and
+## reflect lock / cooldown state. Slots with no special card (a guild with < 8 specials) show a dash.
+func _refresh_ability_bar(st: EIFactionState) -> void:
+	if st == null:
+		return
+	for entry: Dictionary in _ability_entries:
+		var slot: int = entry["slot"]
+		var btn: Button = entry["button"]
+		var nl: Label = entry["name_label"]
+		var def: EIGodAbilityDef = st.god.get_def(slot)
+		if def == null:
+			btn.disabled = true
+			btn.text = str(slot + 1)
+			nl.text = "%d —" % (slot + 1)
+			continue
+		# Bake the card art onto the button once; once it has art, drop the placeholder number text.
+		if btn.icon == null:
+			var tex: Texture2D = CardDatabase.get_card_texture(def.card_id)
+			if tex != null:
+				btn.icon = tex
+				btn.text = ""
+			btn.tooltip_text = def.display_name
+		if not st.god.is_unlocked(slot):
+			btn.disabled = true
+			nl.text = "%d. %s (Locked)" % [slot + 1, def.display_name]
+		else:
+			var cd: float = st.god.cooldown_remaining(slot)
+			btn.disabled = cd > 0.0
+			nl.text = ("%d. %s" % [slot + 1, def.display_name]) if cd <= 0.0 \
+				else ("%d. %s (%ds)" % [slot + 1, def.display_name, int(ceil(cd))])
+
+
 func _tier_name(tier: int) -> String:
 	match tier:
 		Constants.Rarity.COMMON: return "Common"
@@ -479,6 +547,29 @@ func _on_research_pressed() -> void:
 		if not st.civ.is_researched(c.id):
 			if st.try_research(c):
 				break
+	_refresh_hud()
+
+
+# Popup-action handlers, bound as Callables (kept as named methods so the trailing progress-getter
+# lambda in _add_panel_action parses cleanly — a multi-line lambda there would swallow it).
+
+## Command-center popup: queue a villager and refresh the HUD.
+func _cc_spawn_villager() -> void:
+	_world.player_state().try_spawn_villager()
+	_refresh_hud()
+
+
+## Barracks popup: summon `card` at `barracks` and refresh the HUD.
+func _summon_fighter(card, barracks) -> void:
+	_world.player_state().try_summon_fighter(card, barracks)
+	_refresh_hud()
+
+
+## Any building popup: begin the timed level-up for `building`, then refresh the popup + HUD.
+func _begin_building_upgrade(building) -> void:
+	_world.player_state().try_upgrade_building(building)
+	_panel_sig = ""
+	_refresh_building_panel()
 	_refresh_hud()
 
 
@@ -913,6 +1004,8 @@ func _close_building_panel() -> void:
 	_panel_actions.clear()
 	_cc_levelup_btn = null
 	_cc_levelup_cost = null
+	_cc_research_btn = null
+	_cc_research_cost = null
 
 
 ## Captures the panel building's dynamic state so the content only rebuilds when something changes.
@@ -922,7 +1015,10 @@ func _panel_signature_for(b) -> String:
 	var ids := PackedStringArray()
 	for u in b.garrisoned:
 		ids.append(str(u.get_instance_id()) if is_instance_valid(u) else "x")
-	return "%s|%d|%d|%s" % [str(b.under_construction), b.level, b.queue_size(), ",".join(ids)]
+	# Include leveling state + the (civ-capped) ceiling so the Level Up section rebuilds when a level-up
+	# starts/finishes or the civilization advances (raising the cap).
+	return "%s|%d|%d|%d|%d|%s" % [str(b.under_construction), b.level, int(b.leveling),
+		b.effective_max_level(), b.queue_size(), ",".join(ids)]
 
 
 func _refresh_building_panel() -> void:
@@ -982,9 +1078,9 @@ func _rebuild_building_panel_content() -> void:
 		return
 
 	if b.is_command_center():
-		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, func():
-			_world.player_state().try_spawn_villager()
-			_refresh_hud())
+		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, Callable(self, "_cc_spawn_villager"),
+			func() -> float: return b.production_fraction() if is_instance_valid(b) and b.is_producing() else 0.0)
+		_build_cc_research(vb)
 		_build_cc_levelup(vb)
 	elif b.is_barracks():
 		_build_barracks_panel(vb, b)
@@ -992,6 +1088,11 @@ func _rebuild_building_panel_content() -> void:
 		_build_dock_panel(vb, b)
 	elif b.garrison_kind() != EIBuildingDef.Garrison.NONE:
 		_build_garrison_panel(vb, b)
+
+	# Every building EXCEPT the command center gains a Level Up button (the CC advances the whole
+	# civilization instead, which is its own level-up). Building level is capped at the civ level.
+	if not b.is_command_center():
+		_build_building_levelup(vb, b)
 
 
 ## Dock: big square buttons (a picture per ship) to summon the three water units, + a rally hint.
@@ -1011,11 +1112,13 @@ func _build_dock_panel(vb: VBoxContainer, b) -> void:
 		grid.add_child(_make_ship_summon_entry(sdef, b))
 
 
-## A [square picture button → summon, name, cost] entry for one ship in the dock popup.
+## A [square picture button → summon, name, cost] entry for one ship in the dock popup. The button
+## shows a translucent progress bar while THIS ship is the one the dock is currently producing.
 func _make_ship_summon_entry(sdef: EIShipDef, dock) -> Control:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
-	var btn := _make_square_button()
+	var btn := _make_square_button(
+		func() -> float: return dock.production_fraction() if is_instance_valid(dock) and dock.producing_id() == sdef.id else 0.0)
 	btn.icon = EIBuildingIcon.ship_texture(sdef, _world.player_faction)
 	btn.tooltip_text = "%s — garrison %d, %s" % [sdef.display_name, sdef.garrison_capacity, EILibrary.format_cost(sdef.cost)]
 	btn.pressed.connect(func():
@@ -1161,7 +1264,7 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
 	vb.add_child(entry)
-	_cc_levelup_btn = _make_button("Level Up")
+	_cc_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"), null)
 	_cc_levelup_btn.custom_minimum_size = Vector2(200, 30)
 	_cc_levelup_btn.pressed.connect(func():
 		_world.player_state().try_start_level_up()
@@ -1171,6 +1274,23 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	_cc_levelup_cost = _make_cost_label()
 	entry.add_child(_cc_levelup_cost)
 	_update_cc_levelup()
+
+
+## The command center also hosts a Research button (mirrors the HUD's), so the player can research the
+## current tier's gear right from the CC popup. Text/cost refresh live via _update_research_button.
+func _build_cc_research(vb: VBoxContainer) -> void:
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation", 0)
+	vb.add_child(entry)
+	_cc_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"), null)
+	_cc_research_btn.custom_minimum_size = Vector2(200, 30)
+	_cc_research_btn.pressed.connect(func():
+		_on_research_pressed()
+		_update_cc_levelup())
+	entry.add_child(_cc_research_btn)
+	_cc_research_cost = _make_cost_label()
+	entry.add_child(_cc_research_cost)
+	_update_research_button(_cc_research_btn, _cc_research_cost)
 
 
 ## Refresh the CC popup's Level Up button + cost caption from the civ state (researched-gate, in-
@@ -1190,23 +1310,80 @@ func _update_cc_levelup() -> void:
 	if _cc_levelup_cost != null and is_instance_valid(_cc_levelup_cost):
 		var cost: Dictionary = _current_levelup_cost()
 		_cc_levelup_cost.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
+	# Keep the CC popup's Research button in sync too (text + cost).
+	_update_research_button(_cc_research_btn, _cc_research_cost)
 
 
-## Barracks: level + upgrade, then the three Odd-minion entries (level-gated).
-func _build_barracks_panel(vb: VBoxContainer, b) -> void:
+## Refresh a Research button's text/enabled (and optional cost caption) from civ state. Shared by the
+## HUD button and the command-center popup button so both read the same live progress.
+func _update_research_button(btn: Button, cost_label: Label) -> void:
+	if btn == null or not is_instance_valid(btn) or _world == null:
+		return
+	var st := _world.player_state()
+	if st == null:
+		return
+	var gear: Array = st.civ.gear_for_tier(st.civ.current_tier)
+	var done: int = 0
+	for c in gear:
+		if st.civ.is_researched(c.id):
+			done += 1
+	if st.civ.is_researching():
+		btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
+		btn.disabled = true
+	else:
+		btn.text = "Research (%d/%d)" % [done, gear.size()]
+		btn.disabled = done >= gear.size()
+	if cost_label != null and is_instance_valid(cost_label):
+		var cost: Dictionary = _current_research_cost()
+		cost_label.text = "—" if cost.is_empty() else EILibrary.format_cost(cost)
+
+
+## Generic per-building Level Up control shown in every non-command-center popup. Capped at the civ
+## level (you must level the command center first), costs resources, and takes time — the button
+## carries a translucent progress bar that fills over the level-up.
+func _build_building_levelup(vb: VBoxContainer, b) -> void:
+	vb.add_child(HSeparator.new())
+
 	var lvl := Label.new()
 	lvl.text = "Level %d / %d" % [b.level, b.def.max_level]
 	lvl.add_theme_font_size_override("font_size", 14)
 	lvl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
 	vb.add_child(lvl)
 
-	if b.can_upgrade():
-		_add_panel_action(vb, "Upgrade → Lv %d" % (b.level + 1), b.upgrade_cost(), func():
-			_world.player_state().try_upgrade_building(b)
-			_panel_sig = ""
-			_refresh_building_panel()
-			_refresh_hud())
+	if b.leveling:
+		var pb := _make_progress_button("Leveling…",
+			func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
+		pb.custom_minimum_size = Vector2(200, 30)
+		pb.disabled = true
+		vb.add_child(pb)
+		return
 
+	if b.at_max_level():
+		var maxed := Label.new()
+		maxed.text = "Fully upgraded"
+		maxed.add_theme_font_size_override("font_size", 12)
+		maxed.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		vb.add_child(maxed)
+		return
+
+	if b.level >= b.effective_max_level():
+		# Capped by the civilization level — advance the civ (command center) to raise the cap.
+		var gated := Label.new()
+		gated.text = "Level up the Command Center to raise the cap"
+		gated.add_theme_font_size_override("font_size", 11)
+		gated.add_theme_color_override("font_color", Color(0.85, 0.75, 0.55))
+		gated.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		gated.custom_minimum_size = Vector2(210, 0)
+		vb.add_child(gated)
+		return
+
+	_add_panel_action(vb, "Level Up → Lv %d" % (b.level + 1), b.upgrade_cost(), _begin_building_upgrade.bind(b),
+		func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
+
+
+## Barracks: the three Odd-minion entries (level-gated). The Level Up control is added generically
+## (see _build_building_levelup), so the roster is all that's barracks-specific here.
+func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 	var roster: Array = _world.player_state().barracks_units()
 	for i in range(roster.size()):
 		var card = roster[i]
@@ -1223,9 +1400,8 @@ func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 		nm.add_theme_font_size_override("font_size", 13)
 		col.add_child(nm)
 		if i < b.level:
-			_add_panel_action(col, "Summon", EILibrary.FIGHTER_COST, func():
-				_world.player_state().try_summon_fighter(card, b)
-				_refresh_hud())
+			_add_panel_action(col, "Summon", EILibrary.FIGHTER_COST, _summon_fighter.bind(card, b),
+				func() -> float: return b.production_fraction() if is_instance_valid(b) and b.producing_id() == card.id else 0.0)
 		else:
 			var locked := _make_button("Locked (Lv %d)" % (i + 1))
 			locked.custom_minimum_size = Vector2(160, 28)
@@ -1276,12 +1452,16 @@ func _on_ungarrison(building, unit) -> void:
 	_refresh_hud()
 
 
-## A [button + cost caption] action registered for live affordability tinting.
-func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press: Callable) -> void:
+## A [button + cost caption] action registered for live affordability tinting. A progress_getter
+## (optional, LAST so an inline lambda closes cleanly) makes the button an EIProgressButton with a
+## translucent task bar (spawn / summon / level-up). Pass on_press as a bound Callable (not a
+## multi-line lambda) so the trailing progress_getter parses unambiguously.
+func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press: Callable,
+		progress_getter: Callable = Callable()) -> void:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
 	parent.add_child(entry)
-	var b := _make_button(text)
+	var b: Button = _make_progress_button(text, progress_getter) if progress_getter.is_valid() else _make_button(text)
 	b.custom_minimum_size = Vector2(200, 30)
 	b.pressed.connect(on_press)
 	entry.add_child(b)

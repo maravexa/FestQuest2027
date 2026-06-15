@@ -41,6 +41,10 @@ var world = null  # EIWorld (untyped to avoid a cyclic class_name dependency)
 var state: int = State.IDLE
 var move_target: Vector3 = Vector3.ZERO
 var gather_node = null      # EIResourceNode
+## The resource KIND this unit was told to gather. It keeps harvesting this kind — moving on to the
+## nearest matching node when one runs out — until a fresh command reassigns it (cleared in
+## _clear_tasks). -1 = not assigned to gather.
+var gather_res_kind: int = -1
 var carry_res: int = -1
 var carry_amount: float = 0.0
 var combat_target = null    # EIUnit or EIBuilding
@@ -69,6 +73,11 @@ var _ship_height: float = 0.7
 var fish_point: Vector3 = Vector3.ZERO
 var fish_capacity: int = 0
 var fish_rate: float = 0.0
+## Radius of the faction-colored "fishing bubble" shown while this boat fishes. Two boats can't fish
+## with overlapping bubbles, so this also sets the minimum spacing between fishing spots.
+const FISH_BUBBLE_RADIUS: float = 6.0
+## Translucent faction-colored disc shown around the boat while fishing (built lazily).
+var _fish_bubble: MeshInstance3D = null
 
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
@@ -193,6 +202,39 @@ func _build_ship_visual() -> void:
 	_select_ring.visible = false
 
 
+## Show/hide the translucent faction-colored fishing bubble around this boat (built on first use).
+func _show_fish_bubble(v: bool) -> void:
+	if v and _fish_bubble == null:
+		_fish_bubble = _make_fish_bubble()
+		add_child(_fish_bubble)
+	if _fish_bubble != null:
+		_fish_bubble.visible = v
+
+
+## A flat translucent disc (faction-tinted) sitting on the water around the boat — the "fishing
+## bubble". Cheap: one low-segment cylinder, unshaded. Kept circular (not stretched by the hull's
+## length_scale) since it's a child of the unit, not the hull model.
+func _make_fish_bubble() -> MeshInstance3D:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = FISH_BUBBLE_RADIUS
+	cyl.bottom_radius = FISH_BUBBLE_RADIUS
+	cyl.height = 0.08
+	cyl.radial_segments = 10
+	cyl.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cyl
+	mi.position = Vector3(0.0, SHIP_DRAFT + 0.08, 0.0)  # rest on the water surface around the hull
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.4, 0.7, 1.0))
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.18)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	return mi
+
+
 # ---------------------------------------------------------------------------
 # Commands (issued by the player / AI)
 # ---------------------------------------------------------------------------
@@ -200,6 +242,11 @@ func _build_ship_visual() -> void:
 func command_move(pos: Vector3) -> void:
 	_clear_tasks()
 	move_target = pos
+	# Land units can't enter the sea — snap a move ordered onto water to the nearest shore so the unit
+	# walks there and stops cleanly (ships keep their water destination).
+	if not is_ship and world != null and world.has_method("is_land_at") and not world.is_land_at(pos.x, pos.z):
+		if world.has_method("nearest_land_point"):
+			move_target = world.nearest_land_point(pos)
 	state = State.MOVE
 
 
@@ -209,6 +256,9 @@ func command_gather(node) -> void:
 		return
 	_clear_tasks()
 	gather_node = node
+	# Remember the kind so the unit keeps working this resource (hopping to the nearest matching node
+	# when one runs dry) until the player/AI reassigns it.
+	gather_res_kind = node.resource_type
 	state = State.GATHER
 
 
@@ -236,29 +286,40 @@ func command_build(building) -> void:
 	state = State.BUILD
 
 
-## Light boat: enter fishing mode — fill with food at the current sea spot, then auto-deposit at a dock.
+## Light boat: enter fishing mode — fill with food at the current sea spot, then auto-deposit at a
+## dock. Refuses if another fishing boat's bubble overlaps this spot (move to open sea first).
 func command_fish() -> void:
 	if not is_ship or ship_def == null or not ship_def.can_fish:
+		return
+	if world != null and world.has_method("fishing_spot_clear") \
+			and not world.fishing_spot_clear(self, global_position, FISH_BUBBLE_RADIUS):
+		if world.has_method("spawn_floating_text"):
+			world.spawn_floating_text(global_position + Vector3(0.0, _ship_height + 1.0, 0.0),
+				"Too close to another fishing boat", Color(1.0, 0.6, 0.4))
 		return
 	_clear_tasks()
 	fish_point = global_position
 	carry_res = EILibrary.ResourceKind.FOOD
 	state = State.FISH
+	_show_fish_bubble(true)
 
 
 func stop_fishing() -> void:
 	if state == State.FISH or state == State.RETURN:
 		state = State.IDLE
+		_show_fish_bubble(false)
 
 
 func is_fishing() -> bool:
 	return is_ship and (state == State.FISH or (state == State.RETURN and carry_res == EILibrary.ResourceKind.FOOD))
 
 
-## Drop every pending task target (called when a fresh command is issued).
+## Drop every pending task target (called when a fresh command is issued). Clearing gather_res_kind
+## is what finally pulls a worker off a resource — until then it keeps seeking the same kind.
 func _clear_tasks() -> void:
 	combat_target = null
 	gather_node = null
+	gather_res_kind = -1
 	garrison_target = null
 	build_target = null
 
@@ -515,8 +576,11 @@ func _tick_idle() -> void:
 
 func _tick_gather(delta: float) -> void:
 	if gather_node == null or not is_instance_valid(gather_node) or not gather_node.has_amount():
-		gather_node = null
-		state = State.IDLE
+		# The node ran out — move on to the nearest node of the SAME resource and keep working. Only a
+		# fresh command (which clears gather_res_kind) actually stops this worker.
+		if not _seek_next_gather_node():
+			gather_node = null
+			state = State.IDLE
 		return
 	var node_pos: Vector3 = gather_node.global_position
 	if global_position.distance_to(node_pos) > 1.4:
@@ -544,12 +608,27 @@ func _tick_return(delta: float) -> void:
 	if world.has_method("deposit"):
 		world.deposit(faction, carry_res, int(round(carry_amount)))
 	carry_amount = 0.0
-	# Resume gathering if the node still has resources, else idle.
+	# Resume gathering: the same node if it still has resources, else the nearest node of the same
+	# kind. Only when none of that resource is left anywhere does the worker go idle.
 	if gather_node != null and is_instance_valid(gather_node) and gather_node.has_amount():
+		state = State.GATHER
+	elif _seek_next_gather_node():
 		state = State.GATHER
 	else:
 		gather_node = null
 		state = State.IDLE
+
+
+## Point gather_node at the nearest still-stocked node of the kind this unit is assigned to. Returns
+## true if one was found (the unit keeps gathering), false when that resource is exhausted map-wide.
+func _seek_next_gather_node() -> bool:
+	if world == null or gather_res_kind < 0 or not world.has_method("nearest_resource_node"):
+		return false
+	var node = world.nearest_resource_node(global_position, gather_res_kind)
+	if node == null or not is_instance_valid(node):
+		return false
+	gather_node = node
+	return true
 
 
 func _tick_attack(delta: float) -> void:
@@ -663,6 +742,7 @@ func _fire_ship_projectile() -> bool:
 func _tick_fish(delta: float) -> void:
 	if ship_def == null or not ship_def.can_fish:
 		state = State.IDLE
+		_show_fish_bubble(false)
 		return
 	var to_spot := Vector3(fish_point.x - global_position.x, 0.0, fish_point.z - global_position.z)
 	if to_spot.length() > 1.2:
@@ -714,11 +794,31 @@ func _move_toward(target: Vector3, delta: float) -> bool:
 	var step: float = move_speed * delta
 	var dir := to / d
 	var move: Vector3 = dir * minf(step, d)
-	global_position += move
+	var next: Vector3 = global_position + move
+	# Land units never travel on water (only dock ships sail). If the next step would enter the sea,
+	# slide along the coast instead; if even that is water, the worker is blocked at the shoreline —
+	# treat that as "arrived" so a MOVE order resolves rather than spinning at the water's edge.
+	if not is_ship and world != null and world.has_method("is_land_at") and not world.is_land_at(next.x, next.z):
+		next = _coast_slide(move)
+		if next.is_equal_approx(global_position):
+			return true
+	global_position = next
 	# Face direction of travel.
 	if dir.length() > 0.01:
 		look_at(global_position + dir, Vector3.UP)
 	return d - step <= ARRIVE_EPS
+
+
+## A blocked-by-water step for a land unit: keep whichever single axis of the move stays on land so
+## the unit can follow a coastline. Returns the current position unchanged when both axes are water.
+func _coast_slide(move: Vector3) -> Vector3:
+	var x_only := Vector3(global_position.x + move.x, global_position.y, global_position.z)
+	if world.is_land_at(x_only.x, x_only.z):
+		return x_only
+	var z_only := Vector3(global_position.x, global_position.y, global_position.z + move.z)
+	if world.is_land_at(z_only.x, z_only.z):
+		return z_only
+	return global_position
 
 
 func _stick_to_ground() -> void:
