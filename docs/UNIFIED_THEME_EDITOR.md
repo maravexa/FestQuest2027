@@ -97,14 +97,14 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 ## Status
 - **Done:** `UITheme` + `UIThemeMgr` + committed defaults; the editor (dropdown, fields,
   text overrides, live preview, Save to Core, Revert/Reset); entry points (title, CyberGIRL
-  Settings, all four pause screens); the shared `PauseOverlay`; and the **CyberGIRL bridge**
-  (the whole CyberGIRL UI is live-themeable + savable now).
-- **Remaining (per-screen consumption):** wire `_apply_theme()` into the title screen and the
-  TCG/TD/Empire **menus** and the shared **profile bar** (`icons_tcg/scripts/profile_bar.gd`)
-  using the pattern above — these have special-cased styling (start/exit/disabled buttons,
-  inline StyleBoxes) and per-element fidelity to verify, so do them with Godot available.
+  Settings, all four pause screens); the shared `PauseOverlay`; the **CyberGIRL bridge** (the
+  whole CyberGIRL UI is live-themeable + savable); the **title screen** and the **TCG / TD /
+  Empire menus** (background + plain buttons restyle live via `MenuStyle.apply_button_theme`,
+  font sizes left to `normalize_button_fonts`); and the **profile bar** (bounded — its bottom
+  rule restyles per `*_profile` context; the function-coded widgets keep their semantic colours).
 - **Deferred (heavier):** FestQuest menus (scattered child controllers), play-screen chrome
-  (card_battle board, ei_match HUD, campaign posters, jrpg battle), and mod-theme loading.
+  (card_battle board, ei_match HUD, campaign posters, jrpg battle), richer profile-bar tokens
+  (the semantically-coloured Shop/Deck/Console widgets), and mod-theme loading.
 
 ## Gotchas
 - `res://` is read-only in exported builds — Save to Core works in editor/debug; the editor

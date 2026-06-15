@@ -122,6 +122,9 @@ var show_deck_button: bool = true
 ## to ICONS_TD / EMPIRE_ICON before add_child().
 var game_context: int = DevCheats.Game.ICONS_MINIONS
 
+## The bar's bottom rule stylebox, recoloured from the active profile-context UITheme.
+var _bar_border_style: StyleBoxFlat = null
+
 ## Roster mode — set on the mini-game bars (IconsTD / Empire Icon) so the SHOP and DECK buttons open
 ## the SAME Icons & Minions deck builder, but configured to edit that game's flat Icon roster (its
 ## save manager) instead of a TCG DeckMgr deck. Wired by configure_roster(); forwarded to the
@@ -174,6 +177,32 @@ func _ready() -> void:
 
 	_refresh_top_bar()
 
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
+
+
+## Maps the bar's game_context to its Theme Editor context. The profile bar has no direct Theme
+## button — it's reached via the editor's context dropdown.
+func _profile_context() -> StringName:
+	match game_context:
+		DevCheats.Game.ICONS_TD: return &"td_profile"
+		DevCheats.Game.EMPIRE_ICON: return &"empire_profile"
+		_: return &"tcg_profile"
+
+
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == _profile_context():
+		_apply_theme()
+
+
+## Bounded theming: recolours the bar's bottom rule from the profile-context UITheme. The bar's
+## widgets (Shop gold, Deck purple, Console green, doubloon gold, avatar frame) keep their
+## semantic, function-coded colours and hover treatments.
+func _apply_theme() -> void:
+	if _bar_border_style != null:
+		_bar_border_style.border_color = UIThemeMgr.get_theme(_profile_context()).border_normal
+
+
 ## Shows the first-run profile prompt if no profile exists yet. Call this from the host
 ## screen's _ready() (only the main menu should drive first-run).
 func check_first_run() -> void:
@@ -202,6 +231,7 @@ func _build_bar() -> void:
 	border_style.border_width_bottom = 2
 	border_line.add_theme_stylebox_override("panel", border_style)
 	add_child(border_line)
+	_bar_border_style = border_style
 
 	# The profile banner sits behind the bar widgets, filling the left 33% of the bar so the
 	# profile picture + username read on top of it. Mouse-transparent so clicks pass through to
