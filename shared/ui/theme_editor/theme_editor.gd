@@ -28,16 +28,38 @@ var _status_label: Label
 var _fields_scroll: ScrollContainer
 var _preview_col: VBoxContainer
 
-# Live "scene mock" preview. Rebuilds a representative, themed facsimile of the selected
-# context's screen — a real menu layout whose buttons react to hover/press but do nothing — and
-# restyles it from the working theme on every edit. A fullscreen toggle hides the field list so
-# the mock fills the body between the top and bottom bars.
+# Live preview. The ACTUAL scene for the selected context is instanced into an off-screen
+# SubViewport (rendered at the project's design resolution) and shown scaled-to-fit via a
+# TextureRect, so the docked view is a true thumbnail and the Fullscreen toggle just lets the same
+# render grow. Because the real title / CyberGIRL / mini-game menu / profile-bar scenes already
+# restyle on UIThemeMgr.theme_changed, every field edit updates the preview live with no per-widget
+# mirroring. Contexts with no single previewable scene yet (the battle/_play screens and FestQuest's
+# menus) show a placeholder instead of a stand-in mock. The preview is non-interactive — input is
+# never routed into the viewport, so the real scene's wired buttons can't navigate.
 var _pv_frame: PanelContainer
-var _pv_scene_root: Control
-var _pv_bg: Panel
-var _pv_widgets: Array[Control] = []
+var _pv_viewport: SubViewport
+var _pv_texture: TextureRect
+var _pv_placeholder: Control
+var _pv_placeholder_label: Label
+var _pv_scene_instance: Node = null
+var _pv_loaded_path: String = ""
 var _pv_fullscreen: bool = false
 var _pv_fullscreen_btn: Button
+
+## Maps an editor context to the real scene whose look it themes. Contexts NOT listed here (the
+## battle/_play screens and FestQuest's menus) have no single previewable scene yet and fall back to
+## a placeholder. Profile-bar contexts reuse their game's menu scene, which already floats the
+## themeable ProfileBar on top, so the bar is previewed in situ.
+const _PREVIEW_SCENES: Dictionary = {
+	&"main_title": "res://ff27/scenes/main_menu.tscn",
+	&"cybergirl": "res://cyber_girl/scenes/cyber_girl_menu.tscn",
+	&"tcg_menu": "res://icons_tcg/scenes/tcg_main.tscn",
+	&"tcg_profile": "res://icons_tcg/scenes/tcg_main.tscn",
+	&"td_menu": "res://icons_td/scenes/td_main.tscn",
+	&"td_profile": "res://icons_td/scenes/td_main.tscn",
+	&"empire_menu": "res://empire_icon/scenes/ei_main.tscn",
+	&"empire_profile": "res://empire_icon/scenes/ei_main.tscn",
+}
 
 
 func _ready() -> void:
@@ -187,7 +209,7 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 	header.add_child(pv_title)
 
 	var hint := Label.new()
-	hint.text = "live · buttons inert"
+	hint.text = "actual scene · live · non-interactive"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
 	header.add_child(hint)
@@ -203,8 +225,8 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 	_pv_fullscreen_btn.pressed.connect(_toggle_preview_fullscreen)
 	header.add_child(_pv_fullscreen_btn)
 
-	# The framed stage the mock screen is drawn into. Clips so an oversized mock never spills past
-	# the preview area in the small (docked) state.
+	# The framed stage the preview is drawn into. Clips so the scaled render never spills past the
+	# preview area in the small (docked) state.
 	_pv_frame = PanelContainer.new()
 	_pv_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pv_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -217,10 +239,39 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 	_pv_frame.add_theme_stylebox_override("panel", frame_style)
 	parent.add_child(_pv_frame)
 
+	# The actual scene renders into an off-screen SubViewport sized to the project's design
+	# resolution; the TextureRect shows that render scaled to fit (EXPAND_IGNORE_SIZE so the 1080p
+	# texture doesn't impose a huge minimum size, KEEP_ASPECT_CENTERED so it letterboxes rather than
+	# distorts). The viewport rides as a (non-laid-out) child of the TextureRect. mouse_filter IGNORE
+	# plus never calling push_input keeps the preview a faithful, inert mirror.
+	_pv_texture = TextureRect.new()
+	_pv_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pv_texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pv_texture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pv_texture.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pv_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pv_frame.add_child(_pv_texture)
+
+	_pv_viewport = SubViewport.new()
+	_pv_viewport.size = _design_resolution()
+	_pv_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_pv_viewport.gui_embed_subwindows = true
+	_pv_viewport.transparent_bg = false
+	_pv_texture.add_child(_pv_viewport)
+	_pv_texture.texture = _pv_viewport.get_texture()
+
+	# Shown for contexts with no single previewable scene. Overlays the frame; toggled against the
+	# texture so only one is visible at a time.
+	_pv_placeholder = _make_placeholder()
+	_pv_frame.add_child(_pv_placeholder)
+	_pv_placeholder.visible = false
+
 
 ## Fullscreen toggle: hides the field list so the preview column (which keeps its EXPAND_FILL)
 ## takes over the whole body. The top bar (title / context / close) and bottom bar (Save to Core /
-## Reset / Revert) stay visible, so edits are still reachable while previewing big.
+## Reset / Revert) stay visible, so edits are still reachable while previewing big. The SubViewport
+## render size is unchanged — only the on-screen TextureRect grows — so this scales the same render
+## up rather than re-laying-out the scene.
 func _toggle_preview_fullscreen() -> void:
 	_pv_fullscreen = not _pv_fullscreen
 	if _fields_scroll != null:
@@ -436,356 +487,113 @@ func _add_text_overrides_section() -> void:
 
 
 # ──────────────────────────────────────────────────────────────────────────
-# Live preview
+# Live preview — the real scene, rendered into a SubViewport and shown scaled
 # ──────────────────────────────────────────────────────────────────────────
 
+## A field edit: push the working theme. The previewed scene IS the real screen and restyles itself
+## on UIThemeMgr.theme_changed, so there's nothing else to repaint here.
 func _on_field_changed() -> void:
 	UIThemeMgr.preview_theme(_working)
-	_restyle_preview()
 
 
-## Rebuilds the mock for the current context, then restyles it. Called when the context (and so
-## the mock's layout) changes; per-field edits call _restyle_preview() alone so the live mock —
-## and any button the user is hovering — isn't torn down mid-interaction.
+## (Re)loads the preview for the current context: make the working theme active (so the scene paints
+## from the in-progress edits), then (re)instance the scene — or show the placeholder. Called on open
+## and on context switch; plain field edits only need _on_field_changed().
 func _refresh_preview() -> void:
 	if _working == null or _pv_frame == null:
 		return
+	UIThemeMgr.preview_theme(_working)
 	_rebuild_preview_scene()
-	_restyle_preview()
 
 
-# ──────────────────────────────────────────────────────────────────────────
-# Scene mock — a representative facsimile of the selected context's screen
-# ──────────────────────────────────────────────────────────────────────────
-# Laid out like the real menu so edits read in context. Every themeable widget is tagged with a
-# "pv_role" meta and collected in _pv_widgets; _restyle_preview() walks that list and paints each
-# from the working theme. Buttons are built enabled (so hover/press states show) but wired to
-# nothing — pure dummies that demonstrate the styling without performing any action.
-
+## Instances the actual scene for the current context into the preview SubViewport. Reuses the live
+## instance when the new context maps to the same scene (a menu and its profile bar share one), so
+## toggling between them doesn't flash. Contexts with no mapped scene show the placeholder.
 func _rebuild_preview_scene() -> void:
-	_pv_widgets.clear()
-	_pv_bg = null
-	if _pv_scene_root != null and is_instance_valid(_pv_scene_root):
-		_pv_frame.remove_child(_pv_scene_root)
-		_pv_scene_root.queue_free()
+	var path: String = _preview_scene_path(_context)
 
-	_pv_scene_root = Control.new()
-	_pv_scene_root.clip_contents = true
-	_pv_frame.add_child(_pv_scene_root)
-
-	# Background fills the whole stage (themed to bg_solid in _restyle_preview).
-	_pv_bg = Panel.new()
-	_pv_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pv_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pv_scene_root.add_child(_pv_bg)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_%s" % side, 24)
-	_pv_scene_root.add_child(margin)
-
-	var content := VBoxContainer.new()
-	content.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_theme_constant_override("separation", 14)
-	margin.add_child(content)
-
-	match _preview_family(_context):
-		&"title": _build_pv_title(content)
-		&"cybergirl": _build_pv_cybergirl(content)
-		&"play": _build_pv_play(content)
-		&"profile": _build_pv_profile(content)
-		_: _build_pv_menu(content)
-
-
-## Generic mini-game menu: a heading over a centered button stack with a primary and a back/exit.
-func _build_pv_menu(content: VBoxContainer) -> void:
-	content.add_child(_pv_label(_preview_heading_text(_context), &"title"))
-	content.add_child(_pv_label("— Main Menu —", &"faint"))
-	content.add_child(_pv_spacer(6))
-	var col := _pv_column()
-	content.add_child(col)
-	col.add_child(_pv_button("Play", &"btn_primary"))
-	col.add_child(_pv_button("Deck Builder", &"btn_plain"))
-	col.add_child(_pv_button("Collection", &"btn_plain"))
-	col.add_child(_pv_button("Settings", &"btn_plain"))
-	col.add_child(_pv_button("Back", &"btn_danger"))
-
-
-## Title screen: the two-column layout (Overworld | Mini-Games), CyberGIRL included.
-func _build_pv_title(content: VBoxContainer) -> void:
-	content.add_child(_pv_label("FESTQUEST 2027", &"title"))
-	content.add_child(_pv_spacer(8))
-	var cols := HBoxContainer.new()
-	cols.alignment = BoxContainer.ALIGNMENT_CENTER
-	cols.add_theme_constant_override("separation", 36)
-	content.add_child(cols)
-
-	var left := _pv_column()
-	cols.add_child(left)
-	left.add_child(_pv_label("— Overworld —", &"heading"))
-	left.add_child(_pv_button("Continue", &"btn_plain"))
-	left.add_child(_pv_button("Enter the Overworld", &"btn_primary"))
-	left.add_child(_pv_button("Quit", &"btn_danger"))
-
-	var right := _pv_column()
-	cols.add_child(right)
-	right.add_child(_pv_label("— Mini-Games —", &"heading"))
-	right.add_child(_pv_button("Icons & Minions", &"btn_plain"))
-	right.add_child(_pv_button("Empire Icon", &"btn_plain"))
-	right.add_child(_pv_button("CyberGIRL", &"btn_plain"))
-
-
-## CyberGIRL: the diegetic triptych of layer options over an Open / Power Off row.
-func _build_pv_cybergirl(content: VBoxContainer) -> void:
-	content.add_child(_pv_label("CYBERGIRL", &"title"))
-	content.add_child(_pv_label("Gameplay Inventory Reality Link", &"faint"))
-	content.add_child(_pv_spacer(8))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 16)
-	content.add_child(row)
-	for opt: String in ["Icons TCG", "FestQuest", "Datashards"]:
-		row.add_child(_pv_option_cell(opt))
-	content.add_child(_pv_spacer(8))
-	var btns := HBoxContainer.new()
-	btns.alignment = BoxContainer.ALIGNMENT_CENTER
-	btns.add_theme_constant_override("separation", 12)
-	content.add_child(btns)
-	btns.add_child(_pv_button("Open", &"btn_primary"))
-	btns.add_child(_pv_button("Power Off", &"btn_danger"))
-
-
-## In-match HUD: a stretched top bar with readouts over a centered action row.
-func _build_pv_play(content: VBoxContainer) -> void:
-	var top := _pv_panel(&"panel")
-	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 12)
-	top.add_child(top_row)
-	top_row.add_child(_pv_label(_preview_heading_text(_context), &"heading"))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(sp)
-	top_row.add_child(_pv_label("HP 100    ◆ 250", &"body"))
-	content.add_child(top)
-	content.add_child(_pv_spacer(6))
-	content.add_child(_pv_label("— In-Match HUD —", &"faint"))
-	content.add_child(_pv_spacer(6))
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation", 10)
-	content.add_child(actions)
-	actions.add_child(_pv_button("Attack", &"btn_primary"))
-	actions.add_child(_pv_button("Ability", &"btn_plain"))
-	actions.add_child(_pv_button("End Turn", &"btn_plain"))
-	actions.add_child(_pv_button("Forfeit", &"btn_danger"))
-
-
-## Profile bar: a stretched bar of cell chips with a trailing menu button.
-func _build_pv_profile(content: VBoxContainer) -> void:
-	content.add_child(_pv_label(_preview_heading_text(_context), &"heading"))
-	content.add_child(_pv_label("Profile Bar", &"faint"))
-	content.add_child(_pv_spacer(8))
-	var bar := _pv_panel(&"panel")
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	bar.add_child(row)
-	row.add_child(_pv_label("Player One", &"body"))
-	for chip: String in ["Shop", "Decks", "Console"]:
-		row.add_child(_pv_chip(chip))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sp)
-	row.add_child(_pv_button("Menu", &"btn_plain"))
-	content.add_child(bar)
-
-
-# ── Mock element factories (each tags + registers a themeable widget) ──────
-
-func _pv_label(text: String, role: StringName) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.set_meta("pv_role", role)
-	_pv_widgets.append(l)
-	return l
-
-
-func _pv_button(text: String, role: StringName) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE   # inert dummy: shows hover/press, never holds focus or acts
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	b.custom_minimum_size = Vector2(210, 42)
-	b.set_meta("pv_role", role)
-	_pv_widgets.append(b)
-	return b
-
-
-func _pv_panel(role: StringName) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.set_meta("pv_role", role)
-	_pv_widgets.append(p)
-	return p
-
-
-func _pv_option_cell(title: String) -> PanelContainer:
-	var panel := _pv_panel(&"panel")
-	panel.custom_minimum_size = Vector2(150, 110)
-	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 6)
-	panel.add_child(v)
-	v.add_child(_pv_label(title, &"heading"))
-	v.add_child(_pv_label("Select ▸", &"body"))
-	return panel
-
-
-func _pv_chip(text: String) -> PanelContainer:
-	var chip := _pv_panel(&"cell")
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 10)
-	m.add_theme_constant_override("margin_right", 10)
-	m.add_theme_constant_override("margin_top", 4)
-	m.add_theme_constant_override("margin_bottom", 4)
-	chip.add_child(m)
-	m.add_child(_pv_label(text, &"body"))
-	return chip
-
-
-func _pv_column() -> VBoxContainer:
-	var col := VBoxContainer.new()
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 10)
-	return col
-
-
-func _pv_spacer(height: int) -> Control:
-	var s := Control.new()
-	s.custom_minimum_size = Vector2(0, height)
-	return s
-
-
-## Which mock layout a context maps to.
-func _preview_family(context: StringName) -> StringName:
-	var s := String(context)
-	if context == &"main_title":
-		return &"title"
-	if context == &"cybergirl":
-		return &"cybergirl"
-	if s.ends_with("_play"):
-		return &"play"
-	if s.ends_with("_profile"):
-		return &"profile"
-	return &"menu"
-
-
-## The branded heading text shown in the mock for a context.
-func _preview_heading_text(context: StringName) -> String:
-	var s := String(context)
-	if context == &"main_title":
-		return "FESTQUEST 2027"
-	if context == &"cybergirl":
-		return "CYBERGIRL"
-	if s.begins_with("tcg"):
-		return "ICONS & MINIONS"
-	if s.begins_with("td"):
-		return "ICONS TD"
-	if s.begins_with("empire"):
-		return "EMPIRE ICON"
-	if s.begins_with("fq"):
-		return "FESTQUEST"
-	return UIThemeMgr.get_context_display_name(context)
-
-
-# ── Restyle: paint the mock from the working theme ─────────────────────────
-
-func _restyle_preview() -> void:
-	if _working == null or _pv_scene_root == null:
+	# Same scene as already loaded (e.g. *_menu ↔ *_profile): keep it; the theme push repaints it.
+	if path != "" and path == _pv_loaded_path and _pv_scene_instance != null and is_instance_valid(_pv_scene_instance):
+		_hide_placeholder()
 		return
-	var t := _working
-	if _pv_bg != null:
-		MenuStyle.apply_themed_background(_pv_bg, t)
-	for w: Control in _pv_widgets:
-		if not is_instance_valid(w):
-			continue
-		var role: StringName = w.get_meta("pv_role", &"")
-		match role:
-			&"title":
-				_skin_label(w as Label, t.accent, t.heading_size)
-			&"heading":
-				_skin_label(w as Label, t.text_primary, maxi(14, t.heading_size * 2 / 3))
-			&"body":
-				_skin_label(w as Label, t.text_dim, t.body_size)
-			&"faint":
-				_skin_label(w as Label, t.text_faint, t.body_size)
-			&"btn_plain":
-				MenuStyle.apply_button_theme(w as Button, t)
-				_apply_weight(w, "font")
-			&"btn_primary":
-				_skin_accent_button(w as Button, t)
-			&"btn_danger":
-				_skin_danger_button(w as Button, t)
-			&"panel":
-				w.add_theme_stylebox_override("panel", MenuStyle.themed_box(t, t.bg_panel, t.border_accent))
-			&"cell":
-				w.add_theme_stylebox_override("panel", MenuStyle.themed_box(t, t.bg_cell, t.border_faint))
 
+	if _pv_scene_instance != null and is_instance_valid(_pv_scene_instance):
+		_pv_viewport.remove_child(_pv_scene_instance)
+		_pv_scene_instance.queue_free()
+	_pv_scene_instance = null
+	_pv_loaded_path = ""
 
-func _skin_label(lbl: Label, color: Color, size: int) -> void:
-	if lbl == null:
+	if path == "":
+		_pv_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_show_placeholder(_placeholder_text(_context))
 		return
-	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_font_size_override("font_size", size)
-	lbl.add_theme_constant_override("outline_size", _working.outline_size)
-	lbl.add_theme_color_override("font_outline_color", _working.outline_color)
-	_apply_weight(lbl, "font")
 
-
-## A "primary/start"-flavoured button: themed fill, but bordered and lettered in the accent so the
-## accent token reads in a menu context — mirroring how the real menus mark their primary action.
-func _skin_accent_button(btn: Button, t: UITheme) -> void:
-	if btn == null:
+	var packed: PackedScene = load(path) as PackedScene
+	var inst: Node = packed.instantiate() if packed != null else null
+	if inst == null:
+		_pv_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_show_placeholder("Preview scene unavailable:\n%s" % path)
 		return
-	btn.add_theme_stylebox_override("normal", MenuStyle.themed_box(t, t.bg_cell, t.accent))
-	var hover := MenuStyle.themed_box(t, t.bg_hover, t.accent.lightened(0.25))
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("focus", hover)
-	btn.add_theme_stylebox_override("pressed", MenuStyle.themed_box(t, t.bg_pressed, t.accent))
-	btn.add_theme_color_override("font_color", t.accent)
-	btn.add_theme_color_override("font_hover_color", t.accent.lightened(0.3))
-	btn.add_theme_color_override("font_pressed_color", t.text_dim)
-	_apply_weight(btn, "font")
+
+	_pv_scene_instance = inst
+	_pv_loaded_path = path
+	_pv_viewport.add_child(inst)
+	if inst is Control:
+		(inst as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pv_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_hide_placeholder()
 
 
-## A "danger/exit"-flavoured button: danger fill with primary-text lettering. Mirrors
-## MenuStyle.style_exit_button but sourced from the theme's danger tokens.
-func _skin_danger_button(btn: Button, t: UITheme) -> void:
-	if btn == null:
-		return
-	btn.add_theme_stylebox_override("normal", MenuStyle.themed_box(t, t.danger, t.text_primary))
-	btn.add_theme_stylebox_override("hover", MenuStyle.themed_box(t, t.danger.lightened(0.12), t.text_primary))
-	btn.add_theme_stylebox_override("focus", MenuStyle.themed_box(t, t.danger.lightened(0.12), t.text_primary))
-	btn.add_theme_stylebox_override("pressed", MenuStyle.themed_box(t, t.danger_dim, t.text_primary))
-	btn.add_theme_color_override("font_color", t.text_primary)
-	btn.add_theme_color_override("font_hover_color", t.text_hover)
-	btn.add_theme_color_override("font_pressed_color", t.text_dim)
-	_apply_weight(btn, "font")
+## The real scene whose look a context themes, or "" when none is previewable yet.
+func _preview_scene_path(context: StringName) -> String:
+	return String(_PREVIEW_SCENES.get(context, ""))
 
 
-func _apply_weight(ctrl: Control, font_key: String) -> void:
-	if _working.font_weight > 0.0:
-		var base: Font = ctrl.get_theme_font(font_key)
-		if base == null:
-			base = ThemeDB.fallback_font
-		var fv := FontVariation.new()
-		fv.base_font = base
-		fv.variation_embolden = _working.font_weight
-		ctrl.add_theme_font_override(font_key, fv)
-	else:
-		ctrl.remove_theme_font_override(font_key)
+## Message shown when a context has no previewable scene.
+func _placeholder_text(context: StringName) -> String:
+	var name_str: String = UIThemeMgr.get_context_display_name(context)
+	if String(context).ends_with("_play"):
+		return "Live preview not available yet for\n“%s”\n\nThe battle screens aren't theme-wired yet — your edits still Save to Core and will apply in-match once those screens adopt the theme." % name_str
+	if context == &"fq_menu":
+		return "Live preview not available yet for\n“%s”\n\nFestQuest's menus are assembled from several child controllers, with no single scene to mirror." % name_str
+	return "No preview scene mapped for\n“%s”." % name_str
+
+
+func _make_placeholder() -> Control:
+	var center := CenterContainer.new()
+	var lbl := Label.new()
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.custom_minimum_size = Vector2(440, 0)
+	lbl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.68))
+	lbl.add_theme_font_size_override("font_size", 16)
+	center.add_child(lbl)
+	_pv_placeholder_label = lbl
+	return center
+
+
+func _show_placeholder(text: String) -> void:
+	if _pv_placeholder_label != null:
+		_pv_placeholder_label.text = text
+	if _pv_placeholder != null:
+		_pv_placeholder.visible = true
+	if _pv_texture != null:
+		_pv_texture.visible = false
+
+
+func _hide_placeholder() -> void:
+	if _pv_placeholder != null:
+		_pv_placeholder.visible = false
+	if _pv_texture != null:
+		_pv_texture.visible = true
+
+
+## The viewport renders at the project's design resolution so the preview is pixel-faithful when
+## fullscreened (and a clean downscale when docked).
+func _design_resolution() -> Vector2i:
+	var w: int = int(ProjectSettings.get_setting("display/window/size/viewport_width", 1920))
+	var h: int = int(ProjectSettings.get_setting("display/window/size/viewport_height", 1080))
+	return Vector2i(maxi(w, 320), maxi(h, 240))
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -825,17 +633,18 @@ func _on_save_pressed() -> void:
 func _on_reset_pressed() -> void:
 	_working = UIThemeMgr.make_default_theme(_context)
 	_working.context_id = _context
+	# The previewed scene restyles itself from the pushed theme; no need to reinstance it.
 	UIThemeMgr.preview_theme(_working)
 	_rebuild_fields()
-	_refresh_preview()
 	_set_status("Reset to built-in default (not yet saved).", false)
 
 
 func _on_revert_pressed() -> void:
+	# revert_to_committed re-emits theme_changed, so the previewed scene repaints to the committed
+	# look on its own; we just resync the working copy + field list.
 	UIThemeMgr.revert_to_committed(_context)
 	_load_working()
 	_rebuild_fields()
-	_refresh_preview()
 	_set_status("Reverted to last committed theme.", false)
 
 
