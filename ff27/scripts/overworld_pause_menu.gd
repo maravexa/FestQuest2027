@@ -92,6 +92,13 @@ func _build_ui() -> void:
 	performance_button.pressed.connect(_on_performance)
 	vbox.add_child(performance_button)
 
+	# Dev tool: the shared 3D Object Editor, reachable from the overworld pause screen too.
+	var objects_button := Button.new()
+	objects_button.text = "3D Objects"
+	MenuStyle.style_menu_button(objects_button, 18, 280, 48)
+	objects_button.pressed.connect(_on_objects)
+	vbox.add_child(objects_button)
+
 	var main_menu_button := Button.new()
 	main_menu_button.text = "Quit to Main Menu"
 	MenuStyle.style_menu_button(main_menu_button, 18, 280, 48)
@@ -153,6 +160,12 @@ func _on_video_back() -> void:
 func _on_performance() -> void:
 	_menu_root.visible = false
 	_performance_panel.open()
+
+## Opens the shared 3D Object Editor as a floating overlay (dev tool). It sits on the pause
+## CanvasLayer's viewport and runs while the game tree is paused; this menu stays underneath and the
+## editor frees itself on Esc / Close.
+func _on_objects() -> void:
+	ObjectEditor.open_for(self)
 
 func _on_performance_back() -> void:
 	_performance_panel.close()

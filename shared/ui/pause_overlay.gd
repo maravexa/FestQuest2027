@@ -23,6 +23,7 @@ var _panel: PanelContainer
 var _title_label: Label
 var _resume_btn: Button
 var _theme_btn: Button
+var _objects_btn: Button
 var _quit_btn: Button
 
 
@@ -70,6 +71,10 @@ func _build_ui() -> void:
 	_theme_btn = _make_button(vbox, "Theme")
 	_theme_btn.pressed.connect(_on_theme)
 
+	# Dev tool: the shared 3D Object Editor, so it is reachable from every mini-game's pause screen.
+	_objects_btn = _make_button(vbox, "3D Objects")
+	_objects_btn.pressed.connect(_on_objects)
+
 	_quit_btn = _make_button(vbox, "Quit")
 	MenuStyle.style_exit_button(_quit_btn)
 	_quit_btn.pressed.connect(_on_quit)
@@ -98,6 +103,12 @@ func _on_resume() -> void:
 
 func _on_theme() -> void:
 	ThemeEditor.open_for(_context, self)
+
+
+## Opens the shared 3D Object Editor over the paused mini-game (dev tool). It floats on the host's
+## viewport like the Theme editor and runs while the tree is paused; this overlay stays underneath.
+func _on_objects() -> void:
+	ObjectEditor.open_for(self)
 
 
 func _on_quit() -> void:
