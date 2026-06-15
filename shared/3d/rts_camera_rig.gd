@@ -24,6 +24,10 @@ const EDGE_PAN_MARGIN: float = 8.0     ## px from viewport edge that triggers ed
 @export var self_drive: bool = true
 ## When true the cursor near a viewport edge pans the camera.
 @export var edge_pan: bool = false
+## When true, holding SHIFT suspends the WASD/Q/E key reads (edge-pan still works). Lets a host bind
+## SHIFT+letter HUD hotkeys (Empire Icon's bottom-bar buildings) without the camera also panning/
+## rotating on the same keys. Off by default so existing consumers are unaffected.
+@export var suspend_keys_on_shift: bool = false
 
 var distance: float = DISTANCE_DEFAULT
 var yaw: float = 0.0  ## radians
@@ -79,15 +83,19 @@ func rotate_yaw(delta_rad: float) -> void:
 func _process(delta: float) -> void:
 	if not self_drive:
 		return
+	# Holding SHIFT (when opted in) frees WASD/Q/E for the host's HUD hotkeys: the camera ignores those
+	# keys while Shift is down so a Shift+key building hotkey doesn't also pan/rotate the view.
+	var keys_held: bool = not (suspend_keys_on_shift and Input.is_key_pressed(KEY_SHIFT))
 	var move := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W):
-		move.y += 1.0
-	if Input.is_key_pressed(KEY_S):
-		move.y -= 1.0
-	if Input.is_key_pressed(KEY_D):
-		move.x += 1.0
-	if Input.is_key_pressed(KEY_A):
-		move.x -= 1.0
+	if keys_held:
+		if Input.is_key_pressed(KEY_W):
+			move.y += 1.0
+		if Input.is_key_pressed(KEY_S):
+			move.y -= 1.0
+		if Input.is_key_pressed(KEY_D):
+			move.x += 1.0
+		if Input.is_key_pressed(KEY_A):
+			move.x -= 1.0
 	if edge_pan and _camera != null:
 		var vp_size: Vector2 = _camera.get_viewport().get_visible_rect().size
 		var m: Vector2 = _camera.get_viewport().get_mouse_position()
@@ -98,9 +106,9 @@ func _process(delta: float) -> void:
 			elif m.y > vp_size.y - EDGE_PAN_MARGIN: move.y -= 1.0
 	if move != Vector2.ZERO:
 		pan(move.normalized(), delta)
-	if Input.is_key_pressed(KEY_Q):
+	if keys_held and Input.is_key_pressed(KEY_Q):
 		rotate_yaw(deg_to_rad(ROTATE_SPEED_DEG) * delta)
-	if Input.is_key_pressed(KEY_E):
+	if keys_held and Input.is_key_pressed(KEY_E):
 		rotate_yaw(-deg_to_rad(ROTATE_SPEED_DEG) * delta)
 
 

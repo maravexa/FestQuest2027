@@ -45,8 +45,13 @@ var _queue: Array[Dictionary] = []
 var _produce_remaining: float = 0.0
 ## Build time of the unit currently in production (for the progress ring's 0→1 fraction).
 var _produce_total: float = 0.0
-## Production progress visual (lazily created): a radial donut whose hole shows the queued count.
-var _produce_progress = null  # EIRadialProgress
+## The single unified in-world progress donut for this building (lazily created). One donut shows
+## whichever timed task is active, colored per task (build/repair=orange, level=purple, research=blue,
+## production=grey + queued count, farm harvest=green). See _refresh_world_progress.
+var _world_progress = null  # EIRadialProgress
+## Counts down while units are actively repairing this finished building (re-armed in add_repair), so
+## the orange repair ring shows only during active repair rather than on every damaged building.
+var _repair_active_t: float = 0.0
 
 ## A secondary timed task QUEUED to start once the current production finishes (one progress bar at a
 ## time). &"level_up" for any building, &"research" for the command center, &"" for none. Toggled from
@@ -81,7 +86,6 @@ var _orig_body_mat: Material = null
 var _construct_mat: ShaderMaterial = null
 var _build_label: Label3D = null
 var _damage_overlay: MeshInstance3D = null
-var _farm_progress = null  # EIRadialProgress (created lazily for farms)
 var _select_ring: MeshInstance3D = null
 ## Translucent faction-colored ring on the ground at the interaction border. Hidden by default; the
 ## match controller shows it on hover and shows every building's while placing (see set_perimeter_visible).
@@ -355,6 +359,8 @@ func needs_repair() -> bool:
 func add_repair(amount: float) -> void:
 	if under_construction or _damage <= 0:
 		return
+	if amount > 0.0:
+		_repair_active_t = 0.3  # keep the orange repair ring lit while builders are actively healing it
 	_repair_accum += maxf(amount, 0.0)
 	var whole: int = int(floor(_repair_accum))
 	if whole <= 0:
@@ -736,7 +742,13 @@ func _advance_queue() -> void:
 
 func _process(delta: float) -> void:
 	if under_construction:
-		return  # builders drive add_build_progress(); nothing auto-advances here
+		# Builders drive add_build_progress(); nothing auto-advances here, but keep the orange
+		# construction donut current as their labour raises build_fraction().
+		_refresh_world_progress()
+		return
+
+	if _repair_active_t > 0.0:
+		_repair_active_t = maxf(_repair_active_t - delta, 0.0)
 
 	# Keep the authored art in sync with the art tier: a building level-up bumps `level`, and the
 	# command center's tier follows the civilization level (which advances with no building-level-up of
@@ -764,33 +776,115 @@ func _process(delta: float) -> void:
 		_prune_garrison()
 		_tick_farm_production(delta)
 
-	if _queue.is_empty():
-		_update_produce_progress(false)
+	# Advance unit/ship production (the visual is refreshed by the unified donut below).
+	if not _queue.is_empty():
+		_produce_remaining -= delta
+		if _produce_remaining <= 0.0:
+			var entry: Dictionary = _queue.pop_front()
+			_spawn_produced(entry)
+			_advance_queue()
+
+	# One donut per building shows whichever timed task is active (build/repair/level/research/produce/harvest).
+	_refresh_world_progress()
+
+
+## The single unified in-world progress donut for this building (replacing the old separate production
+## + farm rings). Each frame it picks the ONE active timed task — by priority — and shows the donut in
+## that task's color: construction/repair = orange, level-up = purple, research = blue, production =
+## grey (with the queued count in the hole), farm harvest = green. Hidden when the building is idle.
+func _refresh_world_progress() -> void:
+	var frac: float = -1.0
+	var color: Color = EIRadialProgress.COLOR_PRODUCTION
+	var center: String = ""
+
+	if under_construction:
+		frac = build_fraction()
+		color = EIRadialProgress.COLOR_BUILD
+	elif _is_repairing():
+		frac = float(maxi(current_hp, 0)) / float(maxi(max_hp, 1))
+		color = EIRadialProgress.COLOR_BUILD
+	elif _levelup_active():
+		frac = _levelup_active_fraction()
+		color = EIRadialProgress.COLOR_LEVEL
+	elif is_command_center() and _is_default_hq() and _civ_researching():
+		frac = _civ_research_fraction()
+		color = EIRadialProgress.COLOR_RESEARCH
+	elif is_producing():
+		frac = production_fraction()
+		color = EIRadialProgress.COLOR_PRODUCTION
+		center = str(_queue.size())
+	elif _farm_cycle_active():
+		frac = clampf(_food_cycle / def.harvest_interval, 0.0, 1.0)
+		color = EIRadialProgress.COLOR_HARVEST
+
+	if frac < 0.0:
+		if _world_progress != null:
+			_world_progress.set_visible_bar(false)
 		return
-	_produce_remaining -= delta
-	if _produce_remaining <= 0.0:
-		var entry: Dictionary = _queue.pop_front()
-		_spawn_produced(entry)
-		_advance_queue()
-	_update_produce_progress(not _queue.is_empty())
+	if _world_progress == null:
+		_world_progress = EIRadialProgress.new()
+		add_child(_world_progress)
+		_world_progress.position = Vector3(0.0, _model_height + 1.5, 0.0)
+	_world_progress.set_fill_color(color)
+	_world_progress.set_progress(clampf(frac, 0.0, 1.0))
+	_world_progress.set_center_text(center)
+	_world_progress.set_visible_bar(true)
 
 
-## Show/refresh the circular production bar over a building while it produces a unit. It is the same
-## EIRadialProgress donut the farm uses (the unified progress UI), tinted BLUE to distinguish a spawn
-## from the GREEN farm harvest timer, with the number of units still queued shown inside the donut's
-## hole (3 → 2 → 1 as a three-unit batch is produced).
-func _update_produce_progress(show: bool) -> void:
-	if _produce_progress == null:
-		if not show:
-			return
-		_produce_progress = EIRadialProgress.new()
-		add_child(_produce_progress)
-		_produce_progress.position = Vector3(0.0, _model_height + 1.4, 0.0)
-		_produce_progress.set_fill_color(Color(0.4, 0.8, 1.0, 0.95))
-	_produce_progress.set_visible_bar(show)
-	if show:
-		_produce_progress.set_progress(production_fraction())
-		_produce_progress.set_center_text(str(_queue.size()))
+# --- Unified-progress helpers (which task to show, and at what fraction) ----------------------------
+
+## The owning faction's civ progression (research / civ level-up state), or null.
+func _civ():
+	if world == null or not world.has_method("faction_state"):
+		return null
+	var fs = world.faction_state(faction)
+	return fs.civ if fs != null else null
+
+
+## True when this command center is its faction's DEFAULT HQ — only the default CC shows the civ-wide
+## research (blue) / civilization level-up (purple) rings, so duplicate CCs don't all flash them.
+func _is_default_hq() -> bool:
+	if world == null or not world.has_method("faction_state"):
+		return false
+	var fs = world.faction_state(faction)
+	return fs != null and fs.hq == self
+
+
+func _civ_researching() -> bool:
+	var c = _civ()
+	return c != null and c.is_researching()
+
+
+func _civ_research_fraction() -> float:
+	var c = _civ()
+	return c.research_fraction() if c != null else 0.0
+
+
+## A level-up in progress: the command center's IS the civilization advance (purple over the default
+## HQ); every other building levels itself.
+func _levelup_active() -> bool:
+	if is_command_center():
+		var c = _civ()
+		return _is_default_hq() and c != null and c.leveling
+	return leveling
+
+
+func _levelup_active_fraction() -> float:
+	if is_command_center():
+		var c = _civ()
+		return c.level_up_fraction() if c != null else 0.0
+	return level_up_fraction()
+
+
+## A farm mid harvest cycle (villagers garrisoned) — drives the green harvest donut.
+func _farm_cycle_active() -> bool:
+	return def != null and def.garrison_kind == EIBuildingDef.Garrison.VILLAGER \
+		and def.harvest_interval > 0.0 and not garrisoned.is_empty()
+
+
+## True while units are actively repairing this finished, damaged building (re-armed in add_repair).
+func _is_repairing() -> bool:
+	return not under_construction and _damage > 0 and _repair_active_t > 0.0
 
 
 ## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count.
@@ -826,8 +920,7 @@ func _fire_one_projectile() -> bool:
 func _tick_farm_production(delta: float) -> void:
 	var count: int = garrisoned.size()
 	if count <= 0 or def.harvest_interval <= 0.0:
-		_update_farm_progress(0.0, false)
-		return
+		return  # the green harvest donut hides itself (no garrison) via _refresh_world_progress
 	_food_cycle += delta
 	if _food_cycle >= def.harvest_interval:
 		_food_cycle = 0.0
@@ -837,21 +930,6 @@ func _tick_farm_production(delta: float) -> void:
 		if world != null and world.has_method("spawn_floating_text"):
 			world.spawn_floating_text(global_position + Vector3(0.0, _model_height + 1.0, 0.0),
 				"+%d Food" % amount, EILibrary.RESOURCE_COLORS.get(EILibrary.ResourceKind.FOOD, Color.WHITE))
-	_update_farm_progress(_food_cycle / def.harvest_interval, true)
-
-
-func _update_farm_progress(frac: float, show: bool) -> void:
-	if def == null or def.harvest_interval <= 0.0:
-		return
-	if _farm_progress == null:
-		if not show:
-			return
-		_farm_progress = EIRadialProgress.new()
-		add_child(_farm_progress)
-		_farm_progress.position = Vector3(0.0, _model_height + 1.7, 0.0)
-	_farm_progress.set_visible_bar(show)
-	if show:
-		_farm_progress.set_progress(clampf(frac, 0.0, 1.0))
 
 
 func _spawn_produced(entry: Dictionary) -> void:

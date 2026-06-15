@@ -12,6 +12,29 @@ signal match_finished(map_id: StringName, won: bool)
 ## Height of the shared combat-log top bar; the resource-readout strip sits just below it.
 const COMBAT_LOG_BAR_HEIGHT: float = 34.0
 
+## Thick bottom command bar geometry, and the square-button sizes for its three clusters.
+const BOTTOM_BAR_HEIGHT: float = 156.0
+const BUILD_BTN: float = 58.0      ## building/IDLE grid buttons (two rows of four)
+const ABILITY_BTN: float = 64.0    ## god-ability buttons (far right)
+const PROFILE_SIZE: float = 96.0   ## player profile picture (center)
+
+## Bottom-bar building grid in row-major order (2 rows × 4). The 8th cell is the IDLE finder folded
+## into the grid (id &"_idle"), not a placeable building. `badge` is the corner hotkey label; the
+## matching keycode (pressed with SHIFT held, so it never collides with the camera's WASD/Q/E or the
+## 1–8 ability keys) is resolved by _grid_hotkey().
+##   Row 1: Command Center (⇧Q), House (⇧W), Camp (⇧E), Farm (⇧R)
+##   Row 2: Barracks (⇧A), Dock (⇧S), Outpost (⇧D), IDLE (⇧F)
+const BUILDING_GRID: Array[Dictionary] = [
+	{"id": &"command_center", "badge": "⇧Q"},
+	{"id": &"tent",           "badge": "⇧W"},
+	{"id": &"camp",           "badge": "⇧E"},
+	{"id": &"farm",           "badge": "⇧R"},
+	{"id": &"barracks",       "badge": "⇧A"},
+	{"id": &"dock",           "badge": "⇧S"},
+	{"id": &"outpost",        "badge": "⇧D"},
+	{"id": &"_idle",          "badge": "⇧F"},
+]
+
 var config: Dictionary = {}
 var map: Dictionary = {}
 
@@ -34,8 +57,19 @@ var _left_dragging: bool = false
 var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label
 var _pop_label: Label = null
 var _tier_label: Label = null
-## Research lives only in the command-center popup now — there is no HUD Research button.
-var _levelup_btn: Button = null  # null now — Level Up lives in the command-center popup, not the HUD
+## Always-on bottom-bar Research + Level Up buttons (copies of the command-center popup's), to the
+## RIGHT of the profile picture. They act on the faction's DEFAULT command center (player_state().hq)
+## so the player can research / advance the civ at any time without opening a popup. Refreshed live in
+## _refresh_hud via the shared _update_research_button / _update_levelup_button.
+var _bar_research_btn: Button = null
+var _bar_research_cost: Label = null
+var _bar_levelup_btn: Button = null
+var _bar_levelup_cost: Label = null
+## Player profile picture (center of the bottom bar) — a square-cropped (focus-framed) card art, set
+## once from ProfileMgr. The backing panel's style is recolored to the guild as the fallback.
+var _profile_pic: TextureRect = null
+var _profile_panel_style: StyleBoxFlat = null
+var _profile_applied: bool = false
 ## Idle Villager button (far bottom-left of the bottom bar): a big square button reading "IDLE: N";
 ## click jumps the camera+selection to the nearest idle villager (Spawn Villager is in the CC popup).
 var _idle_btn: Button = null
@@ -143,6 +177,9 @@ func setup(cfg: Dictionary) -> void:
 	_vp.add_child(_world)
 	_rig = RTSCameraRig.new()
 	_rig.self_drive = true
+	# Hold SHIFT to free WASD/Q/E for the bottom-bar building hotkeys (Shift+key) without the camera
+	# also panning/rotating on those keys.
+	_rig.suspend_keys_on_shift = true
 	_vp.add_child(_rig)
 
 	_world.match_over.connect(_on_match_over)
@@ -208,122 +245,25 @@ func _build_hud() -> void:
 	_combat_log.command_submitted.connect(_on_combat_log_command)
 	hud.add_child(_combat_log)
 
-	# Resource-readout backing strip, tucked just below the combat-log bar. Mouse-transparent; the
-	# readout labels are added on top of it next.
-	var top_bar := ColorRect.new()
-	top_bar.color = Color(0.0, 0.0, 0.0, 0.4)
-	top_bar.anchor_left = 0.0
-	top_bar.anchor_top = 0.0
-	top_bar.anchor_right = 1.0
-	top_bar.anchor_bottom = 0.0
-	top_bar.offset_top = COMBAT_LOG_BAR_HEIGHT
-	top_bar.offset_bottom = COMBAT_LOG_BAR_HEIGHT + 40.0
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(top_bar)
-
-	# Top resource bar.
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 18)
-	top.position = Vector2(14, COMBAT_LOG_BAR_HEIGHT + 8.0)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(top)
-	for res: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD, EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
-		var lbl := _make_label("%s: 0" % EILibrary.RESOURCE_NAMES[res])
-		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
-		top.add_child(lbl)
-		_res_labels[res] = lbl
-	_pop_label = _make_label("Pop: 0/0")
-	top.add_child(_pop_label)
-	_tier_label = _make_label("Tier: Common")
-	top.add_child(_tier_label)
-
-	# Thick bottom command bar spanning the full width. It carries (left → right) the IDLE finder in
-	# the far-left corner, the building buttons just right of it, and the god-ability buttons in the
-	# far-right corner. Added before those buttons so it sits behind them. The Research button was
-	# removed from the HUD entirely — research now lives only in the command-center popup.
+	# Thick bottom command bar spanning the full width. Left → right it carries: the building buttons
+	# (two rows of four, the IDLE finder folded into the 8th slot) on the FAR LEFT; the player's
+	# profile picture in the CENTER, flanked by the resource readout (left) and Pop / Tier / Research /
+	# Level Up (right); and the god-ability buttons on the FAR RIGHT. Added before those clusters so it
+	# sits behind them.
 	var bottom_bar := ColorRect.new()
 	bottom_bar.color = Color(0.0, 0.0, 0.0, 0.42)
 	bottom_bar.anchor_left = 0.0
 	bottom_bar.anchor_right = 1.0
 	bottom_bar.anchor_top = 1.0
 	bottom_bar.anchor_bottom = 1.0
-	bottom_bar.offset_top = -150.0
+	bottom_bar.offset_top = -BOTTOM_BAR_HEIGHT
 	bottom_bar.offset_bottom = 0.0
 	bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(bottom_bar)
 
-	# Idle Villager finder: a big square button reading "IDLE: N" anchored to the FAR-LEFT bottom
-	# corner; pressing it jumps the camera + selection to the nearest idle villager so you can put it
-	# back to work. (Spawn Villager / Research / Level Up all live in the command-center popup.)
-	_idle_btn = Button.new()
-	_idle_btn.text = "IDLE: 0"
-	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	_idle_btn.add_theme_font_size_override("font_size", 18)
-	_idle_btn.anchor_left = 0.0
-	_idle_btn.anchor_right = 0.0
-	_idle_btn.anchor_top = 1.0
-	_idle_btn.anchor_bottom = 1.0
-	_idle_btn.offset_left = 12.0
-	_idle_btn.offset_top = -120.0
-	_idle_btn.offset_right = 108.0
-	_idle_btn.offset_bottom = -24.0
-	_idle_btn.pressed.connect(_on_idle_villager_pressed)
-	hud.add_child(_idle_btn)
-
-	# Build bar, anchored to the bottom-left just RIGHT of the IDLE button. Each building is a BIG
-	# SQUARE button showing a picture of the building, with its name + cost beneath. Camp/outpost/dock
-	# names are themed per faction and the icons are baked on the first refresh (after setup() builds
-	# the world, so the faction tint is known).
-	var build := HBoxContainer.new()
-	build.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	build.position = Vector2(120, -134)  # x=120 sits right of the IDLE button (which ends at 108)
-	build.add_theme_constant_override("separation", 6)
-	build.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(build)
-	for def: EIBuildingDef in EILibrary.building_defs():
-		var entry := VBoxContainer.new()
-		entry.add_theme_constant_override("separation", 0)
-		entry.custom_minimum_size = Vector2(80, 0)
-		# STOP so a click on the caption is absorbed rather than falling through to the world.
-		entry.mouse_filter = Control.MOUSE_FILTER_STOP
-		build.add_child(entry)
-		var b := _make_square_button()
-		b.tooltip_text = def.display_name
-		b.pressed.connect(_arm_building.bind(def))
-		entry.add_child(b)
-		var nl := _make_small_center_label(def.display_name)
-		entry.add_child(nl)
-		var cl := _make_cost_label()
-		entry.add_child(cl)
-		_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
-		_build_entries.append({"def": def, "button": b, "name_label": nl})
-
-	# God-ability bar (1–8): BIG SQUARE buttons showing each special's CARD ART, with its name + hotkey
-	# beneath, anchored to the FAR-RIGHT bottom corner of the bottom bar. The build bar sits on the
-	# left and this on the right, so the two clusters share the one bar without overlapping (1920-wide
-	# window). Art + names are filled in after setup() (per-faction specials) by _refresh_ability_bar.
-	var abilities := HBoxContainer.new()
-	abilities.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	abilities.position = Vector2(-664, -134)
-	abilities.add_theme_constant_override("separation", 4)
-	abilities.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(abilities)
-	for i in range(EIGodAbilities.SLOT_COUNT):
-		var entry := VBoxContainer.new()
-		entry.add_theme_constant_override("separation", 0)
-		entry.custom_minimum_size = Vector2(78, 0)
-		entry.mouse_filter = Control.MOUSE_FILTER_STOP
-		abilities.add_child(entry)
-		var ab := _make_square_button()
-		ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
-		ab.pressed.connect(_arm_ability.bind(i))
-		entry.add_child(ab)
-		var nl := _make_small_center_label(str(i + 1))
-		# Single line (clipped) so a long special name can't grow the row down into the build bar.
-		nl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		nl.clip_text = true
-		entry.add_child(nl)
-		_ability_entries.append({"button": ab, "name_label": nl, "slot": i})
+	_build_building_grid(hud)
+	_build_center_cluster(hud)
+	_build_ability_bar(hud)
 
 	_status_label = _make_label("")
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -348,6 +288,240 @@ func _build_hud() -> void:
 	# Attach the combat log's expandable panel over the match and open it with a start line.
 	_combat_log.attach_overlay(self, COMBAT_LOG_BAR_HEIGHT)
 	_combat_log.add_event("Skirmish started.", "normal", "match")
+
+
+# ---------------------------------------------------------------------------
+# Bottom-bar clusters: building grid (far left) · center cluster · ability bar (far right)
+# ---------------------------------------------------------------------------
+
+## The building buttons: two rows of four square buttons in the bottom-left, each a 3D thumbnail of the
+## building with a SHIFT-hotkey badge and a cost caption. The 8th slot is the IDLE finder folded in.
+func _build_building_grid(hud: Control) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	grid.position = Vector2(12.0, -(BOTTOM_BAR_HEIGHT - 6.0))
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(grid)
+	for spec: Dictionary in BUILDING_GRID:
+		if spec["id"] == &"_idle":
+			grid.add_child(_make_idle_cell(spec["badge"]))
+		else:
+			grid.add_child(_make_building_cell(spec))
+
+
+## The keycode for a building-grid slot's SHIFT-hotkey (KEY_NONE if unmapped).
+func _grid_hotkey(id: StringName) -> int:
+	match id:
+		&"command_center": return KEY_Q
+		&"tent": return KEY_W
+		&"camp": return KEY_E
+		&"farm": return KEY_R
+		&"barracks": return KEY_A
+		&"dock": return KEY_S
+		&"outpost": return KEY_D
+		&"_idle": return KEY_F
+		_: return KEY_NONE
+
+
+## One building cell: a square button (3D thumbnail filled in by _refresh_build_names, or the
+## procedural pictograph as a fallback) + hotkey badge + a cost caption tinted red when unaffordable.
+func _make_building_cell(spec: Dictionary) -> Control:
+	var def: EIBuildingDef = EILibrary.building_def(spec["id"])
+	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", 0)
+	cell.custom_minimum_size = Vector2(BUILD_BTN, 0)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	var b := _make_square_button()
+	b.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
+	b.pressed.connect(_arm_building.bind(def))
+	_add_hotkey_badge(b, spec["badge"])
+	cell.add_child(b)
+	var cl := _make_cost_label()
+	cell.add_child(cl)
+	_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
+	_build_entries.append({"def": def, "button": b})
+	return cell
+
+
+## The IDLE villager finder, folded into the building grid's 8th slot: a square button reading
+## "IDLE / N" (jumps the camera + selection to the nearest idle villager), with a ⇧F hotkey badge.
+func _make_idle_cell(badge: String) -> Control:
+	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", 0)
+	cell.custom_minimum_size = Vector2(BUILD_BTN, 0)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	_idle_btn = Button.new()
+	_idle_btn.text = "IDLE: 0"
+	_idle_btn.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
+	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	_idle_btn.add_theme_font_size_override("font_size", 12)
+	_idle_btn.clip_text = true
+	_idle_btn.pressed.connect(_on_idle_villager_pressed)
+	_add_hotkey_badge(_idle_btn, badge)
+	cell.add_child(_idle_btn)
+	# Empty caption to keep this cell the same height as the building cells (which carry a cost line).
+	cell.add_child(_make_cost_label())
+	return cell
+
+
+## Pin a small hotkey badge ("⇧Q") to a button's top-left corner. Mouse-transparent and kept the LAST
+## child so it draws on top of any later thumbnail overlay.
+func _add_hotkey_badge(btn: Button, text: String) -> void:
+	var badge := Label.new()
+	badge.text = text
+	badge.add_theme_font_size_override("font_size", 11)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.96, 0.7))
+	badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
+	badge.add_theme_constant_override("outline_size", 4)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	badge.position = Vector2(3.0, 1.0)
+	btn.add_child(badge)
+
+
+## The center cluster: resources (colored, left of the picture) · profile picture · Pop / Tier /
+## Research / Level Up (right of the picture). Centered in the bottom bar via a CenterContainer.
+func _build_center_cluster(hud: Control) -> void:
+	var row := Control.new()
+	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	row.offset_top = -BOTTOM_BAR_HEIGHT
+	row.offset_bottom = 0.0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(row)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(center)
+
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(box)
+
+	# Resources column (left of the picture), each line in its resource color.
+	var res_col := VBoxContainer.new()
+	res_col.add_theme_constant_override("separation", 2)
+	res_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(res_col)
+	for res: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD, EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
+		var lbl := _make_label("%s: 0" % EILibrary.RESOURCE_NAMES[res])
+		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
+		res_col.add_child(lbl)
+		_res_labels[res] = lbl
+
+	# Profile picture (center).
+	box.add_child(_build_profile_pic())
+
+	# Pop / Tier / Research / Level Up (right of the picture).
+	var info_col := VBoxContainer.new()
+	info_col.add_theme_constant_override("separation", 2)
+	info_col.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.add_child(info_col)
+	_pop_label = _make_label("Pop: 0/0")
+	_pop_label.add_theme_font_size_override("font_size", 15)
+	info_col.add_child(_pop_label)
+	_tier_label = _make_label("Tier: Common")
+	_tier_label.add_theme_font_size_override("font_size", 15)
+	info_col.add_child(_tier_label)
+
+	# Research + Level Up: copies of the command-center popup's buttons, acting on the default HQ so
+	# they work any time (progress bars driven by the same civ-state getters as the popup).
+	_bar_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"))
+	_bar_research_btn.custom_minimum_size = Vector2(168, 28)
+	_bar_research_btn.pressed.connect(func() -> void:
+		_cc_research_or_queue()
+		_refresh_hud())
+	info_col.add_child(_bar_research_btn)
+	_bar_research_cost = _make_cost_label()
+	info_col.add_child(_bar_research_cost)
+
+	_bar_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"))
+	_bar_levelup_btn.custom_minimum_size = Vector2(168, 28)
+	_bar_levelup_btn.pressed.connect(func() -> void:
+		_cc_levelup_or_queue()
+		_refresh_hud())
+	info_col.add_child(_bar_levelup_btn)
+	_bar_levelup_cost = _make_cost_label()
+	info_col.add_child(_bar_levelup_cost)
+
+
+## The profile-picture panel: a guild-colored square that the player's (focus-cropped) avatar fills.
+func _build_profile_pic() -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.clip_contents = true
+	_profile_panel_style = StyleBoxFlat.new()
+	_profile_panel_style.bg_color = Color(0.2, 0.2, 0.25)
+	_profile_panel_style.set_corner_radius_all(4)
+	_profile_panel_style.set_border_width_all(2)
+	_profile_panel_style.border_color = Color(1.0, 1.0, 1.0, 0.25)
+	panel.add_theme_stylebox_override("panel", _profile_panel_style)
+	_profile_pic = TextureRect.new()
+	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
+	_profile_pic.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
+	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_profile_pic.visible = false
+	panel.add_child(_profile_pic)
+	return panel
+
+
+## Set the profile picture from the player's chosen avatar (ProfileMgr), square-cropped with the card's
+## authored focus — the SAME consumer as the TCG profile pics (ArtFocus.make_atlas). Recolors the
+## fallback panel to the guild. Called once, after the world (and faction) exist.
+func _apply_profile_picture() -> void:
+	if _profile_panel_style != null and _world != null:
+		var guild: Color = Constants.GUILD_FILL_COLORS.get(_world.player_faction, Color(0.2, 0.2, 0.25))
+		_profile_panel_style.bg_color = guild
+	if _profile_pic == null:
+		return
+	var pm := get_node_or_null("/root/ProfileMgr")
+	var tex: Texture2D = null
+	if pm != null:
+		var pic_id: StringName = pm.get_profile_picture()
+		if pic_id != &"":
+			var src: Texture2D = pm.get_picture_source_texture(pic_id)
+			if src != null:
+				tex = ArtFocus.make_atlas(src, pm.get_picture_focus(pic_id), 1.0)
+	_profile_pic.texture = tex
+	_profile_pic.visible = tex != null
+
+
+## God-ability bar (1–8) on the far right: square buttons showing each special's square-cropped CARD
+## ART (filled in by _refresh_ability_bar), name + hotkey beneath, lock/cooldown reflected.
+func _build_ability_bar(hud: Control) -> void:
+	var abilities := HBoxContainer.new()
+	abilities.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	# Reserve the cluster's width (cells + separators) off the right edge, vertically centered in the bar.
+	var abilities_w: float = float(EIGodAbilities.SLOT_COUNT) * (ABILITY_BTN + 8.0)
+	abilities.position = Vector2(-abilities_w - 16.0, -(BOTTOM_BAR_HEIGHT - 40.0))
+	abilities.add_theme_constant_override("separation", 4)
+	abilities.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(abilities)
+	for i in range(EIGodAbilities.SLOT_COUNT):
+		var entry := VBoxContainer.new()
+		entry.add_theme_constant_override("separation", 0)
+		entry.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
+		entry.mouse_filter = Control.MOUSE_FILTER_STOP
+		abilities.add_child(entry)
+		var ab := _make_square_button()
+		ab.custom_minimum_size = Vector2(ABILITY_BTN, ABILITY_BTN)
+		ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
+		ab.pressed.connect(_arm_ability.bind(i))
+		entry.add_child(ab)
+		var nl := _make_small_center_label(str(i + 1))
+		nl.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
+		# Single line (clipped) so a long special name can't grow the row down out of the bar.
+		nl.autowrap_mode = TextServer.AUTOWRAP_OFF
+		nl.clip_text = true
+		entry.add_child(nl)
+		_ability_entries.append({"button": ab, "name_label": nl, "slot": i})
 
 
 ## A small cursor-following info panel: title (entity name) + body (HP / activity / amount).
@@ -491,15 +665,10 @@ func _refresh_hud() -> void:
 		_pop_label.text = "Pop: %d/%d" % [eco.pop_used, eco.pop_cap]
 	if st != null:
 		_tier_label.text = "Tier: %s" % _tier_name(st.civ.current_tier)
-		# Research + Level Up both live in the command-center popup now; they're refreshed there while
-		# the popup is open (see _update_cc_levelup / _update_research_button), not on the main HUD.
-		if _levelup_btn != null:
-			if st.civ.leveling:
-				_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
-				_levelup_btn.disabled = true
-			else:
-				_levelup_btn.text = "Level Up"
-				_levelup_btn.disabled = not st.civ.can_start_level_up()
+		# Always-on bottom-bar Research + Level Up (copies of the command-center buttons, acting on the
+		# default HQ) refreshed live: text/enabled/queue state + cost caption.
+		_update_research_button(_bar_research_btn, _bar_research_cost)
+		_update_levelup_button(_bar_levelup_btn, _bar_levelup_cost)
 		# Idle Villager finder: live count + enabled only when there's an idle villager to jump to.
 		if _idle_btn != null:
 			var idle_count: int = _world.get_idle_villagers(_world.player_faction).size()
@@ -507,6 +676,11 @@ func _refresh_hud() -> void:
 			_idle_btn.disabled = idle_count <= 0
 		# Ability bar: each special's card art + name + cooldown / lock state.
 		_refresh_ability_bar(st)
+
+	# Set the player's profile picture once the world (and faction) exist.
+	if not _profile_applied:
+		_profile_applied = true
+		_apply_profile_picture()
 
 	_refresh_costs(eco)
 	_refresh_build_names()
@@ -527,19 +701,28 @@ func _refresh_costs(eco: EIEconomy) -> void:
 		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6) if afford else Color(1.0, 0.45, 0.4))
 
 
-## Fill in the faction-tinted building picture + themed name (camp/outpost/dock) once the world (and
-## faction) exist. Icons are baked once (cached in EIBuildingIcon) and reused.
+## Fill in each building button's picture + faction-themed tooltip once the world (and faction) exist.
+## The picture is the ACTUAL 3D asset (a live mini-viewport of the building's GLB); when the model
+## can't load (e.g. empire_icon/assets stripped) it falls back to the procedural pictograph. Done once
+## per button (guarded by "art_done").
 func _refresh_build_names() -> void:
 	if _world == null:
 		return
 	for entry: Dictionary in _build_entries:
+		if entry.get("art_done", false):
+			continue
+		entry["art_done"] = true
 		var def: EIBuildingDef = entry["def"]
 		var button: Button = entry["button"]
-		if button.icon == null:
+		button.tooltip_text = EILibrary.display_name_for(def, _world.player_faction)
+		var thumb := EIModelThumbnail.new()
+		button.add_child(thumb)
+		if thumb.setup_building(def.id, _world.player_faction, 1):
+			thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
+			button.move_child(thumb, 0)  # behind the hotkey badge
+		else:
+			thumb.queue_free()  # no 3D asset — fall back to the procedural pictograph
 			button.icon = EIBuildingIcon.building_texture(def, _world.player_faction)
-		var nl = entry.get("name_label", null)
-		if nl != null and is_instance_valid(nl):
-			nl.text = EILibrary.display_name_for(def, _world.player_faction)
 
 
 ## Fill each ability button with its special's CARD ART (baked once) + caption (hotkey + name), and
@@ -557,11 +740,14 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 			btn.text = str(slot + 1)
 			nl.text = "%d —" % (slot + 1)
 			continue
-		# Bake the card art onto the button once; once it has art, drop the placeholder number text.
+		# Bake the card art onto the button once: a SQUARE crop framed by the card's authored focus
+		# (the same ArtFocus consumer as the profile pictures), not the raw landscape art. Once it has
+		# art, drop the placeholder number text.
 		if btn.icon == null:
-			var tex: Texture2D = CardDatabase.get_card_texture(def.card_id)
-			if tex != null:
-				btn.icon = tex
+			var src: Texture2D = CardDatabase.get_card_texture(def.card_id)
+			if src != null:
+				var card: CardDefinition = CardDatabase.get_card(def.card_id)
+				btn.icon = ArtFocus.make_atlas(src, card.art_focus if card != null else null, 1.0)
 				btn.text = ""
 			btn.tooltip_text = def.display_name
 		if not st.god.is_unlocked(slot):
@@ -683,10 +869,11 @@ func _on_combat_log_command(command: String) -> void:
 # Input
 # ---------------------------------------------------------------------------
 
-## Keyboard shortcuts only (god abilities 1–8). World mouse input is handled in
-## _on_world_gui_input on the STOP SubViewportContainer; ESC/back (cancel armed tool, then the
-## pause menu) flows through handle_back() from the CyberGIRL. The HUD ability buttons also arm
-## abilities, so they stay usable even where the hotkeys' unhandled-input path is unreliable.
+## Keyboard shortcuts: god abilities 1–8, and the SHIFT+key building hotkeys (the camera ignores
+## WASD/Q/E while SHIFT is held — see RTSCameraRig.suspend_keys_on_shift — so they don't collide).
+## World mouse input is handled in _on_world_gui_input on the STOP SubViewportContainer; ESC/back
+## flows through handle_back() from the CyberGIRL. The HUD buttons also arm everything, so they stay
+## usable even where the hotkeys' unhandled-input path is unreliable.
 func _unhandled_input(event: InputEvent) -> void:
 	if _world == null or _end_overlay != null or _pause_overlay != null or _building:
 		return
@@ -695,6 +882,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			_arm_ability(i)
 			get_viewport().set_input_as_handled()
 			return
+	# Building hotkeys: SHIFT + Q/W/E/R/A/S/D/F (the 8th, F, is the IDLE finder).
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and ke.shift_pressed:
+			for spec: Dictionary in BUILDING_GRID:
+				if ke.keycode == _grid_hotkey(spec["id"]):
+					if spec["id"] == &"_idle":
+						_on_idle_villager_pressed()
+					else:
+						_arm_building(EILibrary.building_def(spec["id"]))
+					get_viewport().set_input_as_handled()
+					return
 
 
 ## World (map) mouse input, caught on the STOP SubViewportContainer (see _build_viewport) so the
@@ -1109,8 +1308,10 @@ func _panel_signature_for(b) -> String:
 	# Include leveling state + the (civ-capped) ceiling so the Level Up section rebuilds when a level-up
 	# starts/finishes or the civilization advances (raising the cap), plus the queued-task slot so the
 	# Level Up button flips between "Queue"/"Queued ✓"/immediate as production starts and the queue toggles.
-	return "%s|%d|%d|%d|%d|%s|%s" % [str(b.under_construction), b.level, int(b.leveling),
-		b.effective_max_level(), b.queue_size(), str(b.queued_task), ",".join(ids)]
+	# The default-HQ flag rebuilds the CC's "Set as Default HQ" control when the default changes.
+	var is_default: bool = _world != null and _world.player_state() != null and _world.player_state().hq == b
+	return "%s|%d|%d|%d|%d|%s|%s|%s" % [str(b.under_construction), b.level, int(b.leveling),
+		b.effective_max_level(), b.queue_size(), str(b.queued_task), str(is_default), ",".join(ids)]
 
 
 func _refresh_building_panel() -> void:
@@ -1176,6 +1377,7 @@ func _rebuild_building_panel_content() -> void:
 		return
 
 	if b.is_command_center():
+		_build_cc_default_button(vb, b)
 		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, Callable(self, "_cc_spawn_villager"),
 			func() -> float: return b.production_fraction() if is_instance_valid(b) and b.is_producing() else 0.0)
 		# Grey Spawn Villager out while the CC is researching or advancing the civ (one task at a time;
@@ -1421,6 +1623,27 @@ func _cc_levelup_or_queue() -> void:
 		st.try_start_level_up()
 
 
+## "Set as Default HQ" control in a command center's popup. The default HQ is the one the bottom-bar
+## Research / Level Up act on, so the player can pick which command center those buttons drive. Already
+## the default → shown disabled as "Default HQ ✓". At match start the only CC is the default; if the
+## default falls, the world auto-promotes the next-highest CC (EIWorld.report_building_died).
+func _build_cc_default_button(vb: VBoxContainer, b) -> void:
+	var st := _world.player_state()
+	var is_default: bool = st != null and st.hq == b
+	var btn := _make_button("Default HQ ✓" if is_default else "Set as Default HQ")
+	btn.custom_minimum_size = Vector2(200, 28)
+	btn.disabled = is_default
+	btn.tooltip_text = "The bottom-bar Research / Level Up act on the default command center."
+	btn.pressed.connect(func() -> void:
+		var s := _world.player_state()
+		if s != null and is_instance_valid(b):
+			s.hq = b
+		_panel_sig = ""
+		_refresh_building_panel()
+		_refresh_hud())
+	vb.add_child(btn)
+
+
 ## Command-center civilization Level Up control (moved here off the main HUD). Built into the CC
 ## popup; its text/enabled state is refreshed live by _update_cc_levelup while the popup is open.
 func _build_cc_levelup(vb: VBoxContainer) -> void:
@@ -1464,37 +1687,43 @@ func _build_cc_research(vb: VBoxContainer) -> void:
 	_update_research_button(_cc_research_btn, _cc_research_cost)
 
 
-## Refresh the CC popup's Level Up button + cost caption from the civ state (researched-gate, in-
-## progress %, max tier). No-op when the popup isn't a command center (the refs are null then).
+## Refresh the CC popup's Level Up + Research buttons from civ state. No-op when the popup isn't a
+## command center (the refs are null then).
 func _update_cc_levelup() -> void:
-	if _cc_levelup_btn == null or not is_instance_valid(_cc_levelup_btn) or _world == null:
+	_update_levelup_button(_cc_levelup_btn, _cc_levelup_cost)
+	_update_research_button(_cc_research_btn, _cc_research_cost)
+
+
+## Refresh a civ Level Up button + cost caption from the civ state (researched-gate, in-progress %,
+## max tier, and the "Queue while the default HQ is producing" toggle). Shared by the command-center
+## popup and the always-on bottom-bar button so both read the same live state and act on the same HQ.
+func _update_levelup_button(btn: Button, cost_label: Label) -> void:
+	if btn == null or not is_instance_valid(btn) or _world == null:
 		return
 	var st := _world.player_state()
 	if st == null:
 		return
-	# The command center runs ONE timed task at a time. While it is spawning a villager the Level Up
-	# button QUEUES the civ advance (it fires when the villager is done) instead of being blocked.
+	# The command center runs ONE timed task at a time. While the default HQ is spawning a villager the
+	# Level Up button QUEUES the civ advance (it fires when the villager is done) instead of being blocked.
 	var hq = st.hq
 	var cc_producing: bool = hq != null and is_instance_valid(hq) and hq.is_producing()
 	var queued: bool = hq != null and is_instance_valid(hq) and hq.queued_task == &"level_up"
 	if st.civ.leveling:
-		_cc_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
-		_cc_levelup_btn.disabled = true
+		btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
+		btn.disabled = true
 	elif not st.civ.can_start_level_up() or st.civ.is_researching():
 		# Tier not fully researched / at max tier / busy researching → can't level up or queue it.
-		_cc_levelup_btn.text = "Level Up"
-		_cc_levelup_btn.disabled = true
+		btn.text = "Level Up"
+		btn.disabled = true
 	elif cc_producing or queued:
-		_cc_levelup_btn.text = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up"
-		_cc_levelup_btn.disabled = false
+		btn.text = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up"
+		btn.disabled = false
 	else:
-		_cc_levelup_btn.text = "Level Up"
-		_cc_levelup_btn.disabled = false
-	if _cc_levelup_cost != null and is_instance_valid(_cc_levelup_cost):
+		btn.text = "Level Up"
+		btn.disabled = false
+	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_levelup_cost()
-		_cc_levelup_cost.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
-	# Keep the CC popup's Research button in sync too (text + cost).
-	_update_research_button(_cc_research_btn, _cc_research_cost)
+		cost_label.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
 
 
 ## Refresh a Research button's text/enabled (and optional cost caption) from civ state. Shared by the
