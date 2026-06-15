@@ -197,7 +197,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	cc.display_name = "Command Center"
 	cc.cost = {ResourceKind.WOOD: 250, ResourceKind.STONE: 150}
 	cc.build_cost = 100.0
-	cc.footprint = 3.5
+	cc.footprint = 5.25  # 50% larger (was 3.5); auto model_height tracks it (footprint * 1.2)
 	cc.hp = 1500
 	cc.model_shape = 2
 	cc.pop_provided = 5
@@ -260,10 +260,10 @@ static func building_defs() -> Array[EIBuildingDef]:
 	farm.display_name = "Farm"
 	farm.cost = {ResourceKind.WOOD: 100, ResourceKind.STONE: 40}
 	farm.build_cost = 18.0
-	farm.footprint = 2.2
+	farm.footprint = 6.6  # 3× larger (was 2.2)
 	farm.hp = 350
 	farm.model_shape = 2
-	farm.model_height = 2.2 * 0.6
+	farm.model_height = 6.6 * 0.6  # keep the low/flat ratio at the new 3× footprint (was 2.2 * 0.6)
 	farm.max_level = 4
 	farm.garrison_kind = EIBuildingDef.Garrison.VILLAGER
 	farm.garrison_capacity = 5
@@ -276,7 +276,7 @@ static func building_defs() -> Array[EIBuildingDef]:
 	tent.display_name = "Tent"
 	tent.cost = {ResourceKind.WOOD: 50}
 	tent.build_cost = 15.0
-	tent.footprint = 1.2
+	tent.footprint = 2.4  # houses are twice as large (was 1.2); auto model_height tracks it
 	tent.hp = 150
 	tent.model_shape = 3  # CAPSULE-ish tent
 	tent.pop_provided = 5
@@ -291,10 +291,10 @@ static func building_defs() -> Array[EIBuildingDef]:
 	dock.display_name = "Dock"
 	dock.cost = {ResourceKind.WOOD: 150, ResourceKind.STONE: 60}
 	dock.build_cost = 30.0
-	dock.footprint = 2.6
+	dock.footprint = 2.4  # match the barracks footprint (was 2.6) — docks were tiny
 	dock.hp = 600
 	dock.model_shape = 2  # BOX
-	dock.model_height = 1.2
+	dock.model_height = 0.0  # auto = footprint * 1.2, so the dock renders the same size as the barracks
 	dock.is_dock = true
 	dock.requires_shoreline = true
 	dock.spawns_ships = true

@@ -9,6 +9,8 @@ const SIZE: float = 1.6
 
 var _mesh_inst: MeshInstance3D = null
 var _mat: ShaderMaterial = null
+## Optional billboarded number drawn in the donut's hole (e.g. the queued-action count). Lazily made.
+var _center_label: Label3D = null
 
 
 func _ready() -> void:
@@ -25,6 +27,29 @@ func _ready() -> void:
 func set_progress(frac: float) -> void:
 	if _mat != null:
 		_mat.set_shader_parameter("progress", clampf(frac, 0.0, 1.0))
+
+
+## Show a number centred in the donut's hole (the count of queued actions); "" hides it. The label
+## is world-sized (not fixed_size) so it scales with the donut and stays inside the 0.30-radius hole.
+func set_center_text(text: String) -> void:
+	if text == "":
+		if _center_label != null:
+			_center_label.visible = false
+		return
+	if _center_label == null:
+		_center_label = Label3D.new()
+		_center_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_center_label.font_size = 64
+		_center_label.pixel_size = 0.011  # 64 * 0.011 ≈ 0.7 world units — fits inside the donut's hole
+		_center_label.outline_size = 14
+		_center_label.modulate = Color(1.0, 1.0, 1.0)
+		_center_label.outline_modulate = Color(0.0, 0.0, 0.0, 0.85)
+		_center_label.no_depth_test = true
+		_center_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_center_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		add_child(_center_label)
+	_center_label.visible = true
+	_center_label.text = text
 
 
 ## Recolor the filled arc (e.g. cyan for unit production vs the farm's green harvest timer).

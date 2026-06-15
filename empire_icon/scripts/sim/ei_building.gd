@@ -10,6 +10,11 @@
 class_name EIBuilding
 extends Node3D
 
+## Gap (world units) between the building's footprint and its faction-colored perimeter border. Units
+## stop here (instead of clipping toward the centre) when attacking / dropping resources / building, so
+## the border ring also marks where interactions land.
+const PERIMETER_PADDING: float = 1.0
+
 var def: EIBuildingDef = null
 var faction: int = 0
 var is_player: bool = false
@@ -40,9 +45,13 @@ var _queue: Array[Dictionary] = []
 var _produce_remaining: float = 0.0
 ## Build time of the unit currently in production (for the progress ring's 0→1 fraction).
 var _produce_total: float = 0.0
-## Production progress visuals (lazily created): a radial ring + a billboarded countdown label.
+## Production progress visual (lazily created): a radial donut whose hole shows the queued count.
 var _produce_progress = null  # EIRadialProgress
-var _produce_label: Label3D = null
+
+## A secondary timed task QUEUED to start once the current production finishes (one progress bar at a
+## time). &"level_up" for any building, &"research" for the command center, &"" for none. Toggled from
+## the building popup while it is producing units; fired by _try_start_queued_task when production ends.
+var queued_task: StringName = &""
 ## Where freshly produced units are told to gather/stand.
 var rally_point: Vector3 = Vector3.ZERO
 ## Dock only: the seaward water point where produced ships appear.
@@ -74,6 +83,9 @@ var _build_label: Label3D = null
 var _damage_overlay: MeshInstance3D = null
 var _farm_progress = null  # EIRadialProgress (created lazily for farms)
 var _select_ring: MeshInstance3D = null
+## Translucent faction-colored ring on the ground at the interaction border. Hidden by default; the
+## match controller shows it on hover and shows every building's while placing (see set_perimeter_visible).
+var _perimeter_ring: MeshInstance3D = null
 
 
 func setup(building_def: EIBuildingDef, faction_id: int, player_owned: bool, world_ref, instant: bool = false) -> void:
@@ -402,6 +414,46 @@ func garrison_radius() -> float:
 	return def.footprint if def != null else 1.0
 
 
+## Distance from the building's centre at which units stop to attack it / drop resources off / build it
+## — the footprint plus a small pad so they halt at the outside border instead of clipping toward the
+## centre. The faction-colored perimeter ring is drawn at exactly this radius.
+func interaction_radius() -> float:
+	return (def.footprint if def != null else 1.0) + PERIMETER_PADDING
+
+
+## Show/hide the translucent faction-colored perimeter border (built on first use). Hidden by default;
+## the match controller reveals it on hover and reveals every building's while placing a new building.
+func set_perimeter_visible(v: bool) -> void:
+	if v and _perimeter_ring == null:
+		_perimeter_ring = _make_perimeter_ring()
+		add_child(_perimeter_ring)
+	if _perimeter_ring != null:
+		_perimeter_ring.visible = v
+
+
+## A flat, translucent faction-colored ring on the ground at interaction_radius() (one low-poly torus,
+## unshaded — cheap and Compatibility-renderer friendly).
+func _make_perimeter_ring() -> MeshInstance3D:
+	var r: float = interaction_radius()
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(r - 0.14, 0.05)
+	torus.outer_radius = r + 0.08
+	torus.rings = 24
+	torus.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = torus
+	mi.position = Vector3(0.0, 0.06, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.6, 0.6, 0.6))
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.45)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	return mi
+
+
 # ---------------------------------------------------------------------------
 # Rally point (producer buildings: command center / barracks / dock)
 # ---------------------------------------------------------------------------
@@ -505,6 +557,42 @@ func _finish_upgrade() -> void:
 	_apply_hp()
 	if def.pop_provided > 0 and world != null and world.has_method("grant_building_pop"):
 		world.grant_building_pop(self)
+
+
+# ---------------------------------------------------------------------------
+# Queued secondary task (research / level-up deferred until production finishes)
+# ---------------------------------------------------------------------------
+
+## Toggle a queued secondary task on this building. A building runs ONE timed task at a time, so while
+## it is producing units the popup queues a research / level-up here instead of starting it; it fires
+## automatically once production ends (see _try_start_queued_task). Queuing the same task again clears
+## it (toggle off); queuing a different one replaces it (one slot).
+func queue_task(task: StringName) -> void:
+	queued_task = &"" if queued_task == task else task
+
+
+func has_queued_task() -> bool:
+	return queued_task != &""
+
+
+## Fire the queued secondary task now that the building is free (called from _process when production
+## has ended). One-shot: the slot clears whether or not the task actually starts (e.g. now-unaffordable
+## is simply dropped). Routes through the faction state so resources are spent the same as a manual click.
+func _try_start_queued_task() -> void:
+	if queued_task == &"" or world == null or not world.has_method("faction_state"):
+		return
+	var fs = world.faction_state(faction)
+	var task: StringName = queued_task
+	queued_task = &""
+	if fs == null:
+		return
+	if is_command_center():
+		if task == &"research":
+			fs.try_research_next()
+		elif task == &"level_up":
+			fs.try_start_level_up()
+	elif task == &"level_up":
+		fs.try_upgrade_building(self)
 
 
 # ---------------------------------------------------------------------------
@@ -662,6 +750,11 @@ func _process(delta: float) -> void:
 		if level_remaining <= 0.0:
 			_finish_upgrade()
 
+	# A secondary task (research / level-up) queued while producing fires once the building is free
+	# again (production finished, not mid level-up) — one progress bar at a time.
+	if queued_task != &"" and not leveling and not is_producing():
+		_try_start_queued_task()
+
 	# Garrison output: outposts fire projectiles, farms harvest food on a cycle.
 	if def != null and def.garrison_kind == EIBuildingDef.Garrison.FIGHTER:
 		if not garrisoned.is_empty():
@@ -682,9 +775,10 @@ func _process(delta: float) -> void:
 	_update_produce_progress(not _queue.is_empty())
 
 
-## Show/refresh a circular progress ring + countdown label over a building while it produces a unit,
-## so the player can see how long a spawn will take (there was no indicator before). Reuses the farm's
-## EIRadialProgress, tinted cyan to distinguish production from the green farm harvest timer.
+## Show/refresh the circular production bar over a building while it produces a unit. It is the same
+## EIRadialProgress donut the farm uses (the unified progress UI), tinted BLUE to distinguish a spawn
+## from the GREEN farm harvest timer, with the number of units still queued shown inside the donut's
+## hole (3 → 2 → 1 as a three-unit batch is produced).
 func _update_produce_progress(show: bool) -> void:
 	if _produce_progress == null:
 		if not show:
@@ -694,22 +788,9 @@ func _update_produce_progress(show: bool) -> void:
 		_produce_progress.position = Vector3(0.0, _model_height + 1.4, 0.0)
 		_produce_progress.set_fill_color(Color(0.4, 0.8, 1.0, 0.95))
 	_produce_progress.set_visible_bar(show)
-	if _produce_label == null:
-		_produce_label = Label3D.new()
-		_produce_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_produce_label.font_size = 28
-		_produce_label.outline_size = 8
-		_produce_label.modulate = Color(0.75, 0.9, 1.0)
-		_produce_label.fixed_size = true
-		_produce_label.no_depth_test = true
-		_produce_label.position = Vector3(0.0, _model_height + 2.4, 0.0)
-		add_child(_produce_label)
-	_produce_label.visible = show
 	if show:
 		_produce_progress.set_progress(production_fraction())
-		var queued: int = _queue.size()
-		var secs: int = int(ceil(_produce_remaining))
-		_produce_label.text = ("%ds" % secs) + ("  (+%d queued)" % (queued - 1) if queued > 1 else "")
+		_produce_progress.set_center_text(str(_queue.size()))
 
 
 ## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count.

@@ -87,9 +87,11 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	_content_root.add_child(_fog)
 	_fog.configure(half_size, Callable(self, "get_height_at"))
 
-	# Bases on land near opposite corners (scan inward to the coast on islands).
-	var p_hq := _terrain.nearest_land(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72))
-	var e_hq := _terrain.nearest_land(Vector3(half_size * 0.72, 0.0, half_size * 0.72))
+	# Bases on land near opposite corners, set BACK from the shore so the (now larger) command center
+	# sits fully on land instead of half on the water (scan inland until its footprint clears the coast).
+	var cc_foot: float = EILibrary.building_def(&"command_center").footprint
+	var p_hq := _base_position(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72), cc_foot)
+	var e_hq := _base_position(Vector3(half_size * 0.72, 0.0, half_size * 0.72), cc_foot)
 
 	# Plan the resource scatter on a background thread (pure terrain reads + RNG → plain data), then
 	# instantiate the nodes on the main thread spread across frames. Node creation MUST happen on the
@@ -345,6 +347,38 @@ func nodes_near(pos: Vector3, radius: float) -> Array:
 	return out
 
 
+## A base position set BACK from the shore: walk inland from the first coast point (toward the map
+## centre) until the command center's whole footprint sits on land, so the HQ never spawns half on the
+## water. Falls back to the furthest-inland land point found if no full fit turns up (small islands).
+func _base_position(corner: Vector3, footprint: float) -> Vector3:
+	var coast: Vector3 = _terrain.nearest_land(corner)
+	if coast == Vector3.ZERO:
+		return corner
+	var inland := Vector3(-coast.x, 0.0, -coast.z)
+	inland = inland.normalized() if inland.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
+	var best: Vector3 = coast
+	var p: Vector3 = coast
+	for i in range(28):
+		if _terrain.is_land(p.x, p.z):
+			best = p
+			if _footprint_on_land(p, footprint):
+				return p
+		p += inland * 1.0
+	return best
+
+
+## True if (x,z) and a ring at `footprint` around it are all land — i.e. a building of that footprint
+## would sit entirely on dry land there (used to set the command center back from the shore).
+func _footprint_on_land(p: Vector3, footprint: float) -> bool:
+	if not _terrain.is_land(p.x, p.z):
+		return false
+	for a in range(0, 360, 45):
+		var rad: float = deg_to_rad(float(a))
+		if not _terrain.is_land(p.x + cos(rad) * footprint, p.z + sin(rad) * footprint):
+			return false
+	return true
+
+
 func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vector3) -> void:
 	var fs := EIFactionState.new()
 	fs.world = self
@@ -361,7 +395,10 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 	if not is_player:
 		var to_hub := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
 		to_hub = to_hub.normalized() if to_hub.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
-		place_building(EILibrary.building_def(&"barracks"), guild, is_player, hq_pos + to_hub * 8.0, true)
+		var bdef := EILibrary.building_def(&"barracks")
+		# Clear the command center's (larger) footprint plus the barracks' plus the placement buffer.
+		var barracks_gap: float = hq.def.footprint + bdef.footprint + 3.0
+		place_building(bdef, guild, is_player, hq_pos + to_hub * barracks_gap, true)
 
 	# Wire civ-tier listeners: each level-up unlocks two god abilities + summons a hero.
 	fs.civ.levelup_finished.connect(func(tier: int):
@@ -372,8 +409,10 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 	var to_center := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
 	to_center = to_center.normalized() if to_center.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
 	var perp := Vector3(-to_center.z, 0.0, to_center.x)
+	# Spawn clear of the command center's footprint (it's larger now) so villagers don't appear inside it.
+	var vill_dist: float = hq.def.footprint + 2.5
 	for i in range(3):
-		var vpos: Vector3 = hq_pos + to_center * 5.0 + perp * (float(i) - 1.0) * 1.6
+		var vpos: Vector3 = hq_pos + to_center * vill_dist + perp * (float(i) - 1.0) * 1.6
 		var cost: int = EILibrary.pop_cost_for(Constants.Rarity.COMMON)
 		fs.economy.add_pop_used(cost)
 		var v := spawn_unit(fs.villager_card(), guild, is_player, vpos)
@@ -540,6 +579,15 @@ func get_all_buildings() -> Array[EIBuilding]:
 		if is_instance_valid(b):
 			out.append(b)
 	return out
+
+
+## Show/hide the faction-colored perimeter border on every building at once — the match controller
+## reveals them all while a building is being placed so the player sees every keep-out border. Only
+## currently-visible (un-fogged) buildings are revealed; a hide always applies.
+func set_all_building_perimeters(v: bool) -> void:
+	for b in _buildings:
+		if is_instance_valid(b):
+			b.set_perimeter_visible(v and b.visible)
 
 
 func get_resource_nodes() -> Array[EIResourceNode]:
