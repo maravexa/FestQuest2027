@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cqj2t7cvd0yta"
-path.s3tc="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.s3tc.ctex"
-path.etc2="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.etc2.ctex"
+path.s3tc="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-4c3193f356a3c82d62fd8cc29265c349.s3tc.ctex"
+path.etc2="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-4c3193f356a3c82d62fd8cc29265c349.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -16,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://ff27/assets/terrain/Aloe plant_PUSHILIN_aloe_plant.png"
-dest_files=["res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.s3tc.ctex", "res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.etc2.ctex"]
+dest_files=["res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-4c3193f356a3c82d62fd8cc29265c349.s3tc.ctex", "res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-4c3193f356a3c82d62fd8cc29265c349.etc2.ctex"]
 
 [params]
 

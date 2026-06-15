@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfv004v1qoj25"
-path.s3tc="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.s3tc.ctex"
-path.etc2="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.etc2.ctex"
+path.s3tc="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-1b2dca46511be35a50f16a2527797412.s3tc.ctex"
+path.etc2="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-1b2dca46511be35a50f16a2527797412.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -16,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://ff27/assets/terrain/Desert marigold_DesertMarigold_BaseColor.png"
-dest_files=["res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.s3tc.ctex", "res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.etc2.ctex"]
+dest_files=["res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-1b2dca46511be35a50f16a2527797412.s3tc.ctex", "res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-1b2dca46511be35a50f16a2527797412.etc2.ctex"]
 
 [params]
 

@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://bpe8b1jluieq7"
-path="res://.godot/imported/Cactus.glb-3a7ba48d3be88225eb69b0ede37f0fbf.scn"
+path="res://.godot/imported/Cactus.glb-112289b6aba054620234296138171b55.scn"
 
 [deps]
 
 source_file="res://ff27/assets/terrain/Cactus.glb"
-dest_files=["res://.godot/imported/Cactus.glb-3a7ba48d3be88225eb69b0ede37f0fbf.scn"]
+dest_files=["res://.godot/imported/Cactus.glb-112289b6aba054620234296138171b55.scn"]
 
 [params]
 

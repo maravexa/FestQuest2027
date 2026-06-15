@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://c4ybomf84hre"
-path="res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"
+path="res://.godot/imported/Aloe plant.glb-c9fa5555f1363ac0131ad714b9a00ba6.scn"
 
 [deps]
 
 source_file="res://ff27/assets/terrain/Aloe plant.glb"
-dest_files=["res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"]
+dest_files=["res://.godot/imported/Aloe plant.glb-c9fa5555f1363ac0131ad714b9a00ba6.scn"]
 
 [params]
 

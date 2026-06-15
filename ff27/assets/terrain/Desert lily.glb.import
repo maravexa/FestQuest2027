@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://d3kst0fupkffv"
-path="res://.godot/imported/Desert lily.glb-7ccf5464c1fb0733ca652bfc1c6de84b.scn"
+path="res://.godot/imported/Desert lily.glb-d3b5c434666865f4151142693d946f0b.scn"
 
 [deps]
 
 source_file="res://ff27/assets/terrain/Desert lily.glb"
-dest_files=["res://.godot/imported/Desert lily.glb-7ccf5464c1fb0733ca652bfc1c6de84b.scn"]
+dest_files=["res://.godot/imported/Desert lily.glb-d3b5c434666865f4151142693d946f0b.scn"]
 
 [params]
 

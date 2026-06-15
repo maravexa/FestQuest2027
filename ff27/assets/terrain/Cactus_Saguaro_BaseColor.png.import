@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bau5fuem831a5"
-path.s3tc="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex"
-path.etc2="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"
+path.s3tc="res://.godot/imported/Cactus_Saguaro_BaseColor.png-8cb861b69409f0fbfbe9dad46bff8d23.s3tc.ctex"
+path.etc2="res://.godot/imported/Cactus_Saguaro_BaseColor.png-8cb861b69409f0fbfbe9dad46bff8d23.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -16,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://ff27/assets/terrain/Cactus_Saguaro_BaseColor.png"
-dest_files=["res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex", "res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"]
+dest_files=["res://.godot/imported/Cactus_Saguaro_BaseColor.png-8cb861b69409f0fbfbe9dad46bff8d23.s3tc.ctex", "res://.godot/imported/Cactus_Saguaro_BaseColor.png-8cb861b69409f0fbfbe9dad46bff8d23.etc2.ctex"]
 
 [params]
 

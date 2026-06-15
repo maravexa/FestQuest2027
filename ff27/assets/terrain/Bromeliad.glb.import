@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://ml4bm0p3kecn"
-path="res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"
+path="res://.godot/imported/Bromeliad.glb-e8e88827b1d4bda12dd29de5fec893d9.scn"
 
 [deps]
 
 source_file="res://ff27/assets/terrain/Bromeliad.glb"
-dest_files=["res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"]
+dest_files=["res://.godot/imported/Bromeliad.glb-e8e88827b1d4bda12dd29de5fec893d9.scn"]
 
 [params]
 
