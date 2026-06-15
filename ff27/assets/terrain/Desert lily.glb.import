@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bar75qm0bsqlh"
-path="res://.godot/imported/Desert marigold.glb-4ac14a1a475db3f62e04ac50c765ddf3.scn"
+uid="uid://d3kst0fupkffv"
+path="res://.godot/imported/Desert lily.glb-7ccf5464c1fb0733ca652bfc1c6de84b.scn"
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Desert marigold.glb"
-dest_files=["res://.godot/imported/Desert marigold.glb-4ac14a1a475db3f62e04ac50c765ddf3.scn"]
+source_file="res://ff27/assets/terrain/Desert lily.glb"
+dest_files=["res://.godot/imported/Desert lily.glb-7ccf5464c1fb0733ca652bfc1c6de84b.scn"]
 
 [params]
 

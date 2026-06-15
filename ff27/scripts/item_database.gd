@@ -983,6 +983,44 @@ const ITEMS: Dictionary = {
 		"value": 30,
 		"stackable": false,
 		"max_stack": 1
+	},
+
+	# --- Modular fantasy outfits (worn in the ARMOR/body slot; see EquipmentData) ---
+	"outfit_peasant_m": {
+		"name": "Peasant Garb",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A humble set of commoner's clothes — tunic, sleeves, trousers and worn shoes.",
+		"value": 40,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"outfit_peasant_f": {
+		"name": "Peasant Dress",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.COMMON,
+		"description": "A humble set of commoner's clothes — bodice, sleeves, skirt and worn shoes.",
+		"value": 40,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"outfit_ranger_m": {
+		"name": "Ranger's Attire",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A wanderer's outfit: hooded jerkin, pauldrons, gloves, leggings and travelling boots.",
+		"value": 90,
+		"stackable": false,
+		"max_stack": 1
+	},
+	"outfit_ranger_f": {
+		"name": "Ranger's Attire",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.UNCOMMON,
+		"description": "A wanderer's outfit: hooded jerkin, pauldrons, gloves, leggings and travelling boots.",
+		"value": 90,
+		"stackable": false,
+		"max_stack": 1
 	}
 }
 

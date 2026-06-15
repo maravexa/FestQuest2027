@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ml4bm0p3kecn"
-path="res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"
+uid="uid://bar75qm0bsqlh"
+path="res://.godot/imported/Desert marigold.glb-4ac14a1a475db3f62e04ac50c765ddf3.scn"
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Bromeliad.glb"
-dest_files=["res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"]
+source_file="res://ff27/assets/terrain/Desert marigold.glb"
+dest_files=["res://.godot/imported/Desert marigold.glb-4ac14a1a475db3f62e04ac50c765ddf3.scn"]
 
 [params]
 

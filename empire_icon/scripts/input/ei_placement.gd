@@ -13,7 +13,9 @@ var reason: String = ""
 
 var _ghost: Node3D = null
 var _world = null  # EIWorld
-var _mat: StandardMaterial3D = null
+## Every translucent surface material on the ghost (one for a primitive, several for a GLB), recolored
+## green (valid) / red (invalid) in update().
+var _ghost_mats: Array[StandardMaterial3D] = []
 ## Flat ground ring under the ghost showing the building's footprint + required buffer, so the player
 ## sees the keep-out space and never stacks buildings. Recolored green (valid) / red (invalid).
 var _ring: MeshInstance3D = null
@@ -29,15 +31,55 @@ func arm(def: EIBuildingDef, world) -> void:
 	armed_def = def
 	_world = world
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(world.player_faction, Color(0.5, 0.5, 0.5))
-	_ghost = UnitModelFactory.build_primitive(def.model_shape, fill, Color.WHITE, def.footprint * 1.2, def.footprint)
-	# Make the body translucent and grab its material for tinting valid/invalid.
-	for child in _ghost.get_children():
-		if child is MeshInstance3D and child.name == "Body":
-			_mat = child.material_override
-			_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_mat.albedo_color.a = 0.5
+	_ghost = _build_ghost_model(def, world.player_faction, fill)
 	_build_buffer_ring(def)
 	world.add_child(_ghost)
+
+
+## The ghost model: the building's authored GLB (preview of the real level-1 art) when it has one, else
+## the primitive placeholder. Every visible surface gets a translucent, tintable material collected into
+## _ghost_mats so update() can flip the whole ghost green/red.
+func _build_ghost_model(def: EIBuildingDef, faction: int, fill: Color) -> Node3D:
+	var height: float = def.model_height if def.model_height > 0.0 else def.footprint * 1.2
+	var path: String = EILibrary.building_model_path(def.id, faction, 1)
+	var glb: Node3D = ModelMeshBuilder.build_fitted(path, height, 0.0, 1.0) if path != "" else null
+	if glb != null:
+		var holder := Node3D.new()
+		holder.add_child(glb)
+		for mi: MeshInstance3D in _collect_meshes(glb):
+			var m: StandardMaterial3D = _ghost_material(fill)
+			mi.material_override = m
+			_ghost_mats.append(m)
+		return holder
+	# Fallback: the translucent primitive placeholder (its Body material is the one we tint).
+	var prim: Node3D = UnitModelFactory.build_primitive(def.model_shape, fill, Color.WHITE, height, def.footprint)
+	for child in prim.get_children():
+		if child is MeshInstance3D and child.name == "Body":
+			var bm: StandardMaterial3D = child.material_override as StandardMaterial3D
+			if bm != null:
+				bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				bm.albedo_color.a = 0.5
+				_ghost_mats.append(bm)
+	return prim
+
+
+## A translucent, unshaded ghost material seeded with the faction fill colour.
+static func _ghost_material(fill: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(fill.r, fill.g, fill.b, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
+
+
+## Every MeshInstance3D at or below `node`.
+static func _collect_meshes(node: Node) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	if node is MeshInstance3D:
+		out.append(node)
+	for c: Node in node.get_children():
+		out.append_array(_collect_meshes(c))
+	return out
 
 
 ## A flat highlighted ring at the ghost's base marking the footprint + buffer keep-out radius.
@@ -75,9 +117,9 @@ func update(pos: Vector3, can_afford: bool) -> void:
 	else:
 		reason = ""
 	valid = reason == ""
-	if _mat != null:
-		var c: Color = Color(0.3, 1.0, 0.3, 0.5) if valid else Color(1.0, 0.3, 0.3, 0.5)
-		_mat.albedo_color = c
+	var c: Color = Color(0.3, 1.0, 0.3, 0.5) if valid else Color(1.0, 0.3, 0.3, 0.5)
+	for m: StandardMaterial3D in _ghost_mats:
+		m.albedo_color = c
 	if _ring_mat != null:
 		_ring_mat.albedo_color = Color(0.3, 1.0, 0.3, 0.75) if valid else Color(1.0, 0.3, 0.3, 0.75)
 
@@ -89,6 +131,6 @@ func cancel() -> void:
 	if _ghost != null and is_instance_valid(_ghost):
 		_ghost.queue_free()  # frees the buffer ring (a child) too
 	_ghost = null
-	_mat = null
+	_ghost_mats.clear()
 	_ring = null
 	_ring_mat = null

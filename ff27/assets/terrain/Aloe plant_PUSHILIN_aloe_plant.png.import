@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bau5fuem831a5"
-path.s3tc="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex"
-path.etc2="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"
+uid="uid://cqj2t7cvd0yta"
+path.s3tc="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.s3tc.ctex"
+path.etc2="res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "80d63b7580cf10f43753c7b5bf58a683"
+"md5": "6d6349d52871457f952f46d61514cdb4"
 }
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Cactus_Saguaro_BaseColor.png"
-dest_files=["res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex", "res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"]
+source_file="res://ff27/assets/terrain/Aloe plant_PUSHILIN_aloe_plant.png"
+dest_files=["res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.s3tc.ctex", "res://.godot/imported/Aloe plant_PUSHILIN_aloe_plant.png-e819dc1d53afcdfac6ab0aee9c479cef.etc2.ctex"]
 
 [params]
 
