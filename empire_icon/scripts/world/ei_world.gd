@@ -878,7 +878,25 @@ func report_unit_died(unit: EIUnit) -> void:
 func report_building_died(b: EIBuilding) -> void:
 	_buildings.erase(b)
 	if b.is_command_center():
+		# If the faction's DEFAULT command center fell, promote the next highest-level surviving one so
+		# the bottom-bar Research / Level Up (which act on the default HQ) keep working.
+		var fs: EIFactionState = faction_state(b.faction)
+		if fs != null and fs.hq == b:
+			fs.hq = best_command_center(b.faction)
 		_check_victory()
+
+
+## The highest-level living command center of a faction — the auto-pick for the default HQ when the
+## current default is destroyed. Null when the faction has no command center left. (Command centers
+## are all level 1 today; the level sort future-proofs it and ties resolve to the first found.)
+func best_command_center(faction: int) -> EIBuilding:
+	var best: EIBuilding = null
+	for b in _buildings:
+		if not is_instance_valid(b) or b.faction != faction or not b.is_command_center():
+			continue
+		if best == null or b.level > best.level:
+			best = b
+	return best
 
 
 func on_building_finished(b: EIBuilding) -> void:

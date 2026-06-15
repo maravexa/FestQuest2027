@@ -7,6 +7,19 @@ extends Node3D
 
 const SIZE: float = 1.6
 
+## The unified in-world progress-circle palette (one color per timed task type), shared by every
+## producer/harvester so the donut reads the same everywhere:
+##   HARVEST (green)    — farm food cycle AND a light boat's fishing fill
+##   PRODUCTION (grey)  — unit/ship production (the count of queued units shows in the hole)
+##   RESEARCH (blue)    — a command center researching a gear node
+##   BUILD (orange)     — a building under construction OR being repaired
+##   LEVEL (purple)     — a building (or the command center's civilization) levelling up
+const COLOR_HARVEST: Color = Color(0.45, 0.95, 0.45, 0.95)
+const COLOR_PRODUCTION: Color = Color(0.72, 0.74, 0.78, 0.95)
+const COLOR_RESEARCH: Color = Color(0.35, 0.62, 1.0, 0.95)
+const COLOR_BUILD: Color = Color(1.0, 0.6, 0.2, 0.95)
+const COLOR_LEVEL: Color = Color(0.72, 0.42, 1.0, 0.95)
+
 var _mesh_inst: MeshInstance3D = null
 var _mat: ShaderMaterial = null
 ## Optional billboarded number drawn in the donut's hole (e.g. the queued-action count). Lazily made.

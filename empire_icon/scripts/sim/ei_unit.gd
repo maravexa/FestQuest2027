@@ -88,6 +88,9 @@ var _fish_bubble: MeshInstance3D = null
 ## Thin faction-colored outline ring at the same radius, shown while the boat is SELECTED but not yet
 ## fishing — a preview of the fishing patch (and its spacing). The filled disc replaces it once fishing.
 var _fish_ring: MeshInstance3D = null
+## GREEN fishing-fill progress donut over the boat — the same unified circle the farm harvest uses,
+## filling as the boat's catch grows toward fish_capacity. Lazily created; shown only while fishing.
+var _fish_progress = null  # EIRadialProgress
 
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null      # non-null only when _model is a humanoid rig with clips
@@ -243,6 +246,17 @@ func _update_fish_indicator() -> void:
 		add_child(_fish_ring)
 	if _fish_ring != null:
 		_fish_ring.visible = show_ring
+	# Green fishing-fill donut over the boat (unified with the farm's harvest circle): fills toward the
+	# catch capacity while fishing, hidden otherwise.
+	if fishing and _fish_progress == null:
+		_fish_progress = EIRadialProgress.new()
+		_fish_progress.set_fill_color(EIRadialProgress.COLOR_HARVEST)
+		_fish_progress.position = Vector3(0.0, 1.4, 0.0)
+		add_child(_fish_progress)
+	if _fish_progress != null:
+		_fish_progress.set_visible_bar(fishing)
+		if fishing:
+			_fish_progress.set_progress(clampf(carry_amount / float(maxi(fish_capacity, 1)), 0.0, 1.0))
 
 
 ## A flat translucent disc (faction-tinted) sitting on the water around the boat — the FILLED "fishing

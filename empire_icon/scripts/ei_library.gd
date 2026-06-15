@@ -271,9 +271,11 @@ static func building_defs() -> Array[EIBuildingDef]:
 	farm.food_per_harvest = FARM_FOOD_PER_HARVEST
 	out.append(farm)
 
+	# House (formerly "Tent") — raises the population cap. Its data id stays &"tent" (the model paths
+	# and save data key off it); only the player-facing display name changed to "House".
 	var tent := EIBuildingDef.new()
 	tent.id = &"tent"
-	tent.display_name = "Tent"
+	tent.display_name = "House"
 	tent.cost = {ResourceKind.WOOD: 50}
 	tent.build_cost = 15.0
 	tent.footprint = 2.4  # houses are twice as large (was 1.2); auto model_height tracks it
