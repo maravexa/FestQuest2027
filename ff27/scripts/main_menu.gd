@@ -19,6 +19,11 @@ const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
 
 var _seed_input: LineEdit = null
 
+## Themeable elements (main_title context): the backdrop and the plain menu buttons. Special
+## buttons (start / exit / disabled) keep their semantic colours and are not re-themed.
+var _backdrop: ColorRect = null
+var _plain_buttons: Array[Button] = []
+
 
 func _ready() -> void:
 	# Gameplay captures the mouse; arriving here (first boot or quit-to-menu) must free it.
@@ -31,6 +36,7 @@ func _build_ui() -> void:
 	backdrop.color = Color(0.06, 0.06, 0.09)
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(backdrop)
+	_backdrop = backdrop
 
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -64,6 +70,9 @@ func _build_ui() -> void:
 	_build_left_column(left_column)
 	_build_right_column(right_column)
 
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
+
 
 ## Left column — the Overworld entries plus under-development stubs and Quit.
 func _build_left_column(column: VBoxContainer) -> void:
@@ -73,6 +82,7 @@ func _build_left_column(column: VBoxContainer) -> void:
 	var continue_btn: Button = _add_button(column, "Continue")
 	if FF27SaveManager.has_save(FF27SaveManager.AUTO_SAVE_SLOT):
 		continue_btn.pressed.connect(_on_continue_pressed)
+		_plain_buttons.append(continue_btn)
 	else:
 		continue_btn.disabled = true
 		continue_btn.tooltip_text = "No save found"
@@ -86,9 +96,11 @@ func _build_left_column(column: VBoxContainer) -> void:
 
 	var procgen_btn: Button = _add_button(column, "Procedural Map Test")
 	procgen_btn.pressed.connect(_on_procedural_pressed)
+	_plain_buttons.append(procgen_btn)
 
 	var infinite_btn: Button = _add_button(column, "Infinite Map Test")
 	infinite_btn.pressed.connect(_on_infinite_pressed)
+	_plain_buttons.append(infinite_btn)
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
@@ -109,20 +121,25 @@ func _build_right_column(column: VBoxContainer) -> void:
 
 	var tcg_btn: Button = _add_button(column, "Icons & Minions")
 	tcg_btn.pressed.connect(_on_minigame_pressed.bind(TCG_MAIN_SCENE))
+	_plain_buttons.append(tcg_btn)
 
 	var td_btn: Button = _add_button(column, "Icons TD")
 	td_btn.pressed.connect(_on_minigame_pressed.bind(TD_MAIN_SCENE))
+	_plain_buttons.append(td_btn)
 
 	var empire_btn: Button = _add_button(column, "Empire Icon")
 	empire_btn.pressed.connect(_on_minigame_pressed.bind(EMPIRE_MAIN_SCENE))
+	_plain_buttons.append(empire_btn)
 
 	column.add_child(_make_spacer(16))
 
 	var character_btn: Button = _add_button(column, "Character Creator")
 	character_btn.pressed.connect(_on_character_creator_pressed)
+	_plain_buttons.append(character_btn)
 
 	var theme_btn: Button = _add_button(column, "Theme Editor")
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
+	_plain_buttons.append(theme_btn)
 
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
@@ -238,3 +255,19 @@ func _start_overworld() -> void:
 
 func _on_quit_pressed() -> void:
 	get_tree().quit()
+
+
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"main_title":
+		_apply_theme()
+
+
+## Re-themes the backdrop and the plain menu buttons from the main_title UITheme. Start / exit /
+## disabled buttons keep their semantic colours.
+func _apply_theme() -> void:
+	var t: UITheme = UIThemeMgr.get_theme(&"main_title")
+	if _backdrop != null:
+		_backdrop.color = t.bg_solid
+	for btn: Button in _plain_buttons:
+		if is_instance_valid(btn):
+			MenuStyle.apply_button_theme(btn, t)

@@ -627,3 +627,45 @@ static func _fit_richtext(rich_obj: Variant, plain_text: String, max_size: int, 
 
 	if rich.get_theme_font_size("normal_font_size") != best:
 		rich.add_theme_font_size_override("normal_font_size", best)
+
+
+# ── Unified Theme tokens (UIThemeMgr) ──────────────────────────────────────
+# Helpers that recolour menu chrome from a UITheme so screens can restyle on
+# UIThemeMgr.theme_changed. The stock menu-context default tokens mirror the
+# hardcoded values below, so the first apply reproduces the original look.
+
+## Recolours a menu button from a UITheme's tokens WITHOUT touching its font size or minimum
+## size (so it composes with normalize_button_fonts and the button's build-time geometry). Call
+## from a screen's _apply_theme(). Mirrors style_menu_button's stylebox/colour treatment.
+static func apply_button_theme(button: Button, t: UITheme) -> void:
+	button.add_theme_stylebox_override("normal", themed_box(t, t.bg_cell, t.border_normal))
+	var hover: StyleBoxFlat = themed_box(t, t.bg_hover, t.border_normal.lightened(0.25))
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_stylebox_override("pressed", themed_box(t, t.bg_pressed, t.border_normal))
+	button.add_theme_color_override("font_color", t.text_primary)
+	button.add_theme_color_override("font_hover_color", t.text_hover)
+	button.add_theme_color_override("font_pressed_color", t.text_dim)
+
+
+## Builds a StyleBoxFlat from a UITheme's box tokens: fill + border colour with the theme's border
+## width, corner radius and content margins. Shared by the themeable screens (buttons, panels, cells).
+static func themed_box(t: UITheme, fill: Color, border: Color) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(t.border_width)
+	sb.set_corner_radius_all(t.corner_radius)
+	sb.content_margin_left = t.content_margin_h
+	sb.content_margin_right = t.content_margin_h
+	sb.content_margin_top = t.content_margin_v
+	sb.content_margin_bottom = t.content_margin_v
+	return sb
+
+
+## Sets a PanelContainer/Panel's background to the theme's solid background colour — the themed
+## counterpart of apply_black_background (whose default token is black, so the first apply matches).
+static func apply_themed_background(panel: Control, t: UITheme) -> void:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = t.bg_solid
+	panel.add_theme_stylebox_override("panel", sb)

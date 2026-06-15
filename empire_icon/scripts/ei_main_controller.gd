@@ -29,6 +29,8 @@ var _map_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
+## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
+var _main_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -38,6 +40,9 @@ func _ready() -> void:
 	_setup.visible = false
 	_profile_bar = _make_profile_bar()
 	add_child(_profile_bar)
+
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
 
 
 func setup(ctx: Dictionary) -> void:
@@ -82,10 +87,12 @@ func _build_main_menu() -> void:
 	var skirmish_btn := _menu_button("SKIRMISH")
 	skirmish_btn.pressed.connect(_show_setup)
 	column.add_child(skirmish_btn)
+	_main_buttons.append(skirmish_btn)
 
 	var mods_btn := _menu_button("MODS")
 	mods_btn.pressed.connect(_show_mods)
 	column.add_child(mods_btn)
+	_main_buttons.append(mods_btn)
 
 	var exit_btn := _menu_button("EXIT")
 	MenuStyle.style_exit_button(exit_btn)
@@ -356,3 +363,18 @@ func _menu_button(text: String) -> Button:
 	btn.clip_text = true
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	return btn
+
+
+## Re-themes the main menu (background + plain buttons) from the empire_menu UITheme. The exit
+## button and the transient setup screen keep their semantic styling.
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"empire_menu":
+		_apply_theme()
+
+
+func _apply_theme() -> void:
+	var t: UITheme = UIThemeMgr.get_theme(&"empire_menu")
+	MenuStyle.apply_themed_background(self, t)
+	for btn: Button in _main_buttons:
+		if is_instance_valid(btn):
+			MenuStyle.apply_button_theme(btn, t)
