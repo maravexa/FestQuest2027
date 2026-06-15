@@ -3,7 +3,7 @@
 ## back-navigation contract (setup(context), GameLayerMgr.pop_layer() to leave, never
 ## queue_free()s itself), trimmed to IconsTD's four options: Campaign, Quick Play, Mods,
 ## Exit. The top bar (doubloons + profile + SHOP + DECK + dev console) and the Mods screen are
-## now the shared UnifiedProfileBar / UnifiedMods, so IconsTD looks identical to Empire Icon.
+## now the shared Icons & Minions ProfileBar / UnifiedMods, so IconsTD looks identical to Empire Icon.
 class_name TDMainController
 extends PanelContainer
 
@@ -23,7 +23,7 @@ var context: Dictionary = {}
 @onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
-var _profile_bar: UnifiedProfileBar = null
+var _profile_bar: ProfileBar = null
 var _campaign_instance: Control = null
 var _level_select_instance: Control = null
 var _mods_instance: Control = null
@@ -39,17 +39,16 @@ func _ready() -> void:
 	_exit_btn.pressed.connect(_on_back_pressed)
 
 
-## Builds the shared top bar wired to IconsTD's tower deck (10 Icons) and an Icons-only shop.
-func _make_profile_bar() -> UnifiedProfileBar:
-	var bar := UnifiedProfileBar.new()
-	bar.shop_card_class = Constants.CardClass.ICON
-	bar.shop_seasons = season_filter
-	bar.deck_get = Callable(IconsTDSaveManager, "get_deck")
-	bar.deck_set = Callable(IconsTDSaveManager, "set_deck")
-	bar.deck_limit = IconsTDSaveManager.DECK_SIZE
-	bar.deck_card_class = Constants.CardClass.ICON
-	bar.deck_seasons = season_filter
-	bar.deck_title = "TOWER ROSTER"
+## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
+## builder/shop the TCG uses — here in roster mode against IconsTD's 10-Icon tower roster.
+func _make_profile_bar() -> ProfileBar:
+	var bar := ProfileBar.new()
+	bar.configure_roster(
+		Callable(IconsTDSaveManager, "get_deck"),
+		Callable(IconsTDSaveManager, "set_deck"),
+		IconsTDSaveManager.DECK_SIZE,
+		"TOWER ROSTER",
+		season_filter)
 	return bar
 
 func _setup_styling() -> void:
@@ -161,7 +160,14 @@ func _show_mods() -> void:
 	_menu_container.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false  # UnifiedMods hosts its own bar; avoid a double bar.
-	_mods_instance = UnifiedMods.new()
+	var mods := UnifiedMods.new()
+	mods.configure_roster(
+		Callable(IconsTDSaveManager, "get_deck"),
+		Callable(IconsTDSaveManager, "set_deck"),
+		IconsTDSaveManager.DECK_SIZE,
+		"TOWER ROSTER",
+		season_filter)
+	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
 

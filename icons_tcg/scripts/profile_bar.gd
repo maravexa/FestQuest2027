@@ -44,6 +44,10 @@ const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
 ## Green used for the ">_" Dev Console button (border + text), brighter on hover.
 const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
 const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
+## Teal used for the optional DECK button (border + text), brighter on hover. Shown only on the
+## mini-game bars (IconsTD / Empire Icon), which carry both a SHOP and a DECK button.
+const DECK_TEAL: Color = Color("#3FE0B0")
+const DECK_TEAL_BRIGHT: Color = Color("#7CF2D4")
 ## Profile picture frame border colour before a profile exists (gold on hover). Once a profile is
 ## active the frame border is inherited from the selected banner's colour (see _pic_border_color).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
@@ -85,6 +89,9 @@ var _doubloon_count_label: Label = null
 ## allows it (show_dev_console_button) — hidden by default.
 var _dev_console_button: PanelContainer = null
 var _dev_console_label: Label = null
+## The optional teal DECK button (left of the Shop button), shown only when show_deck_button is on.
+var _deck_button: PanelContainer = null
+var _deck_label: Label = null
 
 ## When false, clicking the profile row does NOT open the Player Profile screen. Set false on
 ## the ProfileBar that lives INSIDE the Player Profile screen so it can't reopen itself.
@@ -100,6 +107,34 @@ var shop_navigation_enabled: bool = true
 ## DevTools toggle. Set false on the ProfileBar that lives INSIDE the Dev Console so it
 ## can't recursively reopen itself.
 var show_dev_console_button: bool = true
+
+## When true the bar shows a teal DECK button (left of SHOP) that opens the deck builder straight
+## on its Deck Builder tab. Off for Icons & Minions (whose single SHOP button reaches the builder
+## and its in-scene tabs); on for the mini-games, which want a dedicated DECK button beside SHOP.
+var show_deck_button: bool = false
+
+## Roster mode — set on the mini-game bars (IconsTD / Empire Icon) so the SHOP and DECK buttons open
+## the SAME Icons & Minions deck builder, but configured to edit that game's flat Icon roster (its
+## save manager) instead of a TCG DeckMgr deck. Wired by configure_roster(); forwarded to the
+## DeckBuilderController in open_editor(). Defaults keep the plain Icons & Minions behaviour.
+var roster_mode: bool = false
+var roster_get: Callable = Callable()
+var roster_set: Callable = Callable()
+var roster_limit: int = 4
+var roster_title: String = "ROSTER"
+var roster_seasons: Array = [Constants.Season.S25]
+
+## Configures this bar for a mini-game's Icon roster: shows the DECK button and routes both SHOP and
+## DECK through the shared deck builder in roster mode. Call before add_child() (the bar reads these
+## in _ready()/_build_bar()).
+func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
+	roster_mode = true
+	roster_get = get_cb
+	roster_set = set_cb
+	roster_limit = limit
+	roster_title = title
+	roster_seasons = seasons
+	show_deck_button = true
 
 ## Modal overlays (built on demand).
 var _first_run_overlay: Control = null
@@ -245,6 +280,21 @@ func _build_bar() -> void:
 	# The ">_" glyph reads in green with a black text border, at the full Shop title size.
 	_dev_console_label = _make_shop_text(">_", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
 	_dev_console_button.add_child(_dev_console_label)
+
+	# Optional DECK button (teal), left of SHOP. Shown only on the mini-game bars, which carry
+	# both a SHOP and a DECK button. Opens the shared deck builder on its Deck Builder tab.
+	_deck_button = PanelContainer.new()
+	_deck_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_deck_button.tooltip_text = "Build your roster"
+	_deck_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_deck_button.visible = show_deck_button
+	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_TEAL))
+	_deck_button.gui_input.connect(_on_deck_button_input)
+	_deck_button.mouse_entered.connect(_on_deck_hover.bind(true))
+	_deck_button.mouse_exited.connect(_on_deck_hover.bind(false))
+	bar.add_child(_deck_button)
+	_deck_label = _make_shop_text("DECK", SHOP_FONT_SIZE, DECK_TEAL, Color.BLACK, 12)
+	_deck_button.add_child(_deck_label)
 
 	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
 	# Opens the deck builder on its Shop tab. ---
@@ -421,6 +471,17 @@ func _on_dev_console_hover(hovering: bool) -> void:
 	if _dev_console_button != null:
 		_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(color))
 
+## Lifts the DECK button's panel border to the brighter teal on hover. The "DECK" title stays teal.
+func _on_deck_hover(hovering: bool) -> void:
+	var color: Color = DECK_TEAL_BRIGHT if hovering else DECK_TEAL
+	if _deck_button != null:
+		_deck_button.add_theme_stylebox_override("panel", _shop_button_style(color))
+
+## Opens the deck builder on its Deck Builder tab on a left click of the DECK button.
+func _on_deck_button_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		open_editor(EditorNavBar.View.DECK_BUILDER)
+
 # ---------------------------------------------------------------------------
 # Dev Console (">_" button — visibility gated by the Mods submenu toggle)
 # ---------------------------------------------------------------------------
@@ -495,7 +556,16 @@ func open_editor(view: int) -> void:
 	# The deck builder hosts the Shop, Deck Builder, and Deck Editor tabs — pick the tab to open on
 	# (set before add_child() so the builder's _ready() opens on the right tab).
 	if screen is DeckBuilderController:
-		(screen as DeckBuilderController).start_tab = _view_to_builder_tab(view)
+		var builder: DeckBuilderController = screen as DeckBuilderController
+		builder.start_tab = _view_to_builder_tab(view)
+		# On a mini-game bar, run the builder in roster mode against this game's saved Icon roster.
+		if roster_mode:
+			builder.roster_mode = true
+			builder.roster_get = roster_get
+			builder.roster_set = roster_set
+			builder.roster_limit = roster_limit
+			builder.roster_title = roster_title
+			builder.roster_seasons = roster_seasons
 	add_child(screen)
 	_editor_overlay = screen
 	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
@@ -800,3 +870,18 @@ func _close_player_profile() -> void:
 	if _player_profile_overlay != null:
 		_player_profile_overlay.queue_free()
 		_player_profile_overlay = null
+
+## Closes the topmost overlay this bar owns (player profile / dev console / shop+deck builder), so a
+## host can route ESC here before its own back-navigation. Returns true if it closed one. Lets ESC
+## dismiss the shop or deck builder in the mini-games instead of dropping the whole layer.
+func handle_back() -> bool:
+	if _player_profile_overlay != null:
+		_close_player_profile()
+		return true
+	if _dev_console_overlay != null:
+		_close_dev_console()
+		return true
+	if _editor_overlay != null:
+		_close_editor()
+		return true
+	return false

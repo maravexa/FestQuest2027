@@ -25,6 +25,24 @@ var _dev_tools_indicator: Label = null
 var _mod_list: VBoxContainer = null
 var _sized_buttons: Array[Button] = []
 
+# Optional roster config forwarded to this screen's top bar so its SHOP / DECK buttons open the
+# shared deck builder against the host mini-game's Icon roster. Set by the host before add_child().
+var _roster_get: Callable = Callable()
+var _roster_set: Callable = Callable()
+var _roster_limit: int = 4
+var _roster_title: String = "ROSTER"
+var _roster_seasons: Array = [Constants.Season.S25]
+var _roster_configured: bool = false
+
+## Configures the top bar (SHOP / DECK) for the host mini-game's roster. Call before add_child().
+func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
+	_roster_get = get_cb
+	_roster_set = set_cb
+	_roster_limit = limit
+	_roster_title = title
+	_roster_seasons = seasons
+	_roster_configured = true
+
 
 func _ready() -> void:
 	# Full-rect for safety: hosts add this to a PanelContainer (which fits it) but a plain-Control
@@ -103,7 +121,10 @@ func _build_ui() -> void:
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	_refresh_states()
 
-	add_child(UnifiedProfileBar.new())
+	var bar := ProfileBar.new()
+	if _roster_configured:
+		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons)
+	add_child(bar)
 
 
 func _refresh_states() -> void:

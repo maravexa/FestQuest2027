@@ -1,7 +1,7 @@
 ## EIMainController — entry-point menu for Empire Icon, launched through the CyberGIRL. Mirrors
-## TDMainController: a title screen (SKIRMISH / MODS / EXIT) with the shared UnifiedProfileBar on
-## top (doubloons + profile picture/banner + SHOP + a DECK button that opens the shared deck
-## builder, here limited to 4 Icons). SKIRMISH opens the faction/map setup; MODS opens the shared
+## TDMainController: a title screen (SKIRMISH / MODS / EXIT) with the shared Icons & Minions ProfileBar
+## on top (doubloons + profile picture/banner + SHOP + a DECK button that open the SAME deck builder /
+## shop the TCG uses, here in roster mode limited to 4 Icons). SKIRMISH opens the faction/map setup; MODS opens the shared
 ## Mods screen. Back-navigation contract: setup(context), GameLayerMgr.pop_layer() to leave, never
 ## queue_free()s itself. UI is built in code (the .tscn is a bare PanelContainer).
 class_name EIMainController
@@ -26,7 +26,7 @@ var _menu: Control = null
 var _setup: Control = null
 var _faction_opt: OptionButton = null
 var _map_opt: OptionButton = null
-var _profile_bar: UnifiedProfileBar = null
+var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
 
@@ -46,17 +46,16 @@ func setup(ctx: Dictionary) -> void:
 		season_filter = ctx["season_filter"]
 
 
-## Builds the unified top bar wired to Empire Icon's deck (4 Icons) and an Icons-only shop.
-func _make_profile_bar() -> UnifiedProfileBar:
-	var bar := UnifiedProfileBar.new()
-	bar.shop_card_class = Constants.CardClass.ICON
-	bar.shop_seasons = season_filter
-	bar.deck_get = Callable(EmpireIconSaveManager, "get_hero_deck")
-	bar.deck_set = Callable(EmpireIconSaveManager, "set_hero_deck")
-	bar.deck_limit = EmpireIconSaveManager.HERO_DECK_SIZE
-	bar.deck_card_class = Constants.CardClass.ICON
-	bar.deck_seasons = season_filter
-	bar.deck_title = "HERO DECK"
+## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
+## builder/shop the TCG uses — here in roster mode against Empire Icon's 4-hero Icon deck.
+func _make_profile_bar() -> ProfileBar:
+	var bar := ProfileBar.new()
+	bar.configure_roster(
+		Callable(EmpireIconSaveManager, "get_hero_deck"),
+		Callable(EmpireIconSaveManager, "set_hero_deck"),
+		EmpireIconSaveManager.HERO_DECK_SIZE,
+		"HERO DECK",
+		season_filter)
 	return bar
 
 
@@ -195,7 +194,14 @@ func _show_mods() -> void:
 	_menu.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
-	_mods_instance = UnifiedMods.new()
+	var mods := UnifiedMods.new()
+	mods.configure_roster(
+		Callable(EmpireIconSaveManager, "get_hero_deck"),
+		Callable(EmpireIconSaveManager, "set_hero_deck"),
+		EmpireIconSaveManager.HERO_DECK_SIZE,
+		"HERO DECK",
+		season_filter)
+	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
 
