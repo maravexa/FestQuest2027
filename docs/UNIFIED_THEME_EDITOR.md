@@ -16,8 +16,20 @@ themes can ship as mods; first we statically set the project's themes.
 ### `UITheme` — the token bundle (`shared/types/ui_theme.gd`)
 A flat superset of style tokens for **one context**: background/text/border colors, fonts +
 `font_weight` (FontVariation embolden) + sizes + outline, `border_width`/`corner_radius`,
-`content_margin_h/v` + `separation`, and `text_overrides` (a `theme_key -> String` dict for
-editable button/label text). `clone()` deep-copies a working copy for the editor.
+`content_margin_h/v` + `separation`, `text_overrides` (a `theme_key -> String` dict for
+editable button/label text), and `text_styles` (a `key -> UITextStyle` dict for the richer
+per-widget styles below). `clone()` deep-copies a working copy for the editor (including a clone of
+every `UITextStyle`).
+
+### `UITextStyle` — a richer per-widget style (`shared/types/ui_text_style.gd`)
+A small bundle for one labelled widget that needs more than a flat colour: glyph `text_color`,
+`outline_color`/`outline_width` ("font-border"), `font_size` (0 = keep the consumer's default), and a
+box behind the text (`fill_color`, `border_color`, `border_hover_color`, `border_width`,
+`corner_radius`, transparent by default). One schema serves two places — the mini-game menu **title
+words** (ICONS / & / MINIONS, ICONS / TD, EMPIRE / ICON), keyed `title_word_<i>`, and the profile
+bar's **SHOP / DECK** buttons, keyed `shop_button` / `deck_button`. Instances live in
+`UITheme.text_styles`; a consumer reads one via `UIThemeMgr.get_text_style(context, key)`, which
+synthesises a code default (mirroring the hardcoded look) for any key not yet committed.
 
 ### `UIThemeMgr` — the provider (`autoloads/ui_theme_mgr.gd`, autoload)
 Holds the **active `UITheme` per context** and is the single source every themeable node
@@ -58,7 +70,17 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 
 - **Context dropdown** (top) switches which context's theme is edited — this is how
   button-less contexts (profile bars, mini-game menus) are reached.
-- Grouped token fields (color pickers, spinboxes) + a **Button/Label Text** override editor.
+- **Context-specific field list.** The left panel is built per context (`_rebuild_fields`), not a
+  fixed list:
+  - *Title / CyberGIRL / mini-game menus* get the full flat-token groups (colors, fonts, borders,
+    spacing) + the **Button/Label Text** override editor.
+  - *Mini-game menus* additionally get a **Title Words** section — one group per heading word
+    (color, outline color + width, font size, and an off-by-default box), driven by
+    `UIThemeMgr.TITLE_WORDS` and bound to the working theme's `title_word_<i>` `UITextStyle`.
+  - *Profile-bar contexts* (`*_profile`) get a focused **Profile Bar** set — the bar's bottom-rule
+    color plus full **SHOP** and **DECK** button groups (text, outline, font, fill, border, hover
+    border, corner radius). The generic token list is hidden there because the floating bar ignores
+    it, so previously those fields did nothing; now every field updates the live preview.
 - **Live preview**: edits call `UIThemeMgr.preview_theme()` (emits `theme_changed`, so every wired
   live screen restyles). The preview pane loads the **actual scene** for the selected context into an
   off-screen `SubViewport` (rendered at the project's design resolution) and shows it scaled-to-fit
@@ -66,8 +88,10 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   true thumbnail and **Fullscreen** just lets the *same render* grow rather than re-laying-out the
   scene. Because the real title / CyberGIRL / mini-game-menu / profile-bar scenes already restyle on
   `theme_changed`, the preview updates live on every edit with no per-widget mirroring — what you see
-  is the real screen, not a facsimile. It's non-interactive (input is never routed into the viewport,
-  so the loaded scene's wired buttons can't navigate). Mapped in `_PREVIEW_SCENES`; the `*_profile`
+  is the real screen, not a facsimile. It is **hover-live but click-inert**: the preview forwards only
+  mouse-*motion* into the viewport (remapped through the letterbox by `_texture_to_viewport`), so the
+  wired widgets show their hover states — menu-button hovers, the SHOP/DECK border lift — while button
+  presses are never forwarded, so nothing navigates. Mapped in `_PREVIEW_SCENES`; the `*_profile`
   contexts reuse their game's menu scene, which already floats the themeable `ProfileBar` on top, and
   the instance is kept (not reinstanced) when switching `*_menu ↔ *_profile`. Contexts with no single
   previewable scene yet — the battle/`*_play` screens (not theme-wired) and the FestQuest menus
@@ -104,22 +128,31 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
    ```
 5. **Button text**: tag a widget with `set_meta("theme_key", &"...")` and in `_apply_theme()`
    set `btn.text = UIThemeMgr.get_text(MY_CONTEXT, &"...", default_text)`.
-6. **Fidelity rule**: a context's `default.tres` tokens MUST equal the screen's current
-   hardcoded values for every element you theme, or the look changes at boot. Verify in Godot.
+6. **Rich per-widget styles** (a coloured/outlined word or a branded button): read a `UITextStyle`
+   with `UIThemeMgr.get_text_style(MY_CONTEXT, &"key")` and apply it — `MenuStyle.apply_title_word_theme`
+   for a heading word, or build the box + label overrides yourself (see `ProfileBar._apply_branded_button`).
+   Add the key + its code default to `UIThemeMgr.default_text_styles` (and, for a title row,
+   `TITLE_WORDS`); the default is the fallback when a committed theme has no `text_styles`, so the look
+   is preserved at boot even before any `default.tres` carries the styles, and the editor seeds editable
+   fields from it.
+7. **Fidelity rule**: a context's code default (or `default.tres`, if it carries the token) MUST equal
+   the screen's current hardcoded values for every element you theme, or the look changes at boot.
 
 ## Status
-- **Done:** `UITheme` + `UIThemeMgr` + committed defaults; the editor (dropdown, fields,
-  text overrides, context-aware **real-scene live preview** — the actual scene rendered into a
-  scaled, fullscreenable `SubViewport`, with placeholders for the not-yet-themed play screens —
-  Save to Core, Revert/Reset); entry points (title, CyberGIRL Settings, all four pause screens); the
-  shared `PauseOverlay`; the **CyberGIRL bridge** (the
-  whole CyberGIRL UI is live-themeable + savable); the **title screen** and the **TCG / TD /
-  Empire menus** (background + plain buttons restyle live via `MenuStyle.apply_button_theme`,
-  font sizes left to `normalize_button_fonts`); and the **profile bar** (bounded — its bottom
-  rule restyles per `*_profile` context; the function-coded widgets keep their semantic colours).
+- **Done:** `UITheme` + `UITextStyle` + `UIThemeMgr` + committed defaults; the editor (dropdown,
+  **context-specific** field list, text overrides, context-aware **real-scene live preview** — the
+  actual scene rendered into a scaled, fullscreenable `SubViewport`, now **hover-live** (motion-only
+  forwarding), with placeholders for the not-yet-themed play screens — Save to Core, Revert/Reset);
+  entry points (title, CyberGIRL Settings, all four pause screens); the shared `PauseOverlay`; the
+  **CyberGIRL bridge** (the whole CyberGIRL UI is live-themeable + savable); the **title screen** and
+  the **TCG / TD / Empire menus** (background + plain buttons restyle live via
+  `MenuStyle.apply_button_theme`, font sizes left to `normalize_button_fonts`, **plus the title
+  words** ICONS / & / MINIONS etc. via `MenuStyle.apply_title_word_theme`); and the **profile bar**
+  (its bottom rule **and the SHOP / DECK buttons** — fill, border, hover border, text, outline, font —
+  restyle per `*_profile` context; the remaining function-coded widgets keep their semantic colours).
 - **Deferred (heavier):** FestQuest menus (scattered child controllers), play-screen chrome
-  (card_battle board, ei_match HUD, campaign posters, jrpg battle), richer profile-bar tokens
-  (the semantically-coloured Shop/Deck/Console widgets), and mod-theme loading.
+  (card_battle board, ei_match HUD, campaign posters, jrpg battle), the remaining profile-bar widgets
+  (the doubloon counter, the `>_` Console button, the avatar frame), and mod-theme loading.
 
 ## Gotchas
 - `res://` is read-only in exported builds — Save to Core works in editor/debug; the editor

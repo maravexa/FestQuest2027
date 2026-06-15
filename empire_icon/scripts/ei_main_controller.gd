@@ -31,6 +31,8 @@ var _mods_instance: Control = null
 var _match_instance: Control = null
 ## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
 var _main_buttons: Array[Button] = []
+## The title row's word-tiles (EMPIRE / ICON), themed from the empire_menu UITheme in _apply_theme().
+var _title_words: Array[Label] = []
 
 
 func _ready() -> void:
@@ -83,6 +85,8 @@ func _build_main_menu() -> void:
 	var icon_word := Label.new()
 	MenuStyle.style_heading_word(icon_word, "ICON", Color("#3FE0B0"), Color.WHITE, 16, 108)
 	title_row.add_child(icon_word)
+	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"empire_menu"] (title_word_0..1).
+	_title_words.assign([empire_word, icon_word])
 
 	var skirmish_btn := _menu_button("SKIRMISH")
 	skirmish_btn.pressed.connect(_show_setup)
@@ -378,3 +382,7 @@ func _apply_theme() -> void:
 	for btn: Button in _main_buttons:
 		if is_instance_valid(btn):
 			MenuStyle.apply_button_theme(btn, t)
+	# Title words (EMPIRE / ICON) restyle from the per-word title_word_<i> styles.
+	for i: int in _title_words.size():
+		if is_instance_valid(_title_words[i]):
+			MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"empire_menu", StringName("title_word_%d" % i)))

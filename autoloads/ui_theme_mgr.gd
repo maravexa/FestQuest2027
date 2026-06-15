@@ -46,6 +46,32 @@ const CONTEXT_NAMES: Dictionary = {
 	&"fq_play": "FestQuest — Play",
 }
 
+## Per-menu-context TITLE WORDS — the heading glyph-tiles each mini-game menu shows, with the
+## fill/outline the menu currently hardcodes. Drives two things: make_default_theme seeds an editable
+## UITextStyle per word (mirroring the hardcoded look, so nothing changes until edited), and the
+## editor reads this to know how many word fields a context has and what to label them. The style is
+## keyed &"title_word_<i>" (i = the word's left-to-right index). Keep in sync with the menu
+## controllers' _setup styling (tcg/td/empire _main_controller.gd).
+const TITLE_WORDS: Dictionary = {
+	&"tcg_menu": [
+		{"text": "ICONS", "color": Color("#8E44AD"), "outline": Color("#FFD24A")},
+		{"text": "&", "color": Color("#C8C8C8"), "outline": Color(1, 1, 1, 1)},
+		{"text": "MINIONS", "color": Color("#CD7F32"), "outline": Color("#C0C0C0")},
+	],
+	&"td_menu": [
+		{"text": "ICONS", "color": Color("#8E44AD"), "outline": Color("#FFD24A")},
+		{"text": "TD", "color": Color("#3FE0B0"), "outline": Color(1, 1, 1, 1)},
+	],
+	&"empire_menu": [
+		{"text": "EMPIRE", "color": Color("#E0C341"), "outline": Color("#6B5A12")},
+		{"text": "ICON", "color": Color("#3FE0B0"), "outline": Color(1, 1, 1, 1)},
+	],
+}
+
+## Default thickness/size shared by every title word (matches the menus' style_heading_word calls).
+const TITLE_WORD_OUTLINE_WIDTH: int = 16
+const TITLE_WORD_FONT_SIZE: int = 108
+
 ## context_id (StringName) -> { theme_id (StringName) -> UITheme }
 var _themes: Dictionary = {}
 ## context_id (StringName) -> UITheme (the currently active theme for that context)
@@ -193,6 +219,25 @@ func get_text(context_id: StringName, key: StringName, default_text: String) -> 
 	return String(t.text_overrides.get(key, default_text))
 
 
+## Resolved rich style for a themeable labelled widget (a title word, a SHOP/DECK button). Returns
+## the theme's committed UITextStyle for `key` if present, else the context's code default (which
+## mirrors the historical hardcoded look). May return null only for a key that isn't defined for the
+## context at all — callers for known keys can treat the result as non-null.
+func get_text_style(context_id: StringName, key: StringName) -> UITextStyle:
+	var t := get_theme(context_id)
+	var style: Variant = t.text_styles.get(key, null)
+	if style is UITextStyle:
+		return style
+	var defaults: Dictionary = default_text_styles(context_id)
+	return defaults.get(key, null)
+
+
+## The title-word definitions for a context (Array of { text, color, outline }), empty for contexts
+## with no themeable title row. The editor uses this to build one field group per word.
+func get_title_word_defs(context_id: StringName) -> Array:
+	return TITLE_WORDS.get(context_id, [])
+
+
 # ──────────────────────────────────────────────────────────────────────────
 # Switching / editing
 # ──────────────────────────────────────────────────────────────────────────
@@ -264,9 +309,53 @@ func _resolve_default(context_id: StringName) -> UITheme:
 ## palette; everything else uses the shared MenuStyle dark-panel look. These values
 ## mirror the historical hardcoded styling so behavior is unchanged before any edit.
 func make_default_theme(context_id: StringName) -> UITheme:
-	if context_id == &"cybergirl":
-		return _make_cyber_default(context_id)
-	return _make_menu_default(context_id)
+	var t: UITheme = _make_cyber_default(context_id) if context_id == &"cybergirl" else _make_menu_default(context_id)
+	# Seed the rich per-widget styles (title words for the menus, SHOP/DECK for the profile bars).
+	# Empty for contexts that have neither, so the look is unchanged there.
+	t.text_styles = default_text_styles(context_id)
+	return t
+
+
+## The code-default UITextStyle bundle for a context: the menu title words (keyed &"title_word_<i>")
+## and the profile bar's branded buttons (&"shop_button" / &"deck_button"). Each mirrors the value
+## the screen hardcodes today, so committing or reverting to default reproduces the original look.
+## Returns {} for contexts with no rich-styled widgets.
+func default_text_styles(context_id: StringName) -> Dictionary:
+	var out: Dictionary = {}
+	if TITLE_WORDS.has(context_id):
+		var words: Array = TITLE_WORDS[context_id]
+		for i: int in words.size():
+			var w: Dictionary = words[i]
+			var s := UITextStyle.new()
+			s.text_color = w["color"]
+			s.outline_color = w["outline"]
+			s.outline_width = TITLE_WORD_OUTLINE_WIDTH
+			s.font_size = TITLE_WORD_FONT_SIZE
+			# Box stays transparent → only the outlined glyphs show, matching style_heading_word.
+			out[StringName("title_word_%d" % i)] = s
+	if String(context_id).ends_with("_profile"):
+		# The SHOP button: gold text + border, brighter gold on hover, grey fill (ProfileBar consts).
+		out[&"shop_button"] = _branded_default(Color("#FFD24A"), Color("#FFD24A"), Color("#FFE89A"))
+		# The DECK button: exotic-rarity purple text + border, brighter amethyst on hover.
+		out[&"deck_button"] = _branded_default(Color("#631EA3"), Color("#631EA3"), Color("#8E44AD"))
+	return out
+
+
+## Builds a branded-button default UITextStyle (grey fill, coloured border that lifts on hover, an
+## outlined title). Mirrors ProfileBar._shop_button_style + _make_shop_text so the first apply is
+## pixel-identical to the hardcoded buttons.
+func _branded_default(text_color: Color, border: Color, border_hover: Color) -> UITextStyle:
+	var s := UITextStyle.new()
+	s.text_color = text_color
+	s.outline_color = Color(0, 0, 0, 1)
+	s.outline_width = 12
+	s.font_size = 48
+	s.fill_color = Color(0.22, 0.22, 0.24)
+	s.border_color = border
+	s.border_hover_color = border_hover
+	s.border_width = 3
+	s.corner_radius = 10
+	return s
 
 
 func _make_menu_default(context_id: StringName) -> UITheme:

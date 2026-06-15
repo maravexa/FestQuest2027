@@ -37,19 +37,18 @@ const PLAYER_PROFILE_PATH: String = "res://icons_tcg/scenes/player_profile.tscn"
 
 ## Username text colour: light grey at rest, gold while the profile row is hovered.
 const USERNAME_COLOR: Color = Color(0.8, 0.8, 0.82)
-## Gold used for the Shop button and the profile-row hover highlight.
+## Gold used for the Shop button's default look and the profile-row hover highlight. The Shop
+## button's border + its lit hover tint are now theme tokens (UITheme *_profile → shop_button); this
+## constant remains the profile-row hover colour and the initial pre-theme Shop fill.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
-## Brighter gold used for the lit/hover state of the Shop button and profile row.
-const HIGHLIGHT_GOLD_BRIGHT: Color = Color("#FFE89A")
 ## Green used for the ">_" Dev Console button (border + text), brighter on hover.
 const DEV_CONSOLE_GREEN: Color = Color("#5CE65C")
 const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
-## Exotic-rarity purple used for the DECK button (border + text), brighter on hover. The DECK button
-## sits beside SHOP on EVERY top bar (Icons & Minions and both mini-games) and is painted in the
-## exotic rarity colour (Constants.RARITY_COLORS[Rarity.EXOTIC] = #631EA3); the brighter hover tint is
-## the project's exotic-banner amethyst.
+## Exotic-rarity purple used for the DECK button's default look. The DECK button sits beside SHOP on
+## EVERY top bar (Icons & Minions and both mini-games), painted in the exotic rarity colour
+## (Constants.RARITY_COLORS[Rarity.EXOTIC] = #631EA3). Its border + lit hover tint are now theme
+## tokens (UITheme *_profile → deck_button); this constant is the initial pre-theme DECK fill.
 const DECK_PURPLE: Color = Color("#631EA3")
-const DECK_PURPLE_BRIGHT: Color = Color("#8E44AD")
 ## Profile picture frame border colour before a profile exists (gold on hover). Once a profile is
 ## active the frame border is inherited from the selected banner's colour (see _pic_border_color).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
@@ -125,6 +124,12 @@ var game_context: int = DevCheats.Game.ICONS_MINIONS
 ## The bar's bottom rule stylebox, recoloured from the active profile-context UITheme.
 var _bar_border_style: StyleBoxFlat = null
 
+## Resolved SHOP / DECK button styles from the active profile-context UITheme (its &"shop_button" /
+## &"deck_button" UITextStyle). Cached so the hover handlers can rebuild the panel stylebox with the
+## style's lit border. Refreshed in _apply_theme().
+var _shop_style: UITextStyle = null
+var _deck_style: UITextStyle = null
+
 ## Roster mode — set on the mini-game bars (IconsTD / Empire Icon) so the SHOP and DECK buttons open
 ## the SAME Icons & Minions deck builder, but configured to edit that game's flat Icon roster (its
 ## save manager) instead of a TCG DeckMgr deck. Wired by configure_roster(); forwarded to the
@@ -195,12 +200,47 @@ func _on_theme_changed(context_id: StringName) -> void:
 		_apply_theme()
 
 
-## Bounded theming: recolours the bar's bottom rule from the profile-context UITheme. The bar's
-## widgets (Shop gold, Deck purple, Console green, doubloon gold, avatar frame) keep their
-## semantic, function-coded colours and hover treatments.
+## Theming: recolours the bar's bottom rule, the SHOP button, and the DECK button from the
+## profile-context UITheme. The remaining widgets (Console green, doubloon gold, avatar frame) keep
+## their semantic, function-coded colours and hover treatments.
 func _apply_theme() -> void:
+	var ctx: StringName = _profile_context()
 	if _bar_border_style != null:
-		_bar_border_style.border_color = UIThemeMgr.get_theme(_profile_context()).border_normal
+		_bar_border_style.border_color = UIThemeMgr.get_theme(ctx).border_normal
+	_shop_style = UIThemeMgr.get_text_style(ctx, &"shop_button")
+	_deck_style = UIThemeMgr.get_text_style(ctx, &"deck_button")
+	_apply_branded_button(_shop_button, _shop_label, _shop_style)
+	_apply_branded_button(_deck_button, _deck_label, _deck_style)
+
+
+## Restyles a branded PanelContainer "button" (SHOP / DECK) and its outlined title label from a
+## themed UITextStyle: the rest-state border + fill on the box, and glyph colour / outline / size on
+## the label. The hover handlers re-derive the lit border from the same cached style.
+func _apply_branded_button(button: PanelContainer, label: Label, style: UITextStyle) -> void:
+	if button == null or style == null:
+		return
+	button.add_theme_stylebox_override("panel", _branded_button_style(style, style.border_color))
+	if label != null:
+		label.add_theme_color_override("font_color", style.text_color)
+		label.add_theme_color_override("font_outline_color", style.outline_color)
+		label.add_theme_constant_override("outline_size", style.outline_width)
+		label.add_theme_font_size_override("font_size", style.font_size if style.font_size > 0 else SHOP_FONT_SIZE)
+
+
+## A branded-button stylebox from a themed UITextStyle: the style's fill, border width and corner
+## radius with the supplied border colour (so the rest and hover states share one builder). Content
+## margins match the original _shop_button_style so the bar's layout is unchanged.
+func _branded_button_style(style: UITextStyle, border: Color) -> StyleBoxFlat:
+	var s: StyleBoxFlat = StyleBoxFlat.new()
+	s.bg_color = style.fill_color
+	s.border_color = border
+	s.set_border_width_all(style.border_width)
+	s.set_corner_radius_all(style.corner_radius)
+	s.content_margin_left = 22
+	s.content_margin_right = 22
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	return s
 
 
 ## Shows the first-run profile prompt if no profile exists yet. Call this from the host
@@ -498,12 +538,13 @@ func _on_profile_row_hover(hovering: bool) -> void:
 		_profile_pic_frame.add_theme_stylebox_override(
 			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else _pic_border_color()))
 
-## Lifts the Shop button's panel border to the brighter gold on hover. The SHOP title stays
-## gold in every state.
+## Lifts the Shop button's panel border to its themed hover colour. The SHOP title keeps its
+## themed fill in every state.
 func _on_shop_hover(hovering: bool) -> void:
-	var color: Color = HIGHLIGHT_GOLD_BRIGHT if hovering else HIGHLIGHT_GOLD
-	if _shop_button != null:
-		_shop_button.add_theme_stylebox_override("panel", _shop_button_style(color))
+	if _shop_button == null or _shop_style == null:
+		return
+	var border: Color = _shop_style.border_hover_color if hovering else _shop_style.border_color
+	_shop_button.add_theme_stylebox_override("panel", _branded_button_style(_shop_style, border))
 
 ## Lifts the dev-console button's panel border to the brighter green on hover. The ">_" stays
 ## green in every state.
@@ -512,11 +553,13 @@ func _on_dev_console_hover(hovering: bool) -> void:
 	if _dev_console_button != null:
 		_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(color))
 
-## Lifts the DECK button's panel border to the brighter purple on hover. The "DECK" title stays purple.
+## Lifts the DECK button's panel border to its themed hover colour. The "DECK" title keeps its
+## themed fill in every state.
 func _on_deck_hover(hovering: bool) -> void:
-	var color: Color = DECK_PURPLE_BRIGHT if hovering else DECK_PURPLE
-	if _deck_button != null:
-		_deck_button.add_theme_stylebox_override("panel", _shop_button_style(color))
+	if _deck_button == null or _deck_style == null:
+		return
+	var border: Color = _deck_style.border_hover_color if hovering else _deck_style.border_color
+	_deck_button.add_theme_stylebox_override("panel", _branded_button_style(_deck_style, border))
 
 ## Opens the deck builder on its Deck Builder tab on a left click of the DECK button.
 func _on_deck_button_input(event: InputEvent) -> void:
