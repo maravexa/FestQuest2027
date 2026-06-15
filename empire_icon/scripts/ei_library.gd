@@ -260,6 +260,24 @@ static func building_defs() -> Array[EIBuildingDef]:
 	tent.pop_provided = 5
 	out.append(tent)
 
+	# Dock — the ship yard. Buildable ONLY on a shoreline (straddling land + water); it produces the
+	# three water units (light boat / transport / war ship) and accepts FOOD so fishing boats can
+	# deposit their catch. Sits half in the water (see EIWorld.place_building dock handling).
+	var dock := EIBuildingDef.new()
+	dock.id = &"dock"
+	dock.display_name = "Dock"
+	dock.cost = {ResourceKind.WOOD: 150, ResourceKind.STONE: 60}
+	dock.build_cost = 30.0
+	dock.footprint = 2.6
+	dock.hp = 600
+	dock.model_shape = 2  # BOX
+	dock.model_height = 1.2
+	dock.is_dock = true
+	dock.requires_shoreline = true
+	dock.spawns_ships = true
+	dock.accepts_resources = [ResourceKind.FOOD]
+	out.append(dock)
+
 	return out
 
 static func building_def(id: StringName) -> EIBuildingDef:
@@ -282,6 +300,79 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 			return String(BARRACKS_NAMES.get(faction, def.display_name))
 		_:
 			return def.display_name
+
+# ---------------------------------------------------------------------------
+# Ships (water units summoned at the Dock)
+# ---------------------------------------------------------------------------
+# Every ship fires one base projectile per fire_window (2 s) plus one extra shot per garrisoned
+# unit, so a full garrison reaches (1 + capacity) shots / 2 s: light boat 4, transport 11, war
+# ship 17. The light boat alone can fish (fill to 30 food, +1/sec, then deposit at a dock).
+
+static func ship_defs() -> Array[EIShipDef]:
+	var out: Array[EIShipDef] = []
+
+	var light := EIShipDef.new()
+	light.id = &"light_boat"
+	light.display_name = "Light Boat"
+	light.cost = {ResourceKind.WOOD: 80}
+	light.build_time = 10.0
+	light.pop_cost = 2
+	light.hp = 160
+	light.garrison_capacity = 3
+	light.attack_range = 11.0
+	light.projectile_damage = 7
+	light.fire_window = 2.0
+	light.can_fish = true
+	light.fish_capacity = 30
+	light.fish_rate = 1.0
+	light.move_speed = 6.0
+	light.model_height = 0.6
+	light.model_radius = 0.8
+	light.length_scale = 1.7
+	out.append(light)
+
+	var transport := EIShipDef.new()
+	transport.id = &"transport_ship"
+	transport.display_name = "Transport Ship"
+	transport.cost = {ResourceKind.WOOD: 140, ResourceKind.METAL: 30}
+	transport.build_time = 16.0
+	transport.pop_cost = 3
+	transport.hp = 320
+	transport.garrison_capacity = 10
+	transport.attack_range = 12.0
+	transport.projectile_damage = 8
+	transport.fire_window = 2.0
+	transport.move_speed = 5.0
+	transport.model_height = 0.8
+	transport.model_radius = 1.1
+	transport.length_scale = 2.0
+	out.append(transport)
+
+	var war := EIShipDef.new()
+	war.id = &"war_ship"
+	war.display_name = "War Ship"
+	war.cost = {ResourceKind.WOOD: 220, ResourceKind.METAL: 120, ResourceKind.STONE: 60}
+	war.build_time = 24.0
+	war.pop_cost = 4
+	war.hp = 520
+	war.garrison_capacity = 16
+	war.attack_range = 14.0
+	war.projectile_damage = 12
+	war.fire_window = 2.0
+	war.move_speed = 4.0
+	war.model_height = 1.0
+	war.model_radius = 1.4
+	war.length_scale = 2.2
+	out.append(war)
+
+	return out
+
+static func ship_def(id: StringName) -> EIShipDef:
+	for d: EIShipDef in ship_defs():
+		if d.id == id:
+			return d
+	return null
+
 
 ## Human-readable resource cost, e.g. "60 Food, 20 Metal" (stable FOOD→WOOD→STONE→METAL order).
 static func format_cost(cost: Dictionary) -> String:

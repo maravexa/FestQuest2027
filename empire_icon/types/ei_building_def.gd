@@ -35,6 +35,15 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 ## Whether the display name is faction-specific (camps/outposts resolve via EILibrary name maps).
 @export var faction_named: bool = false
 
+# --- Dock (shoreline ship yard) ---------------------------------------------
+## True for the dock: must be placed on a shoreline (straddling land + water) and produces ships.
+@export var is_dock: bool = false
+## If true, placement requires a shoreline cell (some land AND some water under the footprint)
+## instead of solid land — used by the dock so it sits half in the water.
+@export var requires_shoreline: bool = false
+## True if this building produces water units (ships) from EILibrary.ship_defs().
+@export var spawns_ships: bool = false
+
 # --- Garrison (outpost = FIGHTER, farm = VILLAGER) -------------------------------
 ## What kind of unit may garrison here (Garrison enum). NONE = not garrisonable.
 @export var garrison_kind: int = Garrison.NONE

@@ -397,10 +397,53 @@ func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vect
 	_clear_vegetation_at(pos, def.footprint + 0.8)
 	var b := EIBuilding.new()
 	_content_root.add_child(b)
-	b.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
+	# Docks sit half-submerged at the waterline; everything else stands on the sampled ground.
+	var by: float = (EITerrain.WATER_LEVEL - 0.3) if def.is_dock else get_height_at(pos.x, pos.z)
+	b.global_position = Vector3(pos.x, by, pos.z)
 	b.setup(def, faction, is_player, self, instant)
+	if def.is_dock and _terrain != null:
+		# Face the water and remember a seaward water point where produced ships appear.
+		var wdir: Vector3 = _terrain.water_direction(pos.x, pos.z, def.footprint)
+		b.rotation.y = atan2(wdir.x, wdir.z)
+		var sx: float = pos.x + wdir.x * (def.footprint + 2.0)
+		var sz: float = pos.z + wdir.z * (def.footprint + 2.0)
+		b.set_water_spawn(_terrain.nearest_water(sx, sz))
 	_buildings.append(b)
 	return b
+
+
+## Spawn a water unit (ship) at a water point. Ships live in `_units` like any other unit, so they
+## are selectable, fog-tracked, targetable, and counted in population.
+func spawn_ship(sdef: EIShipDef, faction: int, is_player: bool, pos: Vector3) -> EIUnit:
+	var u := EIUnit.new()
+	_content_root.add_child(u)
+	u.global_position = Vector3(pos.x, EITerrain.WATER_LEVEL, pos.z)
+	u.setup_ship(sdef, faction, is_player, self)
+	_units.append(u)
+	return u
+
+
+## Nearest water point to a world position (for snapping ship move/rally targets + fishing spots).
+func nearest_water(pos: Vector3) -> Vector3:
+	if _terrain == null:
+		return pos
+	return _terrain.nearest_water(pos.x, pos.z)
+
+
+## Nearest finished friendly dock to from_pos (where fishing boats deposit their catch), or null.
+func find_nearest_dock(faction: int, from_pos: Vector3):
+	var best = null
+	var best_d: float = INF
+	for b in _buildings:
+		if not is_instance_valid(b) or b.faction != faction or b.under_construction:
+			continue
+		if b.def == null or not b.def.is_dock:
+			continue
+		var d: float = b.global_position.distance_to(from_pos)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
 
 
 ## Remove trees/bushes whose position falls under a building footprint (rocks already block
@@ -429,17 +472,22 @@ func in_bounds(pos: Vector3) -> bool:
 
 ## True if a building of the given footprint can be placed at pos (in-bounds and not overlapping
 ## an existing building or resource node).
-func can_place_building(pos: Vector3, footprint: float) -> bool:
-	return placement_reason(pos, footprint) == ""
+func can_place_building(pos: Vector3, footprint: float, requires_shoreline: bool = false) -> bool:
+	return placement_reason(pos, footprint, requires_shoreline) == ""
 
 
 ## "" if a building of the given footprint can be placed at pos, else a short reason why not
-## (drives the red placement-ghost error text).
-func placement_reason(pos: Vector3, footprint: float) -> String:
+## (drives the red placement-ghost error text). Shoreline buildings (the dock) need a coast cell
+## under the footprint instead of solid land.
+func placement_reason(pos: Vector3, footprint: float, requires_shoreline: bool = false) -> String:
 	if not in_bounds(pos):
 		return "Out of bounds"
-	if _terrain != null and not _terrain.is_land(pos.x, pos.z):
-		return "Cannot build on water"
+	if _terrain != null:
+		if requires_shoreline:
+			if not _terrain.is_shoreline(pos.x, pos.z, footprint):
+				return "Must build on a shoreline"
+		elif not _terrain.is_land(pos.x, pos.z):
+			return "Cannot build on water"
 	# Must be able to SEE the spot — no building blind into the fog of war.
 	if _fog != null and not _fog.is_visible_now(pos):
 		return "Cannot build in fog"

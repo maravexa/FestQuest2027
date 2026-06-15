@@ -131,6 +131,53 @@ func is_land(x: float, z: float) -> bool:
 	return height_at(x, z) > WATER_LEVEL + LAND_MARGIN
 
 
+## True if the ring at `radius` around (x,z) straddles the coast — some land AND some water — so a
+## dock can sit half on the shore and half in the sea.
+func is_shoreline(x: float, z: float, radius: float) -> bool:
+	var has_land: bool = false
+	var has_water: bool = false
+	for a in range(0, 360, 45):
+		var rad: float = deg_to_rad(float(a))
+		var px: float = x + cos(rad) * radius
+		var pz: float = z + sin(rad) * radius
+		if is_land(px, pz):
+			has_land = true
+		else:
+			has_water = true
+		if has_land and has_water:
+			return true
+	return false
+
+
+## Nearest water point to (x,z) (returns the point itself if it is already water). Used to seat ships
+## and to snap ship move/rally targets so they never path onto land.
+func nearest_water(x: float, z: float) -> Vector3:
+	if not is_land(x, z):
+		return Vector3(x, WATER_LEVEL, z)
+	for r in range(2, int(half_size), 2):
+		for a in range(0, 360, 30):
+			var rad: float = deg_to_rad(float(a))
+			var px: float = x + cos(rad) * float(r)
+			var pz: float = z + sin(rad) * float(r)
+			if absf(px) <= half_size and absf(pz) <= half_size and not is_land(px, pz):
+				return Vector3(px, WATER_LEVEL, pz)
+	return Vector3(x, WATER_LEVEL, z)
+
+
+## Average XZ direction from (x,z) toward the surrounding water (for orienting a dock + spawning
+## ships on its seaward side); falls back to +Z if no water is found within `radius`.
+func water_direction(x: float, z: float, radius: float) -> Vector3:
+	var acc := Vector3.ZERO
+	for a in range(0, 360, 30):
+		var rad: float = deg_to_rad(float(a))
+		var dir := Vector3(cos(rad), 0.0, sin(rad))
+		if not is_land(x + dir.x * radius, z + dir.z * radius):
+			acc += dir
+	if acc.length() < 0.001:
+		return Vector3(0.0, 0.0, 1.0)
+	return acc.normalized()
+
+
 ## Walk from `start` toward `toward` and return the first land point (start clamped into bounds).
 ## Falls back to the center if the whole line is water.
 func nearest_land(start: Vector3, toward: Vector3 = Vector3.ZERO) -> Vector3:

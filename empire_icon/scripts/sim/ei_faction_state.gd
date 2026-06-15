@@ -155,6 +155,20 @@ func try_summon_fighter(card: CardDefinition, barracks) -> bool:
 	return true
 
 
+## Summon a water unit (ship) at a dock. Cost + population are charged here; the caller (dock popup /
+## AI) supplies the ship def + dock. Returns true on success.
+func try_spawn_ship(sdef: EIShipDef, dock) -> bool:
+	if sdef == null or dock == null or not is_instance_valid(dock):
+		return false
+	if dock.under_construction or not dock.is_dock():
+		return false
+	if not economy.has_pop_room(sdef.pop_cost) or not economy.spend(sdef.cost):
+		return false
+	economy.add_pop_used(sdef.pop_cost)
+	dock.enqueue_ship(sdef, sdef.build_time, sdef.pop_cost)
+	return true
+
+
 ## Pay for and apply a building upgrade (barracks level-up). Returns true on success.
 func try_upgrade_building(building) -> bool:
 	if building == null or not is_instance_valid(building) or not building.can_upgrade():
