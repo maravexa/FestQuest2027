@@ -19,6 +19,9 @@ var max_hp: int = 400
 var current_hp: int = 400
 ## Accumulated unrepaired damage; current HP = (progress-scaled ceiling) − this.
 var _damage: int = 0
+## Fractional repair carried between frames (units repair EILibrary.REPAIR_RATE HP/sec each, applied
+## as whole HP off _damage). See add_repair / needs_repair.
+var _repair_accum: float = 0.0
 
 var under_construction: bool = true
 ## Labour required to finish; build_progress climbs toward it at 1/sec per builder.
@@ -264,10 +267,32 @@ func is_alive() -> bool:
 
 
 func take_hit(dmg: int, _attacker = null) -> void:
+	if dmg > 0 and world != null and world.has_method("spawn_hit_spark"):
+		world.spawn_hit_spark(global_position + Vector3(0.0, _model_height * 0.5, 0.0))
 	_damage += maxi(dmg, 0)
 	_apply_hp()
 	if current_hp <= 0:
 		_die()
+
+
+## True if this finished building has taken damage a unit could repair (not while still building).
+func needs_repair() -> bool:
+	return not under_construction and _damage > 0
+
+
+## Repair the building forward by `amount` HP (callers pass EILibrary.REPAIR_RATE * delta per builder,
+## so N units repair at 3·N HP/sec). Accumulates fractional repair and applies it as whole HP off the
+## tracked damage; no effect while under construction or already at full HP.
+func add_repair(amount: float) -> void:
+	if under_construction or _damage <= 0:
+		return
+	_repair_accum += maxf(amount, 0.0)
+	var whole: int = int(floor(_repair_accum))
+	if whole <= 0:
+		return
+	_repair_accum -= float(whole)
+	_damage = maxi(_damage - whole, 0)
+	_apply_hp()
 
 
 ## Fade the black overlay in with damage (0 at full HP → 0.8 alpha as it nears destruction). Hidden
@@ -366,9 +391,19 @@ func _civ_level() -> int:
 	return fs.civ.civ_level()
 
 
+## A building may only run ONE timed task at a time (one progress bar): it can't start a level-up
+## while it is producing a unit, and can_produce() blocks production while it is levelling. (The
+## command center's research-vs-spawn exclusion is enforced in EIFactionState, since research is
+## civ-wide state.)
 func can_upgrade() -> bool:
 	return def != null and not def.is_command_center and not under_construction \
-		and not leveling and level < effective_max_level()
+		and not leveling and not is_producing() and level < effective_max_level()
+
+
+## True if this building may START producing a unit right now: finished, and not mid level-up (so a
+## level-up and a spawn never run their progress bars at the same time on one building).
+func can_produce() -> bool:
+	return not under_construction and not leveling
 
 
 ## True when this building is at its own ceiling regardless of civ level (no further upgrade ever).
@@ -402,13 +437,17 @@ func level_up_fraction() -> float:
 
 
 ## Complete the level-up: raise the level and reinforce the structure (more HP, fully repaired). The
-## barracks additionally unlocks its next gated unit (the roster reads `level`).
+## barracks additionally unlocks its next gated unit (the roster reads `level`); a tent (or any
+## pop-providing building) grants its pop_provided again, so each tent level adds +5 to the pop cap.
 func _finish_upgrade() -> void:
 	leveling = false
 	level += 1
 	max_hp = int(round(float(def.hp) * (1.0 + 0.25 * float(level - 1))))
 	_damage = 0
+	_repair_accum = 0.0
 	_apply_hp()
+	if def.pop_provided > 0 and world != null and world.has_method("grant_building_pop"):
+		world.grant_building_pop(self)
 
 
 # ---------------------------------------------------------------------------

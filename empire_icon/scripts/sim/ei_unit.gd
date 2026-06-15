@@ -23,6 +23,9 @@ const AGGRO_RADIUS: float = 9.0
 const ARRIVE_EPS: float = 0.35
 const ATTACK_BASE_COOLDOWN: float = 1.2
 const DEATH_LINGER: float = 1.6           # seconds a humanoid unit lingers to play its death clip
+## After finishing a build, a unit looks this far for another friendly construction site to continue
+## on (so builders chain through nearby sites in sight instead of going idle).
+const BUILD_CONTINUE_RADIUS: float = 18.0
 
 # --- identity / stats ---
 var definition: CardDefinition = null
@@ -33,6 +36,9 @@ var max_hp: int = 10
 var current_hp: int = 10
 var attack_damage: int = 1
 var attack_range: float = EILibrary.RANGE_MELEE
+## True for RANGED/SPELL attackers: they lob an EIProjectile instead of dealing instant melee damage,
+## so the player can see them actually shooting (and the damage lands when the bolt arrives).
+var is_ranged_attacker: bool = false
 var move_speed: float = EILibrary.MOVE_SPEED_BASE
 var pop_cost: int = 1
 
@@ -74,8 +80,9 @@ var fish_point: Vector3 = Vector3.ZERO
 var fish_capacity: int = 0
 var fish_rate: float = 0.0
 ## Radius of the faction-colored "fishing bubble" shown while this boat fishes. Two boats can't fish
-## with overlapping bubbles, so this also sets the minimum spacing between fishing spots.
-const FISH_BUBBLE_RADIUS: float = 6.0
+## with overlapping bubbles, so this also sets the minimum spacing between fishing spots. Doubled from
+## 6.0 → the boat claims a wider patch of sea, spacing fishing boats out twice as far.
+const FISH_BUBBLE_RADIUS: float = 12.0
 ## Translucent faction-colored disc shown around the boat while fishing (built lazily).
 var _fish_bubble: MeshInstance3D = null
 
@@ -110,6 +117,7 @@ func setup(card: CardDefinition, faction_id: int, player_owned: bool, world_ref)
 		atk_type = card.attack_ability.attack_type
 	attack_damage = maxi(atk_dmg, 1)
 	attack_range = EILibrary.range_for_attack_type(atk_type)
+	is_ranged_attacker = atk_type != Constants.AttackType.MELEE
 
 	var spd: int = card.speed if card != null else 1
 	move_speed = EILibrary.MOVE_SPEED_BASE + float(maxi(spd, 1)) * EILibrary.MOVE_SPEED_PER_SPEED
@@ -277,7 +285,9 @@ func command_garrison(building) -> void:
 	state = State.GARRISON
 
 
-## Walk to a friendly under-construction building and help build it (any role can build).
+## Walk to a friendly building and work on it (any role): add construction labour while it's a ghost,
+## or repair it (EILibrary.REPAIR_RATE HP/sec) once it's finished but damaged. The BUILD state covers
+## both — see _tick_build.
 func command_build(building) -> void:
 	if building == null or not is_instance_valid(building):
 		return
@@ -347,6 +357,8 @@ func is_selectable() -> bool:
 func take_hit(dmg: int, _attacker = null) -> void:
 	if not is_alive() or garrisoned:
 		return
+	if dmg > 0 and world != null and world.has_method("spawn_hit_spark"):
+		world.spawn_hit_spark(global_position + Vector3(0.0, 0.7, 0.0))
 	current_hp -= maxi(dmg, 0)
 	if current_hp <= 0:
 		_die()
@@ -482,6 +494,8 @@ func activity_text() -> String:
 		State.GARRISON:
 			return "Garrisoning"
 		State.BUILD:
+			if build_target != null and is_instance_valid(build_target) and not build_target.under_construction:
+				return "Repairing"
 			return "Building"
 		State.FISH:
 			return "Fishing"
@@ -650,8 +664,22 @@ func _tick_attack(delta: float) -> void:
 	if _attack_cd <= 0.0:
 		if _animator != null:
 			_animator.request_action(HumanoidClipMap.ATTACK)
-		combat_target.take_hit(attack_damage, self)
+		_deal_attack(combat_target)
 		_attack_cd = ATTACK_BASE_COOLDOWN
+
+
+## Apply an attack to `target`: a ranged/spell unit lobs a homing EIProjectile (visible shot; damage
+## lands on arrival), while a melee unit deals its damage instantly. Either way the target's take_hit
+## flashes a red hit spark so the player can see combat connecting.
+func _deal_attack(target) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	if is_ranged_attacker and world != null and world.has_method("spawn_projectile"):
+		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var muzzle: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
+		world.spawn_projectile(muzzle, target, attack_damage, color)
+	else:
+		target.take_hit(attack_damage, self)
 
 
 ## Walk to the target garrison building; only enter once actually INSIDE its footprint.
@@ -672,22 +700,52 @@ func _tick_garrison_move(delta: float) -> void:
 		state = State.IDLE
 
 
-## Walk to an under-construction building and add 1 progress/sec while standing at the site.
+## Walk to the build target and work on it: add 1 construction progress/sec while it's a ghost, or
+## repair it (REPAIR_RATE HP/sec) once finished-but-damaged. When there's nothing left to do here,
+## chain to the nearest friendly construction site in sight (so builders keep building), else idle.
 func _tick_build(delta: float) -> void:
 	var b = build_target
-	if b == null or not is_instance_valid(b) or not b.under_construction:
-		build_target = null
-		state = State.IDLE
+	if b == null or not is_instance_valid(b) or _build_target_done(b):
+		_finish_build_step()
 		return
 	var bpos: Vector3 = b.global_position
 	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
 	if dist > b.def.footprint + 1.0:
 		_move_toward(bpos, delta)
 		return
-	b.add_build_progress(delta)
-	if not is_instance_valid(b) or not b.under_construction:
-		build_target = null
-		state = State.IDLE
+	if b.under_construction:
+		b.add_build_progress(delta)
+	else:
+		b.add_repair(EILibrary.REPAIR_RATE * delta)
+	if not is_instance_valid(b) or _build_target_done(b):
+		_finish_build_step()
+
+
+## A build target needs no more work once it's neither under construction nor damaged.
+func _build_target_done(b) -> bool:
+	return not b.under_construction and not b.needs_repair()
+
+
+## Finished with the current build/repair: continue to a nearby construction site (within sight) so a
+## builder doesn't down tools next to more unbuilt structures; go idle only when none is in range.
+func _finish_build_step() -> void:
+	if _seek_nearby_construction():
+		return
+	build_target = null
+	state = State.IDLE
+
+
+## Point build_target at the nearest friendly building still under construction within sight (only
+## construction, not repair). Returns true (and stays in BUILD) if one was found.
+func _seek_nearby_construction() -> bool:
+	if world == null or not world.has_method("nearest_construction"):
+		return false
+	var next = world.nearest_construction(faction, global_position, BUILD_CONTINUE_RADIUS, build_target)
+	if next == null or not is_instance_valid(next):
+		return false
+	build_target = next
+	state = State.BUILD
+	return true
 
 
 # ---------------------------------------------------------------------------

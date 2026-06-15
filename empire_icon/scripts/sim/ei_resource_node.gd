@@ -15,13 +15,15 @@ var amount: float = 0.0
 ## Flavor name for metal nodes ("Iron", "Copper", …); blank for the other kinds.
 var ore_name: String = ""
 
-## Distance (world units) past which the prop stops rendering — keeps the much larger maps inside
-## the Compatibility-renderer draw-call budget (only props near the camera draw). The fog-of-war
-## vision radius is only ~34 units, so culling well before that is invisible in play.
-const CULL_DISTANCE: float = 100.0
-## Tighter cull for the (very numerous, 100×-denser) lightweight trees so on-screen trunks stay
-## bounded; still far beyond the unit sight radius, so the active bubble is always fully treed.
-const TREE_CULL_DISTANCE: float = 70.0
+## Distance (world units) past which a prop would stop rendering. Set to 0.0 to DISABLE the far cull:
+## harvestable resources (bushes, rocks, ore) now stay visible across the whole field. The isometric
+## RTS camera sees far, and players reported trees/rocks popping out in the distance, so they are no
+## longer distance-culled. (0.0 is Godot's "no end-range check" sentinel for
+## GeometryInstance3D.visibility_range_end — the _apply_culling pass sets it but it has no effect.)
+const CULL_DISTANCE: float = 0.0
+## Trees follow the same no-cull policy as the other resources (kept as a separate constant so the
+## forest could be re-capped independently if a future perf pass needs it — e.g. a MultiMesh forest).
+const TREE_CULL_DISTANCE: float = 0.0
 
 ## Shared cached meshes/materials for the lightweight trees (one set for the whole match, not one
 ## per tree) so 12 000+ forest nodes stay cheap on memory.

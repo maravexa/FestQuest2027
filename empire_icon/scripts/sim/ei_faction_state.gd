@@ -126,6 +126,10 @@ func _synth_villager() -> CardDefinition:
 func try_spawn_villager() -> bool:
 	if hq == null or not is_instance_valid(hq):
 		return false
+	# One timed task per building: the command center can't spawn while it is researching a gear node
+	# or advancing the civilization (those own its single progress bar).
+	if civ.is_researching() or civ.leveling:
+		return false
 	var cost: int = EILibrary.pop_cost_for(Constants.Rarity.COMMON)
 	if not economy.has_pop_room(cost) or not economy.spend(EILibrary.VILLAGER_COST):
 		return false
@@ -145,7 +149,8 @@ func barracks_units() -> Array:
 func try_summon_fighter(card: CardDefinition, barracks) -> bool:
 	if card == null or barracks == null or not is_instance_valid(barracks):
 		return false
-	if barracks.under_construction or not barracks.is_barracks():
+	# can_produce() blocks summoning while the barracks is mid level-up (one progress bar at a time).
+	if not barracks.is_barracks() or not barracks.can_produce():
 		return false
 	var cost: int = EILibrary.pop_cost_for(Constants.Rarity.ODD)
 	if not economy.has_pop_room(cost) or not economy.spend(EILibrary.FIGHTER_COST):
@@ -160,7 +165,11 @@ func try_summon_fighter(card: CardDefinition, barracks) -> bool:
 func try_spawn_ship(sdef: EIShipDef, dock) -> bool:
 	if sdef == null or dock == null or not is_instance_valid(dock):
 		return false
-	if dock.under_construction or not dock.is_dock():
+	# can_produce() blocks summoning while the dock is mid level-up (one progress bar at a time).
+	if not dock.is_dock() or not dock.can_produce():
+		return false
+	# The dock gates its three ships by level — a level-1 dock builds only the light boat.
+	if dock.level < EILibrary.ship_unlock_level(sdef.id):
 		return false
 	if not economy.has_pop_room(sdef.pop_cost) or not economy.spend(sdef.cost):
 		return false
@@ -186,6 +195,9 @@ func try_research(card: CardDefinition) -> bool:
 		return false
 	if civ.is_researching():
 		return false
+	# The command center can't research while it is spawning a villager (one progress bar at a time).
+	if hq != null and is_instance_valid(hq) and hq.is_producing():
+		return false
 	if not economy.spend(EILibrary.gear_research_cost(card.rarity)):
 		return false
 	return civ.start_research(card)
@@ -193,6 +205,9 @@ func try_research(card: CardDefinition) -> bool:
 
 func try_start_level_up() -> bool:
 	if not civ.can_start_level_up():
+		return false
+	# The command center can't advance the civ while it is spawning a villager (one progress bar).
+	if hq != null and is_instance_valid(hq) and hq.is_producing():
 		return false
 	var target: int = EILibrary.next_tier(civ.current_tier)
 	var cost: Dictionary = EILibrary.LEVEL_UP_COST.get(target, {})
