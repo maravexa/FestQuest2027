@@ -24,15 +24,25 @@ const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 ## auto-rotates — it starts facing the character and the player turns it themselves.
 const MANUAL_ROTATE_SPEED: float = 1.6
 
-## The three preview framings the scroll wheel cycles. Each entry parks the camera at a height `y`
-## (looking straight ahead, so that height is screen-centred) and a distance `z` from the model:
-## the whole body, a chest-up portrait, and a tight face/neck close-up. The model stands with its
-## feet near y ≈ -0.9 and head near y ≈ +0.9.
-const ZOOM_VIEWS: Array[Dictionary] = [
-	{"label": "Full Body", "y": 0.0,  "z": 3.4},
-	{"label": "Portrait",  "y": 0.45, "z": 1.5},
-	{"label": "Face",      "y": 0.72, "z": 0.85},
-]
+## Continuous preview zoom — no locked stops. The camera looks straight ahead (no tilt) and slides
+## between two framings as `_zoom` runs 0 → 1: full body (low, far) → a tight face/neck close-up
+## (high, near). The model stands with its feet near y ≈ -0.9 and head near y ≈ +0.9, so the height
+## climbs as we zoom in to keep the framing centred. The wheel nudges the target; `_process` eases
+## the camera toward it for a smooth zoom.
+const ZOOM_FAR: Dictionary = {"y": 0.0, "z": 3.4}     # full body (zoom = 0)
+const ZOOM_NEAR: Dictionary = {"y": 0.72, "z": 0.85}  # face close-up (zoom = 1)
+## How much one wheel notch moves the zoom target, and how fast the camera eases toward it.
+const ZOOM_STEP: float = 0.09
+const ZOOM_SMOOTH: float = 12.0
+
+## Click-drag head look-at. Dragging the preview moves a small target the head turns to face, so the
+## character "looks around"; releasing eases the gaze back to level — straight at the viewer, which
+## also corrects the idle's slightly-downward rest gaze. The target sits in front of the head at
+## LOOK_REST (model space) and the drag offsets it within ±LOOK_MAX.
+const LOOK_REST: Vector3 = Vector3(0.0, 0.9, 2.0)
+const LOOK_SENS: float = 0.004
+const LOOK_MAX: float = 1.0
+const LOOK_RETURN_SPEED: float = 8.0
 
 ## The currently highlighted roster index (not committed until "Select").
 var _index: int = 0
@@ -51,14 +61,19 @@ var _preview_viewport: SubViewport = null
 var _preview_camera: Camera3D = null
 var _preview_model: Node3D = null
 var _animator: HumanoidAnimator = null
-var _zoom_index: int = 0
+var _ik: HumanoidIK = null
+## Continuous zoom: current (animated) + wheel-set target (0 = full body, 1 = face close-up).
+var _zoom: float = 0.0
+var _zoom_target: float = 0.0
+## Head look-at: the draggable target node the head turns toward + its current offset from LOOK_REST.
+var _look_target: Node3D = null
+var _look_offset: Vector2 = Vector2.ZERO
 
 # ── Left-panel labels / dropdown ─────────────────────────────────────────────────────────────────
 var _name_label: Label = null
 var _index_label: Label = null
 var _desc_label: Label = null
 var _status_label: Label = null
-var _zoom_label: Label = null
 var _anim_dropdown: OptionButton = null
 ## The clip currently previewing in the dropdown — re-issued on animation_finished so one-shots loop.
 var _preview_clip: String = ""
@@ -94,11 +109,13 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	# No auto-turntable — the player rotates the model manually with Q / E (physical-key positions,
-	# so the binding is keyboard-layout independent). The view starts facing the character.
 	if _preview_model == null or not is_instance_valid(_preview_model):
 		return
-	# Don't spin the model while the player is typing a code into a colour picker's hex field.
+	_update_zoom(delta)
+	_update_look_return(delta)
+	# Manual turntable — the player rotates the model with Q / E (physical-key positions, so it's
+	# keyboard-layout independent). Skipped while typing a code into a colour picker's hex field so
+	# those keys don't also spin the model.
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	var turn: float = 0.0
@@ -108,6 +125,26 @@ func _process(delta: float) -> void:
 		turn -= 1.0
 	if turn != 0.0:
 		_preview_model.rotation.y += turn * MANUAL_ROTATE_SPEED * delta
+
+
+## Eases the camera toward the current zoom target each frame, for a smooth continuous zoom.
+func _update_zoom(delta: float) -> void:
+	if is_equal_approx(_zoom, _zoom_target):
+		return
+	_zoom = lerpf(_zoom, _zoom_target, clampf(ZOOM_SMOOTH * delta, 0.0, 1.0))
+	if absf(_zoom_target - _zoom) < 0.001:
+		_zoom = _zoom_target
+	_apply_zoom()
+
+
+## Eases the head gaze back to level once the drag is released (mouse button up).
+func _update_look_return(delta: float) -> void:
+	if _look_offset == Vector2.ZERO or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	_look_offset = _look_offset.lerp(Vector2.ZERO, clampf(LOOK_RETURN_SPEED * delta, 0.0, 1.0))
+	if _look_offset.length() < 0.001:
+		_look_offset = Vector2.ZERO
+	_apply_look()
 
 
 ## The index of the currently-saved character within the playable list (0 when not found).
@@ -277,12 +314,12 @@ func _build_left_panel() -> Control:
 	_status_label.add_theme_color_override("font_color", Color(0.9, 0.6, 0.3))
 	col.add_child(_status_label)
 
-	_zoom_label = Label.new()
-	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_zoom_label.add_theme_font_size_override("font_size", 13)
-	_zoom_label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
-	col.add_child(_zoom_label)
-	_refresh_zoom_label()
+	var hint: Label = Label.new()
+	hint.text = "Scroll to zoom · drag to look around · Q / E to rotate"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	col.add_child(hint)
 
 	# The animations dropdown — every clip the character's rig can play.
 	var anim_row: HBoxContainer = HBoxContainer.new()
@@ -565,6 +602,7 @@ func _rebuild_preview() -> void:
 	_apply_preview_cosmetics()
 	_apply_preview_loadout()
 	_populate_animations()
+	_setup_head_look()
 
 
 ## Re-applies the working cosmetics to the (already built) preview model — no rebuild, so cosmetic
@@ -585,6 +623,34 @@ func _apply_preview_tint() -> void:
 func _apply_preview_loadout() -> void:
 	if _preview_model != null and is_instance_valid(_preview_model):
 		PlayerAvatar.apply_loadout(_preview_model, _working_loadout)
+
+
+## Attaches head look-at IK to the freshly-built rig plus a small target the head turns toward, so a
+## left-drag on the preview makes the character look around (and the default level gaze corrects the
+## idle's slight downward tilt). No-op on a body with no skeleton (the procedural placeholder). The
+## old IK/target are freed with the previous preview model, so this just rewires for the new one.
+func _setup_head_look() -> void:
+	_ik = null
+	_look_target = null
+	_look_offset = Vector2.ZERO
+	if _animator == null:
+		return
+	var skel: Skeleton3D = _animator.get_skeleton()
+	if skel == null:
+		return
+	_look_target = Node3D.new()
+	_look_target.name = "LookTarget"
+	_look_target.position = LOOK_REST
+	_preview_model.add_child(_look_target)
+	_ik = HumanoidIK.attach(skel, _look_target)
+	if _ik != null:
+		_ik.set_look_enabled(true)
+
+
+## Positions the head's look target from the current drag offset (no-op without a target).
+func _apply_look() -> void:
+	if _look_target != null and is_instance_valid(_look_target):
+		_look_target.position = LOOK_REST + Vector3(_look_offset.x, _look_offset.y, 0.0)
 
 
 ## Repopulates the animations dropdown from the current character's rig and starts it on Idle. Disabled
@@ -832,42 +898,32 @@ func _cycle_id(list: Array[Dictionary], current: StringName, dir: int) -> String
 	return list[idx]["id"]
 
 
-# ── Preview framing (scroll to zoom) ─────────────────────────────────────────────────────────────
+# ── Preview framing & head look-at ───────────────────────────────────────────────────────────────
 
-## Scroll wheel over the preview steps through the framings: wheel up zooms IN (toward the Face
-## close-up), wheel down zooms OUT (toward Full Body). Clamped at the ends.
+## Mouse over the preview: the wheel nudges the continuous zoom target (eased to it in _process), and
+## a left-drag turns the character's head to look around (eased back to level on release).
 func _on_preview_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_step_zoom(1)
+			_zoom_target = clampf(_zoom_target + ZOOM_STEP, 0.0, 1.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_step_zoom(-1)
+			_zoom_target = clampf(_zoom_target - ZOOM_STEP, 0.0, 1.0)
+	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		# Drag the head to look around: right/up drag moves the gaze right/up so the head follows the
+		# cursor. Clamped to ±LOOK_MAX; eased back to centre in _process once the button is released.
+		_look_offset.x = clampf(_look_offset.x + event.relative.x * LOOK_SENS, -LOOK_MAX, LOOK_MAX)
+		_look_offset.y = clampf(_look_offset.y - event.relative.y * LOOK_SENS, -LOOK_MAX, LOOK_MAX)
+		_apply_look()
 
 
-## Moves the framing by `dir` (+1 = closer, -1 = wider), clamped to the ZOOM_VIEWS range, then re-parks
-## the camera and updates the caption. No-op at the ends.
-func _step_zoom(dir: int) -> void:
-	var next: int = clampi(_zoom_index + dir, 0, ZOOM_VIEWS.size() - 1)
-	if next == _zoom_index:
-		return
-	_zoom_index = next
-	_apply_zoom()
-	_refresh_zoom_label()
-
-
-## Parks the preview camera at the current framing's height + distance. Looks straight ahead (no
-## tilt), so the framing's `y` height is screen-centred on the model.
+## Parks the preview camera at the current (continuous) zoom: interpolates height + distance between
+## the full-body and face framings, looking straight ahead so the framing stays screen-centred.
 func _apply_zoom() -> void:
 	if _preview_camera == null:
 		return
-	var view: Dictionary = ZOOM_VIEWS[_zoom_index]
-	_preview_camera.position = Vector3(0.0, float(view["y"]), float(view["z"]))
-
-
-## Updates the framing caption to the current zoom level.
-func _refresh_zoom_label() -> void:
-	if _zoom_label != null:
-		_zoom_label.text = "View: %s · scroll to zoom · Q / E to rotate" % str(ZOOM_VIEWS[_zoom_index]["label"])
+	var y: float = lerpf(float(ZOOM_FAR["y"]), float(ZOOM_NEAR["y"]), _zoom)
+	var z: float = lerpf(float(ZOOM_FAR["z"]), float(ZOOM_NEAR["z"]), _zoom)
+	_preview_camera.position = Vector3(0.0, y, z)
 
 
 # ── Navigation ───────────────────────────────────────────────────────────────────────────────────

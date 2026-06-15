@@ -219,8 +219,11 @@ screen is **split into two equal panels**:
 
 - **Left — the preview.** A **3D preview** (a SubViewport, same pattern as the inventory loadout
   preview) that **starts facing the character** — no auto-turntable; the player rotates the model
-  manually with **Q / E** and reframes by **scrolling the mouse wheel over the preview** (Full Body →
-  Portrait → Face). The character name sits above it with ◀ / ▶ to switch between the playable
+  manually with **Q / E**, **scrolls to zoom smoothly** (a continuous full-body↔face zoom eased in
+  `_process`, no locked stops), and **left-drags to make the character look around** (a `HumanoidIK`
+  head look-at follows a draggable target; the gaze eases back to level on release, which also
+  corrects the idle's slightly-downward rest gaze). The character name sits above it with ◀ / ▶ to
+  switch between the playable
   characters (the two Universal Base characters), and a **small "Animation" dropdown** sits beneath
   it listing **every clip the character's rig can play** (its own + the merged Universal Animation
   Library packs); picking one previews it on the model via `HumanoidAnimator.play_named`, with

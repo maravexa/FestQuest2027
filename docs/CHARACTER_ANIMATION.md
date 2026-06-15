@@ -216,14 +216,18 @@ opt-in):
 
 - **Head look-at** — `LookAtModifier3D` (Godot 4.4+) bound to the `Head` bone, follows a target
   `Node3D` (camera focus, NPC, aim point). Cheap; the natural first one to turn on. Guarded so it
-  no-ops on engine builds without the class.
+  no-ops on engine builds without the class. **The Character Creator is the first live consumer:** it
+  `HumanoidIK.attach`es to the preview rig, enables head look-at, and **drives the target from a
+  click-drag** so the character looks around (the default level gaze also corrects the idle's slight
+  downward tilt). See `docs/FESTQUEST_2027.md` → "Character selection".
 - **Foot placement** — per-foot `SkeletonIK3D` (thigh→foot) with a downward ray that plants the foot
   on slopes/steps. Heavier; reserve for the hero/player.
 
 Enable on the player via `PlayerController.set_ik_enabled(head, foot)` (e.g. wire to a future pause
 Video toggle). Both resolve bones by name with candidates, so they work on other rigs too. **This is
 scaffolding:** the wiring and bone resolution are complete; the per-rig fine-tune (look angle limits,
-knee magnet poles, foot offset) wants an editor pass once a Godot binary is available.
+the head bone's forward axis, knee magnet poles, foot offset) wants an editor pass once a Godot binary
+is available — so if the Character Creator's gaze reads slightly off, that forward-axis is the knob.
 
 ---
 
@@ -268,8 +272,9 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Crouch (Ctrl) / swim / mount → corresponding clips (or graceful fallback) play.
 - [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
 - [ ] Character Creator is **two equal panels**: left preview starts facing the character (front, not
-  back), idles, rotates with Q/E, and **scrolling over the preview** cycles Full Body → Portrait →
-  Face. (Inventory loadout preview: same Q/E manual rotation + scroll-zoom when hovering it.)
+  back), idles, rotates with Q/E, **scrolls to zoom smoothly** (continuous full-body↔face, no locked
+  stops), and **left-drag turns the head to look around** (eases back to a level gaze on release).
+  (Inventory loadout preview: same Q/E manual rotation + scroll-zoom when hovering it.)
 - [ ] Left-panel **Animation dropdown** lists the rig's clips; picking one plays it on the preview
   (and one-shots loop). Right-panel **Appearance / Clothing** tabs switch cleanly.
 - [ ] Equip each piece on a Universal Base character → sword/bow at the right hand, shield at the
