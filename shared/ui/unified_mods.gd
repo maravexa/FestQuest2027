@@ -34,6 +34,10 @@ var _roster_title: String = "ROSTER"
 var _roster_seasons: Array = [Constants.Season.S25]
 var _roster_configured: bool = false
 
+## Which mini-game hosts this Mods screen — forwarded to its top bar so the Dev Console it opens
+## filters cheats per game (see DevCheats). Set by the host before add_child(); defaults to I&M.
+var game_context: int = DevCheats.Game.ICONS_MINIONS
+
 ## Configures the top bar (SHOP / DECK) for the host mini-game's roster. Call before add_child().
 func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
 	_roster_get = get_cb
@@ -124,6 +128,7 @@ func _build_ui() -> void:
 	var bar := ProfileBar.new()
 	if _roster_configured:
 		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons)
+	bar.game_context = game_context
 	add_child(bar)
 
 

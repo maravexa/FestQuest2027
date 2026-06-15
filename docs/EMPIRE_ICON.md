@@ -330,7 +330,7 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   resource name.
 - **1–8** arm god abilities. **Build menu** (HUD) arms building placement.
 - Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig).
-- **Esc** (or the **✕** in the top bar) opens the in-match **pause menu** (Resume / Exit Skirmish) —
+- **Esc** (or the **Exit (X)** on the shared combat-log top bar) opens the in-match **pause menu** (Resume / Exit Skirmish) —
   that menu IS the quit confirm prompt, so neither route quits the match outright. Esc first cancels
   an armed tool / closes an open popup. It works whether the match is launched **standalone** from the
   title screen (`EIMainController._unhandled_input` routes it, since there is no CyberGIRL host) or
@@ -339,6 +339,10 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 
 ## HUD & on-map feedback
 
+- **Top bar + combat log.** The shared `CombatLogController` (`shared/ui/combat_log_controller.gd`) runs
+  across the very top in **ELAPSED** time mode — `[mm:ss]`-stamped event lines (status flashes, match
+  result), chat + the Empire-Icon-filtered DevCheats console, and the **Exit (X)** that routes through
+  `handle_back()` to the pause/quit prompt. The resource readout sits on its own strip just below it.
 - **Bottom command bar.** A single **thick bar** spans the bottom of the screen and holds all the
   bottom-row buttons, left → right: the **IDLE finder in the far-left corner**, the **building buttons**
   just right of it, and the **god-ability buttons in the far-right corner**. There is **no Research

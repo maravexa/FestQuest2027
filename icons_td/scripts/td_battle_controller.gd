@@ -10,6 +10,9 @@ extends PanelContainer
 
 signal match_finished(level_id: StringName, won: bool, stars: int)
 
+## Height of the shared combat-log top bar; the status strip sits just below it.
+const COMBAT_LOG_BAR_HEIGHT: float = 34.0
+
 var _level: Dictionary = {}
 var _deck: Array[CardDefinition] = []
 var _engine: TDEngine = null
@@ -25,6 +28,10 @@ var _palette: HBoxContainer = null
 var _palette_buttons: Array[Button] = []
 var _selected_index: int = -1
 var _overlay: Control = null
+## Shared in-match top bar + combat log (elapsed-time stamps, exit button, chat + DevCheats console).
+var _combat_log: CombatLogController = null
+## Confirmation popup shown before the top-bar Exit / FORFEIT abandons the level.
+var _quit_confirm: StyledConfirmDialog = null
 
 func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
 	_level = level
@@ -35,6 +42,8 @@ func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
 	_palette_buttons.clear()
 	_selected_index = -1
 	_overlay = null
+	_combat_log = null
+	_quit_confirm = null
 
 	_engine = TDEngine.new()
 	_engine.setup(level)
@@ -48,6 +57,8 @@ func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
 	_build_hud()
 	_connect_engine()
 	_refresh_labels()
+	if _combat_log != null:
+		_combat_log.add_event("Match started — build your towers, then Start Wave.", "normal", "match")
 
 # ---------------------------------------------------------------------------
 # HUD
@@ -59,11 +70,32 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE  # middle passes clicks to the field
 	add_child(hud)
 
-	# --- Top status strip (explicit height: parent hud is a plain Control, not a container) ---
+	# --- Shared top bar + combat log, pinned across the very top. Stamps lines by elapsed match time
+	# and runs the IconsTD-filtered DevCheats console; its Exit (X) asks before abandoning the level. ---
+	_combat_log = CombatLogController.new()
+	_combat_log.time_mode = CombatLogController.TimeMode.ELAPSED
+	_combat_log.game_context = DevCheats.Game.ICONS_TD
+	_combat_log.anchor_left = 0.0
+	_combat_log.anchor_right = 1.0
+	_combat_log.anchor_top = 0.0
+	_combat_log.anchor_bottom = 0.0
+	_combat_log.offset_left = 0.0
+	_combat_log.offset_right = 0.0
+	_combat_log.offset_top = 0.0
+	_combat_log.offset_bottom = COMBAT_LOG_BAR_HEIGHT
+	_combat_log.exit_requested.connect(_on_exit_requested)
+	_combat_log.command_submitted.connect(_on_combat_log_command)
+	hud.add_child(_combat_log)
+	# Attach the expandable log panel to the plain-Control HUD (NOT self — this controller is a
+	# PanelContainer, which would force-fit the panel full-screen and ignore its top anchor).
+	_combat_log.attach_overlay(hud, COMBAT_LOG_BAR_HEIGHT)
+
+	# --- Top status strip (explicit height: parent hud is a plain Control, not a container), tucked
+	# just below the combat-log bar. ---
 	var top: PanelContainer = PanelContainer.new()
 	top.anchor_right = 1.0
-	top.offset_top = 0.0
-	top.offset_bottom = 76.0
+	top.offset_top = COMBAT_LOG_BAR_HEIGHT + 4.0
+	top.offset_bottom = COMBAT_LOG_BAR_HEIGHT + 4.0 + 76.0
 	top.mouse_filter = Control.MOUSE_FILTER_STOP
 	top.add_theme_stylebox_override("panel", _strip_style())
 	hud.add_child(top)
@@ -212,12 +244,19 @@ func _update_palette_affordability() -> void:
 func _on_status(text: String) -> void:
 	if _message_label != null:
 		_message_label.text = text
+	# Mirror every engine status line into the combat log so the match has a timestamped event trail.
+	if _combat_log != null and not text.strip_edges().is_empty():
+		_combat_log.add_event(text, "combat", "status")
 
 func _on_board_changed() -> void:
 	_refresh_labels()
 
 func _on_start_wave() -> void:
 	_engine.start_next_wave()
+	if _combat_log != null:
+		var total: int = _engine.total_waves()
+		var shown: int = clampi(_engine.wave_index + 1, 0, total)
+		_combat_log.add_event("Wave %d / %d sent" % [shown, total], "combat", "wave")
 
 func _on_toggle_speed() -> void:
 	if _field.time_scale >= 2.0:
@@ -228,16 +267,49 @@ func _on_toggle_speed() -> void:
 		_speed_btn.text = "2x"
 
 func _on_forfeit() -> void:
-	match_finished.emit(_level["id"], false, 0)
+	_confirm_quit()
+
+# ---------------------------------------------------------------------------
+# Exit / forfeit — the top-bar Exit (X) and the FORFEIT button both confirm first
+# ---------------------------------------------------------------------------
+
+## The combat-log Exit (X). Once the end-of-match overlay is up there is nothing to forfeit, so it
+## leaves straight away with the decided result; otherwise it asks before abandoning the level.
+func _on_exit_requested() -> void:
+	if _overlay != null:
+		var won: bool = _engine != null and _engine.won
+		match_finished.emit(_level["id"], won, _engine.compute_stars() if won else 0)
+		return
+	_confirm_quit()
+
+## Pops the shared confirm dialog; confirming forfeits the level (a loss, zero stars).
+func _confirm_quit() -> void:
+	if _quit_confirm == null:
+		_quit_confirm = StyledConfirmDialog.new()
+		_quit_confirm.setup("Forfeit Level", "Are you sure you want to leave?\nYou'll forfeit this level.", "Forfeit", "Keep Playing")
+		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_level["id"], false, 0))
+		add_child(_quit_confirm)
+	_quit_confirm.popup()
+
+## The combat log already ran any shared DevCheats cheat and /clear itself; IconsTD has no extra
+## commands, so anything emitted here is an unknown command.
+func _on_combat_log_command(command: String) -> void:
+	if _combat_log != null:
+		_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
 
 # ---------------------------------------------------------------------------
 # End of match
 # ---------------------------------------------------------------------------
 
 func _on_level_won() -> void:
+	if _combat_log != null:
+		_combat_log.add_event("VICTORY — level cleared!", "keywords", "result")
 	_show_overlay(true, _engine.compute_stars())
 
 func _on_level_lost() -> void:
+	if _combat_log != null:
+		_combat_log.add_event("DEFEAT — the base fell.", "error", "result")
 	_show_overlay(false, 0)
 
 func _show_overlay(won: bool, stars: int) -> void:

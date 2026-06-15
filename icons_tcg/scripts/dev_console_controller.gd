@@ -11,16 +11,18 @@
 ##     every print(), push_warning(), push_error(), and engine message. It seeds from the file's
 ##     current contents, then polls on a Timer and appends each newly written line live.
 ##
-## Commands (case-insensitive):
-##   ilovemoney <amount>   — add <amount> doubloons (copper units) to the purse
-##   unlock <tier>         — unlock a Campaign bounty tier: odd | rare | exotic | tournament
-##   cardcollector         — add 5 copies of every card to the collection (unlocks all cards)
-##   achieve <all|name>    — unlock every achievement, or the one with the given id (e.g. first_blood)
-##   opensesame            — unlock everything: all Season 25 bounty tiers, the whole Season 26
-##                           bounty board, 5 copies of every card, 1,000,000 doubloons, the default
-##                           decks added to your decks, every achievement, and every profile banner
-##   help                  — list the available commands
-##   clear                 — clear the output log
+## Commands are slash-prefixed (so the convention matches the in-match combat-log console) and are
+## filtered by which mini-game opened this console (see `game_context` / DevCheats):
+##   /ilovemoney <amount>  — add <amount> doubloons (copper units) to the purse        [all games]
+##   /help                 — list the available commands                               [all games]
+##   /clear                — clear the output log                                      [all games]
+##   /unlock <tier>        — unlock a Campaign bounty tier: odd | rare | exotic | tournament  [I&M]
+##   /cardcollector        — add 5 copies of every card to the collection (unlocks all cards)  [I&M]
+##   /achieve <all|name>   — unlock every achievement, or the one with the given id            [I&M]
+##   /opensesame           — unlock everything (tiers, cards, doubloons, decks, achievements,
+##                           banners)                                                          [I&M]
+## The actual cheats live in DevCheats (shared) so this console and the combat-log console share one
+## registry; this screen only renders DevCheats' output lines and owns `/clear`.
 ##
 ## Opened as an overlay child of a ProfileBar; it emits back_requested (and consumes ui_cancel
 ## itself, like the Player Profile screen) so closing it never bubbles up to pop the TCG layer.
@@ -29,22 +31,9 @@ extends PanelContainer
 
 signal back_requested
 
-## Copies of each card granted by `cardcollector` (and by `opensesame`).
-const CARD_COLLECTOR_COPIES: int = 5
-
-## Doubloons (copper units) handed out by `opensesame`.
-const OPENSESAME_DOUBLOONS: int = 1000000
-
-## Source tag recorded against cards/currency granted from the console.
-const SOURCE: String = "dev_console"
-
-## Campaign tiers `unlock` accepts. "common" is always unlocked, so it is not a target here.
-const UNLOCKABLE_TIERS: PackedStringArray = ["odd", "rare", "exotic", "tournament"]
-
-## Directory of default decks `opensesame` copies into the player's saved decks. The Exotic group
-## holds one of each themed deck; its Tournament twin carries the same names, so this one folder
-## grants every unique default deck exactly once.
-const DEFAULT_DECKS_DIR: String = "res://shared/data/decks/exotic/"
+## Which mini-game opened this console (set by the ProfileBar before add_child) — forwarded to
+## DevCheats so the cheat set is filtered to that game. Defaults to Icons & Minions.
+var game_context: int = DevCheats.Game.ICONS_MINIONS
 
 ## Panel accent colours: the Dev Console reads green, the Log Viewer orange.
 const DEV_GREEN: Color = Color("#5CE65C")
@@ -93,23 +82,6 @@ var _pages: Array[Control] = []
 var _active_page: int = 0
 ## True while a page slide tween is running, to swallow further Q/E until it settles.
 var _page_sliding: bool = false
-
-## Reaches StatsMgr through the scene tree rather than its global autoload identifier — see
-## TCGMainController::_stats for the cyclic-dependency rationale. The /root/ lookup resolves at
-## runtime; StatsMgr is always registered by the time this console is on screen.
-func _stats() -> Node:
-	return get_node("/root/StatsMgr")
-
-## Reaches AchievementMgr through the scene tree, like _stats() — resolved at runtime, always
-## registered by the time this console is on screen. Used by the `achieve` command.
-func _achievements() -> Node:
-	return get_node("/root/AchievementMgr")
-
-## Reaches ProfileMgr through the scene tree, like _stats() — resolved at runtime, always
-## registered by the time this console is on screen. Used by the `opensesame` command to unlock
-## every banner.
-func _profile() -> Node:
-	return get_node("/root/ProfileMgr")
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -228,7 +200,7 @@ func _build_console_page() -> Control:
 
 	_input = LineEdit.new()
 	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_input.placeholder_text = "type a command and press Enter (try: help)"
+	_input.placeholder_text = "type a command and press Enter (try: /help)"
 	_input.caret_blink = true
 	_input.add_theme_font_override("font", _mono_font())
 	_input.add_theme_font_size_override("font_size", 24)
@@ -457,145 +429,46 @@ func _on_command_submitted(text: String) -> void:
 	# text_submitted is undone as the LineEdit finishes processing the Enter this same frame.
 	_input.call_deferred("grab_focus")
 
-func _run_command(line: String) -> void:
-	var parts: PackedStringArray = line.split(" ", false)
-	var command: String = parts[0].to_lower()
-	var args: PackedStringArray = parts.slice(1)
-	match command:
-		"ilovemoney":
-			_cmd_ilovemoney(args)
-		"unlock":
-			_cmd_unlock(args)
-		"cardcollector":
-			_cmd_cardcollector()
-		"achieve":
-			_cmd_achieve(args)
-		"opensesame":
-			_cmd_opensesame()
-		"help":
-			_cmd_help()
-		"clear":
-			_output.clear()
-		_:
-			_error("unknown command '%s'. Type 'help' for the command list." % command)
-
-## ilovemoney <amount> — add <amount> doubloons (in copper units) to the purse.
-func _cmd_ilovemoney(args: PackedStringArray) -> void:
-	if args.is_empty():
-		_error("usage: ilovemoney <amount>")
+## Runs one slash-prefixed command. `/clear` is this screen's own action (wipe the terminal); every
+## other cheat is delegated to the shared DevCheats registry, filtered by this console's game_context,
+## and its output lines are printed back. A bare (non-slash) word is rejected with a nudge so the
+## slash convention is consistent with the in-match combat-log console.
+func _run_command(raw: String) -> void:
+	if not raw.begins_with("/"):
+		_error("dev commands start with '/'. Try /help.")
 		return
-	if not args[0].is_valid_int():
-		_error("'%s' is not a whole number." % args[0])
+	var body: String = raw.substr(1).strip_edges()
+	var command: String = body.split(" ", false)[0].to_lower() if not body.is_empty() else ""
+	if command == "clear":
+		_output.clear()
 		return
-	var amount: int = args[0].to_int()
-	CurrencyMgr.add_doubloons(amount)
-	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	_success("added %d doubloons. Balance: %d (%dg %ds %dc)." % [
-		amount, CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]
-	])
+	for entry: Dictionary in DevCheats.run(raw, game_context, _EXTRA_HELP):
+		_print_line(entry)
 
-## unlock <tier> — unlock a Campaign bounty tier (odd | rare | exotic | tournament).
-func _cmd_unlock(args: PackedStringArray) -> void:
-	if args.is_empty():
-		_error("usage: unlock <%s>" % " | ".join(UNLOCKABLE_TIERS))
-		return
-	var tier: String = args[0].to_lower()
-	if tier not in UNLOCKABLE_TIERS:
-		_error("'%s' is not an unlockable tier. Choose: %s." % [tier, ", ".join(UNLOCKABLE_TIERS)])
-		return
-	_stats().unlock_campaign_tier(tier)
-	_success("unlocked the %s Campaign bounty tier." % tier.capitalize())
-
-## cardcollector — add 5 copies of every card to the collection, unlocking all cards.
-func _cmd_cardcollector() -> void:
-	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
-	_success("unlocked all cards: granted %d copies each of %d cards." % [CARD_COLLECTOR_COPIES, granted])
-
-## achieve <all | name> — unlock every achievement, or the single achievement with the given id
-## (e.g. `achieve first_blood`). Force-unlocks regardless of whether the condition is met, sliding
-## up the same unlock popup the earned-in-play achievements do.
-func _cmd_achieve(args: PackedStringArray) -> void:
-	if args.is_empty():
-		_error("usage: achieve <all | achievement_name>")
-		return
-	var mgr: Node = _achievements()
-	var target: String = args[0].to_lower()
-	if target == "all":
-		var count: int = mgr.unlock_all()
-		if count > 0:
-			_success("unlocked %d achievement%s." % [count, "" if count == 1 else "s"])
-		else:
-			_success("every achievement was already unlocked.")
-		return
-	var id: StringName = StringName(target)
-	if mgr.force_unlock(id):
-		_success("unlocked the '%s' achievement." % target)
-	elif mgr.has_achievement(id):
-		_error("the '%s' achievement is already unlocked." % target)
-	else:
-		_error("'%s' is not a known achievement id (e.g. first_blood). Type 'help' for usage." % target)
-
-## opensesame — unlock everything: every Season 25 Campaign bounty tier AND the whole Season 26
-## bounty board (all five S26 tiers), 5 copies of every card, 1,000,000 doubloons, the default decks
-## added to the player's saved decks, every achievement, and every profile banner. A one-shot "give
-## me the whole game" cheat. Tiers are unlocked first so the rarity banners and shop-card unlocks ride
-## along; the achievement, banner, and shop-card unlocks each slide up their own notification popups.
-func _cmd_opensesame() -> void:
-	for tier: String in UNLOCKABLE_TIERS:
-		_stats().unlock_campaign_tier(tier)
-	# Unlock the entire Season 26 bounty board (all five tiers). S26 has no win-based unlock track —
-	# this cheat is its only unlock path — so flipping the one flag opens every S26 poster at once.
-	_stats().unlock_s26_campaign()
-	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
-	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
-	var decks_added: int = _grant_default_decks()
-	var achievements_unlocked: int = _achievements().unlock_all()
-	var banners_unlocked: int = _profile().unlock_all_banners()
-	# Announce the shop cards the just-unlocked rarities opened for purchase.
-	_stats().check_shop_card_unlocks()
-	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	_success("unlocked everything: all S25 + S26 Campaign tiers, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
-		CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
-		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]
-	])
-
-## Copies every default deck (the Exotic group) into the player's saved decks so opensesame yields
-## a ready-to-play deck list. Each deck is duplicated before being handed to DeckMgr — never the
-## shared on-disk resource — and DeckMgr replaces any saved deck of the same name. Returns the
-## number of decks added.
-func _grant_default_decks() -> int:
-	var added: int = 0
-	for fname: String in DirAccess.get_files_at(DEFAULT_DECKS_DIR):
-		if not fname.ends_with(".tres"):
-			continue
-		var deck: DeckDefinition = load(DEFAULT_DECKS_DIR + fname) as DeckDefinition
-		if deck == null:
-			continue
-		var copy: DeckDefinition = DeckDefinition.new()
-		copy.deck_name = deck.deck_name
-		copy.card_ids = deck.card_ids.duplicate()
-		DeckMgr.save_deck(copy)
-		added += 1
-	return added
-
-func _cmd_help() -> void:
-	_echo("[color=#9AD8FF]Available commands:[/color]")
-	_echo("  [color=#FFD24A]ilovemoney[/color] <amount>   add <amount> doubloons to the purse")
-	_echo("  [color=#FFD24A]unlock[/color] <tier>         unlock a Campaign tier: odd | rare | exotic | tournament")
-	_echo("  [color=#FFD24A]cardcollector[/color]         add 5 copies of every card (unlock all cards)")
-	_echo("  [color=#FFD24A]achieve[/color] <all | name>  unlock all achievements, or one by id (e.g. first_blood)")
-	_echo("  [color=#FFD24A]opensesame[/color]            unlock everything (tiers, cards, doubloons, decks, achievements, banners)")
-	_echo("  [color=#FFD24A]help[/color]                  show this list")
-	_echo("  [color=#FFD24A]clear[/color]                 clear the console")
+## Host-only commands DevCheats doesn't own, advertised in its /help output (every game has /clear).
+const _EXTRA_HELP: Array = ["  /clear                 clear the console"]
 
 # ---------------------------------------------------------------------------
 # Output helpers
 # ---------------------------------------------------------------------------
 
 func _print_welcome() -> void:
-	_echo("[color=#5CE65C]FestQuest 2027 — Dev Console[/color]")
-	_echo("Type [color=#FFD24A]help[/color] for the command list. Press [color=#FFD24A]E[/color] for the Log Viewer.")
+	_echo("[color=#5CE65C]FestQuest 2027 — Dev Console — %s[/color]" % DevCheats.GAME_NAMES.get(game_context, "?"))
+	_echo("Type [color=#FFD24A]/help[/color] for the command list. Press [color=#FFD24A]E[/color] for the Log Viewer.")
 	_echo("")
+
+## Renders one DevCheats output line ({text, level}) in this terminal's colours.
+func _print_line(entry: Dictionary) -> void:
+	var text: String = entry.get("text", "")
+	match entry.get("level", "info"):
+		"ok":
+			_success(text)
+		"error":
+			_error(text)
+		"head":
+			_echo("[color=#9AD8FF]%s[/color]" % text)
+		_:
+			_echo(text)
 
 func _echo(bbcode: String) -> void:
 	_output.append_text(bbcode + "\n")

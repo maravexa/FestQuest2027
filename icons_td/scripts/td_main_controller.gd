@@ -49,6 +49,7 @@ func _make_profile_bar() -> ProfileBar:
 		IconsTDSaveManager.DECK_SIZE,
 		"TOWER ROSTER",
 		season_filter)
+	bar.game_context = DevCheats.Game.ICONS_TD
 	return bar
 
 func _setup_styling() -> void:
@@ -167,6 +168,7 @@ func _show_mods() -> void:
 		IconsTDSaveManager.DECK_SIZE,
 		"TOWER ROSTER",
 		season_filter)
+	mods.game_context = DevCheats.Game.ICONS_TD
 	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)

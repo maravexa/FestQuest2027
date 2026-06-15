@@ -206,9 +206,13 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", 0)
 	margin.add_child(vbox)
 
-	# Combat log — top bar always visible; log panel is an overlay (not in vbox)
+	# Combat log — top bar always visible; log panel is an overlay (not in vbox). Icons & Minions
+	# stamps lines by turn/phase (the default time_mode) and adds the in-match /sandbox dev command on
+	# top of the shared DevCheats cheats.
 	_combat_log = CombatLogController.new()
 	_combat_log.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_combat_log.game_context = DevCheats.Game.ICONS_MINIONS
+	_combat_log.extra_command_help = ["  /sandbox               toggle in-match Sandbox tools (Dev Tools)"]
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	_combat_log.command_submitted.connect(_on_dev_command)
 	vbox.add_child(_combat_log)
@@ -2969,11 +2973,15 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 # Sandbox dev mode — command dispatch (the tools themselves live in BattleSandboxController)
 # ---------------------------------------------------------------------------
 
-## Dispatches a dev-console command typed into the combat log. Unknown commands are echoed back as a
-## warning so a developer sees the input was received.
+## Dispatches a host-specific dev command from the combat log. The combat log has already run any
+## shared DevCheats cheat (and /clear) itself and only emits commands it/DevCheats don't own, so the
+## only one Icons & Minions handles here is /sandbox (the in-match debug tools). Anything else is a
+## typo — echoed back as a warning so the developer sees the input was received.
 func _on_dev_command(command: String) -> void:
-	match command.strip_edges().to_lower():
+	var base: String = command.strip_edges().to_lower()
+	var first: String = base.split(" ", false)[0] if not base.is_empty() else ""
+	match first:
 		"sandbox":
 			_sandbox.toggle_sandbox_mode()
 		_:
-			_combat_log.add_event("DEBUG: unknown command \"%s\"" % command, "warning", "debug")
+			_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")

@@ -24,6 +24,7 @@ func _ready() -> void:
 		IconsTDSaveManager.DECK_SIZE,
 		"TOWER ROSTER",
 		[Constants.Season.S25])
+	_profile_bar.game_context = DevCheats.Game.ICONS_TD
 	add_child(_profile_bar)
 
 func _build_ui() -> void:
