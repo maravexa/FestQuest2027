@@ -27,6 +27,12 @@ func set_progress(frac: float) -> void:
 		_mat.set_shader_parameter("progress", clampf(frac, 0.0, 1.0))
 
 
+## Recolor the filled arc (e.g. cyan for unit production vs the farm's green harvest timer).
+func set_fill_color(color: Color) -> void:
+	if _mat != null:
+		_mat.set_shader_parameter("fill_color", color)
+
+
 func set_visible_bar(v: bool) -> void:
 	visible = v
 

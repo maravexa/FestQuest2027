@@ -51,6 +51,11 @@ func clear() -> void:
 	selected.clear()
 
 
+## Replace the selection with a single unit (used by the Idle Villager button to jump-select).
+func select_only(unit) -> void:
+	_set_selection([unit] if unit != null else [])
+
+
 func _set_selection(units: Array) -> void:
 	clear()
 	for u in units:

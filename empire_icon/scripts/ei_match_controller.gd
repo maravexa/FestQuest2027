@@ -32,8 +32,14 @@ var _res_labels: Dictionary = {}   # EILibrary.ResourceKind → Label
 var _pop_label: Label = null
 var _tier_label: Label = null
 var _research_btn: Button = null
-var _levelup_btn: Button = null
+var _levelup_btn: Button = null  # null now — Level Up lives in the command-center popup, not the HUD
 var _villager_btn: Button = null
+## Idle Villager button (bottom-left): shows the live idle count; click jumps camera+selection to one.
+var _idle_btn: Button = null
+var _idle_cycle: int = 0
+## Command-center popup's Level Up control (refreshed live while the popup is open).
+var _cc_levelup_btn: Button = null
+var _cc_levelup_cost: Label = null
 var _ability_btns: Array[Button] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
@@ -63,6 +69,9 @@ var _ended_won: bool = false
 ## The in-match pause menu (Resume / Exit Skirmish), shown on ESC. Non-null while paused.
 var _pause_overlay: Control = null
 var _hud_dirty_t: float = 0.0
+## The loading veil shown while the world streams in; exit is blocked while _building is true.
+var _loading_veil: EILoadingVeil = null
+var _building: bool = false
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +128,16 @@ func setup(cfg: Dictionary) -> void:
 	_vp.add_child(_rig)
 
 	_world.match_over.connect(_on_match_over)
-	_world.build_match(
+
+	# Build the world behind a loading veil. The world's resource scatter is planned on a background
+	# thread and instantiated across frames, so the veil's spinner animates instead of freezing.
+	# Exit is blocked (handle_back is a no-op) while _building, so the world can't be torn down
+	# out from under the still-running build.
+	_building = true
+	_loading_veil = EILoadingVeil.new()
+	add_child(_loading_veil)
+	await _loading_veil.fade_in()
+	await _world.build_match(
 		map,
 		int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)),
 		int(cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION)),
@@ -133,6 +151,13 @@ func setup(cfg: Dictionary) -> void:
 	if hq != null:
 		_rig.set_focus(hq.global_position)
 	_refresh_hud()
+
+	# Keep _building true through the reveal so the match can't be exited (and freed) mid fade-out,
+	# which would resume this coroutine on a freed node. Cleared once the veil is gone.
+	await _loading_veil.fade_out()
+	_loading_veil.queue_free()
+	_loading_veil = null
+	_building = false
 
 
 # ---------------------------------------------------------------------------
@@ -176,8 +201,12 @@ func _build_hud() -> void:
 	# still come from the command center (this button), research + level-up stay civ-wide.
 	_research_btn = _add_cost_button(cmd, "Research", Callable(self, "_current_research_cost"))
 	_research_btn.pressed.connect(_on_research_pressed)
-	_levelup_btn = _add_cost_button(cmd, "Level Up", Callable(self, "_current_levelup_cost"))
-	_levelup_btn.pressed.connect(func(): _world.player_state().try_start_level_up(); _refresh_hud())
+	# Level Up moved into the command-center popup (click the CC) — it's no longer on the main HUD.
+	# Idle Villager finder: a button showing the live idle-villager count; pressing it jumps the
+	# camera + selection to the nearest idle villager so you can put it back to work.
+	_idle_btn = _make_button("Idle Villagers: 0")
+	_idle_btn.pressed.connect(_on_idle_villager_pressed)
+	cmd.add_child(_idle_btn)
 
 	# Bottom-center build bar. Each building is a button + cost label; camp/outpost names are themed
 	# per faction and filled in on the first refresh (after setup() builds the world).
@@ -349,12 +378,19 @@ func _refresh_hud() -> void:
 		else:
 			_research_btn.text = "Research (%d/%d)" % [done, gear.size()]
 			_research_btn.disabled = done >= gear.size()
-		if st.civ.leveling:
-			_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
-			_levelup_btn.disabled = true
-		else:
-			_levelup_btn.text = "Level Up"
-			_levelup_btn.disabled = not st.civ.can_start_level_up()
+		# Level Up lives in the command-center popup now; refresh it there if open (null on the HUD).
+		if _levelup_btn != null:
+			if st.civ.leveling:
+				_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
+				_levelup_btn.disabled = true
+			else:
+				_levelup_btn.text = "Level Up"
+				_levelup_btn.disabled = not st.civ.can_start_level_up()
+		# Idle Villager finder: live count + enabled only when there's an idle villager to jump to.
+		if _idle_btn != null:
+			var idle_count: int = _world.get_idle_villagers(_world.player_faction).size()
+			_idle_btn.text = "Idle Villagers: %d" % idle_count
+			_idle_btn.disabled = idle_count <= 0
 		# Ability buttons.
 		for i in range(_ability_btns.size()):
 			var btn := _ability_btns[i]
@@ -412,6 +448,30 @@ func _on_research_pressed() -> void:
 	_refresh_hud()
 
 
+## Idle Villager button: jump the camera + selection to the idle villager nearest the current view,
+## stepping to the next-nearest on a repeat press, so the player can quickly put idle workers to work.
+func _on_idle_villager_pressed() -> void:
+	if _world == null or _rig == null:
+		return
+	var idle: Array = _world.get_idle_villagers(_world.player_faction)
+	if idle.is_empty():
+		return
+	var cam: Camera3D = _rig.get_camera()
+	var focus: Vector3 = cam.global_position if cam != null else Vector3.ZERO
+	idle.sort_custom(func(a, b) -> bool:
+		return a.global_position.distance_squared_to(focus) < b.global_position.distance_squared_to(focus))
+	# If the nearest is already the (only) selected unit, step to the next so repeats cycle through.
+	var pick = idle[0]
+	if idle.size() > 1 and _selection.selected.size() == 1 and _selection.selected[0] == idle[0]:
+		pick = idle[1]
+	if not is_instance_valid(pick):
+		return
+	_close_building_panel()
+	_hide_hover()
+	_selection.select_only(pick)
+	_rig.set_focus(pick.global_position)
+
+
 # ---------------------------------------------------------------------------
 # Arming placement / abilities
 # ---------------------------------------------------------------------------
@@ -452,7 +512,7 @@ func _flash(text: String) -> void:
 ## pause menu) flows through handle_back() from the CyberGIRL. The HUD ability buttons also arm
 ## abilities, so they stay usable even where the hotkeys' unhandled-input path is unreliable.
 func _unhandled_input(event: InputEvent) -> void:
-	if _world == null or _end_overlay != null or _pause_overlay != null:
+	if _world == null or _end_overlay != null or _pause_overlay != null or _building:
 		return
 	for i in range(EIGodAbilities.SLOT_COUNT):
 		if event.is_action_pressed("ei_ability_%d" % (i + 1)):
@@ -465,7 +525,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## parent PanelContainer can't swallow the click. Left/right click + wheel + motion behave exactly
 ## as before — only the delivery path changed from _unhandled_input to this _gui_input handler.
 func _on_world_gui_input(event: InputEvent) -> void:
-	if _world == null or _rig == null or _end_overlay != null or _pause_overlay != null:
+	if _world == null or _rig == null or _end_overlay != null or _pause_overlay != null or _building:
 		return
 	var camera := _rig.get_camera()
 	var mouse_local: Vector2 = _vp_container.get_local_mouse_position()
@@ -794,6 +854,8 @@ func _close_building_panel() -> void:
 	_panel_building = null
 	_panel_sig = ""
 	_panel_actions.clear()
+	_cc_levelup_btn = null
+	_cc_levelup_cost = null
 
 
 ## Captures the panel building's dynamic state so the content only rebuilds when something changes.
@@ -822,6 +884,8 @@ func _refresh_building_panel() -> void:
 		var btn: BaseButton = a["button"]
 		if is_instance_valid(btn):
 			btn.disabled = eco == null or not eco.can_afford(a["cost"])
+	# Keep the command-center Level Up button's text/enabled state live (researched gate, leveling %).
+	_update_cc_levelup()
 	_position_building_panel(b)
 
 
@@ -861,10 +925,56 @@ func _rebuild_building_panel_content() -> void:
 		_add_panel_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, func():
 			_world.player_state().try_spawn_villager()
 			_refresh_hud())
+		_build_cc_levelup(vb)
 	elif b.is_barracks():
 		_build_barracks_panel(vb, b)
 	elif b.garrison_kind() != EIBuildingDef.Garrison.NONE:
 		_build_garrison_panel(vb, b)
+
+
+## Command-center civilization Level Up control (moved here off the main HUD). Built into the CC
+## popup; its text/enabled state is refreshed live by _update_cc_levelup while the popup is open.
+func _build_cc_levelup(vb: VBoxContainer) -> void:
+	var sep := HSeparator.new()
+	vb.add_child(sep)
+	var heading := Label.new()
+	heading.text = "Civilization"
+	heading.add_theme_font_size_override("font_size", 14)
+	heading.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	vb.add_child(heading)
+
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation", 0)
+	vb.add_child(entry)
+	_cc_levelup_btn = _make_button("Level Up")
+	_cc_levelup_btn.custom_minimum_size = Vector2(200, 30)
+	_cc_levelup_btn.pressed.connect(func():
+		_world.player_state().try_start_level_up()
+		_refresh_hud()
+		_update_cc_levelup())
+	entry.add_child(_cc_levelup_btn)
+	_cc_levelup_cost = _make_cost_label()
+	entry.add_child(_cc_levelup_cost)
+	_update_cc_levelup()
+
+
+## Refresh the CC popup's Level Up button + cost caption from the civ state (researched-gate, in-
+## progress %, max tier). No-op when the popup isn't a command center (the refs are null then).
+func _update_cc_levelup() -> void:
+	if _cc_levelup_btn == null or not is_instance_valid(_cc_levelup_btn) or _world == null:
+		return
+	var st := _world.player_state()
+	if st == null:
+		return
+	if st.civ.leveling:
+		_cc_levelup_btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
+		_cc_levelup_btn.disabled = true
+	else:
+		_cc_levelup_btn.text = "Level Up"
+		_cc_levelup_btn.disabled = not st.civ.can_start_level_up()
+	if _cc_levelup_cost != null and is_instance_valid(_cc_levelup_cost):
+		var cost: Dictionary = _current_levelup_cost()
+		_cc_levelup_cost.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
 
 
 ## Barracks: level + upgrade, then the three Odd-minion entries (level-gated).
@@ -1082,6 +1192,10 @@ func _show_end_overlay(player_won: bool) -> void:
 ## it closes an armed tool first, then toggles an in-match pause menu (Resume / Exit Skirmish).
 ## Only the menu's Exit button (or ESC at the end-of-match screen) actually leaves the match.
 func handle_back() -> bool:
+	# Block exit while the world is still streaming in behind the veil (the build would be torn down
+	# out from under itself). Consume the ESC so nothing else acts on it.
+	if _building:
+		return true
 	if _end_overlay != null:
 		# Match already decided — ESC returns to the Empire Icon menu, like the Return button.
 		match_finished.emit(StringName(map.get("id", &"")), _ended_won)

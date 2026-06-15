@@ -14,6 +14,10 @@ var reason: String = ""
 var _ghost: Node3D = null
 var _world = null  # EIWorld
 var _mat: StandardMaterial3D = null
+## Flat ground ring under the ghost showing the building's footprint + required buffer, so the player
+## sees the keep-out space and never stacks buildings. Recolored green (valid) / red (invalid).
+var _ring: MeshInstance3D = null
+var _ring_mat: StandardMaterial3D = null
 
 
 func is_armed() -> bool:
@@ -32,7 +36,27 @@ func arm(def: EIBuildingDef, world) -> void:
 			_mat = child.material_override
 			_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_mat.albedo_color.a = 0.5
+	_build_buffer_ring(def)
 	world.add_child(_ghost)
+
+
+## A flat highlighted ring at the ghost's base marking the footprint + buffer keep-out radius.
+func _build_buffer_ring(def: EIBuildingDef) -> void:
+	var radius: float = def.footprint + EIWorld.PLACEMENT_BUFFER
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(radius - 0.18, 0.1)
+	torus.outer_radius = radius + 0.06
+	torus.rings = 24
+	torus.ring_segments = 6
+	_ring = MeshInstance3D.new()
+	_ring.mesh = torus
+	_ring.position = Vector3(0.0, 0.06, 0.0)
+	_ring_mat = StandardMaterial3D.new()
+	_ring_mat.albedo_color = Color(0.3, 1.0, 0.3, 0.75)
+	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring.material_override = _ring_mat
+	_ghost.add_child(_ring)
 
 
 ## Move the ghost to a ground point and recompute validity (in-bounds, no overlap, affordable).
@@ -54,6 +78,8 @@ func update(pos: Vector3, can_afford: bool) -> void:
 	if _mat != null:
 		var c: Color = Color(0.3, 1.0, 0.3, 0.5) if valid else Color(1.0, 0.3, 0.3, 0.5)
 		_mat.albedo_color = c
+	if _ring_mat != null:
+		_ring_mat.albedo_color = Color(0.3, 1.0, 0.3, 0.75) if valid else Color(1.0, 0.3, 0.3, 0.75)
 
 
 func cancel() -> void:
@@ -61,6 +87,8 @@ func cancel() -> void:
 	valid = false
 	reason = ""
 	if _ghost != null and is_instance_valid(_ghost):
-		_ghost.queue_free()
+		_ghost.queue_free()  # frees the buffer ring (a child) too
 	_ghost = null
 	_mat = null
+	_ring = null
+	_ring_mat = null

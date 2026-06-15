@@ -26,11 +26,23 @@ var _current_view: int = View.SHOP
 ## view (int) -> Button, for restyling the active/inactive state and toggling dev-tool visibility.
 var _buttons: Dictionary = {}
 
+## When false the DECK EDITOR / CARD EDITOR buttons are never shown, regardless of the DevTools
+## toggles. The Deck Editor and Card Editor edit the shipped Icons & Minions content (TCG decks /
+## cards), which is meaningless from a mini-game's roster builder — so a bar hosted there (roster
+## mode) hides them and leaves only SHOP / DECK BUILDER + BACK.
+var _allow_editor_views: bool = true
+
 ## Sets the active view, dimming the others. Safe to call before the bar enters the tree (the
 ## buttons aren't built until _ready, so this just records the value until then).
 func set_current_view(view: int) -> void:
 	_current_view = view
 	_refresh_active_state()
+
+## Allows or forbids the developer DECK EDITOR / CARD EDITOR buttons. Safe to call before the bar
+## enters the tree. When forbidden they stay hidden even with their DevTools toggle on.
+func set_editor_views_allowed(allowed: bool) -> void:
+	_allow_editor_views = allowed
+	_refresh_dev_visibility()
 
 func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -91,12 +103,13 @@ func _on_nav_pressed(view: int) -> void:
 		return
 	nav_requested.emit(view)
 
-## Shows the DECK EDITOR / CARD EDITOR buttons only while their DevTools mod toggle is on.
+## Shows the DECK EDITOR / CARD EDITOR buttons only while their DevTools mod toggle is on AND this
+## bar permits them (a roster-mode host hides them outright).
 func _refresh_dev_visibility() -> void:
 	if _buttons.has(View.DECK_EDITOR):
-		_buttons[View.DECK_EDITOR].visible = DevTools.is_deck_editor_enabled()
+		_buttons[View.DECK_EDITOR].visible = _allow_editor_views and DevTools.is_deck_editor_enabled()
 	if _buttons.has(View.CARD_EDITOR):
-		_buttons[View.CARD_EDITOR].visible = DevTools.is_card_editor_enabled()
+		_buttons[View.CARD_EDITOR].visible = _allow_editor_views and DevTools.is_card_editor_enabled()
 
 ## Highlights the current view's button (full white) and dims the rest.
 func _refresh_active_state() -> void:

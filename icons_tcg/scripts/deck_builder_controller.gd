@@ -45,6 +45,24 @@ enum Tab { DECK_BUILDER, SHOP, DECK_EDITOR }
 ## button, or a Deck Editor nav request) before add_child() so _ready() honours it.
 var start_tab: int = Tab.DECK_BUILDER
 
+## Roster mode — the form this screen takes when a mini-game (IconsTD, Empire Icon) reuses it.
+## The Shop tab is the unchanged Icons & Minions shop; the Deck Builder tab becomes a flat
+## "pick up to roster_limit distinct Icons" surface persisted through the roster_get/roster_set
+## callables (the game's own save manager), instead of the TCG's 40-card DeckMgr deck; and the
+## developer Deck Editor / Card Editor views are hidden. Set these (with the callables) before
+## add_child(); they all default to the plain Icons & Minions behaviour when roster_mode is false.
+var roster_mode: bool = false
+## Reads the persistent roster → Array of card ids. Required in roster mode.
+var roster_get: Callable = Callable()
+## Writes the persistent roster ← Array of card ids. Required in roster mode.
+var roster_set: Callable = Callable()
+## Max distinct Icons the roster may hold (IconsTD 10, Empire Icon 4).
+var roster_limit: int = 4
+## Heading shown for the roster (e.g. "TOWER ROSTER", "HERO DECK").
+var roster_title: String = "ROSTER"
+## Seasons the roster's Icon pool is scoped to (S25 for both shipping games).
+var roster_seasons: Array = [Constants.Season.S25]
+
 ## Deck composition limits enforced by the builder. A legal deck is exactly
 ## DECK_SIZE cards with at most MAX_ICONS Icons and MAX_MINIONS Minions.
 const DECK_SIZE: int = 40
@@ -156,6 +174,31 @@ func _ready() -> void:
 	_build_ui()
 	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
 
+## Switches the already-open builder to another tab — used by the host bar when its SHOP / DECK
+## button is pressed while this overlay is already up (so the buttons re-target instead of stacking
+## a second instance and reloading the catalogue).
+func goto_tab(tab: int) -> void:
+	_set_active_tab(tab)
+
+## Reads the mini-game's saved roster (via roster_get) into a de-duplicated id list. Empty when no
+## source is wired. Used only in roster mode.
+func _load_roster() -> Array[StringName]:
+	var out: Array[StringName] = []
+	if not roster_get.is_valid():
+		return out
+	var raw: Variant = roster_get.call()
+	if raw is Array:
+		for v: Variant in raw:
+			var sid: StringName = StringName(str(v))
+			if sid != &"" and sid not in out:
+				out.append(sid)
+	return out
+
+## Roster-mode catalogue gate: only Icons may join a roster, so the Deck Builder tab hides every
+## non-Icon card regardless of the filter bar's Type selection.
+func _is_icon_card(card_def: CardDefinition) -> bool:
+	return card_def != null and card_def.card_class == Constants.CardClass.ICON
+
 # ---------------------------------------------------------------------------
 # Keyboard navigation — arrow keys move the selection cursor, TAB swaps grids
 # ---------------------------------------------------------------------------
@@ -250,6 +293,9 @@ func _build_ui() -> void:
 	# right-hand 20% filter column, switching them to a vertical stack to suit the narrow column.
 	_relocate_filter_bar()
 	_setup_bottom_bar(root_vbox)
+	# Roster mode (mini-game host) hides the developer Deck/Card editor nav options entirely.
+	if roster_mode and _nav_bar != null:
+		_nav_bar.set_editor_views_allowed(false)
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
 	# button is a no-op here — this screen already IS the Shop, so clicking it must not reload.
@@ -275,7 +321,9 @@ func _setup_top_panel(parent: VBoxContainer) -> void:
 	_top_controls.add_theme_constant_override("separation", 6)
 
 	_setup_deck_controls_row(_top_controls)
-	_setup_editor_controls_row(_top_controls)
+	# The Deck Editor is a TCG-content developer tool — never built in a mini-game's roster builder.
+	if not roster_mode:
+		_setup_editor_controls_row(_top_controls)
 
 	parent.add_child(_top_controls)
 
@@ -285,6 +333,34 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_deck_controls_row = HBoxContainer.new()
 	_deck_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_controls_row.add_theme_constant_override("separation", 8)
+
+	# Roster mode: no named decks / active-deck concept — just a note, Save, and Clear.
+	if roster_mode:
+		var note: Label = Label.new()
+		note.text = "Pick up to %d Icons. Buy more in the Shop." % roster_limit
+		note.add_theme_font_size_override("font_size", 15)
+		note.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_deck_controls_row.add_child(note)
+
+		_save_button = Button.new()
+		_save_button.text = "Save Roster"
+		MenuStyle.style_menu_button(_save_button, 15, 0, 40)
+		_apply_button_palette(_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+		_save_button.pressed.connect(_on_save_pressed)
+		_deck_controls_row.add_child(_save_button)
+
+		_clear_button = Button.new()
+		_clear_button.text = "Clear All"
+		MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
+		_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+		_clear_button.disabled = true
+		_clear_button.pressed.connect(_on_clear_pressed)
+		_deck_controls_row.add_child(_clear_button)
+
+		parent.add_child(_deck_controls_row)
+		return
 
 	_deck_name_edit = LineEdit.new()
 	_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -406,7 +482,9 @@ func _setup_right_column() -> void:
 
 	_setup_deck_section(_right_col)
 	_setup_shop_section(_right_col)
-	_setup_editor_section(_right_col)
+	# The Deck Editor tab is a TCG-content developer tool — never built in roster mode.
+	if not roster_mode:
+		_setup_editor_section(_right_col)
 
 ## Far-left 20% column: a bordered panel hosting the card filter bar (reparented in by
 ## _relocate_filter_bar). The bar wraps its rows to fit this narrow column and scrolls
@@ -459,14 +537,14 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var title: Label = Label.new()
-	title.text = "Current Deck"
+	title.text = "Your Roster" if roster_mode else "Current Deck"
 	title.add_theme_font_size_override("font_size", 16)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	_deck_count_label = Label.new()
-	_deck_count_label.text = "(0/%d)" % DECK_SIZE
+	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % DECK_SIZE)
 	_deck_count_label.add_theme_font_size_override("font_size", 14)
 	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -475,7 +553,8 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_section.add_child(header)
 
 	var hint: Label = Label.new()
-	hint.text = "Double-click a card to remove it."
+	hint.text = "Double-click an Icon to remove it from your roster." if roster_mode \
+		else "Double-click a card to remove it."
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
 	_deck_section.add_child(hint)
@@ -508,7 +587,11 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 
 	parent.add_child(_deck_section)
 
-	_refresh_saved_decks_dropdown()
+	# Roster mode seeds the working list from the game's saved roster; TCG mode lists saved decks.
+	if roster_mode:
+		_deck_card_ids = _load_roster()
+	else:
+		_refresh_saved_decks_dropdown()
 	_refresh_deck_grid()
 
 ## Shop tab's right panel, top to bottom: an embedded card-detail preview filling the remaining
@@ -759,13 +842,20 @@ func _set_active_tab(tab: Tab) -> void:
 		_inventory_browser.set_owned_only(is_builder)
 		_inventory_browser.set_target_columns(4)
 		# Shop: hide cards whose rarity isn't unlocked for purchase yet so locked cards never appear
-		# in the grid (the Buy/Sell gate still applies to what remains). Cleared on the other tabs.
-		_inventory_browser.set_visibility_predicate(Callable(self, "_is_card_unlocked") if is_shop else Callable())
+		# in the grid (the Buy/Sell gate still applies to what remains). Roster Deck Builder: hide
+		# non-Icons so only roster-eligible cards show. Cleared on the other tabs.
+		var predicate: Callable = Callable()
+		if is_shop:
+			predicate = Callable(self, "_is_card_unlocked")
+		elif is_builder and roster_mode:
+			predicate = Callable(self, "_is_icon_card")
+		_inventory_browser.set_visibility_predicate(predicate)
 		if is_editor:
 			_inventory_browser.set_season_filter(-1)
 	# Retitle the left panel for its current role, with a matching click / double-click hint.
 	if _inventory_title_label != null:
-		_inventory_title_label.text = "Inventory" if is_builder else ("Shop" if is_shop else "All Cards")
+		var builder_title: String = "Your Icons" if roster_mode else "Inventory"
+		_inventory_title_label.text = builder_title if is_builder else ("Shop" if is_shop else "All Cards")
 	if _inventory_hint_label != null:
 		_inventory_hint_label.text = "Click a card to buy or sell it." if is_shop \
 			else "Double-click a card to add it."
@@ -855,6 +945,9 @@ func _on_deck_card_double_clicked(card_def: CardDefinition) -> void:
 func _add_card_to_deck(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
+	if roster_mode:
+		_add_to_roster(card_def)
+		return
 	# Total deck size cap.
 	if _deck_card_ids.size() >= DECK_SIZE:
 		_show_status("Deck is full — %d cards is the limit." % DECK_SIZE, false)
@@ -889,12 +982,30 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 	_deck_card_ids.append(card_def.id)
 	_refresh_deck_grid()
 
+## Roster mode add: distinct Icons only, up to roster_limit, and only ones the player owns.
+func _add_to_roster(card_def: CardDefinition) -> void:
+	if card_def.card_class != Constants.CardClass.ICON:
+		_show_status("Only Icons can join your roster.", false)
+		return
+	if card_def.id in _deck_card_ids:
+		_show_status("'%s' is already in your roster." % card_def.card_name, false)
+		return
+	if _deck_card_ids.size() >= roster_limit:
+		_show_status("Your roster is full — %d Icons is the limit." % roster_limit, false)
+		return
+	if CardCollectionMgr.get_owned_count(card_def.id) <= 0:
+		_show_status("You don't own '%s' — buy it from the Shop first." % card_def.card_name, false)
+		return
+	_deck_card_ids.append(card_def.id)
+	_refresh_deck_grid()
+	_show_status("Added '%s' to your roster." % card_def.card_name, true)
+
 func _on_clear_pressed() -> void:
 	if _deck_card_ids.is_empty():
 		return
 	_deck_card_ids.clear()
 	_refresh_deck_grid()
-	_show_status("Cleared the deck.", true)
+	_show_status("Cleared your roster." if roster_mode else "Cleared the deck.", true)
 
 ## Returns how many copies of card_id are already in the working deck.
 func _count_in_deck(card_id: StringName) -> int:
@@ -928,13 +1039,19 @@ func _refresh_deck_grid() -> void:
 		_deck_grid_browser.set_card_source(defs)
 
 	var count: int = _deck_card_ids.size()
-	_deck_count_label.text = "(%d/%d  %dI %dM)" % [
-		count, DECK_SIZE,
-		_count_class_in_deck(Constants.CardClass.ICON),
-		_count_class_in_deck(Constants.CardClass.MINION)]
-	var at_size: bool = count == DECK_SIZE
-	_deck_count_label.add_theme_color_override(
-		"font_color", Color("#66CC66") if at_size else Color(0.7, 0.7, 0.8))
+	if roster_mode:
+		_deck_count_label.text = "(%d/%d Icons)" % [count, roster_limit]
+		var full: bool = count >= roster_limit
+		_deck_count_label.add_theme_color_override(
+			"font_color", Color("#66CC66") if full else Color(0.7, 0.7, 0.8))
+	else:
+		_deck_count_label.text = "(%d/%d  %dI %dM)" % [
+			count, DECK_SIZE,
+			_count_class_in_deck(Constants.CardClass.ICON),
+			_count_class_in_deck(Constants.CardClass.MINION)]
+		var at_size: bool = count == DECK_SIZE
+		_deck_count_label.add_theme_color_override(
+			"font_color", Color("#66CC66") if at_size else Color(0.7, 0.7, 0.8))
 	_clear_button.disabled = _deck_card_ids.is_empty()
 
 # ---------------------------------------------------------------------------
@@ -942,6 +1059,12 @@ func _refresh_deck_grid() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_save_pressed() -> void:
+	# Roster mode persists straight through the game's save manager (no name / size validation).
+	if roster_mode:
+		if roster_set.is_valid():
+			roster_set.call(_deck_card_ids.duplicate())
+		_show_status("Saved your roster (%d Icons)." % _deck_card_ids.size(), true)
+		return
 	var deck_name: String = _deck_name_edit.text.strip_edges()
 	if deck_name.is_empty():
 		_show_status("Enter a deck name before saving.", false)
@@ -979,6 +1102,8 @@ func _on_saved_deck_chosen(index: int) -> void:
 	_show_status("Loaded deck '%s'." % deck.deck_name, true)
 
 func _refresh_saved_decks_dropdown() -> void:
+	if _saved_decks_dropdown == null:
+		return  # roster mode has no saved-decks dropdown
 	_saved_decks_dropdown.clear()
 	_saved_deck_names.clear()
 	_saved_decks_dropdown.add_item("Load saved deck…")

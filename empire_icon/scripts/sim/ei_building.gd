@@ -31,6 +31,11 @@ var level: int = 1
 ## Production queue entries: {card: CardDefinition, time: float, pop: int}
 var _queue: Array[Dictionary] = []
 var _produce_remaining: float = 0.0
+## Build time of the unit currently in production (for the progress ring's 0→1 fraction).
+var _produce_total: float = 0.0
+## Production progress visuals (lazily created): a radial ring + a billboarded countdown label.
+var _produce_progress = null  # EIRadialProgress
+var _produce_label: Label3D = null
 ## Where freshly produced units are told to gather/stand.
 var rally_point: Vector3 = Vector3.ZERO
 
@@ -404,11 +409,25 @@ func queue_size() -> int:
 	return _queue.size()
 
 
+## True while a unit is being produced (drives the production progress ring + countdown).
+func is_producing() -> bool:
+	return not _queue.is_empty()
+
+
+## 0 → 1 fraction of the unit currently in production (0 when nothing is producing).
+func production_fraction() -> float:
+	if _produce_total <= 0.0 or _queue.is_empty():
+		return 0.0
+	return clampf(1.0 - _produce_remaining / _produce_total, 0.0, 1.0)
+
+
 func _advance_queue() -> void:
 	if _queue.is_empty():
 		_produce_remaining = 0.0
+		_produce_total = 0.0
 		return
 	_produce_remaining = float(_queue[0]["time"])
+	_produce_total = maxf(_produce_remaining, 0.0001)
 
 
 # ---------------------------------------------------------------------------
@@ -429,12 +448,44 @@ func _process(delta: float) -> void:
 		_tick_farm_production(delta)
 
 	if _queue.is_empty():
+		_update_produce_progress(false)
 		return
 	_produce_remaining -= delta
 	if _produce_remaining <= 0.0:
 		var entry: Dictionary = _queue.pop_front()
 		_spawn_produced(entry)
 		_advance_queue()
+	_update_produce_progress(not _queue.is_empty())
+
+
+## Show/refresh a circular progress ring + countdown label over a building while it produces a unit,
+## so the player can see how long a spawn will take (there was no indicator before). Reuses the farm's
+## EIRadialProgress, tinted cyan to distinguish production from the green farm harvest timer.
+func _update_produce_progress(show: bool) -> void:
+	if _produce_progress == null:
+		if not show:
+			return
+		_produce_progress = EIRadialProgress.new()
+		add_child(_produce_progress)
+		_produce_progress.position = Vector3(0.0, _model_height + 1.4, 0.0)
+		_produce_progress.set_fill_color(Color(0.4, 0.8, 1.0, 0.95))
+	_produce_progress.set_visible_bar(show)
+	if _produce_label == null:
+		_produce_label = Label3D.new()
+		_produce_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_produce_label.font_size = 28
+		_produce_label.outline_size = 8
+		_produce_label.modulate = Color(0.75, 0.9, 1.0)
+		_produce_label.fixed_size = true
+		_produce_label.no_depth_test = true
+		_produce_label.position = Vector3(0.0, _model_height + 2.4, 0.0)
+		add_child(_produce_label)
+	_produce_label.visible = show
+	if show:
+		_produce_progress.set_progress(production_fraction())
+		var queued: int = _queue.size()
+		var secs: int = int(ceil(_produce_remaining))
+		_produce_label.text = ("%ds" % secs) + ("  (+%d queued)" % (queued - 1) if queued > 1 else "")
 
 
 ## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count.

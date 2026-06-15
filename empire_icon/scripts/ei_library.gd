@@ -336,7 +336,24 @@ const METAL_ORES: Array[Dictionary] = [
 	{"name": "Cobalt", "color": Color("#3C6FB0")},
 ]
 
-## Biome foliage palette for the lightweight trees (trunk stays brown; foliage varies by biome).
+## Directory of the real Quaternius tree/terrain models (shared with the FF27 overworld). Trees now
+## render from these GLBs instead of the old built trunk+sphere; EIResourceNode falls back to the
+## built tree if a model can't be loaded (e.g. ff27/ removed).
+const TERRAIN_BASE: String = "res://ff27/assets/terrain/"
+
+## Tree model filenames per biome (a small set per map type; one is picked at random per tree).
+static func _biome_tree_scenes(map_type: int) -> Array:
+	match map_type:
+		EITerrain.MapType.HIGHLANDS:
+			return ["Pine.glb", "Pine Trees.glb", "Pine-79gmlLnweB.glb", "Twisted Tree.glb"]
+		EITerrain.MapType.ARCHIPELAGO:
+			return ["Palm Trees.glb", "Tree-t9KbsfYdXz.glb", "Tree.glb"]
+		EITerrain.MapType.MEADOWS:
+			return ["Birch Trees.glb", "Maple Trees.glb", "Tree-qZtx0AHhcy.glb"]
+		_:  # ISLAND (verdant)
+			return ["Tree.glb", "Tree-QVOop92WmG.glb", "Tree-aVOxaHRPWe.glb"]
+
+## Biome foliage palette for the fallback built trees (trunk stays brown; foliage varies by biome).
 static func _biome_foliage(map_type: int) -> Array:
 	match map_type:
 		EITerrain.MapType.HIGHLANDS:
@@ -363,8 +380,13 @@ static func _biome_bushes(map_type: int) -> Array:
 static func resource_visual(map_type: int, res: int, rng: RandomNumberGenerator) -> Dictionary:
 	match res:
 		ResourceKind.WOOD:
-			# Built trunk+foliage; scale is derived per node from its wood amount (size = richness).
-			return {"tree": true, "foliage_color": _pick_color(_biome_foliage(map_type), rng)}
+			# A real Quaternius tree model (random per biome); EIResourceNode scales it by the node's
+			# wood amount and falls back to a built trunk+foliage (foliage_color) if the GLB won't load.
+			return {
+				"tree": true,
+				"tree_scene": TERRAIN_BASE + _pick(_biome_tree_scenes(map_type), rng),
+				"foliage_color": _pick_color(_biome_foliage(map_type), rng),
+			}
 		ResourceKind.FOOD:
 			return {"scene": PROP_BASE + _pick(_biome_bushes(map_type), rng), "scale": 1.3}
 		ResourceKind.STONE:
@@ -392,52 +414,53 @@ static func _pick_color(options: Array, rng: RandomNumberGenerator) -> Color:
 ## (world units from center); map_type is an EITerrain.MapType.
 static func maps() -> Array[Dictionary]:
 	return [
-		# Forests are ~100× denser than before (each tree is only worth WOOD_PER_TREE wood), rendered
-		# as lightweight built trees and distance-culled so only nearby trunks draw. Stone/metal spawn
-		# as clusters (CLUSTER_MIN..MAX rocks each); food is scattered bushes.
+		# Maps are HALF the previous linear size (half_size halved) and trees are scattered in groves at
+		# roughly HALF the previous density (so they read as forests with clearings, not a solid wall),
+		# rendered from the real ff27/assets/terrain tree models and distance-culled so only nearby trees
+		# draw. Stone/metal/food spawn as clusters (CLUSTER_MIN..MAX each) with open ground between them.
 		{
 			"id": &"ei_island_verdant",
 			"display_name": "Verdant Isle (Island)",
 			"map_type": EITerrain.MapType.ISLAND,
 			"seed": 13705,
-			"half_size": 320.0,
-			"tree_count": 12000,
-			"food_count": 1000,
-			"stone_clusters": 48,
-			"metal_clusters": 32,
+			"half_size": 160.0,
+			"tree_count": 1500,
+			"food_count": 260,
+			"stone_clusters": 14,
+			"metal_clusters": 10,
 		},
 		{
 			"id": &"ei_meadows_open",
 			"display_name": "Open Meadows (Meadows)",
 			"map_type": EITerrain.MapType.MEADOWS,
 			"seed": 28891,
-			"half_size": 360.0,
-			"tree_count": 14000,
-			"food_count": 1300,
-			"stone_clusters": 52,
-			"metal_clusters": 34,
+			"half_size": 180.0,
+			"tree_count": 1750,
+			"food_count": 340,
+			"stone_clusters": 15,
+			"metal_clusters": 10,
 		},
 		{
 			"id": &"ei_archipelago_shattered",
 			"display_name": "Shattered Reach (Archipelago)",
 			"map_type": EITerrain.MapType.ARCHIPELAGO,
 			"seed": 41023,
-			"half_size": 400.0,
-			"tree_count": 13000,
-			"food_count": 1200,
-			"stone_clusters": 50,
-			"metal_clusters": 34,
+			"half_size": 200.0,
+			"tree_count": 1600,
+			"food_count": 320,
+			"stone_clusters": 14,
+			"metal_clusters": 10,
 		},
 		{
 			"id": &"ei_highlands_stormcrag",
 			"display_name": "Stormcrag (Highlands)",
 			"map_type": EITerrain.MapType.HIGHLANDS,
 			"seed": 56118,
-			"half_size": 380.0,
-			"tree_count": 14000,
-			"food_count": 1100,
-			"stone_clusters": 56,
-			"metal_clusters": 38,
+			"half_size": 190.0,
+			"tree_count": 1750,
+			"food_count": 300,
+			"stone_clusters": 16,
+			"metal_clusters": 11,
 		},
 	]
 

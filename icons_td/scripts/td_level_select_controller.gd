@@ -8,12 +8,18 @@ signal level_selected(level_id: StringName)
 signal back_requested
 
 var _list: VBoxContainer = null
-var _profile_bar: TDProfileBar = null
+var _profile_bar: ProfileBar = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
-	_profile_bar = TDProfileBar.new()
+	_profile_bar = ProfileBar.new()
+	_profile_bar.configure_roster(
+		Callable(IconsTDSaveManager, "get_deck"),
+		Callable(IconsTDSaveManager, "set_deck"),
+		IconsTDSaveManager.DECK_SIZE,
+		"TOWER ROSTER",
+		[Constants.Season.S25])
 	add_child(_profile_bar)
 
 func _build_ui() -> void:
