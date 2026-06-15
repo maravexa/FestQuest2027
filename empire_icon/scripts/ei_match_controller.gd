@@ -13,9 +13,9 @@ signal match_finished(map_id: StringName, won: bool)
 const COMBAT_LOG_BAR_HEIGHT: float = 34.0
 
 ## Thick bottom command bar geometry, and the square-button sizes for its three clusters.
-const BOTTOM_BAR_HEIGHT: float = 156.0
-const BUILD_BTN: float = 58.0      ## building/IDLE grid buttons (two rows of four)
-const ABILITY_BTN: float = 64.0    ## god-ability buttons (far right)
+const BOTTOM_BAR_HEIGHT: float = 168.0
+const BUILD_BTN: float = 64.0      ## building/IDLE grid buttons (two rows of four)
+const ABILITY_BTN: float = 60.0    ## god-ability buttons (two rows of four, far right)
 const PROFILE_SIZE: float = 96.0   ## player profile picture (center)
 
 ## Bottom-bar building grid in row-major order (2 rows × 4). The 8th cell is the IDLE finder folded
@@ -62,9 +62,9 @@ var _tier_label: Label = null
 ## so the player can research / advance the civ at any time without opening a popup. Refreshed live in
 ## _refresh_hud via the shared _update_research_button / _update_levelup_button.
 var _bar_research_btn: Button = null
-var _bar_research_cost: Label = null
+var _bar_research_cost: RichTextLabel = null
 var _bar_levelup_btn: Button = null
-var _bar_levelup_cost: Label = null
+var _bar_levelup_cost: RichTextLabel = null
 ## Player profile picture (center of the bottom bar) — a square-cropped (focus-framed) card art, set
 ## once from ProfileMgr. The backing panel's style is recolored to the guild as the fallback.
 var _profile_pic: TextureRect = null
@@ -77,24 +77,50 @@ var _idle_cycle: int = 0
 ## Command-center popup's Level Up + Research controls (refreshed live while the popup is open so the
 ## CC's Spawn/Research/Level Up stay mutually exclusive — one CC task / progress bar at a time).
 var _cc_levelup_btn: Button = null
-var _cc_levelup_cost: Label = null
+var _cc_levelup_cost: RichTextLabel = null
 var _cc_research_btn: Button = null
-var _cc_research_cost: Label = null
+var _cc_research_cost: RichTextLabel = null
 ## Ability-bar entries {button, name_label, slot} so each special's card art + name refresh after setup.
 var _ability_entries: Array[Dictionary] = []
 var _status_label: Label = null
 var _end_overlay: Control = null
 ## Shared in-match top bar + combat log (elapsed-time stamps, Exit button, chat + DevCheats console).
 var _combat_log: CombatLogController = null
-## Cost labels under buttons, each {label: Label, cost: Callable() -> Dictionary} → text + afford tint.
+## Persistent cost labels (bottom-bar build buttons), each {label: RichTextLabel, cost: Callable() ->
+## Dictionary}. Refreshed by _refresh_costs: each resource component is tinted green (affordable) or
+## red (not). The label lives INSIDE its button, anchored to the bottom (see _make_building_cell).
 var _cost_rows: Array[Dictionary] = []
+## Transient cost labels inside the open building/ship popup (spawn / summon / level-up / ship costs),
+## each {label: RichTextLabel, cost: Dictionary}. Rebuilt with the popup; refreshed per-resource each
+## tick so affordability colors track the stockpile live. Cleared on rebuild / close.
+var _panel_cost_labels: Array[Dictionary] = []
 ## Build-bar entries {def: EIBuildingDef, button: Button} so faction-themed names refresh after setup.
 var _build_entries: Array[Dictionary] = []
-## Hover tooltip (unit / resource / building info under the cursor).
+## Hidden holder for the build buttons' 3D model thumbnails (off-screen SubViewports whose
+## ViewportTexture is each button's icon — see _refresh_build_names). Parked here, not under the
+## buttons, so the SubViewports render reliably (mirrors build_mode_controller's _thumb_root).
+var _thumb_root: Node = null
+## Hover / selection preview panel (unit / resource / building info under the cursor). Doubles as the
+## left-click popup: clicking a unit or resource PINS it to that entity (_pinned_entity) until the
+## unit is deselected / the resource is clicked away. Carries the asset's portrait in its top-left.
 var _hover_panel: PanelContainer = null
+var _hover_portrait: TextureRect = null
+## The entity the portrait texture was last built for, so the per-frame text refresh doesn't rebuild
+## the (atlas-cropped) portrait every tick — only when the previewed entity actually changes.
+var _hover_portrait_for = null
 var _hover_title: Label = null
 var _hover_body: Label = null
 var _hover_entity = null
+## When set, the preview panel is PINNED to this entity (a single-selected unit or a clicked resource)
+## and stays shown — locked beside the entity, not following the cursor — until it is deselected /
+## cleared. null = ordinary transient hover. (Buildings/ships use their own action popups instead.)
+var _pinned_entity = null
+## Cursor-following details popup for a HOVERED bottom-bar build button (full building stats). Lazily
+## created; shown on the button's mouse_entered, hidden on mouse_exited.
+var _btn_detail_panel: PanelContainer = null
+var _btn_detail_box: VBoxContainer = null
+## Cached solid-color portrait swatches for resource nodes / guild fallbacks (keyed by a small int).
+var _swatch_cache: Dictionary = {}
 ## The building currently showing its faction-colored perimeter border because the cursor is over it
 ## (null when none). Cleared/reassigned by _set_hover_perimeter; bypassed while placing (all show then).
 var _perimeter_hover = null  # EIBuilding
@@ -261,6 +287,13 @@ func _build_hud() -> void:
 	bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(bottom_bar)
 
+	# Hidden holder for the build buttons' 3D model thumbnails (off-screen SubViewports). Their
+	# ViewportTextures become the button icons; parking the viewports here (not under the buttons)
+	# keeps them rendering reliably (mirrors build_mode_controller's _thumb_root).
+	_thumb_root = Node.new()
+	_thumb_root.name = "BuildThumbnails"
+	hud.add_child(_thumb_root)
+
 	_build_building_grid(hud)
 	_build_center_cluster(hud)
 	_build_ability_bar(hud)
@@ -295,14 +328,24 @@ func _build_hud() -> void:
 # ---------------------------------------------------------------------------
 
 ## The building buttons: two rows of four square buttons in the bottom-left, each a 3D thumbnail of the
-## building with a SHIFT-hotkey badge and a cost caption. The 8th slot is the IDLE finder folded in.
+## building with a SHIFT-hotkey badge and an in-button cost caption. The 8th slot is the IDLE finder.
 func _build_building_grid(hud: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 2)
-	grid.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	grid.position = Vector2(12.0, -(BOTTOM_BAR_HEIGHT - 6.0))
+	grid.add_theme_constant_override("v_separation", 6)
+	# Anchored to the bar's bottom-left corner, growing right + up to its content size (no manual
+	# width math — robust against the exact cell sizes).
+	grid.anchor_left = 0.0
+	grid.anchor_top = 1.0
+	grid.anchor_right = 0.0
+	grid.anchor_bottom = 1.0
+	grid.grow_horizontal = Control.GROW_DIRECTION_END
+	grid.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	grid.offset_left = 12.0
+	grid.offset_right = 12.0
+	grid.offset_top = -10.0
+	grid.offset_bottom = -10.0
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(grid)
 	for spec: Dictionary in BUILDING_GRID:
@@ -326,33 +369,30 @@ func _grid_hotkey(id: StringName) -> int:
 		_: return KEY_NONE
 
 
-## One building cell: a square button (3D thumbnail filled in by _refresh_build_names, or the
-## procedural pictograph as a fallback) + hotkey badge + a cost caption tinted red when unaffordable.
+## One building cell: a square button (its 3D model thumbnail filled in by _refresh_build_names, or the
+## procedural pictograph as a fallback) + hotkey badge + an in-button cost caption (anchored along the
+## button's bottom, each resource green/red by affordability). Hovering pops up the building's details.
 func _make_building_cell(spec: Dictionary) -> Control:
 	var def: EIBuildingDef = EILibrary.building_def(spec["id"])
-	var cell := VBoxContainer.new()
-	cell.add_theme_constant_override("separation", 0)
-	cell.custom_minimum_size = Vector2(BUILD_BTN, 0)
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
 	var b := _make_square_button()
 	b.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
 	b.pressed.connect(_arm_building.bind(def))
+	# Cost caption INSIDE the button, anchored along its bottom edge (not beneath it). Added before the
+	# hotkey badge so the badge draws on top; refreshed per-resource by _refresh_costs.
+	var cost := _make_button_cost_overlay()
+	b.add_child(cost)
+	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost)})
 	_add_hotkey_badge(b, spec["badge"])
-	cell.add_child(b)
-	var cl := _make_cost_label()
-	cell.add_child(cl)
-	_cost_rows.append({"label": cl, "cost": (func() -> Dictionary: return def.cost)})
+	# Hovering the button opens a popup with the building's full details + stats.
+	b.mouse_entered.connect(_show_build_detail.bind(def, b))
+	b.mouse_exited.connect(_hide_build_detail)
 	_build_entries.append({"def": def, "button": b})
-	return cell
+	return b
 
 
 ## The IDLE villager finder, folded into the building grid's 8th slot: a square button reading
-## "IDLE / N" (jumps the camera + selection to the nearest idle villager), with a ⇧F hotkey badge.
+## "IDLE: N" (jumps the camera + selection to the nearest idle villager), with a ⇧F hotkey badge.
 func _make_idle_cell(badge: String) -> Control:
-	var cell := VBoxContainer.new()
-	cell.add_theme_constant_override("separation", 0)
-	cell.custom_minimum_size = Vector2(BUILD_BTN, 0)
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
 	_idle_btn = Button.new()
 	_idle_btn.text = "IDLE: 0"
 	_idle_btn.custom_minimum_size = Vector2(BUILD_BTN, BUILD_BTN)
@@ -361,10 +401,7 @@ func _make_idle_cell(badge: String) -> Control:
 	_idle_btn.clip_text = true
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
 	_add_hotkey_badge(_idle_btn, badge)
-	cell.add_child(_idle_btn)
-	# Empty caption to keep this cell the same height as the building cells (which carry a cost line).
-	cell.add_child(_make_cost_label())
-	return cell
+	return _idle_btn
 
 
 ## Pin a small hotkey badge ("⇧Q") to a button's top-left corner. Mouse-transparent and kept the LAST
@@ -382,8 +419,9 @@ func _add_hotkey_badge(btn: Button, text: String) -> void:
 	btn.add_child(badge)
 
 
-## The center cluster: resources (colored, left of the picture) · profile picture · Pop / Tier /
-## Research / Level Up (right of the picture). Centered in the bottom bar via a CenterContainer.
+## The center cluster: resources + Pop (colored, left of the picture) · profile picture · Tier /
+## Research / Level Up (right of the picture). Centered in the bottom bar via a CenterContainer. The
+## Pop line sits in the left column under Metal (not to the right of the picture).
 func _build_center_cluster(hud: Control) -> void:
 	var row := Control.new()
 	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -402,7 +440,8 @@ func _build_center_cluster(hud: Control) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(box)
 
-	# Resources column (left of the picture), each line in its resource color.
+	# Resources column (left of the picture), each line in its resource color, with the Pop line at the
+	# bottom (under Metal) instead of to the right of the picture.
 	var res_col := VBoxContainer.new()
 	res_col.add_theme_constant_override("separation", 2)
 	res_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -413,18 +452,19 @@ func _build_center_cluster(hud: Control) -> void:
 		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
 		res_col.add_child(lbl)
 		_res_labels[res] = lbl
+	_pop_label = _make_label("Pop: 0/0")
+	_pop_label.add_theme_font_size_override("font_size", 15)
+	_pop_label.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
+	res_col.add_child(_pop_label)
 
 	# Profile picture (center).
 	box.add_child(_build_profile_pic())
 
-	# Pop / Tier / Research / Level Up (right of the picture).
+	# Tier / Research / Level Up (right of the picture).
 	var info_col := VBoxContainer.new()
 	info_col.add_theme_constant_override("separation", 2)
 	info_col.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(info_col)
-	_pop_label = _make_label("Pop: 0/0")
-	_pop_label.add_theme_font_size_override("font_size", 15)
-	info_col.add_child(_pop_label)
 	_tier_label = _make_label("Tier: Common")
 	_tier_label.add_theme_font_size_override("font_size", 15)
 	info_col.add_child(_tier_label)
@@ -450,10 +490,15 @@ func _build_center_cluster(hud: Control) -> void:
 	info_col.add_child(_bar_levelup_cost)
 
 
-## The profile-picture panel: a guild-colored square that the player's (focus-cropped) avatar fills.
+## The profile-picture panel: a guild-colored SQUARE that the player's (focus-cropped) avatar fills.
+## Kept square by shrink-centering the panel (so the surrounding HBox can't stretch it vertically to
+## the taller info column) and by drawing the texture with KEEP_ASPECT_CENTERED.
 func _build_profile_pic() -> Control:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
+	# Don't let the BoxContainer fill this panel to the row height — pin it to a centered square.
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.clip_contents = true
 	_profile_panel_style = StyleBoxFlat.new()
@@ -464,7 +509,7 @@ func _build_profile_pic() -> Control:
 	panel.add_theme_stylebox_override("panel", _profile_panel_style)
 	_profile_pic = TextureRect.new()
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
+	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_profile_pic.custom_minimum_size = Vector2(PROFILE_SIZE, PROFILE_SIZE)
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_pic.visible = false
@@ -493,47 +538,95 @@ func _apply_profile_picture() -> void:
 	_profile_pic.visible = tex != null
 
 
-## God-ability bar (1–8) on the far right: square buttons showing each special's square-cropped CARD
-## ART (filled in by _refresh_ability_bar), name + hotkey beneath, lock/cooldown reflected.
+## God-ability bar (1–8) on the far right: a 2×4 grid (matching the building grid's two-row layout) of
+## square buttons showing each special's square-cropped CARD ART (filled in by _refresh_ability_bar),
+## each with a LARGE hotkey number to the LEFT of the picture and the name captioned beneath; lock /
+## cooldown reflected.
 func _build_ability_bar(hud: Control) -> void:
-	var abilities := HBoxContainer.new()
-	abilities.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	# Reserve the cluster's width (cells + separators) off the right edge, vertically centered in the bar.
-	var abilities_w: float = float(EIGodAbilities.SLOT_COUNT) * (ABILITY_BTN + 8.0)
-	abilities.position = Vector2(-abilities_w - 16.0, -(BOTTOM_BAR_HEIGHT - 40.0))
-	abilities.add_theme_constant_override("separation", 4)
-	abilities.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(abilities)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	# Anchored to the bar's bottom-right corner, growing left + up to its content size (no manual
+	# width math — robust against the exact cell sizes).
+	grid.anchor_left = 1.0
+	grid.anchor_top = 1.0
+	grid.anchor_right = 1.0
+	grid.anchor_bottom = 1.0
+	grid.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	grid.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	grid.offset_left = -16.0
+	grid.offset_right = -16.0
+	grid.offset_top = -10.0
+	grid.offset_bottom = -10.0
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(grid)
 	for i in range(EIGodAbilities.SLOT_COUNT):
-		var entry := VBoxContainer.new()
-		entry.add_theme_constant_override("separation", 0)
-		entry.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
-		entry.mouse_filter = Control.MOUSE_FILTER_STOP
-		abilities.add_child(entry)
-		var ab := _make_square_button()
-		ab.custom_minimum_size = Vector2(ABILITY_BTN, ABILITY_BTN)
-		ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
-		ab.pressed.connect(_arm_ability.bind(i))
-		entry.add_child(ab)
-		var nl := _make_small_center_label(str(i + 1))
-		nl.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
-		# Single line (clipped) so a long special name can't grow the row down out of the bar.
-		nl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		nl.clip_text = true
-		entry.add_child(nl)
-		_ability_entries.append({"button": ab, "name_label": nl, "slot": i})
+		grid.add_child(_make_ability_cell(i))
 
 
-## A small cursor-following info panel: title (entity name) + body (HP / activity / amount).
+## One god-ability cell: [ large hotkey number ] [ VBox: card-art button + name ]. The number sits to
+## the left of the picture (the key 1–8 that arms the ability).
+func _make_ability_cell(i: int) -> Control:
+	var cell := HBoxContainer.new()
+	cell.add_theme_constant_override("separation", 3)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var num := Label.new()
+	num.text = str(i + 1)
+	num.add_theme_font_size_override("font_size", 30)
+	num.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	num.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	num.add_theme_constant_override("outline_size", 5)
+	num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	num.custom_minimum_size = Vector2(22, 0)
+	num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(num)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.add_child(col)
+	var ab := _make_square_button()
+	ab.custom_minimum_size = Vector2(ABILITY_BTN, ABILITY_BTN)
+	ab.text = str(i + 1)  # shown until the special's art loads (then the art fills the button)
+	ab.pressed.connect(_arm_ability.bind(i))
+	col.add_child(ab)
+	var nl := _make_small_center_label(str(i + 1))
+	nl.custom_minimum_size = Vector2(ABILITY_BTN + 4.0, 0)
+	# Single line (clipped) so a long special name can't grow the row down out of the bar.
+	nl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	nl.clip_text = true
+	col.add_child(nl)
+	_ability_entries.append({"button": ab, "name_label": nl, "number_label": num, "slot": i})
+	return cell
+
+
+## The cursor-following info panel, also used (pinned) as the left-click popup for units/resources. A
+## portrait of the asset sits in the TOP-LEFT, with the title + body (HP / activity / amount) beside it.
 func _build_hover_panel(hud: Control) -> void:
 	_hover_panel = PanelContainer.new()
 	MenuStyle.apply_popup_panel(_hover_panel)
 	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hover_panel.visible = false
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hover_panel.add_child(row)
+	# Asset portrait (top-left): card art for units, a pictograph for buildings, a color swatch for
+	# resources — set per entity in _refresh_hover_text.
+	_hover_portrait = TextureRect.new()
+	_hover_portrait.custom_minimum_size = Vector2(48, 48)
+	_hover_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hover_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hover_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_hover_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_hover_portrait)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 1)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hover_panel.add_child(vb)
+	row.add_child(vb)
 	_hover_title = Label.new()
 	_hover_title.add_theme_font_size_override("font_size", 16)
 	_hover_title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
@@ -601,15 +694,177 @@ func _make_small_center_label(text: String) -> Label:
 	return l
 
 
-## Small cost caption shown under a button ("60 Food, 20 Metal"); tinted red when unaffordable.
-func _make_cost_label() -> Label:
-	var l := Label.new()
-	l.text = ""
-	l.add_theme_font_size_override("font_size", 12)
-	l.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6))
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+## Small cost caption shown under a button ("60 Food, 20 Metal"). A RichTextLabel so each resource
+## component can be tinted independently — green when affordable, red when not (see _set_cost_label).
+func _make_cost_label() -> RichTextLabel:
+	var l := RichTextLabel.new()
+	l.bbcode_enabled = true
+	l.fit_content = true
+	l.scroll_active = false
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.add_theme_font_size_override("normal_font_size", 12)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+
+## A per-resource cost caption that sits INSIDE a build button, anchored along its bottom edge (item:
+## "cost text inside the button, not beneath it"). A translucent dark strip keeps it legible over the
+## 3D thumbnail; _refresh_costs fills it with per-resource green/red text.
+func _make_button_cost_overlay() -> RichTextLabel:
+	var l := RichTextLabel.new()
+	l.bbcode_enabled = true
+	l.fit_content = false
+	l.scroll_active = false
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("normal_font_size", 10)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.5)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_top = 1.0
+	sb.content_margin_bottom = 1.0
+	sb.content_margin_left = 2.0
+	sb.content_margin_right = 2.0
+	l.add_theme_stylebox_override("normal", sb)
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = 1.0
+	l.anchor_bottom = 1.0
+	l.offset_left = 0.0
+	l.offset_right = 0.0
+	l.offset_top = -26.0
+	l.offset_bottom = 0.0
+	return l
+
+
+## Per-resource cost markup: each "N Name" component is green when the economy can afford that resource,
+## red when not (item 9). Empty cost → "Free". Stable FOOD→WOOD→STONE→METAL order.
+func _cost_markup(cost: Dictionary, eco: EIEconomy) -> String:
+	if cost == null or cost.is_empty():
+		return "Free"
+	var parts: PackedStringArray = PackedStringArray()
+	for res: int in EILibrary.ALL_RESOURCES:
+		if cost.has(res):
+			var have: int = eco.get_amount(res) if eco != null else 0
+			var col: String = "6BE06B" if have >= int(cost[res]) else "FF6257"  # green / red
+			parts.append("[color=#%s]%d %s[/color]" % [col, int(cost[res]), EILibrary.RESOURCE_NAMES.get(res, "?")])
+	return ", ".join(parts)
+
+
+## Fill a cost RichTextLabel with centered, per-resource-colored markup for `cost` against `eco`.
+func _set_cost_label(label: RichTextLabel, cost: Dictionary, eco: EIEconomy) -> void:
+	if label == null or not is_instance_valid(label):
+		return
+	label.text = "[center]%s[/center]" % _cost_markup(cost, eco)
+
+
+# ---------------------------------------------------------------------------
+# Build-button hover details popup (item 6)
+# ---------------------------------------------------------------------------
+
+## Show the full details + stats for a bottom-bar build button when it is hovered. Lazily builds one
+## reusable popup; its content is rebuilt for `def` each hover and positioned just above the button.
+func _show_build_detail(def: EIBuildingDef, button: Control) -> void:
+	if def == null or _world == null or _hud == null:
+		return
+	if _btn_detail_panel == null:
+		_btn_detail_panel = PanelContainer.new()
+		MenuStyle.apply_popup_panel(_btn_detail_panel)
+		_btn_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_btn_detail_box = VBoxContainer.new()
+		_btn_detail_box.add_theme_constant_override("separation", 3)
+		_btn_detail_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_btn_detail_panel.add_child(_btn_detail_box)
+		_hud.add_child(_btn_detail_panel)
+	for child in _btn_detail_box.get_children():
+		child.queue_free()
+
+	# Header: portrait + name + role line.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	_btn_detail_box.add_child(header)
+	header.add_child(_make_portrait_rect(EIBuildingIcon.building_texture(def, _world.player_faction), 44))
+	var titlecol := VBoxContainer.new()
+	titlecol.add_theme_constant_override("separation", 0)
+	titlecol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(titlecol)
+	var nm := Label.new()
+	nm.text = EILibrary.display_name_for(def, _world.player_faction)
+	nm.add_theme_font_size_override("font_size", 16)
+	nm.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	titlecol.add_child(nm)
+	var role := Label.new()
+	role.text = _building_role_text(def)
+	role.add_theme_font_size_override("font_size", 11)
+	role.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	role.custom_minimum_size = Vector2(230, 0)
+	titlecol.add_child(role)
+
+	# Cost (per-resource green/red, prefixed).
+	var cost := _make_cost_label()
+	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost.custom_minimum_size = Vector2(280, 0)
+	cost.text = "Cost: %s" % _cost_markup(def.cost, _world.player_economy())
+	_btn_detail_box.add_child(cost)
+
+	# Stat lines.
+	for line: String in _building_detail_lines(def):
+		var l := Label.new()
+		l.text = line
+		l.add_theme_font_size_override("font_size", 12)
+		l.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		_btn_detail_box.add_child(l)
+
+	# Position just above the hovered button, clamped on-screen.
+	_btn_detail_panel.reset_size()
+	var sz: Vector2 = _btn_detail_panel.size
+	var vp: Vector2 = get_viewport_rect().size
+	var br: Rect2 = (button as Control).get_global_rect()
+	var p := Vector2(br.position.x, br.position.y - sz.y - 6.0)
+	p.x = clampf(p.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
+	p.y = clampf(p.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+	_btn_detail_panel.position = p
+	_btn_detail_panel.visible = true
+
+
+func _hide_build_detail() -> void:
+	if _btn_detail_panel != null and is_instance_valid(_btn_detail_panel):
+		_btn_detail_panel.visible = false
+
+
+## One-line role summary for a building's details popup.
+func _building_role_text(def: EIBuildingDef) -> String:
+	match def.id:
+		&"command_center": return "Summons villagers, researches the tech tree, and advances the civilization."
+		&"barracks": return "Trains fighters — the guild's three Odd minions, unlocked by level."
+		&"camp": return "Resource drop-off — accepts all four resources."
+		&"outpost": return "Garrison fighters; fires one homing bolt per second per garrisoned fighter."
+		&"farm": return "Garrison villagers; harvests food on a slow cycle."
+		&"tent": return "Raises the population cap."
+		&"dock": return "Shoreline ship yard — builds boats; accepts Food from fishing."
+		_: return ""
+
+
+## Stat lines for a building's details popup (HP / labour / footprint / garrison / attack / harvest / …).
+func _building_detail_lines(def: EIBuildingDef) -> PackedStringArray:
+	var lines := PackedStringArray()
+	lines.append("HP: %d" % def.hp)
+	lines.append("Build labour: %d (1/sec per builder)" % int(round(def.build_cost)))
+	lines.append("Footprint: %.1f" % def.footprint)
+	if def.max_level > 1:
+		lines.append("Max level: %d (capped at civ level)" % def.max_level)
+	if def.pop_provided > 0:
+		lines.append("Population: +%d (+%d more per level-up)" % [def.pop_provided, def.pop_provided])
+	if def.garrison_kind == EIBuildingDef.Garrison.FIGHTER:
+		lines.append("Garrison: up to %d fighters" % def.garrison_capacity)
+		lines.append("Fire: %d dmg · range %.0f · %.1fs/shot per fighter" % [def.projectile_damage, def.attack_range, def.fire_interval])
+	elif def.garrison_kind == EIBuildingDef.Garrison.VILLAGER:
+		lines.append("Garrison: up to %d villagers" % def.garrison_capacity)
+		lines.append("Harvest: +%d food per villager every %.0fs" % [def.food_per_harvest, def.harvest_interval])
+	if def.is_dock:
+		lines.append("Must be built on a shoreline (land + water)")
+	return lines
 
 
 ## Cost to research the next un-researched gear node of the current tier ({} when the tier is done).
@@ -686,25 +941,22 @@ func _refresh_hud() -> void:
 	_refresh_build_names()
 
 
-## Update every button's cost caption text + affordability tint (red when unaffordable).
+## Update every bottom-bar build button's in-button cost caption — each resource component green when
+## affordable, red when not (item 9).
 func _refresh_costs(eco: EIEconomy) -> void:
 	for row: Dictionary in _cost_rows:
-		var label: Label = row["label"]
-		var getter: Callable = row["cost"]
-		var cost: Dictionary = getter.call()
-		if cost.is_empty():
-			label.text = "—"
-			label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+		var label: RichTextLabel = row["label"]
+		if not is_instance_valid(label):
 			continue
-		label.text = EILibrary.format_cost(cost)
-		var afford: bool = eco != null and eco.can_afford(cost)
-		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6) if afford else Color(1.0, 0.45, 0.4))
+		var getter: Callable = row["cost"]
+		_set_cost_label(label, getter.call(), eco)
 
 
-## Fill in each building button's picture + faction-themed tooltip once the world (and faction) exist.
-## The picture is the ACTUAL 3D asset (a live mini-viewport of the building's GLB); when the model
-## can't load (e.g. empire_icon/assets stripped) it falls back to the procedural pictograph. Done once
-## per button (guarded by "art_done").
+## Fill in each building button's picture once the world (and faction) exist. The picture is the ACTUAL
+## 3D asset, rendered as an isometric view into an off-screen SubViewport whose ViewportTexture becomes
+## the button's icon (the proven build_mode_controller thumbnail pattern — the viewport is parked under
+## _thumb_root, not the button, so it renders reliably). When the model can't load (e.g.
+## empire_icon/assets stripped) it falls back to the procedural pictograph. Done once (guarded by "art_done").
 func _refresh_build_names() -> void:
 	if _world == null:
 		return
@@ -714,12 +966,11 @@ func _refresh_build_names() -> void:
 		entry["art_done"] = true
 		var def: EIBuildingDef = entry["def"]
 		var button: Button = entry["button"]
-		button.tooltip_text = EILibrary.display_name_for(def, _world.player_faction)
+		button.expand_icon = true
 		var thumb := EIModelThumbnail.new()
-		button.add_child(thumb)
+		_thumb_root.add_child(thumb)
 		if thumb.setup_building(def.id, _world.player_faction, 1):
-			thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
-			button.move_child(thumb, 0)  # behind the hotkey badge
+			button.icon = thumb.get_texture()  # live isometric render of the real building model
 		else:
 			thumb.queue_free()  # no 3D asset — fall back to the procedural pictograph
 			button.icon = EIBuildingIcon.building_texture(def, _world.player_faction)
@@ -738,7 +989,7 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 		if def == null:
 			btn.disabled = true
 			btn.text = str(slot + 1)
-			nl.text = "%d —" % (slot + 1)
+			nl.text = "—"
 			continue
 		# Bake the card art onto the button once: a SQUARE crop framed by the card's authored focus
 		# (the same ArtFocus consumer as the profile pictures), not the raw landscape art. Once it has
@@ -750,14 +1001,15 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 				btn.icon = ArtFocus.make_atlas(src, card.art_focus if card != null else null, 1.0)
 				btn.text = ""
 			btn.tooltip_text = def.display_name
+		# The hotkey number is shown as the big label to the left of the button, so the caption is just
+		# the special's name (+ Locked / cooldown state).
 		if not st.god.is_unlocked(slot):
 			btn.disabled = true
-			nl.text = "%d. %s (Locked)" % [slot + 1, def.display_name]
+			nl.text = "%s (Locked)" % def.display_name
 		else:
 			var cd: float = st.god.cooldown_remaining(slot)
 			btn.disabled = cd > 0.0
-			nl.text = ("%d. %s" % [slot + 1, def.display_name]) if cd <= 0.0 \
-				else ("%d. %s (%ds)" % [slot + 1, def.display_name, int(ceil(cd))])
+			nl.text = def.display_name if cd <= 0.0 else ("%s (%ds)" % [def.display_name, int(ceil(cd))])
 
 
 func _tier_name(tier: int) -> String:
@@ -822,6 +1074,8 @@ func _on_idle_villager_pressed() -> void:
 	_hide_hover()
 	_selection.select_only(pick)
 	_rig.set_focus(pick.global_position)
+	# Single unit now selected → pin its preview (same as a single-click selection).
+	_set_pinned(pick)
 
 
 # ---------------------------------------------------------------------------
@@ -832,6 +1086,7 @@ func _arm_building(def: EIBuildingDef) -> void:
 	_targeter.cancel()
 	_selection.clear()
 	_hide_hover()
+	_hide_build_detail()
 	_close_building_panel()
 	_placement.arm(def, _world)
 	# While placing, reveal every building's faction-colored keep-out border so the player can see spacing.
@@ -868,6 +1123,17 @@ func _on_combat_log_command(command: String) -> void:
 # ---------------------------------------------------------------------------
 # Input
 # ---------------------------------------------------------------------------
+
+## TAB toggles the combat-log dropdown and NEVER cycles UI focus in skirmish mode. Handled in _input
+## (which runs BEFORE the viewport's focus navigation) and consumed, so Tab can't tab through the HUD
+## buttons regardless of their focus mode. While typing in the chat box it is just swallowed (so Tab
+## there does nothing odd) rather than toggling the log.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		if not (get_viewport().gui_get_focus_owner() is LineEdit) and _combat_log != null:
+			_combat_log.toggle_expanded()
+		get_viewport().set_input_as_handled()
+
 
 ## Keyboard shortcuts: god abilities 1–8, and the SHIFT+key building hotkeys (the camera ignores
 ## WASD/Q/E while SHIFT is held — see RTSCameraRig.suspend_keys_on_shift — so they don't collide).
@@ -937,14 +1203,26 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 				_left_dragging = false
 				_marquee.active = false
 				_marquee.queue_redraw()
+				var sel: Array = _selection.selected
 				# A single selected ship opens its command popup (Fish / garrison roster).
-				if _selection.selected.size() == 1 and _selection.selected[0] is EIUnit and _selection.selected[0].is_ship:
-					_open_ship_panel(_selection.selected[0])
-				# A click that grabbed no unit but landed on a friendly building → open its popup.
-				elif was_click and _selection.selected.is_empty():
+				if sel.size() == 1 and sel[0] is EIUnit and sel[0].is_ship:
+					_set_pinned(null)
+					_open_ship_panel(sel[0])
+				# A single selected LAND unit pins its preview popup (same panel as the hover preview) —
+				# it stays on until the unit is deselected.
+				elif sel.size() == 1 and sel[0] is EIUnit:
+					_set_pinned(sel[0])
+				# A click that grabbed no unit → a friendly building opens its popup; else a resource node
+				# pins its preview; else clear any pin.
+				elif was_click and sel.is_empty():
 					var b = _pick_friendly_building(camera, mouse_local)
 					if b != null:
+						_set_pinned(null)
 						_open_building_panel(b)
+					else:
+						_set_pinned(_pick_resource(camera, mouse_local))
+				else:
+					_set_pinned(null)
 	elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		if _targeter.is_armed():
 			_targeter.cancel()
@@ -984,6 +1262,10 @@ func _handle_mouse_motion(camera: Camera3D, mouse_local: Vector2) -> void:
 # ---------------------------------------------------------------------------
 
 func _update_hover(camera: Camera3D, mouse_local: Vector2) -> void:
+	# While a unit/resource preview is PINNED (left-clicked), it owns the panel until deselected — don't
+	# let a passing hover steal it.
+	if _pinned_entity != null and is_instance_valid(_pinned_entity):
+		return
 	var e = _hover_pick(camera, mouse_local)
 	_hover_entity = e
 	# Light up the hovered building's faction-colored perimeter border (cleared when off a building).
@@ -998,9 +1280,88 @@ func _update_hover(camera: Camera3D, mouse_local: Vector2) -> void:
 
 func _hide_hover() -> void:
 	_hover_entity = null
+	_pinned_entity = null
+	_hover_portrait_for = null
 	if _hover_panel != null:
 		_hover_panel.visible = false
 	_set_hover_perimeter(null)
+
+
+## Pin the preview panel to `entity` (a single-selected land unit or a clicked resource) so it stays
+## shown — locked beside the entity — until cleared. The pinned panel IS the hover preview (same panel,
+## same content + portrait). Passing null clears the pin and hides the panel.
+func _set_pinned(entity) -> void:
+	if entity == null or not is_instance_valid(entity):
+		_hide_hover()
+		return
+	_pinned_entity = entity
+	_hover_entity = entity
+	_refresh_hover_text()
+	if _hover_panel != null:
+		_hover_panel.visible = true
+	_position_panel_for_pinned()
+
+
+## Position the PINNED preview beside its entity (projected to screen), not at the cursor.
+func _position_panel_for_pinned() -> void:
+	if _hover_panel == null or _pinned_entity == null or not is_instance_valid(_pinned_entity) or _rig == null:
+		return
+	var cam: Camera3D = _rig.get_camera()
+	if cam == null:
+		return
+	_hover_panel.reset_size()
+	var sz: Vector2 = _hover_panel.size
+	var vp: Vector2 = get_viewport_rect().size
+	var wp: Vector3 = _pinned_entity.global_position + Vector3(0.0, 1.0, 0.0)
+	var p := Vector2(vp.x - sz.x - 16.0, 80.0)
+	if not cam.is_position_behind(wp):
+		p = cam.unproject_position(wp) + Vector2(20.0, -sz.y * 0.5)
+	p.x = clampf(p.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
+	p.y = clampf(p.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+	_hover_panel.position = p
+
+
+## The portrait texture for a previewed asset (item 10): a unit's focus-cropped card art (ship → its
+## pictograph), a building's pictograph, or a resource's color swatch. null when none applies.
+func _entity_portrait_texture(e) -> Texture2D:
+	if e is EIUnit:
+		if e.is_ship:
+			return EIBuildingIcon.ship_texture(e.ship_def, e.faction) if e.ship_def != null else _guild_swatch_texture(e.faction)
+		if e.definition != null:
+			var src: Texture2D = CardDatabase.get_card_texture(e.definition.id)
+			if src != null:
+				return ArtFocus.make_atlas(src, e.definition.art_focus, 1.0)
+		return _guild_swatch_texture(e.faction)
+	if e is EIResourceNode:
+		return _resource_swatch_texture(e.resource_type)
+	if e is EIBuilding:
+		return EIBuildingIcon.building_texture(e.def, e.faction)
+	return null
+
+
+## A cached solid-color square texture in a resource's readout color (the resource "profile pic").
+func _resource_swatch_texture(res: int) -> Texture2D:
+	if _swatch_cache.has(res):
+		return _swatch_cache[res]
+	var tex := _solid_swatch(EILibrary.RESOURCE_COLORS.get(res, Color(0.6, 0.6, 0.6)))
+	_swatch_cache[res] = tex
+	return tex
+
+
+## A cached solid-color square texture in a faction's fill color (fallback unit/asset portrait).
+func _guild_swatch_texture(faction: int) -> Texture2D:
+	var key: int = 1000 + faction
+	if _swatch_cache.has(key):
+		return _swatch_cache[key]
+	var tex := _solid_swatch(Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55)))
+	_swatch_cache[key] = tex
+	return tex
+
+
+func _solid_swatch(col: Color) -> ImageTexture:
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	img.fill(col)
+	return ImageTexture.create_from_image(img)
 
 
 ## Show the faction-colored perimeter border on the hovered building only (and hide the previous one).
@@ -1062,6 +1423,14 @@ func _refresh_hover_text() -> void:
 	if e == null or not is_instance_valid(e):
 		_hide_hover()
 		return
+	# Asset portrait in the panel's top-left (item 10): card art for units, a pictograph for buildings/
+	# ships, a color swatch for resources. Rebuilt only when the previewed entity changes (the text
+	# below refreshes every tick, but the portrait must not re-crop an atlas each frame).
+	if _hover_portrait != null and e != _hover_portrait_for:
+		_hover_portrait_for = e
+		var ptex: Texture2D = _entity_portrait_texture(e)
+		_hover_portrait.texture = ptex
+		_hover_portrait.visible = ptex != null
 	if e is EIUnit:
 		_hover_title.text = e.display_name()
 		var lines: PackedStringArray = PackedStringArray()
@@ -1269,6 +1638,23 @@ func _pick_friendly_building(camera: Camera3D, mouse_local: Vector2):
 	return best
 
 
+## Nearest visible resource node to the cursor (within a px radius), or null — for the click-pin preview.
+func _pick_resource(camera: Camera3D, mouse_local: Vector2):
+	var best = null
+	var best_d: float = 36.0
+	for c in _world.nodes_near(_ground_at(camera, mouse_local), 6.0):
+		if not is_instance_valid(c) or not c.visible:
+			continue
+		var wp: Vector3 = c.global_position + Vector3(0.0, 0.6, 0.0)
+		if camera.is_position_behind(wp):
+			continue
+		var d: float = camera.unproject_position(wp).distance_to(mouse_local)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
 func _open_building_panel(building) -> void:
 	_close_building_panel()
 	if building == null or not is_instance_valid(building) or _hud == null:
@@ -1292,6 +1678,7 @@ func _close_building_panel() -> void:
 	_ship_fish_btn = null
 	_panel_sig = ""
 	_panel_actions.clear()
+	_panel_cost_labels.clear()
 	_cc_levelup_btn = null
 	_cc_levelup_cost = null
 	_cc_research_btn = null
@@ -1339,15 +1726,26 @@ func _refresh_building_panel() -> void:
 		if ok and a.has("enabled"):
 			ok = bool((a["enabled"] as Callable).call())
 		btn.disabled = not ok
+	_refresh_panel_costs(eco)
 	# Keep the command-center Level Up button's text/enabled state live (researched gate, leveling %).
 	_update_cc_levelup()
 	_position_building_panel(b)
+
+
+## Refresh every cost caption in the open popup so each resource's green/red affordability tracks the
+## stockpile live (item 9). Shared by the building + ship popups.
+func _refresh_panel_costs(eco: EIEconomy) -> void:
+	for row: Dictionary in _panel_cost_labels:
+		var label: RichTextLabel = row["label"]
+		if is_instance_valid(label):
+			_set_cost_label(label, row["cost"], eco)
 
 
 func _rebuild_building_panel_content() -> void:
 	if _building_panel == null:
 		return
 	_panel_actions.clear()
+	_panel_cost_labels.clear()
 	for child in _building_panel.get_children():
 		child.queue_free()
 	var b = _panel_building
@@ -1356,11 +1754,17 @@ func _rebuild_building_panel_content() -> void:
 	vb.custom_minimum_size = Vector2(220, 0)
 	_building_panel.add_child(vb)
 
+	# Header: the building's portrait (top-left) beside its name (item 10).
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vb.add_child(header)
+	header.add_child(_make_portrait_rect(EIBuildingIcon.building_texture(b.def, b.faction), 52))
 	var title := Label.new()
 	title.text = EILibrary.display_name_for(b.def, b.faction)
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
-	vb.add_child(title)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(title)
 
 	var hp := Label.new()
 	hp.text = "HP: %d/%d" % [maxi(b.current_hp, 0), b.max_hp]
@@ -1434,8 +1838,7 @@ func _make_ship_summon_entry(sdef: EIShipDef, dock, unlocked: bool) -> Control:
 		entry.add_child(locked_btn)
 		entry.add_child(_make_small_center_label(sdef.display_name))
 		var ll := _make_cost_label()
-		ll.text = "Locked (Lv %d)" % EILibrary.ship_unlock_level(sdef.id)
-		ll.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		ll.text = "[center][color=#B3B3BF]Locked (Lv %d)[/color][/center]" % EILibrary.ship_unlock_level(sdef.id)
 		entry.add_child(ll)
 		return entry
 	var btn := _make_square_button(
@@ -1448,9 +1851,11 @@ func _make_ship_summon_entry(sdef: EIShipDef, dock, unlocked: bool) -> Control:
 	entry.add_child(btn)
 	entry.add_child(_make_small_center_label(sdef.display_name))
 	var cl := _make_cost_label()
-	cl.text = EILibrary.format_cost(sdef.cost)
+	_set_cost_label(cl, sdef.cost, _world.player_economy())
 	entry.add_child(cl)
 	_panel_actions.append({"button": btn, "cost": sdef.cost})
+	# Track the cost label so each resource's green/red refreshes live as the stockpile changes (item 9).
+	_panel_cost_labels.append({"label": cl, "cost": sdef.cost})
 	# Can't summon while the dock is mid level-up (one progress bar at a time).
 	_gate_last_action(func() -> bool: return is_instance_valid(dock) and dock.can_produce())
 	return entry
@@ -1488,6 +1893,7 @@ func _refresh_ship_panel() -> void:
 	if _ship_fish_label != null and is_instance_valid(_ship_fish_label):
 		_ship_fish_label.text = ("Fish: %d/%d" % [int(s.carry_amount), s.fish_capacity]) if s.is_fishing() else ""
 	_update_fish_button(s)
+	_refresh_panel_costs(_world.player_economy())
 	_position_building_panel(s)
 
 
@@ -1523,6 +1929,7 @@ func _rebuild_ship_panel_content() -> void:
 	if _building_panel == null:
 		return
 	_panel_actions.clear()
+	_panel_cost_labels.clear()
 	_ship_fish_label = null
 	for child in _building_panel.get_children():
 		child.queue_free()
@@ -1532,11 +1939,18 @@ func _rebuild_ship_panel_content() -> void:
 	vb.custom_minimum_size = Vector2(220, 0)
 	_building_panel.add_child(vb)
 
+	# Header: the ship's portrait (top-left) beside its name (item 10).
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vb.add_child(header)
+	var ship_tex: Texture2D = EIBuildingIcon.ship_texture(s.ship_def, s.faction) if s.ship_def != null else null
+	header.add_child(_make_portrait_rect(ship_tex, 52))
 	var title := Label.new()
 	title.text = s.display_name()
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
-	vb.add_child(title)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(title)
 
 	var hp := Label.new()
 	hp.text = "HP: %d/%d" % [maxi(s.current_hp, 0), s.max_hp]
@@ -1697,7 +2111,7 @@ func _update_cc_levelup() -> void:
 ## Refresh a civ Level Up button + cost caption from the civ state (researched-gate, in-progress %,
 ## max tier, and the "Queue while the default HQ is producing" toggle). Shared by the command-center
 ## popup and the always-on bottom-bar button so both read the same live state and act on the same HQ.
-func _update_levelup_button(btn: Button, cost_label: Label) -> void:
+func _update_levelup_button(btn: Button, cost_label: RichTextLabel) -> void:
 	if btn == null or not is_instance_valid(btn) or _world == null:
 		return
 	var st := _world.player_state()
@@ -1723,12 +2137,15 @@ func _update_levelup_button(btn: Button, cost_label: Label) -> void:
 		btn.disabled = false
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_levelup_cost()
-		cost_label.text = "Max tier" if cost.is_empty() else EILibrary.format_cost(cost)
+		if cost.is_empty():
+			cost_label.text = "[center]Max tier[/center]"
+		else:
+			_set_cost_label(cost_label, cost, _world.player_economy())
 
 
 ## Refresh a Research button's text/enabled (and optional cost caption) from civ state. Shared by the
 ## HUD button and the command-center popup button so both read the same live progress.
-func _update_research_button(btn: Button, cost_label: Label) -> void:
+func _update_research_button(btn: Button, cost_label: RichTextLabel) -> void:
 	if btn == null or not is_instance_valid(btn) or _world == null:
 		return
 	var st := _world.player_state()
@@ -1766,7 +2183,10 @@ func _update_research_button(btn: Button, cost_label: Label) -> void:
 		btn.disabled = nothing
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_research_cost()
-		cost_label.text = "—" if cost.is_empty() else EILibrary.format_cost(cost)
+		if cost.is_empty():
+			cost_label.text = "[center]—[/center]"
+		else:
+			_set_cost_label(cost_label, cost, _world.player_economy())
 
 
 ## Generic per-building Level Up control shown in every non-command-center popup. Capped at the civ
@@ -1822,8 +2242,9 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 			_refresh_building_panel())
 		vb.add_child(qb)
 		var qcost := _make_cost_label()
-		qcost.text = EILibrary.format_cost(b.upgrade_cost())
+		_set_cost_label(qcost, b.upgrade_cost(), _world.player_economy())
 		vb.add_child(qcost)
+		_panel_cost_labels.append({"label": qcost, "cost": b.upgrade_cost()})
 		return
 
 	# Free → start the level-up immediately.
@@ -1919,9 +2340,11 @@ func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press
 	entry.add_child(b)
 	if not cost.is_empty():
 		var cl := _make_cost_label()
-		cl.text = EILibrary.format_cost(cost)
+		_set_cost_label(cl, cost, _world.player_economy())
 		entry.add_child(cl)
 		_panel_actions.append({"button": b, "cost": cost})
+		# Track the label so its per-resource green/red refreshes live as the stockpile changes (item 9).
+		_panel_cost_labels.append({"label": cl, "cost": cost})
 	return b
 
 
@@ -1932,6 +2355,28 @@ func _add_panel_action(parent: Control, text: String, cost: Dictionary, on_press
 func _gate_last_action(enabled: Callable) -> void:
 	if not _panel_actions.is_empty():
 		_panel_actions[-1]["enabled"] = enabled
+
+
+## A fixed-size square portrait (used in the top-left of popups, item 10). Falls back to a guild-colored
+## swatch when `tex` is null. Shrink-anchored so it stays a square in the popup's header row.
+func _make_portrait_rect(tex: Texture2D, px: float) -> Control:
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.custom_minimum_size = Vector2(px, px)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		tr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return tr
+	var cr := ColorRect.new()
+	cr.color = Constants.GUILD_FILL_COLORS.get(_world.player_faction if _world != null else 0, Color(0.4, 0.4, 0.45))
+	cr.custom_minimum_size = Vector2(px, px)
+	cr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return cr
 
 
 ## A non-interactive card-art thumbnail (guild-color fallback when the card has no art).
@@ -2001,9 +2446,18 @@ func _process(delta: float) -> void:
 		_hud_dirty_t = 0.2
 		_refresh_hud()
 
+	# A PINNED preview (left-clicked unit/resource) takes precedence: keep it on its entity, beside it,
+	# and drop it when the entity dies / fogs out / (for a unit) is deselected.
+	if _pinned_entity != null:
+		if not is_instance_valid(_pinned_entity) or not _pinned_entity.visible \
+				or (_pinned_entity is EIUnit and not _pinned_entity.selected):
+			_set_pinned(null)
+		else:
+			_refresh_hover_text()
+			_position_panel_for_pinned()
 	# Live-refresh the hover tooltip (amounts/HP change while the cursor sits still); drop it if the
 	# entity died or slipped into fog.
-	if _hover_entity != null:
+	elif _hover_entity != null:
 		if not is_instance_valid(_hover_entity) or not _hover_entity.visible:
 			_hide_hover()
 		else:
