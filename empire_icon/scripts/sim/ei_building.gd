@@ -25,8 +25,12 @@ var under_construction: bool = true
 var build_cost: float = 20.0
 var build_progress: float = 0.0
 
-## Upgrade level (barracks 1→3; everything else stays 1).
+## Upgrade level (1 → civ level; barracks caps at 3). Every building can be levelled now.
 var level: int = 1
+## True while a timed level-up is in progress (drives the button's progress bar).
+var leveling: bool = false
+var level_remaining: float = 0.0
+var _level_total: float = 0.0
 
 ## Production queue entries: {card: CardDefinition, time: float, pop: int}
 var _queue: Array[Dictionary] = []
@@ -341,11 +345,35 @@ func _update_rally_flag() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Upgrade (barracks levels)
+# Upgrade (every building levels up — capped at the civilization level, takes time)
 # ---------------------------------------------------------------------------
 
+## Highest level this building may reach right now: its own ceiling, clamped to the civ level. The
+## command center isn't levelled this way (it advances the whole civilization), so it never upgrades.
+func effective_max_level() -> int:
+	if def == null or def.is_command_center:
+		return 1
+	return mini(def.max_level, _civ_level())
+
+
+## The owning faction's current civilization level (1-based), used as the building-level cap.
+func _civ_level() -> int:
+	if world == null or not world.has_method("faction_state"):
+		return 1
+	var fs = world.faction_state(faction)
+	if fs == null or fs.civ == null:
+		return 1
+	return fs.civ.civ_level()
+
+
 func can_upgrade() -> bool:
-	return def != null and not under_construction and level < def.max_level
+	return def != null and not def.is_command_center and not under_construction \
+		and not leveling and level < effective_max_level()
+
+
+## True when this building is at its own ceiling regardless of civ level (no further upgrade ever).
+func at_max_level() -> bool:
+	return def != null and level >= def.max_level
 
 
 func upgrade_cost() -> Dictionary:
@@ -354,12 +382,33 @@ func upgrade_cost() -> Dictionary:
 	return EILibrary.upgrade_cost(def.id, level)
 
 
-## Raise the building's level by one (caller spends the resources first). Returns true on success.
-func upgrade() -> bool:
+## Begin a timed level-up (the caller spends the resources first). Returns true if it started; the
+## level actually rises when the timer completes (see _finish_upgrade), so the button can show a
+## progress bar over EILibrary.BUILDING_LEVEL_SECONDS.
+func start_upgrade() -> bool:
 	if not can_upgrade():
 		return false
-	level += 1
+	leveling = true
+	level_remaining = EILibrary.BUILDING_LEVEL_SECONDS
+	_level_total = EILibrary.BUILDING_LEVEL_SECONDS
 	return true
+
+
+## 0 → 1 fraction of the in-progress level-up (0 when not levelling).
+func level_up_fraction() -> float:
+	if not leveling or _level_total <= 0.0:
+		return 0.0
+	return clampf(1.0 - level_remaining / _level_total, 0.0, 1.0)
+
+
+## Complete the level-up: raise the level and reinforce the structure (more HP, fully repaired). The
+## barracks additionally unlocks its next gated unit (the roster reads `level`).
+func _finish_upgrade() -> void:
+	leveling = false
+	level += 1
+	max_hp = int(round(float(def.hp) * (1.0 + 0.25 * float(level - 1))))
+	_damage = 0
+	_apply_hp()
 
 
 # ---------------------------------------------------------------------------
@@ -475,6 +524,19 @@ func production_fraction() -> float:
 	return clampf(1.0 - _produce_remaining / _produce_total, 0.0, 1.0)
 
 
+## The id of the card / ship at the FRONT of the production queue (or &"" when idle). Lets a summon
+## button show its progress bar only while the unit IT summons is the one being produced.
+func producing_id() -> StringName:
+	if _queue.is_empty():
+		return &""
+	var front: Dictionary = _queue[0]
+	if front.has("card") and front["card"] != null:
+		return front["card"].id
+	if front.has("ship") and front["ship"] != null:
+		return front["ship"].id
+	return &""
+
+
 func _advance_queue() -> void:
 	if _queue.is_empty():
 		_produce_remaining = 0.0
@@ -491,6 +553,12 @@ func _advance_queue() -> void:
 func _process(delta: float) -> void:
 	if under_construction:
 		return  # builders drive add_build_progress(); nothing auto-advances here
+
+	# Timed level-up: tick the timer; the level rises (and the structure reinforces) on completion.
+	if leveling:
+		level_remaining -= delta
+		if level_remaining <= 0.0:
+			_finish_upgrade()
 
 	# Garrison output: outposts fire projectiles, farms harvest food on a cycle.
 	if def != null and def.garrison_kind == EIBuildingDef.Garrison.FIGHTER:

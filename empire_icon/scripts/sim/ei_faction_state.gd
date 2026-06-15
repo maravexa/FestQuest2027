@@ -169,13 +169,14 @@ func try_spawn_ship(sdef: EIShipDef, dock) -> bool:
 	return true
 
 
-## Pay for and apply a building upgrade (barracks level-up). Returns true on success.
+## Pay for and BEGIN a building level-up (any building, capped at the civ level). The level rises
+## when the building's timer completes. Returns true if the upgrade started.
 func try_upgrade_building(building) -> bool:
 	if building == null or not is_instance_valid(building) or not building.can_upgrade():
 		return false
 	if not economy.spend(building.upgrade_cost()):
 		return false
-	return building.upgrade()
+	return building.start_upgrade()
 
 
 func try_research(card: CardDefinition) -> bool:

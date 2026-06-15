@@ -45,6 +45,13 @@ func gear_for_tier(tier: int) -> Array:
 	return _gear_by_tier.get(tier, [])
 
 
+## 1-based civilization level (COMMON = 1 … EXOTIC = 4). This is the cap on every building's level:
+## a building can only be levelled up to the current civ level, so the civilization (the command
+## center) must advance before any other building can.
+func civ_level() -> int:
+	return EILibrary.CIV_TIERS.find(current_tier) + 1
+
+
 func is_researched(card_id: StringName) -> bool:
 	return _researched.has(card_id)
 
