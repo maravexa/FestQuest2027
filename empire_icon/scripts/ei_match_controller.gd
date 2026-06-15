@@ -2580,6 +2580,10 @@ func _show_pause_menu() -> void:
 	resume.pressed.connect(_resume_from_pause)
 	vb.add_child(resume)
 
+	var theme := _make_menu_button("Theme")
+	theme.pressed.connect(func() -> void: ThemeEditor.open_for(&"empire_play", self))
+	vb.add_child(theme)
+
 	var exit := _make_menu_button("Exit Skirmish")
 	MenuStyle.style_exit_button(exit)
 	exit.pressed.connect(func(): match_finished.emit(StringName(map.get("id", &"")), false))

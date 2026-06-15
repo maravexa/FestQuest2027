@@ -23,6 +23,7 @@ const InventoryScene: PackedScene      = preload("res://cyber_girl/scenes/invent
 const SaveMenuScene: PackedScene       = preload("res://cyber_girl/save_menu/save_menu.tscn")
 const DataShardUIScene: PackedScene    = preload("res://cyber_girl/tabs/DataShardUI.tscn")
 const ModsScene: PackedScene           = preload("res://cyber_girl/scenes/mods_panel.tscn")
+const SettingsScene: PackedScene       = preload("res://cyber_girl/scenes/settings_panel.tscn")
 
 ## Screen effect shaders.
 const _CleanDigitalShader: Shader = preload("res://cyber_girl/theme/shaders/clean_digital.gdshader")
@@ -71,6 +72,7 @@ const _BOOT_MESSAGES: Dictionary = {
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
 	"datashard_detail": "DECRYPTING LORE FRAGMENTS...",
 	"mods_detail": "SCANNING MOD REGISTRY...",
+	"settings_detail": "LOADING PREFERENCES...",
 	"save_menu": "ACCESSING SAVE ARCHIVE...",
 	"map_detail": "LOADING FESTIVAL GRID...",
 	"default": "BOOTING PROGRAM...",
@@ -241,6 +243,8 @@ func _open_detail(detail_id: String) -> void:
 			scene = DataShardUIScene
 		"mods_detail":
 			scene = ModsScene
+		"settings_detail":
+			scene = SettingsScene
 		_:
 			push_warning("CyberGirlMenu: unknown detail_id '%s'" % detail_id)
 			return

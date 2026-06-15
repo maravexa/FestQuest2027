@@ -1,0 +1,114 @@
+## PauseOverlay — the shared in-game pause menu for every mini-game play screen.
+##
+## A dimmed full-screen catcher behind a centered framed panel with Resume / Theme / Quit.
+## The host play screen shows it on ESC (and pauses its own gameplay), then reacts to the
+## `resumed` / `quit_requested` signals. The "Theme" button opens the Unified Theme Editor at
+## the host's play context, so players can restyle the screen they're on. Styled through
+## MenuStyle, so it picks up theming automatically once MenuStyle reads from UIThemeMgr.
+##
+## Drop-in usage:
+##   var pause := PauseOverlay.new()
+##   pause.setup(&"tcg_play", "Quit Match")
+##   add_child(pause)
+##   pause.resumed.connect(_on_pause_resumed)
+##   pause.quit_requested.connect(_on_pause_quit)
+class_name PauseOverlay
+extends Control
+
+signal resumed
+signal quit_requested
+
+var _context: StringName = &""
+var _panel: PanelContainer
+var _title_label: Label
+var _resume_btn: Button
+var _theme_btn: Button
+var _quit_btn: Button
+
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Keep running while the host has paused gameplay (get_tree().paused or a disabled subtree).
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE  # the catcher below decides what to swallow
+	_build_ui()
+
+
+func _build_ui() -> void:
+	# Dimmed backdrop that swallows clicks so the screen behind stays inert.
+	var catcher := ColorRect.new()
+	catcher.color = Color(0, 0, 0, 0.55)
+	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(catcher)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.custom_minimum_size = Vector2(360, 0)
+	MenuStyle.apply_popup_panel(_panel)
+	center.add_child(_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	_panel.add_child(vbox)
+
+	_title_label = Label.new()
+	_title_label.text = "PAUSED"
+	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.add_theme_font_size_override("font_size", 28)
+	_title_label.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	vbox.add_child(_title_label)
+
+	_resume_btn = _make_button(vbox, "Resume")
+	_resume_btn.pressed.connect(_on_resume)
+
+	_theme_btn = _make_button(vbox, "Theme")
+	_theme_btn.pressed.connect(_on_theme)
+
+	_quit_btn = _make_button(vbox, "Quit")
+	MenuStyle.style_exit_button(_quit_btn)
+	_quit_btn.pressed.connect(_on_quit)
+
+
+func _make_button(parent: VBoxContainer, text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	MenuStyle.style_menu_button(btn, 20, 240, 48)
+	parent.add_child(btn)
+	return btn
+
+
+## Configures the overlay for a play context, an optional quit-button label, and whether the
+## Quit button is shown at all (the JRPG battle has no exit flow, so it hides Quit).
+func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true) -> void:
+	_context = context_id
+	_quit_btn.text = quit_label
+	_quit_btn.visible = show_quit
+
+
+func _on_resume() -> void:
+	resumed.emit()
+	queue_free()
+
+
+func _on_theme() -> void:
+	ThemeEditor.open_for(_context, self)
+
+
+func _on_quit() -> void:
+	quit_requested.emit()
+	queue_free()
+
+
+## Escape resumes. accept_event() consumes it so a host's own Esc handler doesn't also fire.
+## (Hosts additionally guard their Esc handler while an overlay is open — see the play
+## controllers — which covers the _input phase that runs before this _unhandled_input.)
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		accept_event()
+		_on_resume()

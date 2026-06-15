@@ -22,6 +22,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/SCRIPTS_AND_HACKING.md` | Scripts crafting (cyber-magic): CodeSnippet (firmware/function/operator), SnippetDatabase, ScriptForge compile/decompile, RAM budget, CompiledScript, ScriptForgeMenu, CODE item category, datashard snippet loot. Replaced HackDefinition. |
 | `docs/ICONS_TD.md` | IconsTD tower-defense layer: plugin registration, menu shell (campaign bounty board, mods/dev-tools, deck builder), the Icon→tower translation (range from attack_type, ward→slow bubble), engine/enemy reuse of the shared card/combat pipeline, levels, IconsTDSaveManager |
 | `docs/EMPIRE_ICON.md` | Empire Icon RTS layer: plugin registration, the 3D isometric match (EIWorld + RTSCameraRig in a nested SubViewport), card→RTS-role translation by rarity (villager/fighter/hero, gear→tech tree, special→god abilities), the four resources + camps + buildings, civ-tier level-ups, god abilities on 1–8, factions/AI, and the reusable components (UnitModelFactory, WorldPicker, RTSCameraRig, CardDefinition 3D fields) |
+| `docs/UNIFIED_THEME_EDITOR.md` | Unified Theme Editor: the `UITheme` token bundle, the `UIThemeMgr` autoload (per-context active theme, `theme_changed`, Save-to-Core `.tres`, `user://` selection), the context-aware editor scene + entry points (title screen, CyberGIRL Settings, shared `PauseOverlay`), the CyberGIRL→CyberDeckThemeMgr bridge, and the pattern for making a screen consume a theme |
 
 ## Architecture — The Nesting
 

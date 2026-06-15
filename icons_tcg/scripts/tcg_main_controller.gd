@@ -136,6 +136,9 @@ func _ready() -> void:
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
+
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
 
@@ -171,6 +174,21 @@ func _setup_tcg_menu_styling() -> void:
 	# Normalize the text to one responsive size shared by every button, scaled to 85%
 	# (15% smaller than the previous full-size fit).
 	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+
+
+## Re-themes the menu (background + plain buttons) from the tcg_menu UITheme. Exit keeps its
+## semantic red; normalize_button_fonts owns the font sizes, so this only recolours.
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"tcg_menu":
+		_apply_theme()
+
+
+func _apply_theme() -> void:
+	var t: UITheme = UIThemeMgr.get_theme(&"tcg_menu")
+	MenuStyle.apply_themed_background(self, t)
+	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn]:
+		MenuStyle.apply_button_theme(btn, t)
+
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:

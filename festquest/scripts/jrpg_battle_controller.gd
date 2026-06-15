@@ -41,6 +41,29 @@ func setup(engine: JRPGBattleEngine) -> void:
 func _ready() -> void:
 	visible = false
 
+## The shared pause overlay (Resume / Theme), shown on Escape during an active battle. The JRPG
+## battle has no quit flow, so the overlay hides its Quit button.
+var _pause_overlay: PauseOverlay = null
+
+## Escape during a battle opens the shared pause menu so the player can restyle the FestQuest play
+## context. Only acts while the battle is on-screen; the overlay handles its own Escape-to-resume.
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode != KEY_ESCAPE:
+		return
+	if _pause_overlay != null and is_instance_valid(_pause_overlay):
+		return
+	get_viewport().set_input_as_handled()
+	var overlay := PauseOverlay.new()
+	overlay.setup(&"fq_play", "Quit", false)
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.resumed.connect(func() -> void: _pause_overlay = null)
+	add_child(overlay)
+	_pause_overlay = overlay
+
 # ---------------------------------------------------------------------------
 # Engine signal handlers
 # ---------------------------------------------------------------------------

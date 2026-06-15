@@ -1,0 +1,411 @@
+extends Node
+
+## UIThemeMgr — the unified, context-aware UI theme provider.
+##
+## Generalizes the CyberGIRL-only CyberDeckThemeMgr into one manager that holds an
+## active UITheme PER CONTEXT (main title, CyberGIRL, each mini-game's menu / play /
+## profile bar). Every themeable UI node reads tokens from here and reapplies them on
+## the `theme_changed(context_id)` signal — the same _apply_theme() pattern the CyberGIRL
+## menu already uses, generalized so the whole game shares one source of truth.
+##
+## Theme definitions are `.tres` files under res://shared/data/themes/<context_id>/.
+## "Save to Core" writes them back into the project (ResourceSaver.save), mirroring the
+## Card/Deck editors, so runtime edits can be git-committed. The player's *active
+## selection* per context is stored separately in user:// (so it survives in exported
+## builds where res:// is read-only).
+
+signal theme_changed(context_id: StringName)
+
+const THEMES_ROOT := "res://shared/data/themes"
+const PREFS_PATH := "user://ui_theme_prefs.cfg"
+const PREFS_SECTION := "active"
+
+## Every editable context, in the order the editor's dropdown should list them.
+const CONTEXTS: Array[StringName] = [
+	&"main_title", &"cybergirl",
+	&"tcg_menu", &"tcg_play", &"tcg_profile",
+	&"td_menu", &"td_play", &"td_profile",
+	&"empire_menu", &"empire_play", &"empire_profile",
+	&"fq_menu", &"fq_play",
+]
+
+## Display names for the editor dropdown.
+const CONTEXT_NAMES: Dictionary = {
+	&"main_title": "Main Title",
+	&"cybergirl": "CyberGIRL",
+	&"tcg_menu": "Icons TCG — Menus",
+	&"tcg_play": "Icons TCG — Play",
+	&"tcg_profile": "Icons TCG — Profile Bar",
+	&"td_menu": "Icons TD — Menus",
+	&"td_play": "Icons TD — Play",
+	&"td_profile": "Icons TD — Profile Bar",
+	&"empire_menu": "Empire Icon — Menus",
+	&"empire_play": "Empire Icon — Play",
+	&"empire_profile": "Empire Icon — Profile Bar",
+	&"fq_menu": "FestQuest — Menus",
+	&"fq_play": "FestQuest — Play",
+}
+
+## context_id (StringName) -> { theme_id (StringName) -> UITheme }
+var _themes: Dictionary = {}
+## context_id (StringName) -> UITheme (the currently active theme for that context)
+var _active: Dictionary = {}
+
+
+func _ready() -> void:
+	_load_all_themes()
+	_load_active_selection()
+	# Bridge: drive the legacy CyberGIRL theme manager from the unified "cybergirl" context so
+	# every existing CyberGIRL _apply_theme() handler restyles from edits made in the editor.
+	theme_changed.connect(_on_theme_changed)
+	_sync_cyberdeck()
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Loading
+# ──────────────────────────────────────────────────────────────────────────
+
+func _load_all_themes() -> void:
+	var root := DirAccess.open(THEMES_ROOT)
+	if root == null:
+		# No committed themes yet — every context falls back to a code default.
+		return
+	root.list_dir_begin()
+	var entry := root.get_next()
+	while entry != "":
+		if root.current_is_dir() and not entry.begins_with("."):
+			_load_context_dir(entry)
+		entry = root.get_next()
+	root.list_dir_end()
+
+
+func _load_context_dir(context_dir: String) -> void:
+	var dir_path := "%s/%s" % [THEMES_ROOT, context_dir]
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var filename := dir.get_next()
+	while filename != "":
+		if filename.ends_with(".tres"):
+			var theme: UITheme = load("%s/%s" % [dir_path, filename]) as UITheme
+			if theme != null:
+				register_theme(theme)
+		filename = dir.get_next()
+	dir.list_dir_end()
+
+
+## Adds (or replaces) a theme in the registry, keyed by its context_id + theme_id.
+func register_theme(theme: UITheme) -> void:
+	if theme == null:
+		return
+	if theme.context_id == &"":
+		push_warning("UIThemeMgr: theme '%s' has no context_id; ignoring" % theme.theme_id)
+		return
+	if not _themes.has(theme.context_id):
+		_themes[theme.context_id] = {}
+	(_themes[theme.context_id] as Dictionary)[theme.theme_id] = theme
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Queries (what UI nodes call)
+# ──────────────────────────────────────────────────────────────────────────
+
+## The active theme for a context. Always returns a non-null UITheme (a code default
+## is synthesized for any context that has no committed .tres).
+func get_theme(context_id: StringName) -> UITheme:
+	if not _active.has(context_id):
+		_active[context_id] = _resolve_default(context_id)
+	return _active[context_id]
+
+
+## All registered themes for a context (for the editor's preset list). Always includes
+## at least the resolved default.
+func get_all_themes(context_id: StringName) -> Array[UITheme]:
+	var result: Array[UITheme] = []
+	var bucket: Dictionary = _themes.get(context_id, {})
+	for theme: UITheme in bucket.values():
+		result.append(theme)
+	if result.is_empty():
+		result.append(get_theme(context_id))
+	return result
+
+
+func get_context_ids() -> Array[StringName]:
+	var out: Array[StringName] = []
+	out.assign(CONTEXTS)
+	return out
+
+
+func get_context_display_name(context_id: StringName) -> String:
+	if CONTEXT_NAMES.has(context_id):
+		return CONTEXT_NAMES[context_id]
+	return String(context_id).replace("_", " ").capitalize()
+
+
+## Named color lookup. Accepts both the new UITheme token names and the legacy CyberDeck
+## color names (primary/dim/faint/bg_cell/border_normal/disabled) so existing CyberGIRL
+## nodes can migrate to UIThemeMgr with no rename churn.
+func get_color(context_id: StringName, color_name: StringName) -> Color:
+	var t := get_theme(context_id)
+	match color_name:
+		# New token names
+		&"bg_solid":       return t.bg_solid
+		&"bg_panel":       return t.bg_panel
+		&"bg_cell":        return t.bg_cell
+		&"bg_hover":       return t.bg_hover
+		&"bg_pressed":     return t.bg_pressed
+		&"text_primary":   return t.text_primary
+		&"text_dim":       return t.text_dim
+		&"text_faint":     return t.text_faint
+		&"text_hover":     return t.text_hover
+		&"text_disabled":  return t.text_disabled
+		&"danger":         return t.danger
+		&"danger_dim":     return t.danger_dim
+		&"accent":         return t.accent
+		&"border_normal":  return t.border_normal
+		&"border_faint":   return t.border_faint
+		&"border_accent":  return t.border_accent
+		# Legacy CyberDeck names
+		&"primary":        return t.text_primary
+		&"dim":            return t.text_dim
+		&"faint":          return t.text_faint
+		&"disabled":       return t.text_disabled
+		_:
+			push_warning("UIThemeMgr: unknown color '%s'" % color_name)
+			return Color.MAGENTA
+
+
+## Font for a role (&"heading", &"body", &"mono"). Null = use the node's scene default.
+func get_font(context_id: StringName, role: StringName) -> Font:
+	var t := get_theme(context_id)
+	match role:
+		&"heading": return t.heading_font
+		&"body":    return t.body_font
+		&"mono":    return t.mono_font
+		_:          return null
+
+
+## Resolved visible text for a themeable widget. Returns the theme's override for `key`
+## if one exists, else `default_text` (the code/scene text).
+func get_text(context_id: StringName, key: StringName, default_text: String) -> String:
+	var t := get_theme(context_id)
+	return String(t.text_overrides.get(key, default_text))
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Switching / editing
+# ──────────────────────────────────────────────────────────────────────────
+
+## Selects a registered theme as active for its context and persists the choice.
+func set_active_theme(context_id: StringName, theme_id: StringName) -> void:
+	var bucket: Dictionary = _themes.get(context_id, {})
+	if not bucket.has(theme_id):
+		push_warning("UIThemeMgr: theme '%s' not registered for context '%s'" % [theme_id, context_id])
+		return
+	_active[context_id] = bucket[theme_id]
+	_save_active_selection()
+	theme_changed.emit(context_id)
+
+
+## Makes an in-memory theme instance active WITHOUT persisting — used by the editor for
+## live preview while the user is dragging sliders, before they commit with Save to Core.
+func preview_theme(theme: UITheme) -> void:
+	if theme == null or theme.context_id == &"":
+		return
+	_active[theme.context_id] = theme
+	theme_changed.emit(theme.context_id)
+
+
+## Reverts a context's active theme back to its committed/default resource and re-emits,
+## discarding any uncommitted preview.
+func revert_to_committed(context_id: StringName) -> void:
+	_active[context_id] = _resolve_default(context_id)
+	theme_changed.emit(context_id)
+
+
+## Writes a theme into the project as res://shared/data/themes/<context>/<id>.tres,
+## registers it, makes it active, and emits. Returns an Error code. In exported builds
+## res:// is read-only and this returns a non-OK code (callers show a status message).
+func save_theme_to_core(theme: UITheme) -> int:
+	if theme == null:
+		return ERR_INVALID_PARAMETER
+	if theme.context_id == &"":
+		push_warning("UIThemeMgr: cannot save a theme with no context_id")
+		return ERR_INVALID_PARAMETER
+	var dir_path := "%s/%s" % [THEMES_ROOT, theme.context_id]
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var path := "%s/%s.tres" % [dir_path, theme.theme_id]
+	var err := ResourceSaver.save(theme, path)
+	if err != OK:
+		push_warning("UIThemeMgr: save to core failed (err %d) for %s" % [err, path])
+		return err
+	register_theme(theme)
+	_active[theme.context_id] = theme
+	_save_active_selection()
+	theme_changed.emit(theme.context_id)
+	return OK
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Defaults / fallbacks
+# ──────────────────────────────────────────────────────────────────────────
+
+func _resolve_default(context_id: StringName) -> UITheme:
+	var bucket: Dictionary = _themes.get(context_id, {})
+	if bucket.has(&"default"):
+		return bucket[&"default"]
+	if not bucket.is_empty():
+		return bucket.values()[0]
+	return make_default_theme(context_id)
+
+
+## Builds a code-only default theme for a context. CyberGIRL uses the synthwave-cyan
+## palette; everything else uses the shared MenuStyle dark-panel look. These values
+## mirror the historical hardcoded styling so behavior is unchanged before any edit.
+func make_default_theme(context_id: StringName) -> UITheme:
+	if context_id == &"cybergirl":
+		return _make_cyber_default(context_id)
+	return _make_menu_default(context_id)
+
+
+func _make_menu_default(context_id: StringName) -> UITheme:
+	var t := UITheme.new()
+	t.theme_id = &"default"
+	t.context_id = context_id
+	t.display_name = "%s Default" % get_context_display_name(context_id)
+	# Mirrors MenuStyle.style_menu_button / popup_panel_stylebox.
+	t.bg_solid = Color(0.0, 0.0, 0.0, 1.0)
+	t.bg_panel = Color(0.05, 0.05, 0.07, 0.9)
+	t.bg_cell = Color(0.15, 0.15, 0.2, 0.9)
+	t.bg_hover = Color(0.2, 0.2, 0.28, 0.95)
+	t.bg_pressed = Color(0.1, 0.1, 0.15, 1.0)
+	t.text_primary = Color(1.0, 1.0, 1.0, 1.0)
+	t.text_dim = Color(0.7, 0.7, 0.8, 1.0)
+	t.text_faint = Color(0.5, 0.5, 0.6, 1.0)
+	t.text_hover = Color(1.0, 0.95, 0.8, 1.0)
+	t.text_disabled = Color(0.55, 0.55, 0.6, 1.0)
+	t.danger = Color(0.627, 0.173, 0.125, 1.0)      # #A02C20
+	t.danger_dim = Color(0.494, 0.118, 0.086, 1.0)  # #7E1E16
+	t.accent = Color(1.0, 0.823, 0.29, 1.0)         # COIN_GOLD #FFD24A
+	t.border_normal = Color(0.4, 0.4, 0.5, 0.8)
+	t.border_faint = Color(0.4, 0.4, 0.5, 0.3)
+	t.border_accent = Color(0.8, 0.6, 0.0, 0.85)    # POPUP_BORDER_GOLD
+	t.font_weight = 0.0
+	t.heading_size = 36
+	t.body_size = 18
+	t.outline_size = 3
+	t.outline_color = Color(0.0, 0.0, 0.0, 0.8)
+	t.border_width = 1
+	t.corner_radius = 6
+	t.content_margin_h = 20
+	t.content_margin_v = 8
+	t.separation = 8
+	return t
+
+
+func _make_cyber_default(context_id: StringName) -> UITheme:
+	var t := UITheme.new()
+	t.theme_id = &"default"
+	t.context_id = context_id
+	t.display_name = "CyberGIRL Synthwave"
+	# Mirrors cyber_girl/theme/schemes/synthwave_cyan.tres.
+	t.bg_solid = Color(0.0, 0.0, 0.0, 1.0)
+	t.bg_panel = Color(0.0, 0.0, 0.0, 1.0)
+	t.bg_cell = Color(0.12, 0.12, 0.14, 0.75)
+	t.bg_hover = Color(0.18, 0.18, 0.22, 0.85)
+	t.bg_pressed = Color(0.1, 0.1, 0.15, 1.0)
+	t.text_primary = Color(0.0, 1.0, 1.0, 1.0)
+	t.text_dim = Color(0.0, 0.7, 0.7, 1.0)
+	t.text_faint = Color(0.0, 0.4, 0.4, 0.6)
+	t.text_hover = Color(0.6, 1.0, 1.0, 1.0)
+	t.text_disabled = Color(0.3, 0.3, 0.3, 0.4)
+	t.danger = Color(1.0, 0.2, 0.7, 1.0)
+	t.danger_dim = Color(0.85, 0.15, 0.55, 1.0)
+	t.accent = Color(0.0, 1.0, 1.0, 1.0)
+	t.border_normal = Color(0.0, 0.4, 0.4, 0.6)
+	t.border_faint = Color(0.0, 0.4, 0.4, 0.3)
+	t.border_accent = Color(0.0, 1.0, 1.0, 1.0)
+	t.font_weight = 0.0
+	t.heading_size = 36
+	t.body_size = 18
+	t.outline_size = 0
+	t.outline_color = Color(0.0, 0.0, 0.0, 0.8)
+	t.border_width = 1
+	t.corner_radius = 6
+	t.content_margin_h = 20
+	t.content_margin_v = 8
+	t.separation = 8
+	return t
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Bridge to the legacy CyberGIRL theme manager (CyberDeckThemeMgr)
+# ──────────────────────────────────────────────────────────────────────────
+
+## When the unified "cybergirl" theme changes (edit, preview, save, revert), push it into
+## CyberDeckThemeMgr so all the existing CyberGIRL UI nodes — which read CyberDeckThemeMgr
+## .get_color()/.get_font() and listen to its theme_changed — restyle live. There is no
+## shipped CyberDeck scheme picker (only F9/F10 debug cycling), so the unified theme is the
+## de-facto source for CyberGIRL colors; this reuses every CyberGIRL _apply_theme() handler
+## instead of re-wiring each screen.
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"cybergirl":
+		_sync_cyberdeck()
+
+
+func _sync_cyberdeck() -> void:
+	var t := get_theme(&"cybergirl")
+
+	var scheme := CyberDeckColorScheme.new()
+	scheme.scheme_id = &"unified"
+	scheme.display_name = t.display_name
+	scheme.primary = t.text_primary
+	scheme.dim = t.text_dim
+	scheme.faint = t.text_faint
+	scheme.danger = t.danger
+	scheme.danger_dim = t.danger_dim
+	scheme.bg_solid = t.bg_solid
+	scheme.bg_cell = t.bg_cell
+	scheme.bg_hover = t.bg_hover
+	scheme.border_normal = t.border_normal
+	scheme.border_faint = t.border_faint
+	scheme.disabled = t.text_disabled
+	CyberDeckThemeMgr.active_colors = scheme
+
+	var fonts := CyberDeckFontSet.new()
+	fonts.font_id = &"unified"
+	fonts.heading_font = t.heading_font
+	fonts.body_font = t.body_font
+	fonts.mono_font = t.mono_font
+	CyberDeckThemeMgr.active_fonts = fonts
+
+	CyberDeckThemeMgr.theme_changed.emit()
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Persistence of the player's active selection (global, user://)
+# ──────────────────────────────────────────────────────────────────────────
+
+func _save_active_selection() -> void:
+	var cfg := ConfigFile.new()
+	for ctx: StringName in _active:
+		var theme: UITheme = _active[ctx]
+		if theme != null:
+			cfg.set_value(PREFS_SECTION, String(ctx), String(theme.theme_id))
+	cfg.save(PREFS_PATH)
+
+
+func _load_active_selection() -> void:
+	var cfg := ConfigFile.new()
+	var loaded := cfg.load(PREFS_PATH) == OK
+	for ctx: StringName in CONTEXTS:
+		var bucket: Dictionary = _themes.get(ctx, {})
+		var chosen: UITheme = null
+		if loaded:
+			var saved_id := StringName(cfg.get_value(PREFS_SECTION, String(ctx), "default"))
+			if bucket.has(saved_id):
+				chosen = bucket[saved_id]
+		if chosen == null:
+			chosen = _resolve_default(ctx)
+		_active[ctx] = chosen

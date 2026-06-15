@@ -38,6 +38,9 @@ func _ready() -> void:
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
+
 
 ## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
 ## builder/shop the TCG uses — here in roster mode against IconsTD's 10-Icon tower roster.
@@ -67,6 +70,21 @@ func _setup_styling() -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	MenuStyle.style_exit_button(_exit_btn)
 	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+
+
+## Re-themes the menu (background + plain buttons) from the td_menu UITheme. Exit keeps its
+## semantic red; normalize_button_fonts owns the font sizes, so this only recolours.
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"td_menu":
+		_apply_theme()
+
+
+func _apply_theme() -> void:
+	var t: UITheme = UIThemeMgr.get_theme(&"td_menu")
+	MenuStyle.apply_themed_background(self, t)
+	for btn: Button in [_campaign_btn, _quickplay_btn, _mods_btn]:
+		MenuStyle.apply_button_theme(btn, t)
+
 
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:
