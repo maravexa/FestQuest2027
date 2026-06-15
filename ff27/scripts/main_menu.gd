@@ -141,6 +141,10 @@ func _build_right_column(column: VBoxContainer) -> void:
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
 	_plain_buttons.append(theme_btn)
 
+	var cybergirl_btn: Button = _add_button(column, "CyberGIRL")
+	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
+	_plain_buttons.append(cybergirl_btn)
+
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
 func _make_column_header(text: String) -> Label:
@@ -224,6 +228,16 @@ func _on_character_creator_pressed() -> void:
 ## main-title context. The dropdown inside reaches every other context.
 func _on_theme_editor_pressed() -> void:
 	ThemeEditor.open_for(&"main_title", self)
+
+
+## Opens the CyberGIRL (the diegetic layer manager) directly over the title screen. Registers this
+## screen as the base layer first — the same pattern the overworld and the CyberGIRL test harness
+## use — so GameLayerMgr pauses it on open and resumes it when the player backs all the way out
+## (Esc at the bare menu → GameLayerMgr.close_cyber_girl()), landing back here. The CyberGIRL
+## overlay is its own CanvasLayer (layer 10), so it draws on top of this menu unmodified.
+func _on_cybergirl_pressed() -> void:
+	GameLayerMgr.register_base_layer(self)
+	GameLayerMgr.open_cyber_girl()
 
 
 ## Launches a mini-game layer's main scene standalone. GameLayerMgr remembers this title screen as
