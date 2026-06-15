@@ -93,6 +93,10 @@ const WIN_REWARD_MAX: int = 50
 @onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
+## The title row's word-tiles, left-to-right, themed from the tcg_menu UITheme's title_word_<i>
+## styles in _apply_theme().
+var _title_words: Array[Label] = []
+
 ## The shared profile/doubloon top bar overlay.
 var _profile_bar: ProfileBar = null
 
@@ -154,6 +158,8 @@ func _setup_tcg_menu_styling() -> void:
 	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 16, 108)
 	MenuStyle.style_heading_word(_amp_word, "&", Color("#C8C8C8"), Color.WHITE, 16, 108)
 	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 16, 108)
+	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"tcg_menu"] (title_word_0..2).
+	_title_words.assign([_icons_word, _amp_word, _minions_word])
 
 	# Menu buttons span the title's width and split the remaining height evenly: fill the
 	# column horizontally (its width is set by the title), expand to share the vertical
@@ -188,6 +194,9 @@ func _apply_theme() -> void:
 	MenuStyle.apply_themed_background(self, t)
 	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn]:
 		MenuStyle.apply_button_theme(btn, t)
+	# Title words (ICONS / & / MINIONS) restyle from the per-word title_word_<i> styles.
+	for i: int in _title_words.size():
+		MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"tcg_menu", StringName("title_word_%d" % i)))
 
 
 ## Called by GameLayerMgr immediately after instantiation.

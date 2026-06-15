@@ -34,8 +34,9 @@ var _preview_col: VBoxContainer
 # render grow. Because the real title / CyberGIRL / mini-game menu / profile-bar scenes already
 # restyle on UIThemeMgr.theme_changed, every field edit updates the preview live with no per-widget
 # mirroring. Contexts with no single previewable scene yet (the battle/_play screens and FestQuest's
-# menus) show a placeholder instead of a stand-in mock. The preview is non-interactive — input is
-# never routed into the viewport, so the real scene's wired buttons can't navigate.
+# menus) show a placeholder instead of a stand-in mock. The preview forwards ONLY mouse-motion into
+# the viewport (remapped through the letterbox), so the wired widgets show their hover states live
+# (button hovers, the SHOP/DECK border lift) — but clicks are never forwarded, so nothing navigates.
 var _pv_frame: PanelContainer
 var _pv_viewport: SubViewport
 var _pv_texture: TextureRect
@@ -209,7 +210,7 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 	header.add_child(pv_title)
 
 	var hint := Label.new()
-	hint.text = "actual scene · live · non-interactive"
+	hint.text = "actual scene · live · hover preview (clicks inert)"
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
 	header.add_child(hint)
@@ -242,14 +243,17 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 	# The actual scene renders into an off-screen SubViewport sized to the project's design
 	# resolution; the TextureRect shows that render scaled to fit (EXPAND_IGNORE_SIZE so the 1080p
 	# texture doesn't impose a huge minimum size, KEEP_ASPECT_CENTERED so it letterboxes rather than
-	# distorts). The viewport rides as a (non-laid-out) child of the TextureRect. mouse_filter IGNORE
-	# plus never calling push_input keeps the preview a faithful, inert mirror.
+	# distorts). The viewport rides as a (non-laid-out) child of the TextureRect. mouse_filter STOP
+	# lets the TextureRect catch the cursor so _on_preview_gui_input can forward motion (only) into the
+	# viewport — the wired widgets show hover states but, with no button events forwarded, can't navigate.
 	_pv_texture = TextureRect.new()
 	_pv_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_pv_texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_pv_texture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pv_texture.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_pv_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pv_texture.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pv_texture.gui_input.connect(_on_preview_gui_input)
+	_pv_texture.mouse_exited.connect(_on_preview_mouse_exited)
 	_pv_frame.add_child(_pv_texture)
 
 	_pv_viewport = SubViewport.new()
@@ -316,10 +320,29 @@ func _build_bottom_bar(parent: VBoxContainer) -> void:
 # Field list (rebuilt whenever the working theme or context changes)
 # ──────────────────────────────────────────────────────────────────────────
 
+## (Re)builds the left-panel field list for the current context. The set is context-specific: the
+## profile-bar contexts show ONLY the widgets the bar actually themes (bottom rule + SHOP/DECK), so
+## every field updates the live preview — the previous generic list was inert there. The title,
+## CyberGIRL and mini-game-menu contexts get the full flat-token list; the mini-game menus
+## additionally get a per-word Title Words section. The menus/title/CyberGIRL also keep the free-form
+## Button/Label Text override editor.
 func _rebuild_fields() -> void:
 	for child: Node in _fields_container.get_children():
 		child.queue_free()
 
+	if String(_context).ends_with("_profile"):
+		_build_profile_bar_fields()
+		return
+
+	_build_general_fields()
+	if not UIThemeMgr.get_title_word_defs(_context).is_empty():
+		_build_title_word_fields()
+	_add_text_overrides_section()
+
+
+## The full flat-token field list — background/text/border colours, fonts, borders, spacing. Shown
+## for the title, CyberGIRL and the mini-game menu contexts (whose previews restyle live from these).
+func _build_general_fields() -> void:
 	_add_section("Background Colors")
 	_add_color_field("Solid Background", _working.bg_solid, func(c: Color) -> void: _working.bg_solid = c)
 	_add_color_field("Panel / Popup Fill", _working.bg_panel, func(c: Color) -> void: _working.bg_panel = c)
@@ -358,7 +381,75 @@ func _rebuild_fields() -> void:
 	_add_int_field("Padding — Vertical", _working.content_margin_v, 0, 80, func(v: int) -> void: _working.content_margin_v = v)
 	_add_int_field("Item Separation", _working.separation, 0, 80, func(v: int) -> void: _working.separation = v)
 
-	_add_text_overrides_section()
+
+# ──────────────────────────────────────────────────────────────────────────
+# Context-specific field groups — title words + profile-bar branded buttons.
+# Both edit UITextStyle resources held in the working theme's text_styles dict.
+# ──────────────────────────────────────────────────────────────────────────
+
+## One editable group per mini-game title word (ICONS / & / MINIONS …), bound to the working theme's
+## title_word_<i> UITextStyle. The word's glyph colour, outline ("font-border") colour + width, font
+## size, and an (off-by-default) box behind it are all editable.
+func _build_title_word_fields() -> void:
+	_add_section("Title Words")
+	var defs: Array = UIThemeMgr.get_title_word_defs(_context)
+	for i: int in defs.size():
+		var word_def: Dictionary = defs[i]
+		var key: StringName = StringName("title_word_%d" % i)
+		_ensure_text_style(key)
+		_build_text_style_group("“%s”" % String(word_def.get("text", "Word %d" % i)), key, false)
+
+
+## The profile-bar field set: the bar's bottom rule colour plus the SHOP and DECK branded buttons.
+## These are the only things the bar themes, so each field updates the live preview (unlike the
+## generic token list, which the floating bar ignored — the complaint that prompted this).
+func _build_profile_bar_fields() -> void:
+	_add_section("Profile Bar")
+	_add_color_field("Bottom Rule Color", _working.border_normal, func(c: Color) -> void: _working.border_normal = c)
+
+	_ensure_text_style(&"shop_button")
+	_ensure_text_style(&"deck_button")
+	_build_text_style_group("SHOP Button", &"shop_button", true)
+	_build_text_style_group("DECK Button", &"deck_button", true)
+
+
+## Builds the editable fields for one UITextStyle (a title word or a branded button), bound directly
+## to the resource in _working.text_styles[key] so edits flow into the live preview. `show_hover` adds
+## the box's hover-border field (the SHOP/DECK buttons light up; the title words have no hover state).
+func _build_text_style_group(title: String, key: StringName, show_hover: bool) -> void:
+	_add_subsection(title)
+	var style: UITextStyle = _working.text_styles[key]
+	_add_color_field("  Text Color", style.text_color, func(c: Color) -> void: style.text_color = c)
+	_add_color_field("  Outline (font-border)", style.outline_color, func(c: Color) -> void: style.outline_color = c)
+	_add_int_field("  Outline Width", style.outline_width, 0, 40, func(v: int) -> void: style.outline_width = v)
+	_add_int_field("  Font Size (0 = default)", style.font_size, 0, 200, func(v: int) -> void: style.font_size = v)
+	_add_color_field("  Box Fill", style.fill_color, func(c: Color) -> void: style.fill_color = c)
+	_add_color_field("  Box Border", style.border_color, func(c: Color) -> void: style.border_color = c)
+	if show_hover:
+		_add_color_field("  Box Border (hover)", style.border_hover_color, func(c: Color) -> void: style.border_hover_color = c)
+	_add_int_field("  Box Border Width", style.border_width, 0, 16, func(v: int) -> void: style.border_width = v)
+	_add_int_field("  Box Corner Radius", style.corner_radius, 0, 40, func(v: int) -> void: style.corner_radius = v)
+
+
+## Ensures _working.text_styles[key] is a live UITextStyle: if the working theme has none for this key
+## yet (an older/blank committed theme), seeds a clone of the context's code default so the editor
+## shows — and Save to Core persists — the current look rather than empty fields.
+func _ensure_text_style(key: StringName) -> void:
+	var existing: Variant = _working.text_styles.get(key, null)
+	if existing is UITextStyle:
+		return
+	var defaults: Dictionary = UIThemeMgr.default_text_styles(_context)
+	var base_style: Variant = defaults.get(key, null)
+	_working.text_styles[key] = (base_style as UITextStyle).clone() if base_style is UITextStyle else UITextStyle.new()
+
+
+## A dimmer, smaller sub-header titling a UITextStyle group within a section.
+func _add_subsection(title: String) -> void:
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", Color(0.7, 0.82, 1.0))
+	_fields_container.add_child(lbl)
 
 
 func _add_section(title: String) -> void:
@@ -594,6 +685,54 @@ func _design_resolution() -> Vector2i:
 	var w: int = int(ProjectSettings.get_setting("display/window/size/viewport_width", 1920))
 	var h: int = int(ProjectSettings.get_setting("display/window/size/viewport_height", 1080))
 	return Vector2i(maxi(w, 320), maxi(h, 240))
+
+
+## Forwards ONLY mouse-motion into the preview SubViewport so the loaded scene shows its hover states
+## live (menu-button hovers, the SHOP/DECK border lift). Button presses are never forwarded, so the
+## wired widgets light up but can't navigate — a faithful, inert hover preview. The position is
+## remapped from the TextureRect through the letterbox (KEEP_ASPECT_CENTERED) into viewport space.
+func _on_preview_gui_input(event: InputEvent) -> void:
+	if _pv_viewport == null or _pv_scene_instance == null or not is_instance_valid(_pv_scene_instance):
+		return
+	if event is InputEventMouseMotion:
+		var vp_pos: Vector2 = _texture_to_viewport((event as InputEventMouseMotion).position)
+		var motion := InputEventMouseMotion.new()
+		# Points on the letterbox bars (outside the render) clear hover rather than sticking on it.
+		motion.position = vp_pos if vp_pos.x >= 0.0 else Vector2(-1000, -1000)
+		motion.global_position = motion.position
+		_pv_viewport.push_input(motion, true)
+
+
+## Clears the preview's hover state when the cursor leaves the preview frame, so a button doesn't stay
+## lit after the mouse moves onto the field list.
+func _on_preview_mouse_exited() -> void:
+	if _pv_viewport == null:
+		return
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(-1000, -1000)
+	motion.global_position = motion.position
+	_pv_viewport.push_input(motion, true)
+
+
+## Maps a point in the preview TextureRect's local space to the SubViewport's coordinate space,
+## undoing the scaled-to-fit, centered letterbox. Returns Vector2(-1, -1) for points on the letterbox
+## bars (outside the rendered scene).
+func _texture_to_viewport(local_pos: Vector2) -> Vector2:
+	if _pv_texture == null or _pv_viewport == null:
+		return Vector2(-1, -1)
+	var tex_size: Vector2 = _pv_texture.size
+	var vp_size: Vector2 = Vector2(_pv_viewport.size)
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0 or tex_size.x <= 0.0 or tex_size.y <= 0.0:
+		return Vector2(-1, -1)
+	var fit_scale: float = minf(tex_size.x / vp_size.x, tex_size.y / vp_size.y)
+	if fit_scale <= 0.0:
+		return Vector2(-1, -1)
+	var shown: Vector2 = vp_size * fit_scale
+	var offset: Vector2 = (tex_size - shown) * 0.5
+	var p: Vector2 = (local_pos - offset) / fit_scale
+	if p.x < 0.0 or p.y < 0.0 or p.x > vp_size.x or p.y > vp_size.y:
+		return Vector2(-1, -1)
+	return p
 
 
 # ──────────────────────────────────────────────────────────────────────────

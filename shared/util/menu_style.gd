@@ -533,6 +533,31 @@ static func style_heading_word(label: Label, text: String, text_color: Color, ou
 	label.add_theme_stylebox_override("normal", style)
 
 
+## Restyles a heading "word-tile" (built by style_heading_word) from a themed UITextStyle: glyph
+## colour, outline ("font-border") colour + thickness, font size, and the box behind the word
+## (fill + border, transparent by default so only the outlined glyphs show). Called from a menu's
+## _apply_theme() so the title row restyles live on UIThemeMgr.theme_changed. The word's TEXT and
+## alignment are left to the original style_heading_word call — this only repaints.
+static func apply_title_word_theme(label: Label, style: UITextStyle) -> void:
+	if style == null:
+		return
+	label.add_theme_color_override("font_color", style.text_color)
+	label.add_theme_color_override("font_outline_color", style.outline_color)
+	label.add_theme_constant_override("outline_size", style.outline_width)
+	if style.font_size > 0:
+		label.add_theme_font_size_override("font_size", style.font_size)
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = style.fill_color
+	box.border_color = style.border_color
+	box.set_border_width_all(style.border_width)
+	box.set_corner_radius_all(style.corner_radius)
+	box.content_margin_left = 18
+	box.content_margin_right = 18
+	box.content_margin_top = 4
+	box.content_margin_bottom = 4
+	label.add_theme_stylebox_override("normal", box)
+
+
 ## Greys out a menu button to mark it as a disabled stub. Call after style_menu_button:
 ## desaturates the fill and border across every state and dims the text so it reads as
 ## inactive. Pair with `disabled = true` so the button also ignores input.

@@ -23,6 +23,9 @@ var context: Dictionary = {}
 @onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
+## The title row's word-tiles (ICONS / TD), themed from the td_menu UITheme in _apply_theme().
+var _title_words: Array[Label] = []
+
 var _profile_bar: ProfileBar = null
 var _campaign_instance: Control = null
 var _level_select_instance: Control = null
@@ -60,6 +63,8 @@ func _setup_styling() -> void:
 	# ICONS in purple/gold, TD in cyber-green/white — distinct from Icons & Minions' palette.
 	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 16, 108)
 	MenuStyle.style_heading_word(_td_word, "TD", Color("#3FE0B0"), Color.WHITE, 16, 108)
+	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"td_menu"] (title_word_0..1).
+	_title_words.assign([_icons_word, _td_word])
 	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn, _exit_btn]
 	for btn: Button in buttons:
 		MenuStyle.style_menu_button(btn)
@@ -84,6 +89,9 @@ func _apply_theme() -> void:
 	MenuStyle.apply_themed_background(self, t)
 	for btn: Button in [_campaign_btn, _quickplay_btn, _mods_btn]:
 		MenuStyle.apply_button_theme(btn, t)
+	# Title words (ICONS / TD) restyle from the per-word title_word_<i> styles.
+	for i: int in _title_words.size():
+		MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"td_menu", StringName("title_word_%d" % i)))
 
 
 ## Called by GameLayerMgr immediately after instantiation.

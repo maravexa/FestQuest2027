@@ -99,11 +99,23 @@ extends Resource
 ## editor rename button labels directly. Empty = every widget keeps its code/scene text.
 @export var text_overrides: Dictionary = {}
 
+@export_group("Text Styles")
+## Optional per-widget rich style bundles: StringName key -> UITextStyle. Drives the labelled
+## widgets that need more than the flat tokens above — the mini-game menu title words and the
+## profile bar's SHOP/DECK buttons. A consumer reads one via UIThemeMgr.get_text_style(context, key);
+## a missing key falls back to the context's code default (so the look is unchanged until edited).
+@export var text_styles: Dictionary = {}
+
 
 ## Deep-copies this theme so the editor can mutate a working copy without touching the
-## on-disk/active resource until the user saves. Strings/Colors/ints are value types;
-## the only reference field that needs care is text_overrides (duplicated explicitly).
+## on-disk/active resource until the user saves. Strings/Colors/ints are value types; the reference
+## fields needing care are the two dictionaries — text_overrides (plain values) and text_styles
+## (UITextStyle resources, each cloned so edits don't leak back into the committed theme).
 func clone() -> UITheme:
 	var copy: UITheme = duplicate(true) as UITheme
 	copy.text_overrides = text_overrides.duplicate(true)
+	copy.text_styles = {}
+	for key: Variant in text_styles:
+		var style: Variant = text_styles[key]
+		copy.text_styles[key] = (style as UITextStyle).clone() if style is UITextStyle else style
 	return copy
