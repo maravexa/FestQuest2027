@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cfv004v1qoj25"
-path.s3tc="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.s3tc.ctex"
-path.etc2="res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.etc2.ctex"
+uid="uid://bau5fuem831a5"
+path.s3tc="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex"
+path.etc2="res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "c8a362b07657c26297feb0f87f9fcef7"
+"md5": "80d63b7580cf10f43753c7b5bf58a683"
 }
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Desert marigold_DesertMarigold_BaseColor.png"
-dest_files=["res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.s3tc.ctex", "res://.godot/imported/Desert marigold_DesertMarigold_BaseColor.png-db0994a78c3e6754aa6f5e657b4d4ab2.etc2.ctex"]
+source_file="res://ff27/assets/terrain/Cactus_Saguaro_BaseColor.png"
+dest_files=["res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.s3tc.ctex", "res://.godot/imported/Cactus_Saguaro_BaseColor.png-cfbe2e13a5597e21bd7d4a1b2e718a7c.etc2.ctex"]
 
 [params]
 

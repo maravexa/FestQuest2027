@@ -326,6 +326,68 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 			return def.display_name
 
 # ---------------------------------------------------------------------------
+# Building / ship art models (real GLB assets under empire_icon/assets/)
+# ---------------------------------------------------------------------------
+# Buildings and ships render from authored GLB models that REPLACE the primitive placeholders
+# (EIBuilding / EIUnit keep the primitive when a model can't be loaded — e.g. empire_icon/assets
+# stripped — so the layer always renders). Building art is LEVEL-TIERED: a filename's trailing number
+# is the building level. Three level art sets ship (1–3); higher building levels reuse the level-3
+# model. Faction-prefixed art (command center / barracks / outpost / house→tent) comes in two guild
+# sets — IL (Imperial Legion / Mages Guild / Gourmet Guild) and TF (Trashfighters / Bards College /
+# Shadow Legion); the camp / dock / farm art is shared across factions (no prefix).
+
+const ASSET_BASE: String = "res://empire_icon/assets/"
+
+## The building-art set ("IL" or "TF") a guild faction draws from. IL = Imperial Legion / Mages Guild /
+## Gourmet Guild; TF = Trashfighters / Bards College / Shadow Legion.
+static func faction_art_code(faction: int) -> String:
+	match faction:
+		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD, Constants.GuildFaction.GOURMET_GUILD:
+			return "IL"
+		_:  # TRASHFIGHTERS, BARDS_COLLEGE, SHADOW_LEGION
+			return "TF"
+
+## GLB model path for a building at the given faction + level, or "" when the building has no art set.
+## The level clamps to the 1–3 art sets that ship (higher building levels reuse the level-3 model);
+## camp / dock / farm models are shared across factions, the rest pick the faction's IL/TF set. A
+## missing file is handled by the loader (EIBuilding keeps its primitive), so this never probes disk.
+static func building_model_path(building_id: StringName, faction: int, level: int) -> String:
+	var lv: int = clampi(level, 1, 3)
+	var code: String = faction_art_code(faction)
+	match building_id:
+		&"command_center":
+			return "%s%s_CommandCenter%d.glb" % [ASSET_BASE, code, lv]
+		&"barracks":
+			return "%s%s_Barracks%d.glb" % [ASSET_BASE, code, lv]
+		&"outpost":
+			return "%s%s_Outpost%d.glb" % [ASSET_BASE, code, lv]
+		&"tent":
+			# House art: the IL set ships "<code>_House<n>_House.glb", the TF set "<code>_House<n>_Hut.glb".
+			var suffix: String = "House" if code == "IL" else "Hut"
+			return "%s%s_House%d_%s.glb" % [ASSET_BASE, code, lv, suffix]
+		&"camp":
+			return "%sCamp%d.glb" % [ASSET_BASE, lv]
+		&"dock":
+			return "%sDocks%d.glb" % [ASSET_BASE, lv]
+		&"farm":
+			return "%sFarm%d.glb" % [ASSET_BASE, lv]
+		_:
+			return ""
+
+## GLB model path for a ship (light boat / transport / war ship), or "" when it has no art. Ships are
+## not level-tiered — one hull model each.
+static func ship_model_path(ship_id: StringName) -> String:
+	match ship_id:
+		&"light_boat":
+			return ASSET_BASE + "Light Boat.glb"
+		&"transport_ship":
+			return ASSET_BASE + "Transport Ship.glb"
+		&"war_ship":
+			return ASSET_BASE + "War Ship.glb"
+		_:
+			return ""
+
+# ---------------------------------------------------------------------------
 # Ships (water units summoned at the Dock)
 # ---------------------------------------------------------------------------
 # Every ship fires one base projectile per fire_window (2 s) plus one extra shot per garrisoned

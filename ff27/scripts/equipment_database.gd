@@ -41,6 +41,44 @@ const EQUIPMENT: Dictionary = {
 	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest",     "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 0.9},
 	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
+
+	# --- Modular fantasy outfits (full-body SKINNED clothing) ------------------------------------
+	# These occupy the ARMOR (body) slot — equip one OR the leather cuirass, never both. Unlike the
+	# rigid bone-mounted pieces above, an outfit is a SET of skinned GLTF parts (body / arms / legs /
+	# feet, plus a hood + pauldrons for the rangers) that rebind to the character's own skeleton and
+	# deform with it (PlayerAvatar routes `skinned` entries through HumanoidCosmetics, exactly like
+	# hair). They are authored to the Universal Base Character (UE-Mannequin) rig the playable
+	# characters and hair cosmetics share, so they fit those characters; on an unrigged placeholder
+	# body they simply don't show (fallback-safe). The clothing layers over the base body — minor
+	# limb/hand clipping is expected pending a per-rig tune (same caveat as the grip offsets above).
+	"outfit_peasant_m": {"slot": Slot.ARMOR, "skinned": true, "parts": [
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Body.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Arms.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Legs.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Feet.gltf",
+	]},
+	"outfit_peasant_f": {"slot": Slot.ARMOR, "skinned": true, "parts": [
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Body.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Arms.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Legs.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Feet.gltf",
+	]},
+	"outfit_ranger_m": {"slot": Slot.ARMOR, "skinned": true, "parts": [
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Body.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Arms.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Legs.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Feet_Boots.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Head_Hood.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Acc_Pauldron.gltf",
+	]},
+	"outfit_ranger_f": {"slot": Slot.ARMOR, "skinned": true, "parts": [
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Body.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Arms.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Legs.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Feet.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Head_Hood.gltf",
+		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Acc_Pauldrons.gltf",
+	]},
 }
 
 
@@ -62,11 +100,24 @@ static func slot_for(item_id: String) -> int:
 	return -1
 
 
-## The attachment-point name this piece mounts to, or &"" when not wearable equipment.
+## The attachment-point name this piece mounts to, or &"" when not wearable equipment OR when the piece
+## is a skinned outfit (which rebinds to the skeleton instead of mounting to a single bone point).
 static func attach_for(item_id: String) -> StringName:
 	if EQUIPMENT.has(item_id):
-		return EQUIPMENT[item_id]["attach"]
+		return EQUIPMENT[item_id].get("attach", &"")
 	return &""
+
+
+## True when `item_id` is a SKINNED outfit: a set of GLTF parts that rebind to the character's skeleton
+## and deform with it (PlayerAvatar routes these through HumanoidCosmetics), rather than a rigid piece
+## mounted to a bone attachment point.
+static func is_skinned(item_id: String) -> bool:
+	return bool(EQUIPMENT.get(item_id, {}).get("skinned", false))
+
+
+## The skinned-part GLTF paths that make up an outfit `item_id` (an empty Array for non-outfit pieces).
+static func parts_for(item_id: String) -> Array:
+	return EQUIPMENT.get(item_id, {}).get("parts", [])
 
 
 ## Human-readable slot name for a piece (e.g. "Weapon — Right Hand"), or "" when not equipment.

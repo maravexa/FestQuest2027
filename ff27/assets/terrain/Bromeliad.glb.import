@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c4ybomf84hre"
-path="res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"
+uid="uid://ml4bm0p3kecn"
+path="res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Aloe plant.glb"
-dest_files=["res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"]
+source_file="res://ff27/assets/terrain/Bromeliad.glb"
+dest_files=["res://.godot/imported/Bromeliad.glb-ba01d9a0c1a878ecaa1fcf3b54f3fe4d.scn"]
 
 [params]
 

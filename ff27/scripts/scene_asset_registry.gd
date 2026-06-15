@@ -251,9 +251,17 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"fruit_tree_frostplum", "name": "Frostplum Tree", "scene": "res://ff27/scenes/props/fruit_tree_frostplum.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Birch Trees.glb", "model_height": 4.5, "model_keep_overlay": true},
 	{"id": &"fruit_tree_bogfig", "name": "Bogfig Tree", "scene": "res://ff27/scenes/props/fruit_tree_bogfig.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Twisted Tree-GVTsMmuzv7.glb", "model_height": 4.5, "model_keep_overlay": true},
 	# The desert's "fruit tree": a saguaro-style cactus picked for cactus fruit ([E] via
-	# HarvestableBush) and choppable for wood like the orchard trees. No cactus GLB exists — keeps its
-	# procedural mesh (missing-asset gap).
-	{"id": &"fruit_tree_cactus", "name": "Cactus", "scene": "res://ff27/scenes/props/fruit_tree_cactus.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION},
+	# HarvestableBush) and choppable for wood like the orchard trees. The saguaro Cactus GLB swaps in
+	# for the procedural body; model_keep_overlay keeps the procedural fruit in the Berries container
+	# visible over it (there is no individual fruit GLB — same as the orchard trees).
+	{"id": &"fruit_tree_cactus", "name": "Cactus", "scene": "res://ff27/scenes/props/fruit_tree_cactus.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Cactus.glb", "model_height": 3.0, "model_keep_overlay": true},
+	# Desert flora — decorative GLB plants scattered through the Desert biome (succulents in the herb
+	# layer, blooms in the flower layer; see ZoneProfiles' DESERT profile). Pure art on the generic
+	# model_prop wrapper (collider only), so they scatter like the other flora with no bespoke scene.
+	{"id": &"desert_aloe", "name": "Aloe Plant", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Aloe plant.glb", "model_height": 0.8},
+	{"id": &"desert_bromeliad", "name": "Bromeliad", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Bromeliad.glb", "model_height": 0.7},
+	{"id": &"desert_lily", "name": "Desert Lily", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Desert lily.glb", "model_height": 1.0},
+	{"id": &"desert_marigold", "name": "Desert Marigold", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Desert marigold.glb", "model_height": 0.6},
 	# Additional orchard fruit trees — picked for their fruit ([E] via HarvestableBush) and
 	# choppable for wood like the others. Distributed across the temperate biomes' fruit-tree tables.
 	{"id": &"fruit_tree_plum", "name": "Plum Tree", "scene": "res://ff27/scenes/props/fruit_tree_plum.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Tree.glb", "model_height": 4.5, "model_keep_overlay": true},

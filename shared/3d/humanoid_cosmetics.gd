@@ -21,30 +21,34 @@ extends RefCounted
 const COSMETIC_PREFIX: String = "Cosmetic_"
 
 
-## Removes every cosmetic node previously attached to `skeleton` (direct children named with
-## COSMETIC_PREFIX) and any cosmetic parented to its "Head" mount fallback. Safe on null / a skeleton
-## with no cosmetics. Frees immediately (not queue_free) so a re-attach in the same frame doesn't
-## collide with still-pending nodes.
-static func clear(skeleton: Skeleton3D) -> void:
+## Removes every cosmetic node previously attached to `skeleton` (direct children whose name begins with
+## `prefix`) and any cosmetic parented to its "Head" mount fallback. `prefix` defaults to COSMETIC_PREFIX
+## (hair / brows); callers can pass a different namespace (e.g. worn-outfit parts) so independent sets
+## clear without disturbing each other. Safe on null / a skeleton with no cosmetics. Frees immediately
+## (not queue_free) so a re-attach in the same frame doesn't collide with still-pending nodes.
+static func clear(skeleton: Skeleton3D, prefix: String = COSMETIC_PREFIX) -> void:
 	if skeleton == null:
 		return
 	for child: Node in skeleton.get_children():
-		if child.name.begins_with(COSMETIC_PREFIX):
+		if child.name.begins_with(prefix):
 			skeleton.remove_child(child)
 			child.free()
 	# Fallback path parents under the Head mount — clear those too.
 	var head_mount: Node = skeleton.find_child("Head", true, false)
 	if head_mount != null:
 		for child: Node in head_mount.get_children():
-			if child.name.begins_with(COSMETIC_PREFIX):
+			if child.name.begins_with(prefix):
 				head_mount.remove_child(child)
 				child.free()
 
 
 ## Attaches the cosmetic GLTF at `scene_path` onto `skeleton`, reskinned to its bones, naming the
-## created node(s) "Cosmetic_<label>". Returns the MeshInstance3Ds it added (so the caller can tint
-## them). No-op returning [] when the skeleton is null or the path doesn't load to a scene.
-static func attach(skeleton: Skeleton3D, scene_path: String, label: String) -> Array[MeshInstance3D]:
+## created node(s) "<prefix><label>". `prefix` defaults to COSMETIC_PREFIX; pass a different namespace
+## (matched by clear()) to keep an independent set, e.g. worn outfit parts vs hair. Returns the
+## MeshInstance3Ds it added (so the caller can tint them). No-op returning [] when the skeleton is null
+## or the path doesn't load to a scene. Safe for any skinned GLTF authored to the shared rig (hair,
+## eyebrows, modular outfit parts), since the rebind resolves binds by BONE NAME.
+static func attach(skeleton: Skeleton3D, scene_path: String, label: String, prefix: String = COSMETIC_PREFIX) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	if skeleton == null or scene_path == "":
 		return out
@@ -61,7 +65,7 @@ static func attach(skeleton: Skeleton3D, scene_path: String, label: String) -> A
 		if src_mi == null or src_mi.mesh == null:
 			continue
 		var mi := MeshInstance3D.new()
-		mi.name = "%s%s%s" % [COSMETIC_PREFIX, label, ("" if idx == 0 else str(idx))]
+		mi.name = "%s%s%s" % [prefix, label, ("" if idx == 0 else str(idx))]
 		mi.mesh = src_mi.mesh
 		var rebound: Skin = _rebind_skin_by_name(src_mi.skin, src_skel)
 		if rebound != null:

@@ -32,6 +32,10 @@ const _SKIN_MAT: ShaderMaterial = preload("res://ff27/materials/toon_player.tres
 ## Name given to each equipment mesh subtree so apply_loadout can find and clear it.
 const EQUIP_NODE: StringName = &"EquipMesh"
 
+## Prefix on skinned outfit-part nodes parented under the skeleton. Distinct from HumanoidCosmetics'
+## hair/brow prefix so worn outfits and cosmetics clear independently of one another.
+const WORN_PREFIX: String = "Worn_"
+
 ## Name given to an instanced character GLB under the model root.
 const CHARACTER_NODE: StringName = &"CharacterModel"
 
@@ -203,7 +207,8 @@ static func build_humanoid(model_root: Node3D) -> void:
 static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 	if model_root == null:
 		return
-	# Clear existing equipment from every attachment point.
+	var skel: Skeleton3D = _find_skeleton(model_root)
+	# Clear existing rigid equipment from every attachment point.
 	for attach_name: StringName in ATTACH_POINTS:
 		var ap: Node = model_root.find_child(String(attach_name), true, false)
 		if ap == null:
@@ -211,9 +216,17 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		var existing: Node = ap.get_node_or_null(NodePath(String(EQUIP_NODE)))
 		if existing != null:
 			existing.free()
+	# Clear previously-worn skinned outfit parts (held under the skeleton). The distinct WORN_PREFIX
+	# namespace means this never disturbs hair / eyebrow cosmetics (HumanoidCosmetics' default prefix).
+	if skel != null:
+		HumanoidCosmetics.clear(skel, WORN_PREFIX)
 	# Attach the current loadout.
 	for slot_key: Variant in equipped:
 		var item_id: String = str(equipped[slot_key])
+		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
+		if EquipmentData.is_skinned(item_id):
+			_attach_skinned_outfit(skel, item_id)
+			continue
 		var attach_name: StringName = EquipmentData.attach_for(item_id)
 		if attach_name == &"":
 			continue
@@ -225,6 +238,18 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 			continue
 		visual.name = String(EQUIP_NODE)
 		ap.add_child(visual)
+
+
+## Attaches a skinned outfit's parts onto the character `skel` so the clothing deforms with the animated
+## body — reusing HumanoidCosmetics' name-based skin rebind (the same path hair/brows use), under the
+## WORN_PREFIX namespace so each part clears independently of cosmetics. No-op without a skeleton (the
+## procedural placeholder body has none), so outfits show only on the real rigged characters.
+static func _attach_skinned_outfit(skel: Skeleton3D, item_id: String) -> void:
+	if skel == null:
+		return
+	var parts: Array = EquipmentData.parts_for(item_id)
+	for i: int in range(parts.size()):
+		HumanoidCosmetics.attach(skel, String(parts[i]), "%s_%d" % [item_id, i], WORN_PREFIX)
 
 
 ## (Re)applies hair / eyebrow meshes and hair / eye / skin colour tints to a base character's model

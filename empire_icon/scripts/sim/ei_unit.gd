@@ -201,9 +201,18 @@ func setup_ship(sdef: EIShipDef, faction_id: int, player_owned: bool, world_ref)
 func _build_ship_visual() -> void:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.6))
 	var edge := Color(0.85, 0.88, 0.92)
-	_model = UnitModelFactory.build_primitive(ship_def.model_shape, fill, edge, ship_def.model_height, ship_def.model_radius)
-	# Stretch the hull lengthwise so ships read as boats rather than cubes.
-	_model.scale = Vector3(1.0, 1.0, ship_def.length_scale)
+	# Prefer the authored GLB hull, fitted so its longest dimension matches the primitive hull's length
+	# (radius·2·length_scale). The GLB is already boat-shaped, so it takes no length stretch. Falls back
+	# to the stretched primitive when the model can't load (empire_icon/assets stripped).
+	var model_path: String = EILibrary.ship_model_path(ship_def.id)
+	var target_length: float = ship_def.model_radius * 2.0 * ship_def.length_scale
+	var hull: Node3D = ModelMeshBuilder.build_fitted(model_path, 0.0, target_length, 1.0) if model_path != "" else null
+	if hull != null:
+		_model = hull
+	else:
+		_model = UnitModelFactory.build_primitive(ship_def.model_shape, fill, edge, ship_def.model_height, ship_def.model_radius)
+		# Stretch the hull lengthwise so the primitive reads as a boat rather than a cube.
+		_model.scale = Vector3(1.0, 1.0, ship_def.length_scale)
 	add_child(_model)
 	_select_ring = _make_select_ring()
 	add_child(_select_ring)

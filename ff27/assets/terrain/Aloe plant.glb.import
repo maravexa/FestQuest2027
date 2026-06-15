@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bpe8b1jluieq7"
-path="res://.godot/imported/Cactus.glb-3a7ba48d3be88225eb69b0ede37f0fbf.scn"
+uid="uid://c4ybomf84hre"
+path="res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Cactus.glb"
-dest_files=["res://.godot/imported/Cactus.glb-3a7ba48d3be88225eb69b0ede37f0fbf.scn"]
+source_file="res://ff27/assets/terrain/Aloe plant.glb"
+dest_files=["res://.godot/imported/Aloe plant.glb-ce72744b00a9d35a5dc83a6cbe3cc904.scn"]
 
 [params]
 

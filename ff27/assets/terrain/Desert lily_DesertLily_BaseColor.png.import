@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bh83fq4avdemv"
-path.s3tc="res://.godot/imported/Bromeliad_Bromeliads_BaseColor.png-9667bc02344c027a9a301d8e1d0bdaa9.s3tc.ctex"
-path.etc2="res://.godot/imported/Bromeliad_Bromeliads_BaseColor.png-9667bc02344c027a9a301d8e1d0bdaa9.etc2.ctex"
+uid="uid://dhsxx3e8jvtdp"
+path.s3tc="res://.godot/imported/Desert lily_DesertLily_BaseColor.png-487fb4e5e5d0173cac7da2aeca0b8d91.s3tc.ctex"
+path.etc2="res://.godot/imported/Desert lily_DesertLily_BaseColor.png-487fb4e5e5d0173cac7da2aeca0b8d91.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "807a75694ee43fb9c1213dff9d1a1406"
+"md5": "648ec86adb3bb29cc58f3fcae10d1bf6"
 }
 
 [deps]
 
-source_file="res://ff27/assets/terrain/desert/Bromeliad_Bromeliads_BaseColor.png"
-dest_files=["res://.godot/imported/Bromeliad_Bromeliads_BaseColor.png-9667bc02344c027a9a301d8e1d0bdaa9.s3tc.ctex", "res://.godot/imported/Bromeliad_Bromeliads_BaseColor.png-9667bc02344c027a9a301d8e1d0bdaa9.etc2.ctex"]
+source_file="res://ff27/assets/terrain/Desert lily_DesertLily_BaseColor.png"
+dest_files=["res://.godot/imported/Desert lily_DesertLily_BaseColor.png-487fb4e5e5d0173cac7da2aeca0b8d91.s3tc.ctex", "res://.godot/imported/Desert lily_DesertLily_BaseColor.png-487fb4e5e5d0173cac7da2aeca0b8d91.etc2.ctex"]
 
 [params]
 

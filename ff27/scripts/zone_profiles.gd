@@ -312,7 +312,8 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"rock_gem_amethyst", 0.3, 0.25, 0.7),
 			],
 		}),
-		# Desert: ONLY cactus (fruit-tree layer) and spiky thorn bushes — plus gold.
+		# Desert: saguaro cactus (fruit-tree layer), thorn bushes, plus aloe/bromeliad succulents and
+		# marigold/lily blooms — and gold.
 		ZoneData.Territory.DESERT: _profile(Color(0.9, 0.8, 0.6), 0.6, {
 			LAYER_FRUIT_TREES: [
 				_entry(&"fruit_tree_cactus", 1.0, 0.5, 0.4),
@@ -323,7 +324,15 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"bush_thorn", 1.0, 0.6, 0.5),
 				_entry(&"bush_thorn_amber", 0.5, 0.5, 0.5),
 			],
-			LAYER_HERBS: [_entry(&"herb_rosemary", 1.0, 0.4, 0.6)],
+			LAYER_HERBS: [
+				_entry(&"herb_rosemary", 1.0, 0.4, 0.6),
+				_entry(&"desert_aloe", 0.8, 0.4, 0.5),
+				_entry(&"desert_bromeliad", 0.6, 0.35, 0.5),
+			],
+			LAYER_FLOWERS: [
+				_entry(&"desert_marigold", 1.0, 0.4, 0.7),
+				_entry(&"desert_lily", 0.6, 0.3, 0.6),
+			],
 			LAYER_MINERALS: [
 				_entry(&"rock", 1.0, 0.5, 0.5),
 				_entry(&"rock_ore_gold", 0.6, 0.25, 0.6),

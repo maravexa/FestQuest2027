@@ -60,6 +60,12 @@ var _food_cycle: float = 0.0
 var selected: bool = false
 var _model: Node3D = null
 var _model_height: float = 2.0
+## Authored GLB art (a holder Node3D wrapping the fitted model) that REPLACES the primitive body when
+## the building has art for its faction + level; null keeps the primitive (fallback-safe).
+var _skin: Node3D = null
+## The level the current _skin was built for (-1 = none yet), so _process can re-skin on a level / civ
+## change. The command center's art tracks the civilization level; every other building's its own level.
+var _skin_level_applied: int = -1
 var _body: MeshInstance3D = null
 var _outline: MeshInstance3D = null
 var _orig_body_mat: Material = null
@@ -109,6 +115,47 @@ func _build_visual() -> void:
 	_select_ring = _make_select_ring(size + 0.4)
 	add_child(_select_ring)
 	_select_ring.visible = false
+	_apply_model_skin()
+
+
+## The art tier to show: the building's own level normally, or — for the command center, which advances
+## the whole CIVILIZATION rather than levelling as a building — the current civilization level.
+func _skin_level() -> int:
+	if def != null and def.is_command_center:
+		return _civ_level()
+	return level
+
+
+## Dress this building with its authored GLB art for the current faction + level, replacing the
+## primitive body/outline. A no-op (keeps the primitive) when the building has no art set or the model
+## can't load, so a stripped empire_icon/assets still renders. Re-called from _process when the level
+## (or, for the command center, the civ tier) changes, and during construction the art rises from the
+## ground (its Y scale is driven by build progress in _update_construction_visual).
+func _apply_model_skin() -> void:
+	if def == null:
+		return
+	var lv: int = _skin_level()
+	var path: String = EILibrary.building_model_path(def.id, faction, lv)
+	if path == "":
+		return
+	var model: Node3D = ModelMeshBuilder.build_fitted(path, _model_height, 0.0, 1.0)
+	if model == null:
+		return  # keep the primitive (fallback-safe)
+	if _skin != null and is_instance_valid(_skin):
+		_skin.queue_free()
+	_skin = Node3D.new()
+	_skin.name = "Skin"
+	add_child(_skin)
+	_skin.add_child(model)
+	_skin_level_applied = lv
+	# The primitive body/outline are replaced by the art. They stay in the tree (hidden): the damage
+	# overlay copies the body mesh, and construction/finish bookkeeping still toggles them harmlessly.
+	if _body != null:
+		_body.visible = false
+	if _outline != null:
+		_outline.visible = false
+	# Mid-construction the art is revealed bottom-up by its Y scale; a finished building shows it full.
+	_skin.scale.y = maxf(build_fraction(), 0.001) if under_construction else 1.0
 
 
 func _make_select_ring(radius: float) -> MeshInstance3D:
@@ -197,6 +244,8 @@ func _update_construction_visual() -> void:
 	var frac: float = build_fraction()
 	if _construct_mat != null:
 		_construct_mat.set_shader_parameter("progress", frac)
+	if _skin != null:
+		_skin.scale.y = maxf(frac, 0.001)  # the art rises from the ground as the building is built
 	if _build_label != null:
 		_build_label.text = "%d%%" % int(round(frac * 100.0))
 
@@ -212,6 +261,14 @@ func _finish_construction() -> void:
 		_build_label.queue_free()
 		_build_label = null
 	_construct_mat = null
+	# With authored art, the primitive body/outline stay hidden (the GLB replaces them) and the art
+	# snaps to full height; otherwise the primitive (just un-hidden above) is the finished look.
+	if _skin != null:
+		_skin.scale.y = 1.0
+		if _body != null:
+			_body.visible = false
+		if _outline != null:
+			_outline.visible = false
 	_apply_hp()
 	_apply_finished()
 
@@ -592,6 +649,12 @@ func _advance_queue() -> void:
 func _process(delta: float) -> void:
 	if under_construction:
 		return  # builders drive add_build_progress(); nothing auto-advances here
+
+	# Keep the authored art in sync with the art tier: a building level-up bumps `level`, and the
+	# command center's tier follows the civilization level (which advances with no building-level-up of
+	# its own). A cheap int compare each tick; _apply_model_skin only rebuilds on an actual change.
+	if _skin != null and _skin_level_applied != _skin_level():
+		_apply_model_skin()
 
 	# Timed level-up: tick the timer; the level rises (and the structure reinforces) on completion.
 	if leveling:
