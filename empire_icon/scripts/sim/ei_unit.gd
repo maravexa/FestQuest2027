@@ -139,6 +139,11 @@ func _build_visual() -> void:
 		Role.HERO:
 			shape = UnitModelFactory.Shape.CAPSULE
 	_model = UnitModelFactory.build(definition, shape)
+	# Authored humanoid models face +Z (the shared character art's front), but _move_toward() steers
+	# with look_at() whose forward is -Z, so a raw model walks BACKWARD (the moon-walk). Spin the model
+	# 180° about Y so its front leads the direction of travel — the same fix the dock ships use in
+	# _build_ship_visual(). Harmless for the symmetric primitives (their 180° flip is invisible).
+	_model.rotation.y += PI
 	add_child(_model)
 	# If the card supplies a real humanoid model (CardDefinition.model_scene), drive its baked clips
 	# with the shared HumanoidAnimator. Primitive models have no AnimationPlayer, so attach() returns
@@ -613,6 +618,10 @@ func _physics_process(delta: float) -> void:
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
 
+	# Sustained "work" animation (harvest / build) the active state wants THIS frame; &"" means none,
+	# so the animator falls back to idle/locomotion. GATHER/BUILD return it only while actually working
+	# (not while walking to the target), so the worker walks over, then chops/kneels in place.
+	var work_action: StringName = &""
 	match state:
 		State.IDLE:
 			_tick_idle()
@@ -620,7 +629,7 @@ func _physics_process(delta: float) -> void:
 			if _move_toward(move_target, delta):
 				state = State.IDLE
 		State.GATHER:
-			_tick_gather(delta)
+			work_action = _tick_gather(delta)
 		State.RETURN:
 			_tick_return(delta)
 		State.ATTACK:
@@ -628,14 +637,19 @@ func _physics_process(delta: float) -> void:
 		State.GARRISON:
 			_tick_garrison_move(delta)
 		State.BUILD:
-			_tick_build(delta)
+			work_action = _tick_build(delta)
 
 	_stick_to_ground()
 
 	# Drive the humanoid animator (when this unit uses a real model). Speed is derived from actual
 	# displacement so idle/walk/run pick themselves; clamped so a placement teleport can't blur the
-	# run cycle. No-op for primitive units (null animator).
+	# run cycle. The work loop (chop/kneel) replaces idle while the unit stands and works. No-op for
+	# primitive units (null animator).
 	if _animator != null:
+		if work_action != &"":
+			_animator.set_loop_action(work_action)
+		else:
+			_animator.clear_loop_action()
 		var flat := Vector2(global_position.x - _anim_prev_pos.x, global_position.z - _anim_prev_pos.z)
 		var planar: float = minf(flat.length() / maxf(delta, 0.0001), move_speed * 1.5)
 		_animator.tick(planar, true, 0.0, delta)
@@ -653,24 +667,35 @@ func _tick_idle() -> void:
 			state = State.ATTACK
 
 
-func _tick_gather(delta: float) -> void:
+## Returns the work-animation state to drive THIS frame (CHOP for wood/stone/metal, GATHER for food)
+## while actually harvesting, or &"" while walking to the node / when there's nothing to harvest.
+func _tick_gather(delta: float) -> StringName:
 	if gather_node == null or not is_instance_valid(gather_node) or not gather_node.has_amount():
 		# The node ran out — move on to the nearest node of the SAME resource and keep working. Only a
 		# fresh command (which clears gather_res_kind) actually stops this worker.
 		if not _seek_next_gather_node():
 			gather_node = null
 			state = State.IDLE
-		return
+		return &""
 	var node_pos: Vector3 = gather_node.global_position
 	if global_position.distance_to(node_pos) > 1.4:
 		_move_toward(node_pos, delta)
-		return
+		return &""
 	# Harvest.
 	carry_res = gather_node.resource_type
 	carry_amount += gather_node.harvest(EILibrary.GATHER_RATE * delta)
 	if carry_amount >= float(EILibrary.CARRY_CAPACITY):
 		carry_amount = float(EILibrary.CARRY_CAPACITY)
 		state = State.RETURN
+	return _work_action_for_kind(gather_node.resource_type)
+
+
+## The harvest animation for a resource kind: chopping/mining the hard resources (wood/stone/metal),
+## a kneeling forage for food from bushes.
+func _work_action_for_kind(kind: int) -> StringName:
+	if kind == EILibrary.ResourceKind.FOOD:
+		return HumanoidClipMap.GATHER
+	return HumanoidClipMap.CHOP
 
 
 func _tick_return(delta: float) -> void:
@@ -734,7 +759,7 @@ func _tick_attack(delta: float) -> void:
 	# In range — face and fire on cooldown.
 	if _attack_cd <= 0.0:
 		if _animator != null:
-			_animator.request_action(HumanoidClipMap.ATTACK)
+			_animator.request_action(HumanoidClipMap.THROW)
 		_deal_attack(combat_target)
 		_attack_cd = ATTACK_BASE_COOLDOWN
 
@@ -774,23 +799,26 @@ func _tick_garrison_move(delta: float) -> void:
 ## Walk to the build target and work on it: add 1 construction progress/sec while it's a ghost, or
 ## repair it (REPAIR_RATE HP/sec) once finished-but-damaged. When there's nothing left to do here,
 ## chain to the nearest friendly construction site in sight (so builders keep building), else idle.
-func _tick_build(delta: float) -> void:
+## Returns HumanoidClipMap.BUILD while actually building/repairing this frame (so the unit kneels to
+## work), or &"" while walking to the site / when there's nothing left to do here.
+func _tick_build(delta: float) -> StringName:
 	var b = build_target
 	if b == null or not is_instance_valid(b) or _build_target_done(b):
 		_finish_build_step()
-		return
+		return &""
 	var bpos: Vector3 = b.global_position
 	var dist: float = Vector3(bpos.x - global_position.x, 0.0, bpos.z - global_position.z).length()
 	# Work from the outer border (interaction_radius == footprint + pad) rather than clipping inside.
 	if dist > b.interaction_radius():
 		_move_toward(bpos, delta)
-		return
+		return &""
 	if b.under_construction:
 		b.add_build_progress(delta)
 	else:
 		b.add_repair(EILibrary.REPAIR_RATE * delta)
 	if not is_instance_valid(b) or _build_target_done(b):
 		_finish_build_step()
+	return HumanoidClipMap.BUILD
 
 
 ## A build target needs no more work once it's neither under construction nor damaged.

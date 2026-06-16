@@ -49,6 +49,15 @@ const HIT: StringName = &"hit"
 const DEATH: StringName = &"death"
 const WAVE: StringName = &"wave"
 const INTERACT: StringName = &"interact"
+# Work / labour states for the 3D minigames (Empire Icon RTS units). THROW is a one-shot ranged
+# attack; CHOP / GATHER / BUILD are SUSTAINED loops a unit holds while it works (driven via
+# HumanoidAnimator.set_loop_action rather than request_action). They resolve to the Quaternius
+# "Universal Animation Library" clips the Universal Base Characters carry (OverhandThrow,
+# TreeChopping_Loop, Fixing_Kneeling); a rig lacking them simply doesn't play that action.
+const THROW: StringName = &"throw"
+const CHOP: StringName = &"chop"
+const GATHER: StringName = &"gather"
+const BUILD: StringName = &"build"
 
 ## All logical states, in a stable order — used by the animator to build its resolved table.
 const ALL_STATES: Array[StringName] = [
@@ -56,6 +65,7 @@ const ALL_STATES: Array[StringName] = [
 	JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
 	SWIM, SWIM_IDLE, SIT,
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
+	THROW, CHOP, GATHER, BUILD,
 ]
 
 ## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
@@ -99,6 +109,14 @@ const _CANDIDATES: Dictionary = {
 	&"death":        ["death", "dying", "die", "dead", "ko"],
 	&"wave":         ["wave", "waving", "greeting", "hello"],
 	&"interact":     ["interact", "pickup", "pick_up", "use", "press", "open"],
+	# Work / labour clips (UE-Mannequin "Universal Animation Library" names first, then generic
+	# synonyms for other rigs). The exact base-name pass tries every keyword before any substring
+	# match, so each pins its intended UAL clip (e.g. `gather` → `Fixing_Kneeling`, never the broader
+	# `Farm_Harvest`) while still degrading sensibly on a rig that only has a loose synonym.
+	&"throw":        ["overhandthrow", "overhand_throw", "throw", "overhand", "toss"],
+	&"chop":         ["treechopping_loop", "treechopping", "tree_chopping", "chop", "chopping", "mining", "mine", "axe", "pickaxe"],
+	&"gather":       ["fixing_kneeling", "gather", "forage", "kneeling", "pick_up", "pickup", "harvest"],
+	&"build":        ["fixing_kneeling", "build", "building", "construct", "repair", "hammer", "kneeling"],
 }
 
 ## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
@@ -119,8 +137,12 @@ const _FALLBACK: Dictionary = {
 	&"kick": &"attack",
 	&"cast": &"attack",
 	&"block": &"idle",
-	# jump / fall / land / roll / hit / death / wave / interact deliberately have NO fallback:
-	# if the rig lacks them the action is simply not played rather than mimicked by a wrong clip.
+	# A throw degrades to the rig's generic attack clip (like kick/cast do) when it has no dedicated
+	# throw clip — so a thrown attack still reads on rigs without OverhandThrow.
+	&"throw": &"attack",
+	# jump / fall / land / roll / hit / death / wave / interact / chop / gather / build deliberately
+	# have NO fallback: if the rig lacks them the action is simply not played rather than mimicked by
+	# a wrong clip (a worker just keeps its idle pose while it harvests / builds).
 }
 
 

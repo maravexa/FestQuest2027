@@ -93,6 +93,10 @@ var _action_state: StringName = &""   # logical id of the in-progress locking ac
 var _action_lock: bool = false        # while true, locomotion is suppressed (an action owns the body)
 var _action_time_left: float = 0.0    # seconds remaining on the current action lock
 var _dead: bool = false               # death pose held; tick() is inert until cleared
+## A SUSTAINED looping "work" state (harvest / build) that replaces the idle pose while the body is
+## stationary on the ground; &"" when none. Set via set_loop_action(); locomotion overrides it when
+## the unit moves. Unlike _action_state (a timed one-shot), this persists until changed.
+var _loop_action: StringName = &""
 
 # Caller-set context flags (set before tick(); see the setters). Priority sit > swim > crouch > air.
 var _crouching: bool = false
@@ -188,6 +192,14 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 			clip = _current_clip
 	else:
 		if not moving:
+			# A sustained work action (harvest / build) replaces the idle pose while the unit stands and
+			# works; the moment it moves the walk/run branches below take over again. A rig missing the
+			# work clip ("") simply falls through to idle.
+			if _loop_action != &"":
+				var work_clip: String = _clip(_loop_action)
+				if work_clip != "":
+					_play_work_loop(work_clip)
+					return
 			clip = _clip(HumanoidClipMap.IDLE)
 		elif planar_speed < _walk_run_threshold:
 			clip = _clip(HumanoidClipMap.WALK)
@@ -230,6 +242,22 @@ func request_action(state: StringName, lock_time: float = -1.0) -> bool:
 ## True while a locking action owns the body (so the owner can, e.g., suppress new attacks).
 func is_action_playing() -> bool:
 	return _action_lock
+
+
+## Sets a SUSTAINED looping "work" action (e.g. harvesting / building) that plays while the body is
+## otherwise stationary on the ground, in place of the idle pose; locomotion still takes over the
+## moment the unit moves. Unlike request_action() (a timed one-shot that locks out locomotion), this
+## persists until you change it or call clear_loop_action(). Pass a logical state (HumanoidClipMap.CHOP
+## / GATHER / BUILD / …). Returns true when the rig actually has a clip for `state` (else the unit just
+## keeps idling while it works — graceful). Cheap and idempotent: safe to call every frame.
+func set_loop_action(state: StringName) -> bool:
+	_loop_action = state
+	return _clip(state) != ""
+
+
+## Clears any sustained loop action set by set_loop_action() (next tick returns to idle / locomotion).
+func clear_loop_action() -> void:
+	_loop_action = &""
 
 
 ## Plays clip `clip_name` directly by its actual (rig) name, bypassing the logical-state map and the
@@ -323,6 +351,24 @@ func _play_loop(clip: String, speed_scale: float) -> void:
 		_current_clip = clip
 	# Only one clip plays at a time (no blend tree), so the global speed_scale IS this clip's speed.
 	_player.speed_scale = speed_scale
+
+
+## Plays a sustained "work" clip (harvest / build) looped at its natural speed, crossfading in. Forces
+## the clip's loop_mode (glTF clips usually import unlooped) so the work cycles instead of freezing on
+## the last frame. Safe to call every frame — only (re)issues the play when switching to a new clip.
+## The clip here is a per-animator merged duplicate (supplemental packs are duplicated before being
+## added), so mutating its loop_mode does not leak across other characters.
+func _play_work_loop(clip: String) -> void:
+	if clip == "":
+		return
+	if clip != _current_clip:
+		if _player.has_animation(clip):
+			var anim: Animation = _player.get_animation(clip)
+			if anim != null and anim.loop_mode == Animation.LOOP_NONE:
+				anim.loop_mode = Animation.LOOP_LINEAR
+		_player.play(clip, ACTION_BLEND)
+		_current_clip = clip
+	_player.speed_scale = 1.0
 
 
 func _start_idle() -> void:
