@@ -299,12 +299,14 @@ each `Button`, which rendered blank.) If the GLB can't load (e.g. `empire_icon/a
 button falls back to `EIBuildingIcon`'s procedural pictograph, so the bar always renders. The dock's
 ship menu still uses the `EIBuildingIcon` ship pictographs.
 
-Each build button **fills with the 3D asset**, runs the building **name along the full width of its bottom
-edge** (over a translucent dark strip), and **floats its per-resource cost at the TOP-RIGHT** — one
-resource per line, **each component tinted green when affordable / red when not** (dark-outlined so it
-reads over the thumbnail). **Hovering** a build button opens a **details popup** with the building's full
-stats (HP, build labour, footprint, max level, population, garrison + attack/harvest, dock shoreline note)
-and its cost.
+Each build button shows the building image (the 2D profile picture if the Faction Editor set one, else the
+isometric 3D render, else the pictograph) **anchored to its LEFT**, runs the building **name along the full
+width of its bottom edge** (over a translucent dark strip), carries its **⇧-hotkey badge at the TOP-RIGHT**,
+and **floats its per-resource cost just BENEATH that badge** — one resource per line, **each component
+tinted green when affordable / red when not** (dark-outlined so it reads over the image). **Hovering** a
+build button opens a **details popup** (HP, build labour, footprint, max level, population, garrison +
+attack/harvest, dock shoreline note, cost) whose portrait reuses that **same** button image (2D art →
+isometric 3D render → pictograph, shared via `_building_button_texture`).
 
 ## Civilization levels (rarity tiers)
 
@@ -326,11 +328,11 @@ Level Up button.
 **120 s cooldown**. Pressing **1–8** arms that ability and shows a **3D targeting reticle** on the
 terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click cancels. Effects
 (area damage/heal/buff) reuse the shared element pipeline. The HUD ability bar is a **2×4 grid** of
-**PICTURE-FILL** buttons filling the bottom bar's **right third**: each shows the
-special's CARD ART as a **SQUARE crop** filling the button — `ArtFocus.make_atlas(CardDatabase.
-get_card_texture(def.card_id), card.art_focus, 1.0)`, the **same focus-framed square crop the profile
-picture uses** (not the raw landscape art) — with the **special name spanning the bottom edge** and a
-**hotkey-number badge (1–8)** in the top-left corner; lock state dims the button (`_refresh_ability_bar`). While
+buttons filling the bottom bar's **right third**: each shows the special's **FULL widescreen CARD ART**
+(the whole landscape `CardDatabase.get_card_texture(def.card_id)` image — **not** a square crop)
+**anchored to the RIGHT** of the button, with the **special name spanning the bottom edge** and an
+**enlarged hotkey number (1–8)** in the **top-left corner** (added on top of the cooldown grey-out so it
+stays crisp); lock state dims the button (`_refresh_ability_bar`). While
 an ability is on **cooldown** the button is greyed out by an **`EIAbilityCooldown`** overlay
 (`scripts/ui/`) that also draws a **circular ring countdown** (a canvas_item donut shader, aspect-
 corrected to stay a true circle, blue arc shrinking clockwise) with the **remaining whole seconds**
@@ -371,13 +373,14 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - **Bottom command bar.** A single **thick bar** spans the bottom, split into **three EQUAL-WIDTH
   sections** (each a third of the screen) that **fill the bar's full height** — an outer `HBoxContainer`
   of three padded `MarginContainer` thirds, each with stretch ratio 1, into which the buttons stretch:
-  - **Building buttons (far LEFT)** — a **2×4 grid** of **PICTURE-FILL** buttons that **stretch to fill**
-    the section: the 3D thumbnail **fills the button**, the **faction-resolved name** spans a translucent
-    strip across the **full width of the bottom edge**, and the per-resource **cost FLOATS at the
-    TOP-RIGHT** (one resource per line, each component green/red by affordability, dark-outlined so it reads
-    over the thumbnail). **Row 1:** Command Center, House, Camp, Farm. **Row 2:** Barracks, Dock, Outpost,
+  - **Building buttons (far LEFT)** — a **2×4 grid** of buttons that **stretch to fill**
+    the section: the building image (2D profile art → isometric 3D render → pictograph) is **anchored to the
+    button's LEFT**, the **faction-resolved name** spans a translucent strip across the **full width of the
+    bottom edge**, the **⇧-hotkey badge sits at the TOP-RIGHT**, and the per-resource **cost FLOATS just
+    BENEATH that badge** (one resource per line, each component green/red by affordability, dark-outlined so
+    it reads over the image). **Row 1:** Command Center, House, Camp, Farm. **Row 2:** Barracks, Dock, Outpost,
     **IDLE** (the idle-villager finder folded into the grid's 8th slot). Each carries a **SHIFT-hotkey
-    badge** in its top-left corner: **⇧Q** Command Center, **⇧W** House, **⇧E** Camp, **⇧R** Farm /
+    badge** in its top-right corner: **⇧Q** Command Center, **⇧W** House, **⇧E** Camp, **⇧R** Farm /
     **⇧A** Barracks, **⇧S** Dock, **⇧D** Outpost, **⇧F** IDLE. The hotkeys require **SHIFT** so they never
     collide with the camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera
     ignore those keys while SHIFT is held) or the 1–8 ability keys. **Hovering** a button opens a details
@@ -399,9 +402,10 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
     buttons are **copies of the command-center popup's** (same `EIProgressButton` progress overlays,
     queue/affordability logic) and act on the faction's **default command center**, so you can research /
     advance the civ without opening a popup.
-  - **God-ability buttons (far RIGHT)** — a **2×4 grid** of **PICTURE-FILL** card-art buttons (card art
-    fills the button, the **special name spans the bottom edge**), each with a hotkey-number badge in the
-    top-left and a greyed-out **circular cooldown countdown** while cooling down (see "God abilities").
+  - **God-ability buttons (far RIGHT)** — a **2×4 grid** of card-art buttons (the **FULL widescreen card
+    art anchored to the RIGHT**, the **special name spans the bottom edge**), each with an **enlarged hotkey
+    number at the top-left** and a greyed-out **circular cooldown countdown** while cooling down (see "God
+    abilities").
 - **Cost captions** are **per-resource colored** (each "N Resource" component green when affordable, red
   when not): inside every build button, and under every economy button (summon, level up, research,
   every building popup action). Research / level-up captions track the current tier's next node / advance
@@ -506,20 +510,22 @@ owns the chrome) and fills the tab. Its **Save to Core** button is green (`MenuS
 
 Two dropdowns drive it: a **Faction** picker (the six S25 guilds) and an **Object** picker grouped
 into Buildings, Ships, Identity & Colors, Units, Research/Gear, and God Abilities. **Left pane** = the
-edit form (name, the four resource costs, stats). **Right pane**, top → bottom: the **3D preview**
-(orbit/zoom/turntable `SubViewport`, the same `ModelMeshBuilder.build_fitted` art the match uses), the
-**3D-model assets** section, the **2D picture** preview, then the **profile-image assets** section
-(`_build_asset_sections` populates the two right-pane boxes per selected object; identity & cards leave
-them empty).
+edit form (name, the four resource costs, stats, and — for buildings/ships — the **profile-image picker
+grid** beneath the stats). **Right pane**, top → bottom: the **3D preview** (orbit/zoom/turntable
+`SubViewport`, the same `ModelMeshBuilder.build_fitted` art the match uses), the **3D-model assets**
+section (the model **dropdown**), the **2D picture** preview, then the **profile-image controls** (**Apply
+/ Clear** — the picker grid itself is on the left). `_build_asset_sections` populates these per selected
+object; identity & cards leave them empty.
 
 - **Buildings / Ships** — edit display name (per-faction for buildings), the four resource costs, HP,
-  footprint/build-labour/level/garrison/attack/harvest stats, the **3D model** (a GLB picker backed by
-  `GlbLibrary.scan_models()`), and a **2D profile image**. The profile-image **Change image…** button
-  opens a **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images` over
-  `empire_icon/assets/`, the shared `assets/` incl. `card_art/`, and `ff27/assets/`) — pick one to
-  reference its `res://` path directly — plus an **Upload…** button that imports a NEW picture off the OS
-  file browser into `empire_icon/assets/thumbs/`. The chosen image shows on the HUD build button in place
-  of the rendered 3D thumbnail.
+  footprint/build-labour/level/garrison/attack/harvest stats, the **3D model** (a **dropdown** of every GLB
+  from `GlbLibrary.scan_models()`, plus a "(default model)" revert that clears the override), and a **2D
+  profile image**. The profile-image **picker grid** lives in the **left form pane, under the stats**: a
+  **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images` over
+  `empire_icon/assets/`, the shared `assets/` incl. `card_art/`, and `ff27/assets/`) plus an **Upload…**
+  button that imports a NEW picture off the OS file browser into `empire_icon/assets/thumbs/`. Clicking a
+  thumbnail **selects** it; the right-pane **Apply profile image** commits it and **Clear profile image**
+  removes it completely. The applied image shows on the HUD build button in place of the 3D thumbnail.
 - **Identity & Colors** — faction display name, an **Empire-Icon-local** fill/edge color (does NOT
   touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF building-art set.
 - **Cards** (Units / Gear / God Abilities) — a read-only summary plus **Edit in Card Editor →**, which
