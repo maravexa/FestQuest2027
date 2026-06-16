@@ -269,6 +269,14 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	if json_data.has("art_focus") and json_data["art_focus"] is Dictionary:
 		card.art_focus = _convert_art_focus(json_data["art_focus"])
 
+	# Optional 3D representation (consumed by Empire Icon and any future 3D layer via
+	# UnitModelFactory). model_shape picks the placeholder primitive; model_scene names a res:// GLB /
+	# PackedScene to load instead. Both are additive — omitted leaves the card on its primitive default.
+	card.model_shape = int(json_data.get("model_shape", 0))
+	var model_scene_path: String = json_data.get("model_scene", "")
+	if model_scene_path != "" and ResourceLoader.exists(model_scene_path):
+		card.model_scene = load(model_scene_path) as PackedScene
+
 	return card
 
 

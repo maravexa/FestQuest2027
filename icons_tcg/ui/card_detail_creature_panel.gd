@@ -17,6 +17,12 @@
 class_name CardDetailCreaturePanel
 extends PanelContainer
 
+## Emitted when a card region is clicked while interactive mode is on (off by default). The region
+## name is one of: "art" (card image), "stats" (the top stats bar), "name" (the card-name line),
+## "atk"/"def" (the ability cells), "class" (the class-ability cell). The card editor uses this to
+## drive its context-sensitive edit panel from clicks on the live preview.
+signal region_clicked(region: StringName)
+
 # ---------------------------------------------------------------------------
 # UI references
 # ---------------------------------------------------------------------------
@@ -55,6 +61,13 @@ var _last_scaled_height: float = -1.0
 var _art_container_style: StyleBoxFlat = null
 var _current_guild_accent: Color = Color.GRAY
 var _rarity_panel_style: StyleBoxFlat = null
+## The two top-half regions kept as members so interactive mode can make them clickable (the rest of
+## the clickable regions — name panel, ability cells — are already members above).
+var _stats_area: VBoxContainer = null
+var _art_container: PanelContainer = null
+## Interactive (editor) mode: when on, the card regions emit region_clicked on a left click.
+var _interactive_regions: bool = false
+var _interactive_wired: bool = false
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -118,6 +131,50 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 		_name_panel.add_theme_stylebox_override("panel", name_style)
 
 # ---------------------------------------------------------------------------
+# Interactive regions (editor only)
+# ---------------------------------------------------------------------------
+
+## Enable (or disable) click routing on the card regions. Off by default, so every other use of this
+## panel — the floating hover preview, the deck-builder shop preview — stays fully mouse-transparent.
+## With it on, the art image, stats bar, name line, ATK/DEF cells, and class cell catch left-clicks and
+## emit region_clicked(<region>); the card editor maps those to its context-sensitive edit panel.
+func set_interactive(on: bool) -> void:
+	_interactive_regions = on
+	var regions: Dictionary = _interactive_region_map()
+	for region: StringName in regions:
+		var ctrl: Control = regions[region]
+		if ctrl == null:
+			continue
+		ctrl.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+		if on:
+			ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# Wire the gui_input handlers once (the bound Callable can't be cheaply checked with is_connected).
+	if on and not _interactive_wired:
+		_interactive_wired = true
+		for region: StringName in regions:
+			var ctrl: Control = regions[region]
+			if ctrl != null:
+				ctrl.gui_input.connect(_on_region_gui_input.bind(region))
+
+## The clickable regions keyed by the region name emitted to region_clicked.
+func _interactive_region_map() -> Dictionary:
+	return {
+		&"art": _art_container,
+		&"stats": _stats_area,
+		&"name": _name_panel,
+		&"atk": _atk_ability_cell,
+		&"def": _def_ability_cell,
+		&"class": _class_ability_cell,
+	}
+
+func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
+	if not _interactive_regions:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		region_clicked.emit(region)
+		accept_event()
+
+# ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
 
@@ -151,6 +208,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	# Stats area — shrinks to minimum height so art_container absorbs all remaining space.
 	var stats_area: VBoxContainer = VBoxContainer.new()
+	_stats_area = stats_area
 	stats_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stats_area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stats_area.add_theme_constant_override("separation", 2)
@@ -198,6 +256,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	# SIZE_EXPAND_FILL with stretch_ratio 2.0 gives art ~2/3 of top half, stats ~1/3.
 	# custom_minimum_size.y prevents collapse when no texture is assigned.
 	var art_container: PanelContainer = PanelContainer.new()
+	_art_container = art_container
 	art_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	art_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art_container.size_flags_stretch_ratio = 2.0

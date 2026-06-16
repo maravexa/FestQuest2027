@@ -48,6 +48,21 @@ static func build(card: CardDefinition, shape_override: int = -1) -> Node3D:
 	return template.duplicate()
 
 
+## Like build() but NEVER cached — for editor previews where the same card id is re-rendered as its
+## faction / rarity / shape change underneath it (the cache key is only id+shape, so a cached template
+## would keep the stale colours). Honors an explicit model_scene; otherwise builds a fresh primitive
+## from the resolved shape with the card's current faction fill + rarity edge.
+static func build_fresh(card: CardDefinition, shape_override: int = -1) -> Node3D:
+	if card == null:
+		return _fallback_model(Color.MAGENTA, Color.WHITE)
+	if card.model_scene != null:
+		return card.model_scene.instantiate()
+	var shape: int = shape_override if shape_override >= 0 else card.model_shape
+	if shape == Shape.AUTO:
+		shape = _shape_for_class(card.card_class)
+	return _build_template(card, shape)
+
+
 ## Standalone primitive (no card) — handy for buildings and placement ghosts.
 static func build_primitive(shape: int, fill: Color, edge: Color, height: float = _BODY_HEIGHT, radius: float = _BODY_RADIUS) -> Node3D:
 	var root := Node3D.new()
