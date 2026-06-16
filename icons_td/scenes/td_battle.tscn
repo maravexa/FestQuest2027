@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://icons_td/scripts/td_battle_controller.gd" id="1_battle"]
+[ext_resource type="Script" path="res://icons_td/scripts/ui/td_battle_controller.gd" id="1_battle"]
 
 [node name="TDBattle" type="PanelContainer"]
 anchors_preset = 15
