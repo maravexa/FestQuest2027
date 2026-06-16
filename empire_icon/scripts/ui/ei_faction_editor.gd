@@ -87,9 +87,21 @@ var _turntable: bool = true
 
 # Lazy dialogs.
 var _file_dialog: FileDialog = null
-var _glb_popup: PopupPanel = null
-var _image_popup: PopupPanel = null
-var _pending_path_setter: Callable = Callable()
+
+# Active object's profile-image editing state, shared between the LEFT-pane picker grid (select +
+# Upload, under the stats) and the RIGHT-pane Apply / Clear buttons.
+var _img_get_thumb: Callable = Callable()    # () -> String : the object's current profile-image path
+var _img_set_thumb: Callable = Callable()    # (String) -> void : write the object's profile-image path
+var _img_base_name: String = ""              # base filename for an Upload's imported picture
+var _img_selected_path: String = ""          # the grid thumbnail currently chosen (committed by Apply)
+var _img_path_label: Label = null            # right-pane label showing the APPLIED image path
+var _img_grid: FlowContainer = null          # left-pane thumbnail grid (rebuilt per object / after upload)
+var _img_grid_cells: Array[Dictionary] = []  # {button, path} so the selection can be re-highlighted
+
+# Cached codebase image scan (so switching objects doesn't re-walk the disk each time); the flag forces
+# a rescan after an Upload so the freshly imported picture shows up in the grid.
+var _image_scan: Array[Dictionary] = []
+var _image_scanned: bool = false
 
 
 ## Drop-in entry point: instance on a dedicated high CanvasLayer (above the EI menu / pause) that runs
@@ -244,9 +256,10 @@ func _build_top_bar() -> Control:
 	return bar
 
 
-## The right pane, top → bottom: the 3D preview (the expanding top half), the 3D-model assets section,
-## the 2D picture, then the profile-image assets section. The two asset boxes are rebuilt per selected
-## object (buildings / ships get editable model + image; identity & cards leave them empty).
+## The right pane, top → bottom: the 3D preview (the expanding top half), the 3D-model assets section
+## (the model DROPDOWN), the 2D picture, then the profile-image controls (Apply / Clear — the picker grid
+## itself lives on the LEFT, under the stats). The two asset boxes are rebuilt per selected object
+## (buildings / ships get editable model + image; identity & cards leave them empty).
 func _build_preview_column() -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -299,7 +312,8 @@ func _build_preview_column() -> Control:
 	_image_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	col.add_child(_image_rect)
 
-	# Directly under the 2D picture: the profile-image assets section (Change image… → thumbnail grid).
+	# Directly under the 2D picture: the profile-image assets section (the applied path + Apply / Clear
+	# buttons; the thumbnail-grid PICKER itself lives in the left form pane, under the stats).
 	_image_assets_box = VBoxContainer.new()
 	_image_assets_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_image_assets_box.add_theme_constant_override("separation", 6)
@@ -612,51 +626,207 @@ func _build_card_form(card: CardDefinition, kind: int) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Right-pane asset sections (shared by building + ship forms)
+# Asset sections (shared by building + ship forms)
 #
-# The 3D-model section is parented under the 3D preview; the profile-image section under the 2D
-# picture (see _build_preview_column). Each is rebuilt per selected object; identity & card objects
-# leave them empty (via _clear_asset_sections).
+# The 3D-model section + the profile-image Apply/Clear controls sit on the RIGHT pane (under the 3D
+# preview / 2D picture, see _build_preview_column); the profile-image PICKER grid sits on the LEFT form
+# pane, under the stats. Each is rebuilt per selected object; identity & card objects leave them empty.
 # ---------------------------------------------------------------------------
 
 func _build_asset_sections(get_model: Callable, set_model: Callable, get_thumb: Callable, set_thumb: Callable, base_name: String) -> void:
 	_clear_asset_sections()
 
-	# 3D-model assets — directly under the 3D preview.
+	# Remember the active object's profile-image accessors so the LEFT-pane picker grid and the RIGHT-pane
+	# Apply / Clear buttons all act on the same object; pre-select the currently applied image.
+	_img_get_thumb = get_thumb
+	_img_set_thumb = set_thumb
+	_img_base_name = base_name
+	_img_selected_path = String(get_thumb.call())
+
+	# 3D-model assets — directly under the 3D preview. A DROPDOWN of every GLB in the library (plus a
+	# "(default model)" revert that clears the override), pre-selected to the current model.
 	_model_assets_box.add_child(_section("Assets — 3D Model"))
 	var model_lbl := Label.new()
 	model_lbl.text = _short_path(String(get_model.call()))
 	model_lbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
 	model_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var model_btn := Button.new()
-	model_btn.text = "Change 3D model…"
-	model_btn.pressed.connect(func() -> void:
-		_open_glb_picker(func(path: String) -> void:
-			set_model.call(path)
-			model_lbl.text = _short_path(path)
-			_preview_model(String(get_model.call()), 2, EILibrary.faction_fill_color(_faction))))
-	_model_assets_box.add_child(_labeled("3D model", model_btn))
+	var model_opt := OptionButton.new()
+	_fill_model_dropdown(model_opt, String(get_model.call()))
+	model_opt.item_selected.connect(func(idx: int) -> void:
+		set_model.call(String(model_opt.get_item_metadata(idx)))
+		model_lbl.text = _short_path(String(get_model.call()))
+		_preview_model(String(get_model.call()), 2, EILibrary.faction_fill_color(_faction)))
+	_model_assets_box.add_child(_labeled("3D model", model_opt))
 	_model_assets_box.add_child(model_lbl)
 
-	# Profile-image assets — directly under the 2D picture.
+	# Profile-image controls — directly under the 2D picture: the applied path + Apply / Clear. (The
+	# picker grid that chooses WHICH image lives on the left, under the stats — see _build_left_image_library.)
 	_image_assets_box.add_child(_section("Assets — Profile Image"))
-	var img_lbl := Label.new()
-	img_lbl.text = _short_path(String(get_thumb.call()))
-	img_lbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-	img_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var img_btn := Button.new()
-	img_btn.text = "Change profile image…"
-	img_btn.pressed.connect(func() -> void:
-		_open_image_picker(base_name, func(dest: String) -> void:
-			set_thumb.call(dest)
-			img_lbl.text = _short_path(dest)
-			_set_image_from_path(dest)))
-	_image_assets_box.add_child(_labeled("Profile image", img_btn))
-	_image_assets_box.add_child(img_lbl)
+	_img_path_label = Label.new()
+	_img_path_label.text = _short_path(String(get_thumb.call()))
+	_img_path_label.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+	_img_path_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	var apply_btn := Button.new()
+	apply_btn.text = "Apply profile image"
+	apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	apply_btn.pressed.connect(_apply_profile_image)
+	btn_row.add_child(apply_btn)
+	var clear_btn := Button.new()
+	clear_btn.text = "Clear profile image"
+	clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clear_btn.pressed.connect(_clear_profile_image)
+	btn_row.add_child(clear_btn)
+	_image_assets_box.add_child(btn_row)
+	_image_assets_box.add_child(_img_path_label)
+
+	# Profile-image PICKER — on the LEFT form pane, beneath the stats.
+	_build_left_image_library()
 
 
-## Empties both right-pane asset sections (called before every object load; identity & cards keep them
-## empty since they have no editable model / profile image here).
+## The profile-image PICKER, moved into the LEFT form pane (beneath the stats): an "Upload…" button that
+## imports a NEW picture off the OS file browser into the codebase, above a thumbnail GRID of pictures
+## already in the codebase. Clicking a thumbnail SELECTS it (highlighted + previewed); the right-pane
+## "Apply profile image" commits the selection, "Clear profile image" removes it.
+func _build_left_image_library() -> void:
+	_form_box.add_child(_section("Profile Image Library"))
+	var note := Label.new()
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	note.text = "Pick a picture, then press 'Apply profile image' (right). Upload… imports a new one."
+	_form_box.add_child(note)
+
+	var upload := Button.new()
+	upload.text = "Upload…"
+	upload.pressed.connect(func() -> void:
+		_open_image_dialog(func(src: String) -> void:
+			var dest: String = _import_image(src, _img_base_name)
+			if dest == "":
+				_set_status("Could not import image.", false)
+				return
+			_image_scanned = false  # force a rescan so the freshly imported picture appears
+			_fill_left_image_grid()
+			_select_image(dest)))
+	_form_box.add_child(upload)
+
+	_img_grid = FlowContainer.new()
+	_img_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_img_grid.add_theme_constant_override("h_separation", 6)
+	_img_grid.add_theme_constant_override("v_separation", 6)
+	_form_box.add_child(_img_grid)
+	_fill_left_image_grid()
+
+
+## (Re)build the left-pane thumbnail grid from the cached codebase image scan. Each thumbnail SELECTS its
+## res:// path on click (committed by Apply); the active selection is highlighted.
+func _fill_left_image_grid() -> void:
+	if _img_grid == null or not is_instance_valid(_img_grid):
+		return
+	for c: Node in _img_grid.get_children():
+		c.queue_free()
+	_img_grid_cells.clear()
+	var images: Array[Dictionary] = _scanned_images()
+	if images.is_empty():
+		var empty := Label.new()
+		empty.text = "No pictures in the codebase yet — use Upload… to add one."
+		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+		_img_grid.add_child(empty)
+		return
+	for m: Dictionary in images:
+		var path: String = String(m["path"])
+		var tex: Texture2D = EILibrary.load_image_texture(path)
+		if tex == null:
+			continue
+		var tb := TextureButton.new()
+		tb.texture_normal = tex
+		tb.ignore_texture_size = true
+		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		tb.custom_minimum_size = Vector2(72, 72)
+		tb.tooltip_text = String(m["name"])
+		tb.pressed.connect(_select_image.bind(path))
+		_img_grid.add_child(tb)
+		_img_grid_cells.append({"button": tb, "path": path})
+	_highlight_selected_image()
+
+
+## The codebase image scan, cached (so switching objects doesn't re-walk the disk); rescanned after an
+## Upload sets _image_scanned = false.
+func _scanned_images() -> Array[Dictionary]:
+	if not _image_scanned:
+		_image_scan = ImageLibrary.scan_images(IMAGE_SCAN_ROOTS)
+		_image_scanned = true
+	return _image_scan
+
+
+## Select (but don't yet commit) a library picture as the candidate profile image: highlight it in the
+## grid and show it in the 2D preview. "Apply profile image" commits it to the object.
+func _select_image(path: String) -> void:
+	_img_selected_path = path
+	_highlight_selected_image()
+	_set_image_from_path(path)
+
+
+## Brighten the selected thumbnail and dim the rest (no dimming when nothing is selected).
+func _highlight_selected_image() -> void:
+	for cell: Dictionary in _img_grid_cells:
+		var tb: TextureButton = cell["button"]
+		if not is_instance_valid(tb):
+			continue
+		if _img_selected_path == "" or String(cell["path"]) == _img_selected_path:
+			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		else:
+			tb.modulate = Color(0.5, 0.5, 0.55, 1.0)
+
+
+## Commit the selected library picture as the object's profile image (the "Apply profile image" button).
+func _apply_profile_image() -> void:
+	if not _img_set_thumb.is_valid():
+		return
+	if _img_selected_path == "":
+		_set_status("Pick a picture from the library first.", false)
+		return
+	_img_set_thumb.call(_img_selected_path)
+	if _img_path_label != null and is_instance_valid(_img_path_label):
+		_img_path_label.text = _short_path(_img_selected_path)
+	_set_image_from_path(_img_selected_path)
+	_set_status("Profile image applied — Save to Core to persist.", true)
+
+
+## Clear the object's profile image completely (the "Clear profile image" button) — the HUD build button
+## falls back to the 3D thumbnail / pictograph.
+func _clear_profile_image() -> void:
+	if not _img_set_thumb.is_valid():
+		return
+	_img_set_thumb.call("")
+	_img_selected_path = ""
+	_highlight_selected_image()
+	if _img_path_label != null and is_instance_valid(_img_path_label):
+		_img_path_label.text = _short_path("")
+	_set_image_from_path("")
+	_set_status("Profile image cleared — Save to Core to persist.", true)
+
+
+## Populate a 3D-model dropdown: a "(default model)" revert (clears the override → ""), then every GLB in
+## the library; pre-selects the entry whose path matches `current`.
+func _fill_model_dropdown(opt: OptionButton, current: String) -> void:
+	opt.clear()
+	opt.add_item("(default model)")
+	opt.set_item_metadata(0, "")
+	var sel: int = 0
+	for m: Dictionary in GlbLibrary.scan_models():
+		var path: String = String(m["path"])
+		var idx: int = opt.item_count
+		opt.add_item("%s  (%s)" % [String(m["name"]), String(m["category"])])
+		opt.set_item_metadata(idx, path)
+		if path == current:
+			sel = idx
+	opt.select(sel)
+
+
+## Empties both right-pane asset sections and forgets the per-object image state (called before every
+## object load; identity & cards keep them empty since they have no editable model / profile image). The
+## left-pane picker grid lives in _form_box, so _clear_form() frees it — this just drops the dangling ref.
 func _clear_asset_sections() -> void:
 	if _model_assets_box != null:
 		for c: Node in _model_assets_box.get_children():
@@ -664,6 +834,12 @@ func _clear_asset_sections() -> void:
 	if _image_assets_box != null:
 		for c: Node in _image_assets_box.get_children():
 			c.queue_free()
+	_img_get_thumb = Callable()
+	_img_set_thumb = Callable()
+	_img_selected_path = ""
+	_img_path_label = null
+	_img_grid = null
+	_img_grid_cells.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -924,51 +1100,8 @@ func _set_status(text: String, ok: bool = true) -> void:
 
 
 # ---------------------------------------------------------------------------
-# GLB picker + image dialog
+# Image upload dialog (the picker's "Upload…" imports a NEW picture off the OS file browser)
 # ---------------------------------------------------------------------------
-
-func _open_glb_picker(on_pick: Callable) -> void:
-	if _glb_popup == null:
-		_glb_popup = PopupPanel.new()
-		_glb_popup.size = Vector2i(520, 460)
-		add_child(_glb_popup)
-		var box := VBoxContainer.new()
-		box.name = "Box"
-		box.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_glb_popup.add_child(box)
-		var search := LineEdit.new()
-		search.placeholder_text = "Filter models…"
-		search.name = "Search"
-		box.add_child(search)
-		var list := ItemList.new()
-		list.name = "List"
-		list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		box.add_child(list)
-		search.text_changed.connect(func(_t: String) -> void: _fill_glb_list())
-		list.item_activated.connect(func(idx: int) -> void:
-			var path: String = String(list.get_item_metadata(idx))
-			_glb_popup.hide()
-			if not path.is_empty():
-				_pending_path_setter.call(path))
-	_pending_path_setter = on_pick
-	(_glb_popup.get_node("Box/Search") as LineEdit).text = ""
-	_fill_glb_list()
-	_glb_popup.popup_centered()
-
-
-func _fill_glb_list() -> void:
-	var search := _glb_popup.get_node("Box/Search") as LineEdit
-	var list := _glb_popup.get_node("Box/List") as ItemList
-	var filter: String = search.text.to_lower()
-	list.clear()
-	for m: Dictionary in GlbLibrary.scan_models():
-		var mname: String = String(m["name"])
-		var cat: String = String(m["category"])
-		if filter != "" and not (mname.to_lower().contains(filter) or cat.to_lower().contains(filter)):
-			continue
-		var i: int = list.add_item("%s  (%s)" % [mname, cat])
-		list.set_item_metadata(i, m["path"])
-
 
 func _open_image_dialog(on_pick: Callable) -> void:
 	if _file_dialog == null:
@@ -982,96 +1115,6 @@ func _open_image_dialog(on_pick: Callable) -> void:
 		_file_dialog.file_selected.disconnect(c["callable"])
 	_file_dialog.file_selected.connect(func(p: String) -> void: on_pick.call(p))
 	_file_dialog.popup_centered()
-
-
-## The profile-image picker: a thumbnail GRID of pictures already in the codebase (scanned from
-## IMAGE_SCAN_ROOTS) plus an "Upload…" button that imports a NEW picture off the OS file browser into
-## the codebase (THUMBS_DIR, under the scan root, so uploads show up here next open). Picking a
-## thumbnail, or finishing an upload, calls on_set(res_path).
-func _open_image_picker(base_name: String, on_set: Callable) -> void:
-	if _image_popup == null:
-		_image_popup = PopupPanel.new()
-		_image_popup.size = Vector2i(640, 560)
-		add_child(_image_popup)
-		var box := VBoxContainer.new()
-		box.name = "Box"
-		box.set_anchors_preset(Control.PRESET_FULL_RECT)
-		box.add_theme_constant_override("separation", 8)
-		_image_popup.add_child(box)
-
-		var header := HBoxContainer.new()
-		header.name = "Header"
-		header.add_theme_constant_override("separation", 8)
-		box.add_child(header)
-		var title := Label.new()
-		title.text = "Profile image — pictures in the codebase"
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.add_theme_color_override("font_color", Color(0.8, 0.82, 0.9))
-		header.add_child(title)
-		var upload := Button.new()
-		upload.name = "Upload"
-		upload.text = "Upload…"
-		header.add_child(upload)
-
-		var scroll := ScrollContainer.new()
-		scroll.name = "Scroll"
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		box.add_child(scroll)
-		var grid := FlowContainer.new()
-		grid.name = "Grid"
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_theme_constant_override("h_separation", 8)
-		grid.add_theme_constant_override("v_separation", 8)
-		scroll.add_child(grid)
-
-		var empty := Label.new()
-		empty.name = "Empty"
-		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-		box.add_child(empty)
-
-	# Rewire the Upload button to THIS call's importer + base name (a fresh setter per object).
-	var upload_btn := _image_popup.get_node("Box/Header/Upload") as Button
-	for c: Dictionary in upload_btn.pressed.get_connections():
-		upload_btn.pressed.disconnect(c["callable"])
-	upload_btn.pressed.connect(func() -> void:
-		_open_image_dialog(func(src: String) -> void:
-			var dest: String = _import_image(src, base_name)
-			if dest == "":
-				_set_status("Could not import image.", false)
-				return
-			_image_popup.hide()
-			on_set.call(dest)))
-
-	_fill_image_grid(on_set)
-	_image_popup.popup_centered()
-
-
-## (Re)builds the picker's thumbnail grid from the codebase image scan; each thumbnail picks its
-## res:// path directly (no re-import — it already lives in the project).
-func _fill_image_grid(on_set: Callable) -> void:
-	var grid := _image_popup.get_node("Box/Scroll/Grid") as FlowContainer
-	var empty := _image_popup.get_node("Box/Empty") as Label
-	for c: Node in grid.get_children():
-		c.queue_free()
-	var images: Array[Dictionary] = ImageLibrary.scan_images(IMAGE_SCAN_ROOTS)
-	empty.text = "No pictures in the codebase yet — use Upload… to add one." if images.is_empty() else ""
-	empty.visible = images.is_empty()
-	for m: Dictionary in images:
-		var path: String = String(m["path"])
-		var tex: Texture2D = EILibrary.load_image_texture(path)
-		if tex == null:
-			continue
-		var tb := TextureButton.new()
-		tb.texture_normal = tex
-		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-		tb.custom_minimum_size = Vector2(96, 96)
-		tb.tooltip_text = String(m["name"])
-		tb.pressed.connect(func() -> void:
-			_image_popup.hide()
-			on_set.call(path))
-		grid.add_child(tb)
 
 
 # ---------------------------------------------------------------------------

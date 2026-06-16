@@ -17,9 +17,17 @@ const COMBAT_LOG_BAR_HEIGHT: float = 34.0
 const BOTTOM_BAR_HEIGHT: float = 168.0
 ## Inner padding inside each of the three bottom-bar sections.
 const SECTION_PAD: float = 8.0
-## Picture size inside the horizontal (picture-left / text-right) build + ability buttons.
-const BUILD_BTN_ICON: float = 50.0
-const ABILITY_BTN_ICON: float = 52.0
+## Build-button layout: the building image hugs the LEFT (anchor_right fraction of the button width),
+## leaving the right side for the top-right hotkey badge and — beneath it — the per-resource cost.
+const BUILD_IMG_RIGHT_ANCHOR: float = 0.60
+## Where the cost block starts horizontally (left anchor) and how far down it begins (clears the badge).
+const BUILD_COST_LEFT_ANCHOR: float = 0.55
+const BUILD_COST_TOP_OFFSET: float = 20.0
+## Ability-button layout: the FULL widescreen card art hugs the RIGHT (this is its left anchor), leaving
+## the top-left for the enlarged hotkey number.
+const ABILITY_ART_LEFT_ANCHOR: float = 0.30
+## Font size of the god-ability hotkey number (top-left) — larger than the build buttons' ⇧ badges.
+const ABILITY_NUM_FONT: int = 19
 ## Player profile picture (center): fills the bar height; this is its (square-ish) width, plus the
 ## height of the translucent name strip along its bottom.
 const PROFILE_WIDTH: float = 150.0
@@ -132,6 +140,10 @@ var _build_entries: Array[Dictionary] = []
 ## ViewportTexture is each button's icon — see _refresh_build_names). Parked here, not under the
 ## buttons, so the SubViewports render reliably (mirrors build_mode_controller's _thumb_root).
 var _thumb_root: Node = null
+## Resolved building display images, cached per building id, so the bottom-bar build button and the
+## hover details popup share ONE texture (incl. a live isometric 3D ViewportTexture) — see
+## _building_button_texture.
+var _building_img_cache: Dictionary = {}
 ## Hover / selection preview panel (unit / resource / building info under the cursor). Doubles as the
 ## left-click popup: clicking a unit or resource PINS it to that entity (_pinned_entity) until the
 ## unit is deselected / the resource is clicked away. Carries the asset's portrait in its top-left.
@@ -398,32 +410,9 @@ func _make_bottom_section() -> MarginContainer:
 	return m
 
 
-## Lay a bottom-bar button out as PICTURE-FILL / NAME-ALONG-THE-BOTTOM: the icon fills the button above
-## a translucent strip that spans the FULL WIDTH of the bottom edge (the button name lives there), and —
-## when `with_cost` — a per-resource cost FLOATS at the TOP-RIGHT, one resource per line. All are
-## mouse-transparent overlays over the Button so it still gets the click + hover. Returns
-## {icon, name_label, cost_label, content}: `content` wraps the icon + name (so a caller can dim it for a
-## locked slot) while a hotkey badge / cooldown the caller adds to the button stay full-strength on top.
-func _make_icon_name_content(b: Button, icon_size: float, with_cost: bool) -> Dictionary:
-	var content := Control.new()
-	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(content)
-
-	# Picture: fills the button, stopping just above the bottom name strip.
-	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(icon_size, icon_size)
-	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 3.0
-	icon.offset_right = -3.0
-	icon.offset_top = 3.0
-	icon.offset_bottom = -BTN_NAME_STRIP_H
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(icon)
-
-	# Name strip: full width along the bottom edge, over a translucent dark bar for readability.
+## Shared bottom name strip for a build / ability button: a full-width translucent dark strip along the
+## button's bottom edge with a centered, clipped name label (returned for the caller to fill).
+func _add_btn_name_strip(content: Control) -> Label:
 	var strip := PanelContainer.new()
 	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	strip.offset_top = -BTN_NAME_STRIP_H
@@ -441,38 +430,94 @@ func _make_icon_name_content(b: Button, icon_size: float, with_cost: bool) -> Di
 	name_label.add_theme_font_size_override("font_size", 12)
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(name_label)
-
-	var cost_label: RichTextLabel = null
-	if with_cost:
-		# Per-resource cost floating at the TOP-RIGHT, one resource per line, right-aligned (filled by
-		# _refresh_costs). A fixed top-right box (fractional anchors so it scales with the button width) —
-		# a corner-anchored fit_content label can collapse to zero width outside a Container, so size it
-		# explicitly. A dark outline keeps the colored numbers legible over the 3D thumbnail behind them.
-		cost_label = RichTextLabel.new()
-		cost_label.bbcode_enabled = true
-		cost_label.fit_content = false
-		cost_label.scroll_active = false
-		cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		cost_label.add_theme_font_size_override("normal_font_size", 10)
-		cost_label.add_theme_constant_override("outline_size", 3)
-		cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
-		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cost_label.anchor_left = 0.28
-		cost_label.anchor_right = 1.0
-		cost_label.anchor_top = 0.0
-		cost_label.anchor_bottom = 0.0
-		cost_label.offset_left = 0.0
-		cost_label.offset_top = 2.0
-		cost_label.offset_right = -3.0
-		cost_label.offset_bottom = 36.0
-		content.add_child(cost_label)
-
-	return {"icon": icon, "name_label": name_label, "cost_label": cost_label, "content": content}
+	return name_label
 
 
-## The building buttons: two rows of four buttons filling the LEFT section. Each is a PICTURE-LEFT /
-## TEXT-RIGHT button (3D thumbnail + faction-resolved name + per-resource cost) with a SHIFT-hotkey
-## badge; the buttons stretch to fill the section. The 8th slot is the IDLE finder.
+## A building button's contents: the building image anchored to the LEFT of the button, the faction-
+## resolved name along the bottom strip, and the per-resource cost floating at the TOP-RIGHT BENEATH the
+## hotkey badge (one resource per line, right-aligned, filled by _refresh_costs). The hotkey badge itself
+## is added separately at the top-right by _add_hotkey_badge. Returns icon + name label + cost label.
+func _make_building_btn_content(b: Button) -> Dictionary:
+	var content := Control.new()
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(content)
+
+	# Building image: hugs the LEFT of the button (left region), above the bottom name strip.
+	var icon := TextureRect.new()
+	icon.anchor_left = 0.0
+	icon.anchor_top = 0.0
+	icon.anchor_right = BUILD_IMG_RIGHT_ANCHOR
+	icon.anchor_bottom = 1.0
+	icon.offset_left = 3.0
+	icon.offset_top = 3.0
+	icon.offset_right = -1.0
+	icon.offset_bottom = -BTN_NAME_STRIP_H
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(icon)
+
+	var name_label := _add_btn_name_strip(content)
+
+	# Per-resource cost floating at the TOP-RIGHT, one resource per line, right-aligned (filled by
+	# _refresh_costs) — pushed down so it sits BENEATH the top-right hotkey badge. A dark outline keeps
+	# the colored numbers legible over the image behind them.
+	var cost_label := RichTextLabel.new()
+	cost_label.bbcode_enabled = true
+	cost_label.fit_content = false
+	cost_label.scroll_active = false
+	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	cost_label.add_theme_font_size_override("normal_font_size", 10)
+	cost_label.add_theme_constant_override("outline_size", 3)
+	cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cost_label.anchor_left = BUILD_COST_LEFT_ANCHOR
+	cost_label.anchor_right = 1.0
+	cost_label.anchor_top = 0.0
+	cost_label.anchor_bottom = 1.0
+	cost_label.offset_left = 0.0
+	cost_label.offset_top = BUILD_COST_TOP_OFFSET
+	cost_label.offset_right = -3.0
+	cost_label.offset_bottom = -BTN_NAME_STRIP_H
+	content.add_child(cost_label)
+
+	return {"icon": icon, "name_label": name_label, "cost_label": cost_label}
+
+
+## A god-ability button's contents: the FULL widescreen card art anchored to the RIGHT of the button
+## (the whole landscape image — NOT a square crop), with the special name along the bottom strip. The
+## enlarged hotkey number (top-left) and the cooldown overlay are added separately. Returns the icon, the
+## name label, and the content wrapper (whose modulate is dimmed for locked slots).
+func _make_ability_btn_content(b: Button) -> Dictionary:
+	var content := Control.new()
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(content)
+
+	# Full widescreen card art: hugs the RIGHT of the button (right region), above the bottom name strip.
+	var icon := TextureRect.new()
+	icon.anchor_left = ABILITY_ART_LEFT_ANCHOR
+	icon.anchor_top = 0.0
+	icon.anchor_right = 1.0
+	icon.anchor_bottom = 1.0
+	icon.offset_left = 0.0
+	icon.offset_top = 3.0
+	icon.offset_right = -3.0
+	icon.offset_bottom = -BTN_NAME_STRIP_H
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(icon)
+
+	var name_label := _add_btn_name_strip(content)
+	return {"icon": icon, "name_label": name_label, "content": content}
+
+
+## The building buttons: two rows of four buttons filling the LEFT section. Each has its building image
+## anchored LEFT, the faction-resolved name along the bottom, a ⇧-hotkey badge top-right, and the
+## per-resource cost beneath that badge; the buttons stretch to fill the section. The 8th slot is the IDLE
+## finder.
 func _build_building_grid(parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -503,10 +548,11 @@ func _grid_hotkey(id: StringName) -> int:
 		_: return KEY_NONE
 
 
-## One building cell: a stretching PICTURE-FILL button — its 3D model thumbnail (filled in by
-## _refresh_build_names, or the procedural pictograph as a fallback) fills the button, the faction-
-## resolved name spans the bottom edge, and the per-resource cost floats top-right (one line per
-## resource) — plus a SHIFT-hotkey badge top-left. Hovering pops the details.
+## One building cell: a stretching button with the building image (the 2D profile picture if the Faction
+## Editor set one, else the 3D model thumbnail filled in by _refresh_build_names, else the procedural
+## pictograph) anchored to its LEFT, the faction-resolved name along the bottom edge, a SHIFT-hotkey
+## badge at the TOP-RIGHT, and the per-resource cost floating just BENEATH that badge (one line per
+## resource). Hovering pops the details.
 func _make_building_cell(spec: Dictionary) -> Control:
 	var def: EIBuildingDef = EILibrary.building_def(spec["id"])
 	var b := Button.new()
@@ -515,16 +561,16 @@ func _make_building_cell(spec: Dictionary) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.clip_contents = true
 	b.pressed.connect(_arm_building.bind(def))
-	# Picture fills the button; the faction-resolved name spans the bottom strip (set initially to the
-	# generic name, re-resolved by _refresh_build_names); the per-resource cost floats top-right, one line
-	# per resource, each component green/red by affordability (filled by _refresh_costs).
-	var parts := _make_icon_name_content(b, BUILD_BTN_ICON, true)
+	# Image hugs the left; the faction-resolved name spans the bottom strip (set initially to the generic
+	# name, re-resolved by _refresh_build_names); the per-resource cost floats top-right beneath the hotkey
+	# badge, one line per resource, each component green/red by affordability (filled by _refresh_costs).
+	var parts := _make_building_btn_content(b)
 	var icon: TextureRect = parts["icon"]
 	var name_lbl: Label = parts["name_label"]
 	name_lbl.text = def.display_name
 	var cost: RichTextLabel = parts["cost_label"]
 	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost), "multiline": true})
-	_add_hotkey_badge(b, spec["badge"])
+	_add_hotkey_badge(b, spec["badge"], true)
 	# Hovering the button opens a popup with the building's full details + stats.
 	b.mouse_entered.connect(_show_build_detail.bind(def, b))
 	b.mouse_exited.connect(_hide_build_detail)
@@ -543,22 +589,31 @@ func _make_idle_cell(badge: String) -> Control:
 	_idle_btn.add_theme_font_size_override("font_size", 14)
 	_idle_btn.clip_text = true
 	_idle_btn.pressed.connect(_on_idle_villager_pressed)
-	_add_hotkey_badge(_idle_btn, badge)
+	_add_hotkey_badge(_idle_btn, badge, true)
 	return _idle_btn
 
 
-## Pin a small hotkey badge ("⇧Q") to a button's top-left corner. Mouse-transparent and kept the LAST
-## child so it draws on top of any later thumbnail overlay.
-func _add_hotkey_badge(btn: Button, text: String) -> void:
+## Pin a hotkey badge ("⇧Q" / "1") to a button corner. `top_right` puts it at the top-right (the build
+## buttons, so it clears the left-anchored image and sits above the cost); otherwise top-left (the god
+## abilities, with an enlarged number). Mouse-transparent and added on top so it stays legible.
+func _add_hotkey_badge(btn: Button, text: String, top_right: bool = false, font_size: int = 11) -> void:
 	var badge := Label.new()
 	badge.text = text
-	badge.add_theme_font_size_override("font_size", 11)
+	badge.add_theme_font_size_override("font_size", font_size)
 	badge.add_theme_color_override("font_color", Color(1.0, 0.96, 0.7))
 	badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 	badge.add_theme_constant_override("outline_size", 4)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	badge.position = Vector2(3.0, 1.0)
+	if top_right:
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.offset_left = -46.0
+		badge.offset_right = -3.0
+		badge.offset_top = 1.0
+		badge.offset_bottom = 20.0
+	else:
+		badge.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		badge.position = Vector2(3.0, 1.0)
 	btn.add_child(badge)
 
 
@@ -839,9 +894,9 @@ func _apply_profile_picture() -> void:
 	_profile_pic.texture = tex
 
 
-## God-ability bar (1–8), filling the RIGHT section: a 2×4 grid of PICTURE-LEFT / TEXT-RIGHT buttons
-## showing each special's square-cropped CARD ART + name (filled in by _refresh_ability_bar), each with
-## a hotkey-number badge and a cooldown overlay (grey-out + circular countdown). Buttons stretch to fill.
+## God-ability bar (1–8), filling the RIGHT section: a 2×4 grid of buttons showing each special's FULL
+## widescreen CARD ART anchored to the RIGHT + name (filled in by _refresh_ability_bar), each with an
+## enlarged top-left hotkey number and a cooldown overlay (grey-out + circular countdown). Buttons stretch.
 func _build_ability_bar(parent: Control) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -855,10 +910,10 @@ func _build_ability_bar(parent: Control) -> void:
 		grid.add_child(_make_ability_cell(i))
 
 
-## One god-ability cell: a stretching PICTURE-FILL button — the special's square card-art crop (filled
-## in by _refresh_ability_bar) fills the button with its name spanning the bottom edge — plus a
-## hotkey-number badge in the corner and an EIAbilityCooldown overlay that greys it out + draws a
-## circular countdown while the ability is on cooldown.
+## One god-ability cell: a stretching button — the special's FULL widescreen card art (filled in by
+## _refresh_ability_bar) anchored to the RIGHT with its name spanning the bottom edge — plus an enlarged
+## hotkey number at the TOP-LEFT and an EIAbilityCooldown overlay that greys it out + draws a circular
+## countdown while the ability is on cooldown.
 func _make_ability_cell(i: int) -> Control:
 	var b := Button.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -866,13 +921,12 @@ func _make_ability_cell(i: int) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.clip_contents = true
 	b.pressed.connect(_arm_ability.bind(i))
-	# Card art fills the button; the special name spans the bottom strip (filled by _refresh_ability_bar).
-	var parts := _make_icon_name_content(b, ABILITY_BTN_ICON, false)
+	# Full widescreen card art hugs the right; the special name spans the bottom strip (filled by
+	# _refresh_ability_bar).
+	var parts := _make_ability_btn_content(b)
 	var icon: TextureRect = parts["icon"]
 	var nl: Label = parts["name_label"]
 	var content: Control = parts["content"]
-	# Hotkey-number badge (top-left), same affordance as the build buttons' ⇧ badges.
-	_add_hotkey_badge(b, str(i + 1))
 	# Cooldown overlay: greys the button out + a circular seconds countdown while on cooldown. Polls the
 	# live faction state for this slot, so it tracks casts without per-frame wiring from _refresh_hud.
 	var cd := EIAbilityCooldown.new()
@@ -884,6 +938,8 @@ func _make_ability_cell(i: int) -> Control:
 			return 0.0
 		return s.god.cooldown_remaining(i)
 	b.add_child(cd)
+	# Enlarged hotkey number (top-left), added LAST so it stays crisp on top of the cooldown grey-out.
+	_add_hotkey_badge(b, str(i + 1), false, ABILITY_NUM_FONT)
 	_ability_entries.append({"button": b, "name_label": nl, "icon": icon, "content": content, "cooldown": cd, "slot": i})
 	return b
 
@@ -1059,7 +1115,9 @@ func _show_build_detail(def: EIBuildingDef, button: Control) -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	_btn_detail_box.add_child(header)
-	header.add_child(_make_portrait_rect(EIBuildingIcon.building_texture(def, _world.player_faction), 44))
+	# Same image the bottom-bar build button shows: 2D profile art if set, else the isometric 3D render,
+	# else the procedural pictograph (shared via _building_button_texture).
+	header.add_child(_make_portrait_rect(_building_button_texture(def), 44))
 	var titlecol := VBoxContainer.new()
 	titlecol.add_theme_constant_override("separation", 0)
 	titlecol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1235,12 +1293,10 @@ func _refresh_costs(eco: EIEconomy) -> void:
 			_set_cost_label(label, getter.call(), eco)
 
 
-## Fill in each building button's picture + faction-resolved name once the world (and faction) exist.
-## The picture is the ACTUAL 3D asset, rendered as an isometric view into an off-screen SubViewport whose
-## ViewportTexture becomes the button's left-hand icon (the proven build_mode_controller thumbnail
-## pattern — the viewport is parked under _thumb_root, not the button, so it renders reliably). When the
-## model can't load (e.g. empire_icon/assets stripped) it falls back to the procedural pictograph. The
-## name (camp/outpost/barracks are themed per guild) is the button's right-hand text. Done once.
+## Fill in each building button's image + faction-resolved name once the world (and faction) exist. The
+## image is resolved by _building_button_texture (2D profile art → live isometric 3D render → pictograph)
+## and cached, so the hover details popup can show the SAME picture. The name (camp/outpost/barracks are
+## themed per guild) spans the bottom strip. Done once per button.
 func _refresh_build_names() -> void:
 	if _world == null:
 		return
@@ -1252,19 +1308,37 @@ func _refresh_build_names() -> void:
 		var icon: TextureRect = entry["icon"]
 		var name_label: Label = entry["name_label"]
 		name_label.text = EILibrary.display_name_for(def, _world.player_faction)
-		# An editor-assigned 2D profile image wins outright (the Faction Editor's "profile pic").
-		var thumb_path: String = EILibrary.building_thumb_path(def.id, _world.player_faction)
-		var thumb_img: Texture2D = EILibrary.load_image_texture(thumb_path)
-		if thumb_img != null:
-			icon.texture = thumb_img
-			continue
+		icon.texture = _building_button_texture(def)
+
+
+## Resolve a building's display image (cached per id, so the bottom-bar build button and the hover
+## details popup share ONE texture): an editor-assigned 2D profile image wins outright (the Faction
+## Editor's "profile pic"); else a LIVE isometric render of the real 3D model (parked under _thumb_root
+## so it renders reliably); else the procedural pictograph (e.g. when empire_icon/assets is stripped).
+func _building_button_texture(def: EIBuildingDef) -> Texture2D:
+	if def == null:
+		return null
+	if _building_img_cache.has(def.id):
+		return _building_img_cache[def.id]
+	var faction: int = _world.player_faction
+	# An editor-assigned 2D profile image wins outright.
+	var thumb_img: Texture2D = EILibrary.load_image_texture(EILibrary.building_thumb_path(def.id, faction))
+	if thumb_img != null:
+		_building_img_cache[def.id] = thumb_img
+		return thumb_img
+	# Else a live isometric render of the real 3D model.
+	if _thumb_root != null:
 		var thumb := EIModelThumbnail.new()
 		_thumb_root.add_child(thumb)
-		if thumb.setup_building(def.id, _world.player_faction, 1):
-			icon.texture = thumb.get_texture()  # live isometric render of the real building model
-		else:
-			thumb.queue_free()  # no 3D asset — fall back to the procedural pictograph
-			icon.texture = EIBuildingIcon.building_texture(def, _world.player_faction)
+		if thumb.setup_building(def.id, faction, 1):
+			var tex: Texture2D = thumb.get_texture()
+			_building_img_cache[def.id] = tex
+			return tex
+		thumb.queue_free()  # no 3D asset — fall back to the procedural pictograph
+	# Else the procedural pictograph.
+	var picto: Texture2D = EIBuildingIcon.building_texture(def, faction)
+	_building_img_cache[def.id] = picto
+	return picto
 
 
 ## Fill each ability button with its special's CARD ART (baked once, the left-hand picture) + name (the
@@ -1286,13 +1360,12 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 			content.modulate = Color(1.0, 1.0, 1.0, 0.4)
 			nl.text = "—"
 			continue
-		# Bake the card art onto the icon once: a SQUARE crop framed by the card's authored focus (the
-		# same ArtFocus consumer as the profile pictures), not the raw landscape art.
+		# Bake the FULL widescreen card art onto the icon once (the whole landscape image, NOT a square
+		# crop) — the ability-button layout anchors it to the right of the button.
 		if icon.texture == null:
 			var src: Texture2D = CardDatabase.get_card_texture(def.card_id)
 			if src != null:
-				var card: CardDefinition = CardDatabase.get_card(def.card_id)
-				icon.texture = ArtFocus.make_atlas(src, card.art_focus if card != null else null, 1.0)
+				icon.texture = src
 			btn.tooltip_text = def.display_name
 		cd_overlay.total = def.cooldown
 		# Locked slots read dimmed + "(Locked)"; unlocked slots show the plain name. The cooldown overlay
