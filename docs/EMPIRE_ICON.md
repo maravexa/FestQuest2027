@@ -299,10 +299,12 @@ each `Button`, which rendered blank.) If the GLB can't load (e.g. `empire_icon/a
 button falls back to `EIBuildingIcon`'s procedural pictograph, so the bar always renders. The dock's
 ship menu still uses the `EIBuildingIcon` ship pictographs.
 
-Each build button carries its **resource cost INSIDE the button, anchored along the bottom edge** (over
-a translucent dark strip), with **each resource component tinted green when affordable / red when not**.
-**Hovering** a build button opens a **details popup** with the building's full stats (HP, build labour,
-footprint, max level, population, garrison + attack/harvest, dock shoreline note) and its cost.
+Each build button **fills with the 3D asset**, runs the building **name along the full width of its bottom
+edge** (over a translucent dark strip), and **floats its per-resource cost at the TOP-RIGHT** — one
+resource per line, **each component tinted green when affordable / red when not** (dark-outlined so it
+reads over the thumbnail). **Hovering** a build button opens a **details popup** with the building's full
+stats (HP, build labour, footprint, max level, population, garrison + attack/harvest, dock shoreline note)
+and its cost.
 
 ## Civilization levels (rarity tiers)
 
@@ -324,11 +326,11 @@ Level Up button.
 **120 s cooldown**. Pressing **1–8** arms that ability and shows a **3D targeting reticle** on the
 terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click cancels. Effects
 (area damage/heal/buff) reuse the shared element pipeline. The HUD ability bar is a **2×4 grid** of
-**PICTURE-LEFT / TEXT-RIGHT** buttons filling the bottom bar's **right third**: each shows the
-special's CARD ART as a **SQUARE crop** on the left — `ArtFocus.make_atlas(CardDatabase.
+**PICTURE-FILL** buttons filling the bottom bar's **right third**: each shows the
+special's CARD ART as a **SQUARE crop** filling the button — `ArtFocus.make_atlas(CardDatabase.
 get_card_texture(def.card_id), card.art_focus, 1.0)`, the **same focus-framed square crop the profile
-picture uses** (not the raw landscape art) — and the **special name** as the text on the right, with a
-**hotkey-number badge (1–8)** in the corner; lock state dims the button (`_refresh_ability_bar`). While
+picture uses** (not the raw landscape art) — with the **special name spanning the bottom edge** and a
+**hotkey-number badge (1–8)** in the top-left corner; lock state dims the button (`_refresh_ability_bar`). While
 an ability is on **cooldown** the button is greyed out by an **`EIAbilityCooldown`** overlay
 (`scripts/ui/`) that also draws a **circular ring countdown** (a canvas_item donut shader, aspect-
 corrected to stay a true circle, blue arc shrinking clockwise) with the **remaining whole seconds**
@@ -369,32 +371,37 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 - **Bottom command bar.** A single **thick bar** spans the bottom, split into **three EQUAL-WIDTH
   sections** (each a third of the screen) that **fill the bar's full height** — an outer `HBoxContainer`
   of three padded `MarginContainer` thirds, each with stretch ratio 1, into which the buttons stretch:
-  - **Building buttons (far LEFT)** — a **2×4 grid** of **PICTURE-LEFT / TEXT-RIGHT** buttons that
-    **stretch to fill** the section: the 3D thumbnail on the left, the **faction-resolved name** + a
-    per-resource **cost** caption on the right. **Row 1:** Command Center, House, Camp, Farm. **Row 2:**
-    Barracks, Dock, Outpost, **IDLE** (the idle-villager finder folded into the grid's 8th slot). Each
-    carries a **SHIFT-hotkey badge** in its corner: **⇧Q** Command Center, **⇧W** House, **⇧E** Camp,
-    **⇧R** Farm / **⇧A** Barracks, **⇧S** Dock, **⇧D** Outpost, **⇧F** IDLE. The hotkeys require **SHIFT**
-    so they never collide with the camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in
-    makes the camera ignore those keys while SHIFT is held) or the 1–8 ability keys. **Hovering** a button
-    opens a details popup (see "Picture build buttons").
+  - **Building buttons (far LEFT)** — a **2×4 grid** of **PICTURE-FILL** buttons that **stretch to fill**
+    the section: the 3D thumbnail **fills the button**, the **faction-resolved name** spans a translucent
+    strip across the **full width of the bottom edge**, and the per-resource **cost FLOATS at the
+    TOP-RIGHT** (one resource per line, each component green/red by affordability, dark-outlined so it reads
+    over the thumbnail). **Row 1:** Command Center, House, Camp, Farm. **Row 2:** Barracks, Dock, Outpost,
+    **IDLE** (the idle-villager finder folded into the grid's 8th slot). Each carries a **SHIFT-hotkey
+    badge** in its top-left corner: **⇧Q** Command Center, **⇧W** House, **⇧E** Camp, **⇧R** Farm /
+    **⇧A** Barracks, **⇧S** Dock, **⇧D** Outpost, **⇧F** IDLE. The hotkeys require **SHIFT** so they never
+    collide with the camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera
+    ignore those keys while SHIFT is held) or the 1–8 ability keys. **Hovering** a button opens a details
+    popup (see "Picture build buttons").
   - **Center cluster** — the **player's profile picture** at the **EXACT center** of the bar (so it lands
-    on the screen center): the resource table and the research/level-up buttons live in **equal-width
-    expanders** flanking the **fixed-width** picture, so it never drifts off-center. The picture
-    **fills the bar's full height**, carries a **THICK border in the civilization tier's rarity color**
+    on the screen center): the resource table and the research/level-up panel live in **equal-width
+    expanders** flanking the **fixed-width** picture, so it never drifts off-center, and **both flanking
+    panels FILL their column** so they reach out to the build / ability clusters with **no awkward gap** on
+    either side. All three carry the **SAME thick border in the civilization tier's rarity color**
     (common = copper, odd = silver, rare = gold, exotic = purple — recolored as the command center levels
-    up, `_update_rarity_borders`), shows the focus-framed avatar (`ArtFocus.make_atlas`, guild-colored
-    fallback) **cover-cropped to fill**, and has a **translucent black name strip** along its bottom with
-    the **player name** (inspired by the Icons & Minions `IdentitySquare`). To its **left**, the
-    **resource readout** is a **TABLE** (name | right-aligned value, so the numbers line up in a column;
-    Food/Wood/Stone/Metal each in its resource color, **Pop** on the last row under Metal) inside a
-    **thin rarity-colored border**; to its **right**, the **Research / Level Up** buttons (no Tier label)
-    sit inside a matching **thin rarity-colored border**. The buttons are **copies of the command-center
-    popup's** (same `EIProgressButton` progress overlays, queue/affordability logic) and act on the
-    faction's **default command center**, so you can research / advance the civ without opening a popup.
-  - **God-ability buttons (far RIGHT)** — a **2×4 grid** of **PICTURE-LEFT / TEXT-RIGHT** card-art
-    buttons (card art left, special name right), each with a hotkey-number badge and a greyed-out
-    **circular cooldown countdown** while cooling down (see "God abilities").
+    up, `_update_rarity_borders`). The picture **fills the bar's full height**, shows the focus-framed
+    avatar (`ArtFocus.make_atlas`, guild-colored fallback) **cover-cropped to fill**, and has a
+    **translucent black name strip** along its bottom with the **player name** (inspired by the Icons &
+    Minions `IdentitySquare`). To its **left**, the **resource readout** is a **TABLE** (name |
+    right-aligned value, so the numbers line up in a column; Food/Wood/Stone/Metal each in its resource
+    color, **Pop** on the last row under Metal) whose **5 rows EXPAND to fill the bar's full height** at an
+    **enlarged font**; to its **right**, the **Research / Level Up** buttons each **ENCOMPASS their own
+    cost caption** (title centered above, the per-resource cost pinned along the button's bottom edge). The
+    buttons are **copies of the command-center popup's** (same `EIProgressButton` progress overlays,
+    queue/affordability logic) and act on the faction's **default command center**, so you can research /
+    advance the civ without opening a popup.
+  - **God-ability buttons (far RIGHT)** — a **2×4 grid** of **PICTURE-FILL** card-art buttons (card art
+    fills the button, the **special name spans the bottom edge**), each with a hotkey-number badge in the
+    top-left and a greyed-out **circular cooldown countdown** while cooling down (see "God abilities").
 - **Cost captions** are **per-resource colored** (each "N Resource" component green when affordable, red
   when not): inside every build button, and under every economy button (summon, level up, research,
   every building popup action). Research / level-up captions track the current tier's next node / advance

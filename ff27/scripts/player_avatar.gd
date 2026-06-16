@@ -39,9 +39,10 @@ const WORN_PREFIX: String = "Worn_"
 ## How far (metres) a worn skinned outfit's CLOTH is pushed outward along its normals so it sits just
 ## OUTSIDE the base body skin instead of letting the body poke through it. The Universal Base body is
 ## marginally larger than the fitted outfit (measured ~3 mm at the chest, where the worst clipping
-## showed), so without this the torso skin clips through the chest of every skinned outfit. Tunable —
-## leaves margin over the measured overshoot; wants a final in-editor confirm (no Godot binary here).
-const OUTFIT_GROW: float = 0.01
+## showed), and the body deforms further proud at the shoulders/elbows/belly while animating, so the
+## cloth needs more headroom than the static overshoot. Tunable — leaves comfortable margin over the
+## measured overshoot without reading puffy; wants a final in-editor confirm (no Godot binary here).
+const OUTFIT_GROW: float = 0.018
 
 ## Name given to an instanced character GLB under the model root.
 const CHARACTER_NODE: StringName = &"CharacterModel"

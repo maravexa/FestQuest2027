@@ -36,10 +36,11 @@ const ZOOM_STEP: float = 0.09
 const ZOOM_SMOOTH: float = 12.0
 
 ## Click-drag head look-at. Dragging the preview moves a small target the head turns to face, so the
-## character "looks around"; releasing eases the gaze back to level — straight at the viewer, which
-## also corrects the idle's slightly-downward rest gaze. The target sits in front of the head at
-## LOOK_REST (model space) and the drag offsets it within ±LOOK_MAX.
-const LOOK_REST: Vector3 = Vector3(0.0, 0.9, 2.0)
+## character "looks around"; releasing eases the gaze back to LOOK_REST — a relaxed gaze tilted
+## slightly DOWN (the target sits below the viewer's eyeline), so the character isn't staring straight
+## up at the player (which read uncanny). The target sits in front of the head at LOOK_REST (model
+## space) and the drag offsets it within ±LOOK_MAX. Lower LOOK_REST.y to look further down.
+const LOOK_REST: Vector3 = Vector3(0.0, 0.5, 2.0)
 const LOOK_SENS: float = 0.004
 const LOOK_MAX: float = 1.0
 const LOOK_RETURN_SPEED: float = 8.0
@@ -645,9 +646,10 @@ func _apply_preview_loadout() -> void:
 
 
 ## Attaches head look-at IK to the freshly-built rig plus a small target the head turns toward, so a
-## left-drag on the preview makes the character look around (and the default level gaze corrects the
-## idle's slight downward tilt). No-op on a body with no skeleton (the procedural placeholder). The
-## old IK/target are freed with the previous preview model, so this just rewires for the new one.
+## left-drag on the preview makes the character look around (the default gaze rests slightly downward,
+## LOOK_REST, so the character isn't angled up at the player). No-op on a body with no skeleton (the
+## procedural placeholder). The old IK/target are freed with the previous preview model, so this just
+## rewires for the new one.
 func _setup_head_look() -> void:
 	_ik = null
 	_look_target = null
