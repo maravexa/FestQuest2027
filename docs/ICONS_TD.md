@@ -14,8 +14,10 @@ path against waves of S25 creatures. Scoped to **Season 25** for now (S26/S27 ig
   concern (mirroring Empire Icon's taxonomy):
   - `sim/` — the pure simulation: `td_engine.gd` (orchestrator), `td_tower.gd`, `td_enemy.gd`,
     `td_wave_director.gd` (wave queue + spawn cadence), `td_enemy_pool.gd` (S25 creature resolution).
-  - `render/` — `td_field.gd` (the play surface: drives the sim, draws the board, dispatches input)
-    and `td_creep_portrait.gd` (card-art-clipped-to-a-circle draw via `ArtFocus.crop_rect`).
+  - `render/` — `td_field.gd` (the play surface: drives the sim, draws the board, dispatches input,
+    and hosts the shared combat-feedback overlays) and `td_creep_portrait.gd` (the `ArtFocus.crop_rect`
+    art-framing draws: `draw_into` clips a creep's portrait to a circle, `draw_square_into` fills a
+    tower's square — both the same focal crop as the profile picture).
   - `input/` — `td_preview_controller.gd` (the hover/click info-popup lifecycle).
   - `ui/` — the menu controllers, the battle HUD (`td_battle_controller.gd`) and its widgets
     (`td_tower_palette.gd`, `td_result_overlay.gd`), the info popup (`td_preview_popup.gd`), and the
@@ -72,11 +74,27 @@ bubble. Right-click a tower to toggle. A DEFENSE-stance tower is drawn with a cy
 a corner marker, and shows its slow bubble. (A tower whose card has no ward does nothing in
 DEFENSE — toggle it back.)
 
-### Beams
+### Beams + damage numbers (shared Icons & Minions overlays)
 
-A tower's attack beam is drawn with **thickness equal to the damage of that hit** (floored at
-1px), so heavier-hitting towers fire visibly fatter beams. The width is carried on the
-projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles`.
+IconsTD no longer renders its own projectiles. Every resolved hit reuses the **Icons & Minions
+combat-feedback overlays wholesale**, so a tower zap reads exactly like a card-game attack:
+
+- **`AttackArrowsOverlay`** (`icons_tcg/ui/attack_arrows_overlay.gd`) draws the tracer, with
+  **thickness scaling by the hit's damage** (the same tiered `_draw_arrow` mapping the card game
+  uses). `add_flash_arrow` gained an optional `duration_scale` (default `1.0`, unchanged for the card
+  game); `TDField` passes `TRACER_DURATION_SCALE` (0.4) so rapid tower fire reads as snappy zaps
+  instead of piling up 2-second beams.
+- **`FloatingCombatText`** (`icons_tcg/ui/floating_combat_text.gd`) floats a number **on the creep**
+  spelling out the outcome — element-coloured HP damage (via `CombatTextPalette`), a blue `(N)`
+  shield-absorbed, a `RESIST N` line, a grey `DODGE`, a green `+N` heal (ROTBORN), or a `0` for a
+  fully-negated hit — so a tracer that lands no damage is **never ambiguous**.
+
+`TDField` owns both as full-rect, mouse-transparent child overlays and drives them from the engine's
+`hit_landed(info)` signal. `TDEngine._fire` emits one `hit_landed` per hit (primary tower→creep, and
+each splash from the impact point outward) carrying the field-local from/to plus the full breakdown
+that `TDEnemy.apply_hit` now returns (`dodged / immune / heal / damage / shield_absorbed / hp_lost /
+resisted / killed`). **`apply_hit` rolls DODGE** (the creep is a real `TCGCardInstance`, so it dodges
+like any card-game creature) and runs the same resistance → shields → procs pipeline as before.
 
 ## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
 
@@ -87,17 +105,18 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
 - `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`). Tower hits go
   through `resolve_incoming_damage` → `take_damage`; element procs/DoT reuse `EffectElements`
   on a 1s real-time tick. **STORM shock / FROST freeze** halt the creep on the path.
-- `TDField` (Control) — draws grid/path/towers/creeps/projectiles in `_draw`, drives the sim in
-  `_process`, and handles placement input. Left-click places the armed Icon (or selects a tower
-  to show its range); right-click disarms the armed Icon, or toggles the hovered tower's stance
-  (ATTACK ⇄ DEFENSE). **Shift+right-click** sells the tower (the old plain-right-click sell).
-  **Creeps render as their minion's portrait**: the card art clipped to a circle, framed by the
-  card's authored **focus zoom** the same way the profile picture is (the focus-crop math mirrors
-  `ArtFocus.make_atlas`, drawn via `draw_colored_polygon` with source-texture UVs). The circle wears
-  a **thick faction-coloured border** (`GUILD_FILL_COLORS`); its HP bar wears a **thick rarity-coloured
-  border** (`RARITY_COLORS`). The in-world reds/greens (base & spawn markers, HP bar, placement
-  preview) use the vibrant menu palette (`COLOR_VIBRANT_GREEN` #2ECC71 / `COLOR_VIBRANT_RED` #E74C3C),
-  not the old muted tones.
+- `TDField` (Control) — draws grid/path/towers/creeps in `_draw`, drives the sim in `_process`, and
+  handles placement input. Left-click places the armed Icon (or selects a tower to show its range);
+  right-click disarms the armed Icon, or toggles the hovered tower's stance (ATTACK ⇄ DEFENSE).
+  **Shift+right-click** sells the tower (the old plain-right-click sell). **Both creeps and towers
+  render as their card's portrait**, framed by the card's authored **focus zoom** the same way the
+  profile picture is (via `ArtFocus.crop_rect` in `TDCreepPortrait`): a creep is the focal crop clipped
+  to a **circle**, a tower is the focal crop filling its **square**. Both wear a border of the same
+  thickness (`PORTRAIT_BORDER_WIDTH`, 2px) so they read as one family — a creep's is faction-coloured
+  (`GUILD_FILL_COLORS`), a tower's is its element colour (cyan + a corner marker and a slightly thicker
+  border in DEFENSE stance). The creep's HP bar wears a rarity-coloured border (`RARITY_COLORS`). The
+  in-world reds/greens (base & spawn markers, HP bar, placement preview) use the vibrant menu palette
+  (`COLOR_VIBRANT_GREEN` #2ECC71 / `COLOR_VIBRANT_RED` #E74C3C), not the old muted tones.
 - `TDPreviewPopup` (`td_preview_popup.gd`, a `PanelContainer`) — the floating info card TDField
   parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
   transient popup; **left-clicking** one pins it until you click elsewhere. Towers read name /
@@ -110,9 +129,13 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
   `match_finished(level_id, won, stars)`. The play field sits **left of a right-side column** (an HBox
   splits them, so the column **pushes the map aside instead of overlapping it**, and stays responsive
   to the screen size — `RIGHT_COL_FRAC` of the width, clamped). The column, top to bottom: **wave
-  progress → Essence + Health → the tower palette** (card-art buttons, each just the Icon's art with a
-  blue Essence-cost number; the armed one gets a thick cyan frame) **→ the game-speed button → a
-  double-height Start Wave**. Game speed cycles **1x → 2x → 3x**; the **pause menu (Esc) freezes the
+  progress → Essence + Health → the game-speed button → the tower palette → a double-height Start
+  Wave**. Each tower-palette button is the Icon's **square focal-crop portrait** (the profile-picture
+  framing) with a blue Essence-cost number, a **faction-coloured border** (thicker + brighter when
+  armed), and the Icon's **name labelled beneath it**. The double-height **Start Wave** stacks "START
+  WAVE" over a translucent-grey "SPACEBAR" hint, because **SPACE is a hotkey for it** (handled in
+  `TDBattleController._input`, suppressed while the combat-log chat is focused or an overlay is up).
+  Game speed cycles **1x → 2x → 3x**; the **pause menu (Esc) freezes the
   sim to 0x** (`_apply_time_scale` sets `TDField.time_scale = 0` while the pause overlay / quit-confirm
   / end overlay is up, and restores the chosen speed on resume). The only thing kept across the very
   top is the shared `CombatLogController` thin top bar (`shared/ui/combat_log_controller.gd`) in

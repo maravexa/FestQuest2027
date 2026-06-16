@@ -63,9 +63,13 @@ func _process(delta: float) -> void:
 
 ## Add a flash arrow — travels from source to target, holds, then fades out.
 ## offset is a perpendicular displacement in global space used for parallel parry arrows.
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO) -> void:
+## duration_scale shortens/lengthens the whole travel→hold→fade lifetime uniformly (1.0 = the
+## card-game default). IconsTD passes a fraction so its rapid tower fire reads as snappy zaps that
+## don't pile up on screen, while the thickness-by-damage look is shared unchanged.
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0) -> void:
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(offset)
+	var life_scale: float = maxf(duration_scale, 0.05)
 	_arrows.append({
 		"from_pos": inv * from_global + local_offset,
 		"to_pos": inv * to_global + local_offset,
@@ -73,9 +77,9 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		"element": element,
 		"offset": local_offset,
 		"age": 0.0,
-		"total_lifetime": TOTAL_LIFETIME,
-		"travel_time": TRAVEL_TIME,
-		"hold_time": HOLD_TIME,
+		"total_lifetime": TOTAL_LIFETIME * life_scale,
+		"travel_time": TRAVEL_TIME * life_scale,
+		"hold_time": HOLD_TIME * life_scale,
 		"is_persistent": false,
 	})
 	set_process(true)

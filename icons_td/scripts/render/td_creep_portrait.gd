@@ -1,11 +1,11 @@
-## TDCreepPortrait — draws a creep's card art clipped to a circle, framed by its authored ArtFocus.
+## TDCreepPortrait — draws a creep/tower's card art framed by its authored ArtFocus.
 ##
-## IconsTD renders creeps as their minion's portrait: the card art cropped to the card's focal
-## point + zoom (EXACTLY like the profile picture) and sampled into a circular polygon. That
-## focal-crop math used to be hand-inlined in TDField; it now reuses ArtFocus.crop_rect so the
-## creep, the profile picture, and any future art-circle stay in lockstep.
+## IconsTD renders creeps and towers as their card's portrait: the card art cropped to the card's
+## focal point + zoom (EXACTLY like the profile picture). Creeps clip that square focal crop into a
+## circle (draw_into); towers fill a square with it (draw_square_into). Both reuse ArtFocus.crop_rect
+## so the creep, the tower, the palette button, and the profile picture all frame identically.
 ##
-## Pure renderer (one static draw call); the caller owns the texture lookup, tint, and fallback.
+## Pure renderer (static draw calls); the caller owns the texture lookup, tint, and fallback.
 class_name TDCreepPortrait
 
 ## Draws `tex` into `canvas` as a circle of `radius` at `center`, sampling the square focal crop that
@@ -32,4 +32,20 @@ static func draw_into(canvas: CanvasItem, tex: Texture2D, focus: ArtFocus, cente
 			(region.position.x + crel.x * region.size.x) / sw,
 			(region.position.y + crel.y * region.size.y) / sh))
 	canvas.draw_colored_polygon(pts, tint, uvs, tex)
+	return true
+
+
+## Draws `tex` into `canvas` as the square focal crop filling `rect`, the same framing the profile
+## picture and the palette button use (via ArtFocus.crop_rect). `tint` modulates the art
+## (white = untinted). Returns false when there is nothing to draw so the caller can render a
+## coloured fallback square instead. Used by the towers (creeps use the circular draw_into above).
+static func draw_square_into(canvas: CanvasItem, tex: Texture2D, focus: ArtFocus, rect: Rect2, tint: Color) -> bool:
+	if canvas == null or tex == null:
+		return false
+	var sw: float = float(tex.get_width())
+	var sh: float = float(tex.get_height())
+	if sw <= 0.0 or sh <= 0.0:
+		return false
+	var region: Rect2 = ArtFocus.crop_rect(Vector2(sw, sh), focus, 1.0)
+	canvas.draw_texture_rect_region(tex, rect, region, tint)
 	return true

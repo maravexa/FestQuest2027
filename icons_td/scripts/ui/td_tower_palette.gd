@@ -1,10 +1,12 @@
 ## TDTowerPalette — the in-match tower roster, drawn as card-art buttons.
 ##
 ## The right-column palette TDBattleController used to build and manage inline: each unique Icon in
-## the player's roster becomes a card-art button (Essence cost in the corner). Pressing one arms it
-## for placement (a thick cyan frame marks the armed one) or disarms it; the affordability pass dims
-## the Icons the player can't currently afford. Emits icon_armed(card) — card is null on disarm — so
-## the host forwards the choice to the play field without the palette knowing about TDField.
+## the player's roster becomes a square portrait button — the card art framed by its authored ArtFocus
+## (the same square focal crop as the profile picture and the in-world tower), the Essence cost in the
+## corner, a faction-coloured border, and the Icon's name labelled beneath. Pressing one arms it for
+## placement (a thicker, brighter faction frame marks the armed one) or disarms it; the affordability
+## pass dims the Icons the player can't currently afford. Emits icon_armed(card) — card is null on
+## disarm — so the host forwards the choice to the play field without the palette knowing about TDField.
 class_name TDTowerPalette
 extends ScrollContainer
 
@@ -12,10 +14,11 @@ extends ScrollContainer
 signal icon_armed(card: CardDefinition)
 
 var _grid: GridContainer = null
-## Unique Icons (the roster de-duplicated by id) and their parallel buttons; _selected_index indexes
-## both (-1 = nothing armed).
+## Unique Icons (the roster de-duplicated by id) and their parallel buttons + grid cells (the
+## button wrapped with its name label); _selected_index indexes all three (-1 = nothing armed).
 var _cards: Array[CardDefinition] = []
 var _buttons: Array[Button] = []
+var _cells: Array[Control] = []
 var _selected_index: int = -1
 
 func _init() -> void:
@@ -35,6 +38,7 @@ func setup(deck: Array[CardDefinition]) -> void:
 		child.queue_free()
 	_cards.clear()
 	_buttons.clear()
+	_cells.clear()
 	_selected_index = -1
 	var seen: Dictionary = {}
 	for card: CardDefinition in deck:
@@ -44,14 +48,21 @@ func setup(deck: Array[CardDefinition]) -> void:
 		var idx: int = _buttons.size()
 		var btn: Button = _make_tower_button(card)
 		btn.pressed.connect(func() -> void: _on_pressed(idx))
-		_grid.add_child(btn)
+		# Each grid cell stacks the square portrait button over the Icon's name label.
+		var cell: VBoxContainer = VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation", 2)
+		cell.add_child(btn)
+		cell.add_child(_make_name_label(card))
+		_grid.add_child(cell)
 		_cards.append(card)
 		_buttons.append(btn)
+		_cells.append(cell)
 
-## Dims the Icons the player can't currently afford; full-bright the rest.
+## Dims the Icons the player can't currently afford (button + name together); full-bright the rest.
 func update_affordability(essence: int) -> void:
 	for i: int in range(_cards.size()):
-		_buttons[i].modulate = Color.WHITE if essence >= TDTower.cost_for(_cards[i]) else Color(0.55, 0.55, 0.55)
+		_cells[i].modulate = Color.WHITE if essence >= TDTower.cost_for(_cards[i]) else Color(0.55, 0.55, 0.55)
 
 func _on_pressed(idx: int) -> void:
 	# Toggle selection; pressing the armed card again disarms it.
@@ -60,34 +71,43 @@ func _on_pressed(idx: int) -> void:
 		_buttons[i].button_pressed = (i == _selected_index)
 	icon_armed.emit(_cards[idx] if _selected_index == idx else null)
 
-## A palette button: only the Icon's card art (or a guild-coloured block), with the Essence cost as a
-## blue corner number. The bordered toggle styles mark idle / hover / armed.
+## A palette button: the Icon's square focal-crop portrait (or a faction-coloured block), with the
+## Essence cost as a blue corner number. The border is the card's faction colour; its width + brightness
+## grow with selection state (idle → hover → armed). The button is kept square so the focal crop — the
+## same framing as the profile picture and the in-world tower — never distorts.
 func _make_tower_button(card: CardDefinition) -> Button:
 	var btn: Button = Button.new()
 	btn.toggle_mode = true
 	btn.clip_contents = true
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size = Vector2(0, 92)
+	# Bind the height to the (column-driven) width so the portrait button stays square.
+	btn.resized.connect(func() -> void:
+		if not is_equal_approx(btn.custom_minimum_size.y, btn.size.x):
+			btn.custom_minimum_size.y = btn.size.x
+	)
 	var ab: CardAbility = card.attack_ability
 	var range_label: String = TDFormat.attack_type_name(ab.attack_type if ab != null else Constants.AttackType.MELEE)
 	btn.tooltip_text = "%s · %s · %d Essence" % [card.card_name, range_label, TDTower.cost_for(card)]
-	btn.add_theme_stylebox_override("normal", _tower_btn_style(Color(0.30, 0.32, 0.40, 0.85), 1))
-	btn.add_theme_stylebox_override("hover", _tower_btn_style(Color(0.70, 0.78, 0.95), 2))
-	btn.add_theme_stylebox_override("pressed", _tower_btn_style(Color("#9CE0FF"), 3))
-	btn.add_theme_stylebox_override("focus", _tower_btn_style(Color(0.70, 0.78, 0.95), 2))
+	var faction: Color = Constants.GUILD_FILL_COLORS.get(card.faction, Color(0.55, 0.55, 0.65))
+	btn.add_theme_stylebox_override("normal", _tower_btn_style(faction, 2))
+	btn.add_theme_stylebox_override("hover", _tower_btn_style(faction.lightened(0.2), 3))
+	btn.add_theme_stylebox_override("pressed", _tower_btn_style(faction.lightened(0.4), 4))
+	btn.add_theme_stylebox_override("focus", _tower_btn_style(faction.lightened(0.2), 3))
 
-	# Card art (or a guild-coloured block when the Icon has no art), inset so the frame stays visible.
+	# Square focal crop (the profile-picture framing), or a faction-coloured block when the Icon has no
+	# art, inset so the frame stays visible.
 	var fill_child: Control
 	var tex: Texture2D = CardDatabase.get_card_texture(card.id)
 	if tex != null:
 		var art: TextureRect = TextureRect.new()
-		art.texture = tex
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.texture = ArtFocus.make_atlas(tex, card.art_focus)
+		art.stretch_mode = TextureRect.STRETCH_SCALE
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		fill_child = art
 	else:
 		var block: ColorRect = ColorRect.new()
-		block.color = Constants.GUILD_FILL_COLORS.get(card.faction, Color(0.4, 0.4, 0.5))
+		block.color = faction
 		fill_child = block
 	fill_child.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fill_child.offset_left = 3
@@ -118,8 +138,25 @@ func _make_tower_button(card: CardDefinition) -> Button:
 	btn.add_child(cost)
 	return btn
 
-## A tower-button stylebox: dark fill (so the inset 3px frame reads) with a coloured border whose
-## width grows with selection state (1 idle, 2 hover, 3 armed).
+## The Icon's name, labelled beneath its portrait button. Centered, outlined for legibility, and
+## clipped with an ellipsis so a long name never widens the cell.
+func _make_name_label(card: CardDefinition) -> Label:
+	var l: Label = Label.new()
+	l.text = card.card_name
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 14)
+	l.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
+	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.custom_minimum_size = Vector2(0, 18)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+## A tower-button stylebox: dark fill (so the inset 3px portrait frame reads) with the card's
+## faction-coloured border, whose width grows with selection state (2 idle, 3 hover, 4 armed).
 func _tower_btn_style(border: Color, width: int) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = Color(0.08, 0.09, 0.12, 0.95)
