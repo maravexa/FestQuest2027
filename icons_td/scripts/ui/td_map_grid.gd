@@ -9,13 +9,15 @@ extends Control
 ## Fired on press and on drag-over for every cell the cursor enters while a button is held.
 signal cell_painted(cell: Vector2i, button: int)
 
-const COLOR_GRID: Color = Color(0.16, 0.18, 0.24)
-const COLOR_BUILD: Color = Color(0.12, 0.16, 0.20)
-const COLOR_PATH: Color = Color(0.28, 0.22, 0.16)
-const COLOR_PATH_EDGE: Color = Color(0.42, 0.34, 0.22)
-const COLOR_SPAWN: Color = Color("#2ECC71")  # vibrant green — matches the in-game spawn marker
-const COLOR_BASE: Color = Color("#E74C3C")   # vibrant red — matches the in-game base marker
-const COLOR_HOVER: Color = Color(1.0, 1.0, 1.0, 0.18)
+# Colors are aliased from the shared TDPalette so the editor canvas matches the in-game field
+# exactly (one source of truth for both renderers).
+const COLOR_GRID: Color = TDPalette.GRID
+const COLOR_BUILD: Color = TDPalette.BUILD
+const COLOR_PATH: Color = TDPalette.PATH
+const COLOR_PATH_EDGE: Color = TDPalette.PATH_EDGE
+const COLOR_SPAWN: Color = TDPalette.SPAWN   # vibrant green — matches the in-game spawn marker
+const COLOR_BASE: Color = TDPalette.BASE     # vibrant red — matches the in-game base marker
+const COLOR_HOVER: Color = TDPalette.HOVER
 
 # Model (kept in sync by the editor).
 var cols: int = 14
@@ -70,7 +72,7 @@ func _draw() -> void:
 	_recompute_layout()
 	if _cs <= 0.0:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.07, 0.10), true)
+	draw_rect(Rect2(Vector2.ZERO, size), TDPalette.BG, true)
 	var def_path: Color = path_color if path_color.a > 0.0 else COLOR_PATH
 	var def_build: Color = tower_color if tower_color.a > 0.0 else COLOR_BUILD
 	for y: int in range(rows):

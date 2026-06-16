@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://icons_td/scripts/td_main_controller.gd" id="1_ctrl"]
+[ext_resource type="Script" path="res://icons_td/scripts/ui/td_main_controller.gd" id="1_ctrl"]
 
 [node name="TDMain" type="PanelContainer"]
 anchors_preset = 15

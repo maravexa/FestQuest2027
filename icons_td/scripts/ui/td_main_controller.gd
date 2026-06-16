@@ -261,13 +261,13 @@ func _on_mods_back() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_level_selected(level_id: StringName) -> void:
-	var level: Dictionary = TDLevelLibrary.get_level(level_id)
-	if level.is_empty():
+	var def: TDMapDef = TDLevelLibrary.get_level(level_id)
+	if def == null:
 		push_warning("TDMainController: unknown level '%s'" % level_id)
 		return
-	_start_battle(level)
+	_start_battle(def)
 
-func _start_battle(level: Dictionary) -> void:
+func _start_battle(def: TDMapDef) -> void:
 	# Hide whichever menu is open and the top bar for the duration of the match.
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
@@ -284,7 +284,7 @@ func _start_battle(level: Dictionary) -> void:
 		return
 	_battle_instance = scene.instantiate()
 	add_child(_battle_instance)
-	_battle_instance.setup(level, _resolve_tower_deck())
+	_battle_instance.setup(def, _resolve_tower_deck())
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
 ## The Icons the player fields as towers: their saved IconsTD deck, falling back to all

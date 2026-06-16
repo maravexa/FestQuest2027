@@ -20,9 +20,19 @@ static func make_atlas(source: Texture2D, focus: ArtFocus, target_aspect: float 
 	atlas.atlas = source
 	if source == null:
 		return atlas
+	atlas.region = crop_rect(Vector2(source.get_width(), source.get_height()), focus, target_aspect)
+	return atlas
 
-	var sw := float(source.get_width())
-	var sh := float(source.get_height())
+
+## The source-pixel crop Rect2 that make_atlas samples — the largest target_aspect rectangle that
+## fits `source_size`, scaled by `focus.zoom` and centered on `focus.focal_point`. Exposed on its own
+## so non-atlas consumers (e.g. clipping art into a circle via draw_colored_polygon UVs) can frame
+## identically to the profile picture. `focus` may be null -> centered identity crop.
+static func crop_rect(source_size: Vector2, focus: ArtFocus, target_aspect: float = 1.0) -> Rect2:
+	var sw := source_size.x
+	var sh := source_size.y
+	if sw <= 0.0 or sh <= 0.0:
+		return Rect2()
 
 	var fp := Vector2(0.5, 0.5)
 	var z := 1.0
@@ -39,6 +49,4 @@ static func make_atlas(source: Texture2D, focus: ArtFocus, target_aspect: float 
 	var cy := fp.y * sh
 	var px := clampf(cx - region_w * 0.5, 0.0, sw - region_w)
 	var py := clampf(cy - region_h * 0.5, 0.0, sh - region_h)
-
-	atlas.region = Rect2(px, py, region_w, region_h)
-	return atlas
+	return Rect2(px, py, region_w, region_h)

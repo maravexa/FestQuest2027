@@ -72,19 +72,18 @@ func refresh() -> void:
 func _populate() -> void:
 	if _poster_row == null:
 		return
-	for child: Node in _poster_row.get_children():
-		child.queue_free()
-	var levels: Array[Dictionary] = TDLevelLibrary.get_levels()
+	ListBuilder.clear_children(_poster_row)
+	var levels: Array[TDMapDef] = TDLevelLibrary.get_levels()
 	var prev_cleared: bool = true  # first level is always unlocked
-	for lvl: Dictionary in levels:
+	for lvl: TDMapDef in levels:
 		var unlocked: bool = prev_cleared
 		_poster_row.add_child(_make_poster(lvl, unlocked))
-		prev_cleared = IconsTDSaveManager.is_cleared(lvl["id"])
+		prev_cleared = IconsTDSaveManager.is_cleared(lvl.id)
 
-func _make_poster(level: Dictionary, unlocked: bool) -> Control:
-	var tier: int = int(level.get("tier", Constants.Rarity.COMMON))
+func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
+	var tier: int = level.tier
 	var tier_color: Color = Constants.RARITY_COLORS.get(tier, Color("#CD7F32"))
-	var level_id: StringName = level["id"]
+	var level_id: StringName = level.id
 
 	var poster: PanelContainer = PanelContainer.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -105,14 +104,14 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 	poster.add_child(box)
 
 	var tier_label: Label = Label.new()
-	tier_label.text = _tier_text(tier)
+	tier_label.text = RarityBadge.get_rarity_display_name(tier).to_upper()
 	tier_label.add_theme_font_size_override("font_size", 22)
 	tier_label.add_theme_color_override("font_color", tier_color)
 	tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tier_label)
 
 	var name_label: Label = Label.new()
-	name_label.text = str(level.get("display_name", "Level"))
+	name_label.text = level.display_name
 	name_label.add_theme_font_size_override("font_size", 30)
 	name_label.add_theme_color_override("font_color", Color.WHITE if unlocked else Color(0.5, 0.5, 0.55))
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -120,7 +119,7 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 	box.add_child(name_label)
 
 	var info: Label = Label.new()
-	info.text = "%d waves" % int((level.get("waves", []) as Array).size())
+	info.text = "%d waves" % level.waves.size()
 	info.add_theme_font_size_override("font_size", 20)
 	info.add_theme_color_override("font_color", Color(0.7, 0.7, 0.78))
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -138,7 +137,7 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 		status.add_theme_color_override("font_color", Color(0.6, 0.4, 0.4))
 	else:
 		var stars: int = IconsTDSaveManager.get_stars(level_id)
-		status.text = _stars_text(stars) if stars > 0 else "NEW"
+		status.text = TDFormat.stars_text(stars) if stars > 0 else "NEW"
 		status.add_theme_color_override("font_color", Color("#FFD24A") if stars > 0 else Color(0.5, 0.9, 0.6))
 	box.add_child(status)
 
@@ -148,20 +147,3 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				level_selected.emit(level_id))
 	return poster
-
-func _tier_text(tier: int) -> String:
-	match tier:
-		Constants.Rarity.ODD:
-			return "ODD"
-		Constants.Rarity.RARE:
-			return "RARE"
-		Constants.Rarity.EXOTIC:
-			return "EXOTIC"
-		_:
-			return "COMMON"
-
-func _stars_text(stars: int) -> String:
-	var s: String = ""
-	for i: int in range(3):
-		s += "★" if i < stars else "☆"
-	return s

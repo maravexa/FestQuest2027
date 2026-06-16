@@ -21,7 +21,7 @@ const RIGHT_COL_FRAC: float = 0.24
 const RIGHT_COL_MIN: float = 260.0
 const RIGHT_COL_MAX: float = 380.0
 
-var _level: Dictionary = {}
+var _def: TDMapDef = null
 var _deck: Array[CardDefinition] = []
 var _engine: TDEngine = null
 var _field: TDField = null
@@ -34,9 +34,7 @@ var _speed_btn: Button = null
 ## The right-side column hosting the wave/essence/health readouts, the tower palette, and the
 ## speed / start-wave controls — the old top status strip + bottom bar, consolidated.
 var _right_column: PanelContainer = null
-var _palette: GridContainer = null
-var _palette_buttons: Array[Button] = []
-var _selected_index: int = -1
+var _palette: TDTowerPalette = null
 ## Player-chosen play speed (1x / 2x / 3x). The pause menu freezes the sim to 0x without changing it.
 var _selected_speed: float = 1.0
 var _overlay: Control = null
@@ -51,14 +49,12 @@ var _quit_confirm: StyledConfirmDialog = null
 ## (or the quit-confirm / end overlay) is up, _apply_time_scale() freezes the sim to 0x.
 var _pause_overlay: PauseOverlay = null
 
-func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
-	_level = level
+func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
+	_def = def
 	_deck = deck
 	# Re-entrant (used by Retry): tear down any prior run first.
 	for child: Node in get_children():
 		child.queue_free()
-	_palette_buttons.clear()
-	_selected_index = -1
 	_selected_speed = 1.0
 	_overlay = null
 	_overlay_layer = null
@@ -70,7 +66,7 @@ func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
 	MenuStyle.apply_black_background(self)
 
 	_engine = TDEngine.new()
-	_engine.setup(level)
+	_engine.setup(_def)
 
 	# Build the layout first; it creates the TDField inside the content row (left of the right column).
 	_build_hud()
@@ -169,24 +165,14 @@ func _build_right_column() -> PanelContainer:
 	col.add_child(stats)
 	_essence_label = _stat_label("⬡ 0", Color("#9CE0FF"), 26)
 	stats.add_child(_essence_label)
-	_base_label = _stat_label("♥ 0", TDField.COLOR_VIBRANT_RED, 26)
+	_base_label = _stat_label("♥ 0", TDPalette.VIBRANT_RED, 26)
 	stats.add_child(_base_label)
 
-	# 3. Tower palette — card-art buttons in a scrollable 2-wide grid so any roster size fits and the
-	# column stays responsive.
-	var palette_scroll: ScrollContainer = ScrollContainer.new()
-	palette_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	palette_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	palette_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	col.add_child(palette_scroll)
-
-	_palette = GridContainer.new()
-	_palette.columns = 2
-	_palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_palette.add_theme_constant_override("h_separation", 8)
-	_palette.add_theme_constant_override("v_separation", 8)
-	palette_scroll.add_child(_palette)
-	_build_palette()
+	# 3. Tower palette — the card-art roster widget. Arming an Icon routes straight to the play field.
+	_palette = TDTowerPalette.new()
+	_palette.setup(_deck)
+	_palette.icon_armed.connect(func(card: CardDefinition) -> void: _field.set_selected_card(card))
+	col.add_child(_palette)
 
 	# 4. Game speed.
 	_speed_btn = Button.new()
@@ -213,103 +199,6 @@ func _build_right_column() -> PanelContainer:
 func _update_right_column_width() -> void:
 	if _right_column != null:
 		_right_column.custom_minimum_size.x = clampf(size.x * RIGHT_COL_FRAC, RIGHT_COL_MIN, RIGHT_COL_MAX)
-
-func _build_palette() -> void:
-	_palette_buttons.clear()
-	var seen: Dictionary = {}
-	for card: CardDefinition in _deck:
-		if card == null or seen.has(card.id):
-			continue
-		seen[card.id] = true
-		var idx: int = _palette_buttons.size()
-		var btn: Button = _make_tower_button(card)
-		btn.pressed.connect(func() -> void: _on_palette_pressed(idx, card))
-		_palette.add_child(btn)
-		_palette_buttons.append(btn)
-
-## A tower palette button showing only the Icon's card art, with the Essence cost as a blue number
-## in the corner. Toggling it arms that Icon for placement (a thick cyan frame marks the armed one);
-## the affordability pass dims it when the player can't afford it.
-func _make_tower_button(card: CardDefinition) -> Button:
-	var btn: Button = Button.new()
-	btn.toggle_mode = true
-	btn.clip_contents = true
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0, 92)
-	btn.tooltip_text = "%s · %s · %d Essence" % [card.card_name, _range_text(card), TDTower.cost_for(card)]
-	btn.add_theme_stylebox_override("normal", _tower_btn_style(Color(0.30, 0.32, 0.40, 0.85), 1))
-	btn.add_theme_stylebox_override("hover", _tower_btn_style(Color(0.70, 0.78, 0.95), 2))
-	btn.add_theme_stylebox_override("pressed", _tower_btn_style(Color("#9CE0FF"), 3))
-	btn.add_theme_stylebox_override("focus", _tower_btn_style(Color(0.70, 0.78, 0.95), 2))
-
-	# Card art (or a guild-coloured block when the Icon has no art), inset so the frame stays visible.
-	var fill_child: Control
-	var tex: Texture2D = _card_texture(card)
-	if tex != null:
-		var art: TextureRect = TextureRect.new()
-		art.texture = tex
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		fill_child = art
-	else:
-		var block: ColorRect = ColorRect.new()
-		block.color = Constants.GUILD_FILL_COLORS.get(card.faction, Color(0.4, 0.4, 0.5))
-		fill_child = block
-	fill_child.set_anchors_preset(Control.PRESET_FULL_RECT)
-	fill_child.offset_left = 3
-	fill_child.offset_top = 3
-	fill_child.offset_right = -3
-	fill_child.offset_bottom = -3
-	fill_child.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(fill_child)
-
-	# Blue Essence-cost number pinned to the bottom-right corner, heavy black outline for legibility.
-	var cost: Label = Label.new()
-	cost.text = "⬡%d" % TDTower.cost_for(card)
-	cost.add_theme_font_size_override("font_size", 22)
-	cost.add_theme_color_override("font_color", Color("#9CE0FF"))
-	cost.add_theme_constant_override("outline_size", 7)
-	cost.add_theme_color_override("font_outline_color", Color.BLACK)
-	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cost.anchor_left = 1.0
-	cost.anchor_top = 1.0
-	cost.anchor_right = 1.0
-	cost.anchor_bottom = 1.0
-	cost.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	cost.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	cost.offset_left = -4
-	cost.offset_top = -4
-	cost.offset_right = -4
-	cost.offset_bottom = -2
-	btn.add_child(cost)
-	return btn
-
-## A tower-button stylebox: dark fill (so the inset 3px frame reads) with a coloured border whose
-## width grows with selection state (1 idle, 2 hover, 3 armed).
-func _tower_btn_style(border: Color, width: int) -> StyleBoxFlat:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = Color(0.08, 0.09, 0.12, 0.95)
-	s.border_color = border
-	s.set_border_width_all(width)
-	s.set_corner_radius_all(6)
-	return s
-
-## The card's art texture (by convention), or null when the Icon has no image.
-func _card_texture(card: CardDefinition) -> Texture2D:
-	if card == null:
-		return null
-	return CardDatabase.get_card_texture(card.id)
-
-func _on_palette_pressed(idx: int, card: CardDefinition) -> void:
-	# Toggle selection; pressing the armed card again disarms it.
-	if _selected_index == idx:
-		_selected_index = -1
-		_field.set_selected_card(null)
-	else:
-		_selected_index = idx
-		_field.set_selected_card(card)
-	for i: int in range(_palette_buttons.size()):
-		_palette_buttons[i].button_pressed = (i == _selected_index)
 
 # ---------------------------------------------------------------------------
 # Engine wiring
@@ -349,18 +238,8 @@ func _refresh_labels() -> void:
 	var total: int = _engine.total_waves()
 	var shown: int = clampi(_engine.wave_index + 1, 0, total)
 	_wave_label.text = "WAVE %d / %d" % [shown, total]
-	_update_palette_affordability()
-
-func _update_palette_affordability() -> void:
-	var i: int = 0
-	var seen: Dictionary = {}
-	for card: CardDefinition in _deck:
-		if card == null or seen.has(card.id):
-			continue
-		seen[card.id] = true
-		if i < _palette_buttons.size():
-			_palette_buttons[i].modulate = Color.WHITE if _engine.essence >= TDTower.cost_for(card) else Color(0.55, 0.55, 0.55)
-		i += 1
+	if _palette != null:
+		_palette.update_affordability(_engine.essence)
 
 func _on_status(text: String) -> void:
 	# Mirror every engine status line into the combat log so the match has a timestamped event trail.
@@ -425,7 +304,7 @@ func _show_pause_overlay() -> void:
 func _on_exit_requested() -> void:
 	if _overlay != null:
 		var won: bool = _engine != null and _engine.won
-		match_finished.emit(_level["id"], won, _engine.compute_stars() if won else 0)
+		match_finished.emit(_def.id, won, _engine.compute_stars() if won else 0)
 		return
 	_confirm_quit()
 
@@ -435,7 +314,7 @@ func _confirm_quit() -> void:
 		_quit_confirm = StyledConfirmDialog.new()
 		_quit_confirm.setup("Forfeit Level", "Are you sure you want to leave?\nYou'll forfeit this level.", "Forfeit", "Keep Playing")
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_level["id"], false, 0))
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_def.id, false, 0))
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
 
@@ -464,62 +343,19 @@ func _show_overlay(won: bool, stars: int) -> void:
 		return
 	if _field != null:
 		_field.set_selected_card(null)
-	var overlay: Control = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var overlay := TDResultOverlay.new()
+	overlay.setup(won, stars)
+	overlay.retry_requested.connect(_on_retry)
+	overlay.continue_requested.connect(func() -> void: match_finished.emit(_def.id, won, stars))
 	add_child(overlay)
 	_overlay = overlay
-
-	var bg: ColorRect = ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.75)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.add_child(bg)
-
-	var box: VBoxContainer = VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.add_theme_constant_override("separation", 24)
-	overlay.add_child(box)
-
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "VICTORY" if won else "DEFEAT", 96)
-	title.add_theme_color_override("font_color", Color("#5CE65C") if won else Color("#FF6B6B"))
-	box.add_child(title)
-
-	if won:
-		var stars_label: Label = Label.new()
-		var s: String = ""
-		for i: int in range(3):
-			s += "★" if i < stars else "☆"
-		stars_label.text = s
-		stars_label.add_theme_font_size_override("font_size", 64)
-		stars_label.add_theme_color_override("font_color", Color("#FFD24A"))
-		stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(stars_label)
-
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 24)
-	box.add_child(row)
-
-	var retry: Button = Button.new()
-	retry.text = "RETRY"
-	MenuStyle.style_menu_button(retry, 28, 220, 64)
-	retry.pressed.connect(_on_retry)
-	row.add_child(retry)
-
-	var cont: Button = Button.new()
-	cont.text = "CONTINUE"
-	MenuStyle.style_menu_button(cont, 28, 220, 64)
-	MenuStyle.style_start_button(cont)
-	cont.pressed.connect(func() -> void: match_finished.emit(_level["id"], won, stars))
-	row.add_child(cont)
 
 func _on_retry() -> void:
 	# Persist a win before retrying so progress isn't lost, then rebuild the match.
 	if _engine != null and _engine.won:
-		match_finished.emit(_level["id"], true, _engine.compute_stars())
+		match_finished.emit(_def.id, true, _engine.compute_stars())
 		return
-	setup(_level, _deck)
+	setup(_def, _deck)
 
 # ---------------------------------------------------------------------------
 # Styling helpers
@@ -545,14 +381,3 @@ func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 	l.add_theme_color_override("font_outline_color", Color.BLACK)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return l
-
-func _range_text(card: CardDefinition) -> String:
-	var ab: CardAbility = card.attack_ability
-	var t: int = ab.attack_type if ab != null else Constants.AttackType.MELEE
-	match t:
-		Constants.AttackType.RANGED:
-			return "Ranged"
-		Constants.AttackType.SPELL:
-			return "Spell"
-		_:
-			return "Melee"

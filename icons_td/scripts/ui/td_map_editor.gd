@@ -11,8 +11,6 @@
 class_name TDMapEditor
 extends Control
 
-enum Tool { PATH, COLOR, TEXTURE, CLEAR }
-
 signal closed
 
 ## When true the editor is mounted inside the EditorTabHost (the "Map Editor" tab) rather than as a
@@ -30,25 +28,17 @@ var _orig_path: Array[Vector2i] = []
 var _path_warn: bool = false
 var _tex_resolved: Dictionary = {}      # "x,y" → Texture2D (for the grid)
 
-var _tool: int = Tool.PATH
-var _paint_color: Color = Color(0.55, 0.4, 0.25)
+# The active texture chosen via the file dialog (the editor owns the dialog; the panel owns the
+# tool + paint color).
 var _tex_path: String = ""
 var _tex: Texture2D = null
 
 # Widgets.
 var _map_opt: OptionButton = null
 var _grid: TDMapGrid = null
-var _name_edit: LineEdit = null
-var _cols_spin: SpinBox = null
-var _rows_spin: SpinBox = null
-var _hp_spin: SpinBox = null
-var _ess_spin: SpinBox = null
-var _color_pick: ColorPickerButton = null
-var _path_def_pick: ColorPickerButton = null
-var _tower_def_pick: ColorPickerButton = null
-var _tex_label: Label = null
+## The left-hand tools sidebar (paint tool, colors, textures, map settings).
+var _tools: TDMapToolsPanel = null
 var _status: Label = null
-var _warn_label: Label = null
 var _file_dialog: FileDialog = null
 
 
@@ -70,9 +60,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	_populate_maps()
-	var levels: Array[Dictionary] = TDLevelLibrary.get_levels()
+	var levels: Array[TDMapDef] = TDLevelLibrary.get_levels()
 	if not levels.is_empty():
-		_load_map(levels[0]["id"])
+		_load_map(levels[0].id)
 
 
 # ---------------------------------------------------------------------------
@@ -100,12 +90,12 @@ func _build_ui() -> void:
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_grid.cell_painted.connect(_on_cell_painted)
 
-	# Left: tools.
-	var tools_scroll := ScrollContainer.new()
-	tools_scroll.custom_minimum_size = Vector2(280, 0)
-	tools_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(tools_scroll)
-	tools_scroll.add_child(_build_tools_panel())
+	# Left: the tools sidebar (its own widget). Painting + texture + resize route back through signals.
+	_tools = TDMapToolsPanel.new()
+	_tools.texture_requested.connect(_open_texture_dialog)
+	_tools.grid_resize_requested.connect(_resize_grid)
+	_tools.name_changed.connect(_on_name_changed)
+	body.add_child(_tools)
 
 	# Right: the grid.
 	body.add_child(_grid)
@@ -186,92 +176,20 @@ func _build_top_bar() -> Control:
 	return bar
 
 
-func _build_tools_panel() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	box.custom_minimum_size = Vector2(260, 0)
-
-	box.add_child(_section("Paint tool"))
-	var tool_opt := OptionButton.new()
-	tool_opt.add_item("Path / Tower square")
-	tool_opt.add_item("Cell color")
-	tool_opt.add_item("Cell texture")
-	tool_opt.add_item("Clear cell style")
-	tool_opt.item_selected.connect(func(i: int) -> void: _tool = i)
-	box.add_child(tool_opt)
-
-	var help := Label.new()
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
-	help.text = "Left-click applies · right-click erases. Path = the lane creeps walk; everything else is a buildable tower square."
-	box.add_child(help)
-
-	box.add_child(_section("Cell color"))
-	_color_pick = ColorPickerButton.new()
-	_color_pick.custom_minimum_size = Vector2(0, 30)
-	_color_pick.color = _paint_color
-	_color_pick.color_changed.connect(func(c: Color) -> void: _paint_color = c)
-	box.add_child(_color_pick)
-
-	box.add_child(_section("Cell texture"))
-	var tex_btn := Button.new()
-	tex_btn.text = "Choose texture…"
-	tex_btn.pressed.connect(_open_texture_dialog)
-	box.add_child(tex_btn)
-	_tex_label = Label.new()
-	_tex_label.text = "(none)"
-	_tex_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tex_label.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-	box.add_child(_tex_label)
-
-	box.add_child(_section("Map defaults"))
-	_path_def_pick = ColorPickerButton.new()
-	_path_def_pick.custom_minimum_size = Vector2(0, 28)
-	_path_def_pick.color = TDMapGrid.COLOR_PATH
-	_path_def_pick.color_changed.connect(func(c: Color) -> void:
-		_grid.path_color = c
-		_grid.queue_redraw())
-	box.add_child(_labeled("Path color", _path_def_pick))
-	_tower_def_pick = ColorPickerButton.new()
-	_tower_def_pick.custom_minimum_size = Vector2(0, 28)
-	_tower_def_pick.color = TDMapGrid.COLOR_BUILD
-	_tower_def_pick.color_changed.connect(func(c: Color) -> void:
-		_grid.tower_color = c
-		_grid.queue_redraw())
-	box.add_child(_labeled("Tower color", _tower_def_pick))
-
-	box.add_child(_section("Map settings"))
-	_name_edit = LineEdit.new()
-	_name_edit.text_changed.connect(func(t: String) -> void:
-		if _def != null:
-			_def.display_name = t
-			_map_opt.set_item_text(_map_opt.selected, t))
-	box.add_child(_labeled("Name", _name_edit))
-	_cols_spin = _int_spin(14, 4, 40, func(v: int) -> void: _resize_grid(v, _def.rows))
-	box.add_child(_labeled("Columns", _cols_spin))
-	_rows_spin = _int_spin(9, 4, 30, func(v: int) -> void: _resize_grid(_def.cols, v))
-	box.add_child(_labeled("Rows", _rows_spin))
-	_hp_spin = _int_spin(20, 1, 999, func(v: int) -> void: _def.base_hp = v)
-	box.add_child(_labeled("Base HP", _hp_spin))
-	_ess_spin = _int_spin(8, 0, 999, func(v: int) -> void: _def.start_essence = v)
-	box.add_child(_labeled("Start essence", _ess_spin))
-
-	_warn_label = Label.new()
-	_warn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_warn_label.add_theme_color_override("font_color", Color(0.9, 0.7, 0.4))
-	box.add_child(_warn_label)
-	return box
-
-
 # ---------------------------------------------------------------------------
 # Map load / dropdown
 # ---------------------------------------------------------------------------
 
+## Renames the current map's dropdown entry to match the tools panel's Name field.
+func _on_name_changed(text: String) -> void:
+	if _map_opt != null:
+		_map_opt.set_item_text(_map_opt.selected, text)
+
 func _populate_maps() -> void:
 	_map_opt.clear()
-	for lvl: Dictionary in TDLevelLibrary.get_levels():
-		_map_opt.add_item(String(lvl.get("display_name", "Map")))
-		_map_opt.set_item_metadata(_map_opt.item_count - 1, lvl["id"])
+	for lvl: TDMapDef in TDLevelLibrary.get_levels():
+		_map_opt.add_item(lvl.display_name)
+		_map_opt.set_item_metadata(_map_opt.item_count - 1, lvl.id)
 
 
 func _on_map_selected(idx: int) -> void:
@@ -304,16 +222,11 @@ func _load_map(level_id: StringName) -> void:
 	_grid.path_set = _path_set
 	_grid.cell_colors = _def.cell_colors
 	_grid.cell_tex = _tex_resolved
-	_grid.path_color = _def.path_color if _def.path_color.a > 0.0 else TDMapGrid.COLOR_PATH
-	_grid.tower_color = _def.tower_color if _def.tower_color.a > 0.0 else TDMapGrid.COLOR_BUILD
-	# Reflect settings widgets.
-	_name_edit.text = _def.display_name
-	_cols_spin.set_value_no_signal(_def.cols)
-	_rows_spin.set_value_no_signal(_def.rows)
-	_hp_spin.set_value_no_signal(_def.base_hp)
-	_ess_spin.set_value_no_signal(_def.start_essence)
-	_path_def_pick.color = _grid.path_color
-	_tower_def_pick.color = _grid.tower_color
+	_grid.path_color = _def.path_color if _def.path_color.a > 0.0 else TDPalette.PATH
+	_grid.tower_color = _def.tower_color if _def.tower_color.a > 0.0 else TDPalette.BUILD
+	# Reflect settings into the tools panel.
+	_tools.bind(_def, _grid)
+	_tools.reflect()
 	_refresh_path_markers()
 	_set_status("")
 	_grid.queue_redraw()
@@ -326,27 +239,27 @@ func _load_map(level_id: StringName) -> void:
 func _on_cell_painted(cell: Vector2i, button: int) -> void:
 	var key: String = _key(cell)
 	var add: bool = button == MOUSE_BUTTON_LEFT
-	match _tool:
-		Tool.PATH:
+	match _tools.tool:
+		TDMapToolsPanel.Tool.PATH:
 			if add:
 				_path_set[key] = true
 			else:
 				_path_set.erase(key)
 			_path_dirty = true
 			_refresh_path_markers()
-		Tool.COLOR:
+		TDMapToolsPanel.Tool.COLOR:
 			if add:
-				_def.cell_colors[key] = _paint_color
+				_def.cell_colors[key] = _tools.paint_color
 			else:
 				_def.cell_colors.erase(key)
-		Tool.TEXTURE:
+		TDMapToolsPanel.Tool.TEXTURE:
 			if add and _tex != null:
 				_def.cell_textures[key] = _tex_path
 				_tex_resolved[key] = _tex
 			else:
 				_def.cell_textures.erase(key)
 				_tex_resolved.erase(key)
-		Tool.CLEAR:
+		TDMapToolsPanel.Tool.CLEAR:
 			_def.cell_colors.erase(key)
 			_def.cell_textures.erase(key)
 			_tex_resolved.erase(key)
@@ -362,76 +275,22 @@ func _refresh_path_markers() -> void:
 	else:
 		_grid.spawn_cell = ordered[0]
 		_grid.base_cell = ordered[ordered.size() - 1]
-	_warn_label.text = "⚠ Path is not a single connected lane — creeps may not walk it correctly." if _path_warn else ""
+	_tools.set_warning("⚠ Path is not a single connected lane — creeps may not walk it correctly." if _path_warn else "")
 
 
 # ---------------------------------------------------------------------------
 # Path ordering (set of painted cells → an ordered entry→exit lane)
 # ---------------------------------------------------------------------------
 
-## Traces the painted path cells into an ordered chain (entry → exit). Sets _path_warn when the cells
-## don't form a single simple lane (branches / disconnected), but still returns a best-effort order.
+## Traces the painted path cells into an ordered chain (entry → exit) via the pure TDPathTracer,
+## recording _path_warn when the cells don't form a single connected lane.
 func _order_path() -> Array[Vector2i]:
-	_path_warn = false
 	var cells: Array[Vector2i] = []
-	var setd: Dictionary = {}
 	for k: Variant in _path_set:
-		var c: Vector2i = _parse_key(String(k))
-		cells.append(c)
-		setd[c] = true
-	if cells.size() <= 1:
-		return cells
-
-	# Degree of each cell within the path set (4-neighborhood).
-	var endpoints: Array[Vector2i] = []
-	for c: Vector2i in cells:
-		var deg: int = 0
-		for n: Vector2i in _neighbors(c):
-			if setd.has(n):
-				deg += 1
-		if deg == 1:
-			endpoints.append(c)
-
-	var start: Vector2i
-	if endpoints.is_empty():
-		_path_warn = true  # a loop (or tangle) — no clear ends
-		start = _top_left(cells)
-	else:
-		start = _top_left(endpoints)
-
-	# Greedy walk from the chosen start, always stepping to the first unvisited neighbor.
-	var ordered: Array[Vector2i] = []
-	var visited: Dictionary = {}
-	var cur: Vector2i = start
-	while true:
-		ordered.append(cur)
-		visited[cur] = true
-		var next_found: bool = false
-		var nxt: Vector2i = cur
-		for n: Vector2i in _neighbors(cur):
-			if setd.has(n) and not visited.has(n):
-				nxt = n
-				next_found = true
-				break
-		if not next_found:
-			break
-		cur = nxt
-	if ordered.size() != cells.size():
-		_path_warn = true  # branches / disconnected cells the walk couldn't reach
-	return ordered
-
-
-func _neighbors(c: Vector2i) -> Array[Vector2i]:
-	return [c + Vector2i(1, 0), c + Vector2i(-1, 0), c + Vector2i(0, 1), c + Vector2i(0, -1)]
-
-
-## The top-left-most cell (smallest row, then column) — the deterministic lane entry.
-func _top_left(cells: Array[Vector2i]) -> Vector2i:
-	var best: Vector2i = cells[0]
-	for c: Vector2i in cells:
-		if c.y < best.y or (c.y == best.y and c.x < best.x):
-			best = c
-	return best
+		cells.append(_parse_key(String(k)))
+	var result: Dictionary = TDPathTracer.trace(cells)
+	_path_warn = bool(result["warn"])
+	return result["ordered"]
 
 
 # ---------------------------------------------------------------------------
@@ -507,8 +366,8 @@ func _on_texture_chosen(path: String) -> void:
 		return
 	_tex_path = path
 	_tex = tex
-	_tex_label.text = path.get_file()
-	if _tool != Tool.TEXTURE:
+	_tools.set_texture_label(path.get_file())
+	if _tools.tool != TDMapToolsPanel.Tool.TEXTURE:
 		_set_status("Texture set — switch the tool to 'Cell texture' to paint it.")
 
 
@@ -538,36 +397,6 @@ func _parse_key(k: String) -> Vector2i:
 	if parts.size() != 2:
 		return Vector2i(-1, -1)
 	return Vector2i(int(parts[0]), int(parts[1]))
-
-
-func _section(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", 15)
-	l.add_theme_color_override("font_color", Color("#E0C341"))
-	return l
-
-
-func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(110, 0)
-	row.add_child(l)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
-
-
-func _int_spin(value: int, lo: int, hi: int, setter: Callable) -> SpinBox:
-	var s := SpinBox.new()
-	s.min_value = lo
-	s.max_value = hi
-	s.step = 1
-	s.value = value
-	s.value_changed.connect(func(v: float) -> void: setter.call(int(v)))
-	return s
 
 
 func _mini_label(text: String) -> Label:

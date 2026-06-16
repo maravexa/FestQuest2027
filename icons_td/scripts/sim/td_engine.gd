@@ -17,13 +17,11 @@ signal towers_changed
 signal level_won
 signal level_lost
 
-## Visual lifetime (seconds) of a projectile tracer / spell ring.
-const PROJECTILE_LIFE: float = 0.18
-## Essence granted per creep killed (wave-completion bonuses come from the wave's reward).
-const KILL_ESSENCE: int = 1
+# Tuning (projectile lifetime, kill essence, splash, …) lives in the Constants facade as
+# Constants.TD_* (autoloads/constants/tower_defense_constants.gd).
 
 # --- Level / layout ---------------------------------------------------------
-var level: Dictionary = {}
+var map_def: TDMapDef = null
 var cols: int = 12
 var rows: int = 8
 var cell_size: float = 48.0
@@ -40,37 +38,37 @@ var towers: Array[TDTower] = []
 var enemies: Array[TDEnemy] = []
 var projectiles: Array[Dictionary] = []
 
-var _waves: Array = []
-var wave_index: int = -1                  # -1 before the first wave starts
-var _wave_active: bool = false
-var _spawn_remaining: int = 0
-var _spawn_timer: float = 0.0
-var _current_wave: Dictionary = {}
+# Wave scheduling (the queue, the active wave, the spawn cadence) lives in TDWaveDirector; the
+# engine spawns the creeps it schedules and owns win/lose. wave_index stays readable as
+# engine.wave_index for the HUD.
+var _wave_director: TDWaveDirector = TDWaveDirector.new()
+var wave_index: int:
+	get:
+		return _wave_director.wave_index
 
 var game_over: bool = false
 var won: bool = false
 var kills: int = 0
 
-# --- Enemy resolution pools (built once from the S25 card pool) --------------
-var _minion_pool_by_rarity: Dictionary = {}   # Rarity → Array[CardDefinition]
-var _icon_pool: Array[CardDefinition] = []
+# Resolves wave creatures from the shared S25 card database (no hard-coded ids).
+var _enemy_pool: TDEnemyPool = TDEnemyPool.new()
 
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
 
-func setup(level_data: Dictionary) -> void:
-	level = level_data
-	cols = int(level.get("cols", 12))
-	rows = int(level.get("rows", 8))
-	base_hp = int(level.get("base_hp", 20))
-	essence = int(level.get("start_essence", 8))
-	_waves = level.get("waves", [])
-	_path_cells.assign(level.get("path", []))
+func setup(def: TDMapDef) -> void:
+	map_def = def
+	cols = def.cols
+	rows = def.rows
+	base_hp = def.base_hp
+	essence = def.start_essence
+	_wave_director.setup(def.waves)
+	_path_cells.assign(def.path)
 	_path_cell_set.clear()
 	for c: Vector2i in _path_cells:
 		_path_cell_set[c] = true
-	_build_enemy_pools()
+	_enemy_pool.build()
 
 ## Recomputes pixel layout for a given field size, centring the grid. Call on setup and
 ## whenever the field resizes. Rebuilds path world-points and re-pins tower positions.
@@ -126,45 +124,43 @@ func get_path_cells() -> Array[Vector2i]:
 
 ## Per-cell color overrides keyed "x,y" → Color.
 func cell_colors() -> Dictionary:
-	return level.get("cell_colors", {})
+	return map_def.cell_colors if map_def != null else {}
 
 ## Per-cell texture overrides keyed "x,y" → res:// path String.
 func cell_textures() -> Dictionary:
-	return level.get("cell_textures", {})
+	return map_def.cell_textures if map_def != null else {}
 
-## Map-wide default path color (alpha 0 = use TDField.COLOR_PATH).
+## Map-wide default path color (alpha 0 = use TDPalette.PATH).
 func map_path_color() -> Color:
-	return level.get("path_color", Color(0, 0, 0, 0))
+	return map_def.path_color if map_def != null else Color(0, 0, 0, 0)
 
-## Map-wide default tower/build color (alpha 0 = use TDField.COLOR_BUILD).
+## Map-wide default tower/build color (alpha 0 = use TDPalette.BUILD).
 func map_tower_color() -> Color:
-	return level.get("tower_color", Color(0, 0, 0, 0))
+	return map_def.tower_color if map_def != null else Color(0, 0, 0, 0)
 
 # ---------------------------------------------------------------------------
 # Waves
 # ---------------------------------------------------------------------------
 
 func total_waves() -> int:
-	return _waves.size()
+	return _wave_director.total()
 
 func is_wave_active() -> bool:
-	return _wave_active
+	return _wave_director.is_active()
 
 ## True when the player may launch the next wave (idle between waves, game still going).
 func can_start_wave() -> bool:
-	return not game_over and not _wave_active and (wave_index + 1) < _waves.size()
+	return not game_over and _wave_director.can_start()
 
 ## Starts the next wave. No-op if a wave is already running or none remain.
 func start_next_wave() -> void:
-	if not can_start_wave():
+	if game_over:
 		return
-	wave_index += 1
-	_current_wave = _waves[wave_index]
-	_spawn_remaining = int(_current_wave.get("count", 1))
-	_spawn_timer = 0.0
-	_wave_active = true
-	wave_changed.emit(wave_index, _waves.size())
-	status_message.emit("Wave %d / %d" % [wave_index + 1, _waves.size()])
+	var wave: Dictionary = _wave_director.start_next()
+	if wave.is_empty():
+		return
+	wave_changed.emit(_wave_director.wave_index, _wave_director.total())
+	status_message.emit("Wave %d / %d" % [_wave_director.wave_index + 1, _wave_director.total()])
 
 # ---------------------------------------------------------------------------
 # Tower placement
@@ -231,22 +227,19 @@ func update(delta: float) -> void:
 	_check_wave_completion()
 
 func _update_spawning(delta: float) -> void:
-	if not _wave_active or _spawn_remaining <= 0:
-		return
-	_spawn_timer -= delta
-	if _spawn_timer <= 0.0:
+	# The director owns the cadence; it returns true when a creep is due and we release one.
+	if _wave_director.tick(delta):
 		_spawn_one()
-		_spawn_remaining -= 1
-		_spawn_timer = float(_current_wave.get("interval", 1.0))
 
 func _spawn_one() -> void:
-	var is_boss: bool = bool(_current_wave.get("boss", false))
-	var rarity: int = int(_current_wave.get("rarity", Constants.Rarity.COMMON))
-	var card_def: CardDefinition = _pick_creature(rarity, is_boss)
+	var wave: Dictionary = _wave_director.current_wave()
+	var is_boss: bool = bool(wave.get("boss", false))
+	var rarity: int = int(wave.get("rarity", Constants.Rarity.COMMON))
+	var card_def: CardDefinition = _enemy_pool.pick(rarity, is_boss)
 	if card_def == null:
 		return
-	var speed_cells: float = float(_current_wave.get("speed", 1.0 if is_boss else 1.7))
-	var hp_mult: float = float(_current_wave.get("hp_mult", 1.0))
+	var speed_cells: float = float(wave.get("speed", 1.0 if is_boss else 1.7))
+	var hp_mult: float = float(wave.get("hp_mult", 1.0))
 	var enemy: TDEnemy = TDEnemy.new(card_def, _path_points, speed_cells, hp_mult)
 	enemy.leak_damage = 3 if is_boss else 1
 	enemies.append(enemy)
@@ -318,7 +311,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var splash_px: float = 0.0
 	if t.has_splash():
 		splash_px = t.get_splash_radius_px(cell_size)
-		var splash_dmg: int = maxi(1, int(round(float(dmg) * TDTower.SPLASH_FRACTION)))
+		var splash_dmg: int = maxi(1, int(round(float(dmg) * Constants.TD_SPLASH_FRACTION)))
 		var splash_sq: float = splash_px * splash_px
 		for e: TDEnemy in enemies:
 			if e == target or not e.is_alive():
@@ -333,7 +326,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 		"to": target.world_pos,
 		"color": Constants.ELEMENT_COLORS.get(element, Color.WHITE),
 		"t": 0.0,
-		"life": PROJECTILE_LIFE,
+		"life": Constants.TD_PROJECTILE_LIFE,
 		"splash_px": splash_px,
 		# Beam thickness (px) equals the hit's damage, so harder-hitting towers fire visibly
 		# fatter beams. Floored at 1 so a 0-damage edge case still renders a hairline.
@@ -359,7 +352,7 @@ func _on_enemy_killed(e: TDEnemy) -> void:
 		return
 	e.set_meta("td_credited", true)
 	kills += 1
-	_add_essence(KILL_ESSENCE)
+	_add_essence(Constants.TD_KILL_ESSENCE)
 
 func _leak(e: TDEnemy) -> void:
 	if e.has_meta("td_leaked"):
@@ -378,14 +371,13 @@ func _cleanup_enemies() -> void:
 	enemies = keep
 
 func _check_wave_completion() -> void:
-	if game_over or not _wave_active:
+	if game_over or not _wave_director.is_active():
 		return
-	if _spawn_remaining > 0 or not enemies.is_empty():
+	if not _wave_director.spawn_done() or not enemies.is_empty():
 		return
-	# Wave fully cleared.
-	_wave_active = false
-	_add_essence(int(_current_wave.get("reward", 0)))
-	if (wave_index + 1) >= _waves.size():
+	# Wave fully cleared — grant its reward, then win or wait for the next.
+	_add_essence(_wave_director.mark_cleared())
+	if not _wave_director.has_more():
 		_win()
 	else:
 		status_message.emit("Wave cleared! Press Start for the next wave.")
@@ -416,45 +408,9 @@ func _add_essence(amount: int) -> void:
 func compute_stars() -> int:
 	if not won:
 		return 0
-	var max_hp: int = int(level.get("base_hp", 20))
+	var max_hp: int = map_def.base_hp if map_def != null else 20
 	if base_hp >= max_hp:
 		return 3
 	if base_hp * 2 >= max_hp:
 		return 2
 	return 1
-
-# ---------------------------------------------------------------------------
-# Enemy pools — resolved from the shared S25 card database (no hard-coded ids)
-# ---------------------------------------------------------------------------
-
-func _build_enemy_pools() -> void:
-	_minion_pool_by_rarity.clear()
-	_icon_pool.clear()
-	var all: Array = CardDatabase.query([Constants.Season.S25], [], &"")
-	for card: CardDefinition in all:
-		if card == null:
-			continue
-		match card.card_class:
-			Constants.CardClass.MINION:
-				var bucket: Array = _minion_pool_by_rarity.get(card.rarity, [])
-				bucket.append(card)
-				_minion_pool_by_rarity[card.rarity] = bucket
-			Constants.CardClass.ICON:
-				_icon_pool.append(card)
-
-## Picks a creature definition for a wave entry. Bosses draw from the Icon pool; normal
-## creeps draw from the minion pool at the requested rarity, falling back to any minion.
-func _pick_creature(rarity: int, is_boss: bool) -> CardDefinition:
-	if is_boss and not _icon_pool.is_empty():
-		return _icon_pool[randi() % _icon_pool.size()]
-	var bucket: Array = _minion_pool_by_rarity.get(rarity, [])
-	if not bucket.is_empty():
-		return bucket[randi() % bucket.size()]
-	# Fall back to the nearest non-empty minion bucket, then any creature.
-	for r: int in [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]:
-		var b: Array = _minion_pool_by_rarity.get(r, [])
-		if not b.is_empty():
-			return b[randi() % b.size()]
-	if not _icon_pool.is_empty():
-		return _icon_pool[randi() % _icon_pool.size()]
-	return null
