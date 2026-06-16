@@ -21,7 +21,7 @@ const RIGHT_COL_FRAC: float = 0.24
 const RIGHT_COL_MIN: float = 260.0
 const RIGHT_COL_MAX: float = 380.0
 
-var _level: Dictionary = {}
+var _def: TDMapDef = null
 var _deck: Array[CardDefinition] = []
 var _engine: TDEngine = null
 var _field: TDField = null
@@ -49,8 +49,8 @@ var _quit_confirm: StyledConfirmDialog = null
 ## (or the quit-confirm / end overlay) is up, _apply_time_scale() freezes the sim to 0x.
 var _pause_overlay: PauseOverlay = null
 
-func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
-	_level = level
+func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
+	_def = def
 	_deck = deck
 	# Re-entrant (used by Retry): tear down any prior run first.
 	for child: Node in get_children():
@@ -66,7 +66,7 @@ func setup(level: Dictionary, deck: Array[CardDefinition]) -> void:
 	MenuStyle.apply_black_background(self)
 
 	_engine = TDEngine.new()
-	_engine.setup(level)
+	_engine.setup(_def)
 
 	# Build the layout first; it creates the TDField inside the content row (left of the right column).
 	_build_hud()
@@ -304,7 +304,7 @@ func _show_pause_overlay() -> void:
 func _on_exit_requested() -> void:
 	if _overlay != null:
 		var won: bool = _engine != null and _engine.won
-		match_finished.emit(_level["id"], won, _engine.compute_stars() if won else 0)
+		match_finished.emit(_def.id, won, _engine.compute_stars() if won else 0)
 		return
 	_confirm_quit()
 
@@ -314,7 +314,7 @@ func _confirm_quit() -> void:
 		_quit_confirm = StyledConfirmDialog.new()
 		_quit_confirm.setup("Forfeit Level", "Are you sure you want to leave?\nYou'll forfeit this level.", "Forfeit", "Keep Playing")
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_level["id"], false, 0))
+		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_def.id, false, 0))
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
 
@@ -346,16 +346,16 @@ func _show_overlay(won: bool, stars: int) -> void:
 	var overlay := TDResultOverlay.new()
 	overlay.setup(won, stars)
 	overlay.retry_requested.connect(_on_retry)
-	overlay.continue_requested.connect(func() -> void: match_finished.emit(_level["id"], won, stars))
+	overlay.continue_requested.connect(func() -> void: match_finished.emit(_def.id, won, stars))
 	add_child(overlay)
 	_overlay = overlay
 
 func _on_retry() -> void:
 	# Persist a win before retrying so progress isn't lost, then rebuild the match.
 	if _engine != null and _engine.won:
-		match_finished.emit(_level["id"], true, _engine.compute_stars())
+		match_finished.emit(_def.id, true, _engine.compute_stars())
 		return
-	setup(_level, _deck)
+	setup(_def, _deck)
 
 # ---------------------------------------------------------------------------
 # Styling helpers

@@ -21,7 +21,7 @@ signal level_lost
 # Constants.TD_* (autoloads/constants/tower_defense_constants.gd).
 
 # --- Level / layout ---------------------------------------------------------
-var level: Dictionary = {}
+var map_def: TDMapDef = null
 var cols: int = 12
 var rows: int = 8
 var cell_size: float = 48.0
@@ -57,14 +57,14 @@ var _enemy_pool: TDEnemyPool = TDEnemyPool.new()
 # Setup
 # ---------------------------------------------------------------------------
 
-func setup(level_data: Dictionary) -> void:
-	level = level_data
-	cols = int(level.get("cols", 12))
-	rows = int(level.get("rows", 8))
-	base_hp = int(level.get("base_hp", 20))
-	essence = int(level.get("start_essence", 8))
-	_wave_director.setup(level.get("waves", []))
-	_path_cells.assign(level.get("path", []))
+func setup(def: TDMapDef) -> void:
+	map_def = def
+	cols = def.cols
+	rows = def.rows
+	base_hp = def.base_hp
+	essence = def.start_essence
+	_wave_director.setup(def.waves)
+	_path_cells.assign(def.path)
 	_path_cell_set.clear()
 	for c: Vector2i in _path_cells:
 		_path_cell_set[c] = true
@@ -124,19 +124,19 @@ func get_path_cells() -> Array[Vector2i]:
 
 ## Per-cell color overrides keyed "x,y" → Color.
 func cell_colors() -> Dictionary:
-	return level.get("cell_colors", {})
+	return map_def.cell_colors if map_def != null else {}
 
 ## Per-cell texture overrides keyed "x,y" → res:// path String.
 func cell_textures() -> Dictionary:
-	return level.get("cell_textures", {})
+	return map_def.cell_textures if map_def != null else {}
 
 ## Map-wide default path color (alpha 0 = use TDPalette.PATH).
 func map_path_color() -> Color:
-	return level.get("path_color", Color(0, 0, 0, 0))
+	return map_def.path_color if map_def != null else Color(0, 0, 0, 0)
 
 ## Map-wide default tower/build color (alpha 0 = use TDPalette.BUILD).
 func map_tower_color() -> Color:
-	return level.get("tower_color", Color(0, 0, 0, 0))
+	return map_def.tower_color if map_def != null else Color(0, 0, 0, 0)
 
 # ---------------------------------------------------------------------------
 # Waves
@@ -408,7 +408,7 @@ func _add_essence(amount: int) -> void:
 func compute_stars() -> int:
 	if not won:
 		return 0
-	var max_hp: int = int(level.get("base_hp", 20))
+	var max_hp: int = map_def.base_hp if map_def != null else 20
 	if base_hp >= max_hp:
 		return 3
 	if base_hp * 2 >= max_hp:

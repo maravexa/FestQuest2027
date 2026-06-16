@@ -1,12 +1,16 @@
-## TDLevelLibrary — the IconsTD campaign levels, defined in code.
+## TDLevelLibrary — the IconsTD campaign levels.
 ##
-## Levels are authored as plain Dictionaries here rather than .tres so the bootstrap
-## stays self-contained and easy to hand-verify without the Godot editor. Each level
-## references enemy *rarity tiers*, not specific card_ids — TDEngine resolves the actual
-## S25 creature CardDefinitions from CardDatabase at runtime, so the wave tables never
-## drift against card-file renames. (Migrate to .tres later if desired.)
+## The runtime representation is TDMapDef: get_levels() / get_level() hand the engine, menus, and
+## editor a typed TDMapDef, and an authored icons_td/data/maps/<id>.tres override wins per id — so a
+## modder authors one typed resource and there is no parallel level Dictionary to keep in sync.
 ##
-## Level dictionary schema:
+## The built-in defaults are still authored here as plain Dictionaries (self-contained, easy to
+## hand-verify without the editor) and converted to TDMapDef once at load via _level_to_def. Each
+## level references enemy *rarity tiers*, not specific card_ids — TDEngine resolves the actual S25
+## creature CardDefinitions from CardDatabase at runtime, so the wave tables never drift against
+## card-file renames.
+##
+## Code-default level dictionary schema (mirrors the TDMapDef fields):
 ##   id            : StringName   — stable level id (save key)
 ##   display_name  : String
 ##   tier          : Constants.Rarity — bounty-poster colour + campaign gating order
@@ -29,21 +33,23 @@ extends RefCounted
 ## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
 const DATA_MAPS: String = "res://icons_td/data/maps/"
 
-# Session cache: the active levels (authored .tres overrides merged over the code defaults).
-static var _cache: Array[Dictionary] = []
+# Session cache: the active levels as TDMapDefs (authored .tres overrides merged over the code
+# defaults). TDMapDef is the single runtime representation — the engine, menus, and editor all
+# consume it, so there is no parallel level Dictionary to keep in sync.
+static var _cache: Array[TDMapDef] = []
 static var _loaded: bool = false
 
-## Returns every campaign level in display/gating order (authored override .tres wins per id).
-static func get_levels() -> Array[Dictionary]:
+## Returns every campaign level (as TDMapDef) in display/gating order (authored .tres wins per id).
+static func get_levels() -> Array[TDMapDef]:
 	_ensure_loaded()
 	return _cache
 
-## Returns one level by id, or an empty Dictionary if unknown.
-static func get_level(level_id: StringName) -> Dictionary:
-	for lvl: Dictionary in get_levels():
-		if lvl["id"] == level_id:
+## Returns one level by id as a TDMapDef, or null if unknown.
+static func get_level(level_id: StringName) -> TDMapDef:
+	for lvl: TDMapDef in get_levels():
+		if lvl.id == level_id:
 			return lvl
-	return {}
+	return null
 
 ## The code-defined default levels (the bootstrap source of truth; a icons_td/data/maps/<id>.tres
 ## overrides one of these — see _ensure_loaded).
@@ -56,7 +62,8 @@ static func _default_levels() -> Array[Dictionary]:
 		_level_five(),
 	]
 
-## Build the level cache: for each default level, prefer an authored TDMapDef .tres when present.
+## Build the level cache: for each default level, prefer an authored TDMapDef .tres when present,
+## else convert the code-default Dictionary into a TDMapDef once.
 static func _ensure_loaded() -> void:
 	if _loaded:
 		return
@@ -67,9 +74,9 @@ static func _ensure_loaded() -> void:
 		if ResourceLoader.exists(path):
 			var def: TDMapDef = ResourceLoader.load(path, "TDMapDef") as TDMapDef
 			if def != null:
-				_cache.append(_def_to_level(def))
+				_cache.append(def)
 				continue
-		_cache.append(d)
+		_cache.append(_level_to_def(d))
 
 ## Drop the cache and re-load (call after the Map Editor saves a .tres so changes go live).
 static func reload() -> void:
@@ -94,30 +101,6 @@ static func get_map_def(level_id: StringName) -> TDMapDef:
 			return _level_to_def(d)
 	return null
 
-## TDMapDef → the runtime level Dictionary the engine/field consume.
-static func _def_to_level(def: TDMapDef) -> Dictionary:
-	var p: Array[Vector2i] = []
-	p.assign(def.path)
-	var out: Dictionary = {
-		"id": def.id,
-		"display_name": def.display_name,
-		"tier": def.tier,
-		"cols": def.cols,
-		"rows": def.rows,
-		"path": p,
-		"base_hp": def.base_hp,
-		"start_essence": def.start_essence,
-		"waves": def.waves,
-	}
-	if not def.cell_colors.is_empty():
-		out["cell_colors"] = def.cell_colors
-	if not def.cell_textures.is_empty():
-		out["cell_textures"] = def.cell_textures
-	if def.path_color.a > 0.0:
-		out["path_color"] = def.path_color
-	if def.tower_color.a > 0.0:
-		out["tower_color"] = def.tower_color
-	return out
 
 ## The runtime level Dictionary → a TDMapDef (for seeding the editor from a code default).
 static func _level_to_def(d: Dictionary) -> TDMapDef:

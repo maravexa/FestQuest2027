@@ -10,7 +10,19 @@ path against waves of S25 creatures. Scoped to **Season 25** for now (S26/S27 ig
   the `IMiniGame` implementation). Registered at runtime via
   `core/plugin_loader.gd::_FIRST_PARTY_PLUGINS` (id `&"icons_td"`), so it appears in the
   CyberGIRL MiniGames panel exactly like Icons & Minions.
-- `icons_td/scripts/`, `icons_td/scenes/` — all menus, the engine, and the gameplay.
+- `icons_td/scripts/`, `icons_td/scenes/` — all menus, the engine, and the gameplay, grouped by
+  concern (mirroring Empire Icon's taxonomy):
+  - `sim/` — the pure simulation: `td_engine.gd` (orchestrator), `td_tower.gd`, `td_enemy.gd`,
+    `td_wave_director.gd` (wave queue + spawn cadence), `td_enemy_pool.gd` (S25 creature resolution).
+  - `render/` — `td_field.gd` (the play surface: drives the sim, draws the board, dispatches input)
+    and `td_creep_portrait.gd` (card-art-clipped-to-a-circle draw via `ArtFocus.crop_rect`).
+  - `input/` — `td_preview_controller.gd` (the hover/click info-popup lifecycle).
+  - `ui/` — the menu controllers, the battle HUD (`td_battle_controller.gd`) and its widgets
+    (`td_tower_palette.gd`, `td_result_overlay.gd`), the info popup (`td_preview_popup.gd`), and the
+    Map Editor (`td_map_editor.gd`, `td_map_grid.gd`, `td_map_tools_panel.gd`).
+  - `data/` — `td_level_library.gd` (the campaign levels). `util/` — `td_palette.gd` (shared in-world
+    colors), `td_format.gd` (stars + enum labels), `td_path_tracer.gd` (cell-set → ordered lane).
+  - Tuning lives in `autoloads/constants/tower_defense_constants.gd` (the Constants facade, `Constants.TD_*`).
 - `icons_td/scripts/icons_td_save_manager.gd` — the `IconsTDSaveManager` autoload (tower deck
   + level-clear progress). Serialized through the plugin save pipeline
   (`IconsTDEntry.extract_save/load_save` → `SaveOrchestrator`), so SaveManager needs no edits.
@@ -111,12 +123,13 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
 
 ## Levels (`td_level_library.gd`)
 
-Levels are code-defined Dictionaries (serpentine paths, wave tables by rarity tier). They are now
-**`.tres`-backed with a code fallback** (mirrors Empire Icon's `EILibrary`): `get_levels()` loads an
-authored `TDMapDef` override from `icons_td/data/maps/<id>.tres` when present, else the renamed code
-builders (`_default_levels`), and caches the result; `reload()` refreshes it after a save. Five levels
-ship, one per campaign tier (Common → Exotic). The runtime currency is still the level Dictionary —
-`_def_to_level` / `_level_to_def` convert between it and `TDMapDef` (`icons_td/types/td_map_def.gd`).
+**`TDMapDef` is the single runtime representation** (`icons_td/types/td_map_def.gd`): `get_levels()` /
+`get_level()` hand the engine, menus, and editor a typed `TDMapDef`, so a modder authors one typed
+`.tres` and there is no parallel level Dictionary to keep in sync. `get_levels()` loads an authored
+`TDMapDef` override from `icons_td/data/maps/<id>.tres` when present, else converts a code-default
+builder Dictionary once via `_level_to_def`, and caches the result; `reload()` refreshes it after a
+save. The built-in defaults are still authored as plain Dictionaries (serpentine paths, wave tables by
+rarity tier) for easy hand-verification. Five levels ship, one per campaign tier (Common → Exotic).
 
 Two optional per-cell styling channels were added to the level Dictionary (and `TDMapDef`):
 `cell_colors` and `cell_textures`, each keyed `"x,y"`, plus map-wide `path_color` / `tower_color`
@@ -154,7 +167,9 @@ Close button (the host owns the chrome) and fills the tab. Its **Save to Core** 
 
 ## Not yet done / follow-ups
 
-- Levels as `.tres` resources; TD tuning constants could move into the (currently empty)
-  `autoloads/constants/tower_defense_constants.gd` via the Constants facade.
+- The grid/coordinate math still lives on `TDEngine` (it's woven into the engine's owned layout state
+  and `TDField`'s spatial reads); a `TDGrid` extraction is a candidate once that coupling is worth
+  unpicking. A typed `TDWaveDef` could replace the wave `Dictionary` entries inside `TDMapDef`.
+- `TDResultOverlay` is a candidate to promote to a shared end-of-match overlay across the mini-games.
 - Doubloon rewards on clear, achievements, richer enemy variety/abilities (auras, healers),
   tower upgrades, and a proper art pass.

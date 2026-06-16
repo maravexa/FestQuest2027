@@ -60,9 +60,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	_populate_maps()
-	var levels: Array[Dictionary] = TDLevelLibrary.get_levels()
+	var levels: Array[TDMapDef] = TDLevelLibrary.get_levels()
 	if not levels.is_empty():
-		_load_map(levels[0]["id"])
+		_load_map(levels[0].id)
 
 
 # ---------------------------------------------------------------------------
@@ -187,9 +187,9 @@ func _on_name_changed(text: String) -> void:
 
 func _populate_maps() -> void:
 	_map_opt.clear()
-	for lvl: Dictionary in TDLevelLibrary.get_levels():
-		_map_opt.add_item(String(lvl.get("display_name", "Map")))
-		_map_opt.set_item_metadata(_map_opt.item_count - 1, lvl["id"])
+	for lvl: TDMapDef in TDLevelLibrary.get_levels():
+		_map_opt.add_item(lvl.display_name)
+		_map_opt.set_item_metadata(_map_opt.item_count - 1, lvl.id)
 
 
 func _on_map_selected(idx: int) -> void:

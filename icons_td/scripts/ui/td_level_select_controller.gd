@@ -84,11 +84,11 @@ func _populate() -> void:
 	if _list == null:
 		return
 	ListBuilder.clear_children(_list)
-	for lvl: Dictionary in TDLevelLibrary.get_levels():
-		var level_id: StringName = lvl["id"]
+	for lvl: TDMapDef in TDLevelLibrary.get_levels():
+		var level_id: StringName = lvl.id
 		var stars: int = IconsTDSaveManager.get_stars(level_id)
 		var star_str: String = TDFormat.stars_text(stars) if stars > 0 else ""
-		var label: String = "%s   %s" % [str(lvl.get("display_name", "Level")), star_str]
+		var label: String = "%s   %s" % [lvl.display_name, star_str]
 		var btn: Button = Button.new()
 		btn.text = label
 		MenuStyle.style_menu_button(btn, 28, 400, 72)

@@ -73,17 +73,17 @@ func _populate() -> void:
 	if _poster_row == null:
 		return
 	ListBuilder.clear_children(_poster_row)
-	var levels: Array[Dictionary] = TDLevelLibrary.get_levels()
+	var levels: Array[TDMapDef] = TDLevelLibrary.get_levels()
 	var prev_cleared: bool = true  # first level is always unlocked
-	for lvl: Dictionary in levels:
+	for lvl: TDMapDef in levels:
 		var unlocked: bool = prev_cleared
 		_poster_row.add_child(_make_poster(lvl, unlocked))
-		prev_cleared = IconsTDSaveManager.is_cleared(lvl["id"])
+		prev_cleared = IconsTDSaveManager.is_cleared(lvl.id)
 
-func _make_poster(level: Dictionary, unlocked: bool) -> Control:
-	var tier: int = int(level.get("tier", Constants.Rarity.COMMON))
+func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
+	var tier: int = level.tier
 	var tier_color: Color = Constants.RARITY_COLORS.get(tier, Color("#CD7F32"))
-	var level_id: StringName = level["id"]
+	var level_id: StringName = level.id
 
 	var poster: PanelContainer = PanelContainer.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -111,7 +111,7 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 	box.add_child(tier_label)
 
 	var name_label: Label = Label.new()
-	name_label.text = str(level.get("display_name", "Level"))
+	name_label.text = level.display_name
 	name_label.add_theme_font_size_override("font_size", 30)
 	name_label.add_theme_color_override("font_color", Color.WHITE if unlocked else Color(0.5, 0.5, 0.55))
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -119,7 +119,7 @@ func _make_poster(level: Dictionary, unlocked: bool) -> Control:
 	box.add_child(name_label)
 
 	var info: Label = Label.new()
-	info.text = "%d waves" % int((level.get("waves", []) as Array).size())
+	info.text = "%d waves" % level.waves.size()
 	info.add_theme_font_size_override("font_size", 20)
 	info.add_theme_color_override("font_color", Color(0.7, 0.7, 0.78))
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
