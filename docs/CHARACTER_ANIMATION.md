@@ -132,7 +132,8 @@ The **Character Creator** preview also gets an animator (it instances bodies thr
 so the (now manually rotated, Q/E) preview shows each character **idling**, not frozen in rest pose.
 It keeps the returned `HumanoidAnimator` and feeds its left-panel **"Animation" dropdown** from
 `get_player().get_animation_list()`, playing the picked clip with `play_named` (one-shots re-issued on
-`animation_finished` so they loop for study) — see `docs/FESTQUEST_2027.md` → "Character selection".
+`animation_finished` so they loop for study). **PageUp / PageDown step that dropdown** (wrapping) so you
+can flip through the rig's clips without opening it — see `docs/FESTQUEST_2027.md` → "Character selection".
 
 ---
 
@@ -254,8 +255,10 @@ is available — so if the Character Creator's gaze reads slightly off, that for
    solved**: each mount cancels its bone's rest orientation **and** spins 180° about Y so gear authored
    front-toward-(-Z) faces the model's actual **+Z** front (the shared character art faces +Z — the
    overworld controller, the horse mount and the 3D previews all use that heading) — helmet faces
-   front, quiver on the back, amulet at the neck, on any rig. Remaining tune is the per-item grip
-   **position/scale** (e.g. seating a held weapon into the palm), still conservative values.
+   front, quiver on the back, amulet at the neck, on any rig. Per-item grip overrides live on the
+   `EquipmentData` entry (`model_pos` / `model_rot`): e.g. Mara's amulet carries a `model_rot` of 180°
+   about Y so the pendant hangs at the **front** of the neck rather than the back. Remaining tune is the
+   per-item grip **position/scale** (e.g. seating a held weapon into the palm), still conservative values.
 4. **IK tuning** — enable + tune look limits / knee poles / foot offset in-editor.
 5. **Duplicate model** — the roster's `Animated Woman.glb` and `Animated Woman-nIItLV9nxS.glb` are
    the same character; swap one for a distinct model when available.
@@ -263,6 +266,13 @@ is available — so if the Character Creator's gaze reads slightly off, that for
    shade the base texture, not brighten it. Wide recolours want a texture-set swap (the pack ships a
    second `T_Hair_*` set and a `T_Superhero_*_Dark` skin). Tune the palettes + hair grip offset in an
    editor pass.
+7. **Worn-outfit cloth fit** — the base Universal Base body is marginally larger than the fitted skinned
+   outfits (measured ~3 mm at the chest), so the torso skin used to poke through the cloth. On attach,
+   `PlayerAvatar` inflates each outfit's CLOTH surfaces outward along their normals by `OUTFIT_GROW`
+   (a per-surface `grow` override, leaving the outfit's own bare-skin `MI_Regular_*` surfaces untouched
+   so the fingers don't balloon) so the clothing covers the body. Growing the *body* inward instead was
+   rejected: the eyes/eyebrows are separate meshes that wouldn't shrink with it. `OUTFIT_GROW` is a
+   tunable starting value pending an in-editor confirm; minor bare-hand fingertip clipping can remain.
 
 ## 10. Verification (no Godot binary here — review by hand, then test in-editor)
 
@@ -276,10 +286,11 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
   stops), and **left-drag turns the head to look around** (eases back to a level gaze on release).
   (Inventory loadout preview: same Q/E manual rotation + scroll-zoom when hovering it.)
 - [ ] Left-panel **Animation dropdown** lists the rig's clips; picking one plays it on the preview
-  (and one-shots loop). Right-panel **Appearance / Clothing** tabs switch cleanly.
+  (and one-shots loop); **PageUp / PageDown step the dropdown** and play the clip without opening it.
+  Right-panel **Appearance / Clothing** tabs switch cleanly.
 - [ ] Equip each piece on a Universal Base character → sword/bow at the right hand, shield at the
-  left, helmet facing front, armor on the chest, Mara's amulet at the neck, quiver on the back
-  (orientation correct; fine-tune grip position/scale only).
+  left, helmet facing front, armor on the chest, **Mara's amulet at the FRONT of the neck** (pendant
+  forward, not behind), quiver on the back (orientation correct; fine-tune grip position/scale only).
 - [ ] Assign a humanoid `.glb` to a card's `model_scene`, spawn it in Empire Icon → it walks/attacks.
 - [ ] Drop `extra_animations.glb` in `animations/` → jump/fall/crouch/swim light up automatically.
 - [ ] Character Creator (Hero/Heroine): cycle Hair / Eyebrows → the mesh attaches at the head and
@@ -288,7 +299,9 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Open a colour axis's **picker swatch**, type a **hex code** (or drag) → the surface retints live
   to that exact colour; stepping ◀ / ▶ back to a preset clears the custom override.
 - [ ] **Clothing tab**: equip each slot's pieces → they show worn on the live preview (rigid gear on
-  its bone mount, skinned outfits deforming with the body); "None" clears the slot.
+  its bone mount, skinned outfits deforming with the body); "None" clears the slot. The skinned
+  outfit's cloth fully covers the torso — the base body skin does **not** poke through the chest
+  (`OUTFIT_GROW`); confirm the inflated cloth doesn't read too puffy and tune the constant if so.
 - [ ] Select, return to overworld → the live player shows the same hair + colours (incl. a custom hex)
   **and** the chosen worn loadout; equip a helmet → it sits over the hair without removing it. Re-open
   the inventory preview → same look.

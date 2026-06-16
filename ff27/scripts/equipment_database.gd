@@ -39,7 +39,7 @@ const EQUIPMENT: Dictionary = {
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.1, -0.05)},
 	"helmet":        {"slot": Slot.HELMET,  "attach": &"Head"},
 	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest",     "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 0.9},
-	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0)},
+	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 
 	# --- Modular fantasy outfits (full-body SKINNED clothing) ------------------------------------
@@ -49,8 +49,10 @@ const EQUIPMENT: Dictionary = {
 	# deform with it (PlayerAvatar routes `skinned` entries through HumanoidCosmetics, exactly like
 	# hair). They are authored to the Universal Base Character (UE-Mannequin) rig the playable
 	# characters and hair cosmetics share, so they fit those characters; on an unrigged placeholder
-	# body they simply don't show (fallback-safe). The clothing layers over the base body — minor
-	# limb/hand clipping is expected pending a per-rig tune (same caveat as the grip offsets above).
+	# body they simply don't show (fallback-safe). The clothing layers over the base body, which is
+	# marginally larger and otherwise pokes through the torso — so PlayerAvatar inflates the cloth
+	# slightly outward on attach (OUTFIT_GROW) to cover it; minor bare-hand clipping at the fingertips
+	# can remain pending a per-rig tune (same caveat as the grip offsets above).
 	"outfit_peasant_m": {"slot": Slot.ARMOR, "skinned": true, "parts": [
 		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Body.gltf",
 		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Arms.gltf",
