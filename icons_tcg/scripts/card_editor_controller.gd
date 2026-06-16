@@ -30,9 +30,12 @@ const TOP_BAR_CLEARANCE: float = 150.0
 var _preview_definition: CardDefinition
 var _preview_instance: TCGCardInstance
 
-# -- Top controls row (card picker + name + actions) --
-var _top_controls: VBoxContainer
-var _card_picker: OptionButton
+# -- Right-panel top bar (Load card + Card3D) --
+var _load_card_btn: MenuButton        # green "Load card" — opens the card-picker popup
+var _card_menu: PopupMenu             # the card picker, hosted by _load_card_btn
+var _card3d_btn: Button               # "Card3D" — switches the edit panel to the 3D-object editor
+
+# -- Right-panel bottom action bar (the former top-bar actions) --
 var _save_core_btn: Button
 var _save_btn: Button
 var _reload_button: Button
@@ -41,16 +44,56 @@ var _new_btn: Button
 var _delete_btn: Button
 var _save_status_label: Label
 
-# -- Main content columns --
-var _main_content: HBoxContainer
-var _art_column: VBoxContainer        # left — art selector
-var _preview_column: VBoxContainer    # center — big card-detail preview
-var _editor_scroll: ScrollContainer   # right — editor form (scrollable)
-var _editor_form: VBoxContainer
+# -- Two-panel layout --
+var _main_content: HBoxContainer        # left preview panel | right editor panel
+var _preview_host: AspectRatioContainer # left — full-height card-detail preview at the card aspect
+var _editor_panel: VBoxContainer        # right — top bar / live edit container / action bar
+var _edit_host: Control                 # right — the swappable "live edit container"
+var _art_column: VBoxContainer          # art-mode content (crop framing + art grid)
+
+# -- The live edit container's mode panels (one visible at a time, driven by clicks on the preview) --
+## Clicking a region of the card-detail preview swaps which of these is shown: the card art → ART
+## (crop framing + art grid), the stats bar / name line → IDENTITY (base stats + identity), the
+## ATK/DEF cells → ABILITIES, the class cell → CLASS (class ability + flavor). The Card3D button →
+## CARD3D (the 3D-object preview + picker). Building them all once and toggling visibility keeps every
+## form-widget reference alive, so the whole load / apply / save pipeline is unchanged.
+enum EditMode { IDENTITY, ABILITIES, CLASS, ART, CARD3D }
+var _edit_mode: int = EditMode.IDENTITY
+var _mode_identity: ScrollContainer
+var _mode_abilities: ScrollContainer
+var _mode_class: ScrollContainer
+var _mode_card3d: VBoxContainer
 
 ## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
 ## pinned at the bottom so it matches the other card-tooling screens.
 var _nav_bar: EditorNavBar
+
+# -- Card3D (3D-object editor) state --
+## A small orbit/turntable SubViewport that renders the card's 3D model (UnitModelFactory output —
+## the same Empire Icon units use), plus a "Select Object" picker that maps a GLB onto the card's
+## model_scene. Mirrors the Empire Icon Faction Editor's 3D preview feel.
+var _v3d_viewport: SubViewport = null
+var _v3d_cam: Camera3D = null
+var _v3d_model_root: Node3D = null
+var _v3d_model: Node3D = null
+var _v3d_object_label: Label = null
+var _card3d_menu: PopupMenu = null
+## Index-parallel to _card3d_menu's items: each entry is {"kind": "default"/"none"/"glb", "path": …}.
+var _card3d_entries: Array[Dictionary] = []
+var _v3d_yaw: float = 0.6
+var _v3d_pitch: float = -0.32
+var _v3d_distance: float = 4.0
+var _v3d_dist_min: float = 0.5
+var _v3d_dist_max: float = 40.0
+var _v3d_focus: Vector3 = Vector3.ZERO
+var _v3d_turntable: bool = true
+## Orbit / zoom / pan tuning (mirrors the shared Object Editor + EI faction editor viewer feel).
+const V3D_ORBIT_SENS: float = 0.01
+const V3D_ZOOM_STEP: float = 0.9
+const V3D_PAN_SENS: float = 0.0016
+const V3D_PITCH_MIN: float = -1.4
+const V3D_PITCH_MAX: float = 1.4
+const V3D_TURNTABLE_SPEED: float = 0.35
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -170,18 +213,19 @@ func _ready() -> void:
 	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
 	_reload_button.pressed.connect(_on_reload_pressed)
 	_clear_button.pressed.connect(_on_clear_pressed)
-	_card_picker.item_selected.connect(_on_card_chosen)
+	_card_menu.index_pressed.connect(_on_card_chosen)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
-	_build_editor_form()
+	_build_edit_modes()
 	_setup_previews()
 	_setup_art_tabs()
-	_populate_core_art(true)  # auto-select the first art so the crop-framing panel starts visible
+	_populate_core_art(true)  # auto-select the first art so the crop-framing panel has something to show
 	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
-	# Size the form text to the column's first laid-out width (resized keeps it proportional after).
+	_show_edit_mode(EditMode.IDENTITY)  # land on base stats + identity by default
+	# Size the form text to the edit container's first laid-out width (resized keeps it proportional).
 	_apply_responsive_fonts.call_deferred()
 	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
 	if preselect_card_id != &"":
@@ -213,7 +257,8 @@ func _build_layout() -> void:
 	root_vbox.add_theme_constant_override("separation", 8)
 	frame.add_child(root_vbox)
 
-	_setup_top_panel(root_vbox)
+	# Two panels (left preview | right editor) fill the body; the action buttons + card picker that
+	# used to sit in a top strip now live inside the right editor panel (top bar + bottom bar).
 	_setup_main_content(root_vbox)
 	_setup_bottom_bar(root_vbox)
 
@@ -226,123 +271,165 @@ func _build_layout() -> void:
 		profile_bar.shop_navigation_enabled = false
 		add_child(profile_bar)
 
-## Full-width strip above the columns: the card-controls row (picker + name + actions) and a
-## transient save-status line beneath it.
-func _setup_top_panel(parent: VBoxContainer) -> void:
-	_top_controls = VBoxContainer.new()
-	_top_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_controls.add_theme_constant_override("separation", 6)
+## Right-panel TOP bar: the green "Load card" button (its popup IS the card picker) and the small
+## "Card3D" button (switches the live edit container to the 3D-object editor). The card name moved
+## into the IDENTITY edit panel — it is part of the "card identity settings" surfaced by clicking the
+## card name / stats on the preview.
+func _setup_editor_top_bar(parent: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
 
-	# The card picker, name field, and all the load/save actions live in one row — mirroring the
-	# Deck Editor's deck-controls row, mapped to cards.
-	var controls_row := HBoxContainer.new()
-	controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	controls_row.add_theme_constant_override("separation", 8)
+	# Load card — a MenuButton whose popup is the card picker. Its label stays a fixed green
+	# "Load card" (it never reflects a selection), so it always reads as the load action.
+	_load_card_btn = MenuButton.new()
+	_load_card_btn.text = "Load card"
+	_load_card_btn.flat = false
+	MenuStyle.style_menu_button(_load_card_btn, 16, 0, 40)
+	# style_menu_button sets SHRINK_CENTER + min size; set EXPAND_FILL after so the button fills the row.
+	_load_card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_load_card_btn.add_theme_color_override(state, Color("#3FBF3F"))
+	_card_menu = _load_card_btn.get_popup()
+	row.add_child(_load_card_btn)
 
-	# Card picker: choosing an entry loads that card (custom or shipped) into the editor.
-	_card_picker = OptionButton.new()
-	_card_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_picker.add_theme_font_size_override("font_size", 14)
-	controls_row.add_child(_card_picker)
+	# Card3D — opens the 3D-object editor in the live edit container.
+	_card3d_btn = Button.new()
+	_card3d_btn.text = "Card3D"
+	_card3d_btn.tooltip_text = "Edit the 3D object mapped to this card (used by Empire Icon and other 3D layers)."
+	MenuStyle.style_menu_button(_card3d_btn, 15, 0, 40)
+	_card3d_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.CARD3D))
+	row.add_child(_card3d_btn)
 
-	_name_input = LineEdit.new()
-	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_input.placeholder_text = "Card name"
-	_name_input.text = "New Card"
-	_name_input.select_all_on_focus = true
-	_name_input.add_theme_font_size_override("font_size", 14)
-	_name_input.text_changed.connect(func(text: String) -> void:
-		_preview_definition.card_name = text
-		_refresh_all_previews())
-	controls_row.add_child(_name_input)
+	parent.add_child(row)
 
-	# Save to Core writes the card back to the shipped .tres (the "save to .tres" action, mapped to
-	# cards) — green = commits to disk. Save Mod saves a per-profile custom card.
+## Right-panel BOTTOM bar: every former top-strip action (Save to Core, Save Mod, Reload, Clear All,
+## + New, Delete) in a wrapping button bar, with the transient save-status line beneath it.
+func _setup_action_bar(parent: VBoxContainer) -> void:
+	var bar := VBoxContainer.new()
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_theme_constant_override("separation", 6)
+
+	# A FlowContainer so the six actions wrap onto a second line when the panel is narrow rather than
+	# clipping off its right edge.
+	var actions := FlowContainer.new()
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_theme_constant_override("h_separation", 8)
+	actions.add_theme_constant_override("v_separation", 6)
+
+	# Save to Core writes the card back to the shipped .tres — green = commits to disk. Save Mod saves
+	# a per-profile custom card.
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
 	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
 	_apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
-	controls_row.add_child(_save_core_btn)
+	actions.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
 	_save_btn.text = "Save Mod"
 	MenuStyle.style_menu_button(_save_btn, 15, 0, 40)
-	controls_row.add_child(_save_btn)
+	actions.add_child(_save_btn)
 
 	_reload_button = Button.new()
 	_reload_button.text = "Reload"
 	_reload_button.tooltip_text = "Reload the loaded card from disk, discarding unsaved edits."
 	MenuStyle.style_menu_button(_reload_button, 15, 0, 40)
-	controls_row.add_child(_reload_button)
+	actions.add_child(_reload_button)
 
 	_clear_button = Button.new()
 	_clear_button.text = "Clear All"
 	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
 	# Clear All blanks every field — color it red so it reads as destructive.
 	_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
-	controls_row.add_child(_clear_button)
+	actions.add_child(_clear_button)
 
 	_new_btn = Button.new()
 	_new_btn.text = "+ New"
 	MenuStyle.style_menu_button(_new_btn, 15, 0, 40)
-	controls_row.add_child(_new_btn)
+	actions.add_child(_new_btn)
 
 	_delete_btn = Button.new()
 	_delete_btn.text = "Delete"
 	MenuStyle.style_menu_button(_delete_btn, 15, 0, 40)
 	# Delete removes the custom card — color it red so it reads as destructive.
 	_apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
-	controls_row.add_child(_delete_btn)
+	actions.add_child(_delete_btn)
 
-	_top_controls.add_child(controls_row)
+	bar.add_child(actions)
 
-	# Transient save feedback below the row.
+	# Transient save feedback below the actions.
 	_save_status_label = Label.new()
 	_save_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_save_status_label.add_theme_font_size_override("font_size", 12)
 	_save_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_save_status_label.clip_text = true
-	_top_controls.add_child(_save_status_label)
+	_save_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bar.add_child(_save_status_label)
 
-	parent.add_child(_top_controls)
+	parent.add_child(bar)
 
+## The body: a left preview panel and a right editor panel. The LEFT panel is the full card-detail
+## preview — it fills the body's full height and is only as wide as a 5:7 card needs at that height
+## (the row's remaining width goes to the editor). The RIGHT panel stacks the top bar (Load card +
+## Card3D), the swappable live edit container, and the bottom action bar.
 func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
 	_main_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_main_content.add_theme_constant_override("separation", 8)
+	_main_content.add_theme_constant_override("separation", 12)
 	parent.add_child(_main_content)
 
-	# Strict split: each column lives inside a plain Control wrapper. A plain Control reports its own
-	# custom_minimum_size (zero here) as its minimum, ignoring its descendants — so the HBoxContainer
-	# never sees a column's content minimum width and can only split the row by the stretch ratios.
-	# The wrappers clip, and each column's content is anchored to fill its wrapper, so content is
-	# forced into its share and scales/clips to fit rather than pushing the ratios around.
-	# Ratios 1.3 : 1.7 : 2.0 ≈ 26 / 34 / 40: the art column is widened a touch and the centre preview
-	# narrowed to match — the centre card detail keeps a fixed 5:7 portrait, so a wider centre column
-	# only added black bars beside it; trimming it closes the gap and feeds the extra width to the art.
-	_setup_art_column(_make_column_wrapper(1.3))
-	_setup_preview_column(_make_column_wrapper(1.7))
-	_setup_form_column(_make_column_wrapper(2.0))
+	# LEFT — the card-detail preview at the standard 5:7 portrait aspect. SHRINK horizontally so it
+	# takes only the width its full height implies (set in _resize_preview_host); the editor panel
+	# claims the remainder. The CardDetailCreaturePanel is added into it by _setup_previews().
+	_preview_host = AspectRatioContainer.new()
+	_preview_host.ratio = 5.0 / 7.0
+	_preview_host.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_preview_host.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_preview_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview_host.resized.connect(_resize_preview_host)
+	_main_content.add_child(_preview_host)
 
-## Builds one strict-ratio column slot: a plain Control (not a Container) so its minimum size is
-## just its own custom_minimum_size (zero), keeping the HBoxContainer's split governed purely by the
-## stretch ratio regardless of how wide the column's content wants to be. clip_contents keeps any
-## overflow inside the slot. The column's root is anchored full-rect inside this wrapper by its setup.
-func _make_column_wrapper(ratio: float) -> Control:
-	var wrapper := Control.new()
-	wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	wrapper.size_flags_stretch_ratio = ratio
-	wrapper.custom_minimum_size = Vector2.ZERO
-	wrapper.clip_contents = true
-	_main_content.add_child(wrapper)
-	return wrapper
+	# RIGHT — the editor panel (top bar / live edit container / action bar).
+	_setup_editor_panel(_main_content)
 
-## Far-left column: the card-art tools, split into two stacked, bordered sub-panels — the Crop
-## Framing editor (focal point + zoom) on top and the card-art selection grid below. Keeping them
-## in separate panels stops the focus editor from overlaying (and being clipped against) the art
-## grid when a card is picked: each sub-panel owns a bounded region and scrolls its own overflow.
+## Keeps the left preview panel exactly as wide as a 5:7 card at the current body height, so it grabs
+## no more of the row than the card needs (the editor takes the rest). Driven by the host's resized
+## signal; guarded so the custom_minimum_size write it triggers settles instead of looping.
+func _resize_preview_host() -> void:
+	if _preview_host == null:
+		return
+	var want: float = floorf(_preview_host.size.y * (5.0 / 7.0))
+	if want > 0.0 and absf(_preview_host.custom_minimum_size.x - want) > 1.0:
+		_preview_host.custom_minimum_size.x = want
+
+## RIGHT editor panel: Load card + Card3D across the top, the swappable live edit container in the
+## middle (filling the height), and the action button bar across the bottom.
+func _setup_editor_panel(parent: HBoxContainer) -> void:
+	_editor_panel = VBoxContainer.new()
+	_editor_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_editor_panel.add_theme_constant_override("separation", 8)
+	parent.add_child(_editor_panel)
+
+	_setup_editor_top_bar(_editor_panel)
+
+	# The live edit container: a plain Control the mode panels each anchor full-rect inside (one
+	# visible at a time). clip_contents keeps a tall panel from spilling over the action bar.
+	_edit_host = Control.new()
+	_edit_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_edit_host.clip_contents = true
+	# Re-fit every registered form font whenever the container's width changes (responsive text).
+	_edit_host.resized.connect(_apply_responsive_fonts)
+	_editor_panel.add_child(_edit_host)
+
+	_setup_action_bar(_editor_panel)
+
+## ART mode panel: the card-art tools, split into two stacked, bordered sub-panels — the Crop Framing
+## editor (focal point + zoom) on top and the card-art selection grid below. Anchored full-rect in the
+## live edit container (so it shows when the user clicks the card image). Keeping the two in separate
+## panels stops the focus editor from overlaying (and being clipped against) the art grid: each
+## sub-panel owns a bounded region and scrolls its own overflow.
 func _setup_art_column(parent: Control) -> void:
 	_art_column = VBoxContainer.new()
 	_art_column.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -640,29 +727,6 @@ func _art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
 	focus.zoom = float(json_focus.get("zoom", 1.0))
 	return focus
 
-## Center 40% column: the big card-detail preview filling the whole panel, wrapped in an
-## AspectRatioContainer so it keeps the 5:7 portrait shape while growing as large as it can.
-func _setup_preview_column(parent: Control) -> void:
-	_preview_column = VBoxContainer.new()
-	_preview_column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	parent.add_child(_preview_column)
-
-## Right 40% column: the editor form (every stat / identity / ability input) in a vertical scroll.
-## Horizontal scrolling stays disabled so the form is forced to the column's width and its responsive
-## fonts scale the text down to fit, rather than overflowing into a horizontal scrollbar.
-func _setup_form_column(parent: Control) -> void:
-	_editor_scroll = ScrollContainer.new()
-	_editor_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_editor_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(_editor_scroll)
-
-	_editor_form = VBoxContainer.new()
-	_editor_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Re-fit every registered form font whenever the column's width changes, so the text stays
-	# proportional across resolutions.
-	_editor_form.resized.connect(_apply_responsive_fonts)
-	_editor_scroll.add_child(_editor_form)
-
 ## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
 ## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
 ## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
@@ -721,18 +785,27 @@ func _init_preview_data() -> void:
 	# Abilities will be populated by _apply_all_fields() after the form is built.
 
 func _setup_previews() -> void:
-	# The big card-detail preview occupies the entire center column. Use CardDetailCreaturePanel
-	# directly — no gear column needed in the editor — wrapped in an AspectRatioContainer so it
-	# keeps the standard 5:7 portrait shape (STRETCH_FIT: as large as fits the panel).
+	# The big card-detail preview is the whole LEFT panel. Use CardDetailCreaturePanel directly (no
+	# gear column needed in the editor); _preview_host (an AspectRatioContainer, 5:7 STRETCH_FIT) keeps
+	# it at the standard portrait shape. Interactive mode makes its regions clickable so the live edit
+	# container follows where the user clicks on the card.
 	_card_preview = CardDetailCreaturePanel.new()
+	_preview_host.add_child(_card_preview)
+	_card_preview.set_interactive(true)
+	_card_preview.region_clicked.connect(_on_preview_region_clicked)
 
-	var detail_aspect := AspectRatioContainer.new()
-	detail_aspect.ratio = 5.0 / 7.0  # standard card portrait ratio (width / height)
-	detail_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	detail_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_aspect.add_child(_card_preview)
-	_preview_column.add_child(detail_aspect)
+## Maps a click on a card-detail region to the matching live-edit mode (see EditMode):
+##   art image → ART · stats bar / name line → IDENTITY · ATK/DEF cells → ABILITIES · class cell → CLASS.
+func _on_preview_region_clicked(region: StringName) -> void:
+	match region:
+		&"art":
+			_show_edit_mode(EditMode.ART)
+		&"stats", &"name":
+			_show_edit_mode(EditMode.IDENTITY)
+		&"atk", &"def":
+			_show_edit_mode(EditMode.ABILITIES)
+		&"class":
+			_show_edit_mode(EditMode.CLASS)
 
 # ===========================================================================
 # Preview refresh
@@ -753,12 +826,17 @@ func _refresh_all_previews() -> void:
 	else:
 		CardDatabase._texture_cache.erase(_preview_definition.id)
 
-	# The big center card-detail preview.
+	# The big left card-detail preview.
 	_update_detail_preview()
 
 	# Keep the color-coded dropdowns (guild / rarity / element) in sync with the current values —
 	# covers both live edits and programmatic loads.
 	_refresh_dynamic_colors()
+
+	# Keep the 3D preview in step while it is the visible mode (a load, or a faction / rarity / shape
+	# edit, changes the rendered model). Guarded on visibility so ordinary text edits stay cheap.
+	if _mode_card3d != null and _mode_card3d.visible:
+		_refresh_card3d_preview()
 
 func _update_detail_preview() -> void:
 	if _card_preview == null:
@@ -770,15 +848,299 @@ func _update_detail_preview() -> void:
 # Editor form construction
 # ===========================================================================
 
-func _build_editor_form() -> void:
-	# Order mirrors the detail card preview left-to-right read: stats → identity → abilities → flavor
-	_editor_form.add_child(_build_stats_section())
-	_editor_form.add_child(_build_identity_section())
-	_editor_form.add_child(_build_keywords_display_section())
-	_editor_form.add_child(_build_ability_row())
-	_editor_form.add_child(_build_class_ability_section())
-	_editor_form.add_child(_build_flavor_section())
-	_editor_form.add_theme_constant_override("separation", 16)
+## Builds the five live-edit mode panels into the container and leaves them hidden — _ready() reveals
+## the default via _show_edit_mode(). Each panel reuses the existing section builders, so the whole
+## load / apply / save pipeline (and every widget reference) is unchanged; only WHERE the sections
+## live moved. IDENTITY/ABILITIES/CLASS are vertical scrolls (their forms can be tall); ART and CARD3D
+## fill the bounded container so their grid / 3D viewport size correctly.
+func _build_edit_modes() -> void:
+	# IDENTITY — card name + base stats + identity settings (surfaced by clicking the stats / name).
+	var id_form := _make_scroll_mode()
+	_mode_identity = id_form.get_parent() as ScrollContainer
+	id_form.add_child(_build_name_row())
+	id_form.add_child(_build_stats_section())
+	id_form.add_child(_build_identity_section())
+
+	# ABILITIES — the ATK + DEF stance editors side by side, plus the derived-keywords readout.
+	var atk_form := _make_scroll_mode()
+	_mode_abilities = atk_form.get_parent() as ScrollContainer
+	atk_form.add_child(_build_ability_row())
+	atk_form.add_child(_build_keywords_display_section())
+
+	# CLASS — the class ability + the flavor text.
+	var cls_form := _make_scroll_mode()
+	_mode_class = cls_form.get_parent() as ScrollContainer
+	cls_form.add_child(_build_class_ability_section())
+	cls_form.add_child(_build_flavor_section())
+
+	# ART — the crop-framing editor + the card-art selection grid (the old left art column).
+	_setup_art_column(_edit_host)
+
+	# CARD3D — the 3D-object preview + the Select Object picker.
+	_build_card3d_mode()
+
+	for panel: Control in [_mode_identity, _mode_abilities, _mode_class, _art_column, _mode_card3d]:
+		panel.visible = false
+
+## A live-edit mode panel: a vertical ScrollContainer (h-scroll disabled so responsive fonts shrink the
+## text to width instead of overflowing) anchored full-rect in the container, holding one form VBox
+## child. Returns the form VBox to fill; its parent is the ScrollContainer (the mode panel itself).
+func _make_scroll_mode() -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_edit_host.add_child(scroll)
+	var form := VBoxContainer.new()
+	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form.add_theme_constant_override("separation", 16)
+	scroll.add_child(form)
+	return form
+
+## The card-name row for the IDENTITY panel (the name field used to live in the old top strip). Edits
+## flow straight into the live preview, like every other identity field.
+func _build_name_row() -> HBoxContainer:
+	_name_input = LineEdit.new()
+	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_input.placeholder_text = "Card name"
+	_name_input.text = "New Card"
+	_name_input.select_all_on_focus = true
+	_reg_font(_name_input, 26)
+	_name_input.text_changed.connect(func(text: String) -> void:
+		_preview_definition.card_name = text
+		_refresh_all_previews())
+	return _make_labeled_row("Name:", _name_input)
+
+## Reveals exactly one live-edit mode panel and hides the rest. Entering ART refreshes the crop editor;
+## entering CARD3D (re)builds the 3D preview and runs the turntable; leaving CARD3D parks the viewport
+## so it stops rendering. The turntable only processes while CARD3D is showing.
+func _show_edit_mode(mode: int) -> void:
+	_edit_mode = mode
+	if _mode_identity != null:
+		_mode_identity.visible = mode == EditMode.IDENTITY
+	if _mode_abilities != null:
+		_mode_abilities.visible = mode == EditMode.ABILITIES
+	if _mode_class != null:
+		_mode_class.visible = mode == EditMode.CLASS
+	if _art_column != null:
+		_art_column.visible = mode == EditMode.ART
+	if _mode_card3d != null:
+		_mode_card3d.visible = mode == EditMode.CARD3D
+	if mode == EditMode.ART:
+		_refresh_focus_editor()
+	var in_3d: bool = mode == EditMode.CARD3D
+	if in_3d:
+		_refresh_card3d_preview()
+	if _v3d_viewport != null:
+		_v3d_viewport.render_target_update_mode = \
+			SubViewport.UPDATE_ALWAYS if in_3d else SubViewport.UPDATE_DISABLED
+	_v3d_turntable = in_3d
+	set_process(in_3d)
+
+# ===========================================================================
+# Card3D — the 3D-object editor (preview + Select Object picker)
+# ===========================================================================
+
+## Builds the CARD3D panel: a turntable SubViewport rendering the card's 3D model (UnitModelFactory
+## output — exactly what Empire Icon spawns) over a "Select Object" picker that maps a GLB onto the
+## card's model_scene (or reverts to the procedural primitive). Mirrors the EI Faction Editor viewer.
+func _build_card3d_mode() -> void:
+	_mode_card3d = VBoxContainer.new()
+	_mode_card3d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mode_card3d.add_theme_constant_override("separation", 8)
+	_edit_host.add_child(_mode_card3d)
+
+	_mode_card3d.add_child(_make_section_header("3D Object"))
+
+	# The live 3D preview.
+	var viewer := Panel.new()
+	viewer.custom_minimum_size = Vector2(0, 280)
+	viewer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	viewer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	viewer.clip_contents = true
+	viewer.gui_input.connect(_on_card3d_viewer_input)
+	_mode_card3d.add_child(viewer)
+
+	var svc := SubViewportContainer.new()
+	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	svc.stretch = true
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	viewer.add_child(svc)
+
+	_v3d_viewport = SubViewport.new()
+	_v3d_viewport.own_world_3d = true
+	_v3d_viewport.transparent_bg = false
+	_v3d_viewport.msaa_3d = Viewport.MSAA_2X
+	_v3d_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	svc.add_child(_v3d_viewport)
+	_build_card3d_viewport_scene()
+
+	var hint := Label.new()
+	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
+	hint.add_theme_color_override("font_color", Color(0.55, 0.58, 0.66))
+	_reg_font(hint, 20)
+	_mode_card3d.add_child(hint)
+
+	# The current object caption + the Select Object picker (a MenuButton whose popup lists every GLB).
+	_v3d_object_label = Label.new()
+	_v3d_object_label.add_theme_color_override("font_color", Color(0.78, 0.80, 0.92))
+	_v3d_object_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reg_font(_v3d_object_label, 22)
+	_mode_card3d.add_child(_v3d_object_label)
+
+	var select_btn := MenuButton.new()
+	select_btn.text = "Select Object…"
+	select_btn.flat = false
+	MenuStyle.style_menu_button(select_btn, 16, 0, 40)
+	select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL  # fill, overriding style's SHRINK_CENTER
+	_card3d_menu = select_btn.get_popup()
+	_card3d_menu.index_pressed.connect(_on_card3d_object_chosen)
+	_mode_card3d.add_child(select_btn)
+	_populate_card3d_menu()
+
+## The SubViewport contents: environment, key + fill lights, an orbit camera, and the model root.
+func _build_card3d_viewport_scene() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.10, 0.11, 0.14)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.52, 0.58)
+	env.ambient_light_energy = 1.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_v3d_viewport.add_child(we)
+
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
+	key.light_energy = 1.15
+	_v3d_viewport.add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
+	fill.light_energy = 0.45
+	_v3d_viewport.add_child(fill)
+
+	_v3d_cam = Camera3D.new()
+	_v3d_cam.fov = 45.0
+	_v3d_cam.current = true
+	_v3d_viewport.add_child(_v3d_cam)
+
+	_v3d_model_root = Node3D.new()
+	_v3d_model_root.name = "ModelRoot"
+	_v3d_viewport.add_child(_v3d_model_root)
+	_update_card3d_camera()
+
+## (Re)builds the previewed model from the current card definition and frames the camera on it. Built
+## via UnitModelFactory.build_fresh so faction / rarity / shape changes aren't masked by its cache.
+func _refresh_card3d_preview() -> void:
+	if _v3d_model_root == null:
+		return
+	if _v3d_model != null and is_instance_valid(_v3d_model):
+		_v3d_model.queue_free()
+	_v3d_model = UnitModelFactory.build_fresh(_preview_definition)
+	_v3d_model_root.add_child(_v3d_model)
+	_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
+	_update_card3d_object_label()
+
+## Updates the "current object" caption from the card's model_scene (or the primitive fallback).
+func _update_card3d_object_label() -> void:
+	if _v3d_object_label == null:
+		return
+	if _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
+		_v3d_object_label.text = "Object: %s" % _preview_definition.model_scene.resource_path.get_file()
+	else:
+		var keys: Array = UnitModelFactory.Shape.keys()
+		var shape_name: String = str(keys[clampi(_preview_definition.model_shape, 0, keys.size() - 1)])
+		_v3d_object_label.text = "Object: (default primitive — %s)" % shape_name.capitalize()
+
+## Populates the Select Object popup: a "(Default — primitive)" revert, then every GLB grouped by
+## category. _card3d_entries stays index-parallel (separators carry {"kind":"none"}).
+func _populate_card3d_menu() -> void:
+	if _card3d_menu == null:
+		return
+	_card3d_menu.clear()
+	_card3d_entries.clear()
+	_card3d_menu.add_item("(Default — primitive)")
+	_card3d_entries.append({"kind": "default", "path": ""})
+	var last_cat: String = ""
+	for m: Dictionary in GlbLibrary.scan_models():
+		var cat: String = String(m["category"])
+		if cat != last_cat:
+			_card3d_menu.add_separator(cat)
+			_card3d_entries.append({"kind": "none", "path": ""})
+			last_cat = cat
+		_card3d_menu.add_item("   %s" % String(m["name"]))
+		_card3d_entries.append({"kind": "glb", "path": String(m["path"])})
+
+## Maps the chosen object onto the card: "(Default)" clears model_scene (primitive); a GLB loads as the
+## model_scene PackedScene. Refreshes the 3D preview either way. (Separators no-op.)
+func _on_card3d_object_chosen(index: int) -> void:
+	if index < 0 or index >= _card3d_entries.size():
+		return
+	var entry: Dictionary = _card3d_entries[index]
+	match entry.get("kind", "none"):
+		"default":
+			_preview_definition.model_scene = null
+		"glb":
+			var path: String = entry.get("path", "")
+			if path != "" and ResourceLoader.exists(path):
+				_preview_definition.model_scene = load(path) as PackedScene
+			else:
+				_set_save_status("Could not load 3D object '%s'." % path.get_file(), false)
+				return
+		_:
+			return
+	_refresh_card3d_preview()
+	_set_save_status("Mapped 3D object — Save to Core / Save Mod to persist.", true)
+
+## Frames the orbit camera on a model's bounds (mirrors the EI faction editor's _frame_model).
+func _frame_card3d_model(aabb: AABB) -> void:
+	var diag: float = maxf(aabb.size.length(), 0.5)
+	_v3d_focus = aabb.position + aabb.size * 0.5
+	_v3d_distance = diag * 1.5
+	_v3d_dist_min = diag * 0.15
+	_v3d_dist_max = diag * 8.0
+	_v3d_yaw = 0.6
+	_v3d_pitch = -0.32
+	_update_card3d_camera()
+
+func _update_card3d_camera() -> void:
+	if _v3d_cam == null:
+		return
+	var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
+	_v3d_cam.position = _v3d_focus + basis * Vector3(0.0, 0.0, _v3d_distance)
+	_v3d_cam.look_at(_v3d_focus, Vector3.UP)
+	_v3d_cam.near = maxf(0.01, _v3d_distance * 0.01)
+	_v3d_cam.far = _v3d_distance * 4.0 + 100.0
+
+func _on_card3d_viewer_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if not mb.pressed:
+			return
+		if mb.double_click:
+			if _v3d_model != null:
+				_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_v3d_distance = clampf(_v3d_distance * V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
+			_update_card3d_camera()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_v3d_distance = clampf(_v3d_distance / V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
+			_update_card3d_camera()
+	elif event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if mm.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_v3d_turntable = false
+			_v3d_yaw -= mm.relative.x * V3D_ORBIT_SENS
+			_v3d_pitch = clampf(_v3d_pitch - mm.relative.y * V3D_ORBIT_SENS, V3D_PITCH_MIN, V3D_PITCH_MAX)
+			_update_card3d_camera()
+		elif mm.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
+			_v3d_focus += basis * Vector3(-mm.relative.x, mm.relative.y, 0.0) * _v3d_distance * V3D_PAN_SENS
+			_update_card3d_camera()
+
+func _process(delta: float) -> void:
+	if _edit_mode == EditMode.CARD3D and _v3d_turntable and _v3d_cam != null:
+		_v3d_yaw += V3D_TURNTABLE_SPEED * delta
+		_update_card3d_camera()
 
 # ---------------------------------------------------------------------------
 # Card Identity section
@@ -789,7 +1151,8 @@ func _build_identity_section() -> VBoxContainer:
 	section.add_theme_constant_override("separation", 8)
 	section.add_child(_make_section_header("Card Identity"))
 
-	# Name lives in the top controls row (mirroring the Deck Editor's deck-name field), not here.
+	# The card name is the row above this section (built by _build_name_row, added to the IDENTITY
+	# panel before this), so it sits with the rest of the identity settings.
 
 	# Two columns to use the space to the right of a single column: Guild / Type / Rarity / Living on
 	# the left, Season / Subclass / Tag on the right.
@@ -1572,13 +1935,13 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 	_reg_font(ob, base_size)
 	return ob
 
-## Re-scales every registered control's font to the form column's current width, so all form text
-## stays proportional as the window resizes. Guarded on the scale so the relayout it triggers (taller
-## text → resized) settles instead of looping.
+## Re-scales every registered control's font to the live edit container's current width, so all form
+## text stays proportional as the window resizes. Guarded on the scale so the relayout it triggers
+## (taller text → resized) settles instead of looping.
 func _apply_responsive_fonts() -> void:
-	if _editor_form == null:
+	if _edit_host == null:
 		return
-	var w: float = _editor_form.size.x
+	var w: float = _edit_host.size.x
 	if w <= 0.0:
 		return
 	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0) * FORM_FONT_SCALE
@@ -1763,6 +2126,12 @@ func _definition_to_json(card_id: String) -> Dictionary:
 			"zoom": focus.zoom,
 		}
 
+	# 3D object mapping (Card3D editor) — the primitive shape plus, when a GLB is mapped, its res://
+	# path (ModLoader re-loads it on the way back in). Omit model_scene when on the default primitive.
+	json["model_shape"] = _preview_definition.model_shape
+	if _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
+		json["model_scene"] = _preview_definition.model_scene.resource_path
+
 	# Collect keywords from all abilities
 	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
 		if ability and ability.keyword != &"":
@@ -1888,6 +2257,14 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	else:
 		_preview_definition.art_focus = null
 
+	# 3D object mapping (Card3D editor) — model_shape primitive + an optional model_scene GLB path.
+	_preview_definition.model_shape = int(card_data.get("model_shape", 0))
+	var model_path: String = card_data.get("model_scene", "")
+	if model_path != "" and ResourceLoader.exists(model_path):
+		_preview_definition.model_scene = load(model_path) as PackedScene
+	else:
+		_preview_definition.model_scene = null
+
 	# Load saved art
 	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
@@ -1996,7 +2373,6 @@ func _on_reload_pressed() -> void:
 func _on_clear_pressed() -> void:
 	_clear_core_loaded()
 	_editing_card_id = ""
-	_card_picker.select(0)
 
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
@@ -2020,6 +2396,9 @@ func _on_clear_pressed() -> void:
 	_flavor_input.text = ""
 	_selected_art_id = &""
 	_selected_art_texture = null
+	# Reset the 3D-object mapping back to the default primitive.
+	_preview_definition.model_scene = null
+	_preview_definition.model_shape = 0
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2032,7 +2411,6 @@ func _on_clear_pressed() -> void:
 func _on_new_pressed() -> void:
 	_clear_core_loaded()
 	_editing_card_id = ""
-	_card_picker.select(0)
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
 	_type_dropdown.selected = 0
@@ -2094,9 +2472,9 @@ func _on_new_pressed() -> void:
 	_flavor_input.text = ""
 	_selected_art_id = &""
 	_selected_art_texture = null
-
-	# No card is loaded now — return the picker to its placeholder.
-	_card_picker.select(0)
+	# Fresh card → default primitive 3D object.
+	_preview_definition.model_scene = null
+	_preview_definition.model_shape = 0
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2142,25 +2520,23 @@ func _on_delete_pressed() -> void:
 # Card picker — load any card (custom or shipped) into the editor
 # ===========================================================================
 
-## Fills the card picker with the player's custom cards (a "MY CARDS" group) followed by every
+## Fills the Load-card popup with the player's custom cards (a "MY CARDS" group) followed by every
 ## shipped card grouped by "Season · Guild", each group under a non-selectable separator.
-## _picker_entries is kept index-parallel to the popup items (placeholder + separators carry
-## {"kind": "none"}). Pass select_core_id to re-select a shipped card after a rebuild (e.g. after a
-## Save to Core that may have renamed it); otherwise the placeholder is selected.
-func _populate_card_picker(select_core_id: StringName = &"") -> void:
-	_card_picker.clear()
+## _picker_entries is kept index-parallel to the popup items (separators carry {"kind": "none"}), so
+## the popup's index_pressed maps straight onto an entry. select_core_id is accepted for call-site
+## compatibility but unused — the Load button has no persistent selection to restore.
+func _populate_card_picker(_select_core_id: StringName = &"") -> void:
+	_card_menu.clear()
 	_picker_entries.clear()
-	_card_picker.add_item("Select a card to edit…")
-	_picker_entries.append({"kind": "none"})
 
 	# MY CARDS group — the player's custom (mod) cards from cards.json.
 	var custom_cards: Array = _load_existing_custom_cards()
 	if not custom_cards.is_empty():
-		_card_picker.add_separator("MY CARDS")
+		_card_menu.add_separator("MY CARDS")
 		_picker_entries.append({"kind": "none"})
 		for card_data: Dictionary in custom_cards:
 			var cname: String = card_data.get("name", card_data.get("id", "?"))
-			_card_picker.add_item("   " + cname)
+			_card_menu.add_item("   " + cname)
 			_picker_entries.append({"kind": "mod", "data": card_data})
 
 	# Shipped cards, grouped by Season · Guild.
@@ -2171,26 +2547,21 @@ func _populate_card_picker(select_core_id: StringName = &"") -> void:
 		cards.append(c)
 	cards.sort_custom(_compare_core_cards)
 
-	var select_index: int = -1
 	var last_group: String = ""
 	for c: CardDefinition in cards:
 		var group: String = "%s · %s" % [
 			Constants.Season.keys()[c.season],
 			Constants.GUILD_DISPLAY_NAMES.get(c.faction, "Unknown")]
 		if group != last_group:
-			_card_picker.add_separator(group)
+			_card_menu.add_separator(group)
 			_picker_entries.append({"kind": "none"})
 			last_group = group
 		var label: String = c.card_name if not c.card_name.is_empty() else str(c.id)
-		_card_picker.add_item("   " + label)
+		_card_menu.add_item("   " + label)
 		_picker_entries.append({"kind": "core", "id": c.id})
-		if select_core_id != &"" and c.id == select_core_id:
-			select_index = _card_picker.item_count - 1
 
-	_card_picker.select(select_index if select_index >= 0 else 0)
-
-## Programmatically focus the editor on a shipped (core) card by id — selects it in the picker and
-## loads it for editing. Used by the Empire Icon Faction Editor hand-off (see preselect_card_id).
+## Programmatically focus the editor on a shipped (core) card by id — loads it for editing. Used by the
+## Empire Icon Faction Editor hand-off (see preselect_card_id).
 func select_core_card(id: StringName) -> void:
 	if id == &"":
 		return
@@ -2198,7 +2569,6 @@ func select_core_card(id: StringName) -> void:
 	for i: int in _picker_entries.size():
 		var e: Dictionary = _picker_entries[i]
 		if e.get("kind", "none") == "core" and StringName(e.get("id", &"")) == id:
-			_card_picker.select(i)
 			_on_card_chosen(i)
 			return
 
@@ -2257,6 +2627,10 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	# Authored crop framing carried from the .tres (null -> centered identity crop).
 	_preview_definition.art_focus = card_def.art_focus
+
+	# 3D object mapping (Card3D editor). Carried so the 3D preview / Save round-trips the .tres.
+	_preview_definition.model_scene = card_def.model_scene
+	_preview_definition.model_shape = card_def.model_shape
 
 	# Art: pull the card's existing texture into the preview, or clear the selection when art-less.
 	var tex: Texture2D = CardDatabase.get_card_texture(card_def.id)
@@ -2350,6 +2724,10 @@ func _on_save_to_core_pressed() -> void:
 	card.creature_tag = _preview_definition.creature_tag
 	# Authored crop framing (null == centered identity; ResourceSaver inlines the sub-resource).
 	card.art_focus = _preview_definition.art_focus
+	# 3D object mapping (Card3D editor): the primitive shape + an optional GLB scene. ResourceSaver
+	# writes model_scene as an ExtResource pointing at the GLB, so Empire Icon picks it up on reload.
+	card.model_shape = _preview_definition.model_shape
+	card.model_scene = _preview_definition.model_scene
 
 	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
 	# editor-omitted fields), or null them out when the editor left the section blank.

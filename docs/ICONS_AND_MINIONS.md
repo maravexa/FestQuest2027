@@ -404,13 +404,77 @@ Differences from the Deck Builder:
 
 ## Card Editor
 
-Three columns: Live Preview (20%), Stats Form (40%), Art Selector (40%). Bottom bar: My Cards (the per-profile custom cards). Round-trip: save → load → edit → delete → new.
+**Two panels** (`card_editor_controller.gd`). The **LEFT** panel is the full card-detail preview
+(`CardDetailCreaturePanel`): it fills the body's full height and is only as wide as a 5:7 portrait card
+needs at that height (`_resize_preview_host` sets its `custom_minimum_size.x = height·5/7` on resize, so
+the editor panel claims the rest of the row). The **RIGHT** panel stacks a top bar, the swappable **live
+edit container**, and a bottom action bar.
 
-The top bar carries a **Load Core** dropdown and two save buttons. `_apply_all_fields()` calls `_apply_identity_fields()` first so programmatically set identity widgets (loading a card) propagate into the live preview definition, not just user edits.
+**The live edit container is click-driven.** The preview runs in interactive mode
+(`CardDetailCreaturePanel.set_interactive(true)`, off for every other use of the panel) and emits
+`region_clicked(<region>)` when a card region is left-clicked; `_on_preview_region_clicked` swaps which
+mode panel is shown:
 
-- **Load Core dropdown** (`_populate_core_card_dropdown` / `_on_core_card_chosen`) lists every shipped (non-`MOD`) card, grouped by "Season · Guild" under non-selectable separators, sorted season → guild → name. `_core_card_ids` is kept index-parallel to the popup items (placeholder + separators carry an empty id). Selecting a card runs `_load_core_card_for_editing`, which populates every field from the `CardDefinition` resource (`_load_ability_from_resource` for the stance/class abilities, `CardDatabase.get_card_texture` for the art) and remembers the card's `resource_path` so a later Save to Core writes back to it. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core cards — which carry `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown includes **Mech** for S27 cards.
-- **Save Mod** (`_on_save_pressed`, the original behaviour) writes a per-profile custom mod card to `ProfileMgr.get_custom_cards_dir()` (`cards.json` + `mod.json` + art) and hot-reloads it through `ModLoader`.
-- **Save to Core** (`_on_save_to_core_pressed`) writes the card back to the shipped `.tres` files via `ResourceSaver`. Editing an existing core card overwrites only the editor-managed fields on its loaded resource — `_merge_ability_from_ui` merges ability edits onto the existing `CardAbility` resources (or nulls a blank section) so fields the editor doesn't expose (`health_modifier`, `stack_count`, gear/special abilities, companion ids, doubloon cost, targeting, splash) are preserved. A brand-new core card derives its id from the name and its folder from `Season`/`GuildFaction` enum keys (which lowercase exactly to `shared/data/cards/<season>/<guild>/`). After saving it upserts the card into `CardDatabase._cards` (and points `_texture_cache` at any selected art) so the edit is live in-session without a reload. A transient status line in the top bar reports both saves.
+| Click on the preview… | …shows live-edit mode | Contents |
+|---|---|---|
+| Card **art** image | ART | crop-framing editor + card-art selection grid |
+| **Stats** bar (top) or **card name** line | IDENTITY | card name + base stats + identity (guild/type/rarity/living/season/subclass/tag) |
+| **ATK** / **DEF** cell | ABILITIES | the two stance editors + the derived-keywords readout |
+| **Class** cell | CLASS | class ability + flavor text |
+
+All five mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
+visibility (`_show_edit_mode`), so every form-widget reference stays alive and the whole load / apply /
+save pipeline is unchanged — only *where* the sections live moved. IDENTITY/ABILITIES/CLASS are vertical
+scrolls; ART and CARD3D fill the bounded container. Responsive form fonts scale off `_edit_host` width.
+
+**Top bar:** a green **Load card** `MenuButton` (its popup *is* the card picker — `_populate_card_picker`
+fills `_card_menu`, `_picker_entries` stays index-parallel, `index_pressed → _on_card_chosen`; the label
+stays a fixed "Load card") and a small **Card3D** button (→ CARD3D mode). **Bottom bar:** the former
+top-strip actions in a wrapping `FlowContainer` — Save to Core, Save Mod, Reload, Clear All, + New, Delete
+— with the transient save-status line beneath. `_apply_all_fields()` calls `_apply_identity_fields()`
+first so programmatically set identity widgets (loading a card) propagate into the live preview
+definition, not just user edits.
+
+- **Load card popup** lists the player's custom cards (a "MY CARDS" group) then every shipped (non-`MOD`)
+  card grouped by "Season · Guild" under non-selectable separators, sorted season → guild → name.
+  Choosing a shipped entry runs `_load_core_card_for_editing`, which populates every field from the
+  `CardDefinition` resource (`_load_ability_from_resource` for the stance/class abilities,
+  `CardDatabase.get_card_texture` for the art) and remembers the card's `resource_path` so a later Save to
+  Core writes back to it. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core cards — which carry
+  `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown includes **Mech** for
+  S27 cards.
+- **Save Mod** (`_on_save_pressed`) writes a per-profile custom mod card to
+  `ProfileMgr.get_custom_cards_dir()` (`cards.json` + `mod.json` + art) and hot-reloads it through
+  `ModLoader`.
+- **Save to Core** (`_on_save_to_core_pressed`) writes the card back to the shipped `.tres` files via
+  `ResourceSaver`. Editing an existing core card overwrites only the editor-managed fields on its loaded
+  resource — `_merge_ability_from_ui` merges ability edits onto the existing `CardAbility` resources (or
+  nulls a blank section) so fields the editor doesn't expose (`stack_count`, gear/special abilities,
+  companion ids, doubloon cost, targeting, splash) are preserved. A brand-new core card derives its id
+  from the name and its folder from `Season`/`GuildFaction` enum keys (which lowercase exactly to
+  `shared/data/cards/<season>/<guild>/`). After saving it upserts the card into `CardDatabase._cards` (and
+  points `_texture_cache` at any selected art) so the edit is live in-session without a reload. A
+  transient status line in the bottom bar reports both saves.
+
+### Card3D — the per-card 3D-object editor
+
+The **Card3D** button switches the live edit container to a 3D-object editor for the card's optional 3D
+representation. The 3D model lives on the **Icons & Minions** card itself (`CardDefinition.model_shape` +
+`CardDefinition.model_scene`, the "3D Model" export group) — **not** on any mini-game layer — so any layer
+that renders a card as a world object reuses it through `shared/util/unit_model_factory.gd`. Empire Icon's
+units are the first consumer (`ei_unit.gd` → `UnitModelFactory.build(definition)`); a future 3D TCG board
+would share it unchanged.
+
+The panel is a turntable `SubViewport` (orbit-drag / wheel-zoom / double-click-reframe, mirroring the EI
+Faction Editor viewer) rendering `UnitModelFactory.build_fresh(_preview_definition)` — the *uncached*
+sibling of `build()`, so faction / rarity / shape edits aren't masked by its `(id, shape)` cache — framed
+to the model's `GlbLibrary.merged_aabb`. Beneath it a **Select Object** `MenuButton` lists "(Default —
+primitive)" plus every GLB from `GlbLibrary.scan_models()` grouped by category; choosing one sets
+`model_scene = load(path)` (a GLB instantiates as a `PackedScene`) or clears it back to the procedural
+primitive. The mapping persists through **both** saves: Save to Core writes `model_scene`/`model_shape`
+onto the `.tres` (ResourceSaver stores the GLB as an ExtResource, so Empire Icon picks it up on reload);
+Save Mod writes the GLB's res:// path + `model_shape` into `cards.json`, which `ModLoader._convert_mod_card`
+re-loads. The viewport only renders (and the turntable only `_process`es) while CARD3D is the visible mode.
 
 ## Hotkeys
 
