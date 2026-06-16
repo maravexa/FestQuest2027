@@ -293,7 +293,7 @@ func _build_page(index: int) -> Control:
 		1:
 			return ProfileStatsPanel.new()
 		2:
-			return _build_achievements_page()
+			return ProfileAchievementsPanel.new()
 		3:
 			return _build_settings_page()
 		_:
@@ -898,47 +898,6 @@ func _build_banner_button(banner: Dictionary) -> Button:
 
 func _on_banner_changed(_banner_id: StringName) -> void:
 	_refresh_banner_row()
-
-# ---------------------------------------------------------------------------
-# Achievements tab — a scrolling list of achievement rows (built by the shared AchievementButton),
-# each carrying the placeholder icon on the left, a bold all-caps title on the top third, and how
-# to unlock it below. Unlocked rows read gold (title + border); locked rows read white-on-grey.
-# ---------------------------------------------------------------------------
-
-func _build_achievements_page() -> Control:
-	var page: Control = Control.new()
-
-	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is
-	# disabled so the rows stretch to the tab width (matching the Stats tab).
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	page.add_child(scroll)
-
-	var margin: MarginContainer = MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	scroll.add_child(margin)
-
-	var column: VBoxContainer = VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 14)
-	margin.add_child(column)
-
-	# Re-check unlocks on open so anything newly earned this session reads as unlocked, then
-	# render each roster entry with its locked/unlocked styling (gold title + gold border once
-	# unlocked, white title + grey border while still locked).
-	_achievements().check_all()
-	for entry: Dictionary in _achievements().get_roster():
-		var unlocked: bool = _achievements().is_unlocked(entry["id"])
-		# Show the achievement's bespoke photo where one exists (null keeps the placeholder sword).
-		var icon: Texture2D = _achievements().get_icon_texture(entry["id"])
-		column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked, \
-			AchievementButton.ROW_HEIGHT, icon))
-
-	return page
 
 # ---------------------------------------------------------------------------
 # Settings tab — Audio / Video stubs + Delete Profile
