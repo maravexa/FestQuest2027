@@ -27,7 +27,7 @@ static func building_texture(def: EIBuildingDef, faction: int) -> ImageTexture:
 	var key: String = "b_%s_%d" % [str(def.id), faction]
 	if _cache.has(key):
 		return _cache[key]
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.55, 0.55, 0.6))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	img.fill(_BG)
 	match def.id:
@@ -51,7 +51,7 @@ static func ship_texture(def: EIShipDef, faction: int) -> ImageTexture:
 	var key: String = "s_%s_%d" % [str(def.id), faction]
 	if _cache.has(key):
 		return _cache[key]
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.55, 0.55, 0.6))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	img.fill(_BG)
 	_fill_rect(img, 0, 70, SIZE, SIZE, _WATER)  # sea

@@ -30,7 +30,7 @@ func arm(def: EIBuildingDef, world) -> void:
 	cancel()
 	armed_def = def
 	_world = world
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(world.player_faction, Color(0.5, 0.5, 0.5))
+	var fill: Color = EILibrary.faction_fill_color(world.player_faction)
 	_ghost = _build_ghost_model(def, world.player_faction, fill)
 	_build_buffer_ring(def)
 	world.add_child(_ghost)

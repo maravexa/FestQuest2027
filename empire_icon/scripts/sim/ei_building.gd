@@ -117,7 +117,7 @@ func setup(building_def: EIBuildingDef, faction_id: int, player_owned: bool, wor
 # ---------------------------------------------------------------------------
 
 func _build_visual() -> void:
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var edge: Color = Color(0.85, 0.85, 0.85)
 	var size: float = def.footprint
 	_model_height = def.model_height if def.model_height > 0.0 else size * 1.2
@@ -294,7 +294,7 @@ func _make_construction_material() -> ShaderMaterial:
 	shader.code = _CONSTRUCT_SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
-	mat.set_shader_parameter("fill_color", Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.5)))
+	mat.set_shader_parameter("fill_color", EILibrary.faction_fill_color(faction))
 	mat.set_shader_parameter("progress", 0.0)
 	mat.set_shader_parameter("half_height", maxf(_model_height * 0.5, 0.01))
 	mat.set_shader_parameter("ghost_alpha", 0.28)
@@ -450,7 +450,7 @@ func _make_perimeter_ring() -> MeshInstance3D:
 	mi.mesh = torus
 	mi.position = Vector3(0.0, 0.06, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.6, 0.6, 0.6))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.45)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -909,7 +909,7 @@ func _fire_one_projectile() -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
 	if world.has_method("spawn_projectile"):
-		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, _model_height, 0.0)
 		world.spawn_projectile(muzzle, target, def.projectile_damage, color)
 	return true

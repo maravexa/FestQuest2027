@@ -35,6 +35,14 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 ## Whether the display name is faction-specific (camps/outposts resolve via EILibrary name maps).
 @export var faction_named: bool = false
 
+# --- Editor overrides (Faction Editor) --------------------------------------
+## Explicit 3D model path (res:// .glb). "" = use the per-faction override or the level-tiered
+## convention in EILibrary.building_model_path. A per-faction override (EIFactionDef) wins over this.
+@export var model_path: String = ""
+## Explicit 2D profile-image path (res:// .png). "" = use the per-faction override or the rendered
+## 3D thumbnail. A per-faction override (EIFactionDef) wins over this.
+@export var thumbnail_path: String = ""
+
 # --- Dock (shoreline ship yard) ---------------------------------------------
 ## True for the dock: must be placed on a shoreline (straddling land + water) and produces ships.
 @export var is_dock: bool = false

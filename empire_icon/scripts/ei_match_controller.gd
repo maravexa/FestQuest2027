@@ -820,7 +820,7 @@ func _build_profile_pic() -> Control:
 ## fallback panel bg to the guild (shown through a null avatar). Called once, after the world exists.
 func _apply_profile_picture() -> void:
 	if _profile_panel_style != null and _world != null:
-		var guild: Color = Constants.GUILD_FILL_COLORS.get(_world.player_faction, Color(0.2, 0.2, 0.25))
+		var guild: Color = EILibrary.faction_fill_color(_world.player_faction)
 		_profile_panel_style.bg_color = guild
 	var pm := get_node_or_null("/root/ProfileMgr")
 	if _profile_name_label != null:
@@ -1252,6 +1252,12 @@ func _refresh_build_names() -> void:
 		var icon: TextureRect = entry["icon"]
 		var name_label: Label = entry["name_label"]
 		name_label.text = EILibrary.display_name_for(def, _world.player_faction)
+		# An editor-assigned 2D profile image wins outright (the Faction Editor's "profile pic").
+		var thumb_path: String = EILibrary.building_thumb_path(def.id, _world.player_faction)
+		var thumb_img: Texture2D = EILibrary.load_image_texture(thumb_path)
+		if thumb_img != null:
+			icon.texture = thumb_img
+			continue
 		var thumb := EIModelThumbnail.new()
 		_thumb_root.add_child(thumb)
 		if thumb.setup_building(def.id, _world.player_faction, 1):
@@ -1650,7 +1656,7 @@ func _guild_swatch_texture(faction: int) -> Texture2D:
 	var key: int = 1000 + faction
 	if _swatch_cache.has(key):
 		return _swatch_cache[key]
-	var tex := _solid_swatch(Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55)))
+	var tex := _solid_swatch(EILibrary.faction_fill_color(faction))
 	_swatch_cache[key] = tex
 	return tex
 
@@ -2679,7 +2685,7 @@ func _make_portrait_rect(tex: Texture2D, px: float) -> Control:
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return tr
 	var cr := ColorRect.new()
-	cr.color = Constants.GUILD_FILL_COLORS.get(_world.player_faction if _world != null else 0, Color(0.4, 0.4, 0.45))
+	cr.color = EILibrary.faction_fill_color(_world.player_faction if _world != null else 0)
 	cr.custom_minimum_size = Vector2(px, px)
 	cr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	cr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -2701,7 +2707,7 @@ func _make_art_rect(card, size: Vector2) -> Control:
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return tr
 	var cr := ColorRect.new()
-	cr.color = Constants.GUILD_FILL_COLORS.get(_world.player_faction, Color(0.4, 0.4, 0.45))
+	cr.color = EILibrary.faction_fill_color(_world.player_faction)
 	cr.custom_minimum_size = size
 	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return cr

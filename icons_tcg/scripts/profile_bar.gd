@@ -627,7 +627,7 @@ func _on_shop_button_input(event: InputEvent) -> void:
 ## one of these screens (shop_navigation_enabled = false) so the bar's own Shop button can't
 ## reopen the flow — navigation from within a view goes through the EditorNavBar, whose
 ## nav_requested reaches this host ProfileBar instead.
-func open_editor(view: int) -> void:
+func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 	if not shop_navigation_enabled:
 		return
 	if not _profile().has_profile():
@@ -641,6 +641,10 @@ func open_editor(view: int) -> void:
 		push_warning("ProfileBar: could not load %s" % path)
 		return
 	var screen: Control = scene.instantiate()
+	# A hand-off may ask the card editor to open already focused on a specific card (set before
+	# add_child() so the editor's _ready() consumes it).
+	if screen is CardEditorController and preselect_card_id != &"":
+		(screen as CardEditorController).preselect_card_id = preselect_card_id
 	# The deck builder hosts the Shop, Deck Builder, and Deck Editor tabs — pick the tab to open on
 	# (set before add_child() so the builder's _ready() opens on the right tab).
 	if screen is DeckBuilderController:

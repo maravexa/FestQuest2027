@@ -7,6 +7,155 @@ class_name EILibrary
 extends RefCounted
 
 # ---------------------------------------------------------------------------
+# Editable data layer (.tres overrides with code-defined fallback)
+# ---------------------------------------------------------------------------
+# Buildings / ships / faction identity are code-defined here (the bootstrap source of truth) but can
+# be promoted to authored .tres by the Empire Icon Faction Editor: building_defs()/ship_defs()/
+# faction_def() load an override from empire_icon/data/<kind>/ when present, else use the code default,
+# and cache the result so editor edits are live and building_def(id) returns the same instance. After a
+# Save-to-Core the editor calls reload() to refresh the caches. Missing files (e.g. empire_icon/ data
+# stripped) fall back to the code defaults, so the "delete empire_icon/ and the rest still works"
+# invariant holds.
+
+const DATA_BUILDINGS: String = "res://empire_icon/data/buildings/"
+const DATA_SHIPS: String = "res://empire_icon/data/ships/"
+const DATA_FACTIONS: String = "res://empire_icon/data/factions/"
+## Directory holding editor-imported 2D building/ship profile images.
+const DATA_THUMBS: String = "res://empire_icon/assets/thumbs/"
+
+## The six Season-25 playable guilds (the only factions Empire Icon uses).
+const S25_GUILDS: Array[int] = [
+	Constants.GuildFaction.IMPERIAL_LEGION,
+	Constants.GuildFaction.MAGES_GUILD,
+	Constants.GuildFaction.TRASHFIGHTERS,
+	Constants.GuildFaction.BARDS_COLLEGE,
+	Constants.GuildFaction.GOURMET_GUILD,
+	Constants.GuildFaction.SHADOW_LEGION,
+]
+
+# Session caches (static — refreshed via reload() after a Save-to-Core).
+static var _buildings_cache: Array[EIBuildingDef] = []
+static var _ships_cache: Array[EIShipDef] = []
+static var _faction_cache: Dictionary = {}  # faction int -> EIFactionDef
+static var _data_loaded: bool = false
+
+## Load the building/ship/faction overrides into the caches once (idempotent).
+static func _ensure_loaded() -> void:
+	if _data_loaded:
+		return
+	_data_loaded = true
+	_buildings_cache = _load_building_defs()
+	_ships_cache = _load_ship_defs()
+	_faction_cache = _load_faction_defs()
+
+## Drop the caches and re-load (call after the Faction Editor saves a .tres so changes go live).
+static func reload() -> void:
+	_data_loaded = false
+	_buildings_cache = []
+	_ships_cache = []
+	_faction_cache = {}
+	_ensure_loaded()
+
+## For each code-default building, prefer an authored override .tres when present.
+static func _load_building_defs() -> Array[EIBuildingDef]:
+	var out: Array[EIBuildingDef] = []
+	for d: EIBuildingDef in _default_building_defs():
+		var path: String = building_def_path(d.id)
+		if ResourceLoader.exists(path):
+			var loaded: EIBuildingDef = ResourceLoader.load(path, "EIBuildingDef") as EIBuildingDef
+			if loaded != null:
+				out.append(loaded)
+				continue
+		out.append(d)
+	return out
+
+## For each code-default ship, prefer an authored override .tres when present.
+static func _load_ship_defs() -> Array[EIShipDef]:
+	var out: Array[EIShipDef] = []
+	for d: EIShipDef in _default_ship_defs():
+		var path: String = ship_def_path(d.id)
+		if ResourceLoader.exists(path):
+			var loaded: EIShipDef = ResourceLoader.load(path, "EIShipDef") as EIShipDef
+			if loaded != null:
+				out.append(loaded)
+				continue
+		out.append(d)
+	return out
+
+## Build the per-faction definition map: an authored .tres override per guild when present, else a
+## code default seeded from the existing constants.
+static func _load_faction_defs() -> Dictionary:
+	var out: Dictionary = {}
+	for faction: int in S25_GUILDS:
+		var path: String = faction_def_path(faction)
+		if ResourceLoader.exists(path):
+			var loaded: EIFactionDef = ResourceLoader.load(path, "EIFactionDef") as EIFactionDef
+			if loaded != null:
+				out[faction] = loaded
+				continue
+		out[faction] = _default_faction_def(faction)
+	return out
+
+## A code-default EIFactionDef for a guild, seeded from the game-wide constants + the EI name maps.
+static func _default_faction_def(faction: int) -> EIFactionDef:
+	var d := EIFactionDef.new()
+	d.faction = faction
+	d.display_name = String(Constants.GUILD_DISPLAY_NAMES.get(faction, "Guild %d" % faction))
+	d.fill_color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55))
+	d.edge_color = Constants.GUILD_COLORS.get(faction, Color(0.1, 0.1, 0.12))
+	d.art_code = _convention_art_code(faction)
+	d.building_names = {
+		"camp": String(CAMP_NAMES.get(faction, "Camp")),
+		"outpost": String(OUTPOST_NAMES.get(faction, "Outpost")),
+		"barracks": String(BARRACKS_NAMES.get(faction, "Barracks")),
+	}
+	d.building_model_overrides = {}
+	d.building_thumb_overrides = {}
+	return d
+
+## The EIFactionDef for a guild (cached; falls back to a fresh code default for a non-S25 faction).
+static func faction_def(faction: int) -> EIFactionDef:
+	_ensure_loaded()
+	if _faction_cache.has(faction):
+		return _faction_cache[faction]
+	var d: EIFactionDef = _default_faction_def(faction)
+	_faction_cache[faction] = d
+	return d
+
+## Empire-Icon-local fill color for a faction (the EIFactionDef override; defaults to the game-wide
+## Constants.GUILD_FILL_COLORS). EI visuals call THIS, never Constants directly, so a faction recolor
+## in the editor stays local to Empire Icon.
+static func faction_fill_color(faction: int) -> Color:
+	var fd: EIFactionDef = faction_def(faction)
+	return fd.fill_color if fd != null else Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55))
+
+## Empire-Icon-local edge/border color for a faction (EIFactionDef override; defaults to GUILD_COLORS).
+static func faction_edge_color(faction: int) -> Color:
+	var fd: EIFactionDef = faction_def(faction)
+	return fd.edge_color if fd != null else Constants.GUILD_COLORS.get(faction, Color(0.1, 0.1, 0.12))
+
+# Canonical lowercase key per guild, used for faction .tres filenames + thumbnail names.
+static func faction_key(faction: int) -> String:
+	match faction:
+		Constants.GuildFaction.IMPERIAL_LEGION: return "imperial_legion"
+		Constants.GuildFaction.MAGES_GUILD:     return "mages_guild"
+		Constants.GuildFaction.TRASHFIGHTERS:   return "trashfighters"
+		Constants.GuildFaction.BARDS_COLLEGE:   return "bards_college"
+		Constants.GuildFaction.GOURMET_GUILD:   return "gourmet_guild"
+		Constants.GuildFaction.SHADOW_LEGION:   return "shadow_legion"
+		_:                                      return "faction_%d" % faction
+
+## res:// paths the editor writes overrides to (and the loaders read from).
+static func building_def_path(id: StringName) -> String:
+	return DATA_BUILDINGS + String(id) + ".tres"
+
+static func ship_def_path(id: StringName) -> String:
+	return DATA_SHIPS + String(id) + ".tres"
+
+static func faction_def_path(faction: int) -> String:
+	return DATA_FACTIONS + faction_key(faction) + ".tres"
+
+# ---------------------------------------------------------------------------
 # Resources
 # ---------------------------------------------------------------------------
 
@@ -189,7 +338,14 @@ const OUTPOST_NAMES: Dictionary = {
 	Constants.GuildFaction.SHADOW_LEGION:   "Pirate Outpost",
 }
 
+## The active building definitions (authored overrides merged over the code defaults, cached).
 static func building_defs() -> Array[EIBuildingDef]:
+	_ensure_loaded()
+	return _buildings_cache
+
+## The code-defined default building definitions (the bootstrap source of truth; an authored
+## empire_icon/data/buildings/<id>.tres overrides one of these — see _load_building_defs).
+static func _default_building_defs() -> Array[EIBuildingDef]:
 	var out: Array[EIBuildingDef] = []
 
 	var cc := EIBuildingDef.new()
@@ -317,6 +473,13 @@ static func building_def(id: StringName) -> EIBuildingDef:
 static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 	if def == null:
 		return ""
+	# A per-faction name override (EIFactionDef.building_names) wins — this is where the camp/outpost/
+	# barracks themed names now live (seeded from the CAMP/OUTPOST/BARRACKS_NAMES maps).
+	var fd: EIFactionDef = faction_def(faction)
+	if fd != null:
+		var nm: String = String(fd.building_names.get(String(def.id), ""))
+		if nm != "":
+			return nm
 	match def.id:
 		&"camp":
 			return String(CAMP_NAMES.get(faction, def.display_name))
@@ -343,6 +506,13 @@ const ASSET_BASE: String = "res://empire_icon/assets/"
 ## The building-art set ("IL" or "TF") a guild faction draws from. IL = Imperial Legion / Mages Guild /
 ## Gourmet Guild; TF = Trashfighters / Bards College / Shadow Legion.
 static func faction_art_code(faction: int) -> String:
+	var fd: EIFactionDef = faction_def(faction)
+	if fd != null and fd.art_code != "":
+		return fd.art_code
+	return _convention_art_code(faction)
+
+## The hard-coded IL/TF art-set mapping (the default before any editor override).
+static func _convention_art_code(faction: int) -> String:
 	match faction:
 		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.MAGES_GUILD, Constants.GuildFaction.GOURMET_GUILD:
 			return "IL"
@@ -354,6 +524,20 @@ static func faction_art_code(faction: int) -> String:
 ## camp / dock / farm models are shared across factions, the rest pick the faction's IL/TF set. A
 ## missing file is handled by the loader (EIBuilding keeps its primitive), so this never probes disk.
 static func building_model_path(building_id: StringName, faction: int, level: int) -> String:
+	# Editor overrides win: a per-faction model override (EIFactionDef), then a per-building override
+	# (EIBuildingDef.model_path), then the level-tiered convention below.
+	var fd: EIFactionDef = faction_def(faction)
+	if fd != null:
+		var ov: String = String(fd.building_model_overrides.get(String(building_id), ""))
+		if ov != "":
+			return ov
+	var bdef: EIBuildingDef = building_def(building_id)
+	if bdef != null and bdef.model_path != "":
+		return bdef.model_path
+	return _convention_building_model_path(building_id, faction, level)
+
+## The level-tiered GLB convention (the default before any editor override).
+static func _convention_building_model_path(building_id: StringName, faction: int, level: int) -> String:
 	var lv: int = clampi(level, 1, 3)
 	var code: String = faction_art_code(faction)
 	match building_id:
@@ -379,6 +563,9 @@ static func building_model_path(building_id: StringName, faction: int, level: in
 ## GLB model path for a ship (light boat / transport / war ship), or "" when it has no art. Ships are
 ## not level-tiered — one hull model each.
 static func ship_model_path(ship_id: StringName) -> String:
+	var sdef: EIShipDef = ship_def(ship_id)
+	if sdef != null and sdef.model_path != "":
+		return sdef.model_path
 	match ship_id:
 		&"light_boat":
 			return ASSET_BASE + "Light Boat.glb"
@@ -389,6 +576,37 @@ static func ship_model_path(ship_id: StringName) -> String:
 		_:
 			return ""
 
+## 2D profile-image override path for a building under a faction ("" = none → use the 3D thumbnail).
+## A per-faction override (EIFactionDef) wins over the per-building EIBuildingDef.thumbnail_path.
+static func building_thumb_path(building_id: StringName, faction: int) -> String:
+	var fd: EIFactionDef = faction_def(faction)
+	if fd != null:
+		var ov: String = String(fd.building_thumb_overrides.get(String(building_id), ""))
+		if ov != "":
+			return ov
+	var bdef: EIBuildingDef = building_def(building_id)
+	return bdef.thumbnail_path if bdef != null else ""
+
+## 2D profile-image override path for a ship ("" = none → use the pictograph).
+static func ship_thumb_path(ship_id: StringName) -> String:
+	var sdef: EIShipDef = ship_def(ship_id)
+	return sdef.thumbnail_path if sdef != null else ""
+
+## Load a 2D image as a texture, tolerant of editor-written .png files that have no Godot import (the
+## Faction Editor writes profile images straight to res://): prefers the imported resource, else reads
+## the raw image off disk. Returns null on an empty/unloadable path.
+static func load_image_texture(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if ResourceLoader.exists(path):
+		var t: Texture2D = ResourceLoader.load(path) as Texture2D
+		if t != null:
+			return t
+	var img := Image.new()
+	if img.load(path) == OK:
+		return ImageTexture.create_from_image(img)
+	return null
+
 # ---------------------------------------------------------------------------
 # Ships (water units summoned at the Dock)
 # ---------------------------------------------------------------------------
@@ -397,7 +615,14 @@ static func ship_model_path(ship_id: StringName) -> String:
 # ship 17. The light boat alone can fish (fill to 15 food at 0.5/sec, then deposit at a dock). The
 # dock gates these three by level (see ship_unlock_level): a level-1 dock builds only the light boat.
 
+## The active ship definitions (authored overrides merged over the code defaults, cached).
 static func ship_defs() -> Array[EIShipDef]:
+	_ensure_loaded()
+	return _ships_cache
+
+## The code-defined default ship definitions (an authored empire_icon/data/ships/<id>.tres overrides
+## one of these — see _load_ship_defs).
+static func _default_ship_defs() -> Array[EIShipDef]:
 	var out: Array[EIShipDef] = []
 
 	var light := EIShipDef.new()
