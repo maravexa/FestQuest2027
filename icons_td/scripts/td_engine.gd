@@ -17,10 +17,8 @@ signal towers_changed
 signal level_won
 signal level_lost
 
-## Visual lifetime (seconds) of a projectile tracer / spell ring.
-const PROJECTILE_LIFE: float = 0.18
-## Essence granted per creep killed (wave-completion bonuses come from the wave's reward).
-const KILL_ESSENCE: int = 1
+# Tuning (projectile lifetime, kill essence, splash, …) lives in the Constants facade as
+# Constants.TD_* (autoloads/constants/tower_defense_constants.gd).
 
 # --- Level / layout ---------------------------------------------------------
 var level: Dictionary = {}
@@ -132,11 +130,11 @@ func cell_colors() -> Dictionary:
 func cell_textures() -> Dictionary:
 	return level.get("cell_textures", {})
 
-## Map-wide default path color (alpha 0 = use TDField.COLOR_PATH).
+## Map-wide default path color (alpha 0 = use TDPalette.PATH).
 func map_path_color() -> Color:
 	return level.get("path_color", Color(0, 0, 0, 0))
 
-## Map-wide default tower/build color (alpha 0 = use TDField.COLOR_BUILD).
+## Map-wide default tower/build color (alpha 0 = use TDPalette.BUILD).
 func map_tower_color() -> Color:
 	return level.get("tower_color", Color(0, 0, 0, 0))
 
@@ -318,7 +316,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var splash_px: float = 0.0
 	if t.has_splash():
 		splash_px = t.get_splash_radius_px(cell_size)
-		var splash_dmg: int = maxi(1, int(round(float(dmg) * TDTower.SPLASH_FRACTION)))
+		var splash_dmg: int = maxi(1, int(round(float(dmg) * Constants.TD_SPLASH_FRACTION)))
 		var splash_sq: float = splash_px * splash_px
 		for e: TDEnemy in enemies:
 			if e == target or not e.is_alive():
@@ -333,7 +331,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 		"to": target.world_pos,
 		"color": Constants.ELEMENT_COLORS.get(element, Color.WHITE),
 		"t": 0.0,
-		"life": PROJECTILE_LIFE,
+		"life": Constants.TD_PROJECTILE_LIFE,
 		"splash_px": splash_px,
 		# Beam thickness (px) equals the hit's damage, so harder-hitting towers fire visibly
 		# fatter beams. Floored at 1 so a 0-damage edge case still renders a hairline.
@@ -359,7 +357,7 @@ func _on_enemy_killed(e: TDEnemy) -> void:
 		return
 	e.set_meta("td_credited", true)
 	kills += 1
-	_add_essence(KILL_ESSENCE)
+	_add_essence(Constants.TD_KILL_ESSENCE)
 
 func _leak(e: TDEnemy) -> void:
 	if e.has_meta("td_leaked"):

@@ -169,7 +169,7 @@ func _build_right_column() -> PanelContainer:
 	col.add_child(stats)
 	_essence_label = _stat_label("⬡ 0", Color("#9CE0FF"), 26)
 	stats.add_child(_essence_label)
-	_base_label = _stat_label("♥ 0", TDField.COLOR_VIBRANT_RED, 26)
+	_base_label = _stat_label("♥ 0", TDPalette.VIBRANT_RED, 26)
 	stats.add_child(_base_label)
 
 	# 3. Tower palette — card-art buttons in a scrollable 2-wide grid so any roster size fits and the
@@ -487,10 +487,7 @@ func _show_overlay(won: bool, stars: int) -> void:
 
 	if won:
 		var stars_label: Label = Label.new()
-		var s: String = ""
-		for i: int in range(3):
-			s += "★" if i < stars else "☆"
-		stars_label.text = s
+		stars_label.text = TDFormat.stars_text(stars)
 		stars_label.add_theme_font_size_override("font_size", 64)
 		stars_label.add_theme_color_override("font_color", Color("#FFD24A"))
 		stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -549,10 +546,4 @@ func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 func _range_text(card: CardDefinition) -> String:
 	var ab: CardAbility = card.attack_ability
 	var t: int = ab.attack_type if ab != null else Constants.AttackType.MELEE
-	match t:
-		Constants.AttackType.RANGED:
-			return "Ranged"
-		Constants.AttackType.SPELL:
-			return "Spell"
-		_:
-			return "Melee"
+	return TDFormat.attack_type_name(t)

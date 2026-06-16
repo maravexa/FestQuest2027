@@ -14,10 +14,6 @@
 class_name TDEnemy
 extends RefCounted
 
-## How often (seconds) damage-over-time / freeze / shock ticks resolve, standing in for
-## the card game's per-turn END phase.
-const TICK_INTERVAL: float = 1.0
-
 var inst: TCGCardInstance = null
 ## Movement speed along the path, in grid cells per second.
 var speed_cells: float = 1.6
@@ -149,9 +145,9 @@ func tick_elements(delta: float) -> bool:
 	if not is_alive():
 		return false
 	_tick_accum += delta
-	if _tick_accum < TICK_INTERVAL:
+	if _tick_accum < Constants.TD_TICK_INTERVAL:
 		return false
-	_tick_accum -= TICK_INTERVAL
+	_tick_accum -= Constants.TD_TICK_INTERVAL
 	var was_alive: bool = inst.is_alive()
 	# Clear last tick's transient halt before re-rolling shock/freeze this tick.
 	inst.is_stunned = false

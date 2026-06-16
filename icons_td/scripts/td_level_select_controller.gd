@@ -83,12 +83,12 @@ func refresh() -> void:
 func _populate() -> void:
 	if _list == null:
 		return
-	for child: Node in _list.get_children():
-		child.queue_free()
+	ListBuilder.clear_children(_list)
 	for lvl: Dictionary in TDLevelLibrary.get_levels():
 		var level_id: StringName = lvl["id"]
 		var stars: int = IconsTDSaveManager.get_stars(level_id)
-		var label: String = "%s   %s" % [str(lvl.get("display_name", "Level")), _stars_text(stars)]
+		var star_str: String = TDFormat.stars_text(stars) if stars > 0 else ""
+		var label: String = "%s   %s" % [str(lvl.get("display_name", "Level")), star_str]
 		var btn: Button = Button.new()
 		btn.text = label
 		MenuStyle.style_menu_button(btn, 28, 400, 72)
@@ -96,11 +96,3 @@ func _populate() -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.pressed.connect(func() -> void: level_selected.emit(level_id))
 		_list.add_child(btn)
-
-func _stars_text(stars: int) -> String:
-	if stars <= 0:
-		return ""
-	var s: String = ""
-	for i: int in range(3):
-		s += "★" if i < stars else "☆"
-	return s

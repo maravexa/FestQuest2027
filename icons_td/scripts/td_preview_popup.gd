@@ -75,8 +75,8 @@ func display_tower(t: TDTower) -> void:
 	_set_header(def.card_name, def.rarity, def.living_type, "Tower")
 	_clear_rows()
 	_add_row("Damage", str(t.get_damage()), Constants.STAT_COLORS["dmg"])
-	_add_row("Element", _element_name(element), _element_color(element))
-	_add_row("Attack", _attack_type_name(t.get_attack_type()), Color.WHITE)
+	_add_row("Element", TDFormat.element_name(element), TDFormat.element_color(element))
+	_add_row("Attack", TDFormat.attack_type_name(t.get_attack_type()), Color.WHITE)
 	_add_row("Range", "%.1f cells" % t.get_range_cells(), Color.WHITE)
 	var cd: float = t.get_cooldown()
 	if cd > 0.0:
@@ -86,11 +86,11 @@ func display_tower(t: TDTower) -> void:
 	var slow: float = t.get_slow_pct()
 	if slow > 0.0:
 		# The ward is repurposed as a slow bubble that is only live in DEFENSE stance.
-		_add_row("Ward slow", "%d%% (DEFENSE)" % roundi(slow * 100.0), TDField.COLOR_DEFENSE)
+		_add_row("Ward slow", "%d%% (DEFENSE)" % roundi(slow * 100.0), TDPalette.DEFENSE)
 	_add_row("Cost", "%d ⬡" % t.get_cost(), Color("#9CE0FF"))
 	var attacking: bool = t.is_attacking()
 	_add_row("Stance", "ATTACK" if attacking else "DEFENSE",
-		Color.WHITE if attacking else TDField.COLOR_DEFENSE)
+		Color.WHITE if attacking else TDPalette.DEFENSE)
 	if t.kills > 0:
 		_add_row("Kills", str(t.kills), Color("#FFE08A"))
 	_add_keywords(def.keywords)
@@ -112,7 +112,7 @@ func display_creep(e: TDEnemy) -> void:
 	_add_row("Attack", str(def.attack), Constants.STAT_COLORS["dmg"])
 	_add_row("Defense", str(def.defense), Constants.STAT_COLORS["shd"])
 	_add_row("Speed", str(def.speed), Constants.STAT_COLORS["spd"])
-	_add_row("Element", _element_name(element), _element_color(element))
+	_add_row("Element", TDFormat.element_name(element), TDFormat.element_color(element))
 	_add_row("Leak dmg", str(e.leak_damage), Color("#FF8080"))
 	_status_value = _add_row("Status", _creep_status_text(e), Color("#FFE08A"))
 	_add_keywords(def.keywords)
@@ -138,7 +138,7 @@ func _set_header(card_name: String, rarity: Constants.Rarity, living: Constants.
 	# Lift the rarity tint toward white so the darker rarities (common brown) stay legible on black.
 	var rc: Color = Constants.RARITY_COLORS.get(rarity, Color.WHITE)
 	_title.add_theme_color_override("font_color", rc.lerp(Color.WHITE, 0.4))
-	_subtitle.text = "%s · %s · %s" % [_rarity_name(rarity), _living_name(living), role]
+	_subtitle.text = "%s · %s · %s" % [RarityBadge.get_rarity_display_name(rarity), TDFormat.living_name(living), role]
 
 func _clear_rows() -> void:
 	# Detach immediately (then free deferred) so a rebuild frame doesn't briefly stack the old rows
@@ -206,22 +206,7 @@ func _creep_status_text(e: TDEnemy) -> String:
 	for el: int in inst.element_stacks:
 		var n: int = int(inst.element_stacks[el])
 		if n > 0:
-			parts.append("%s x%d" % [_element_name(el).capitalize(), n])
+			parts.append("%s x%d" % [TDFormat.element_name(el), n])
 	if parts.is_empty():
 		return "—"
 	return ", ".join(parts)
-
-func _element_color(element: Constants.ElementType) -> Color:
-	return Constants.ELEMENT_COLORS.get(element, Color(0.7, 0.7, 0.8))
-
-func _element_name(element: int) -> String:
-	return String(Constants.ElementType.keys()[element]).capitalize()
-
-func _rarity_name(rarity: Constants.Rarity) -> String:
-	return String(Constants.Rarity.keys()[rarity]).capitalize()
-
-func _living_name(living: Constants.LivingType) -> String:
-	return String(Constants.LivingType.keys()[living]).capitalize()
-
-func _attack_type_name(at: Constants.AttackType) -> String:
-	return String(Constants.AttackType.keys()[at]).capitalize()

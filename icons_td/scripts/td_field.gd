@@ -13,24 +13,23 @@ signal tower_placed
 signal tower_selected(tower: TDTower)
 signal placement_rejected(reason: String)
 
-const COLOR_BG: Color = Color(0.06, 0.07, 0.10)
-const COLOR_GRID: Color = Color(0.16, 0.18, 0.24)
-const COLOR_BUILD: Color = Color(0.12, 0.16, 0.20)
-const COLOR_PATH: Color = Color(0.28, 0.22, 0.16)
-const COLOR_PATH_EDGE: Color = Color(0.42, 0.34, 0.22)
-## Vibrant red / green lifted from the shared menu palette (start-button emerald #2ECC71 and the
-## exit-button red family), replacing the old muted in-world reds and greens so the base/spawn
-## markers, the creep HP bars, and the placement preview read as boldly as the rest of the menus.
-const COLOR_VIBRANT_GREEN: Color = Color("#2ECC71")
-const COLOR_VIBRANT_RED: Color = Color("#E74C3C")
-const COLOR_BASE: Color = COLOR_VIBRANT_RED      # the base you defend (path exit)
-const COLOR_SPAWN: Color = COLOR_VIBRANT_GREEN   # where creeps enter (path entry)
-const COLOR_RANGE: Color = Color(0.45, 0.70, 1.0, 0.30)
-const COLOR_SLOW: Color = Color(0.45, 0.85, 1.0, 0.10)
-## Border / marker tint for a tower held in DEFENSE stance (slow bubble active, not firing).
-const COLOR_DEFENSE: Color = Color(0.45, 0.85, 1.0)
-const COLOR_VALID: Color = Color(0.18, 0.80, 0.44, 0.40)    # vibrant green @ low alpha
-const COLOR_INVALID: Color = Color(0.91, 0.30, 0.24, 0.40)  # vibrant red @ low alpha
+# In-world colors are defined once in TDPalette (shared with the Map Editor's TDMapGrid) and
+# aliased here so the _draw routines (and the few external readers of COLOR_VIBRANT_RED /
+# COLOR_DEFENSE) keep their familiar names while the literals live in a single place.
+const COLOR_BG: Color = TDPalette.BG
+const COLOR_GRID: Color = TDPalette.GRID
+const COLOR_BUILD: Color = TDPalette.BUILD
+const COLOR_PATH: Color = TDPalette.PATH
+const COLOR_PATH_EDGE: Color = TDPalette.PATH_EDGE
+const COLOR_VIBRANT_GREEN: Color = TDPalette.VIBRANT_GREEN
+const COLOR_VIBRANT_RED: Color = TDPalette.VIBRANT_RED
+const COLOR_BASE: Color = TDPalette.BASE          # the base you defend (path exit)
+const COLOR_SPAWN: Color = TDPalette.SPAWN        # where creeps enter (path entry)
+const COLOR_RANGE: Color = TDPalette.RANGE
+const COLOR_SLOW: Color = TDPalette.SLOW
+const COLOR_DEFENSE: Color = TDPalette.DEFENSE    # DEFENSE-stance tower border / marker
+const COLOR_VALID: Color = TDPalette.VALID
+const COLOR_INVALID: Color = TDPalette.INVALID
 
 var engine: TDEngine = null
 ## The Icon the player has armed for placement (from the tower palette), or null.

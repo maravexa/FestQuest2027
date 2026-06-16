@@ -22,42 +22,9 @@
 class_name TDTower
 extends RefCounted
 
-## Range tiers in grid cells, keyed off the attack ability's AttackType. Melee towers
-## reach short, ranged towers reach far, spell towers reach the farthest.
-const RANGE_MELEE_CELLS: float = 2.0
-const RANGE_RANGED_CELLS: float = 3.5
-const RANGE_SPELL_CELLS: float = 5.0
-
-## Base fire cooldown (seconds) at speed 1, before the per-type and speed adjustments.
-const BASE_COOLDOWN: float = 1.3
-## Per-type cadence multipliers: short-range melee swings fastest, spells slowest.
-const COOLDOWN_MULT: Dictionary = {
-	Constants.AttackType.MELEE: 0.8,
-	Constants.AttackType.RANGED: 1.0,
-	Constants.AttackType.SPELL: 1.3,
-}
-
-## Secondary splash targets take this fraction of the primary hit's damage.
-const SPLASH_FRACTION: float = 0.5
-## SPELL-type attacks gain this inherent AoE radius (cells) when the card itself defines
-## no splash_radius — matching the design intent that spell Icons hit an area.
-const SPELL_INHERENT_SPLASH_CELLS: int = 1
-
-## Slow-bubble tuning: bubble radius in cells = SLOW_RADIUS_BASE + scaled shield_modifier.
-const SLOW_RADIUS_BASE_CELLS: float = 1.5
-const SLOW_RADIUS_PER_SHIELD: float = 0.15
-const SLOW_RADIUS_MAX_CELLS: float = 4.0
-## Fallback slow strength derived from shield_modifier when resist_percent is unset.
-const SLOW_PCT_PER_SHIELD: float = 0.05
-const SLOW_PCT_MAX: float = 0.6
-
-## Placement cost in Essence (the in-match currency), by card rarity.
-const COST_BY_RARITY: Dictionary = {
-	Constants.Rarity.COMMON: 2,
-	Constants.Rarity.ODD: 3,
-	Constants.Rarity.RARE: 4,
-	Constants.Rarity.EXOTIC: 5,
-}
+## All tuning (range tiers, fire cadence, splash, ward-slow, and placement cost) lives in the
+## Constants facade as Constants.TD_* (autoloads/constants/tower_defense_constants.gd) so a
+## balance pass / mod can find every IconsTD number in one place.
 
 var definition: CardDefinition = null
 var cell: Vector2i = Vector2i.ZERO
@@ -107,11 +74,11 @@ func get_attack_type() -> Constants.AttackType:
 func get_range_cells() -> float:
 	match get_attack_type():
 		Constants.AttackType.MELEE:
-			return RANGE_MELEE_CELLS
+			return Constants.TD_RANGE_MELEE_CELLS
 		Constants.AttackType.SPELL:
-			return RANGE_SPELL_CELLS
+			return Constants.TD_RANGE_SPELL_CELLS
 		_:
-			return RANGE_RANGED_CELLS
+			return Constants.TD_RANGE_RANGED_CELLS
 
 ## Range in pixels, derived from the attack type tier and the field's cell size.
 func get_range_px(cell_size: float) -> float:
@@ -154,7 +121,7 @@ func get_splash_radius_cells() -> int:
 	if definition != null and definition.splash_radius > 0:
 		return definition.splash_radius
 	if get_attack_type() == Constants.AttackType.SPELL:
-		return SPELL_INHERENT_SPLASH_CELLS
+		return Constants.TD_SPELL_INHERENT_SPLASH_CELLS
 	return 0
 
 func has_splash() -> bool:
@@ -165,9 +132,9 @@ func get_splash_radius_px(cell_size: float) -> float:
 
 ## Fire cooldown in seconds, from the base cadence scaled by attack type and card speed.
 func get_cooldown() -> float:
-	var mult: float = COOLDOWN_MULT.get(get_attack_type(), 1.0)
+	var mult: float = Constants.TD_COOLDOWN_MULT.get(get_attack_type(), 1.0)
 	var spd: int = maxi(definition.speed if definition != null else 1, 1)
-	return BASE_COOLDOWN * mult / float(spd)
+	return Constants.TD_BASE_COOLDOWN * mult / float(spd)
 
 # ---------------------------------------------------------------------------
 # Ward → slow bubble (from the card's DEFENSE ability)
@@ -191,17 +158,17 @@ func get_slow_pct() -> float:
 	if ab == null:
 		return 0.0
 	if ab.resist_percent > 0.0:
-		return minf(ab.resist_percent, SLOW_PCT_MAX)
+		return minf(ab.resist_percent, Constants.TD_SLOW_PCT_MAX)
 	if ab.shield_modifier > 0:
-		return minf(float(ab.shield_modifier) * SLOW_PCT_PER_SHIELD, SLOW_PCT_MAX)
+		return minf(float(ab.shield_modifier) * Constants.TD_SLOW_PCT_PER_SHIELD, Constants.TD_SLOW_PCT_MAX)
 	return 0.0
 
 func get_slow_radius_px(cell_size: float) -> float:
 	var ab: CardAbility = _defense_ability()
 	var shield: int = ab.shield_modifier if ab != null else 0
 	var cells: float = minf(
-		SLOW_RADIUS_BASE_CELLS + float(maxi(shield, 0)) * SLOW_RADIUS_PER_SHIELD,
-		SLOW_RADIUS_MAX_CELLS)
+		Constants.TD_SLOW_RADIUS_BASE_CELLS + float(maxi(shield, 0)) * Constants.TD_SLOW_RADIUS_PER_SHIELD,
+		Constants.TD_SLOW_RADIUS_MAX_CELLS)
 	return cells * cell_size
 
 # ---------------------------------------------------------------------------
@@ -211,14 +178,14 @@ func get_slow_radius_px(cell_size: float) -> float:
 ## Essence cost to place this Icon, by rarity.
 func get_cost() -> int:
 	if definition == null:
-		return 3
-	return int(COST_BY_RARITY.get(definition.rarity, 3))
+		return Constants.TD_COST_FALLBACK
+	return int(Constants.TD_COST_BY_RARITY.get(definition.rarity, Constants.TD_COST_FALLBACK))
 
 ## Static cost lookup so menus can price an Icon without instancing a tower.
 static func cost_for(card_def: CardDefinition) -> int:
 	if card_def == null:
-		return 3
-	return int(COST_BY_RARITY.get(card_def.rarity, 3))
+		return Constants.TD_COST_FALLBACK
+	return int(Constants.TD_COST_BY_RARITY.get(card_def.rarity, Constants.TD_COST_FALLBACK))
 
 func can_fire() -> bool:
 	return cooldown_remaining <= 0.0

@@ -227,14 +227,14 @@ func _build_tools_panel() -> Control:
 	box.add_child(_section("Map defaults"))
 	_path_def_pick = ColorPickerButton.new()
 	_path_def_pick.custom_minimum_size = Vector2(0, 28)
-	_path_def_pick.color = TDMapGrid.COLOR_PATH
+	_path_def_pick.color = TDPalette.PATH
 	_path_def_pick.color_changed.connect(func(c: Color) -> void:
 		_grid.path_color = c
 		_grid.queue_redraw())
 	box.add_child(_labeled("Path color", _path_def_pick))
 	_tower_def_pick = ColorPickerButton.new()
 	_tower_def_pick.custom_minimum_size = Vector2(0, 28)
-	_tower_def_pick.color = TDMapGrid.COLOR_BUILD
+	_tower_def_pick.color = TDPalette.BUILD
 	_tower_def_pick.color_changed.connect(func(c: Color) -> void:
 		_grid.tower_color = c
 		_grid.queue_redraw())
@@ -304,8 +304,8 @@ func _load_map(level_id: StringName) -> void:
 	_grid.path_set = _path_set
 	_grid.cell_colors = _def.cell_colors
 	_grid.cell_tex = _tex_resolved
-	_grid.path_color = _def.path_color if _def.path_color.a > 0.0 else TDMapGrid.COLOR_PATH
-	_grid.tower_color = _def.tower_color if _def.tower_color.a > 0.0 else TDMapGrid.COLOR_BUILD
+	_grid.path_color = _def.path_color if _def.path_color.a > 0.0 else TDPalette.PATH
+	_grid.tower_color = _def.tower_color if _def.tower_color.a > 0.0 else TDPalette.BUILD
 	# Reflect settings widgets.
 	_name_edit.text = _def.display_name
 	_cols_spin.set_value_no_signal(_def.cols)
@@ -369,69 +369,15 @@ func _refresh_path_markers() -> void:
 # Path ordering (set of painted cells → an ordered entry→exit lane)
 # ---------------------------------------------------------------------------
 
-## Traces the painted path cells into an ordered chain (entry → exit). Sets _path_warn when the cells
-## don't form a single simple lane (branches / disconnected), but still returns a best-effort order.
+## Traces the painted path cells into an ordered chain (entry → exit) via the pure TDPathTracer,
+## recording _path_warn when the cells don't form a single connected lane.
 func _order_path() -> Array[Vector2i]:
-	_path_warn = false
 	var cells: Array[Vector2i] = []
-	var setd: Dictionary = {}
 	for k: Variant in _path_set:
-		var c: Vector2i = _parse_key(String(k))
-		cells.append(c)
-		setd[c] = true
-	if cells.size() <= 1:
-		return cells
-
-	# Degree of each cell within the path set (4-neighborhood).
-	var endpoints: Array[Vector2i] = []
-	for c: Vector2i in cells:
-		var deg: int = 0
-		for n: Vector2i in _neighbors(c):
-			if setd.has(n):
-				deg += 1
-		if deg == 1:
-			endpoints.append(c)
-
-	var start: Vector2i
-	if endpoints.is_empty():
-		_path_warn = true  # a loop (or tangle) — no clear ends
-		start = _top_left(cells)
-	else:
-		start = _top_left(endpoints)
-
-	# Greedy walk from the chosen start, always stepping to the first unvisited neighbor.
-	var ordered: Array[Vector2i] = []
-	var visited: Dictionary = {}
-	var cur: Vector2i = start
-	while true:
-		ordered.append(cur)
-		visited[cur] = true
-		var next_found: bool = false
-		var nxt: Vector2i = cur
-		for n: Vector2i in _neighbors(cur):
-			if setd.has(n) and not visited.has(n):
-				nxt = n
-				next_found = true
-				break
-		if not next_found:
-			break
-		cur = nxt
-	if ordered.size() != cells.size():
-		_path_warn = true  # branches / disconnected cells the walk couldn't reach
-	return ordered
-
-
-func _neighbors(c: Vector2i) -> Array[Vector2i]:
-	return [c + Vector2i(1, 0), c + Vector2i(-1, 0), c + Vector2i(0, 1), c + Vector2i(0, -1)]
-
-
-## The top-left-most cell (smallest row, then column) — the deterministic lane entry.
-func _top_left(cells: Array[Vector2i]) -> Vector2i:
-	var best: Vector2i = cells[0]
-	for c: Vector2i in cells:
-		if c.y < best.y or (c.y == best.y and c.x < best.x):
-			best = c
-	return best
+		cells.append(_parse_key(String(k)))
+	var result: Dictionary = TDPathTracer.trace(cells)
+	_path_warn = bool(result["warn"])
+	return result["ordered"]
 
 
 # ---------------------------------------------------------------------------

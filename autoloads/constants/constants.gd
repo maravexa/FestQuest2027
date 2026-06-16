@@ -26,7 +26,8 @@ const _Core = preload("res://autoloads/constants/core_enums.gd")
 const _TCG  = preload("res://autoloads/constants/tcg_constants.gd")
 const _OW   = preload("res://autoloads/constants/overworld_constants.gd")
 const _Script = preload("res://autoloads/constants/script_constants.gd")
-# Planned: _RPG (0.5.0), _Stock (0.6.0), _TD (0.8.0)
+const _TD   = preload("res://autoloads/constants/tower_defense_constants.gd")
+# Planned: _RPG (0.5.0), _Stock (0.6.0)
 
 # ---------------------------------------------------------------------------
 # Core enums (re-exported from core_enums.gd)
@@ -69,6 +70,27 @@ const SpecialTarget = _OW.SpecialTarget
 # ---------------------------------------------------------------------------
 const RAM_BUDGET_BY_RARITY      = _Script.RAM_BUDGET_BY_RARITY
 const OPERATOR_SLOTS_BY_RARITY  = _Script.OPERATOR_SLOTS_BY_RARITY
+
+# ---------------------------------------------------------------------------
+# Tower-defense / IconsTD tuning (re-exported from tower_defense_constants.gd)
+# ---------------------------------------------------------------------------
+const TD_RANGE_MELEE_CELLS       = _TD.RANGE_MELEE_CELLS
+const TD_RANGE_RANGED_CELLS      = _TD.RANGE_RANGED_CELLS
+const TD_RANGE_SPELL_CELLS       = _TD.RANGE_SPELL_CELLS
+const TD_BASE_COOLDOWN           = _TD.BASE_COOLDOWN
+const TD_COOLDOWN_MULT           = _TD.COOLDOWN_MULT
+const TD_SPLASH_FRACTION         = _TD.SPLASH_FRACTION
+const TD_SPELL_INHERENT_SPLASH_CELLS = _TD.SPELL_INHERENT_SPLASH_CELLS
+const TD_SLOW_RADIUS_BASE_CELLS  = _TD.SLOW_RADIUS_BASE_CELLS
+const TD_SLOW_RADIUS_PER_SHIELD  = _TD.SLOW_RADIUS_PER_SHIELD
+const TD_SLOW_RADIUS_MAX_CELLS   = _TD.SLOW_RADIUS_MAX_CELLS
+const TD_SLOW_PCT_PER_SHIELD     = _TD.SLOW_PCT_PER_SHIELD
+const TD_SLOW_PCT_MAX            = _TD.SLOW_PCT_MAX
+const TD_COST_BY_RARITY          = _TD.COST_BY_RARITY
+const TD_COST_FALLBACK           = _TD.COST_FALLBACK
+const TD_KILL_ESSENCE            = _TD.KILL_ESSENCE
+const TD_PROJECTILE_LIFE         = _TD.PROJECTILE_LIFE
+const TD_TICK_INTERVAL           = _TD.TICK_INTERVAL
 
 # ---------------------------------------------------------------------------
 # Core constants (re-exported from core_enums.gd)
