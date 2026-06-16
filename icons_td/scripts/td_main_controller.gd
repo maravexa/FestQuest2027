@@ -31,6 +31,8 @@ var _campaign_instance: Control = null
 var _level_select_instance: Control = null
 var _mods_instance: Control = null
 var _battle_instance: Control = null
+## The tabbed Map Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
+var _editor_instance: Control = null
 
 func _ready() -> void:
 	_setup_styling()
@@ -91,8 +93,33 @@ func _add_map_editor_button() -> void:
 	var col: Node = _exit_btn.get_parent()
 	col.add_child(btn)
 	col.move_child(btn, _exit_btn.get_index())
-	btn.pressed.connect(func() -> void: TDMapEditor.open_for(self))
+	btn.pressed.connect(_open_map_editor)
 	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 120, 16, 0.85)
+
+
+## Opens the Map Editor as a full-screen sub-screen with two tabs (Map Editor + the shared Card
+## Editor), mirroring how Campaign / Quick Play replace the menu rather than floating over it.
+func _open_map_editor() -> void:
+	if _editor_instance != null:
+		return
+	_menu_container.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	var host := EditorTabHost.new()
+	host.primary_editor = TDMapEditor.new()
+	host.primary_label = "MAP EDITOR"
+	_editor_instance = host
+	add_child(host)
+	host.closed.connect(_on_editor_closed)
+
+
+func _on_editor_closed() -> void:
+	if _editor_instance != null:
+		_editor_instance.queue_free()
+		_editor_instance = null
+	_menu_container.visible = true
+	if _profile_bar != null:
+		_profile_bar.visible = true
 
 
 ## Re-themes the menu (background + plain buttons) from the td_menu UITheme. Exit keeps its
@@ -139,6 +166,10 @@ func _on_back_pressed() -> void:
 func handle_back() -> bool:
 	if _battle_instance != null:
 		return true  # the battle owns its own Esc / forfeit flow
+	# The tabbed Map/Card Editor is a full-screen sub-screen; Esc closes it back to the menu.
+	if _editor_instance != null:
+		_editor_instance.request_close()
+		return true
 	# Let ESC dismiss an open bar overlay (shop / deck builder / profile prefs) first.
 	if _profile_bar != null and _profile_bar.handle_back():
 		return true

@@ -15,6 +15,11 @@ enum Tool { PATH, COLOR, TEXTURE, CLEAR }
 
 signal closed
 
+## When true the editor is mounted inside the EditorTabHost (the "Map Editor" tab) rather than as a
+## stand-alone overlay: it drops the dimmed backdrop / inset frame / own Close button (the host owns
+## the chrome) and fills its tab. Set by the host before add_child() so _ready() / _build_ui() see it.
+var embedded: bool = false
+
 var _host: Node = null
 var _def: TDMapDef = null
 
@@ -75,29 +80,11 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(backdrop)
-
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.offset_left = 24
-	frame.offset_top = 24
-	frame.offset_right = -24
-	frame.offset_bottom = -24
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
-	sb.border_color = Color(0.30, 0.34, 0.42)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.set_content_margin_all(14)
-	frame.add_theme_stylebox_override("panel", sb)
-	add_child(frame)
+	var host_panel: Control = _build_chrome()
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
-	frame.add_child(root)
+	host_panel.add_child(root)
 
 	root.add_child(_build_top_bar())
 	root.add_child(HSeparator.new())
@@ -122,6 +109,42 @@ func _build_ui() -> void:
 
 	# Right: the grid.
 	body.add_child(_grid)
+
+
+## Builds the editor's outer container and returns the node the content VBox should be parented to.
+## Embedded (inside the EditorTabHost tab) it's a plain full-rect panel; standalone it keeps the
+## dimmed backdrop + inset, rounded frame that made it read as a floating overlay.
+func _build_chrome() -> Control:
+	if embedded:
+		var panel := PanelContainer.new()
+		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var esb := StyleBoxFlat.new()
+		esb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+		esb.set_content_margin_all(14)
+		panel.add_theme_stylebox_override("panel", esb)
+		add_child(panel)
+		return panel
+
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
+
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 24
+	frame.offset_top = 24
+	frame.offset_right = -24
+	frame.offset_bottom = -24
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+	sb.border_color = Color(0.30, 0.34, 0.42)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(14)
+	frame.add_theme_stylebox_override("panel", sb)
+	add_child(frame)
+	return frame
 
 
 func _build_top_bar() -> Control:
@@ -150,13 +173,16 @@ func _build_top_bar() -> Control:
 
 	var save := Button.new()
 	save.text = "Save to Core"
+	MenuStyle.style_save_to_core_button(save)
 	save.pressed.connect(_on_save_pressed)
 	bar.add_child(save)
 
-	var close := Button.new()
-	close.text = "Close (Esc)"
-	close.pressed.connect(_on_close_pressed)
-	bar.add_child(close)
+	# Embedded, the EditorTabHost owns the Close button; standalone keeps its own.
+	if not embedded:
+		var close := Button.new()
+		close.text = "Close (Esc)"
+		close.pressed.connect(_on_close_pressed)
+		bar.add_child(close)
 	return bar
 
 
@@ -559,6 +585,10 @@ func _set_status(text: String, ok: bool = true) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Embedded, Esc is routed by the host menu's handle_back() (so it closes the whole tabbed editor),
+	# exactly like the other menu sub-screens; only the standalone overlay handles its own Esc.
+	if embedded:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_on_close_pressed()

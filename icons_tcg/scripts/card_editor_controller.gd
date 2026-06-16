@@ -84,6 +84,11 @@ var _loaded_core_id: StringName = &""
 ## Used by the Empire Icon Faction Editor's "Edit in Card Editor" hand-off.
 var preselect_card_id: StringName = &""
 
+## When true the editor is mounted inside another screen (the EditorTabHost's "Card Editor" tab) rather
+## than standalone: it drops its own ProfileBar top bar and the EditorNavBar bottom bar (the host owns
+## the chrome) and clears the top margin those needed. Set before add_child() so _ready() sees it.
+var embedded: bool = false
+
 ## Entries backing the card picker, parallel to its popup items. The placeholder and the per-group
 ## separators carry {"kind": "none"}; selectable entries carry either {"kind": "core", "id": …} for
 ## a shipped card or {"kind": "mod", "data": …} for a custom card loaded from cards.json.
@@ -196,7 +201,9 @@ func _build_layout() -> void:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 16)
 	frame.add_theme_constant_override("margin_right", 16)
-	frame.add_theme_constant_override("margin_top", int(TOP_BAR_CLEARANCE))
+	# Embedded in the EditorTabHost there is no ProfileBar overlay to clear, so the form starts near
+	# the top (just below the host's tab bar) instead of 150px down.
+	frame.add_theme_constant_override("margin_top", 12 if embedded else int(TOP_BAR_CLEARANCE))
 	frame.add_theme_constant_override("margin_bottom", 12)
 	add_child(frame)
 
@@ -212,9 +219,12 @@ func _build_layout() -> void:
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
 	# button is a no-op here — this is the developer card editor; navigation goes through the nav bar.
-	var profile_bar := ProfileBar.new()
-	profile_bar.shop_navigation_enabled = false
-	add_child(profile_bar)
+	# Skipped when embedded: the EditorTabHost owns the top chrome (the tab bar), so a second top bar
+	# would only collide with it.
+	if not embedded:
+		var profile_bar := ProfileBar.new()
+		profile_bar.shop_navigation_enabled = false
+		add_child(profile_bar)
 
 ## Full-width strip above the columns: the card-controls row (picker + name + actions) and a
 ## transient save-status line beneath it.
@@ -655,7 +665,11 @@ func _setup_form_column(parent: Control) -> void:
 
 ## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
 ## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
+## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
+## the SHOP / DECK BUILDER views the nav bar offers aren't reachable from a layer's editor screen.
 func _setup_bottom_bar(parent: VBoxContainer) -> void:
+	if embedded:
+		return
 	_nav_bar = EditorNavBar.new()
 	_nav_bar.set_current_view(EditorNavBar.View.CARD_EDITOR)
 	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))

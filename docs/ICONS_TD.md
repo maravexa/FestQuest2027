@@ -110,10 +110,17 @@ override → map default → built-in color), drawing a cached texture over the 
 
 ## Map Editor (dev tool)
 
-`TDMapEditor` (`icons_td/scripts/ui/td_map_editor.gd`) is an IconsTD-scoped dev overlay for editing
-maps and saving them to core. It mirrors the shared 3D Object Editor's drop-in pattern
-(`TDMapEditor.open_for(host)` on a layer-200 always-process `CanvasLayer`, Esc/Close to dismiss) and is
-reached from the TD main menu's new **MAP EDITOR** button (`TDMainController._add_map_editor_button`).
+`TDMapEditor` (`icons_td/scripts/ui/td_map_editor.gd`) is an IconsTD-scoped dev tool for editing maps
+and saving them to core. The TD main menu's **MAP EDITOR** button (`TDMainController._add_map_editor_button`
+→ `_open_map_editor`) no longer floats it as a CanvasLayer popup — it loads a **full-screen sub-screen**
+(`shared/ui/editor_tab_host.gd`, `EditorTabHost`) the same way Campaign / Quick Play replace the menu,
+restored on Esc via `TDMainController.handle_back()`.
+
+The host is **tabbed**: a **Map Editor** tab (this `TDMapEditor`) and a **Card Editor** tab (the shared
+Icons & Minions `card_editor.tscn`), so towers (which are Icons) are edited right beside the map. The Map
+Editor runs in **embedded mode** (`embedded = true`): it drops its own dimmed backdrop / inset frame /
+Close button (the host owns the chrome) and fills the tab. Its **Save to Core** button is green
+(`MenuStyle.style_save_to_core_button`).
 
 - A **Map dropdown** picks the level; an interactive `TDMapGrid` (`icons_td/scripts/ui/td_map_grid.gd`)
   is the canvas. Paint tools: **Path / Tower square** (left-click = path lane, right-click = tower
