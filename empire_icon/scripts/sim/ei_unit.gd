@@ -205,7 +205,7 @@ func setup_ship(sdef: EIShipDef, faction_id: int, player_owned: bool, world_ref)
 
 
 func _build_ship_visual() -> void:
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.6))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var edge := Color(0.85, 0.88, 0.92)
 	# Prefer the authored GLB hull, fitted so its longest dimension matches the primitive hull's length
 	# (radius·2·length_scale). The GLB is already boat-shaped, so it takes no length stretch. Falls back
@@ -273,7 +273,7 @@ func _make_fish_bubble() -> MeshInstance3D:
 	mi.mesh = cyl
 	mi.position = Vector3(0.0, SHIP_DRAFT + 0.08, 0.0)  # rest on the water surface around the hull
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.4, 0.7, 1.0))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.18)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -296,7 +296,7 @@ func _make_fish_ring() -> MeshInstance3D:
 	mi.mesh = torus
 	mi.position = Vector3(0.0, SHIP_DRAFT + 0.08, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.4, 0.7, 1.0))
+	var fill: Color = EILibrary.faction_fill_color(faction)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.4)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -746,7 +746,7 @@ func _deal_attack(target) -> void:
 	if target == null or not is_instance_valid(target):
 		return
 	if is_ranged_attacker and world != null and world.has_method("spawn_projectile"):
-		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
 		world.spawn_projectile(muzzle, target, attack_damage, color)
 	else:
@@ -864,7 +864,7 @@ func _fire_ship_projectile() -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
 	if world.has_method("spawn_projectile"):
-		var color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(1.0, 0.85, 0.3))
+		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, _ship_height + 0.4, 0.0)
 		world.spawn_projectile(muzzle, target, attack_damage, color)
 	return true

@@ -489,6 +489,55 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 - `ei_library.gd` — code-defined building defs, civ config, resource mapping, and skirmish maps
   (migrate to `.tres` later, exactly like `td_level_library.gd`).
 
+## Faction Editor (dev tool)
+
+`EIFactionEditor` (`empire_icon/scripts/ui/ei_faction_editor.gd`) is an Empire-Icon-scoped dev overlay
+for live-editing factions and saving the result to core. It mirrors the shared 3D Object Editor's
+drop-in pattern — `EIFactionEditor.open_for(host)` parents it on a dedicated high `CanvasLayer`
+(layer 200, `PROCESS_MODE_ALWAYS`) that runs while the tree is paused; Esc / Close frees it. It's
+reached from the EI main menu's **FACTION EDITOR** button (`EIMainController._open_faction_editor`).
+
+Two dropdowns drive it: a **Faction** picker (the six S25 guilds) and an **Object** picker grouped
+into Buildings, Ships, Identity & Colors, Units, Research/Gear, and God Abilities. Selecting an object
+opens a live edit form on the left and a **3D preview** (orbit/zoom/turntable `SubViewport`, the same
+`ModelMeshBuilder.build_fitted` art the match uses) plus a **2D profile-image preview** on the right.
+
+- **Buildings / Ships** — edit display name (per-faction for buildings), the four resource costs, HP,
+  footprint/build-labour/level/garrison/attack/harvest stats, the **3D model** (a GLB picker backed by
+  `GlbLibrary.scan_models()`), and a **2D profile image** (imported via a file dialog into
+  `empire_icon/assets/thumbs/`, shown on the HUD build button in place of the rendered 3D thumbnail).
+- **Identity & Colors** — faction display name, an **Empire-Icon-local** fill/edge color (does NOT
+  touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF building-art set.
+- **Cards** (Units / Gear / God Abilities) — a read-only summary plus **Edit in Card Editor →**, which
+  hands off to the shared Card Editor (`ProfileBar.open_editor(CARD_EDITOR, card_id)` via
+  `EIMainController.open_card_editor`) pre-focused on that card; the Card Editor owns card save-to-core.
+
+### Data layer (`.tres` overrides with code fallback)
+
+To make the previously code-defined data Save-to-Core-able, `EILibrary` became a thin loader over the
+code defaults:
+
+- `building_defs()` / `ship_defs()` load an authored override from `empire_icon/data/buildings/<id>.tres`
+  / `…/ships/<id>.tres` when present, else use the renamed code builders (`_default_building_defs` /
+  `_default_ship_defs`), and **cache** the result (so edits are live and `building_def(id)` returns the
+  same instance). `EILibrary.reload()` drops the caches after a save.
+- A new resource **`EIFactionDef`** (`empire_icon/types/ei_faction_def.gd`) holds per-faction identity:
+  display name, EI-local `fill_color`/`edge_color`, `art_code`, and per-building name / model / thumbnail
+  override dicts. `faction_def(faction)` loads `empire_icon/data/factions/<key>.tres` else a code default
+  seeded from the existing constants. `display_name_for` / `building_model_path` / `building_thumb_path`
+  consult these overrides first; `faction_fill_color` / `faction_edge_color` are the EI-local color
+  accessors every EI visual now calls (instead of `Constants` directly).
+- `EIBuildingDef` / `EIShipDef` gained optional `model_path` + `thumbnail_path` override fields.
+- "Save to Core" `ResourceSaver.save()`s the edited resource(s) (the building/ship def and/or the
+  faction def) under `empire_icon/data/`, then `reload()`s. Missing data dirs fall back to the code
+  defaults, so "delete `empire_icon/` and the rest still works" holds.
+
+> **Known follow-ups** (flagged honestly): unit *body* models are built by the shared, card-id-cached
+> `UnitModelFactory.build()` reading `Constants` directly, so an EI-local faction recolor shows on
+> buildings / perimeters / ghosts / HUD immediately but not on already-cached unit primitives (cache
+> invalidation is a small later add). Building base stats (cost/HP/…) are one shared def, so editing
+> them applies across all factions; only name/model/thumb/color are per-faction.
+
 ## Not yet done / follow-ups
 
 - Maps/buildings/abilities as `.tres` resources; EI tuning into a Constants facade

@@ -98,12 +98,17 @@ func _build_main_menu() -> void:
 	column.add_child(mods_btn)
 	_main_buttons.append(mods_btn)
 
+	var editor_btn := _menu_button("FACTION EDITOR")
+	editor_btn.pressed.connect(_open_faction_editor)
+	column.add_child(editor_btn)
+	_main_buttons.append(editor_btn)
+
 	var exit_btn := _menu_button("EXIT")
 	MenuStyle.style_exit_button(exit_btn)
 	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
 	column.add_child(exit_btn)
 
-	MenuStyle.normalize_button_fonts([skirmish_btn, mods_btn, exit_btn], 120, 16, 0.85)
+	MenuStyle.normalize_button_fonts([skirmish_btn, mods_btn, editor_btn, exit_btn], 120, 16, 0.85)
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +229,23 @@ func _on_mods_back() -> void:
 		_mods_instance.queue_free()
 		_mods_instance = null
 	_show_main()
+
+
+# ---------------------------------------------------------------------------
+# Faction Editor (dev tool)
+# ---------------------------------------------------------------------------
+
+## Opens the Empire Icon Faction Editor as a drop-in overlay (mirrors ObjectEditor.open_for).
+func _open_faction_editor() -> void:
+	EIFactionEditor.open_for(self)
+
+
+## Hand-off target for the Faction Editor's "Edit in Card Editor" button: opens the shared Icons & Minions
+## card editor (through this menu's ProfileBar) already focused on the given card.
+func open_card_editor(card_id: StringName) -> void:
+	if _profile_bar != null:
+		_profile_bar.visible = true
+		_profile_bar.open_editor(EditorNavBar.View.CARD_EDITOR, card_id)
 
 
 # ---------------------------------------------------------------------------

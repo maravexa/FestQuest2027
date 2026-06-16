@@ -48,3 +48,9 @@ extends Resource
 @export var model_radius: float = 0.9
 ## Z-stretch applied to the hull so ships read as long boats rather than cubes.
 @export var length_scale: float = 1.7
+
+# --- Editor overrides (Faction Editor) --------------------------------------
+## Explicit 3D model path (res:// .glb). "" = use the convention in EILibrary.ship_model_path.
+@export var model_path: String = ""
+## Explicit 2D profile-image path (res:// .png). "" = use the rendered pictograph.
+@export var thumbnail_path: String = ""

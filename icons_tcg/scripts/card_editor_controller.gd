@@ -80,6 +80,10 @@ var _editing_card_id: String = ""
 var _loaded_core_path: String = ""
 var _loaded_core_id: StringName = &""
 
+## Optional: a shipped card id to open focused on (set by a host before add_child; consumed in _ready).
+## Used by the Empire Icon Faction Editor's "Edit in Card Editor" hand-off.
+var preselect_card_id: StringName = &""
+
 ## Entries backing the card picker, parallel to its popup items. The placeholder and the per-group
 ## separators carry {"kind": "none"}; selectable entries carry either {"kind": "core", "id": …} for
 ## a shipped card or {"kind": "mod", "data": …} for a custom card loaded from cards.json.
@@ -174,6 +178,10 @@ func _ready() -> void:
 	_refresh_all_previews()
 	# Size the form text to the column's first laid-out width (resized keeps it proportional after).
 	_apply_responsive_fonts.call_deferred()
+	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
+	if preselect_card_id != &"":
+		select_core_card(preselect_card_id)
+		preselect_card_id = &""
 
 # ===========================================================================
 # Layout construction
@@ -2166,6 +2174,19 @@ func _populate_card_picker(select_core_id: StringName = &"") -> void:
 			select_index = _card_picker.item_count - 1
 
 	_card_picker.select(select_index if select_index >= 0 else 0)
+
+## Programmatically focus the editor on a shipped (core) card by id — selects it in the picker and
+## loads it for editing. Used by the Empire Icon Faction Editor hand-off (see preselect_card_id).
+func select_core_card(id: StringName) -> void:
+	if id == &"":
+		return
+	_populate_card_picker(id)
+	for i: int in _picker_entries.size():
+		var e: Dictionary = _picker_entries[i]
+		if e.get("kind", "none") == "core" and StringName(e.get("id", &"")) == id:
+			_card_picker.select(i)
+			_on_card_chosen(i)
+			return
 
 ## Sort comparator for the card picker: season, then guild, then card name (natural order).
 func _compare_core_cards(a: CardDefinition, b: CardDefinition) -> bool:
