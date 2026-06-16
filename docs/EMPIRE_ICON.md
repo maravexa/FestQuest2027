@@ -70,7 +70,10 @@ travel direction (a raw model faces backward — the moon-walk; same flip the do
 drives the rig through `HumanoidAnimator`: **attacking → `OverhandThrow`** (`request_action(THROW)` each
 swing), **harvesting wood/stone/metal → `TreeChopping_Loop`**, **harvesting food → `Fixing_Kneeling`**,
 **building/repairing → `Fixing_Kneeling`** (the harvest/build clips are sustained loops via
-`set_loop_action`, held while the worker stands in place and dropped while it walks). The clips come from
+`set_loop_action`, held while the worker stands in place and dropped while it walks), and **carrying a
+load → `Walk_Carry_Loop`** — a WALK-replacement clip driven by `HumanoidAnimator.set_carrying(has_carry())`
+each frame (the new `HumanoidClipMap.CARRY` logical state; falls back to the ordinary WALK on a rig
+without it), so a worker hauling resources back to a drop-off plays the carry-walk. The clips come from
 the auto-merged UAL packs the Universal Base rig matches; primitive units (null animator) are unaffected.
 > Note: this makes every unit a skinned humanoid (4 `MeshInstance3D` + a `Skeleton3D` each) — see
 > `docs/CHARACTER_ANIMATION.md` §8 on the draw-call budget for mass RTS units; LOD-to-primitive at
@@ -152,6 +155,23 @@ of the same kind** (`EIUnit.gather_res_kind` + `_seek_next_gather_node` → `EIW
 and keeps going — only a fresh command (which clears `gather_res_kind`) pulls it off, or it goes idle
 when that resource is exhausted map-wide.
 
+**Carried load is a per-kind stack you can MIX.** A unit's load is `EIUnit.carried` — a Dictionary of
+`ResourceKind → amount` (not the old single `carry_res`/`carry_amount` pair, which silently relabelled
+the whole stack: harvesting wood while carrying 5 stone turned it into 6 wood). A worker can carry
+**multiple kinds at once** up to **`CARRY_CAPACITY` (10) TOTAL** — so harvesting 1 wood on top of 5
+stone leaves it carrying **5 stone + 1 wood**, and each kind's amount is preserved. `_tick_gather` only
+takes as much as there is room for (no node over-depletion), and on return `_deposit_load` drops every
+carried kind the drop-off accepts (a camp / command center takes all four) into the `EIEconomy`. The
+hover panel reads the mixed load ("Carrying 5 Stone, 1 Wood"). Fishing ships reuse the same stack with a
+single `FOOD` entry.
+
+**Deposit-on-command.** Beyond the automatic full-load return, **right-clicking a friendly camp or
+command center with a carrying unit** issues `EIUnit.command_return(building)` (the controller checks
+`EIUnit.can_deposit_at` → `EIBuilding.accepts_resource`): the unit walks over and **deposits its load
+once it touches the building's border** (`interaction_radius()`), then goes idle. The drop-off lookup is
+`EIWorld.find_nearest_dropoff(faction, kinds, pos)` (nearest camp/CC accepting any carried kind); a
+remainder a drop-off can't take (a dock only takes food) keeps returning until it lands somewhere valid.
+
 > The per-match economy is its own ledger (`EIEconomy`), **not** the persistent `ResourceInventory`
 > autoload — match resources are transient and must never pollute the FF27 crafting inventory.
 
@@ -229,6 +249,22 @@ state so resources are spent the same as a manual click). The popup button refle
 Units now **stop at that outer border** instead of clipping toward the centre when attacking a
 building, dropping resources off, or building/repairing (`EIUnit._tick_attack` / `_tick_return` /
 `_tick_build` all stop at `interaction_radius()`).
+
+**Hovering / clicking a building counts ANYWHERE inside that border circle.** The hover and right-click
+picks (`_hover_pick` / `_pick_target` / `_pick_friendly_building`) used to test a fixed pixel radius from
+the building's projected centre, so the edges of large buildings (the command center especially) often
+didn't register. Now small targets (units / resource nodes) still win by screen proximity, but a building
+is picked by `_building_at_ground(ground, friendly_only)` whenever the **cursor's ground point lies within
+`interaction_radius()`** — i.e. anywhere inside the visible ring — with a size-proportional on-screen
+fallback (`_nearest_building_by_screen`, the interaction ring projected to pixels) covering a tall model's
+body above its footprint.
+
+**Unit-vs-unit separation (spacing).** Units are steered `Node3D`s with **no physics bodies**, so they
+used to clip into one another. `EIUnit._apply_separation` now runs every frame (all states): each unit
+queries `EIWorld.units_near` and takes a gentle positional nudge away from any neighbour closer than
+`SEPARATION_RADIUS` (rejected if it would push onto water / out of bounds). The effect is boids-style —
+units respect each other's space and a crowd sent to one resource / building **spreads into a ring around
+it** instead of stacking on a single point. Ships are excluded (water domain).
 
 Placement reuses a ghost-preview/terrain-anchor flow (`EIPlacement`): a translucent model follows the
 cursor, left-click commits if resources allow (and the selected units are sent to build it),
@@ -371,8 +407,8 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
 
 - **Left-drag** marquee box-select; **left-click** single-select.
 - **Right-click** issues context command (move / gather / attack / **garrison** a friendly
-  outpost/farm). Right-clicking a resource node flashes a **highlight ring** on it and floats the
-  resource name.
+  outpost/farm / **deposit** a carried load at a friendly camp or command center). Right-clicking a
+  resource node flashes a **highlight ring** on it and floats the resource name.
 - **1–8** arm god abilities. **SHIFT + Q/W/E/R/A/S/D/F** arm the seven building placements + the IDLE
   finder (the bottom-bar grid; SHIFT keeps them off the camera's WASD/Q/E). The HUD buttons do the same.
 - Camera: WASD / edge-pan, scroll zoom, Q/E rotate (RTSCameraRig) — suspended while **SHIFT** is held so

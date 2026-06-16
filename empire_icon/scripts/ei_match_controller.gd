@@ -630,16 +630,20 @@ func _disarm_placement() -> void:
 	_set_all_perimeters(false)
 
 
-## Nearest visible unit / building / resource node to the cursor (within a px radius), for the tooltip.
+## Nearest visible unit / building / resource node to the cursor, for the tooltip. Small targets
+## (units, resource nodes) win by screen proximity; a building is picked when the cursor falls within
+## its border circle (see _building_at_ground), so hovering ANYWHERE inside a building's ring counts —
+## fixing the old fixed-pixel test from the projected centre that missed the edges of large buildings.
 func _hover_pick(camera: Camera3D, mouse_local: Vector2):
+	var ground: Vector3 = _ground_at(camera, mouse_local)
+	# 1) Nearest small target (unit / resource node) by screen projection — you point right at these.
 	var best = null
 	var best_d: float = 36.0
 	var candidates: Array = []
 	candidates.append_array(_world.get_units(_world.player_faction))
 	candidates.append_array(_world.get_units(_world.enemy_faction))
-	candidates.append_array(_world.get_all_buildings())
 	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
-	candidates.append_array(_world.nodes_near(_ground_at(camera, mouse_local), 6.0))
+	candidates.append_array(_world.nodes_near(ground, 6.0))
 	for c in candidates:
 		if not is_instance_valid(c) or not c.visible:
 			continue
@@ -651,6 +655,61 @@ func _hover_pick(camera: Camera3D, mouse_local: Vector2):
 		if d < best_d:
 			best_d = d
 			best = c
+	if best != null:
+		return best
+	# 2) A building whose border circle contains the cursor (hovering anywhere inside the ring counts).
+	var b = _building_at_ground(ground, false)
+	if b != null:
+		return b
+	# 3) Fallback: nearest building by projected on-screen circle (covers a tall model whose body is
+	#    hovered while its ground point falls just outside the footprint circle).
+	return _nearest_building_by_screen(camera, mouse_local)
+
+
+## The building whose interaction circle (footprint + perimeter pad — the visible border ring) contains
+## the cursor's ground point, nearest centre winning on overlap. This makes hovering / right-clicking
+## ANYWHERE inside a building's border count as targeting it, instead of a fixed-pixel test from the
+## model's projected centre (which missed the edges of large buildings). Only visible (un-fogged)
+## buildings qualify; friendly_only restricts to the player's. null = none.
+func _building_at_ground(ground: Vector3, friendly_only: bool):
+	var best = null
+	var best_d: float = INF
+	for b in _world.get_all_buildings():
+		if not is_instance_valid(b) or not b.visible:
+			continue
+		if friendly_only and b.faction != _world.player_faction:
+			continue
+		var d: float = Vector2(b.global_position.x - ground.x, b.global_position.z - ground.z).length()
+		if d <= b.interaction_radius() and d < best_d:
+			best_d = d
+			best = b
+	return best
+
+
+## Nearest building whose ON-SCREEN circle the cursor falls within — the screen-projection fallback
+## after the ground-circle test (catches a tall model whose body is hovered above its footprint). The
+## per-building hit radius is the interaction ring projected to pixels (with a floor), so a large/tall
+## building is hoverable across its whole body and the radius tracks the zoom — exactly what the old
+## fixed-pixel test got wrong for big buildings.
+func _nearest_building_by_screen(camera: Camera3D, mouse_local: Vector2):
+	var best = null
+	var best_d: float = INF
+	for b in _world.get_all_buildings():
+		if not is_instance_valid(b) or not b.visible:
+			continue
+		var center: Vector3 = b.global_position
+		if camera.is_position_behind(center):
+			continue
+		var c2: Vector2 = camera.unproject_position(center + Vector3(0.0, 0.6, 0.0))
+		# Pixel radius of the interaction ring: project a point interaction_radius() away on the ground.
+		var edge: Vector3 = center + Vector3(b.interaction_radius(), 0.0, 0.0)
+		var screen_r: float = 30.0
+		if not camera.is_position_behind(edge):
+			screen_r = maxf(c2.distance_to(camera.unproject_position(edge)), 30.0)
+		var d: float = c2.distance_to(mouse_local)
+		if d <= screen_r and d < best_d:
+			best_d = d
+			best = b
 	return best
 
 
@@ -770,6 +829,7 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 	var garrison_any: bool = false
 	var build_any: bool = false
 	var repair_any: bool = false
+	var deposit_any: bool = false
 	for u in _selection.selected:
 		if not is_instance_valid(u):
 			continue
@@ -795,6 +855,11 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 				# Any unit can help build it (1 progress/sec each, no cap).
 				u.command_build(target)
 				build_any = true
+			elif u.can_deposit_at(target):
+				# Carrying a load and right-clicked a friendly camp / command center → walk over and
+				# deposit it (drops off once it reaches the building's border).
+				u.command_return(target)
+				deposit_any = true
 			elif target.garrison_kind() != EIBuildingDef.Garrison.NONE and target.can_garrison(u):
 				# Walk into the outpost/farm, then garrison on arrival (no teleport from afar).
 				u.command_garrison(target)
@@ -820,23 +885,27 @@ func _issue_command(camera: Camera3D, mouse_local: Vector2) -> void:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Building", Color(0.7, 0.85, 1.0))
 		elif repair_any:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Repairing", Color(0.6, 1.0, 0.85))
+		elif deposit_any:
+			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Depositing", Color(1.0, 0.9, 0.4))
 		elif garrison_any:
 			_world.spawn_floating_text(target.global_position + Vector3(0.0, 2.4, 0.0), "Garrisoning", Color(0.6, 1.0, 0.7))
 
 
-## Project visible enemies/buildings/resource nodes to screen and return the nearest within a px
-## radius. Friendly buildings are included so a right-click can garrison them; fogged/garrisoned
-## entities are skipped (you can't target what you can't see).
+## The right-click target under the cursor: a small target (enemy unit / friendly ship / resource node)
+## wins by screen proximity, else the building whose border circle contains the cursor (so a right-click
+## anywhere inside a building's ring attacks / builds / garrisons / repairs / deposits at it), else the
+## nearest building by projected centre. Fogged / garrisoned entities are skipped.
 func _pick_target(camera: Camera3D, mouse_local: Vector2):
+	var ground: Vector3 = _ground_at(camera, mouse_local)
+	# 1) Nearest small target (enemy unit / friendly ship / resource node) by screen projection.
 	var best = null
 	var best_d: float = 32.0
 	var candidates: Array = []
 	candidates.append_array(_world.get_units(_world.enemy_faction))
 	# Friendly ships are pickable so selected land units can right-click one to board it.
 	candidates.append_array(_world.get_units_by_role(_world.player_faction, EIUnit.Role.SHIP))
-	candidates.append_array(_world.get_all_buildings())
 	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
-	candidates.append_array(_world.nodes_near(_ground_at(camera, mouse_local), 6.0))
+	candidates.append_array(_world.nodes_near(ground, 6.0))
 	for c in candidates:
 		if not is_instance_valid(c) or not c.visible:
 			continue
@@ -850,15 +919,27 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 		if d < best_d:
 			best_d = d
 			best = c
-	return best
+	if best != null:
+		return best
+	# 2) A building whose border circle contains the cursor (any faction).
+	var b = _building_at_ground(ground, false)
+	if b != null:
+		return b
+	# 3) Fallback: nearest building by projected on-screen circle.
+	return _nearest_building_by_screen(camera, mouse_local)
 
 
 # ---------------------------------------------------------------------------
 # World picking (which friendly building / resource a click targeted → routed to EIBuildingPanel)
 # ---------------------------------------------------------------------------
 
-## Nearest visible FRIENDLY building to the cursor (within a generous px radius) — opens its popup.
+## The FRIENDLY building the cursor is over — opens its popup. The border-circle test first (reliable
+## across the whole building, including the edges of large ones), then a projected-centre fallback for
+## the model's upper body.
 func _pick_friendly_building(camera: Camera3D, mouse_local: Vector2):
+	var inside = _building_at_ground(_ground_at(camera, mouse_local), true)
+	if inside != null:
+		return inside
 	var best = null
 	var best_d: float = 50.0
 	for b in _world.get_all_buildings():
