@@ -219,8 +219,9 @@ opt-in):
   `Node3D` (camera focus, NPC, aim point). Cheap; the natural first one to turn on. Guarded so it
   no-ops on engine builds without the class. **The Character Creator is the first live consumer:** it
   `HumanoidIK.attach`es to the preview rig, enables head look-at, and **drives the target from a
-  click-drag** so the character looks around (the default level gaze also corrects the idle's slight
-  downward tilt). See `docs/FESTQUEST_2027.md` → "Character selection".
+  click-drag** so the character looks around; the **default resting gaze sits slightly DOWN** (a relaxed
+  look, not angled up at the player). Lower `CharacterCreator.LOOK_REST.y` to look further down. See
+  `docs/FESTQUEST_2027.md` → "Character selection".
 - **Foot placement** — per-foot `SkeletonIK3D` (thigh→foot) with a downward ray that plants the foot
   on slopes/steps. Heavier; reserve for the hero/player.
 
@@ -271,8 +272,10 @@ is available — so if the Character Creator's gaze reads slightly off, that for
    `PlayerAvatar` inflates each outfit's CLOTH surfaces outward along their normals by `OUTFIT_GROW`
    (a per-surface `grow` override, leaving the outfit's own bare-skin `MI_Regular_*` surfaces untouched
    so the fingers don't balloon) so the clothing covers the body. Growing the *body* inward instead was
-   rejected: the eyes/eyebrows are separate meshes that wouldn't shrink with it. `OUTFIT_GROW` is a
-   tunable starting value pending an in-editor confirm; minor bare-hand fingertip clipping can remain.
+   rejected: the eyes/eyebrows are separate meshes that wouldn't shrink with it. `OUTFIT_GROW` (now
+   **0.018 m**, raised from the initial 0.01 m so the cloth also covers the extra overshoot the body shows
+   at the shoulders/elbows/belly while animating) is a tunable value pending an in-editor confirm; minor
+   bare-hand fingertip clipping can remain.
 
 ## 10. Verification (no Godot binary here — review by hand, then test in-editor)
 
@@ -283,7 +286,8 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 - [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
 - [ ] Character Creator is **two equal panels**: left preview starts facing the character (front, not
   back), idles, rotates with Q/E, **scrolls to zoom smoothly** (continuous full-body↔face, no locked
-  stops), and **left-drag turns the head to look around** (eases back to a level gaze on release).
+  stops), and **left-drag turns the head to look around** (eases back to a slightly-downward resting gaze
+  on release).
   (Inventory loadout preview: same Q/E manual rotation + scroll-zoom when hovering it.)
 - [ ] Left-panel **Animation dropdown** lists the rig's clips; picking one plays it on the preview
   (and one-shots loop); **PageUp / PageDown step the dropdown** and play the clip without opening it.

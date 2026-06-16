@@ -27,12 +27,20 @@ const PROFILE_NAME_H: float = 26.0
 ## Equal minimum width for the two columns flanking the profile picture (resource table on the left,
 ## research / level-up buttons on the right). Forcing them equal — and wider than either's content —
 ## keeps the fixed-width profile picture at the EXACT center of the section (== the screen center).
+## Both flanking panels EXPAND to fill their column, so they reach out to the build / ability clusters
+## with no awkward gap on either side of the center cluster.
 const CENTER_SIDE_W: float = 170.0
-## Rarity-tinted borders: THICK around the profile picture, THIN around the resource table and around
-## the research / level-up buttons. All recolored to the civilization tier's rarity color as the
-## command center levels up (common = copper, odd = silver, rare = gold, exotic = purple).
+## Rarity-tinted borders, recolored to the civilization tier's rarity color as the command center
+## levels up (common = copper, odd = silver, rare = gold, exotic = purple). The profile picture, the
+## resource table, and the research / level-up panel all carry the SAME thick border.
 const PROFILE_BORDER_W: int = 4
-const RARITY_PANEL_BORDER_W: int = 2
+const RARITY_PANEL_BORDER_W: int = 4
+## Resource-readout font size (the 5-row table flanking the profile picture). Slightly larger than the
+## default body text so the stockpile reads at a glance.
+const RES_FONT_SIZE: int = 18
+## Height of the translucent name strip along the BOTTOM of a build / ability button (the button name
+## spans the full width there, with the picture filling the space above it).
+const BTN_NAME_STRIP_H: float = 18.0
 
 ## Bottom-bar building grid in row-major order (2 rows × 4). The 8th cell is the IDLE finder folded
 ## into the grid (id &"_idle"), not a placeable building. `badge` is the corner hotkey label; the
@@ -390,35 +398,76 @@ func _make_bottom_section() -> MarginContainer:
 	return m
 
 
-## Lay a bottom-bar button out as PICTURE-LEFT / TEXT-RIGHT: a square icon on the left and a text column
-## on the right, both mouse-transparent overlays anchored over the Button so it still gets the click +
-## hover. Returns {icon, col, content}: `icon` is the (empty) TextureRect to assign art to later, `col`
-## the text VBox the caller fills (name, and for build buttons a cost caption), `content` the HBox root.
-func _make_picture_text_content(b: Button, icon_size: float) -> Dictionary:
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hb.offset_left = 6.0
-	hb.offset_right = -6.0
-	hb.offset_top = 4.0
-	hb.offset_bottom = -4.0
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(hb)
+## Lay a bottom-bar button out as PICTURE-FILL / NAME-ALONG-THE-BOTTOM: the icon fills the button above
+## a translucent strip that spans the FULL WIDTH of the bottom edge (the button name lives there), and —
+## when `with_cost` — a per-resource cost FLOATS at the TOP-RIGHT, one resource per line. All are
+## mouse-transparent overlays over the Button so it still gets the click + hover. Returns
+## {icon, name_label, cost_label, content}: `content` wraps the icon + name (so a caller can dim it for a
+## locked slot) while a hotkey badge / cooldown the caller adds to the button stay full-strength on top.
+func _make_icon_name_content(b: Button, icon_size: float, with_cost: bool) -> Dictionary:
+	var content := Control.new()
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(content)
+
+	# Picture: fills the button, stopping just above the bottom name strip.
 	var icon := TextureRect.new()
 	icon.custom_minimum_size = Vector2(icon_size, icon_size)
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 3.0
+	icon.offset_right = -3.0
+	icon.offset_top = 3.0
+	icon.offset_bottom = -BTN_NAME_STRIP_H
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(icon)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 1)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(col)
-	return {"icon": icon, "col": col, "content": hb}
+	content.add_child(icon)
+
+	# Name strip: full width along the bottom edge, over a translucent dark bar for readability.
+	var strip := PanelContainer.new()
+	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.offset_top = -BTN_NAME_STRIP_H
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var strip_style := StyleBoxFlat.new()
+	strip_style.bg_color = Color(0.0, 0.0, 0.0, 0.5)
+	strip_style.set_content_margin_all(1)
+	strip.add_theme_stylebox_override("panel", strip_style)
+	content.add_child(strip)
+	var name_label := Label.new()
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_label.clip_text = true
+	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(name_label)
+
+	var cost_label: RichTextLabel = null
+	if with_cost:
+		# Per-resource cost floating at the TOP-RIGHT, one resource per line, right-aligned (filled by
+		# _refresh_costs). A fixed top-right box (fractional anchors so it scales with the button width) —
+		# a corner-anchored fit_content label can collapse to zero width outside a Container, so size it
+		# explicitly. A dark outline keeps the colored numbers legible over the 3D thumbnail behind them.
+		cost_label = RichTextLabel.new()
+		cost_label.bbcode_enabled = true
+		cost_label.fit_content = false
+		cost_label.scroll_active = false
+		cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		cost_label.add_theme_font_size_override("normal_font_size", 10)
+		cost_label.add_theme_constant_override("outline_size", 3)
+		cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cost_label.anchor_left = 0.28
+		cost_label.anchor_right = 1.0
+		cost_label.anchor_top = 0.0
+		cost_label.anchor_bottom = 0.0
+		cost_label.offset_left = 0.0
+		cost_label.offset_top = 2.0
+		cost_label.offset_right = -3.0
+		cost_label.offset_bottom = 36.0
+		content.add_child(cost_label)
+
+	return {"icon": icon, "name_label": name_label, "cost_label": cost_label, "content": content}
 
 
 ## The building buttons: two rows of four buttons filling the LEFT section. Each is a PICTURE-LEFT /
@@ -454,9 +503,10 @@ func _grid_hotkey(id: StringName) -> int:
 		_: return KEY_NONE
 
 
-## One building cell: a stretching PICTURE-LEFT / TEXT-RIGHT button — its 3D model thumbnail (filled in
-## by _refresh_build_names, or the procedural pictograph as a fallback) on the left, the faction-resolved
-## name + per-resource cost caption on the right — plus a SHIFT-hotkey badge. Hovering pops the details.
+## One building cell: a stretching PICTURE-FILL button — its 3D model thumbnail (filled in by
+## _refresh_build_names, or the procedural pictograph as a fallback) fills the button, the faction-
+## resolved name spans the bottom edge, and the per-resource cost floats top-right (one line per
+## resource) — plus a SHIFT-hotkey badge top-left. Hovering pops the details.
 func _make_building_cell(spec: Dictionary) -> Control:
 	var def: EIBuildingDef = EILibrary.building_def(spec["id"])
 	var b := Button.new()
@@ -465,24 +515,15 @@ func _make_building_cell(spec: Dictionary) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.clip_contents = true
 	b.pressed.connect(_arm_building.bind(def))
-	var parts := _make_picture_text_content(b, BUILD_BTN_ICON)
+	# Picture fills the button; the faction-resolved name spans the bottom strip (set initially to the
+	# generic name, re-resolved by _refresh_build_names); the per-resource cost floats top-right, one line
+	# per resource, each component green/red by affordability (filled by _refresh_costs).
+	var parts := _make_icon_name_content(b, BUILD_BTN_ICON, true)
 	var icon: TextureRect = parts["icon"]
-	var col: VBoxContainer = parts["col"]
-	# Building name (text, right of the picture); the faction-resolved name is filled in by
-	# _refresh_build_names once the world (and faction) exist.
-	var name_lbl := Label.new()
+	var name_lbl: Label = parts["name_label"]
 	name_lbl.text = def.display_name
-	name_lbl.add_theme_font_size_override("font_size", 12)
-	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(name_lbl)
-	# Per-resource cost caption under the name (each component green/red by affordability). Wraps + uses a
-	# smaller font so a multi-resource cost fits the narrow button instead of clipping.
-	var cost := _make_cost_label()
-	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cost.add_theme_font_size_override("normal_font_size", 10)
-	col.add_child(cost)
-	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost)})
+	var cost: RichTextLabel = parts["cost_label"]
+	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost), "multiline": true})
 	_add_hotkey_badge(b, spec["badge"])
 	# Hovering the button opens a popup with the building's full details + stats.
 	b.mouse_entered.connect(_show_build_detail.bind(def, b))
@@ -524,7 +565,8 @@ func _add_hotkey_badge(btn: Button, text: String) -> void:
 ## The center cluster, filling the CENTER section: a resource TABLE (left of the picture) · the player
 ## profile picture · the Research / Level Up buttons (right of the picture). The flanking columns are
 ## EQUAL-WIDTH expanders and the picture is a fixed width, so the picture sits at the EXACT screen
-## center; the resource table hugs its left edge and the buttons hug its right edge.
+## center; the two flanking panels FILL those columns so they reach the build / ability clusters with no
+## awkward gap on either side.
 func _build_center_cluster(parent: Control) -> void:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -533,7 +575,7 @@ func _build_center_cluster(parent: Control) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(box)
 
-	# Resource table, pushed to the RIGHT of its (equal-width, expanding) wrapper so it hugs the picture.
+	# Resource table — FILLS its (equal-width, expanding) wrapper so it reaches out to the build cluster.
 	var left_wrap := HBoxContainer.new()
 	left_wrap.alignment = BoxContainer.ALIGNMENT_END
 	left_wrap.custom_minimum_size = Vector2(CENTER_SIDE_W, 0)
@@ -546,8 +588,9 @@ func _build_center_cluster(parent: Control) -> void:
 	# Profile picture (fixed width) — dead center of the section, i.e. the exact center of the screen.
 	box.add_child(_build_profile_pic())
 
-	# Research / Level Up buttons, pushed to the LEFT of their (equal-width, expanding) wrapper. The two
-	# wraps share CENTER_SIDE_W as their minimum, so they stay equal width and the picture stays centered.
+	# Research / Level Up panel — FILLS its (equal-width, expanding) wrapper so it reaches out to the
+	# ability cluster. The two wraps share CENTER_SIDE_W as their minimum, so they stay equal width and the
+	# picture stays centered.
 	var right_wrap := HBoxContainer.new()
 	right_wrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 	right_wrap.custom_minimum_size = Vector2(CENTER_SIDE_W, 0)
@@ -572,92 +615,144 @@ func _make_rarity_panel_style(width: int) -> StyleBoxFlat:
 
 
 ## The resource readout, formatted as a TABLE (name | value) so the numbers line up in a right-aligned
-## vertical column; Pop sits in the last row under Metal. Wrapped in a thin rarity-colored border.
+## column; Pop sits in the last row under Metal. The panel EXPANDS to fill the section width (carrying a
+## thick rarity-colored border), and the 5 rows EXPAND to fill the bar's full height at an enlarged font.
 func _build_resource_table() -> Control:
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_res_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
 	panel.add_theme_stylebox_override("panel", _res_panel_style)
-	var center := CenterContainer.new()
+	# Center the compact name|value grid horizontally while it stretches to fill the bar's full height.
+	var center := HBoxContainer.new()
+	center.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(center)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 2)
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 0)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(grid)
 	for res: int in EILibrary.ALL_RESOURCES:
-		var name_lbl := _make_label(EILibrary.RESOURCE_NAMES[res])
-		name_lbl.add_theme_font_size_override("font_size", 15)
-		name_lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
-		grid.add_child(name_lbl)
-		var val_lbl := _make_label("0")
-		val_lbl.add_theme_font_size_override("font_size", 15)
-		val_lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS[res])
-		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		val_lbl.size_flags_horizontal = Control.SIZE_FILL
+		grid.add_child(_make_res_cell(EILibrary.RESOURCE_NAMES[res], EILibrary.RESOURCE_COLORS[res], false))
+		var val_lbl := _make_res_cell("0", EILibrary.RESOURCE_COLORS[res], true)
 		grid.add_child(val_lbl)
 		_res_labels[res] = val_lbl
 	# Pop row (under Metal), in the same two columns so its number lines up with the resource values.
-	var pop_name := _make_label("Pop")
-	pop_name.add_theme_font_size_override("font_size", 15)
-	pop_name.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
-	grid.add_child(pop_name)
-	_pop_label = _make_label("0/0")
-	_pop_label.add_theme_font_size_override("font_size", 15)
-	_pop_label.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
-	_pop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_pop_label.size_flags_horizontal = Control.SIZE_FILL
+	grid.add_child(_make_res_cell("Pop", Color(0.88, 0.9, 0.95), false))
+	_pop_label = _make_res_cell("0/0", Color(0.88, 0.9, 0.95), true)
 	grid.add_child(_pop_label)
 	return panel
 
 
-## The Research / Level Up buttons (right of the picture), wrapped in a thin rarity-colored border.
-## They are copies of the command-center popup's buttons (same EIProgressButton overlays + queue /
-## affordability logic), acting on the faction's DEFAULT command center so they work without a popup.
-## They stretch to fill the available vertical space.
+## One resource-table cell: a left-aligned name or a right-aligned value, in the resource's color at the
+## enlarged table font. Every cell EXPANDS vertically so the grid's 5 rows spread to fill the bar height.
+func _make_res_cell(text: String, color: Color, value: bool) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", RES_FONT_SIZE)
+	l.add_theme_color_override("font_color", color)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if value:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l
+
+
+## The Research / Level Up buttons (right of the picture), wrapped in a thick rarity-colored border that
+## EXPANDS to fill the section width. They are copies of the command-center popup's buttons (same
+## EIProgressButton overlays + queue / affordability logic), acting on the faction's DEFAULT command
+## center so they work without a popup. Each button stretches to fill its half of the height and
+## ENCOMPASSES its own per-resource cost caption, pinned along the button's bottom edge.
 func _build_info_buttons() -> Control:
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_info_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
 	panel.add_theme_stylebox_override("panel", _info_panel_style)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
+	col.add_theme_constant_override("separation", 4)
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(col)
 
-	_bar_research_btn = _make_progress_button("Research", Callable(self, "_research_progress"))
-	_bar_research_btn.custom_minimum_size = Vector2(130, 28)
+	# Empty button text: the title is an overlay label filling the area ABOVE the bottom cost strip (so it
+	# sits centered there and never overlaps the cost the button encompasses). The shared updater writes
+	# the title via the button's "title_label" meta, falling back to btn.text for the popup-copy buttons.
+	_bar_research_btn = _make_progress_button("", Callable(self, "_research_progress"))
+	_bar_research_btn.custom_minimum_size = Vector2(120, 44)
 	_bar_research_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_research_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_bar_research_btn.pressed.connect(func() -> void:
 		_cc_research_or_queue()
 		_refresh_hud())
 	col.add_child(_bar_research_btn)
-	# Wrap the cost captions so a multi-resource cost can't widen this panel past CENTER_SIDE_W (which
-	# would push the profile picture off-center).
-	_bar_research_cost = _make_cost_label()
-	_bar_research_cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_bar_research_cost)
+	_bar_research_btn.set_meta("title_label", _make_button_overlay_title(_bar_research_btn))
+	_bar_research_cost = _make_button_bottom_cost(_bar_research_btn)
 
-	_bar_levelup_btn = _make_progress_button("Level Up", Callable(self, "_levelup_progress"))
-	_bar_levelup_btn.custom_minimum_size = Vector2(130, 28)
+	_bar_levelup_btn = _make_progress_button("", Callable(self, "_levelup_progress"))
+	_bar_levelup_btn.custom_minimum_size = Vector2(120, 44)
 	_bar_levelup_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_levelup_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_bar_levelup_btn.pressed.connect(func() -> void:
 		_cc_levelup_or_queue()
 		_refresh_hud())
 	col.add_child(_bar_levelup_btn)
-	_bar_levelup_cost = _make_cost_label()
-	_bar_levelup_cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_bar_levelup_cost)
+	_bar_levelup_btn.set_meta("title_label", _make_button_overlay_title(_bar_levelup_btn))
+	_bar_levelup_cost = _make_button_bottom_cost(_bar_levelup_btn)
 	return panel
+
+
+## A cost caption pinned along the BOTTOM edge of a Research / Level Up button so the button visually
+## ENCOMPASSES its resource cost instead of the cost floating loose beneath it. A real (non-collapsing)
+## full-width strip — a corner-anchored fit_content label can collapse outside a Container, so the rect
+## is sized explicitly — at a fixed height that fits one or a wrapped two-resource line, centered.
+## Returns the label for _refresh_hud to fill.
+func _make_button_bottom_cost(btn: Button) -> RichTextLabel:
+	var cost := _make_cost_label()
+	cost.fit_content = false
+	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost.anchor_left = 0.0
+	cost.anchor_right = 1.0
+	cost.anchor_top = 1.0
+	cost.anchor_bottom = 1.0
+	cost.offset_left = 4.0
+	cost.offset_right = -4.0
+	cost.offset_top = -30.0
+	cost.offset_bottom = -3.0
+	btn.add_child(cost)
+	return cost
+
+
+## The title overlay for a bar Research / Level Up button: a centered label filling the button ABOVE its
+## bottom cost strip, so the button text and the cost it encompasses never collide. Driven by the shared
+## updater through the button's "title_label" meta. Returns the label.
+func _make_button_overlay_title(btn: Button) -> Label:
+	var t := Label.new()
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	t.clip_text = true
+	t.add_theme_font_size_override("font_size", 15)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.anchor_left = 0.0
+	t.anchor_right = 1.0
+	t.anchor_top = 0.0
+	t.anchor_bottom = 1.0
+	t.offset_left = 4.0
+	t.offset_right = -4.0
+	t.offset_top = 2.0
+	t.offset_bottom = -28.0
+	btn.add_child(t)
+	return t
 
 
 ## The profile-picture panel (inspired by the Icons & Minions IdentitySquare): a fixed-width column that
@@ -760,10 +855,10 @@ func _build_ability_bar(parent: Control) -> void:
 		grid.add_child(_make_ability_cell(i))
 
 
-## One god-ability cell: a stretching PICTURE-LEFT / TEXT-RIGHT button — the special's square card-art
-## crop (filled in by _refresh_ability_bar) on the left, its name on the right — with a hotkey-number
-## badge in the corner and an EIAbilityCooldown overlay that greys it out + draws a circular countdown
-## while the ability is on cooldown.
+## One god-ability cell: a stretching PICTURE-FILL button — the special's square card-art crop (filled
+## in by _refresh_ability_bar) fills the button with its name spanning the bottom edge — plus a
+## hotkey-number badge in the corner and an EIAbilityCooldown overlay that greys it out + draws a
+## circular countdown while the ability is on cooldown.
 func _make_ability_cell(i: int) -> Control:
 	var b := Button.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -771,16 +866,11 @@ func _make_ability_cell(i: int) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.clip_contents = true
 	b.pressed.connect(_arm_ability.bind(i))
-	var parts := _make_picture_text_content(b, ABILITY_BTN_ICON)
+	# Card art fills the button; the special name spans the bottom strip (filled by _refresh_ability_bar).
+	var parts := _make_icon_name_content(b, ABILITY_BTN_ICON, false)
 	var icon: TextureRect = parts["icon"]
-	var col: VBoxContainer = parts["col"]
+	var nl: Label = parts["name_label"]
 	var content: Control = parts["content"]
-	var nl := Label.new()
-	nl.text = str(i + 1)
-	nl.add_theme_font_size_override("font_size", 13)
-	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(nl)
 	# Hotkey-number badge (top-left), same affordance as the build buttons' ⇧ badges.
 	_add_hotkey_badge(b, str(i + 1))
 	# Cooldown overlay: greys the button out + a circular seconds countdown while on cooldown. Polls the
@@ -921,6 +1011,27 @@ func _set_cost_label(label: RichTextLabel, cost: Dictionary, eco: EIEconomy) -> 
 	if label == null or not is_instance_valid(label):
 		return
 	label.text = "[center]%s[/center]" % _cost_markup(cost, eco)
+
+
+## Per-resource cost markup with each resource on its OWN line, right-aligned — for the cost that floats
+## at the TOP-RIGHT of a build button. Same green/red affordability coloring as _cost_markup.
+func _cost_markup_lines(cost: Dictionary, eco: EIEconomy) -> String:
+	if cost == null or cost.is_empty():
+		return "[right]Free[/right]"
+	var parts: PackedStringArray = PackedStringArray()
+	for res: int in EILibrary.ALL_RESOURCES:
+		if cost.has(res):
+			var have: int = eco.get_amount(res) if eco != null else 0
+			var col: String = "6BE06B" if have >= int(cost[res]) else "FF6257"  # green / red
+			parts.append("[right][color=#%s]%d %s[/color][/right]" % [col, int(cost[res]), EILibrary.RESOURCE_NAMES.get(res, "?")])
+	return "\n".join(parts)
+
+
+## Fill a top-right build-button cost label with per-line, right-aligned, per-resource-colored markup.
+func _set_cost_label_lines(label: RichTextLabel, cost: Dictionary, eco: EIEconomy) -> void:
+	if label == null or not is_instance_valid(label):
+		return
+	label.text = _cost_markup_lines(cost, eco)
 
 
 # ---------------------------------------------------------------------------
@@ -1117,7 +1228,11 @@ func _refresh_costs(eco: EIEconomy) -> void:
 		if not is_instance_valid(label):
 			continue
 		var getter: Callable = row["cost"]
-		_set_cost_label(label, getter.call(), eco)
+		# Build buttons float their cost top-right, one resource per line; the rest are single-line centered.
+		if row.get("multiline", false):
+			_set_cost_label_lines(label, getter.call(), eco)
+		else:
+			_set_cost_label(label, getter.call(), eco)
 
 
 ## Fill in each building button's picture + faction-resolved name once the world (and faction) exist.
@@ -2290,6 +2405,17 @@ func _update_cc_levelup() -> void:
 	_update_research_button(_cc_research_btn, _cc_research_cost)
 
 
+## Set a Research / Level Up button's title. The bottom-bar copies carry a "title_label" overlay (so the
+## centered title sits above the cost the button encompasses); the command-center popup copies have no
+## such meta and fall back to the Button's own text. Keeps the shared updaters layout-agnostic.
+func _set_btn_title(btn: Button, text: String) -> void:
+	var tl: Variant = btn.get_meta("title_label", null)
+	if tl != null and is_instance_valid(tl):
+		(tl as Label).text = text
+	else:
+		btn.text = text
+
+
 ## Refresh a civ Level Up button + cost caption from the civ state (researched-gate, in-progress %,
 ## max tier, and the "Queue while the default HQ is producing" toggle). Shared by the command-center
 ## popup and the always-on bottom-bar button so both read the same live state and act on the same HQ.
@@ -2305,17 +2431,17 @@ func _update_levelup_button(btn: Button, cost_label: RichTextLabel) -> void:
 	var cc_producing: bool = hq != null and is_instance_valid(hq) and hq.is_producing()
 	var queued: bool = hq != null and is_instance_valid(hq) and hq.queued_task == &"level_up"
 	if st.civ.leveling:
-		btn.text = "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0)
+		_set_btn_title(btn, "Leveling… %d%%" % int(st.civ.level_up_fraction() * 100.0))
 		btn.disabled = true
 	elif not st.civ.can_start_level_up() or st.civ.is_researching():
 		# Tier not fully researched / at max tier / busy researching → can't level up or queue it.
-		btn.text = "Level Up"
+		_set_btn_title(btn, "Level Up")
 		btn.disabled = true
 	elif cc_producing or queued:
-		btn.text = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up"
+		_set_btn_title(btn, "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up")
 		btn.disabled = false
 	else:
-		btn.text = "Level Up"
+		_set_btn_title(btn, "Level Up")
 		btn.disabled = false
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_levelup_cost()
@@ -2345,23 +2471,23 @@ func _update_research_button(btn: Button, cost_label: RichTextLabel) -> void:
 	var queued: bool = hq != null and is_instance_valid(hq) and hq.queued_task == &"research"
 	var nothing: bool = done >= gear.size()
 	if st.civ.is_researching():
-		btn.text = "Researching… %d%%" % int(st.civ.research_fraction() * 100.0)
+		_set_btn_title(btn, "Researching… %d%%" % int(st.civ.research_fraction() * 100.0))
 		btn.disabled = true
 	elif st.civ.leveling:
-		btn.text = "Research (%d/%d)" % [done, gear.size()]
+		_set_btn_title(btn, "Research (%d/%d)" % [done, gear.size()])
 		btn.disabled = true
 	elif producing or queued:
 		if nothing:
-			btn.text = "Research (%d/%d)" % [done, gear.size()]
+			_set_btn_title(btn, "Research (%d/%d)" % [done, gear.size()])
 			btn.disabled = true
 		elif queued:
-			btn.text = "Queued ✓ Research (tap to cancel)"
+			_set_btn_title(btn, "Queued ✓ Research (tap to cancel)")
 			btn.disabled = false
 		else:
-			btn.text = "Queue Research (%d/%d)" % [done, gear.size()]
+			_set_btn_title(btn, "Queue Research (%d/%d)" % [done, gear.size()])
 			btn.disabled = false
 	else:
-		btn.text = "Research (%d/%d)" % [done, gear.size()]
+		_set_btn_title(btn, "Research (%d/%d)" % [done, gear.size()])
 		btn.disabled = nothing
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = _current_research_cost()
