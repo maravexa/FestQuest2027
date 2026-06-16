@@ -62,6 +62,20 @@ that `model_scene` when present (and `ei_unit.gd` then drives its baked clips th
 otherwise falls back to the primitive. The editor previews with `UnitModelFactory.build_fresh()` (the
 uncached variant).
 
+**Default unit model + animation wiring.** Every **ICON and MINION** card now ships `model_scene` set to
+the shared **`Superhero_Female_FullBody`** rig (GEAR / SPECIAL cards keep no model — they are tech-tree /
+god-ability cards, not units), so RTS units render as that animated humanoid instead of the primitive.
+`EIUnit._build_visual()` spins the model **180° about Y** so its +Z front leads the `look_at()`-steered
+travel direction (a raw model faces backward — the moon-walk; same flip the dock ships use). `EIUnit`
+drives the rig through `HumanoidAnimator`: **attacking → `OverhandThrow`** (`request_action(THROW)` each
+swing), **harvesting wood/stone/metal → `TreeChopping_Loop`**, **harvesting food → `Fixing_Kneeling`**,
+**building/repairing → `Fixing_Kneeling`** (the harvest/build clips are sustained loops via
+`set_loop_action`, held while the worker stands in place and dropped while it walks). The clips come from
+the auto-merged UAL packs the Universal Base rig matches; primitive units (null animator) are unaffected.
+> Note: this makes every unit a skinned humanoid (4 `MeshInstance3D` + a `Skeleton3D` each) — see
+> `docs/CHARACTER_ANIMATION.md` §8 on the draw-call budget for mass RTS units; LOD-to-primitive at
+> distance is the documented mitigation if a large battle gets tight. Re-run Pause → Measure Scene Costs.
+
 ## Card → RTS role translation
 
 Everything derives from the existing S25 `CardDefinition` / `CardAbility`, exactly like

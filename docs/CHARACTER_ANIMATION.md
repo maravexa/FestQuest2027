@@ -91,11 +91,17 @@ func set_crouching(on: bool) -> void
 func set_swimming(on: bool) -> void
 func set_sitting(on: bool) -> void
 
-# One-shot actions (ATTACK / ROLL / WAVE / CAST / INTERACT / HIT / …). Returns false if the rig
-# lacks the clip. lock_time: <0 = clip length, 0 = no lock (cancelable), >0 = explicit seconds.
+# One-shot actions (ATTACK / THROW / ROLL / WAVE / CAST / INTERACT / HIT / …). Returns false if the
+# rig lacks the clip. lock_time: <0 = clip length, 0 = no lock (cancelable), >0 = explicit seconds.
 func request_action(state: StringName, lock_time := -1.0) -> bool
 func is_action_playing() -> bool
 func set_dead(on: bool) -> void          # plays Death, holds last frame; tick() inert until cleared
+
+# Sustained looping "work" actions (harvest / build): play while the body is stationary on the ground
+# in place of the idle pose, and yield to walk/run the moment it moves. Persist until changed/cleared
+# (unlike request_action's timed one-shot). set_loop_action returns false if the rig lacks the clip.
+func set_loop_action(state: StringName) -> bool
+func clear_loop_action() -> void
 
 # Introspection / wiring
 func get_skeleton() -> Skeleton3D
@@ -107,7 +113,11 @@ signal action_finished(state: StringName)
 
 Logical-state constants live on `HumanoidClipMap` (`HumanoidClipMap.RUN`, `.ATTACK`, …). Full list:
 `IDLE, WALK, RUN, RUN_BACK, STRAFE_L, STRAFE_R, JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
-SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT`.
+SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT`, plus the
+3D-minigame work states `THROW` (one-shot ranged attack → `OverhandThrow`), `CHOP` (→ `TreeChopping_Loop`),
+`GATHER` (→ `Fixing_Kneeling`) and `BUILD` (→ `Fixing_Kneeling`) — the last three driven as loops via
+`set_loop_action`. They resolve to the UAL clips the Universal Base rig carries; a rig lacking them
+just skips that action (CHOP/GATHER/BUILD have no fallback; THROW degrades to the rig's ATTACK clip).
 
 ---
 
@@ -145,8 +155,12 @@ can flip through the rig's clips without opening it — see `docs/FESTQUEST_2027
 - **Primitive units (all current cards):** no `AnimationPlayer` → `attach()` returns null → every
   animator hook is skipped. **Current content is byte-for-byte unaffected.**
 - **Humanoid units (assign a `.glb` to a card's `model_scene`):** the unit derives locomotion speed
-  from its own displacement and drives `Idle/Walk/Run`; `_tick_attack` fires `ATTACK`; `_die` plays
-  `Death` and lingers `DEATH_LINGER` before freeing.
+  from its own displacement and drives `Idle/Walk/Run`; `_tick_attack` fires `THROW` (→ `OverhandThrow`);
+  the GATHER/BUILD ticks drive a sustained work loop via `set_loop_action` (harvesting wood/stone/metal →
+  `CHOP`/`TreeChopping_Loop`, foraging food → `GATHER`/`Fixing_Kneeling`, building/repairing → `BUILD`/
+  `Fixing_Kneeling`) while in place, clearing it while walking; `_die` plays `Death` and lingers
+  `DEATH_LINGER` before freeing. The model is spun 180° about Y at build time so its +Z front leads the
+  `look_at()`-steered travel direction (it would otherwise moon-walk) — the same flip the dock ships use.
 
 To animate a minigame unit: set `model_scene` on its `CardDefinition` to a humanoid `.glb`. The rest
 is automatic. The same recipe works for any future 3D layer — call `HumanoidAnimator.attach()` on the
