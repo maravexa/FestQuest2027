@@ -70,8 +70,8 @@ var is_ship: bool = false
 var ship_def: EIShipDef = null
 ## Units garrisoned INSIDE this ship (it is the host). Drives the bonus fire rate.
 var hosted: Array = []
-## Fractional shot accumulator (ship fire = 1 base + 1 per hosted unit per fire_window).
-var _fire_accum: float = 0.0
+## Shared shot accumulator (ship fire = 1 base + 1 per hosted unit per fire_window) — see EIFireControl.
+var _fire := EIFireControl.new()
 ## Reach within which a unit may board this ship.
 var ship_radius: float = 1.4
 var _ship_height: float = 0.7
@@ -843,18 +843,11 @@ func _tick_ship(delta: float) -> void:
 
 
 ## One base shot per fire_window plus one extra per garrisoned unit → (1 + hosted) shots/fire_window.
+## The bank-and-fire loop lives in the shared EIFireControl (the window guard is handled there).
 func _tick_ship_fire(delta: float) -> void:
-	if ship_def == null or ship_def.fire_window <= 0.0:
+	if ship_def == null:
 		return
-	var shots: int = 1 + hosted.size()
-	_fire_accum += float(shots) * delta / ship_def.fire_window
-	# Never bank more than one full volley so a ship can't burst after sitting idle.
-	_fire_accum = minf(_fire_accum, float(shots))
-	while _fire_accum >= 1.0:
-		if not _fire_ship_projectile():
-			_fire_accum = 0.0  # no target in range — don't hoard shots
-			break
-		_fire_accum -= 1.0
+	_fire.tick(delta, float(1 + hosted.size()), ship_def.fire_window, _fire_ship_projectile)
 
 
 func _fire_ship_projectile() -> bool:
