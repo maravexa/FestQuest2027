@@ -56,10 +56,13 @@ static func reload() -> void:
 	_faction_cache = {}
 	_ensure_loaded()
 
-## For each code-default building, prefer an authored override .tres when present.
+## For each code-default building, prefer an authored override .tres when present, THEN append any
+## authored building whose id isn't a code default (so a modder can ADD a new building purely by data).
 static func _load_building_defs() -> Array[EIBuildingDef]:
 	var out: Array[EIBuildingDef] = []
+	var seen: Dictionary = {}
 	for d: EIBuildingDef in _default_building_defs():
+		seen[d.id] = true
 		var path: String = building_def_path(d.id)
 		if ResourceLoader.exists(path):
 			var loaded: EIBuildingDef = ResourceLoader.load(path, "EIBuildingDef") as EIBuildingDef
@@ -67,12 +70,18 @@ static func _load_building_defs() -> Array[EIBuildingDef]:
 				out.append(loaded)
 				continue
 		out.append(d)
+	for extra in _scan_extra_defs(DATA_BUILDINGS, "EIBuildingDef", seen):
+		if extra is EIBuildingDef:
+			out.append(extra)
 	return out
 
-## For each code-default ship, prefer an authored override .tres when present.
+## For each code-default ship, prefer an authored override .tres when present, THEN append any authored
+## ship whose id isn't a code default (modders can add a new ship purely by data).
 static func _load_ship_defs() -> Array[EIShipDef]:
 	var out: Array[EIShipDef] = []
+	var seen: Dictionary = {}
 	for d: EIShipDef in _default_ship_defs():
+		seen[d.id] = true
 		var path: String = ship_def_path(d.id)
 		if ResourceLoader.exists(path):
 			var loaded: EIShipDef = ResourceLoader.load(path, "EIShipDef") as EIShipDef
@@ -80,6 +89,33 @@ static func _load_ship_defs() -> Array[EIShipDef]:
 				out.append(loaded)
 				continue
 		out.append(d)
+	for extra in _scan_extra_defs(DATA_SHIPS, "EIShipDef", seen):
+		if extra is EIShipDef:
+			out.append(extra)
+	return out
+
+## Modding hook: scan `dir` for authored <something>.tres of type `type_hint` and return those whose
+## `id` is NOT already in `seen` (the code-default ids + their overrides, loaded above). This is what
+## lets a modder ADD a brand-new building / ship — drop an <id>.tres in data/buildings/ or data/ships/
+## with a fresh id and it loads at startup (and shows up in the Faction Editor, which iterates these).
+## The data dir is OPTIONAL: a missing/empty dir yields nothing, so "delete empire_icon/ and the rest
+## still works" holds. Each returned def's id is added to `seen` so duplicates across calls are skipped.
+static func _scan_extra_defs(dir: String, type_hint: String, seen: Dictionary) -> Array:
+	var out: Array = []
+	var da := DirAccess.open(dir)
+	if da == null:
+		return out  # data dir absent → no extras (code defaults only)
+	da.list_dir_begin()
+	var fname: String = da.get_next()
+	while fname != "":
+		if not da.current_is_dir() and fname.ends_with(".tres"):
+			var res: Resource = ResourceLoader.load(dir + fname, type_hint)
+			var rid: Variant = res.get("id") if res != null else null
+			if rid != null and not seen.has(rid):
+				seen[rid] = true
+				out.append(res)
+		fname = da.get_next()
+	da.list_dir_end()
 	return out
 
 ## Build the per-faction definition map: an authored .tres override per guild when present, else a
