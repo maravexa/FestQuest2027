@@ -56,7 +56,7 @@ const COST_FALLBACK: int = 3
 const KILL_ESSENCE: int = 1
 
 # --- Sim timing ----------------------------------------------------------------------------
-## Visual lifetime (seconds) of a projectile tracer / spell ring.
-const PROJECTILE_LIFE: float = 0.18
 ## How often (seconds) damage-over-time / freeze / shock ticks resolve (the card game's END phase).
+## (Tower hit tracers are drawn by the shared Icons & Minions AttackArrowsOverlay, which owns its own
+## flash lifetime — see TDField — so the engine no longer renders timed projectiles.)
 const TICK_INTERVAL: float = 1.0

@@ -121,23 +121,55 @@ func advance(delta: float, cell_size: float) -> bool:
 # Combat (reuses the shared damage + element pipeline)
 # ---------------------------------------------------------------------------
 
-## Applies one tower hit. Returns {"killed": bool, "damage": int}.
+## Applies one tower hit and reports exactly what happened so the field can surface it as floating
+## combat text (the player asked to see why a tracer sometimes lands no damage). Mirrors the Icons &
+## Minions damage pipeline: DODGE roll → resistance chain (resolve_incoming_damage) → shields-then-HP
+## (take_damage) → element procs. Returns:
+##   {dodged, immune, heal, damage, shield_absorbed, hp_lost, resisted, killed}
+## where `damage` is the post-resistance amount the tracer thickness reflects, `resisted` is the
+## amount the creep's defences prevented, and `heal` is ROTBORN transmuting a poison hit.
 func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int) -> Dictionary:
 	if not is_alive():
-		return {"killed": false, "damage": 0}
+		return _hit_result()
+	# DODGE — the creep is a real card instance, so it dodges exactly like a card-game creature
+	# (parameterized DODGE ability + any dodge buff). A dodged shot still draws its tracer; the field
+	# floats "DODGE" so the no-damage tracer reads clearly.
+	var dodge_chance: float = inst.get_dodge_chance()
+	if dodge_chance > 0.0 and randf() < dodge_chance:
+		return _hit_result(false, true)
 	var resolved: Dictionary = inst.resolve_incoming_damage(element, damage, is_melee)
 	if resolved.get("immune", false):
 		# Negated entirely (e.g. undead vs poison). ROTBORN transmutes it to healing.
+		var heal_amt: int = 0
 		if resolved.has("heal"):
-			inst.current_hp = mini(inst.max_hp, inst.current_hp + int(resolved["heal"]))
-		return {"killed": false, "damage": 0}
+			heal_amt = mini(int(resolved["heal"]), maxi(0, inst.max_hp - inst.current_hp))
+			if heal_amt > 0:
+				inst.current_hp += heal_amt
+		# No heal → the hit was fully prevented; report it as resisted so the field can show it.
+		return _hit_result(false, false, true, heal_amt, 0, 0, 0, (0 if heal_amt > 0 else maxi(damage, 0)))
 	var dmg: int = int(resolved["damage"])
+	var resisted: int = maxi(0, damage - dmg)
 	var result: Dictionary = inst.take_damage(dmg)
 	# Element stacks (burn/poison/frost/storm/hex/shred) apply on hit, independent of the
 	# shield-absorbed amount, exactly like the card game.
 	if proc_chance > 0:
 		EffectElements.apply_element_on_hit(null, inst, element, proc_chance, stacks)
-	return {"killed": bool(result["killed"]), "damage": dmg}
+	return _hit_result(bool(result["killed"]), false, false, 0, dmg,
+		int(result.get("shield_absorbed", 0)), int(result.get("hp_lost", 0)), resisted)
+
+## Builds the apply_hit result dict (all fields defaulted) so every return path has the same shape.
+func _hit_result(killed: bool = false, dodged: bool = false, immune: bool = false, heal: int = 0,
+		damage: int = 0, shield_absorbed: int = 0, hp_lost: int = 0, resisted: int = 0) -> Dictionary:
+	return {
+		"killed": killed,
+		"dodged": dodged,
+		"immune": immune,
+		"heal": heal,
+		"damage": damage,
+		"shield_absorbed": shield_absorbed,
+		"hp_lost": hp_lost,
+		"resisted": resisted,
+	}
 
 ## Resolves damage-over-time, freeze, and shock on a real-time tick. Returns true if the
 ## creep died from a tick (so the engine can credit/clean it up).

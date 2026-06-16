@@ -1,9 +1,14 @@
 ## TDField — the interactive play surface for an IconsTD match.
 ##
 ## A full-rect Control that (a) drives the TDEngine simulation each frame, (b) renders the
-## grid, path, towers, ward bubbles, creeps, and projectiles via _draw, and (c) handles
-## mouse input for placing/selling towers. Kept in the Control tree (no Node2D / viewport)
-## so it composes cleanly under the CyberGIRL content viewport.
+## grid, path, towers, ward bubbles, and creeps via _draw, and (c) handles mouse input for
+## placing/selling towers. Kept in the Control tree (no Node2D / viewport) so it composes
+## cleanly under the CyberGIRL content viewport.
+##
+## Combat feedback reuses the Icons & Minions overlays wholesale: a tower hit is drawn by the shared
+## AttackArrowsOverlay (tracer thickness scales with the damage) and a FloatingCombatText number on
+## the creep reports exactly what landed — damage / shield-absorbed / RESIST / DODGE / heal — driven
+## off the engine's hit_landed signal. (The engine no longer renders its own projectiles.)
 class_name TDField
 extends Control
 
@@ -31,7 +36,25 @@ const COLOR_DEFENSE: Color = TDPalette.DEFENSE    # DEFENSE-stance tower border 
 const COLOR_VALID: Color = TDPalette.VALID
 const COLOR_INVALID: Color = TDPalette.INVALID
 
+## One portrait border thickness shared by towers (ATTACK stance) and creeps, so the two read as the
+## same family of framed photos. A DEFENSE tower bumps it slightly to carry the extra cyan cue.
+const PORTRAIT_BORDER_WIDTH: float = 2.0
+const PORTRAIT_BORDER_WIDTH_DEFENSE: float = 3.0
+## Tower hit tracers reuse the Icons & Minions flash arrow but at a fraction of its lifetime, so the
+## rapid tower fire reads as snappy zaps instead of piling up 2-second beams.
+const TRACER_DURATION_SCALE: float = 0.4
+
+## Floating-combat-text colours, matching the Icons & Minions match (DODGE light-grey, shield blue,
+## heal green); damage numbers colour by element via CombatTextPalette.
+const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
+const SHIELD_TEXT_COLOR: Color = Color("#4488FF")
+const HEAL_TEXT_COLOR: Color = Color("#44FF44")
+
 var engine: TDEngine = null
+## Shared Icons & Minions combat-feedback overlays (full-rect children, mouse-transparent): the
+## damage tracer and the floating damage/heal/dodge numbers, driven by the engine's hit_landed signal.
+var _attack_arrows: AttackArrowsOverlay = null
+var _floating_text: FloatingCombatText = null
 ## The Icon the player has armed for placement (from the tower palette), or null.
 var selected_card: CardDefinition = null
 ## Simulation speed multiplier (1x / 2x fast-forward), driven by the HUD.
@@ -52,15 +75,65 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_on_resized)
+	# Combat-feedback overlays first, then the info popup last so the popup draws on top of the
+	# tracers/numbers (tree order; all three are mouse-transparent so placement still reaches us).
+	_build_overlays()
 	_preview = TDPreviewController.new()
 	_preview.attach(self)
 
+## Builds the shared tracer + floating-text overlays as full-rect, mouse-transparent children.
+func _build_overlays() -> void:
+	_attack_arrows = AttackArrowsOverlay.new()
+	_attack_arrows.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_attack_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_attack_arrows)
+	_floating_text = FloatingCombatText.new()
+	_floating_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_floating_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_floating_text)
+
 func attach(td_engine: TDEngine) -> void:
 	engine = td_engine
+	if engine != null and not engine.hit_landed.is_connected(_on_hit_landed):
+		engine.hit_landed.connect(_on_hit_landed)
 	_relayout()
 	# Also relayout once after the control has been sized by its parent, in case the size
 	# was not yet resolved (and resized() therefore won't fire) at attach time.
 	call_deferred("_relayout")
+
+## Drives the shared overlays from one resolved tower hit: a flash tracer (thickness ∝ damage) plus a
+## floating number on the creep that spells out the outcome, so a tracer that lands no damage is never
+## ambiguous. Field-local engine positions are lifted to global for the overlays' own crop math.
+func _on_hit_landed(info: Dictionary) -> void:
+	var xform: Transform2D = get_global_transform()
+	var from_g: Vector2 = xform * (info.get("from", Vector2.ZERO) as Vector2)
+	var to_g: Vector2 = xform * (info.get("to", Vector2.ZERO) as Vector2)
+	var element: Constants.ElementType = info.get("element", Constants.ElementType.PHYSICAL)
+	if _attack_arrows != null:
+		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE)
+	if _floating_text == null:
+		return
+	if bool(info.get("dodged", false)):
+		_floating_text.spawn_text(to_g, "DODGE", DODGE_TEXT_COLOR, 0.8)
+		return
+	var heal: int = int(info.get("heal", 0))
+	if heal > 0:
+		_floating_text.spawn_text(to_g, "+%d" % heal, HEAL_TEXT_COLOR, 0.9)
+		return
+	var col: Color = CombatTextPalette.floating_text_color(element)
+	var shield_abs: int = int(info.get("shield_absorbed", 0))
+	var hp_lost: int = int(info.get("hp_lost", 0))
+	var resisted: int = int(info.get("resisted", 0))
+	if shield_abs > 0:
+		_floating_text.spawn_text(to_g + Vector2(0, -10), "(%d)" % shield_abs, SHIELD_TEXT_COLOR, 0.7)
+	if hp_lost > 0:
+		_floating_text.spawn_text(to_g, str(hp_lost), col, 0.9)
+	if resisted > 0:
+		_floating_text.spawn_text(to_g + Vector2(0, -34), "RESIST %d" % resisted, col, 0.65)
+	# Nothing landed and nothing was accounted as resisted (a rare full negation) — float a 0 so the
+	# tracer still reads as "hit, no damage" rather than a silent line.
+	if hp_lost == 0 and shield_abs == 0 and resisted == 0:
+		_floating_text.spawn_text(to_g, "0", col, 0.8)
 
 func _on_resized() -> void:
 	_relayout()
@@ -161,7 +234,6 @@ func _draw() -> void:
 	_draw_slow_bubbles(cs)
 	_draw_towers(cs)
 	_draw_enemies(cs)
-	_draw_projectiles()
 	_draw_placement_preview(cs)
 
 func _draw_grid(cs: float) -> void:
@@ -230,13 +302,16 @@ func _draw_towers(cs: float) -> void:
 		var rect: Rect2 = Rect2(t.world_pos - Vector2(half, half), Vector2(half, half) * 2.0)
 		var defending: bool = not t.is_attacking()
 		var border: Color = COLOR_DEFENSE if defending else TDFormat.element_color(t.get_element())
-		var tex: Texture2D = _art_for(t.definition)
-		if tex != null:
-			draw_texture_rect(tex, rect, false)
-			draw_rect(rect, border, false, 3.0 if defending else 2.0)
+		var border_w: float = PORTRAIT_BORDER_WIDTH_DEFENSE if defending else PORTRAIT_BORDER_WIDTH
+		var card_def: CardDefinition = t.definition
+		var focus: ArtFocus = card_def.art_focus if card_def != null else null
+		# Square focal crop — the same framing as the profile picture / palette button, not the old
+		# stretched full card art.
+		if TDCreepPortrait.draw_square_into(self, _art_for(card_def), focus, rect, Color.WHITE):
+			draw_rect(rect, border, false, border_w)
 		else:
 			draw_rect(rect, TDFormat.element_color(t.get_element()), true)
-			draw_rect(rect, border if defending else Color.WHITE, false, 2.5 if defending else 1.5)
+			draw_rect(rect, border if defending else Color.WHITE, false, border_w)
 		if defending:
 			# Corner marker so a DEFENSE-stance (holding/slowing) tower reads at a glance.
 			draw_circle(t.world_pos + Vector2(half, -half) * 0.72, cs * 0.10, COLOR_DEFENSE)
@@ -246,7 +321,8 @@ func _draw_towers(cs: float) -> void:
 
 func _draw_enemies(cs: float) -> void:
 	var radius: float = cs * 0.32
-	var border_w: float = maxf(2.5, cs * 0.06)
+	# Match the tower portrait border so creeps and towers read as the same family of framed photos.
+	var border_w: float = PORTRAIT_BORDER_WIDTH
 	for e: TDEnemy in engine.enemies:
 		if not e.is_alive():
 			continue
@@ -264,7 +340,7 @@ func _draw_enemies(cs: float) -> void:
 			var status_col: Color = e.dominant_status_color(Color(0, 0, 0, 0))
 			if status_col.a > 0.0:
 				draw_arc(e.world_pos, radius * 0.80, 0.0, TAU, 20, status_col, maxf(2.0, cs * 0.035))
-		# Thick faction-coloured border framing the portrait.
+		# Faction-coloured border framing the portrait (same thickness as the tower border).
 		draw_arc(e.world_pos, radius, 0.0, TAU, 24, _faction_color(e), border_w)
 		_draw_hp_bar(e, cs)
 
@@ -289,21 +365,6 @@ func _draw_hp_bar(e: TDEnemy, cs: float) -> void:
 	draw_rect(Rect2(top, Vector2(w * frac, h)), fill, true)
 	# Thick rarity-coloured border around the health bar.
 	draw_rect(bar, _rarity_color(e), false, maxf(2.0, cs * 0.045))
-
-func _draw_projectiles() -> void:
-	for p: Dictionary in engine.projectiles:
-		var col: Color = p["color"]
-		var prog: float = clampf(float(p["t"]) / float(p["life"]), 0.0, 1.0)
-		col.a = 1.0 - prog
-		# Beam thickness equals the damage dealt (set in TDEngine._fire), so a heavier hit
-		# draws a visibly fatter beam. Floor at 1px so it always renders.
-		var width: float = maxf(1.0, float(p.get("width", 2.0)))
-		draw_line(p["from"], p["to"], col, width)
-		var splash_px: float = float(p.get("splash_px", 0.0))
-		if splash_px > 0.0:
-			var ring: Color = col
-			ring.a = (1.0 - prog) * 0.5
-			draw_arc(p["to"], splash_px, 0.0, TAU, 32, ring, 2.0)
 
 func _draw_placement_preview(cs: float) -> void:
 	if selected_card == null or not engine.in_bounds(_hover_cell):

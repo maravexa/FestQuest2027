@@ -89,7 +89,6 @@ const TD_SLOW_PCT_MAX            = _TD.SLOW_PCT_MAX
 const TD_COST_BY_RARITY          = _TD.COST_BY_RARITY
 const TD_COST_FALLBACK           = _TD.COST_FALLBACK
 const TD_KILL_ESSENCE            = _TD.KILL_ESSENCE
-const TD_PROJECTILE_LIFE         = _TD.PROJECTILE_LIFE
 const TD_TICK_INTERVAL           = _TD.TICK_INTERVAL
 
 # ---------------------------------------------------------------------------

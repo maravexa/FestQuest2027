@@ -1,10 +1,11 @@
 ## TDBattleController — hosts one IconsTD match: the TDField play surface beside a right-side
-## column (wave progress, Essence / Base HP, the card-art tower palette, the game-speed button,
+## column (wave progress, Essence / Base HP, the game-speed button, the card-art tower palette,
 ## and a double-height Start Wave), under the shared combat-log top bar, plus the end-of-match
 ## overlay. The right column is laid out so it pushes the field aside rather than overlapping it,
 ## responsive to the screen size. Drives nothing itself — TDField ticks the TDEngine; this
-## controller wires the engine's signals to the HUD, routes the roster into placement, and freezes
-## the sim (0x) while the pause menu / quit-confirm / end overlay is up.
+## controller wires the engine's signals to the HUD, routes the roster into placement, handles the
+## SPACEBAR Start-Wave hotkey, and freezes the sim (0x) while the pause menu / quit-confirm / end
+## overlay is up.
 ##
 ## Reports the result to its host (TDMainController) via match_finished(level_id, won, stars).
 class_name TDBattleController
@@ -30,6 +31,9 @@ var _essence_label: Label = null
 var _base_label: Label = null
 var _wave_label: Label = null
 var _start_btn: Button = null
+## The centered "START WAVE" + translucent "SPACEBAR" label stack overlaid on the Start Wave button
+## (dimmed in _process while the button is disabled, since a Button doesn't dim its child controls).
+var _start_label_box: VBoxContainer = null
 var _speed_btn: Button = null
 ## The right-side column hosting the wave/essence/health readouts, the tower palette, and the
 ## speed / start-wave controls — the old top status strip + bottom bar, consolidated.
@@ -129,8 +133,8 @@ func _build_hud() -> void:
 		resized.connect(_update_right_column_width)
 	_update_right_column_width()
 
-## Builds the right column: wave progress, essence + health, the tower palette (card-art buttons),
-## the game-speed button, and a double-height Start Wave button — top to bottom.
+## Builds the right column: wave progress, essence + health, the game-speed button, the tower palette
+## (card-art buttons), and a double-height Start Wave button — top to bottom.
 func _build_right_column() -> PanelContainer:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -168,13 +172,7 @@ func _build_right_column() -> PanelContainer:
 	_base_label = _stat_label("♥ 0", TDPalette.VIBRANT_RED, 26)
 	stats.add_child(_base_label)
 
-	# 3. Tower palette — the card-art roster widget. Arming an Icon routes straight to the play field.
-	_palette = TDTowerPalette.new()
-	_palette.setup(_deck)
-	_palette.icon_armed.connect(func(card: CardDefinition) -> void: _field.set_selected_card(card))
-	col.add_child(_palette)
-
-	# 4. Game speed.
+	# 3. Game speed — above the tower spawn buttons, below the essence/health line.
 	_speed_btn = Button.new()
 	_speed_btn.text = "1x"
 	MenuStyle.style_menu_button(_speed_btn, 20, 0, 44)
@@ -183,9 +181,17 @@ func _build_right_column() -> PanelContainer:
 	_speed_btn.pressed.connect(_on_toggle_speed)
 	col.add_child(_speed_btn)
 
-	# 5. Start Wave — a double-height button.
+	# 4. Tower palette — the card-art roster widget. Arming an Icon routes straight to the play field.
+	_palette = TDTowerPalette.new()
+	_palette.setup(_deck)
+	_palette.icon_armed.connect(func(card: CardDefinition) -> void: _field.set_selected_card(card))
+	col.add_child(_palette)
+
+	# 5. Start Wave — a double-height button. SPACEBAR is a hotkey for it (see _input), so the button
+	# stacks "START WAVE" over a translucent-grey "SPACEBAR" hint. The labels are mouse-transparent
+	# children so the button still takes the click; the green button frame stays from style_start_button.
 	_start_btn = Button.new()
-	_start_btn.text = "START WAVE"
+	_start_btn.text = ""
 	MenuStyle.style_menu_button(_start_btn, 24, 0, 104)
 	MenuStyle.style_start_button(_start_btn)
 	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -193,7 +199,30 @@ func _build_right_column() -> PanelContainer:
 	_start_btn.pressed.connect(_on_start_wave)
 	col.add_child(_start_btn)
 
+	_start_label_box = VBoxContainer.new()
+	_start_label_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_start_label_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_start_label_box.add_theme_constant_override("separation", 0)
+	_start_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_start_btn.add_child(_start_label_box)
+	_start_label_box.add_child(_start_line_label("START WAVE", 24, Color("#2ECC71"), 4))
+	_start_label_box.add_child(_start_line_label("SPACEBAR", 15, Color(0.8, 0.8, 0.85, 0.45), 0))
+
 	return panel
+
+## A centered line of the Start Wave button's two-line label (the bright title and the translucent
+## SPACEBAR hint share one builder).
+func _start_line_label(text: String, font_size: int, color: Color, outline: int) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	if outline > 0:
+		l.add_theme_constant_override("outline_size", outline)
+		l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
 ## Sizes the right column to a clamped fraction of the screen width; the field fills the rest.
 func _update_right_column_width() -> void:
@@ -217,6 +246,10 @@ func _process(_delta: float) -> void:
 	if _engine == null or _start_btn == null:
 		return
 	_start_btn.disabled = not _engine.can_start_wave()
+	# A Button doesn't dim its child controls, so dim the overlaid label stack to match the disabled
+	# (no-wave-available) state.
+	if _start_label_box != null:
+		_start_label_box.modulate.a = 0.5 if _start_btn.disabled else 1.0
 	_apply_time_scale()
 
 ## Drives the field's simulation speed each frame: 0x (frozen) whenever a blocking overlay is up —
@@ -225,10 +258,33 @@ func _process(_delta: float) -> void:
 func _apply_time_scale() -> void:
 	if _field == null:
 		return
-	var paused: bool = _overlay != null \
+	_field.time_scale = 0.0 if _is_blocked() else _selected_speed
+
+## True while a blocking overlay (pause menu / quit-confirm / end-of-match) is up — the sim freezes
+## and the SPACEBAR Start-Wave hotkey is suppressed.
+func _is_blocked() -> bool:
+	return _overlay != null \
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
-	_field.time_scale = 0.0 if paused else _selected_speed
+
+## SPACEBAR is a hotkey for Start Wave. Handled in _input (ahead of focus traversal) so it fires no
+## matter which widget holds focus — except while typing in the combat-log chat, while a blocking
+## overlay is up, or when no wave can currently be started.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if (event as InputEventKey).keycode != KEY_SPACE:
+		return
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
+		return  # let the combat-log chat type a space
+	if _is_blocked():
+		return  # let the pause / quit / end overlay own its own input
+	# Reserve the space bar for the hotkey during live play so it never leaks to a focused palette
+	# toggle; only actually launch when a wave can currently be started.
+	get_viewport().set_input_as_handled()
+	if _engine != null and _engine.can_start_wave():
+		_on_start_wave()
 
 func _refresh_labels() -> void:
 	if _engine == null:

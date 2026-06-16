@@ -16,8 +16,13 @@ signal status_message(text: String)
 signal towers_changed
 signal level_won
 signal level_lost
+## Emitted once per resolved tower hit (primary + each splash target) carrying the field-local
+## from/to positions and the full damage breakdown (damage, dodged, immune, heal, hp_lost,
+## shield_absorbed, resisted). TDField listens and drives the shared Icons & Minions tracer +
+## floating-combat-text overlays from it, so the simulation never renders projectiles itself.
+signal hit_landed(info: Dictionary)
 
-# Tuning (projectile lifetime, kill essence, splash, …) lives in the Constants facade as
+# Tuning (kill essence, splash fraction, tick interval, …) lives in the Constants facade as
 # Constants.TD_* (autoloads/constants/tower_defense_constants.gd).
 
 # --- Level / layout ---------------------------------------------------------
@@ -36,7 +41,6 @@ var essence: int = 0
 var base_hp: int = 20
 var towers: Array[TDTower] = []
 var enemies: Array[TDEnemy] = []
-var projectiles: Array[Dictionary] = []
 
 # Wave scheduling (the queue, the active wave, the spawn cadence) lives in TDWaveDirector; the
 # engine spawns the creeps it schedules and owns win/lose. wave_index stays readable as
@@ -216,13 +220,11 @@ func toggle_tower_stance(cell: Vector2i) -> bool:
 
 func update(delta: float) -> void:
 	if game_over:
-		_advance_projectiles(delta)
 		return
 	_update_spawning(delta)
 	_apply_ward_bubbles()
 	_update_enemies(delta)
 	_update_towers(delta)
-	_advance_projectiles(delta)
 	_cleanup_enemies()
 	_check_wave_completion()
 
@@ -304,43 +306,37 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var proc: int = t.get_proc_chance()
 	var stacks: int = t.get_stack_count()
 
+	# Capture the impact point before the hit (a killed creep is cleaned up later, but its world_pos
+	# stays valid this frame) so the tracer + floating number land on the square the creep occupied.
+	var impact: Vector2 = target.world_pos
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks)
+	_emit_hit(t.world_pos, impact, element, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
+		t.kills += 1
 
-	var splash_px: float = 0.0
 	if t.has_splash():
-		splash_px = t.get_splash_radius_px(cell_size)
+		var splash_px: float = t.get_splash_radius_px(cell_size)
 		var splash_dmg: int = maxi(1, int(round(float(dmg) * Constants.TD_SPLASH_FRACTION)))
 		var splash_sq: float = splash_px * splash_px
 		for e: TDEnemy in enemies:
 			if e == target or not e.is_alive():
 				continue
-			if e.world_pos.distance_squared_to(target.world_pos) <= splash_sq:
+			if e.world_pos.distance_squared_to(impact) <= splash_sq:
+				var splash_impact: Vector2 = e.world_pos
 				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks)
+				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
+				_emit_hit(impact, splash_impact, element, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
 
-	projectiles.append({
-		"from": t.world_pos,
-		"to": target.world_pos,
-		"color": Constants.ELEMENT_COLORS.get(element, Color.WHITE),
-		"t": 0.0,
-		"life": Constants.TD_PROJECTILE_LIFE,
-		"splash_px": splash_px,
-		# Beam thickness (px) equals the hit's damage, so harder-hitting towers fire visibly
-		# fatter beams. Floored at 1 so a 0-damage edge case still renders a hairline.
-		"width": float(maxi(dmg, 1)),
-	})
-	t.kills += 1 if bool(primary.get("killed", false)) else 0
-
-func _advance_projectiles(delta: float) -> void:
-	var keep: Array[Dictionary] = []
-	for p: Dictionary in projectiles:
-		p["t"] = float(p["t"]) + delta
-		if float(p["t"]) < float(p["life"]):
-			keep.append(p)
-	projectiles = keep
+## Packages a resolved hit's positions + breakdown and emits hit_landed for the field overlays.
+func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary) -> void:
+	var info: Dictionary = hit.duplicate()
+	info["from"] = from
+	info["to"] = to
+	info["element"] = element
+	hit_landed.emit(info)
 
 # ---------------------------------------------------------------------------
 # Kills, leaks, cleanup, win/lose
