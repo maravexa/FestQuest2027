@@ -66,8 +66,8 @@ var _rally_flag = null  # EIRallyFlag
 
 ## Units garrisoned inside (outpost = fighters, farm = villagers).
 var garrisoned: Array = []
-## Fractional shot accumulator (outpost fire scales with garrison count).
-var _fire_accum: float = 0.0
+## Shared shot accumulator (outpost fire scales with garrison count) — see EIFireControl.
+var _fire := EIFireControl.new()
 ## Farm harvest timer (0 → harvest_interval), advanced only while villagers are garrisoned.
 var _food_cycle: float = 0.0
 
@@ -887,19 +887,10 @@ func _is_repairing() -> bool:
 	return not under_construction and _damage > 0 and _repair_active_t > 0.0
 
 
-## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count.
+## One projectile per garrisoned fighter per fire_interval seconds → DPS scales with the count. The
+## bank-and-fire loop lives in the shared EIFireControl (rate = garrison size, so an empty outpost no-ops).
 func _tick_outpost_fire(delta: float) -> void:
-	var count: int = garrisoned.size()
-	if count <= 0 or def.fire_interval <= 0.0:
-		return
-	_fire_accum += float(count) * delta / def.fire_interval
-	# Never bank more than one full volley, so an outpost can't burst after sitting idle.
-	_fire_accum = minf(_fire_accum, float(count))
-	while _fire_accum >= 1.0:
-		if not _fire_one_projectile():
-			_fire_accum = 0.0  # no target in range — don't hoard shots
-			break
-		_fire_accum -= 1.0
+	_fire.tick(delta, float(garrisoned.size()), def.fire_interval, _fire_one_projectile)
 
 
 func _fire_one_projectile() -> bool:
