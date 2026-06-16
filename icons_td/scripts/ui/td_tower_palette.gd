@@ -59,10 +59,19 @@ func setup(deck: Array[CardDefinition]) -> void:
 		_buttons.append(btn)
 		_cells.append(cell)
 
-## Dims the Icons the player can't currently afford (button + name together); full-bright the rest.
-func update_affordability(essence: int) -> void:
+## Refreshes each Icon's availability. An Icon already on the field (its id in [placed_ids]) is
+## disabled and greyed — one of each per match, so it can't be armed again until sold; an Icon the
+## player can't currently afford is greyed too. Everything else is full-bright and armable.
+func update_state(essence: int, placed_ids: Dictionary = {}) -> void:
 	for i: int in range(_cards.size()):
-		_cells[i].modulate = Color.WHITE if essence >= TDTower.cost_for(_cards[i]) else Color(0.55, 0.55, 0.55)
+		var placed: bool = placed_ids.has(_cards[i].id)
+		var affordable: bool = essence >= TDTower.cost_for(_cards[i])
+		_buttons[i].disabled = placed
+		_cells[i].modulate = Color.WHITE if (affordable and not placed) else Color(0.55, 0.55, 0.55)
+	# If the armed Icon just hit the field, drop the armed highlight (the field already disarmed it).
+	if _selected_index >= 0 and _selected_index < _cards.size() and placed_ids.has(_cards[_selected_index].id):
+		_buttons[_selected_index].button_pressed = false
+		_selected_index = -1
 
 func _on_pressed(idx: int) -> void:
 	# Toggle selection; pressing the armed card again disarms it.

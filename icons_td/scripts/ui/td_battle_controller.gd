@@ -267,16 +267,27 @@ func _is_blocked() -> bool:
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
 
-## SPACEBAR is a hotkey for Start Wave. Handled in _input (ahead of focus traversal) so it fires no
-## matter which widget holds focus — except while typing in the combat-log chat, while a blocking
-## overlay is up, or when no wave can currently be started.
+## Keyboard hotkeys, handled in _input (ahead of focus traversal) so they fire no matter which widget
+## holds focus:
+##   * TAB always toggles the combat log and NEVER cycles UI focus — it is consumed unconditionally so
+##     focus traversal never sees it, and only toggles when the player isn't typing in the chat box.
+##   * SPACE is the Start Wave hotkey — suppressed while typing in the chat, while a blocking overlay
+##     is up, or when no wave can currently be started.
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if (event as InputEventKey).keycode != KEY_SPACE:
-		return
+	var keycode: int = (event as InputEventKey).keycode
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
-	if focus_owner is LineEdit or focus_owner is TextEdit:
+	var typing: bool = focus_owner is LineEdit or focus_owner is TextEdit
+	if keycode == KEY_TAB:
+		# Swallow TAB always (so it can't tab through the HUD); toggle the log unless typing.
+		get_viewport().set_input_as_handled()
+		if not typing and _combat_log != null:
+			_combat_log.toggle_expanded()
+		return
+	if keycode != KEY_SPACE:
+		return
+	if typing:
 		return  # let the combat-log chat type a space
 	if _is_blocked():
 		return  # let the pause / quit / end overlay own its own input
@@ -295,7 +306,7 @@ func _refresh_labels() -> void:
 	var shown: int = clampi(_engine.wave_index + 1, 0, total)
 	_wave_label.text = "WAVE %d / %d" % [shown, total]
 	if _palette != null:
-		_palette.update_affordability(_engine.essence)
+		_palette.update_state(_engine.essence, _engine.placed_card_ids())
 
 func _on_status(text: String) -> void:
 	# Mirror every engine status line into the combat log so the match has a timestamped event trail.

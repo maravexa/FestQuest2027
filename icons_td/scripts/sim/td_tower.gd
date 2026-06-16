@@ -64,6 +64,11 @@ func _attack_ability() -> CardAbility:
 		return definition.attack_ability
 	return null
 
+## The attack ability's authored name (e.g. "Stormbolt"), or "" when the card defines no attack.
+func get_attack_name() -> String:
+	var ab: CardAbility = _attack_ability()
+	return ab.ability_name if ab != null else ""
+
 func get_attack_type() -> Constants.AttackType:
 	var ab: CardAbility = _attack_ability()
 	if ab != null:
@@ -145,6 +150,11 @@ func _defense_ability() -> CardAbility:
 		return definition.defense_ability
 	return null
 
+## The defense ability's authored name (e.g. "Greater Ward"), or "" when the card defines no ward.
+func get_defense_name() -> String:
+	var ab: CardAbility = _defense_ability()
+	return ab.ability_name if ab != null else ""
+
 ## True when this tower projects a slowing ward bubble. The slow bubble is the DEFENSE-stance
 ## ability (the ward), so it is only live while the tower holds in DEFENSE stance — exactly
 ## like the card game, where only the active stance's ability applies.
@@ -175,17 +185,14 @@ func get_slow_radius_px(cell_size: float) -> float:
 # Economy / cooldown
 # ---------------------------------------------------------------------------
 
-## Essence cost to place this Icon, by rarity.
+## Essence cost to place this Icon. Flat for every Icon now (see Constants.TD_TOWER_COST).
 func get_cost() -> int:
-	if definition == null:
-		return Constants.TD_COST_FALLBACK
-	return int(Constants.TD_COST_BY_RARITY.get(definition.rarity, Constants.TD_COST_FALLBACK))
+	return Constants.TD_TOWER_COST
 
-## Static cost lookup so menus can price an Icon without instancing a tower.
-static func cost_for(card_def: CardDefinition) -> int:
-	if card_def == null:
-		return Constants.TD_COST_FALLBACK
-	return int(Constants.TD_COST_BY_RARITY.get(card_def.rarity, Constants.TD_COST_FALLBACK))
+## Static cost lookup so menus can price an Icon without instancing a tower. The card is accepted
+## for API symmetry (and a future per-card cost) but every Icon currently costs the same.
+static func cost_for(_card_def: CardDefinition) -> int:
+	return Constants.TD_TOWER_COST
 
 func can_fire() -> bool:
 	return cooldown_remaining <= 0.0

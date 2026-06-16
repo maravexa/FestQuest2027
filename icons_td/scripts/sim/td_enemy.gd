@@ -32,6 +32,10 @@ var leak_damage: int = 1
 var _tick_accum: float = 0.0
 var _reached_end: bool = false
 
+## Shield capacity captured at spawn. Shields only deplete in TD (they never reset mid-match like
+## the card game's per-turn reset), so the shield bar reads current_shield / this fixed maximum.
+var _max_shield: int = 0
+
 func _init(card_def: CardDefinition, path_points: Array[Vector2], move_speed_cells: float, hp_mult: float) -> void:
 	inst = TCGCardInstance.create_from_definition(card_def, false)
 	# Creeps are never "summoning sick" in TD — they march immediately.
@@ -41,6 +45,9 @@ func _init(card_def: CardDefinition, path_points: Array[Vector2], move_speed_cel
 	if hp_mult != 1.0:
 		inst.max_hp = maxi(1, int(round(float(inst.max_hp) * hp_mult)))
 		inst.current_hp = inst.max_hp
+	# create_from_definition seeds current_shield from the card's defense (effective shield); capture
+	# it as the bar's maximum (shields only deplete from here in TD).
+	_max_shield = inst.current_shield
 	_path_points = path_points
 	speed_cells = move_speed_cells
 	if not _path_points.is_empty():
@@ -66,6 +73,16 @@ func hp_fraction() -> float:
 	if inst == null or inst.max_hp <= 0:
 		return 0.0
 	return clampf(float(inst.current_hp) / float(inst.max_hp), 0.0, 1.0)
+
+## True when this creep spawned with any shield (so the field draws a shield bar above its HP bar).
+func has_shield() -> bool:
+	return _max_shield > 0
+
+## Remaining shield as a fraction of spawn capacity (0..1). 0 when the creep never had shields.
+func shield_fraction() -> float:
+	if _max_shield <= 0 or inst == null:
+		return 0.0
+	return clampf(float(inst.current_shield) / float(_max_shield), 0.0, 1.0)
 
 func is_halted() -> bool:
 	return inst != null and (inst.is_stunned or inst.is_frozen)
@@ -124,10 +141,11 @@ func advance(delta: float, cell_size: float) -> bool:
 ## Applies one tower hit and reports exactly what happened so the field can surface it as floating
 ## combat text (the player asked to see why a tracer sometimes lands no damage). Mirrors the Icons &
 ## Minions damage pipeline: DODGE roll → resistance chain (resolve_incoming_damage) → shields-then-HP
-## (take_damage) → element procs. Returns:
-##   {dodged, immune, heal, damage, shield_absorbed, hp_lost, resisted, killed}
+## (take_damage) → element procs → tower-hit stun roll. Returns:
+##   {dodged, immune, heal, damage, shield_absorbed, hp_lost, resisted, killed, stunned}
 ## where `damage` is the post-resistance amount the tracer thickness reflects, `resisted` is the
-## amount the creep's defences prevented, and `heal` is ROTBORN transmuting a poison hit.
+## amount the creep's defences prevented, `heal` is ROTBORN transmuting a poison hit, and `stunned`
+## is whether this hit halted the creep (melee 50% / ranged 10%, see _roll_stun).
 func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int) -> Dictionary:
 	if not is_alive():
 		return _hit_result()
@@ -154,12 +172,31 @@ func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc
 	# shield-absorbed amount, exactly like the card game.
 	if proc_chance > 0:
 		EffectElements.apply_element_on_hit(null, inst, element, proc_chance, stacks)
+	# Tower-hit stun: a melee swing has a high chance, a ranged/spell shot a low one, to halt the
+	# creep on the path. Independent of element procs; rolled after damage so a killed creep can't stun.
+	var stunned: bool = _roll_stun(is_melee)
 	return _hit_result(bool(result["killed"]), false, false, 0, dmg,
-		int(result.get("shield_absorbed", 0)), int(result.get("hp_lost", 0)), resisted)
+		int(result.get("shield_absorbed", 0)), int(result.get("hp_lost", 0)), resisted, stunned)
+
+## Rolls the tower-hit stun for a connecting hit and applies it. Melee hits use
+## Constants.TD_MELEE_STUN_CHANCE, ranged/spell hits TD_RANGED_STUN_CHANCE. Skipped for a dead or
+## status-immune (Mech) creep. On success sets inst.is_stunned so the creep halts until the next
+## element tick clears it (the same transient halt STORM shock uses). Returns whether it stunned.
+func _roll_stun(is_melee: bool) -> bool:
+	if inst == null or not inst.is_alive():
+		return false
+	if inst.get_effective_living_type() == Constants.LivingType.MECH:
+		return false  # Mech is immune to status effects.
+	var chance: float = Constants.TD_MELEE_STUN_CHANCE if is_melee else Constants.TD_RANGED_STUN_CHANCE
+	if chance > 0.0 and randf() < chance:
+		inst.is_stunned = true
+		return true
+	return false
 
 ## Builds the apply_hit result dict (all fields defaulted) so every return path has the same shape.
 func _hit_result(killed: bool = false, dodged: bool = false, immune: bool = false, heal: int = 0,
-		damage: int = 0, shield_absorbed: int = 0, hp_lost: int = 0, resisted: int = 0) -> Dictionary:
+		damage: int = 0, shield_absorbed: int = 0, hp_lost: int = 0, resisted: int = 0,
+		stunned: bool = false) -> Dictionary:
 	return {
 		"killed": killed,
 		"dodged": dodged,
@@ -169,6 +206,7 @@ func _hit_result(killed: bool = false, dodged: bool = false, immune: bool = fals
 		"shield_absorbed": shield_absorbed,
 		"hp_lost": hp_lost,
 		"resisted": resisted,
+		"stunned": stunned,
 	}
 
 ## Resolves damage-over-time, freeze, and shock on a real-time tick. Returns true if the

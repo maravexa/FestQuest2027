@@ -1,14 +1,15 @@
 ## IconsTDSaveManager — persistent state for the IconsTD tower-defense layer.
 ## Registered as the "IconsTDSaveManager" autoload. Owns the player's tower deck
-## (up to 10 S25 Icons) and per-level clear progress. Serialized by the plugin
+## (up to 8 S25 Icons) and per-level clear progress. Serialized by the plugin
 ## save pipeline (IconsTDEntry.extract_save / load_save → SaveOrchestrator).
 ##
 ## No class_name: an autoload's singleton name and a global class_name must not collide.
 ## Reference it everywhere as the autoload global `IconsTDSaveManager`.
 extends Node
 
-## The maximum number of Icons a tower-defense deck can hold.
-const DECK_SIZE: int = 10
+## The maximum number of Icons a tower-defense deck can hold. With one of each Icon allowed per
+## match, this is also the most towers that can be on the field at once.
+const DECK_SIZE: int = 8
 
 ## Emitted when the saved tower deck changes (add/remove/clear).
 signal deck_changed(card_ids: Array)
@@ -114,6 +115,10 @@ func deserialize(data: Dictionary) -> void:
 		var sid: StringName = StringName(str(raw))
 		if sid != &"" and sid not in _deck:
 			_deck.append(sid)
+		# Trim a legacy save (decks could hold 10 before) down to the current DECK_SIZE so the
+		# in-memory roster — and thus the field — never exceeds the cap.
+		if _deck.size() >= DECK_SIZE:
+			break
 	_cleared.clear()
 	var cleared: Dictionary = data.get("cleared", {})
 	for raw_id: Variant in cleared.keys():

@@ -17,7 +17,8 @@
 ##   cols, rows    : int          — grid dimensions
 ##   path          : Array[Vector2i] — ordered cells the creep walks (entry → exit)
 ##   base_hp       : int          — lives; reaches-end leaks subtract from this
-##   start_essence : int          — placement currency the player starts with
+##   start_essence : int          — placement currency the player starts with (10 = one tower; all
+##                                  Icons cost Constants.TD_TOWER_COST, so the opener is one tower)
 ##   waves         : Array[Dictionary]
 ##
 ## Wave dictionary schema:
@@ -112,7 +113,7 @@ static func _level_to_def(d: Dictionary) -> TDMapDef:
 	def.rows = int(d.get("rows", 9))
 	def.path.assign(d.get("path", []))
 	def.base_hp = int(d.get("base_hp", 20))
-	def.start_essence = int(d.get("start_essence", 8))
+	def.start_essence = int(d.get("start_essence", 10))
 	var w: Array[Dictionary] = []
 	w.assign((d.get("waves", []) as Array).duplicate(true))
 	def.waves = w
@@ -165,7 +166,7 @@ static func _level_one() -> Dictionary:
 		"rows": 9,
 		"path": _serpentine(14, [1, 4, 7]),
 		"base_hp": 20,
-		"start_essence": 8,
+		"start_essence": 10,
 		"waves": [
 			{"rarity": Constants.Rarity.COMMON, "count": 6, "hp_mult": 0.9, "interval": 1.1, "reward": 3},
 			{"rarity": Constants.Rarity.COMMON, "count": 8, "hp_mult": 1.0, "interval": 1.0, "reward": 3},
@@ -183,7 +184,7 @@ static func _level_two() -> Dictionary:
 		"rows": 9,
 		"path": _serpentine(14, [1, 3, 5, 7]),
 		"base_hp": 20,
-		"start_essence": 9,
+		"start_essence": 10,
 		"waves": [
 			{"rarity": Constants.Rarity.COMMON, "count": 8, "hp_mult": 1.1, "interval": 0.95, "reward": 3},
 			{"rarity": Constants.Rarity.ODD, "count": 8, "hp_mult": 1.0, "interval": 0.9, "reward": 4},
@@ -219,7 +220,7 @@ static func _level_four() -> Dictionary:
 		"rows": 11,
 		"path": _serpentine(16, [1, 3, 5, 7, 9]),
 		"base_hp": 16,
-		"start_essence": 11,
+		"start_essence": 10,
 		"waves": [
 			{"rarity": Constants.Rarity.RARE, "count": 12, "hp_mult": 1.15, "interval": 0.8, "reward": 5},
 			{"rarity": Constants.Rarity.RARE, "count": 14, "hp_mult": 1.3, "interval": 0.7, "reward": 5},
@@ -237,7 +238,7 @@ static func _level_five() -> Dictionary:
 		"rows": 11,
 		"path": _serpentine(18, [1, 3, 5, 7, 9]),
 		"base_hp": 15,
-		"start_essence": 12,
+		"start_essence": 10,
 		"waves": [
 			{"rarity": Constants.Rarity.RARE, "count": 14, "hp_mult": 1.3, "interval": 0.7, "reward": 5},
 			{"rarity": Constants.Rarity.EXOTIC, "count": 12, "hp_mult": 1.3, "interval": 0.65, "reward": 6},

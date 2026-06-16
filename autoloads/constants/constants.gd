@@ -86,9 +86,10 @@ const TD_SLOW_RADIUS_PER_SHIELD  = _TD.SLOW_RADIUS_PER_SHIELD
 const TD_SLOW_RADIUS_MAX_CELLS   = _TD.SLOW_RADIUS_MAX_CELLS
 const TD_SLOW_PCT_PER_SHIELD     = _TD.SLOW_PCT_PER_SHIELD
 const TD_SLOW_PCT_MAX            = _TD.SLOW_PCT_MAX
-const TD_COST_BY_RARITY          = _TD.COST_BY_RARITY
-const TD_COST_FALLBACK           = _TD.COST_FALLBACK
+const TD_TOWER_COST              = _TD.TOWER_COST
 const TD_KILL_ESSENCE            = _TD.KILL_ESSENCE
+const TD_MELEE_STUN_CHANCE       = _TD.MELEE_STUN_CHANCE
+const TD_RANGED_STUN_CHANCE      = _TD.RANGED_STUN_CHANCE
 const TD_TICK_INTERVAL           = _TD.TICK_INTERVAL
 
 # ---------------------------------------------------------------------------

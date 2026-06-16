@@ -22,7 +22,9 @@ extends Resource
 
 @export_group("Economy / waves")
 @export var base_hp: int = 20
-@export var start_essence: int = 8
+## Essence the player starts a match with. 10 = exactly one tower (every Icon costs the same flat
+## Constants.TD_TOWER_COST), so the opening move is to deploy a single tower.
+@export var start_essence: int = 10
 ## Wave dictionaries (see TDLevelLibrary schema). Edited in the card/wave tooling, preserved here.
 @export var waves: Array[Dictionary] = []
 

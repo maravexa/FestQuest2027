@@ -74,15 +74,23 @@ func display_tower(t: TDTower) -> void:
 	var element: Constants.ElementType = t.get_element()
 	_set_header(def.card_name, def.rarity, def.living_type, "Tower")
 	_clear_rows()
+	# Attack ability — its name, then the offensive profile derived from it.
+	var attack_name: String = t.get_attack_name()
+	if attack_name != "":
+		_add_row("Attack", attack_name, TDFormat.element_color(element))
 	_add_row("Damage", str(t.get_damage()), Constants.STAT_COLORS["dmg"])
 	_add_row("Element", TDFormat.element_name(element), TDFormat.element_color(element))
-	_add_row("Attack", TDFormat.attack_type_name(t.get_attack_type()), Color.WHITE)
+	_add_row("Attack type", TDFormat.attack_type_name(t.get_attack_type()), Color.WHITE)
 	_add_row("Range", "%.1f cells" % t.get_range_cells(), Color.WHITE)
 	var cd: float = t.get_cooldown()
 	if cd > 0.0:
 		_add_row("Fire rate", "%.2f / s" % (1.0 / cd), Color.WHITE)
 	if t.has_splash():
 		_add_row("Splash", "%d cell radius" % t.get_splash_radius_cells(), Color.WHITE)
+	# Defense ability ("ward") — its name, then the slow bubble it projects in DEFENSE stance.
+	var defense_name: String = t.get_defense_name()
+	if defense_name != "":
+		_add_row("Defense", defense_name, TDPalette.DEFENSE)
 	var slow: float = t.get_slow_pct()
 	if slow > 0.0:
 		# The ward is repurposed as a slow bubble that is only live in DEFENSE stance.

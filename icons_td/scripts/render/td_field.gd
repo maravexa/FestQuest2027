@@ -49,6 +49,8 @@ const TRACER_DURATION_SCALE: float = 0.4
 const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
 const SHIELD_TEXT_COLOR: Color = Color("#4488FF")
 const HEAL_TEXT_COLOR: Color = Color("#44FF44")
+## Amber "STUN" callout floated when a tower hit halts a creep (melee 50% / ranged 10% chance).
+const STUN_TEXT_COLOR: Color = Color("#FFD54F")
 
 var engine: TDEngine = null
 ## Shared Icons & Minions combat-feedback overlays (full-rect children, mouse-transparent): the
@@ -130,6 +132,8 @@ func _on_hit_landed(info: Dictionary) -> void:
 		_floating_text.spawn_text(to_g, str(hp_lost), col, 0.9)
 	if resisted > 0:
 		_floating_text.spawn_text(to_g + Vector2(0, -34), "RESIST %d" % resisted, col, 0.65)
+	if bool(info.get("stunned", false)):
+		_floating_text.spawn_text(to_g + Vector2(0, -58), "STUN", STUN_TEXT_COLOR, 0.7)
 	# Nothing landed and nothing was accounted as resisted (a rare full negation) — float a 0 so the
 	# tracer still reads as "hit, no damage" rather than a silent line.
 	if hp_lost == 0 and shield_abs == 0 and resisted == 0:
@@ -174,6 +178,9 @@ func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
 	if selected_card != null:
 		if engine.try_place_tower(cell, selected_card):
 			tower_placed.emit()
+			# One of each Icon per match — the just-placed Icon can't be deployed again, so disarm it
+			# (the palette also greys it out once it's on the field).
+			set_selected_card(null)
 		else:
 			placement_rejected.emit("Can't build there")
 		queue_redraw()
@@ -342,7 +349,7 @@ func _draw_enemies(cs: float) -> void:
 				draw_arc(e.world_pos, radius * 0.80, 0.0, TAU, 20, status_col, maxf(2.0, cs * 0.035))
 		# Faction-coloured border framing the portrait (same thickness as the tower border).
 		draw_arc(e.world_pos, radius, 0.0, TAU, 24, _faction_color(e), border_w)
-		_draw_hp_bar(e, cs)
+		_draw_health_bars(e, cs)
 
 ## Draws the creep's card portrait clipped to a circle at `center`, framed by the card's authored
 ## ArtFocus EXACTLY like the profile picture (the crop + polygon live in TDCreepPortrait). `tint`
@@ -354,17 +361,29 @@ func _draw_creep_portrait(e: TDEnemy, center: Vector2, radius: float, tint: Colo
 		return false
 	return TDCreepPortrait.draw_into(self, _art_for(card_def), card_def.art_focus, center, radius, tint)
 
-func _draw_hp_bar(e: TDEnemy, cs: float) -> void:
+## Draws the creep's HP bar and, when it has shield capacity, a blue shield bar directly above it.
+## Shields are consumed before HP, so stacking the (blue) shield bar on top of the (green→red) HP
+## bar shows how much shield AND health is left at a glance.
+func _draw_health_bars(e: TDEnemy, cs: float) -> void:
 	var w: float = cs * 0.72
 	var h: float = maxf(4.0, cs * 0.10)
-	var top: Vector2 = e.world_pos - Vector2(w * 0.5, cs * 0.56)
-	var bar: Rect2 = Rect2(top, Vector2(w, h))
-	draw_rect(bar, Color(0, 0, 0, 0.7), true)
+	var hp_top: Vector2 = e.world_pos - Vector2(w * 0.5, cs * 0.56)
+	# Shield bar — sits flush above the HP bar, filled blue, only while the creep has shields.
+	if e.has_shield():
+		var shield_top: Vector2 = Vector2(hp_top.x, hp_top.y - h - 1.0)
+		_draw_stat_bar(shield_top, w, h, e.shield_fraction(), SHIELD_TEXT_COLOR,
+			SHIELD_TEXT_COLOR.lightened(0.3), maxf(2.0, cs * 0.03))
+	# HP bar — green fading to red as it drops, with a thick rarity-coloured border.
 	var frac: float = e.hp_fraction()
 	var fill: Color = COLOR_VIBRANT_GREEN.lerp(COLOR_VIBRANT_RED, 1.0 - frac)
-	draw_rect(Rect2(top, Vector2(w * frac, h)), fill, true)
-	# Thick rarity-coloured border around the health bar.
-	draw_rect(bar, _rarity_color(e), false, maxf(2.0, cs * 0.045))
+	_draw_stat_bar(hp_top, w, h, frac, fill, _rarity_color(e), maxf(2.0, cs * 0.045))
+
+## Draws one creep stat bar: a dark backing, a [fill] fill scaled to [frac] (0..1), and a [border].
+func _draw_stat_bar(top: Vector2, w: float, h: float, frac: float, fill: Color, border: Color, border_w: float) -> void:
+	var bar: Rect2 = Rect2(top, Vector2(w, h))
+	draw_rect(bar, Color(0, 0, 0, 0.7), true)
+	draw_rect(Rect2(top, Vector2(w * clampf(frac, 0.0, 1.0), h)), fill, true)
+	draw_rect(bar, border, false, border_w)
 
 func _draw_placement_preview(cs: float) -> void:
 	if selected_card == null or not engine.in_bounds(_hover_cell):
