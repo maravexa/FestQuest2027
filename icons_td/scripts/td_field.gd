@@ -18,14 +18,19 @@ const COLOR_GRID: Color = Color(0.16, 0.18, 0.24)
 const COLOR_BUILD: Color = Color(0.12, 0.16, 0.20)
 const COLOR_PATH: Color = Color(0.28, 0.22, 0.16)
 const COLOR_PATH_EDGE: Color = Color(0.42, 0.34, 0.22)
-const COLOR_BASE: Color = Color(0.85, 0.30, 0.30)
-const COLOR_SPAWN: Color = Color(0.30, 0.75, 0.45)
+## Vibrant red / green lifted from the shared menu palette (start-button emerald #2ECC71 and the
+## exit-button red family), replacing the old muted in-world reds and greens so the base/spawn
+## markers, the creep HP bars, and the placement preview read as boldly as the rest of the menus.
+const COLOR_VIBRANT_GREEN: Color = Color("#2ECC71")
+const COLOR_VIBRANT_RED: Color = Color("#E74C3C")
+const COLOR_BASE: Color = COLOR_VIBRANT_RED      # the base you defend (path exit)
+const COLOR_SPAWN: Color = COLOR_VIBRANT_GREEN   # where creeps enter (path entry)
 const COLOR_RANGE: Color = Color(0.45, 0.70, 1.0, 0.30)
 const COLOR_SLOW: Color = Color(0.45, 0.85, 1.0, 0.10)
 ## Border / marker tint for a tower held in DEFENSE stance (slow bubble active, not firing).
 const COLOR_DEFENSE: Color = Color(0.45, 0.85, 1.0)
-const COLOR_VALID: Color = Color(0.40, 0.90, 0.50, 0.35)
-const COLOR_INVALID: Color = Color(0.90, 0.35, 0.35, 0.35)
+const COLOR_VALID: Color = Color(0.18, 0.80, 0.44, 0.40)    # vibrant green @ low alpha
+const COLOR_INVALID: Color = Color(0.91, 0.30, 0.24, 0.40)  # vibrant red @ low alpha
 
 var engine: TDEngine = null
 ## The Icon the player has armed for placement (from the tower palette), or null.
@@ -248,26 +253,77 @@ func _draw_towers(cs: float) -> void:
 		draw_arc(_selected_tower.world_pos, _selected_tower.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 2.0)
 
 func _draw_enemies(cs: float) -> void:
-	var radius: float = cs * 0.30
+	var radius: float = cs * 0.32
+	var border_w: float = maxf(2.5, cs * 0.06)
 	for e: TDEnemy in engine.enemies:
 		if not e.is_alive():
 			continue
-		var base_col: Color = _living_type_color(e.inst)
-		var col: Color = e.dominant_status_color(base_col)
-		if e.is_halted():
-			col = col.lerp(Color(0.6, 0.8, 1.0), 0.5)  # frozen / shocked tint
-		draw_circle(e.world_pos, radius, col)
-		draw_arc(e.world_pos, radius, 0.0, TAU, 16, Color.BLACK, 1.0)
+		# Halted (FROST freeze / STORM shock) creeps wash blue so a stopped creep still reads.
+		var tint: Color = Color(0.62, 0.80, 1.0) if e.is_halted() else Color.WHITE
+		if not _draw_creep_portrait(e, e.world_pos, radius, tint):
+			# Fallback (no card art): the old living-type / status-coloured disc.
+			var base_col: Color = _living_type_color(e.inst)
+			var col: Color = e.dominant_status_color(base_col)
+			if e.is_halted():
+				col = col.lerp(Color(0.6, 0.8, 1.0), 0.5)
+			draw_circle(e.world_pos, radius, col)
+		# Element-stack status ring just inside the faction frame (preserves the old status tint cue).
+		if not e.is_halted():
+			var status_col: Color = e.dominant_status_color(Color(0, 0, 0, 0))
+			if status_col.a > 0.0:
+				draw_arc(e.world_pos, radius * 0.80, 0.0, TAU, 20, status_col, maxf(2.0, cs * 0.035))
+		# Thick faction-coloured border framing the portrait.
+		draw_arc(e.world_pos, radius, 0.0, TAU, 24, _faction_color(e), border_w)
 		_draw_hp_bar(e, cs)
 
+## Draws the creep's card portrait clipped to a circle at `center`, framed by the card's authored
+## focus zoom EXACTLY like the profile picture (ArtFocus): the largest centred-on-focal-point square
+## of the source art, sampled into a circular polygon. `tint` modulates it (white = untinted).
+## Returns false when no art is available so the caller can draw a coloured fallback disc.
+func _draw_creep_portrait(e: TDEnemy, center: Vector2, radius: float, tint: Color) -> bool:
+	var card_def: CardDefinition = e.inst.definition if e.inst != null else null
+	if card_def == null:
+		return false
+	var tex: Texture2D = _art_for(card_def)
+	if tex == null:
+		return false
+	var sw: float = float(tex.get_width())
+	var sh: float = float(tex.get_height())
+	if sw <= 0.0 or sh <= 0.0:
+		return false
+	# Square focus-crop region in SOURCE pixels (mirrors ArtFocus.make_atlas, target_aspect = 1.0).
+	var fp: Vector2 = Vector2(0.5, 0.5)
+	var z: float = 1.0
+	if card_def.art_focus != null:
+		fp = card_def.art_focus.focal_point
+		z = maxf(card_def.art_focus.zoom, 0.01)
+	var region: float = minf(minf(sw, sh) / z, minf(sw, sh))
+	var px: float = clampf(fp.x * sw - region * 0.5, 0.0, sw - region)
+	var py: float = clampf(fp.y * sh - region * 0.5, 0.0, sh - region)
+	# A circular polygon whose UVs sample that square region of the source texture.
+	var seg: int = 24
+	var pts: PackedVector2Array = PackedVector2Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for i: int in range(seg):
+		var ang: float = TAU * float(i) / float(seg)
+		var dir: Vector2 = Vector2(cos(ang), sin(ang))
+		pts.append(center + dir * radius)
+		var crel: Vector2 = Vector2(0.5, 0.5) + dir * 0.5  # crop-relative 0..1
+		uvs.append(Vector2((px + crel.x * region) / sw, (py + crel.y * region) / sh))
+	draw_colored_polygon(pts, tint, uvs, tex)
+	return true
+
 func _draw_hp_bar(e: TDEnemy, cs: float) -> void:
-	var w: float = cs * 0.7
-	var h: float = maxf(3.0, cs * 0.08)
-	var top: Vector2 = e.world_pos - Vector2(w * 0.5, cs * 0.45)
-	draw_rect(Rect2(top, Vector2(w, h)), Color(0, 0, 0, 0.6), true)
+	var w: float = cs * 0.72
+	var h: float = maxf(4.0, cs * 0.10)
+	var top: Vector2 = e.world_pos - Vector2(w * 0.5, cs * 0.56)
+	var bar: Rect2 = Rect2(top, Vector2(w, h))
+	draw_rect(bar, Color(0, 0, 0, 0.7), true)
 	var frac: float = e.hp_fraction()
-	var fill: Color = Color(0.30, 0.85, 0.35).lerp(Color(0.90, 0.30, 0.30), 1.0 - frac)
+	var fill: Color = COLOR_VIBRANT_GREEN.lerp(COLOR_VIBRANT_RED, 1.0 - frac)
 	draw_rect(Rect2(top, Vector2(w * frac, h)), fill, true)
+	# Thick rarity-coloured border around the health bar.
+	draw_rect(bar, _rarity_color(e), false, maxf(2.0, cs * 0.045))
 
 func _draw_projectiles() -> void:
 	for p: Dictionary in engine.projectiles:
@@ -372,8 +428,10 @@ func _position_popup(target: Object) -> void:
 		anchor = (target as TDEnemy).world_pos
 	var sz: Vector2 = _popup.get_combined_minimum_size()
 	var gap: float = engine.cell_size * 0.5 + 10.0
-	var top_margin: float = 80.0
-	var bottom_margin: float = size.y - 136.0
+	# The field now occupies its own column (no top status strip / bottom palette over it), so the
+	# popup may use nearly the whole height.
+	var top_margin: float = 8.0
+	var bottom_margin: float = size.y - 8.0
 	# Prefer the right of the target; flip left if it would run off the right edge.
 	var px: float = anchor.x + gap
 	if px + sz.x > size.x - 8.0:
@@ -409,3 +467,15 @@ func _living_type_color(inst: TCGCardInstance) -> Color:
 			return Color(0.60, 0.62, 0.68)
 		_:
 			return Color(0.80, 0.55, 0.40)
+
+## The creep's faction colour (vibrant guild fill), used for the thick portrait frame.
+func _faction_color(e: TDEnemy) -> Color:
+	if e != null and e.inst != null and e.inst.definition != null:
+		return Constants.GUILD_FILL_COLORS.get(e.inst.definition.faction, Color(0.7, 0.7, 0.75))
+	return Color(0.7, 0.7, 0.75)
+
+## The creep's rarity colour, used for the thick border around its health bar.
+func _rarity_color(e: TDEnemy) -> Color:
+	if e != null and e.inst != null and e.inst.definition != null:
+		return Constants.RARITY_COLORS.get(e.inst.definition.rarity, Color(0.7, 0.7, 0.75))
+	return Color(0.7, 0.7, 0.75)

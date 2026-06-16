@@ -13,8 +13,8 @@ const COLOR_GRID: Color = Color(0.16, 0.18, 0.24)
 const COLOR_BUILD: Color = Color(0.12, 0.16, 0.20)
 const COLOR_PATH: Color = Color(0.28, 0.22, 0.16)
 const COLOR_PATH_EDGE: Color = Color(0.42, 0.34, 0.22)
-const COLOR_SPAWN: Color = Color(0.30, 0.75, 0.45)
-const COLOR_BASE: Color = Color(0.85, 0.30, 0.30)
+const COLOR_SPAWN: Color = Color("#2ECC71")  # vibrant green — matches the in-game spawn marker
+const COLOR_BASE: Color = Color("#E74C3C")   # vibrant red — matches the in-game base marker
 const COLOR_HOVER: Color = Color(1.0, 1.0, 1.0, 0.18)
 
 # Model (kept in sync by the editor).
