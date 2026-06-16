@@ -20,9 +20,15 @@ enum Kind { BUILDING, SHIP, IDENTITY, UNIT, GEAR, GOD }
 const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
 const IMAGE_SIZE: int = 512
 
-## res:// roots the profile-image picker scans for existing codebase pictures (the "Upload" button
-## writes into THUMBS_DIR, which lives under this root, so uploads show up here on the next open).
-const IMAGE_SCAN_ROOTS: Array[String] = ["res://empire_icon/assets/"]
+## res:// roots the profile-image picker scans for existing codebase pictures. The "Upload" button
+## writes into THUMBS_DIR (under the first root), so uploads show up here on the next open; the shared
+## art (assets/, including card_art/) and the FF27 art are also pulled in so a building/ship portrait
+## can be picked from any picture already in the project. ImageLibrary dedups across roots.
+const IMAGE_SCAN_ROOTS: Array[String] = [
+	"res://empire_icon/assets/",
+	"res://assets/",
+	"res://ff27/assets/",
+]
 
 # Viewer tuning (mirrors the shared Object Editor's orbit feel).
 const ORBIT_SENS: float = 0.01

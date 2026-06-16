@@ -515,10 +515,11 @@ them empty).
 - **Buildings / Ships** — edit display name (per-faction for buildings), the four resource costs, HP,
   footprint/build-labour/level/garrison/attack/harvest stats, the **3D model** (a GLB picker backed by
   `GlbLibrary.scan_models()`), and a **2D profile image**. The profile-image **Change image…** button
-  opens a **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images`, scoped to
-  `empire_icon/assets/`) — pick one to reference its `res://` path directly — plus an **Upload…** button
-  that imports a NEW picture off the OS file browser into `empire_icon/assets/thumbs/`. The chosen image
-  shows on the HUD build button in place of the rendered 3D thumbnail.
+  opens a **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images` over
+  `empire_icon/assets/`, the shared `assets/` incl. `card_art/`, and `ff27/assets/`) — pick one to
+  reference its `res://` path directly — plus an **Upload…** button that imports a NEW picture off the OS
+  file browser into `empire_icon/assets/thumbs/`. The chosen image shows on the HUD build button in place
+  of the rendered 3D thumbnail.
 - **Identity & Colors** — faction display name, an **Empire-Icon-local** fill/edge color (does NOT
   touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF building-art set.
 - **Cards** (Units / Gear / God Abilities) — a read-only summary plus **Edit in Card Editor →**, which
