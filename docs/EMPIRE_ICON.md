@@ -491,26 +491,41 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 
 ## Faction Editor (dev tool)
 
-`EIFactionEditor` (`empire_icon/scripts/ui/ei_faction_editor.gd`) is an Empire-Icon-scoped dev overlay
-for live-editing factions and saving the result to core. It mirrors the shared 3D Object Editor's
-drop-in pattern — `EIFactionEditor.open_for(host)` parents it on a dedicated high `CanvasLayer`
-(layer 200, `PROCESS_MODE_ALWAYS`) that runs while the tree is paused; Esc / Close frees it. It's
-reached from the EI main menu's **FACTION EDITOR** button (`EIMainController._open_faction_editor`).
+`EIFactionEditor` (`empire_icon/scripts/ui/ei_faction_editor.gd`) is an Empire-Icon-scoped dev tool for
+live-editing factions and saving the result to core. The EI main menu's **FACTION EDITOR** button
+(`EIMainController._open_faction_editor`) no longer floats it as a `CanvasLayer` popup — it loads a
+**full-screen sub-screen** (`shared/ui/editor_tab_host.gd`, `EditorTabHost`) the same way Skirmish / Mods
+replace the menu, restored on Esc via `EIMainController.handle_back()`.
+
+The host is **tabbed**: a **Faction Editor** tab (this `EIFactionEditor`) and a **Card Editor** tab (the
+shared Icons & Minions `card_editor.tscn`), so a faction's unit / gear / god-ability cards are edited
+right beside it — "Edit in Card Editor →" now just **switches to the sibling tab** (`EditorTabHost.
+switch_to_card`) instead of closing and reopening through the menu's ProfileBar. The editor runs in
+**embedded mode** (`embedded = true`): it drops its own backdrop / inset frame / Close button (the host
+owns the chrome) and fills the tab. Its **Save to Core** button is green (`MenuStyle.style_save_to_core_button`).
 
 Two dropdowns drive it: a **Faction** picker (the six S25 guilds) and an **Object** picker grouped
-into Buildings, Ships, Identity & Colors, Units, Research/Gear, and God Abilities. Selecting an object
-opens a live edit form on the left and a **3D preview** (orbit/zoom/turntable `SubViewport`, the same
-`ModelMeshBuilder.build_fitted` art the match uses) plus a **2D profile-image preview** on the right.
+into Buildings, Ships, Identity & Colors, Units, Research/Gear, and God Abilities. **Left pane** = the
+edit form (name, the four resource costs, stats). **Right pane**, top → bottom: the **3D preview**
+(orbit/zoom/turntable `SubViewport`, the same `ModelMeshBuilder.build_fitted` art the match uses), the
+**3D-model assets** section, the **2D picture** preview, then the **profile-image assets** section
+(`_build_asset_sections` populates the two right-pane boxes per selected object; identity & cards leave
+them empty).
 
 - **Buildings / Ships** — edit display name (per-faction for buildings), the four resource costs, HP,
   footprint/build-labour/level/garrison/attack/harvest stats, the **3D model** (a GLB picker backed by
-  `GlbLibrary.scan_models()`), and a **2D profile image** (imported via a file dialog into
-  `empire_icon/assets/thumbs/`, shown on the HUD build button in place of the rendered 3D thumbnail).
+  `GlbLibrary.scan_models()`), and a **2D profile image**. The profile-image **Change image…** button
+  opens a **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images` over
+  `empire_icon/assets/`, the shared `assets/` incl. `card_art/`, and `ff27/assets/`) — pick one to
+  reference its `res://` path directly — plus an **Upload…** button that imports a NEW picture off the OS
+  file browser into `empire_icon/assets/thumbs/`. The chosen image shows on the HUD build button in place
+  of the rendered 3D thumbnail.
 - **Identity & Colors** — faction display name, an **Empire-Icon-local** fill/edge color (does NOT
   touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF building-art set.
 - **Cards** (Units / Gear / God Abilities) — a read-only summary plus **Edit in Card Editor →**, which
-  hands off to the shared Card Editor (`ProfileBar.open_editor(CARD_EDITOR, card_id)` via
-  `EIMainController.open_card_editor`) pre-focused on that card; the Card Editor owns card save-to-core.
+  jumps to the host's **Card Editor tab** pre-focused on that card (`EditorTabHost.switch_to_card`); the
+  Card Editor owns card save-to-core. (The legacy standalone path — `EIMainController.open_card_editor`
+  → `ProfileBar.open_editor(CARD_EDITOR, card_id)` — remains for a non-tabbed `open_for` launch.)
 
 ### Data layer (`.tres` overrides with code fallback)
 

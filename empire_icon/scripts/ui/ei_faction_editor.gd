@@ -20,6 +20,16 @@ enum Kind { BUILDING, SHIP, IDENTITY, UNIT, GEAR, GOD }
 const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
 const IMAGE_SIZE: int = 512
 
+## res:// roots the profile-image picker scans for existing codebase pictures. The "Upload" button
+## writes into THUMBS_DIR (under the first root), so uploads show up here on the next open; the shared
+## art (assets/, including card_art/) and the FF27 art are also pulled in so a building/ship portrait
+## can be picked from any picture already in the project. ImageLibrary dedups across roots.
+const IMAGE_SCAN_ROOTS: Array[String] = [
+	"res://empire_icon/assets/",
+	"res://assets/",
+	"res://ff27/assets/",
+]
+
 # Viewer tuning (mirrors the shared Object Editor's orbit feel).
 const ORBIT_SENS: float = 0.01
 const PAN_SENS: float = 0.0016
@@ -29,6 +39,13 @@ const PITCH_MAX: float = 1.45
 const TURNTABLE_SPEED: float = 0.6
 
 signal closed
+
+## When true the editor is mounted inside the EditorTabHost (the "Faction Editor" tab) rather than as
+## a stand-alone overlay: it drops the dimmed backdrop / inset frame / own Close button (the host owns
+## the chrome) and fills its tab. Set by the host before add_child() so _ready() / _build_ui() see it.
+var embedded: bool = false
+## The EditorTabHost, when embedded — so "Edit in Card Editor →" can jump to the Card Editor tab.
+var _tab_host: Node = null
 
 var _host: Node = null
 var _faction: int = Constants.GuildFaction.IMPERIAL_LEGION
@@ -54,6 +71,10 @@ var _model_root: Node3D = null
 var _model: Node3D = null
 var _image_rect: TextureRect = null
 var _image_caption: Label = null
+# The per-object asset sections that live on the right pane: the 3D-model section sits directly under
+# the 3D preview, the profile-image section directly under the 2D picture. Rebuilt per selected object.
+var _model_assets_box: VBoxContainer = null
+var _image_assets_box: VBoxContainer = null
 
 # Orbit state.
 var _yaw: float = 0.6
@@ -67,6 +88,7 @@ var _turntable: bool = true
 # Lazy dialogs.
 var _file_dialog: FileDialog = null
 var _glb_popup: PopupPanel = null
+var _image_popup: PopupPanel = null
 var _pending_path_setter: Callable = Callable()
 
 
@@ -82,6 +104,12 @@ static func open_for(host: Node) -> EIFactionEditor:
 	layer.add_child(editor)
 	host.get_viewport().add_child(layer)
 	return editor
+
+
+## Called by the EditorTabHost when embedded so "Edit in Card Editor →" can switch tabs (instead of
+## closing this overlay and reopening the editor through the menu's ProfileBar).
+func set_tab_host(host: Node) -> void:
+	_tab_host = host
 
 
 func _ready() -> void:
@@ -100,30 +128,11 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.offset_left = 24
-	frame.offset_top = 24
-	frame.offset_right = -24
-	frame.offset_bottom = -24
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
-	sb.border_color = Color(0.30, 0.34, 0.42)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.set_content_margin_all(14)
-	frame.add_theme_stylebox_override("panel", sb)
-	add_child(frame)
+	var host_panel: Control = _build_chrome()
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
-	frame.add_child(root)
+	host_panel.add_child(root)
 
 	root.add_child(_build_top_bar())
 	root.add_child(HSeparator.new())
@@ -144,8 +153,45 @@ func _build_ui() -> void:
 	_form_box.add_theme_constant_override("separation", 8)
 	form_scroll.add_child(_form_box)
 
-	# Right: previews.
+	# Right: previews + per-object asset sections.
 	body.add_child(_build_preview_column())
+
+
+## Builds the editor's outer container and returns the node the content VBox should be parented to.
+## Embedded (inside the EditorTabHost tab) it's a plain full-rect panel; standalone it keeps the dimmed
+## backdrop + inset, rounded frame that made it read as a floating overlay.
+func _build_chrome() -> Control:
+	if embedded:
+		var panel := PanelContainer.new()
+		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var esb := StyleBoxFlat.new()
+		esb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+		esb.set_content_margin_all(14)
+		panel.add_theme_stylebox_override("panel", esb)
+		add_child(panel)
+		return panel
+
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(backdrop)
+
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 24
+	frame.offset_top = 24
+	frame.offset_right = -24
+	frame.offset_bottom = -24
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+	sb.border_color = Color(0.30, 0.34, 0.42)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(14)
+	frame.add_theme_stylebox_override("panel", sb)
+	add_child(frame)
+	return frame
 
 
 func _build_top_bar() -> Control:
@@ -185,24 +231,31 @@ func _build_top_bar() -> Control:
 
 	_save_btn = Button.new()
 	_save_btn.text = "Save to Core"
+	MenuStyle.style_save_to_core_button(_save_btn)
 	_save_btn.pressed.connect(_on_save_pressed)
 	bar.add_child(_save_btn)
 
-	var close := Button.new()
-	close.text = "Close (Esc)"
-	close.pressed.connect(_on_close_pressed)
-	bar.add_child(close)
+	# Embedded, the EditorTabHost owns the Close button; standalone keeps its own.
+	if not embedded:
+		var close := Button.new()
+		close.text = "Close (Esc)"
+		close.pressed.connect(_on_close_pressed)
+		bar.add_child(close)
 	return bar
 
 
+## The right pane, top → bottom: the 3D preview (the expanding top half), the 3D-model assets section,
+## the 2D picture, then the profile-image assets section. The two asset boxes are rebuilt per selected
+## object (buildings / ships get editable model + image; identity & cards leave them empty).
 func _build_preview_column() -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_stretch_ratio = 1.0
 	col.add_theme_constant_override("separation", 8)
 
+	# Top half: the live 3D preview.
 	_viewer_panel = Panel.new()
-	_viewer_panel.custom_minimum_size = Vector2(320, 300)
+	_viewer_panel.custom_minimum_size = Vector2(320, 260)
 	_viewer_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_viewer_panel.clip_contents = true
 	_viewer_panel.gui_input.connect(_on_viewer_input)
@@ -228,8 +281,15 @@ func _build_preview_column() -> Control:
 	hint.add_theme_font_size_override("font_size", 12)
 	col.add_child(hint)
 
+	# Directly under the 3D preview: the 3D-model assets section (Change 3D model…).
+	_model_assets_box = VBoxContainer.new()
+	_model_assets_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_model_assets_box.add_theme_constant_override("separation", 6)
+	col.add_child(_model_assets_box)
+
+	# The 2D picture preview.
 	_image_caption = Label.new()
-	_image_caption.text = "Profile image"
+	_image_caption.text = "2D picture"
 	_image_caption.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
 	col.add_child(_image_caption)
 
@@ -238,6 +298,12 @@ func _build_preview_column() -> Control:
 	_image_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_image_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	col.add_child(_image_rect)
+
+	# Directly under the 2D picture: the profile-image assets section (Change image… → thumbnail grid).
+	_image_assets_box = VBoxContainer.new()
+	_image_assets_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_image_assets_box.add_theme_constant_override("separation", 6)
+	col.add_child(_image_assets_box)
 	return col
 
 
@@ -372,6 +438,7 @@ func _on_object_selected(idx: int) -> void:
 
 func _show_object(entry: Dictionary) -> void:
 	_clear_form()
+	_clear_asset_sections()  # buildings / ships repopulate the right-pane asset sections below
 	_set_status("")
 	match int(entry["kind"]):
 		Kind.BUILDING:
@@ -415,7 +482,7 @@ func _build_building_form(def: EIBuildingDef) -> void:
 	if def.food_per_harvest > 0:
 		_form_box.add_child(_labeled("Food per harvest", _int_spin(def.food_per_harvest, 0, 1000, func(v: int) -> void: def.food_per_harvest = v)))
 
-	_build_model_image_rows(
+	_build_asset_sections(
 		func() -> String: return EILibrary.building_model_path(def.id, _faction, 1),
 		func(p: String) -> void: fd.building_model_overrides[String(def.id)] = p,
 		func() -> String: return EILibrary.building_thumb_path(def.id, _faction),
@@ -452,7 +519,7 @@ func _build_ship_form(sdef: EIShipDef) -> void:
 	if sdef.can_fish:
 		_form_box.add_child(_labeled("Fish capacity", _int_spin(sdef.fish_capacity, 0, 1000, func(v: int) -> void: sdef.fish_capacity = v)))
 
-	_build_model_image_rows(
+	_build_asset_sections(
 		func() -> String: return EILibrary.ship_model_path(sdef.id),
 		func(p: String) -> void: sdef.model_path = p,
 		func() -> String: return sdef.thumbnail_path,
@@ -527,8 +594,11 @@ func _build_card_form(card: CardDefinition, kind: int) -> void:
 	var edit_btn := Button.new()
 	edit_btn.text = "Edit in Card Editor →"
 	edit_btn.pressed.connect(func() -> void:
-		if _host != null and _host.has_method("open_card_editor"):
-			var id: StringName = card.id
+		var id: StringName = card.id
+		# Embedded, jump to the sibling Card Editor tab; standalone, hand off through the host menu.
+		if embedded and _tab_host != null and _tab_host.has_method("switch_to_card"):
+			_tab_host.switch_to_card(id)
+		elif _host != null and _host.has_method("open_card_editor"):
 			_on_close_pressed()
 			_host.call("open_card_editor", id)
 		else:
@@ -542,12 +612,18 @@ func _build_card_form(card: CardDefinition, kind: int) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Model + image override rows (shared by building + ship forms)
+# Right-pane asset sections (shared by building + ship forms)
+#
+# The 3D-model section is parented under the 3D preview; the profile-image section under the 2D
+# picture (see _build_preview_column). Each is rebuilt per selected object; identity & card objects
+# leave them empty (via _clear_asset_sections).
 # ---------------------------------------------------------------------------
 
-func _build_model_image_rows(get_model: Callable, set_model: Callable, get_thumb: Callable, set_thumb: Callable, base_name: String) -> void:
-	_form_box.add_child(_section("Assets"))
+func _build_asset_sections(get_model: Callable, set_model: Callable, get_thumb: Callable, set_thumb: Callable, base_name: String) -> void:
+	_clear_asset_sections()
 
+	# 3D-model assets — directly under the 3D preview.
+	_model_assets_box.add_child(_section("Assets — 3D Model"))
 	var model_lbl := Label.new()
 	model_lbl.text = _short_path(String(get_model.call()))
 	model_lbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
@@ -559,9 +635,11 @@ func _build_model_image_rows(get_model: Callable, set_model: Callable, get_thumb
 			set_model.call(path)
 			model_lbl.text = _short_path(path)
 			_preview_model(String(get_model.call()), 2, EILibrary.faction_fill_color(_faction))))
-	_form_box.add_child(_labeled("3D model", model_btn))
-	_form_box.add_child(model_lbl)
+	_model_assets_box.add_child(_labeled("3D model", model_btn))
+	_model_assets_box.add_child(model_lbl)
 
+	# Profile-image assets — directly under the 2D picture.
+	_image_assets_box.add_child(_section("Assets — Profile Image"))
 	var img_lbl := Label.new()
 	img_lbl.text = _short_path(String(get_thumb.call()))
 	img_lbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
@@ -569,16 +647,23 @@ func _build_model_image_rows(get_model: Callable, set_model: Callable, get_thumb
 	var img_btn := Button.new()
 	img_btn.text = "Change profile image…"
 	img_btn.pressed.connect(func() -> void:
-		_open_image_dialog(func(src: String) -> void:
-			var dest: String = _import_image(src, base_name)
-			if dest != "":
-				set_thumb.call(dest)
-				img_lbl.text = _short_path(dest)
-				_set_image_from_path(dest)
-			else:
-				_set_status("Could not import image.", false)))
-	_form_box.add_child(_labeled("Profile image", img_btn))
-	_form_box.add_child(img_lbl)
+		_open_image_picker(base_name, func(dest: String) -> void:
+			set_thumb.call(dest)
+			img_lbl.text = _short_path(dest)
+			_set_image_from_path(dest)))
+	_image_assets_box.add_child(_labeled("Profile image", img_btn))
+	_image_assets_box.add_child(img_lbl)
+
+
+## Empties both right-pane asset sections (called before every object load; identity & cards keep them
+## empty since they have no editable model / profile image here).
+func _clear_asset_sections() -> void:
+	if _model_assets_box != null:
+		for c: Node in _model_assets_box.get_children():
+			c.queue_free()
+	if _image_assets_box != null:
+		for c: Node in _image_assets_box.get_children():
+			c.queue_free()
 
 
 # ---------------------------------------------------------------------------
@@ -899,11 +984,105 @@ func _open_image_dialog(on_pick: Callable) -> void:
 	_file_dialog.popup_centered()
 
 
+## The profile-image picker: a thumbnail GRID of pictures already in the codebase (scanned from
+## IMAGE_SCAN_ROOTS) plus an "Upload…" button that imports a NEW picture off the OS file browser into
+## the codebase (THUMBS_DIR, under the scan root, so uploads show up here next open). Picking a
+## thumbnail, or finishing an upload, calls on_set(res_path).
+func _open_image_picker(base_name: String, on_set: Callable) -> void:
+	if _image_popup == null:
+		_image_popup = PopupPanel.new()
+		_image_popup.size = Vector2i(640, 560)
+		add_child(_image_popup)
+		var box := VBoxContainer.new()
+		box.name = "Box"
+		box.set_anchors_preset(Control.PRESET_FULL_RECT)
+		box.add_theme_constant_override("separation", 8)
+		_image_popup.add_child(box)
+
+		var header := HBoxContainer.new()
+		header.name = "Header"
+		header.add_theme_constant_override("separation", 8)
+		box.add_child(header)
+		var title := Label.new()
+		title.text = "Profile image — pictures in the codebase"
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.add_theme_color_override("font_color", Color(0.8, 0.82, 0.9))
+		header.add_child(title)
+		var upload := Button.new()
+		upload.name = "Upload"
+		upload.text = "Upload…"
+		header.add_child(upload)
+
+		var scroll := ScrollContainer.new()
+		scroll.name = "Scroll"
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		box.add_child(scroll)
+		var grid := FlowContainer.new()
+		grid.name = "Grid"
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		scroll.add_child(grid)
+
+		var empty := Label.new()
+		empty.name = "Empty"
+		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+		box.add_child(empty)
+
+	# Rewire the Upload button to THIS call's importer + base name (a fresh setter per object).
+	var upload_btn := _image_popup.get_node("Box/Header/Upload") as Button
+	for c: Dictionary in upload_btn.pressed.get_connections():
+		upload_btn.pressed.disconnect(c["callable"])
+	upload_btn.pressed.connect(func() -> void:
+		_open_image_dialog(func(src: String) -> void:
+			var dest: String = _import_image(src, base_name)
+			if dest == "":
+				_set_status("Could not import image.", false)
+				return
+			_image_popup.hide()
+			on_set.call(dest)))
+
+	_fill_image_grid(on_set)
+	_image_popup.popup_centered()
+
+
+## (Re)builds the picker's thumbnail grid from the codebase image scan; each thumbnail picks its
+## res:// path directly (no re-import — it already lives in the project).
+func _fill_image_grid(on_set: Callable) -> void:
+	var grid := _image_popup.get_node("Box/Scroll/Grid") as FlowContainer
+	var empty := _image_popup.get_node("Box/Empty") as Label
+	for c: Node in grid.get_children():
+		c.queue_free()
+	var images: Array[Dictionary] = ImageLibrary.scan_images(IMAGE_SCAN_ROOTS)
+	empty.text = "No pictures in the codebase yet — use Upload… to add one." if images.is_empty() else ""
+	empty.visible = images.is_empty()
+	for m: Dictionary in images:
+		var path: String = String(m["path"])
+		var tex: Texture2D = EILibrary.load_image_texture(path)
+		if tex == null:
+			continue
+		var tb := TextureButton.new()
+		tb.texture_normal = tex
+		tb.ignore_texture_size = true
+		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		tb.custom_minimum_size = Vector2(96, 96)
+		tb.tooltip_text = String(m["name"])
+		tb.pressed.connect(func() -> void:
+			_image_popup.hide()
+			on_set.call(path))
+		grid.add_child(tb)
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	# Embedded, Esc is routed by the host menu's handle_back() (so it closes the whole tabbed editor),
+	# like the other menu sub-screens; only the standalone overlay handles its own Esc.
+	if embedded:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_on_close_pressed()

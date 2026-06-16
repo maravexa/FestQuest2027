@@ -29,6 +29,8 @@ var _map_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
+## The tabbed Faction Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
+var _editor_instance: Control = null
 ## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
 var _main_buttons: Array[Button] = []
 ## The title row's word-tiles (EMPIRE / ICON), themed from the empire_menu UITheme in _apply_theme().
@@ -235,9 +237,29 @@ func _on_mods_back() -> void:
 # Faction Editor (dev tool)
 # ---------------------------------------------------------------------------
 
-## Opens the Empire Icon Faction Editor as a drop-in overlay (mirrors ObjectEditor.open_for).
+## Opens the Faction Editor as a full-screen sub-screen with two tabs (Faction Editor + the shared
+## Card Editor), mirroring how Skirmish / Mods replace the menu rather than floating over it.
 func _open_faction_editor() -> void:
-	EIFactionEditor.open_for(self)
+	if _editor_instance != null:
+		return
+	_menu.visible = false
+	if _setup != null:
+		_setup.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	var host := EditorTabHost.new()
+	host.primary_editor = EIFactionEditor.new()
+	host.primary_label = "FACTION EDITOR"
+	_editor_instance = host
+	add_child(host)
+	host.closed.connect(_on_editor_closed)
+
+
+func _on_editor_closed() -> void:
+	if _editor_instance != null:
+		_editor_instance.queue_free()
+		_editor_instance = null
+	_show_main()
 
 
 ## Hand-off target for the Faction Editor's "Edit in Card Editor" button: opens the shared Icons & Minions
@@ -328,6 +350,10 @@ func handle_back() -> bool:
 	if _match_instance != null:
 		if _match_instance.has_method("handle_back"):
 			return _match_instance.handle_back()
+		return true
+	# The tabbed Faction/Card Editor is a full-screen sub-screen; Esc closes it back to the menu.
+	if _editor_instance != null:
+		_editor_instance.request_close()
 		return true
 	# Let ESC dismiss an open bar overlay (shop / deck builder / profile prefs) first.
 	if _profile_bar != null and _profile_bar.handle_back():

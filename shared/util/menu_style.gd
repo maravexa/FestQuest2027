@@ -107,6 +107,30 @@ static func style_back_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", red)
 
 
+## Styles a "Save to Core" commit button: a solid green fill (matching the Card Editor's Save to
+## Core), white text in every state. Used by the dev-tool editors so the "commit to disk" action
+## reads consistently green across the Card / Map / Faction editors.
+static func style_save_to_core_button(button: Button) -> void:
+	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
+		var s := StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_color = bg.lightened(0.25)
+		s.set_border_width_all(1)
+		s.set_corner_radius_all(6)
+		s.content_margin_left = 12
+		s.content_margin_right = 12
+		s.content_margin_top = 6
+		s.content_margin_bottom = 6
+		return s
+	button.add_theme_stylebox_override("normal", make_style.call(Color("#2E8B2E")))
+	button.add_theme_stylebox_override("hover", make_style.call(Color("#36A336")))
+	button.add_theme_stylebox_override("pressed", make_style.call(Color("#236B23")))
+	button.add_theme_stylebox_override("focus", make_style.call(Color("#36A336")))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
 ## Normalizes a set of menu buttons to share one responsive font size: the largest size in
 ## [min_size, max_size] whose text fits inside *every* button (both width and height, after
 ## the buttons' content margins). Re-fits whenever any button is resized so the text stays
