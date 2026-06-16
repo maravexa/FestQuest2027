@@ -44,22 +44,16 @@ var _art_cache: Dictionary = {}
 ## Cache of resolved per-cell override textures, keyed by res:// path.
 var _cell_tex_cache: Dictionary = {}
 
-## Info-popup state. _hover_target is the tower/creep under the cursor (transient); _pinned_target
-## is one the player left-clicked (persists until they click elsewhere). The pinned target wins when
-## both are set. _popup_shown tracks what the popup currently renders so static rows aren't rebuilt
-## every frame (only a creep's live HP/status refreshes).
-var _popup: TDPreviewPopup = null
-var _hover_target: Object = null
-var _pinned_target: Object = null
-var _popup_shown: Object = null
+## The hover/click info popup (its node, target bookkeeping, hit-testing, and positioning) is owned
+## by TDPreviewController — TDField just forwards the cursor + armed state to it each frame.
+var _preview: TDPreviewController = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_on_resized)
-	_popup = TDPreviewPopup.new()
-	_popup.visible = false
-	add_child(_popup)
+	_preview = TDPreviewController.new()
+	_preview.attach(self)
 
 func attach(td_engine: TDEngine) -> void:
 	engine = td_engine
@@ -80,7 +74,7 @@ func _process(delta: float) -> void:
 	if engine == null:
 		return
 	engine.update(delta * time_scale)
-	_update_popup()
+	_preview.refresh(self, engine, selected_card != null)
 	queue_redraw()
 
 # ---------------------------------------------------------------------------
@@ -92,9 +86,9 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_hover_cell = engine.world_to_cell(event.position)
-		# _update_popup() (also called each frame) recomputes the hover target from the cursor; calling
-		# it here too makes the placement preview / popup respond immediately to the move.
-		_update_popup()
+		# refresh() (also called each frame) recomputes the hover target from the cursor; calling it
+		# here too makes the placement preview / popup respond immediately to the move.
+		_preview.refresh(self, engine, selected_card != null)
 		queue_redraw()
 	elif event is InputEventMouseButton and event.pressed:
 		var cell: Vector2i = engine.world_to_cell(event.position)
@@ -113,12 +107,12 @@ func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
 		return
 	# No card armed → pin the tower/creep under the cursor so its info popup stays up, and select a
 	# tower to show its range ring. Clicking empty ground clears the pin.
-	var ent: Object = _entity_at(pos)
-	_pinned_target = ent
+	var ent: Object = _preview.entity_at(engine, pos)
+	_preview.pin(ent)
 	_selected_tower = ent as TDTower
 	if _selected_tower != null:
 		tower_selected.emit(_selected_tower)
-	_update_popup()
+	_preview.refresh(self, engine, selected_card != null)
 	queue_redraw()
 
 func _handle_right_click(cell: Vector2i, shift: bool) -> void:
@@ -131,8 +125,8 @@ func _handle_right_click(cell: Vector2i, shift: bool) -> void:
 	if shift:
 		if engine.sell_tower(cell):
 			_selected_tower = null
-			tower_placed.emit()  # the sold tower is gone; _update_popup drops any popup pinned to it
-		_update_popup()
+			tower_placed.emit()  # the sold tower is gone; refresh() drops any popup pinned to it
+		_preview.refresh(self, engine, selected_card != null)
 		queue_redraw()
 		return
 	if engine.toggle_tower_stance(cell):
@@ -141,17 +135,16 @@ func _handle_right_click(cell: Vector2i, shift: bool) -> void:
 		if _selected_tower != null:
 			tower_selected.emit(_selected_tower)
 		# Force the popup to rebuild so the flipped stance / ward readout shows.
-		_popup_shown = null
-	_update_popup()
+		_preview.invalidate()
+	_preview.refresh(self, engine, selected_card != null)
 	queue_redraw()
 
 func set_selected_card(card: CardDefinition) -> void:
 	selected_card = card
 	_selected_tower = null
 	# Arming a card (or clearing on match end) takes over the cursor — drop any info popup.
-	_hover_target = null
-	_pinned_target = null
-	_update_popup()
+	_preview.clear()
+	_preview.refresh(self, engine, selected_card != null)
 	queue_redraw()
 
 # ---------------------------------------------------------------------------
@@ -236,13 +229,13 @@ func _draw_towers(cs: float) -> void:
 	for t: TDTower in engine.towers:
 		var rect: Rect2 = Rect2(t.world_pos - Vector2(half, half), Vector2(half, half) * 2.0)
 		var defending: bool = not t.is_attacking()
-		var border: Color = COLOR_DEFENSE if defending else _element_color(t.get_element())
+		var border: Color = COLOR_DEFENSE if defending else TDFormat.element_color(t.get_element())
 		var tex: Texture2D = _art_for(t.definition)
 		if tex != null:
 			draw_texture_rect(tex, rect, false)
 			draw_rect(rect, border, false, 3.0 if defending else 2.0)
 		else:
-			draw_rect(rect, _element_color(t.get_element()), true)
+			draw_rect(rect, TDFormat.element_color(t.get_element()), true)
 			draw_rect(rect, border if defending else Color.WHITE, false, 2.5 if defending else 1.5)
 		if defending:
 			# Corner marker so a DEFENSE-stance (holding/slowing) tower reads at a glance.
@@ -276,41 +269,14 @@ func _draw_enemies(cs: float) -> void:
 		_draw_hp_bar(e, cs)
 
 ## Draws the creep's card portrait clipped to a circle at `center`, framed by the card's authored
-## focus zoom EXACTLY like the profile picture (ArtFocus): the largest centred-on-focal-point square
-## of the source art, sampled into a circular polygon. `tint` modulates it (white = untinted).
-## Returns false when no art is available so the caller can draw a coloured fallback disc.
+## ArtFocus EXACTLY like the profile picture (the crop + polygon live in TDCreepPortrait). `tint`
+## modulates it (white = untinted). Returns false when no art is available so the caller falls back
+## to a coloured disc.
 func _draw_creep_portrait(e: TDEnemy, center: Vector2, radius: float, tint: Color) -> bool:
 	var card_def: CardDefinition = e.inst.definition if e.inst != null else null
 	if card_def == null:
 		return false
-	var tex: Texture2D = _art_for(card_def)
-	if tex == null:
-		return false
-	var sw: float = float(tex.get_width())
-	var sh: float = float(tex.get_height())
-	if sw <= 0.0 or sh <= 0.0:
-		return false
-	# Square focus-crop region in SOURCE pixels (mirrors ArtFocus.make_atlas, target_aspect = 1.0).
-	var fp: Vector2 = Vector2(0.5, 0.5)
-	var z: float = 1.0
-	if card_def.art_focus != null:
-		fp = card_def.art_focus.focal_point
-		z = maxf(card_def.art_focus.zoom, 0.01)
-	var region: float = minf(minf(sw, sh) / z, minf(sw, sh))
-	var px: float = clampf(fp.x * sw - region * 0.5, 0.0, sw - region)
-	var py: float = clampf(fp.y * sh - region * 0.5, 0.0, sh - region)
-	# A circular polygon whose UVs sample that square region of the source texture.
-	var seg: int = 24
-	var pts: PackedVector2Array = PackedVector2Array()
-	var uvs: PackedVector2Array = PackedVector2Array()
-	for i: int in range(seg):
-		var ang: float = TAU * float(i) / float(seg)
-		var dir: Vector2 = Vector2(cos(ang), sin(ang))
-		pts.append(center + dir * radius)
-		var crel: Vector2 = Vector2(0.5, 0.5) + dir * 0.5  # crop-relative 0..1
-		uvs.append(Vector2((px + crel.x * region) / sw, (py + crel.y * region) / sh))
-	draw_colored_polygon(pts, tint, uvs, tex)
-	return true
+	return TDCreepPortrait.draw_into(self, _art_for(card_def), card_def.art_focus, center, radius, tint)
 
 func _draw_hp_bar(e: TDEnemy, cs: float) -> void:
 	var w: float = cs * 0.72
@@ -352,95 +318,6 @@ func _draw_placement_preview(cs: float) -> void:
 		draw_arc(center, preview.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 1.5)
 
 # ---------------------------------------------------------------------------
-# Info popup (hover / click preview of a tower or creep)
-# ---------------------------------------------------------------------------
-
-## Returns the tower or creep under a field-local point, or null. Creeps win when one sits close to
-## the cursor (they overlay the path); otherwise the tower occupying that build cell, if any.
-func _entity_at(pos: Vector2) -> Object:
-	if engine == null:
-		return null
-	var hit_r: float = engine.cell_size * 0.45
-	var best_creep: TDEnemy = null
-	var best_d: float = hit_r
-	for e: TDEnemy in engine.enemies:
-		if not e.is_alive():
-			continue
-		var d: float = pos.distance_to(e.world_pos)
-		if d <= best_d:
-			best_d = d
-			best_creep = e
-	if best_creep != null:
-		return best_creep
-	return engine.get_tower_at(engine.world_to_cell(pos))
-
-## True if a tower/creep target is still live on the board (towers placed, creeps alive & marching).
-func _target_valid(target: Object) -> bool:
-	if target == null or engine == null:
-		return false
-	if target is TDTower:
-		return target in engine.towers
-	if target is TDEnemy:
-		var e: TDEnemy = target as TDEnemy
-		return e.is_alive() and e in engine.enemies
-	return false
-
-## Reconciles the popup with the current pinned/hover target each frame: hides it when nothing valid
-## is shown (or the match has ended / a card is armed), rebuilds the static rows when the target
-## changes, refreshes a shown creep's live HP/status otherwise, and reparks it next to the target.
-func _update_popup() -> void:
-	if _popup == null:
-		return
-	# Re-evaluate the hover target from the live mouse position every frame (not just on motion) so a
-	# creep that walks under — or out from under — a stationary cursor updates the popup correctly.
-	if selected_card == null and Rect2(Vector2.ZERO, size).has_point(get_local_mouse_position()):
-		_hover_target = _entity_at(get_local_mouse_position())
-	else:
-		_hover_target = null
-	if not _target_valid(_pinned_target):
-		_pinned_target = null
-	if not _target_valid(_hover_target):
-		_hover_target = null
-	var target: Object = _pinned_target if _pinned_target != null else _hover_target
-	if target == null or selected_card != null or (engine != null and engine.game_over):
-		_popup.visible = false
-		_popup_shown = null
-		return
-	_popup.visible = true
-	if target != _popup_shown:
-		if target is TDTower:
-			_popup.display_tower(target as TDTower)
-		elif target is TDEnemy:
-			_popup.display_creep(target as TDEnemy)
-		_popup_shown = target
-	elif target is TDEnemy:
-		_popup.update_creep_dynamic(target as TDEnemy)
-	_position_popup(target)
-
-## Parks the popup beside the target's world position, flipping to the other side / clamping so it
-## stays inside the play area and clear of the top (status) and bottom (palette) HUD strips.
-func _position_popup(target: Object) -> void:
-	var anchor: Vector2 = Vector2.ZERO
-	if target is TDTower:
-		anchor = (target as TDTower).world_pos
-	elif target is TDEnemy:
-		anchor = (target as TDEnemy).world_pos
-	var sz: Vector2 = _popup.get_combined_minimum_size()
-	var gap: float = engine.cell_size * 0.5 + 10.0
-	# The field now occupies its own column (no top status strip / bottom palette over it), so the
-	# popup may use nearly the whole height.
-	var top_margin: float = 8.0
-	var bottom_margin: float = size.y - 8.0
-	# Prefer the right of the target; flip left if it would run off the right edge.
-	var px: float = anchor.x + gap
-	if px + sz.x > size.x - 8.0:
-		px = anchor.x - gap - sz.x
-	px = clampf(px, 8.0, maxf(8.0, size.x - sz.x - 8.0))
-	var py: float = clampf(anchor.y - sz.y * 0.5, top_margin, maxf(top_margin, bottom_margin - sz.y))
-	_popup.position = Vector2(px, py)
-	_popup.size = sz
-
-# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
@@ -452,9 +329,6 @@ func _art_for(card_def: CardDefinition) -> Texture2D:
 	var tex: Texture2D = CardDatabase.get_card_texture(card_def.id)
 	_art_cache[card_def.id] = tex
 	return tex
-
-func _element_color(element: Constants.ElementType) -> Color:
-	return Constants.ELEMENT_COLORS.get(element, Color(0.7, 0.7, 0.8))
 
 func _living_type_color(inst: TCGCardInstance) -> Color:
 	if inst == null:
