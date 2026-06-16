@@ -44,8 +44,9 @@ You can delete `icons_td/` and `addons/icons_td/` and the rest of the project st
   level posters gated by progress (clear a level to unlock the next).
 - `td_level_select.tscn` / `TDLevelSelectController` — Quick Play: every level freely playable.
 - `td_deck_builder.tscn` / `TDDeckBuilderController` — the "shop": build a roster of up to
-  **10 Icons** from your unlocked S25 Icons (`CardCollectionMgr.get_available_cards([S25])`
-  filtered to `CardClass.ICON`). Falls back to all S25 Icons on a fresh profile.
+  **8 Icons** from your unlocked S25 Icons (`CardCollectionMgr.get_available_cards([S25])`
+  filtered to `CardClass.ICON`). Falls back to all S25 Icons on a fresh profile. One of each Icon
+  may be on the field per match, so the 8-Icon roster caps the board at 8 towers.
 
 ## Card → tower translation (`td_tower.gd`)
 
@@ -60,7 +61,12 @@ Every tower derives its behaviour from the card's existing `CardDefinition` / `C
 | Splash | `card.splash_radius`; SPELL gains inherent AoE | secondary targets take 50% |
 | Fire cadence | base × type multiplier ÷ `card.speed` | melee fastest, spell slowest |
 | **Ward → slow bubble** | `defense_ability.resist_percent` / `shield_modifier` | towers aren't attacked, so the ward becomes a slowing aura — **active only in DEFENSE stance** |
-| Place cost (Essence) | `card.rarity` | Common 2 → Exotic 5 |
+| Place cost (Essence) | `Constants.TD_TOWER_COST` | **flat 10 for every Icon**, regardless of rarity |
+
+Every tower hit also rolls a **stun** independent of element procs — a **melee** swing
+`Constants.TD_MELEE_STUN_CHANCE` (50%), a **ranged/spell** shot `TD_RANGED_STUN_CHANCE` (10%) —
+halting the creep until the next element tick (Mech is immune). The tower hover popup lists the
+**attack ability name** and **defense ability (ward) name** alongside the derived stats.
 
 Example: **Arch Mage Mara** — Stormbolt is a SPELL ability with STORM element + stacks → a
 long-range storm tower with splash; her Greater Ward (RESIST 50%) → a 50% slow bubble.
@@ -101,7 +107,10 @@ like any card-game creature) and runs the same resistance → shields → procs 
 - `TDEngine` (RefCounted) — grid layout, wave spawning, creep movement, tower targeting
   ("first"/most-advanced in range), ward bubbles, the Essence economy, win/lose. Enemy
   CardDefinitions are resolved from `CardDatabase.query([S25], [rarity])` at runtime, so
-  wave tables never hard-code card ids.
+  wave tables never hard-code card ids. **Economy:** a match starts with `start_essence` (10), every
+  Icon costs a flat `Constants.TD_TOWER_COST` (10), and `try_place_tower` enforces **one of each Icon
+  on the field at a time** (`has_tower_with_card`) — so the opener is exactly one tower, and the board
+  caps at the 8 Icons in the roster. Selling (`placed_card_ids` drops it) frees an Icon to redeploy.
 - `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`). Tower hits go
   through `resolve_incoming_damage` → `take_damage`; element procs/DoT reuse `EffectElements`
   on a 1s real-time tick. **STORM shock / FROST freeze** halt the creep on the path.
@@ -114,14 +123,17 @@ like any card-game creature) and runs the same resistance → shields → procs 
   to a **circle**, a tower is the focal crop filling its **square**. Both wear a border of the same
   thickness (`PORTRAIT_BORDER_WIDTH`, 2px) so they read as one family — a creep's is faction-coloured
   (`GUILD_FILL_COLORS`), a tower's is its element colour (cyan + a corner marker and a slightly thicker
-  border in DEFENSE stance). The creep's HP bar wears a rarity-coloured border (`RARITY_COLORS`). The
+  border in DEFENSE stance). The creep's HP bar wears a rarity-coloured border (`RARITY_COLORS`); a creep with shield (defense)
+  also shows a **blue shield bar directly above** the HP bar (shields deplete first), so its remaining
+  shield **and** health both read at a glance (`TDEnemy.has_shield()` / `shield_fraction()`). The
   in-world reds/greens (base & spawn markers, HP bar, placement preview) use the vibrant menu palette
   (`COLOR_VIBRANT_GREEN` #2ECC71 / `COLOR_VIBRANT_RED` #E74C3C), not the old muted tones.
 - `TDPreviewPopup` (`td_preview_popup.gd`, a `PanelContainer`) — the floating info card TDField
   parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
   transient popup; **left-clicking** one pins it until you click elsewhere. Towers read name /
-  rarity / type, damage, element, attack type, range (cells), fire rate, splash, ward-slow,
-  cost, stance, kills, keywords; creeps read name / rarity / type, **live HP**, attack/defense/
+  rarity / type, **attack ability name**, damage, element, attack type, range (cells), fire rate,
+  splash, **defense ability (ward) name**, ward-slow, cost, stance, kills, keywords; creeps read
+  name / rarity / type, **live HP**, attack/defense/
   speed, element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
   come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
@@ -135,6 +147,9 @@ like any card-game creature) and runs the same resistance → shields → procs 
   armed), and the Icon's **name labelled beneath it**. The double-height **Start Wave** stacks "START
   WAVE" over a translucent-grey "SPACEBAR" hint, because **SPACE is a hotkey for it** (handled in
   `TDBattleController._input`, suppressed while the combat-log chat is focused or an overlay is up).
+  **TAB** always toggles the combat log and **never cycles UI focus** — `_input` swallows TAB
+  unconditionally (so focus traversal never sees it) and toggles `_combat_log.toggle_expanded()`
+  unless the chat box is focused.
   Game speed cycles **1x → 2x → 3x**; the **pause menu (Esc) freezes the
   sim to 0x** (`_apply_time_scale` sets `TDField.time_scale = 0` while the pause overlay / quit-confirm
   / end overlay is up, and restores the chosen speed on resume). The only thing kept across the very

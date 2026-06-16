@@ -49,7 +49,7 @@ func _ready() -> void:
 
 
 ## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
-## builder/shop the TCG uses — here in roster mode against IconsTD's 10-Icon tower roster.
+## builder/shop the TCG uses — here in roster mode against IconsTD's 8-Icon tower roster.
 func _make_profile_bar() -> ProfileBar:
 	var bar := ProfileBar.new()
 	bar.configure_roster(

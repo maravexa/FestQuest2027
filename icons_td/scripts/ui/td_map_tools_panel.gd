@@ -135,7 +135,7 @@ func _build() -> Control:
 	box.add_child(_labeled("Rows", _rows_spin))
 	_hp_spin = _int_spin(20, 1, 999, func(v: int) -> void: _def.base_hp = v)
 	box.add_child(_labeled("Base HP", _hp_spin))
-	_ess_spin = _int_spin(8, 0, 999, func(v: int) -> void: _def.start_essence = v)
+	_ess_spin = _int_spin(10, 0, 999, func(v: int) -> void: _def.start_essence = v)
 	box.add_child(_labeled("Start essence", _ess_spin))
 
 	_warn_label = Label.new()

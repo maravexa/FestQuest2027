@@ -175,6 +175,11 @@ func start_next_wave() -> void:
 func try_place_tower(cell: Vector2i, card_def: CardDefinition) -> bool:
 	if game_over or card_def == null or not is_buildable(cell):
 		return false
+	# One of each Icon per match: an Icon already on the field can't be deployed again (sell it to
+	# free the slot). With the 8-Icon roster this caps the field at 8 towers at any one time.
+	if has_tower_with_card(card_def):
+		status_message.emit("%s is already deployed" % card_def.card_name)
+		return false
 	var cost: int = TDTower.cost_for(card_def)
 	if essence < cost:
 		status_message.emit("Not enough Essence (need %d)" % cost)
@@ -203,6 +208,24 @@ func get_tower_at(cell: Vector2i) -> TDTower:
 		if t.cell == cell:
 			return t
 	return null
+
+## True if an Icon built from this card is already on the field (one of each Icon per match).
+func has_tower_with_card(card_def: CardDefinition) -> bool:
+	if card_def == null:
+		return false
+	for t: TDTower in towers:
+		if t.definition != null and t.definition.id == card_def.id:
+			return true
+	return false
+
+## The set of card_ids currently deployed (card_id → true), so the tower palette can disable the
+## Icons already on the field (they can't be placed again until sold).
+func placed_card_ids() -> Dictionary:
+	var out: Dictionary = {}
+	for t: TDTower in towers:
+		if t.definition != null:
+			out[t.definition.id] = true
+	return out
 
 ## Toggles the stance (ATTACK ⇄ DEFENSE) of the tower on a cell. Returns true if one was
 ## found and flipped. ATTACK towers fire on creeps; DEFENSE towers project a slow bubble.
