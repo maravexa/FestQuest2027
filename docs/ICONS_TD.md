@@ -79,6 +79,13 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
   `_process`, and handles placement input. Left-click places the armed Icon (or selects a tower
   to show its range); right-click disarms the armed Icon, or toggles the hovered tower's stance
   (ATTACK ⇄ DEFENSE). **Shift+right-click** sells the tower (the old plain-right-click sell).
+  **Creeps render as their minion's portrait**: the card art clipped to a circle, framed by the
+  card's authored **focus zoom** the same way the profile picture is (the focus-crop math mirrors
+  `ArtFocus.make_atlas`, drawn via `draw_colored_polygon` with source-texture UVs). The circle wears
+  a **thick faction-coloured border** (`GUILD_FILL_COLORS`); its HP bar wears a **thick rarity-coloured
+  border** (`RARITY_COLORS`). The in-world reds/greens (base & spawn markers, HP bar, placement
+  preview) use the vibrant menu palette (`COLOR_VIBRANT_GREEN` #2ECC71 / `COLOR_VIBRANT_RED` #E74C3C),
+  not the old muted tones.
 - `TDPreviewPopup` (`td_preview_popup.gd`, a `PanelContainer`) — the floating info card TDField
   parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
   transient popup; **left-clicking** one pins it until you click elsewhere. Towers read name /
@@ -87,11 +94,20 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
   speed, element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
   come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
-- `td_battle.tscn` / `TDBattleController` — HUD (Essence / Base HP / wave, tower palette,
-  Start Wave, 1x/2x, Forfeit) + the end-of-match overlay; reports `match_finished(level_id, won, stars)`.
-  Carries the shared `CombatLogController` top bar (`shared/ui/combat_log_controller.gd`) in **ELAPSED**
-  time mode — `[mm:ss]`-stamped event lines (engine status, waves, result), chat + the IconsTD-filtered
-  DevCheats console, and an **Exit (X)** that confirms before forfeiting (like the FORFEIT button).
+- `td_battle.tscn` / `TDBattleController` — the match HUD + the end-of-match overlay; reports
+  `match_finished(level_id, won, stars)`. The play field sits **left of a right-side column** (an HBox
+  splits them, so the column **pushes the map aside instead of overlapping it**, and stays responsive
+  to the screen size — `RIGHT_COL_FRAC` of the width, clamped). The column, top to bottom: **wave
+  progress → Essence + Health → the tower palette** (card-art buttons, each just the Icon's art with a
+  blue Essence-cost number; the armed one gets a thick cyan frame) **→ the game-speed button → a
+  double-height Start Wave**. Game speed cycles **1x → 2x → 3x**; the **pause menu (Esc) freezes the
+  sim to 0x** (`_apply_time_scale` sets `TDField.time_scale = 0` while the pause overlay / quit-confirm
+  / end overlay is up, and restores the chosen speed on resume). The only thing kept across the very
+  top is the shared `CombatLogController` thin top bar (`shared/ui/combat_log_controller.gd`) in
+  **ELAPSED** time mode — `[mm:ss]`-stamped event lines (engine status, waves, result), chat + the
+  IconsTD-filtered DevCheats console, and an **Exit (X)** that confirms before forfeiting. The old
+  bottom bar and lower status strip (Essence/HP/wave + the duplicated "Wave cleared" line) were folded
+  into the column / the combat log.
 
 ## Levels (`td_level_library.gd`)
 
