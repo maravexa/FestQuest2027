@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_xk4hb"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_uh2lu"]
 script = ExtResource("1_xk4hb")
@@ -47,3 +48,4 @@ creature_tag = &"gg_grilldaddy_seth"
 art_focus = SubResource("Resource_uh2lu")
 flavor_text = "If you can't handle the heat get off the grill"
 original_csv_id = "91"
+model_scene = ExtResource("3_superhero_model")

@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_cbo7y"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_e6272"]
 script = ExtResource("1_cbo7y")
@@ -45,3 +46,4 @@ class_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_beast_herder_arty"
 art_focus = SubResource("Resource_e6272")
 flavor_text = "The scrapyard strays answer only to Arty."
+model_scene = ExtResource("3_superhero_model")

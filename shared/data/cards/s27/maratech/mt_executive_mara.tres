@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_bwfkc"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_vmqtk"]
 script = ExtResource("1_bwfkc")
@@ -48,3 +49,4 @@ unlock_source = &"mt_executive_mara"
 creature_tag = &"mt_executive_mara"
 art_focus = SubResource("Resource_vmqtk")
 flavor_text = "Rachel Campbell reportedly has never spoken The Architect's name aloud."
+model_scene = ExtResource("3_superhero_model")

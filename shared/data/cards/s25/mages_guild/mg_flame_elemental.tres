@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_7uovf"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_v2b1m"]
 script = ExtResource("1_7uovf")
@@ -52,3 +53,4 @@ class_ability = SubResource("CardAbility_3")
 creature_tag = &"mg_flame_elemental"
 art_focus = SubResource("Resource_v2b1m")
 original_csv_id = "41"
+model_scene = ExtResource("3_superhero_model")

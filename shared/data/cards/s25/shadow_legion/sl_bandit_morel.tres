@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://c3iwu56e51jip" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" uid="uid://df4mb0hpe5xsj" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
@@ -41,3 +42,4 @@ class_ability = SubResource("CardAbility_1")
 creature_tag = &"sl_bandit_morel"
 flavor_text = "One of the deftest pickpockets out there"
 original_csv_id = "158"
+model_scene = ExtResource("3_superhero_model")

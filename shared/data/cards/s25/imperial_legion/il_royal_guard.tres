@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_r2qbq"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_oociq"]
 script = ExtResource("1_r2qbq")
@@ -44,3 +45,4 @@ creature_tag = &"il_royal_guard"
 art_focus = SubResource("Resource_oociq")
 flavor_text = "Trained from birth to serve the Empress"
 original_csv_id = "12"
+model_scene = ExtResource("3_superhero_model")
