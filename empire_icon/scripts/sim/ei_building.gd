@@ -410,6 +410,15 @@ func produces_units() -> bool:
 	return def != null and (def.is_command_center or def.is_barracks or def.spawns_ships)
 
 
+## True if this FINISHED building is a resource drop-off for `kind` — a command center (accepts all
+## four) or a camp / dock whose def lists it. Drives the carrying worker's deposit-here right-click and
+## its auto-return. A ghost (under construction) accepts nothing.
+func accepts_resource(kind: int) -> bool:
+	if def == null or under_construction:
+		return false
+	return is_command_center() or kind in def.accepts_resources
+
+
 func set_water_spawn(pos: Vector3) -> void:
 	water_spawn = pos
 

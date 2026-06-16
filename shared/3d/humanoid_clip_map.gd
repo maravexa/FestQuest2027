@@ -58,6 +58,10 @@ const THROW: StringName = &"throw"
 const CHOP: StringName = &"chop"
 const GATHER: StringName = &"gather"
 const BUILD: StringName = &"build"
+## A carrying locomotion clip — walking while hauling a load, used as a WALK replacement while an RTS
+## worker carries resources. Resolves to the Quaternius UAL "Walk_Carry_Loop"; a rig without it falls
+## back to the ordinary WALK clip (so carrying still reads as a normal walk).
+const CARRY: StringName = &"carry"
 
 ## All logical states, in a stable order — used by the animator to build its resolved table.
 const ALL_STATES: Array[StringName] = [
@@ -65,7 +69,7 @@ const ALL_STATES: Array[StringName] = [
 	JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
 	SWIM, SWIM_IDLE, SIT,
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
-	THROW, CHOP, GATHER, BUILD,
+	THROW, CHOP, GATHER, BUILD, CARRY,
 ]
 
 ## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
@@ -117,6 +121,8 @@ const _CANDIDATES: Dictionary = {
 	&"chop":         ["treechopping_loop", "treechopping", "tree_chopping", "chop", "chopping", "mining", "mine", "axe", "pickaxe"],
 	&"gather":       ["fixing_kneeling", "gather", "forage", "kneeling", "pick_up", "pickup", "harvest"],
 	&"build":        ["fixing_kneeling", "build", "building", "construct", "repair", "hammer", "kneeling"],
+	# Carry-walk: the UAL "Walk_Carry_Loop" pinned first, then generic synonyms for other rigs.
+	&"carry":        ["walk_carry_loop", "carry_walk", "walk_carry", "carrying", "carry_loop", "carry", "pack_walk", "haul"],
 }
 
 ## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
@@ -140,6 +146,8 @@ const _FALLBACK: Dictionary = {
 	# A throw degrades to the rig's generic attack clip (like kick/cast do) when it has no dedicated
 	# throw clip — so a thrown attack still reads on rigs without OverhandThrow.
 	&"throw": &"attack",
+	# A carried load degrades to the ordinary WALK clip on a rig without a dedicated carry-walk clip.
+	&"carry": &"walk",
 	# jump / fall / land / roll / hit / death / wave / interact / chop / gather / build deliberately
 	# have NO fallback: if the rig lacks them the action is simply not played rather than mimicked by
 	# a wrong clip (a worker just keeps its idle pose while it harvests / builds).

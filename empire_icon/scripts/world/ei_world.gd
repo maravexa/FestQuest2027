@@ -613,22 +613,31 @@ func deposit(faction: int, res: int, amount: int) -> void:
 		eco.add(res, amount)
 
 
-## Nearest finished drop-off for a resource (to from_pos): a matching camp, or the command
-## center (which accepts all resources, AoE-town-center style).
-func find_nearest_camp(faction: int, res: int, from_pos: Vector3):
+## Nearest finished friendly drop-off (a camp or the command center) that accepts at least ONE of the
+## given resource kinds (to from_pos). A carrying worker returns its (possibly mixed) load here — camps
+## / command centers accept all four, a dock only food — so this lands the load somewhere valid.
+func find_nearest_dropoff(faction: int, kinds: Array, from_pos: Vector3):
 	var best = null
 	var best_d: float = INF
 	for b in _buildings:
 		if not is_instance_valid(b) or b.faction != faction or b.under_construction:
 			continue
-		var accepts: bool = b.is_command_center() or (res in b.def.accepts_resources)
-		if not accepts:
+		if not _accepts_any(b, kinds):
 			continue
 		var d: float = b.global_position.distance_to(from_pos)
 		if d < best_d:
 			best_d = d
 			best = b
 	return best
+
+
+## True if building `b` accepts any of the resource kinds in `kinds` (delegates to EIBuilding.accepts_
+## resource — command centers accept all four, camps their listed set, docks only food).
+func _accepts_any(b, kinds: Array) -> bool:
+	for k in kinds:
+		if b.accepts_resource(k):
+			return true
+	return false
 
 
 func nearest_resource_node(pos: Vector3, res: int) -> EIResourceNode:
@@ -661,6 +670,21 @@ func fishing_spot_clear(asker, pos: Vector3, radius: float) -> bool:
 			if Vector2(u.fish_point.x - pos.x, u.fish_point.z - pos.z).length() < min_d:
 				return false
 	return true
+
+
+## Living, non-garrisoned LAND units within `radius` of `pos`, excluding `exclude` — for unit-vs-unit
+## separation steering. O(n) over the unit list (RTS-scale counts); ships are excluded (water domain).
+func units_near(pos: Vector3, radius: float, exclude = null) -> Array:
+	var out: Array = []
+	var r_sq: float = radius * radius
+	for u in _units:
+		if u == exclude or not is_instance_valid(u) or not u.is_alive() or u.garrisoned or u.is_ship:
+			continue
+		var dx: float = u.global_position.x - pos.x
+		var dz: float = u.global_position.z - pos.z
+		if dx * dx + dz * dz <= r_sq:
+			out.append(u)
+	return out
 
 
 ## Nearest enemy unit to `unit` within radius (no buildings — keeps villagers from being hunted).

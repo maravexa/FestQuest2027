@@ -102,6 +102,9 @@ var _loop_action: StringName = &""
 var _crouching: bool = false
 var _swimming: bool = false
 var _sitting: bool = false
+## True while the body is hauling a load — swaps the ground WALK clip for the carry-walk clip (when the
+## rig has one; else WALK via the clip map's fallback). Set via set_carrying() before tick().
+var _carrying: bool = false
 
 # Per-instance locomotion tuning, initialised from the consts above (so a caller that never touches
 # them keeps the player's exact behaviour) and overridable via configure_locomotion(). The shipped
@@ -202,7 +205,8 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 					return
 			clip = _clip(HumanoidClipMap.IDLE)
 		elif planar_speed < _walk_run_threshold:
-			clip = _clip(HumanoidClipMap.WALK)
+			# Carrying a load swaps in the carry-walk clip (CARRY falls back to WALK on rigs without it).
+			clip = _clip(HumanoidClipMap.CARRY) if _carrying else _clip(HumanoidClipMap.WALK)
 			speed_scale = _gait_scale(planar_speed, _nominal_walk_speed)
 		else:
 			clip = _clip(HumanoidClipMap.RUN)
@@ -307,6 +311,11 @@ func set_swimming(on: bool) -> void:
 func set_sitting(on: bool) -> void:
 	_sitting = on
 
+## Marks the body as carrying a load (swaps WALK → carry-walk while moving on the ground). Cheap and
+## idempotent; safe to call every frame.
+func set_carrying(on: bool) -> void:
+	_carrying = on
+
 
 ## Retunes the speed→gait mapping for a non-player rig. `walk_run_threshold` is the planar speed
 ## (m/s) at/above which ground locomotion switches from WALK to RUN; `nominal_walk` / `nominal_run`
@@ -388,6 +397,7 @@ func _force_loops() -> void:
 		HumanoidClipMap.CROUCH_IDLE, HumanoidClipMap.CROUCH_WALK,
 		HumanoidClipMap.SWIM, HumanoidClipMap.SWIM_IDLE,
 		HumanoidClipMap.JUMP, HumanoidClipMap.FALL, HumanoidClipMap.SIT,
+		HumanoidClipMap.CARRY,
 	]
 	var done: Dictionary = {}
 	for state: StringName in looping:

@@ -26,6 +26,12 @@ const DEATH_LINGER: float = 1.6           # seconds a humanoid unit lingers to p
 ## After finishing a build, a unit looks this far for another friendly construction site to continue
 ## on (so builders chain through nearby sites in sight instead of going idle).
 const BUILD_CONTINUE_RADIUS: float = 18.0
+## Unit-vs-unit separation (units have no physics bodies — they are steered Node3Ds): neighbours closer
+## than SEPARATION_RADIUS push each other apart at up to SEPARATION_SPEED units/sec, so units respect
+## each other's space and a crowd settles into a RING around a shared resource / building instead of
+## stacking on one point. Tuned gentle so workers spread without violent jitter.
+const SEPARATION_RADIUS: float = 1.1
+const SEPARATION_SPEED: float = 2.4
 
 # --- identity / stats ---
 var definition: CardDefinition = null
@@ -51,8 +57,15 @@ var gather_node = null      # EIResourceNode
 ## nearest matching node when one runs out — until a fresh command reassigns it (cleared in
 ## _clear_tasks). -1 = not assigned to gather.
 var gather_res_kind: int = -1
-var carry_res: int = -1
-var carry_amount: float = 0.0
+## Resources currently being hauled, keyed by EILibrary.ResourceKind int → amount (float so per-frame
+## fractional harvest accumulates). A worker MIXES kinds in one load up to CARRY_CAPACITY TOTAL (e.g.
+## 5 Stone + 1 Wood), and each kind's amount is preserved when it switches what it harvests — the old
+## single carry_res/carry_amount pair silently relabelled the whole stack (5 Stone became 6 Wood).
+## Ships (fishing) use a single FOOD entry.
+var carried: Dictionary = {}
+## An explicit drop-off the unit was right-clicked onto while carrying (deposit-here command). null =
+## auto: RETURN picks the nearest accepting camp / command center. Cleared in _clear_tasks.
+var deposit_target = null  # EIBuilding
 var combat_target = null    # EIUnit or EIBuilding
 ## Friendly building this unit is walking into to garrison (only garrisons once it's inside).
 var garrison_target = null  # EIBuilding
@@ -261,7 +274,7 @@ func _update_fish_indicator() -> void:
 	if _fish_progress != null:
 		_fish_progress.set_visible_bar(fishing)
 		if fishing:
-			_fish_progress.set_progress(clampf(carry_amount / float(maxi(fish_capacity, 1)), 0.0, 1.0))
+			_fish_progress.set_progress(clampf(carried_amount(EILibrary.ResourceKind.FOOD) / float(maxi(fish_capacity, 1)), 0.0, 1.0))
 
 
 ## A flat translucent disc (faction-tinted) sitting on the water around the boat — the FILLED "fishing
@@ -364,6 +377,17 @@ func command_build(building) -> void:
 	state = State.BUILD
 
 
+## Carry-and-deposit: walk to a specific friendly drop-off (camp / command center) and drop the hauled
+## load on arrival (at the building's border), then go idle. A no-op when the unit isn't carrying
+## anything the building accepts — the caller checks can_deposit_at first, but guard anyway.
+func command_return(building) -> void:
+	if not can_deposit_at(building):
+		return
+	_clear_tasks()
+	deposit_target = building
+	state = State.RETURN
+
+
 ## Light boat: enter fishing mode — fill with food at the current sea spot, then auto-deposit at a
 ## dock. Refuses if another fishing boat's bubble overlaps this spot (move to open sea first).
 func command_fish() -> void:
@@ -377,7 +401,6 @@ func command_fish() -> void:
 		return
 	_clear_tasks()
 	fish_point = global_position
-	carry_res = EILibrary.ResourceKind.FOOD
 	state = State.FISH
 	_update_fish_indicator()
 
@@ -389,7 +412,8 @@ func stop_fishing() -> void:
 
 
 func is_fishing() -> bool:
-	return is_ship and (state == State.FISH or (state == State.RETURN and carry_res == EILibrary.ResourceKind.FOOD))
+	return is_ship and (state == State.FISH \
+		or (state == State.RETURN and carried_amount(EILibrary.ResourceKind.FOOD) > 0.0))
 
 
 ## Drop every pending task target (called when a fresh command is issued). Clearing gather_res_kind
@@ -400,6 +424,62 @@ func _clear_tasks() -> void:
 	gather_res_kind = -1
 	garrison_target = null
 	build_target = null
+	deposit_target = null
+
+
+# ---------------------------------------------------------------------------
+# Carried resources (a mix-and-match load, capped at CARRY_CAPACITY total)
+# ---------------------------------------------------------------------------
+
+## Total units across every resource kind currently carried.
+func carried_total() -> float:
+	var t: float = 0.0
+	for k in carried:
+		t += float(carried[k])
+	return t
+
+
+## True while hauling any resource (drives the carry-walk animation + deposit eligibility).
+func has_carry() -> bool:
+	return carried_total() > 0.0
+
+
+## Amount of a specific resource kind currently carried (0.0 when none).
+func carried_amount(kind: int) -> float:
+	return float(carried.get(kind, 0.0))
+
+
+## Resource kinds (ints) with a positive carried amount.
+func carried_kinds() -> Array:
+	var out: Array = []
+	for k in carried:
+		if float(carried[k]) > 0.0:
+			out.append(int(k))
+	return out
+
+
+## Add `amt` of resource `kind` to the load (ignored when amt <= 0).
+func _add_carried(kind: int, amt: float) -> void:
+	if amt <= 0.0:
+		return
+	carried[kind] = float(carried.get(kind, 0.0)) + amt
+
+
+func _clear_carried() -> void:
+	carried.clear()
+
+
+## True if this unit is carrying a resource that `building` would accept (a camp / command-center
+## drop-off) — so a right-click on it can deposit the load.
+func can_deposit_at(building) -> bool:
+	if building == null or not is_instance_valid(building) or not has_carry():
+		return false
+	if not building.has_method("accepts_resource"):
+		return false
+	for k in carried_kinds():
+		if building.accepts_resource(k):
+			return true
+	return false
 
 
 func set_selected(v: bool) -> void:
@@ -573,18 +653,22 @@ func activity_text() -> String:
 			return "Idle"
 
 
-## "Carrying 10 Wood" while a villager is hauling resources, else "".
+## "Carrying 5 Stone, 1 Wood" while hauling a (possibly mixed) load, else "".
 func carry_text() -> String:
-	if carry_res >= 0 and carry_amount > 0.0:
-		return "Carrying %d %s" % [int(round(carry_amount)), EILibrary.RESOURCE_NAMES.get(carry_res, "")]
-	return ""
+	var parts: PackedStringArray = PackedStringArray()
+	for k in carried_kinds():
+		parts.append("%d %s" % [int(round(carried_amount(k))), EILibrary.RESOURCE_NAMES.get(k, "")])
+	if parts.is_empty():
+		return ""
+	return "Carrying %s" % ", ".join(parts)
 
 
 func _gather_res_name() -> String:
 	if gather_node != null and is_instance_valid(gather_node):
 		return String(EILibrary.RESOURCE_NAMES.get(gather_node.resource_type, "resources"))
-	if carry_res >= 0:
-		return String(EILibrary.RESOURCE_NAMES.get(carry_res, "resources"))
+	var kinds: Array = carried_kinds()
+	if not kinds.is_empty():
+		return String(EILibrary.RESOURCE_NAMES.get(kinds[0], "resources"))
 	return "resources"
 
 
@@ -639,13 +723,18 @@ func _physics_process(delta: float) -> void:
 		State.BUILD:
 			work_action = _tick_build(delta)
 
+	# Push off any overlapping neighbours so units respect each other's space and a crowd spreads AROUND
+	# a shared resource / building rather than stacking on one point. Runs in every state; re-grounded next.
+	_apply_separation(delta)
+
 	_stick_to_ground()
 
 	# Drive the humanoid animator (when this unit uses a real model). Speed is derived from actual
 	# displacement so idle/walk/run pick themselves; clamped so a placement teleport can't blur the
-	# run cycle. The work loop (chop/kneel) replaces idle while the unit stands and works. No-op for
-	# primitive units (null animator).
+	# run cycle. The work loop (chop/kneel) replaces idle while the unit stands and works, and a carried
+	# load swaps walk → carry-walk. No-op for primitive units (null animator).
 	if _animator != null:
+		_animator.set_carrying(has_carry())
 		if work_action != &"":
 			_animator.set_loop_action(work_action)
 		else:
@@ -654,6 +743,44 @@ func _physics_process(delta: float) -> void:
 		var planar: float = minf(flat.length() / maxf(delta, 0.0001), move_speed * 1.5)
 		_animator.tick(planar, true, 0.0, delta)
 	_anim_prev_pos = global_position
+
+
+## Push this unit off any neighbours it overlaps (boids-style separation) so units don't clip through
+## each other and a crowd of workers spreads around its target instead of converging on one point. A
+## gentle positional nudge each frame (no physics bodies — units are steered Node3Ds); rejected if it
+## would shove the unit onto water / out of bounds. Cheap: one local neighbour query per unit.
+func _apply_separation(delta: float) -> void:
+	if world == null or not world.has_method("units_near"):
+		return
+	var neighbors: Array = world.units_near(global_position, SEPARATION_RADIUS, self)
+	if neighbors.is_empty():
+		return
+	var push := Vector3.ZERO
+	for other in neighbors:
+		if other == null or not is_instance_valid(other):
+			continue
+		var ox: float = global_position.x - other.global_position.x
+		var oz: float = global_position.z - other.global_position.z
+		var d: float = sqrt(ox * ox + oz * oz)
+		if d > 0.001:
+			# Stronger the closer they are (linear falloff to 0 at SEPARATION_RADIUS).
+			push += Vector3(ox / d, 0.0, oz / d) * ((SEPARATION_RADIUS - d) / SEPARATION_RADIUS)
+		else:
+			# Exactly coincident: pick a stable direction from the instance id so the pair splits apart.
+			var a: float = deg_to_rad(float(get_instance_id() % 360))
+			push += Vector3(cos(a), 0.0, sin(a))
+	if push.length_squared() < 0.000001:
+		return
+	var move: Vector3 = push.limit_length(1.0) * SEPARATION_SPEED * delta
+	var nx: float = global_position.x + move.x
+	var nz: float = global_position.z + move.z
+	# Don't get shoved into the sea or off the map.
+	if world.has_method("is_land_at") and not world.is_land_at(nx, nz):
+		return
+	if world.has_method("in_bounds") and not world.in_bounds(Vector3(nx, 0.0, nz)):
+		return
+	global_position.x = nx
+	global_position.z = nz
 
 
 func _tick_idle() -> void:
@@ -681,13 +808,17 @@ func _tick_gather(delta: float) -> StringName:
 	if global_position.distance_to(node_pos) > 1.4:
 		_move_toward(node_pos, delta)
 		return &""
-	# Harvest.
-	carry_res = gather_node.resource_type
-	carry_amount += gather_node.harvest(EILibrary.GATHER_RATE * delta)
-	if carry_amount >= float(EILibrary.CARRY_CAPACITY):
-		carry_amount = float(EILibrary.CARRY_CAPACITY)
+	# Harvest into the per-kind load (mixing kinds up to CARRY_CAPACITY TOTAL). Only take as much as
+	# there is room for, so the node isn't depleted past what the worker can actually carry off.
+	var room: float = float(EILibrary.CARRY_CAPACITY) - carried_total()
+	if room <= 0.0:
 		state = State.RETURN
-	return _work_action_for_kind(gather_node.resource_type)
+		return &""
+	var kind: int = gather_node.resource_type
+	_add_carried(kind, gather_node.harvest(minf(EILibrary.GATHER_RATE * delta, room)))
+	if carried_total() >= float(EILibrary.CARRY_CAPACITY):
+		state = State.RETURN
+	return _work_action_for_kind(kind)
 
 
 ## The harvest animation for a resource kind: chopping/mining the hard resources (wood/stone/metal),
@@ -699,20 +830,32 @@ func _work_action_for_kind(kind: int) -> StringName:
 
 
 func _tick_return(delta: float) -> void:
-	var camp = world.find_nearest_camp(faction, carry_res, global_position) if world != null else null
+	# An explicit right-clicked drop-off (deposit-here order) takes precedence while it still accepts the
+	# load; otherwise auto-pick the nearest camp / command center that accepts something we're carrying.
+	var manual: bool = can_deposit_at(deposit_target)
+	var camp = deposit_target if manual else _find_dropoff()
 	if camp == null or not is_instance_valid(camp):
-		# Nowhere to drop off — wait at the node.
-		state = State.GATHER
+		# Nowhere to drop off — resume gathering if assigned, else idle (drop the dead deposit target).
+		deposit_target = null
+		state = State.GATHER if gather_res_kind >= 0 else State.IDLE
 		return
 	var camp_pos: Vector3 = camp.global_position
 	# Stop at the camp's outer border so the worker drops off at the edge instead of walking into it.
 	if global_position.distance_to(camp_pos) > camp.interaction_radius():
 		_move_toward(camp_pos, delta)
 		return
-	# Deposit.
-	if world.has_method("deposit"):
-		world.deposit(faction, carry_res, int(round(carry_amount)))
-	carry_amount = 0.0
+	# Deposit every carried kind the drop-off accepts (a camp / command center takes all four).
+	_deposit_load(camp)
+	# A drop-off that didn't accept everything (a dock takes only food) leaves a remainder — keep
+	# returning to deposit it at the next accepting camp, so no carried resource is ever stranded.
+	if has_carry() and _find_dropoff() != null:
+		deposit_target = null
+		return
+	deposit_target = null
+	# A manual deposit-here order ends idle; an auto-return resumes gathering.
+	if manual:
+		state = State.IDLE
+		return
 	# Resume gathering: the same node if it still has resources, else the nearest node of the same
 	# kind. Only when none of that resource is left anywhere does the worker go idle.
 	if gather_node != null and is_instance_valid(gather_node) and gather_node.has_amount():
@@ -722,6 +865,27 @@ func _tick_return(delta: float) -> void:
 	else:
 		gather_node = null
 		state = State.IDLE
+
+
+## Nearest finished friendly camp / command center that accepts at least one resource we're carrying.
+func _find_dropoff():
+	if world == null or not world.has_method("find_nearest_dropoff"):
+		return null
+	return world.find_nearest_dropoff(faction, carried_kinds(), global_position)
+
+
+## Deposit every carried kind the drop-off building accepts into the faction economy, clearing each
+## from the load. A camp / command center accepts all four, so a mixed load empties in one drop.
+func _deposit_load(building) -> void:
+	if building == null or not is_instance_valid(building) or world == null:
+		return
+	for k in carried_kinds():
+		if not building.accepts_resource(k):
+			continue
+		var amt: int = int(round(carried_amount(k)))
+		if amt > 0 and world.has_method("deposit"):
+			world.deposit(faction, k, amt)
+		carried.erase(k)
 
 
 ## Point gather_node at the nearest still-stocked node of the kind this unit is assigned to. Returns
@@ -901,9 +1065,9 @@ func _tick_fish(delta: float) -> void:
 	if to_spot.length() > 1.2:
 		_move_toward(fish_point, delta)
 		return
-	carry_res = EILibrary.ResourceKind.FOOD
-	carry_amount = minf(carry_amount + fish_rate * delta, float(fish_capacity))
-	if carry_amount >= float(fish_capacity):
+	var caught: float = minf(carried_amount(EILibrary.ResourceKind.FOOD) + fish_rate * delta, float(fish_capacity))
+	carried[EILibrary.ResourceKind.FOOD] = caught
+	if caught >= float(fish_capacity):
 		state = State.RETURN
 
 
@@ -919,13 +1083,13 @@ func _tick_ship_return(delta: float) -> void:
 	if Vector3(dpos.x - global_position.x, 0.0, dpos.z - global_position.z).length() > dock.garrison_radius() + 1.5:
 		_move_toward(dpos, delta)
 		return
-	var amount: int = int(round(carry_amount))
+	var amount: int = int(round(carried_amount(EILibrary.ResourceKind.FOOD)))
 	if world.has_method("deposit"):
 		world.deposit(faction, EILibrary.ResourceKind.FOOD, amount)
 	if world.has_method("spawn_floating_text"):
 		world.spawn_floating_text(global_position + Vector3(0.0, _ship_height + 1.0, 0.0),
 			"+%d Food" % amount, EILibrary.RESOURCE_COLORS.get(EILibrary.ResourceKind.FOOD, Color.WHITE))
-	carry_amount = 0.0
+	_clear_carried()
 	state = State.FISH  # FISH paths back to fish_point
 
 

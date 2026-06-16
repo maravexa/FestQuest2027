@@ -315,7 +315,7 @@ func _refresh_ship() -> void:
 	# Live fishing readout + Fish-button state (updated without a full rebuild — the spot can free up or
 	# get crowded as boats move, which doesn't change the panel signature).
 	if _ship_fish_label != null and is_instance_valid(_ship_fish_label):
-		_ship_fish_label.text = ("Fish: %d/%d" % [int(s.carry_amount), s.fish_capacity]) if s.is_fishing() else ""
+		_ship_fish_label.text = ("Fish: %d/%d" % [int(s.carried_amount(EILibrary.ResourceKind.FOOD)), s.fish_capacity]) if s.is_fishing() else ""
 	_update_fish_button(s)
 	_refresh_costs(world.player_economy())
 	_position(s)
