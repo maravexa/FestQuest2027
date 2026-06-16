@@ -127,6 +127,24 @@ func _process(delta: float) -> void:
 		_preview_model.rotation.y += turn * MANUAL_ROTATE_SPEED * delta
 
 
+## PageUp / PageDown cycle the preview animation — a keyboard shortcut for the dropdown, so you can
+## flip through the rig's clips without opening it. Physical keycodes (keyboard-layout independent),
+## and ignored while a colour picker's hex field is focused so the keys don't fight typing.
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key: InputEventKey = event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	match key.physical_keycode:
+		KEY_PAGEUP:
+			_cycle_animation(-1)
+			get_viewport().set_input_as_handled()
+		KEY_PAGEDOWN:
+			_cycle_animation(1)
+			get_viewport().set_input_as_handled()
+
+
 ## Eases the camera toward the current zoom target each frame, for a smooth continuous zoom.
 func _update_zoom(delta: float) -> void:
 	if is_equal_approx(_zoom, _zoom_target):
@@ -315,7 +333,7 @@ func _build_left_panel() -> Control:
 	col.add_child(_status_label)
 
 	var hint: Label = Label.new()
-	hint.text = "Scroll to zoom · drag to look around · Q / E to rotate"
+	hint.text = "Scroll to zoom · drag to look around · Q / E to rotate · PgUp / PgDn for animations"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
@@ -337,6 +355,7 @@ func _build_left_panel() -> Control:
 	_anim_dropdown.add_theme_font_size_override("font_size", 16)
 	_anim_dropdown.custom_minimum_size = Vector2(200, 36)
 	_anim_dropdown.fit_to_longest_item = false
+	_anim_dropdown.tooltip_text = "PgUp / PgDn cycles animations"
 	_anim_dropdown.item_selected.connect(_on_anim_selected)
 	anim_row.add_child(_anim_dropdown)
 
@@ -873,6 +892,17 @@ func _on_preview_anim_finished(_anim_name: StringName) -> void:
 	if _animator == null or _preview_clip == "":
 		return
 	_animator.play_named(_preview_clip)
+
+
+## Steps the animation dropdown by `dir` (wrapping) and plays the newly-selected clip. The keyboard
+## (PageUp / PageDown) shortcut for the dropdown. No-op when the body can't animate. `select()` doesn't
+## emit `item_selected`, so the play is driven through `_on_anim_selected` explicitly.
+func _cycle_animation(dir: int) -> void:
+	if _animator == null or _anim_dropdown.disabled or _anim_dropdown.item_count == 0:
+		return
+	var next: int = wrapi(_anim_dropdown.selected + dir, 0, _anim_dropdown.item_count)
+	_anim_dropdown.select(next)
+	_on_anim_selected(next)
 
 
 ## The palette array for a colour axis, or [] for an unknown axis.

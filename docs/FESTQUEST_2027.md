@@ -227,8 +227,10 @@ screen is **split into two equal panels**:
   characters (the two Universal Base characters), and a **small "Animation" dropdown** sits beneath
   it listing **every clip the character's rig can play** (its own + the merged Universal Animation
   Library packs); picking one previews it on the model via `HumanoidAnimator.play_named`, with
-  one-shots re-issued on `animation_finished` so they loop for study. The dropdown disables (and shows
-  "No animations") when the body can't animate (e.g. a character whose GLB isn't present yet).
+  one-shots re-issued on `animation_finished` so they loop for study. **PageUp / PageDown step that
+  dropdown** (wrapping) and play the clip, so you can flip through animations without opening it. The
+  dropdown disables (and shows "No animations") when the body can't animate (e.g. a character whose
+  GLB isn't present yet).
 - **Right — two tabs.** **Appearance** holds the hairstyle / eyebrow cyclers and the three colour
   axes (hair / eyes / skin); each colour axis has a **palette cycler AND a `ColorPickerButton`** whose
   popup carries a **hex field**, so the player can pick any colour, not just a preset (stepping a
