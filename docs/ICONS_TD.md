@@ -95,9 +95,39 @@ projectile dict from `TDEngine._fire` and rendered in `TDField._draw_projectiles
 
 ## Levels (`td_level_library.gd`)
 
-Levels are code-defined Dictionaries (serpentine paths, wave tables by rarity tier) for a
-self-contained bootstrap; migrate to `.tres` later if desired. Five levels ship, one per
-campaign tier (Common → Exotic).
+Levels are code-defined Dictionaries (serpentine paths, wave tables by rarity tier). They are now
+**`.tres`-backed with a code fallback** (mirrors Empire Icon's `EILibrary`): `get_levels()` loads an
+authored `TDMapDef` override from `icons_td/data/maps/<id>.tres` when present, else the renamed code
+builders (`_default_levels`), and caches the result; `reload()` refreshes it after a save. Five levels
+ship, one per campaign tier (Common → Exotic). The runtime currency is still the level Dictionary —
+`_def_to_level` / `_level_to_def` convert between it and `TDMapDef` (`icons_td/types/td_map_def.gd`).
+
+Two optional per-cell styling channels were added to the level Dictionary (and `TDMapDef`):
+`cell_colors` and `cell_textures`, each keyed `"x,y"`, plus map-wide `path_color` / `tower_color`
+defaults. `TDEngine` exposes them (`cell_colors()`/`cell_textures()`/`map_path_color()`/
+`map_tower_color()`/`get_path_cells()`) and `TDField._draw_grid`/`_draw_path` honor them (per-cell
+override → map default → built-in color), drawing a cached texture over the fill when one is set.
+
+## Map Editor (dev tool)
+
+`TDMapEditor` (`icons_td/scripts/ui/td_map_editor.gd`) is an IconsTD-scoped dev overlay for editing
+maps and saving them to core. It mirrors the shared 3D Object Editor's drop-in pattern
+(`TDMapEditor.open_for(host)` on a layer-200 always-process `CanvasLayer`, Esc/Close to dismiss) and is
+reached from the TD main menu's new **MAP EDITOR** button (`TDMainController._add_map_editor_button`).
+
+- A **Map dropdown** picks the level; an interactive `TDMapGrid` (`icons_td/scripts/ui/td_map_grid.gd`)
+  is the canvas. Paint tools: **Path / Tower square** (left-click = path lane, right-click = tower
+  square), **Cell color**, **Cell texture** (picked via a res:// file dialog), and **Clear cell style**.
+  Map defaults (path/tower color), name, grid size (cols/rows, which prune out-of-bounds edits), base HP
+  and start essence are editable too.
+- The painted path cells are a *set*; on save `_order_path` traces them into the ordered entry→exit lane
+  the engine needs (greedy walk from the top-left endpoint), warning when the cells don't form a single
+  connected lane. An unchanged path keeps its original order (no creep-direction flips).
+- **Save to Core** `ResourceSaver.save()`s the `TDMapDef` to `icons_td/data/maps/<id>.tres` then
+  `TDLevelLibrary.reload()`s so the change is live.
+
+> **Towers are Icons** — there's no unit editing in the Map Editor; edit tower cards in the shared Card
+> Editor / deck builder reachable from the TD menu, exactly as before.
 
 ## Not yet done / follow-ups
 

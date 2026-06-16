@@ -40,6 +40,7 @@ func _ready() -> void:
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
+	_add_map_editor_button()
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
@@ -75,6 +76,23 @@ func _setup_styling() -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	MenuStyle.style_exit_button(_exit_btn)
 	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+
+
+## Adds the dev-tool MAP EDITOR button into the menu column (just above EXIT), styled like the rest.
+func _add_map_editor_button() -> void:
+	var btn := Button.new()
+	btn.text = "MAP EDITOR"
+	MenuStyle.style_menu_button(btn)
+	btn.size_flags_horizontal = Control.SIZE_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2.ZERO
+	btn.clip_text = true
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var col: Node = _exit_btn.get_parent()
+	col.add_child(btn)
+	col.move_child(btn, _exit_btn.get_index())
+	btn.pressed.connect(func() -> void: TDMapEditor.open_for(self))
+	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 120, 16, 0.85)
 
 
 ## Re-themes the menu (background + plain buttons) from the td_menu UITheme. Exit keeps its

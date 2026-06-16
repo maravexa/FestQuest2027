@@ -26,8 +26,28 @@
 class_name TDLevelLibrary
 extends RefCounted
 
-## Returns every campaign level in display/gating order.
+## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
+const DATA_MAPS: String = "res://icons_td/data/maps/"
+
+# Session cache: the active levels (authored .tres overrides merged over the code defaults).
+static var _cache: Array[Dictionary] = []
+static var _loaded: bool = false
+
+## Returns every campaign level in display/gating order (authored override .tres wins per id).
 static func get_levels() -> Array[Dictionary]:
+	_ensure_loaded()
+	return _cache
+
+## Returns one level by id, or an empty Dictionary if unknown.
+static func get_level(level_id: StringName) -> Dictionary:
+	for lvl: Dictionary in get_levels():
+		if lvl["id"] == level_id:
+			return lvl
+	return {}
+
+## The code-defined default levels (the bootstrap source of truth; a icons_td/data/maps/<id>.tres
+## overrides one of these — see _ensure_loaded).
+static func _default_levels() -> Array[Dictionary]:
 	return [
 		_level_one(),
 		_level_two(),
@@ -36,12 +56,88 @@ static func get_levels() -> Array[Dictionary]:
 		_level_five(),
 	]
 
-## Returns one level by id, or an empty Dictionary if unknown.
-static func get_level(level_id: StringName) -> Dictionary:
-	for lvl: Dictionary in get_levels():
-		if lvl["id"] == level_id:
-			return lvl
-	return {}
+## Build the level cache: for each default level, prefer an authored TDMapDef .tres when present.
+static func _ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_cache = []
+	for d: Dictionary in _default_levels():
+		var path: String = map_def_path(d["id"])
+		if ResourceLoader.exists(path):
+			var def: TDMapDef = ResourceLoader.load(path, "TDMapDef") as TDMapDef
+			if def != null:
+				_cache.append(_def_to_level(def))
+				continue
+		_cache.append(d)
+
+## Drop the cache and re-load (call after the Map Editor saves a .tres so changes go live).
+static func reload() -> void:
+	_loaded = false
+	_cache = []
+	_ensure_loaded()
+
+## res:// path the editor saves a map override to / the loader reads from.
+static func map_def_path(level_id: StringName) -> String:
+	return DATA_MAPS + String(level_id) + ".tres"
+
+## A fresh, editable TDMapDef for a level id: the authored override (duplicated so edits don't mutate
+## the loader's cached resource) when present, else one built from the code-default Dictionary.
+static func get_map_def(level_id: StringName) -> TDMapDef:
+	var path: String = map_def_path(level_id)
+	if ResourceLoader.exists(path):
+		var def: TDMapDef = ResourceLoader.load(path, "TDMapDef") as TDMapDef
+		if def != null:
+			return def.duplicate(true) as TDMapDef
+	for d: Dictionary in _default_levels():
+		if d["id"] == level_id:
+			return _level_to_def(d)
+	return null
+
+## TDMapDef → the runtime level Dictionary the engine/field consume.
+static func _def_to_level(def: TDMapDef) -> Dictionary:
+	var p: Array[Vector2i] = []
+	p.assign(def.path)
+	var out: Dictionary = {
+		"id": def.id,
+		"display_name": def.display_name,
+		"tier": def.tier,
+		"cols": def.cols,
+		"rows": def.rows,
+		"path": p,
+		"base_hp": def.base_hp,
+		"start_essence": def.start_essence,
+		"waves": def.waves,
+	}
+	if not def.cell_colors.is_empty():
+		out["cell_colors"] = def.cell_colors
+	if not def.cell_textures.is_empty():
+		out["cell_textures"] = def.cell_textures
+	if def.path_color.a > 0.0:
+		out["path_color"] = def.path_color
+	if def.tower_color.a > 0.0:
+		out["tower_color"] = def.tower_color
+	return out
+
+## The runtime level Dictionary → a TDMapDef (for seeding the editor from a code default).
+static func _level_to_def(d: Dictionary) -> TDMapDef:
+	var def := TDMapDef.new()
+	def.id = d["id"]
+	def.display_name = String(d.get("display_name", ""))
+	def.tier = int(d.get("tier", 0))
+	def.cols = int(d.get("cols", 14))
+	def.rows = int(d.get("rows", 9))
+	def.path.assign(d.get("path", []))
+	def.base_hp = int(d.get("base_hp", 20))
+	def.start_essence = int(d.get("start_essence", 8))
+	var w: Array[Dictionary] = []
+	w.assign((d.get("waves", []) as Array).duplicate(true))
+	def.waves = w
+	def.cell_colors = (d.get("cell_colors", {}) as Dictionary).duplicate(true)
+	def.cell_textures = (d.get("cell_textures", {}) as Dictionary).duplicate(true)
+	def.path_color = d.get("path_color", Color(0, 0, 0, 0))
+	def.tower_color = d.get("tower_color", Color(0, 0, 0, 0))
+	return def
 
 # ---------------------------------------------------------------------------
 # Path helpers

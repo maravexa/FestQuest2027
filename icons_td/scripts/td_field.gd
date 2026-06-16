@@ -37,6 +37,8 @@ var _hover_cell: Vector2i = Vector2i(-1, -1)
 var _selected_tower: TDTower = null
 ## Cache of resolved card-art textures, keyed by card_id, to avoid re-lookups per frame.
 var _art_cache: Dictionary = {}
+## Cache of resolved per-cell override textures, keyed by res:// path.
+var _cell_tex_cache: Dictionary = {}
 
 ## Info-popup state. _hover_target is the tower/creep under the cursor (transient); _pinned_target
 ## is one the player left-clicked (persists until they click elsewhere). The pinned target wins when
@@ -166,24 +168,59 @@ func _draw() -> void:
 	_draw_placement_preview(cs)
 
 func _draw_grid(cs: float) -> void:
+	var colors: Dictionary = engine.cell_colors()
+	var textures: Dictionary = engine.cell_textures()
+	var default_build: Color = engine.map_tower_color()
+	if default_build.a <= 0.0:
+		default_build = COLOR_BUILD
 	for y: int in range(engine.rows):
 		for x: int in range(engine.cols):
 			var cell: Vector2i = Vector2i(x, y)
 			if engine.is_path_cell(cell):
 				continue
 			var r: Rect2 = Rect2(engine.cell_to_world(cell) - Vector2(cs, cs) * 0.5, Vector2(cs, cs))
-			draw_rect(r, COLOR_BUILD, true)
+			_draw_styled_cell(r, cell, default_build, colors, textures)
 			draw_rect(r, COLOR_GRID, false, 1.0)
 
 func _draw_path(cs: float) -> void:
-	var pts: Array[Vector2] = engine.get_path_points()
-	for i: int in range(pts.size()):
-		var r: Rect2 = Rect2(pts[i] - Vector2(cs, cs) * 0.5, Vector2(cs, cs))
-		draw_rect(r, COLOR_PATH, true)
+	var colors: Dictionary = engine.cell_colors()
+	var textures: Dictionary = engine.cell_textures()
+	var default_path: Color = engine.map_path_color()
+	if default_path.a <= 0.0:
+		default_path = COLOR_PATH
+	for cell: Vector2i in engine.get_path_cells():
+		var r: Rect2 = Rect2(engine.cell_to_world(cell) - Vector2(cs, cs) * 0.5, Vector2(cs, cs))
+		_draw_styled_cell(r, cell, default_path, colors, textures)
 		draw_rect(r, COLOR_PATH_EDGE, false, 1.0)
+	var pts: Array[Vector2] = engine.get_path_points()
 	if pts.size() >= 2:
 		draw_circle(pts[0], cs * 0.32, COLOR_SPAWN)              # creep spawn
 		draw_circle(pts[pts.size() - 1], cs * 0.36, COLOR_BASE)  # the base
+
+## Fills a cell with its authored color/texture override, falling back to the supplied default color.
+func _draw_styled_cell(r: Rect2, cell: Vector2i, default_color: Color, colors: Dictionary, textures: Dictionary) -> void:
+	var key: String = "%d,%d" % [cell.x, cell.y]
+	var fill: Color = colors.get(key, default_color)
+	draw_rect(r, fill, true)
+	var tex_path: String = String(textures.get(key, ""))
+	if tex_path != "":
+		var tex: Texture2D = _cell_texture(tex_path)
+		if tex != null:
+			draw_texture_rect(tex, r, false)
+
+## Loads (and caches) a per-cell texture by res:// path; tolerant of raw images written by the editor.
+func _cell_texture(path: String) -> Texture2D:
+	if _cell_tex_cache.has(path):
+		return _cell_tex_cache[path]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = ResourceLoader.load(path) as Texture2D
+	if tex == null:
+		var img := Image.new()
+		if img.load(path) == OK:
+			tex = ImageTexture.create_from_image(img)
+	_cell_tex_cache[path] = tex
+	return tex
 
 func _draw_slow_bubbles(cs: float) -> void:
 	for t: TDTower in engine.towers:

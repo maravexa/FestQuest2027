@@ -118,6 +118,28 @@ func is_buildable(cell: Vector2i) -> bool:
 func get_path_points() -> Array[Vector2]:
 	return _path_points
 
+## Ordered path cells (entry → exit) — for per-cell rendering (TDField styles each path square).
+func get_path_cells() -> Array[Vector2i]:
+	return _path_cells
+
+# --- Per-cell appearance (authored in the Map Editor; empty/unset → TDField defaults) -------------
+
+## Per-cell color overrides keyed "x,y" → Color.
+func cell_colors() -> Dictionary:
+	return level.get("cell_colors", {})
+
+## Per-cell texture overrides keyed "x,y" → res:// path String.
+func cell_textures() -> Dictionary:
+	return level.get("cell_textures", {})
+
+## Map-wide default path color (alpha 0 = use TDField.COLOR_PATH).
+func map_path_color() -> Color:
+	return level.get("path_color", Color(0, 0, 0, 0))
+
+## Map-wide default tower/build color (alpha 0 = use TDField.COLOR_BUILD).
+func map_tower_color() -> Color:
+	return level.get("tower_color", Color(0, 0, 0, 0))
+
 # ---------------------------------------------------------------------------
 # Waves
 # ---------------------------------------------------------------------------
