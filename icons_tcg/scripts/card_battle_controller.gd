@@ -156,6 +156,13 @@ var _hover: BattleHoverPreview = null
 ## debug menus, reward suppression. See BattleSandboxController.
 var _sandbox: BattleSandboxController = null
 
+## Combat-result presentation layer — turns the engine's combat / effect result signals into
+## combat-log lines, flash arrows and floating damage / heal numbers. See BattleResultsPresenter.
+var _results: BattleResultsPresenter = null
+
+## LAN guest / spectator interaction layer (snapshot-driven viewer mode). See BattleViewerController.
+var _viewer: BattleViewerController = null
+
 ## Forwarding shim for external callers that flip sandbox on the battle controller directly
 ## (the LAN referee's "Sandbox" toggle — multiplayer_battle_view_controller.referee_set_sandbox).
 ## Internal code reads/writes _sandbox.sandbox_mode instead.
@@ -181,6 +188,8 @@ func _ready() -> void:
 	_sandbox = BattleSandboxController.new(self)
 	_graveyard_menus = GraveyardMenusController.new(self)
 	_hover = BattleHoverPreview.new(self)
+	_results = BattleResultsPresenter.new(self)
+	_viewer = BattleViewerController.new(self)
 	_build_layout()
 	_graveyard_menus.setup_conjure_menu()
 
@@ -439,27 +448,27 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	# still on the board and able to act.
 	var prev_sel: ViewerSel = _v_sel
 	var prev_attacker_inst: int = _v_attacker_inst
-	_viewer_clear_selection()
+	_viewer.clear_selection()
 	if (not is_spectator and prev_sel == ViewerSel.ATTACKER and prev_attacker_inst != 0
 			and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT):
-		var atk: TCGCardInstance = _viewer_find_creature_by_net_id(true, prev_attacker_inst)
+		var atk: TCGCardInstance = _viewer.find_creature_by_net_id(true, prev_attacker_inst)
 		if atk != null and atk.can_attack():
 			_v_sel = ViewerSel.ATTACKER
 			_v_attacker_inst = prev_attacker_inst
 			_v_stance = atk.stance
 			_game_board.highlight_valid_targets([atk], "selected")
-			_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
+			_game_board.highlight_valid_targets(_viewer.all_creatures(false), "valid_target")
 
 	# Combat-turn assistance for the interactive guest (never the spectator) when no attacker is
 	# mid-selection: auto-end the phase if nothing is left to do (mirrors single-player's auto-skip
 	# in _check_arrow_preview_transition), otherwise paint the attackable creatures yellow (mirrors
 	# the host's _on_combat_action_needed).
 	if not is_spectator and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT and _v_sel != ViewerSel.ATTACKER:
-		if not _viewer_maybe_autoend_combat():
-			_game_board.highlight_valid_targets(_viewer_get_attackers(), "attackable")
+		if not _viewer.maybe_autoend_combat():
+			_game_board.highlight_valid_targets(_viewer.get_attackers(), "attackable")
 
 	if not is_spectator:
-		_rebuild_viewer_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
+		_viewer.rebuild_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
 		# Auto-open the hand on the guest's play phase, close it otherwise (mirrors single-player).
 		if _v_your_turn and _v_phase == Constants.TurnPhase.PLAY and not _hand_expanded:
 			_toggle_hand()
@@ -468,14 +477,14 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 
 	var flash: Dictionary = snapshot.get("flash", {})
 	if not flash.is_empty():
-		_viewer_flash(flash)
+		_viewer.flash(flash)
 
 	# Replay any combat damage tracers the host recorded since the last snapshot.
 	var tracer_log: Array = snapshot.get("log", [])
 	if not tracer_log.is_empty():
-		_viewer_replay_tracers(tracer_log)
+		_viewer.replay_tracers(tracer_log)
 
-	_update_viewer_bottom_bar()
+	_viewer.update_bottom_bar()
 
 ## HOST: a flash arrow was just drawn on the live board. Normalize its endpoints to board-relative
 ## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
@@ -495,286 +504,6 @@ func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int
 		"dmg": damage,
 		"el": int(element),
 	})
-
-## VIEWER: replays the host's recorded tracers as flash arrows on this board. Endpoints arrive as
-## board-relative fractions (already vertically flipped per-recipient by the host when the viewer's
-## perspective is mirrored), so we map them straight back onto our own board's global rect.
-func _viewer_replay_tracers(events: Array) -> void:
-	if _attack_arrows_overlay == null or _game_board == null:
-		return
-	var rect: Rect2 = _game_board.get_global_rect()
-	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-		return
-	for ev_v: Variant in events:
-		var ev: Dictionary = ev_v as Dictionary
-		var from_global := Vector2(
-			rect.position.x + float(ev.get("fx", 0.0)) * rect.size.x,
-			rect.position.y + float(ev.get("fy", 0.0)) * rect.size.y
-		)
-		var to_global := Vector2(
-			rect.position.x + float(ev.get("tx", 0.0)) * rect.size.x,
-			rect.position.y + float(ev.get("ty", 0.0)) * rect.size.y
-		)
-		var element: Constants.ElementType = int(ev.get("el", 0)) as Constants.ElementType
-		_attack_arrows_overlay.add_flash_arrow(from_global, to_global, int(ev.get("dmg", 0)), element)
-
-## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
-func _rebuild_viewer_hand(hand_views: Array, spawn_points: int) -> void:
-	_viewer_hand_cards.clear()
-	for hv: Variant in hand_views:
-		var inst: TCGCardInstance = TCGCardInstance.from_net_view(hv as Dictionary, true)
-		if inst != null:
-			_viewer_hand_cards.append(inst)
-	_hand_area.update_hand(_viewer_hand_cards, _v_phase, spawn_points)
-	_bottom_bar.update_hand_count(_viewer_hand_cards.size())
-
-## Flashes a just-played card on the correct side. The host computes which side ("is_player") the
-## play lands on from this recipient's seat, so we just forward it to the board.
-func _viewer_flash(flash: Dictionary) -> void:
-	var card_id: StringName = StringName(String(flash.get("card_id", "")))
-	var def: CardDefinition = CardDatabase.get_card(card_id)
-	if def == null:
-		return
-	var inst: TCGCardInstance = TCGCardInstance.new()
-	inst.definition = def
-	inst.net_display = true
-	_game_board.flash_card(bool(flash.get("is_player", false)), inst)
-
-func _update_viewer_bottom_bar() -> void:
-	_bottom_bar.update_phase(_v_turn, _v_phase)
-	# update_phase exposes the End button for PLAY/COMBAT; a spectator never gets one, and a guest
-	# only on their own turn.
-	if is_spectator:
-		_bottom_bar.set_end_phase_visible(false)
-	else:
-		var can_act: bool = _v_your_turn and (_v_phase == Constants.TurnPhase.PLAY or _v_phase == Constants.TurnPhase.COMBAT)
-		_bottom_bar.set_end_phase_visible(can_act)
-
-# --- Viewer interaction (mirrors the relayed-action shape) -------------------
-
-func _viewer_clear_selection() -> void:
-	_v_sel = ViewerSel.NONE
-	_v_hand_index = -1
-	_v_attacker_inst = 0
-	if _hand_area != null:
-		_hand_area.deselect_all()
-	if _game_board != null:
-		_game_board.clear_all_highlights()
-	_hover.clear_hover_damage_preview()
-
-func _viewer_submit(action: Dictionary) -> void:
-	if viewer_action_submitter.is_valid():
-		viewer_action_submitter.call(action)
-	# The board only changes when the host's next snapshot arrives — never simulate locally.
-	_viewer_clear_selection()
-	_update_viewer_bottom_bar()
-
-## The display-only creature at a board position, read from the snapshot-built board state.
-func _viewer_creature_at(is_player_side: bool, is_front_row: bool, slot: int) -> TCGCardInstance:
-	if _game_board == null or _game_board.board_state == null:
-		return null
-	var row: Array = _game_board.board_state.get_front_row(is_player_side) if is_front_row else _game_board.board_state.get_back_row(is_player_side)
-	if slot >= 0 and slot < row.size():
-		return row[slot] as TCGCardInstance
-	return null
-
-func _viewer_on_hand_card_clicked(hand_index: int) -> void:
-	if is_spectator or not _v_your_turn or _v_phase != Constants.TurnPhase.PLAY:
-		return
-	if hand_index < 0 or hand_index >= _viewer_hand_cards.size():
-		return
-	# Clicking the selected card again cancels.
-	if hand_index == _v_hand_index:
-		_viewer_clear_selection()
-		_update_viewer_bottom_bar()
-		return
-	_v_hand_index = hand_index
-	_hand_area.select_card(hand_index)
-	_game_board.clear_all_highlights()
-	match _viewer_hand_cards[hand_index].definition.card_class:
-		Constants.CardClass.ICON, Constants.CardClass.MINION:
-			_v_sel = ViewerSel.HAND_CREATURE
-			_viewer_highlight_empty_player_slots()
-		Constants.CardClass.GEAR:
-			_v_sel = ViewerSel.HAND_GEAR
-			_game_board.highlight_valid_targets(_viewer_all_creatures(true), "valid_target")
-		Constants.CardClass.SPECIAL:
-			_v_sel = ViewerSel.HAND_SPECIAL
-			# Same per-type highlighting as the host: foes red, friendlies green, faces lit for
-			# SELF_PLAYER / ENEMY_PLAYER. The local player (bottom side) is always the caster.
-			var stt: Constants.SpecialTarget = _viewer_hand_cards[hand_index].definition.special_target_type
-			if SpecialResolver.highlights_enemy_creatures(stt):
-				_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
-			if SpecialResolver.highlights_ally_creatures(stt):
-				_game_board.highlight_valid_targets(_viewer_all_creatures(true), "heal_living")
-			if SpecialResolver.targets_self_face(stt):
-				_game_board.highlight_identity(true, "valid_target")
-			if SpecialResolver.targets_enemy_face(stt):
-				_game_board.highlight_identity(false, "valid_target")
-		_:
-			_v_sel = ViewerSel.NONE
-
-func _viewer_on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	if is_spectator or not _v_your_turn:
-		return
-	if _v_phase == Constants.TurnPhase.PLAY:
-		match _v_sel:
-			ViewerSel.HAND_CREATURE:
-				if is_player_side and _viewer_creature_at(true, is_front_row, slot_index) == null:
-					_viewer_submit({"type": "spawn", "hand_index": _v_hand_index, "slot": slot_index})
-			ViewerSel.HAND_GEAR:
-				var gtarget: TCGCardInstance = _viewer_creature_at(is_player_side, is_front_row, slot_index)
-				if gtarget != null:
-					_viewer_submit({"type": "equip", "hand_index": _v_hand_index, "target_inst": gtarget.net_id})
-			ViewerSel.HAND_SPECIAL:
-				var starget: TCGCardInstance = _viewer_creature_at(is_player_side, is_front_row, slot_index)
-				if starget != null and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
-					var stt: Constants.SpecialTarget = _viewer_hand_cards[_v_hand_index].definition.special_target_type
-					var v_side_ok: bool = (is_player_side and SpecialResolver.highlights_ally_creatures(stt)) \
-						or (not is_player_side and SpecialResolver.highlights_enemy_creatures(stt))
-					if v_side_ok:
-						# AoE specials hit the whole side — send no target (-1); the host resolver
-						# iterates the side. Single / splash send the clicked creature's inst id.
-						var inst_id: int = -1 if SpecialResolver.is_aoe(stt) else starget.net_id
-						_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": inst_id})
-			_:
-				pass
-	elif _v_phase == Constants.TurnPhase.COMBAT:
-		if _v_sel == ViewerSel.ATTACKER:
-			if not is_player_side:
-				var tgt: TCGCardInstance = _viewer_creature_at(false, is_front_row, slot_index)
-				if tgt != null:
-					_viewer_submit({"type": "attack", "attacker_inst": _v_attacker_inst, "stance": int(_v_stance), "target_inst": tgt.net_id})
-			return
-		if is_player_side:
-			var atk: TCGCardInstance = _viewer_creature_at(true, is_front_row, slot_index)
-			if atk != null and atk.can_attack():
-				_v_attacker_inst = atk.net_id
-				_v_sel = ViewerSel.ATTACKER
-				_v_stance = Constants.Stance.ATTACK
-				_game_board.clear_all_highlights()
-				_game_board.highlight_valid_targets([atk], "selected")
-				_game_board.highlight_valid_targets(_viewer_all_creatures(false), "valid_target")
-				_combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat", "select")
-
-func _viewer_on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	# Right-click an own creature while an attacker is selected to flip the stance the attack is
-	# sent with (matching single-player's right-click-to-toggle-stance).
-	if is_spectator or _v_sel != ViewerSel.ATTACKER or not is_player_side:
-		return
-	var creature: TCGCardInstance = _viewer_creature_at(true, is_front_row, slot_index)
-	if creature == null or creature.net_id != _v_attacker_inst:
-		return
-	_v_stance = Constants.Stance.DEFENSE if _v_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
-	_combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_v_stance], "combat", "stance")
-	# Relay the toggle so the host flips the authoritative creature's stance now (matching the host's
-	# own planning behaviour) and broadcasts a snapshot — that makes the orientation flip visible to
-	# the host, the spectator, and (via the returning snapshot) this guest. Unlike the other viewer
-	# actions we do NOT clear the selection: the guest is still picking an attack target. The chosen
-	# stance also rides along with the eventual "attack" action, so the host stays in sync either way.
-	if viewer_action_submitter.is_valid():
-		viewer_action_submitter.call({"type": "stance", "attacker_inst": _v_attacker_inst, "stance": int(_v_stance)})
-
-func _viewer_on_identity_clicked(p_is_player: bool) -> void:
-	if is_spectator:
-		return
-	# Face-targeting specials (SELF_PLAYER / ENEMY_PLAYER) confirm on the matching identity square.
-	if _v_sel == ViewerSel.HAND_SPECIAL and _v_your_turn and _v_phase == Constants.TurnPhase.PLAY \
-			and _v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size():
-		var stt: Constants.SpecialTarget = _viewer_hand_cards[_v_hand_index].definition.special_target_type
-		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(stt)) \
-			or (not p_is_player and SpecialResolver.targets_enemy_face(stt))
-		if face_ok:
-			_viewer_submit({"type": "special", "hand_index": _v_hand_index, "target_inst": -1})
-		return
-	# Clicking the enemy face with an attacker selected is a direct attack.
-	if _v_sel != ViewerSel.ATTACKER or p_is_player:
-		return
-	_viewer_submit({"type": "direct", "attacker_inst": _v_attacker_inst})
-
-func _viewer_on_end_phase_pressed() -> void:
-	if is_spectator or not _v_your_turn:
-		return
-	if _v_phase == Constants.TurnPhase.PLAY:
-		_viewer_submit({"type": "end_play"})
-	elif _v_phase == Constants.TurnPhase.COMBAT:
-		_viewer_submit({"type": "skip_combat"})
-
-func _viewer_highlight_empty_player_slots() -> void:
-	var sel_card: TCGCardInstance = _viewer_hand_cards[_v_hand_index] if (_v_hand_index >= 0 and _v_hand_index < _viewer_hand_cards.size()) else null
-	if sel_card == null:
-		return
-	var want_front: bool = sel_card.definition.card_class == Constants.CardClass.MINION
-	var data_row: Array = _game_board.board_state.get_front_row(true) if want_front else _game_board.board_state.get_back_row(true)
-	var visual_slots: Array[CardSlot] = _game_board._player_front_slots if want_front else _game_board._player_back_slots
-	for i: int in range(data_row.size()):
-		if i < visual_slots.size() and data_row[i] == null:
-			visual_slots[i].set_highlight("spawn_valid")
-
-func _viewer_all_creatures(is_player_side: bool) -> Array[TCGCardInstance]:
-	var empty: Array[TCGCardInstance] = []
-	if _game_board == null or _game_board.board_state == null:
-		return empty
-	return _game_board.board_state.get_all_creatures(is_player_side)
-
-## The guest's own creatures that can still attack this combat phase (display-board equivalent of
-## the host's _get_player_attackers). Display instances answer can_attack() from the host snapshot.
-func _viewer_get_attackers() -> Array[TCGCardInstance]:
-	var result: Array[TCGCardInstance] = []
-	for c: TCGCardInstance in _viewer_all_creatures(true):
-		if c != null and c.can_attack():
-			result.append(c)
-	return result
-
-## Relays a single `skip_combat` when the guest has nothing left to do this combat turn — no
-## attackers remain, or no remaining attacker has an enemy creature target or a non-combat action.
-## With apply_remote_skip_combat's undefended-face auto-attack, an empty enemy board is handled by
-## the host. Returns true if it relayed (the caller then skips re-highlighting). Guarded to fire
-## once per combat turn. Mirrors single-player's _check_arrow_preview_transition auto-skip.
-func _viewer_maybe_autoend_combat() -> bool:
-	if _v_combat_autoend_sent or _game_board == null or _game_board.board_state == null:
-		return false
-	var remaining: Array[TCGCardInstance] = _viewer_get_attackers()
-	var should_end: bool = true
-	if not remaining.is_empty():
-		for atk: TCGCardInstance in remaining:
-			if not _game_board.board_state.get_valid_targets(atk, true).is_empty():
-				should_end = false
-				break
-			if _viewer_attacker_has_noncombat_action(atk):
-				should_end = false
-				break
-	if not should_end:
-		return false
-	_v_combat_autoend_sent = true
-	_viewer_submit({"type": "skip_combat"})
-	return true
-
-## True if the attacker has a useful combat action that needs no enemy creature — a HEAL-ability
-## creature with an injured non-MECH ally. Mirrors the heal branch of the host's
-## _attacker_has_ally_or_graveyard_action; GRAVE_ROB/RECYCLE conjure verbs are intentionally not
-## covered for the remote client (already unwired per docs/MULTIPLAYER_LAN.md).
-func _viewer_attacker_has_noncombat_action(attacker: TCGCardInstance) -> bool:
-	if attacker == null or not _creature_has_heal_ability(attacker):
-		return false
-	for ally: TCGCardInstance in _viewer_all_creatures(true):
-		if ally == attacker or ally == null or not ally.is_alive():
-			continue
-		if ally.definition.living_type == Constants.LivingType.MECH:
-			continue
-		if ally.current_hp < ally.max_hp:
-			return true
-	return false
-
-## Finds the display-only board creature carrying the given stable net id (or null), used to
-## re-anchor the guest's attacker selection after a snapshot rebuilds the board.
-func _viewer_find_creature_by_net_id(is_player_side: bool, net_id: int) -> TCGCardInstance:
-	if net_id == 0:
-		return null
-	for c: TCGCardInstance in _viewer_all_creatures(is_player_side):
-		if c != null and c.net_id == net_id:
-			return c
-	return null
 
 # --- Turn-clock readout (host + viewers) -------------------------------------
 
@@ -850,28 +579,28 @@ func _connect_signals() -> void:
 	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
 	match_manager.player_direct_attacks_pending.connect(_on_direct_attacks_pending)
 	match_manager.player_all_attacks_resolved.connect(_on_all_attacks_resolved)
-	match_manager.attack_resolved.connect(_on_attack_resolved)
-	match_manager.parry_resolved.connect(_on_parry_resolved)
-	match_manager.momentum_chain.connect(_on_momentum_chain)
-	match_manager.splash_resolved.connect(_on_splash_resolved)
-	match_manager.splash_heal_resolved.connect(_on_splash_heal_resolved)
-	match_manager.creature_killed.connect(_on_creature_killed)
-	match_manager.creature_stunned.connect(_on_creature_stunned)
-	match_manager.creature_frozen.connect(_on_creature_frozen)
+	match_manager.attack_resolved.connect(_results.on_attack_resolved)
+	match_manager.parry_resolved.connect(_results.on_parry_resolved)
+	match_manager.momentum_chain.connect(_results.on_momentum_chain)
+	match_manager.splash_resolved.connect(_results.on_splash_resolved)
+	match_manager.splash_heal_resolved.connect(_results.on_splash_heal_resolved)
+	match_manager.creature_killed.connect(_results.on_creature_killed)
+	match_manager.creature_stunned.connect(_results.on_creature_stunned)
+	match_manager.creature_frozen.connect(_results.on_creature_frozen)
 
 	# Elements
-	match_manager.element_stack_applied.connect(_on_element_applied)
-	match_manager.burn_tick.connect(_on_burn_tick)
-	match_manager.poison_tick.connect(_on_poison_tick)
-	match_manager.sanguine_drain.connect(_on_sanguine_drain)
+	match_manager.element_stack_applied.connect(_results.on_element_applied)
+	match_manager.burn_tick.connect(_results.on_burn_tick)
+	match_manager.poison_tick.connect(_results.on_poison_tick)
+	match_manager.sanguine_drain.connect(_results.on_sanguine_drain)
 
 	# Direct player damage
-	match_manager.direct_damage_dealt.connect(_on_direct_damage_dealt)
+	match_manager.direct_damage_dealt.connect(_results.on_direct_damage_dealt)
 
 	# Other
-	match_manager.shield_reset.connect(_on_shield_reset)
-	match_manager.deckout_damage.connect(_on_deckout)
-	match_manager.creature_state_changed.connect(_on_creature_state_changed)
+	match_manager.shield_reset.connect(_results.on_shield_reset)
+	match_manager.deckout_damage.connect(_results.on_deckout)
+	match_manager.creature_state_changed.connect(_results.on_creature_state_changed)
 
 # ---------------------------------------------------------------------------
 # Refresh helpers
@@ -1021,7 +750,7 @@ func _handle_escape() -> bool:
 		_graveyard_menus.close_conjure_menu()
 		return true
 	if is_viewer:
-		_viewer_clear_selection()
+		_viewer.clear_selection()
 		return true
 	if _has_active_selection():
 		_cancel_current_selection()
@@ -1295,395 +1024,11 @@ func _on_all_attacks_resolved() -> void:
 	# All player attacks are done. The battle controller decides to advance to end phase.
 	match_manager.request_advance_to_end_phase()
 
-func _on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary) -> void:
-	# Handle dodge
-	if result.get("dodged", false):
-		_combat_log.add_event("DODGE: %s evaded %s's attack!" % [_cname(target), _cname(attacker)], "keywords", "dodge")
-		_log_keyword_events(result)
-		if target != null:
-			_spawn_dodge_text(_game_board.get_card_global_center(target))
-		_refresh_all()
-		return
-	# Handle immunity (UNDEAD/FIRE_IMMUNE) and ROTBORN poison transmutation (heals instead).
-	if result.get("immune", false):
-		_log_keyword_events(result)
-		var immune_heal: int = result.get("healed", 0)
-		if immune_heal > 0 and target != null and _floating_combat_text != null:
-			_floating_combat_text.spawn_text(
-				_game_board.get_card_global_center(target),
-				"+%d" % immune_heal,
-				Color("#44FF44"),
-				1.0
-			)
-		_refresh_all()
-		return
-
-	# CLEANSE result: attacker stripped negative tokens from a target (no damage/heal)
-	var cleansed: int = result.get("cleansed", -1)
-	if cleansed >= 0:
-		var cleanse_name: String = _cname(target) if target != null else "unknown"
-		_combat_log.add_event("CLEANSE: %s removes %d negative token(s) from %s" % [_cname(attacker), cleansed, cleanse_name], "keywords", "cleanse")
-		_log_keyword_events(result)
-		if _attack_arrows_overlay != null and target != null:
-			var c_attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-			var c_target_pos: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(c_attacker_pos, c_target_pos, maxi(cleansed, 1), Constants.ElementType.HEAL)
-		_refresh_all()
-		return
-
-	# RESEARCH (Tutelage) result: attacker permanently empowered a friendly creature (no damage/heal).
-	# Show a green tracer, log the grants, and float a stat-coloured "+N" token per buffed stat.
-	var research_buff: Array = result.get("research_buff", [])
-	if not research_buff.is_empty():
-		var rname: String = _cname(target) if target != null else "unknown"
-		var parts: PackedStringArray = []
-		for g: Dictionary in research_buff:
-			parts.append("+%d %s" % [int(g.get("amount", 0)), _research_stat_label(String(g.get("stat", "")))])
-		_combat_log.add_event("RESEARCH: %s empowers %s (%s)" % [_cname(attacker), rname, ", ".join(parts)], "keywords", "research")
-		_log_keyword_events(result)
-		if _attack_arrows_overlay != null and target != null:
-			var rs_from: Vector2 = _game_board.get_card_global_center(attacker)
-			var rs_to: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(rs_from, rs_to, 1, Constants.ElementType.HEAL)
-		if _floating_combat_text != null and target != null:
-			var rs_center: Vector2 = _game_board.get_card_global_center(target)
-			var rs_i: int = 0
-			for g: Dictionary in research_buff:
-				# Spread multi-stat grants (e.g. Magic Scholar's +1 to all four) horizontally so the
-				# tokens read side by side instead of stacking on one point.
-				var rs_pos: Vector2 = rs_center + Vector2(float(rs_i) * 24.0 - float(research_buff.size() - 1) * 12.0, 0.0)
-				_floating_combat_text.spawn_text(rs_pos, "+%d" % int(g.get("amount", 0)), _research_stat_color(String(g.get("stat", ""))), 1.0)
-				rs_i += 1
-		_refresh_all()
-		return
-
-	# HEAL result: attacker healed a target — show heal message, green tracer, and green text
-	var healed: int = result.get("healed", 0)
-	if healed > 0:
-		var heal_name: String = _cname(target) if target != null else "unknown"
-		_combat_log.add_event("HEAL: %s heals %s for %d HP" % [_cname(attacker), heal_name, healed], "keywords", "heal")
-		_log_keyword_events(result)
-		if _attack_arrows_overlay != null and target != null:
-			var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-			var target_pos: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, healed, Constants.ElementType.HEAL)
-		if _floating_combat_text != null and target != null:
-			_floating_combat_text.spawn_text(
-				_game_board.get_card_global_center(target),
-				"+%d" % healed,
-				Color("#44FF44"),
-				1.0
-			)
-		_refresh_all()
-		return
-
-	var hp_lost: int = result.get("hp_lost", 0)
-	var shield_abs: int = result.get("shield_absorbed", 0)
-	var total_dmg: int = hp_lost + shield_abs
-	var target_name: String = _cname(target) if target != null else "opponent"
-	var atk_element: Constants.ElementType = result.get("element", attacker.get_active_element())
-	var msg: String = "%s attacks %s for %d %s damage" % [_cname(attacker), target_name, total_dmg, _celem(atk_element)]
-	if shield_abs > 0:
-		if hp_lost > 0:
-			msg += " (%d blocked by shield, %d to HP)" % [shield_abs, hp_lost]
-		else:
-			msg += " (fully blocked by shield)"
-	if result.get("killed", false):
-		msg += " — KILLED!"
-	_combat_log.add_event(msg, "combat", "attack")
-
-	# Log keyword events from the pipeline
-	_log_keyword_events(result)
-
-	# Flash arrow from attacker to target
-	if _attack_arrows_overlay != null:
-		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-		if attacker_pos == Vector2.ZERO:
-			attacker_pos = _game_board.get_identity_global_center(attacker.owner_is_player)
-		var target_pos: Vector2
-		if target != null:
-			# If the target was killed by this hit its slot position was captured before death.
-			# Use it directly (same pattern as momentum chains) so the arrow points at the
-			# square the creature occupied rather than defaulting to Vector2.ZERO.
-			var pdp: Dictionary = result.get("pre_death_pos", {})
-			if not pdp.is_empty():
-				var is_front: bool = pdp["row"] == Constants.BoardRow.FRONT
-				target_pos = _game_board.get_slot_global_position(pdp["slot"], is_front, pdp["is_player"])
-			else:
-				target_pos = _game_board.get_card_global_center(target)
-		else:
-			target_pos = _game_board.get_identity_global_center(false)
-		# The tracer number/width reflects the attack's full post-resist punch including
-		# wasted overkill (matching the hover preview and the SPLASH tracer), so a small
-		# number reads as resistance rather than the target merely being low on HP. MOMENTUM
-		# is the exception: its overkill isn't wasted — it chains onward as its own hop
-		# arrows (see _on_momentum_chain) — so the primary stays capped to what landed here.
-		var flash_damage: int = total_dmg
-		if not (attacker.has_keyword(&"MOMENTUM") and result.get("overkill", 0) > 0):
-			flash_damage = result.get("total_damage", total_dmg)
-		# Specials stamp their element into the result (their card instance reports PHYSICAL from
-		# get_active_element()); creature attacks carry no "element" key and fall back correctly.
-		var element: Constants.ElementType = result.get("element", attacker.get_active_element())
-		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element)
-
-	# Floating damage numbers
-	if _floating_combat_text != null:
-		var ft_target_pos: Vector2
-		if target != null:
-			var pdp: Dictionary = result.get("pre_death_pos", {})
-			if not pdp.is_empty():
-				var is_front: bool = pdp["row"] == Constants.BoardRow.FRONT
-				ft_target_pos = _game_board.get_slot_global_position(pdp["slot"], is_front, pdp["is_player"])
-			else:
-				ft_target_pos = _game_board.get_card_global_center(target)
-		else:
-			ft_target_pos = _game_board.get_identity_global_center(false)
-
-		var ft_element: Constants.ElementType = result.get("element", attacker.get_active_element())
-
-		if target == null:
-			# Direct player damage — large white number
-			if total_dmg > 0:
-				_floating_combat_text.spawn_text(
-					ft_target_pos,
-					str(total_dmg),
-					Color.WHITE,
-					1.5
-				)
-		else:
-			# Creature damage — element colored, with optional shield absorbed
-			if shield_abs > 0:
-				_floating_combat_text.spawn_text(
-					ft_target_pos + Vector2(0, -10),
-					"(%d)" % shield_abs,
-					Color("#4488FF"),
-					0.75
-				)
-			if hp_lost > 0:
-				_floating_combat_text.spawn_text(
-					ft_target_pos,
-					str(hp_lost),
-					CombatTextPalette.floating_text_color(ft_element),
-					1.0
-				)
-
-			# Resist text — whenever defensive resistances reduced the incoming damage,
-			# float a separate "RESIST N" line in the attack's element color, above the
-			# damage number so the two don't overlap.
-			var resisted: int = result.get("resisted", 0)
-			if resisted > 0:
-				_floating_combat_text.spawn_text(
-					ft_target_pos + Vector2(0, -34),
-					"RESIST %d" % resisted,
-					CombatTextPalette.floating_text_color(ft_element),
-					0.7
-				)
-
-	_refresh_all()
-
 ## Logs keyword events from the attack result dictionary.
 func _log_keyword_events(result: Dictionary) -> void:
 	var events: Array = result.get("keyword_events", [])
 	for event: Dictionary in events:
 		_combat_log.add_event(event.get("text", ""), "keywords", "keyword")
-
-func _on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
-	await get_tree().create_timer(0.3).timeout
-	# Resolve origin from the killed slot position — the card is already gone from the board
-	# by the time this handler runs, so get_card_global_center would return zero.
-	var chain_from: Vector2 = Vector2.ZERO
-	if not killed_pos.is_empty():
-		var is_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
-		chain_from = _game_board.get_slot_global_position(killed_pos["slot"], is_front, killed_pos["is_player"])
-	if chain_from == Vector2.ZERO:
-		chain_from = _game_board.get_card_global_center(attacker)
-	# Momentum inherits the element of the attack that triggered it.
-	var attacker_element: Constants.ElementType = attacker.get_active_element()
-	for cr: Dictionary in chain_results:
-		var t: TCGCardInstance = cr.get("target")
-		if t != null:
-			_combat_log.add_event("Momentum: %s chains to %s!" % [
-				_cname(attacker), _cname(t)], "combat", "momentum")
-		# Light-gray DODGE text when a chain hop is evaded instead of taking damage.
-		if cr.get("type", "") == "dodged" and t != null:
-			_spawn_dodge_text(_game_board.get_card_global_center(t))
-		# Flash arrow for each chain hop using the attacker's element
-		if _attack_arrows_overlay != null:
-			var hop_target_pos: Vector2
-			if t != null:
-				hop_target_pos = _game_board.get_card_global_center(t)
-			else:
-				hop_target_pos = _game_board.get_identity_global_center(false)
-			var hop_damage: int = cr.get("damage", 0)
-			_attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, attacker_element)
-			# Each hop originates from the previous target
-			if t != null:
-				chain_from = hop_target_pos
-
-			# Floating momentum numbers colored by the attacker's element
-			if _floating_combat_text != null and hop_damage > 0:
-				_floating_combat_text.spawn_text(
-					hop_target_pos,
-					str(hop_damage),
-					CombatTextPalette.floating_text_color(attacker_element),
-					1.0
-				)
-	_refresh_all()
-
-func _on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary) -> void:
-	# Capture positions NOW before await — primary_target and splash_target may be removed
-	# from the board while we wait, causing get_card_global_center to return Vector2.ZERO.
-	var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
-	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
-	await get_tree().create_timer(0.3).timeout
-	if result.get("dodged", false):
-		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [_cname(splash_target), _cname(attacker)], "keywords", "dodge")
-		_log_keyword_events(result)
-		_spawn_dodge_text(to_pos)
-		_refresh_all()
-		return
-
-	var shield_abs: int = result.get("shield_absorbed", 0)
-	# Use the TRUE splash damage — the full intended value including any overkill
-	# remainder — not just what the target had room to absorb. Otherwise a splash
-	# onto a nearly-dead creature logged/drew a smaller number (e.g. 1 instead of
-	# the real 5), and the tracer width shrank with the leftover damage.
-	var total_dmg: int = result.get("total_damage", result.get("hp_lost", 0) + shield_abs)
-	# HP-directed portion of the true damage (includes overkill beyond the shield).
-	var hp_number: int = maxi(0, total_dmg - shield_abs)
-	# Specials stamp their element into the splash result; creature splashes fall back to the
-	# attacker's element. Computed here so both the log chip and the flash arrow share it.
-	var splash_element: Constants.ElementType = result.get("element", attacker.get_active_element())
-	_combat_log.add_event("SPLASH: %s takes %d %s splash damage from %s!" % [
-		_cname(splash_target), total_dmg, _celem(splash_element), _cname(attacker)], "combat", "splash")
-
-	# Flash arrow from primary target to splash target (width = true damage value).
-	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element)
-
-	# Floating damage numbers on splash target
-	if _floating_combat_text != null and splash_target != null:
-		if shield_abs > 0:
-			_floating_combat_text.spawn_text(
-				to_pos + Vector2(0, -10),
-				"(%d)" % shield_abs,
-				Color("#4488FF"),
-				0.75
-			)
-		if hp_number > 0:
-			_floating_combat_text.spawn_text(
-				to_pos,
-				str(hp_number),
-				CombatTextPalette.floating_text_color(splash_element),
-				1.0
-			)
-	_refresh_all()
-
-func _on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int) -> void:
-	# Capture positions NOW before await — targets may be removed from the board while we wait.
-	var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
-	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
-	await get_tree().create_timer(0.3).timeout
-	if healed <= 0:
-		_refresh_all()
-		return
-
-	_combat_log.add_event("SPLASH HEAL: %s heals %s for %d HP (splash)" % [_cname(attacker), _cname(splash_target), healed], "keywords", "heal")
-
-	# Flash arrow from primary target to splash target (width = heal value)
-	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, healed, Constants.ElementType.HEAL)
-
-	# Floating heal number on splash target
-	if _floating_combat_text != null and splash_target != null:
-		_floating_combat_text.spawn_text(
-			to_pos,
-			"+%d" % healed,
-			Color("#44FF44"),
-			1.0
-		)
-	_refresh_all()
-
-func _on_creature_killed(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s destroyed!" % _cname(card), "combat", "death")
-	_refresh_all()
-
-func _on_creature_stunned(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s stunned!" % _cname(card), "combat", "stun")
-	_refresh_all()
-
-func _on_creature_frozen(card: TCGCardInstance) -> void:
-	_combat_log.add_event("%s frozen by %s!" % [_cname(card), _celem(Constants.ElementType.FROST)], "elements", "freeze")
-	_refresh_all()
-
-func _on_element_applied(target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
-	_combat_log.add_event("%s: %s stacks now %d" % [_cname(target), _celem(element), new_count], "elements", "element")
-	_refresh_all()
-
-func _on_burn_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
-	var damage_dealt: int = result.get("hp_lost", 0)
-	_combat_log.add_event("%s burns for %d %s damage" % [_cname(creature), damage_dealt, _celem(Constants.ElementType.FIRE)], "elements", "burn")
-	if _floating_combat_text != null and damage_dealt > 0:
-		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#FF4400"), 0.9)
-	_refresh_all()
-
-func _on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
-	# ROTBORN transmutes the poison tick into healing — show a green heal number instead.
-	var healed: int = result.get("healed", 0)
-	if healed > 0:
-		_combat_log.add_event("%s absorbs %s and heals %d HP" % [_cname(creature), _celem(Constants.ElementType.POISON), healed], "elements", "poison")
-		if _floating_combat_text != null:
-			var heal_pos: Vector2 = _game_board.get_card_global_center(creature)
-			_floating_combat_text.spawn_text(heal_pos, "+%d" % healed, Color("#44FF44"), 0.9)
-		_refresh_all()
-		return
-	var damage_dealt: int = result.get("hp_lost", 0)
-	_combat_log.add_event("%s takes %d %s true damage" % [_cname(creature), damage_dealt, _celem(Constants.ElementType.POISON)], "elements", "poison")
-	if _floating_combat_text != null and damage_dealt > 0:
-		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#000000"), 0.9)
-	_refresh_all()
-
-func _on_sanguine_drain(creature: TCGCardInstance, drained: int) -> void:
-	_combat_log.add_event("%s %s-drained %d max HP" % [_cname(creature), _celem(Constants.ElementType.SANGUINE), drained], "elements", "drain")
-	if _floating_combat_text != null and drained > 0:
-		var pos: Vector2 = _game_board.get_card_global_center(creature)
-		_floating_combat_text.spawn_text(pos, str(drained), Color("#CC0022"), 0.9)
-
-func _on_shield_reset(_card: TCGCardInstance, _shield_value: int) -> void:
-	pass  # Bulk refresh handles this
-
-func _on_deckout(is_player: bool, damage: int) -> void:
-	var who: String = "You" if is_player else "Opponent"
-	_combat_log.add_event("%s take %d deckout damage!" % [who, damage], "error", "deckout")
-	if _floating_combat_text != null:
-		var pos: Vector2 = _game_board.get_identity_global_center(is_player)
-		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
-	_refresh_all()
-
-func _on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
-	# Flash arrow from attacker to target player
-	if _attack_arrows_overlay != null:
-		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
-		var target_pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
-		if attacker_pos != Vector2.ZERO:
-			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, damage, element)
-
-	# Floating damage number at target player
-	if _floating_combat_text != null and damage > 0:
-		var pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
-		_floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
-
-	var who: String = "Opponent" if target_is_player else "You"
-	_combat_log.add_event("%s hit %s for %d %s direct damage" % [
-		_cname(attacker), who, damage, _celem(element)], "combat", "attack")
-	_refresh_all()
-
-func _on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
-	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
-	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
-	_combat_log.add_event("%s is now %s" % [_cname(card), state_label], "normal", "state")
 
 # ---------------------------------------------------------------------------
 # Floating text helpers
@@ -1715,7 +1060,7 @@ func _spawn_steal_text(global_pos: Vector2) -> void:
 
 func _on_hand_card_clicked(hand_index: int) -> void:
 	if is_viewer:
-		_viewer_on_hand_card_clicked(hand_index)
+		_viewer.on_hand_card_clicked(hand_index)
 		return
 	if interaction_state == InteractionState.WAITING:
 		return  # Not player's turn
@@ -1800,7 +1145,7 @@ func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool
 		_sandbox.open_debug_menu_for_slot(slot_index, is_front_row, is_player)
 		return
 	if is_viewer:
-		_viewer_on_board_slot_clicked(slot_index, is_front_row, is_player)
+		_viewer.on_board_slot_clicked(slot_index, is_front_row, is_player)
 		return
 	match interaction_state:
 		InteractionState.PLAY_IDLE:
@@ -2167,7 +1512,7 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if is_viewer:
-		_viewer_on_board_slot_right_clicked(slot_index, is_front_row, is_player)
+		_viewer.on_board_slot_right_clicked(slot_index, is_front_row, is_player)
 		return
 	if _is_processing_input:
 		return
@@ -2746,7 +2091,7 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 			_combat_log.add_event("DEBUG: AI toggled %s" % ("ON" if _sandbox.ai_enabled else "OFF"), "warning", "debug")
 		return
 	if is_viewer:
-		_viewer_on_identity_clicked(p_is_player)
+		_viewer.on_identity_clicked(p_is_player)
 		return
 	# Face-targeting specials (SELF_PLAYER / ENEMY_PLAYER) are confirmed by clicking the matching
 	# identity square during the targeting phase — they have no board creature to pick.
@@ -2824,7 +2169,7 @@ func _on_hand_hover_exited() -> void:
 
 func _on_end_phase_pressed() -> void:
 	if is_viewer:
-		_viewer_on_end_phase_pressed()
+		_viewer.on_end_phase_pressed()
 		return
 	match interaction_state:
 		InteractionState.PLAY_IDLE, InteractionState.PLAY_CARD_SELECTED, \
@@ -2973,29 +2318,6 @@ func _on_back_to_menu() -> void:
 ## "Proceed to Next Match" on a mid-gauntlet Tournament win — the host launches the next leg.
 func _on_proceed_to_next_match() -> void:
 	match_finished.emit("done", "proceed")
-
-# ---------------------------------------------------------------------------
-# Parry / reflect visual tracers
-# ---------------------------------------------------------------------------
-
-func _on_parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType) -> void:
-	_fire_delayed_tracer(defender, attacker, damage, element, 0.3)
-
-## Fires a reverse parry arrow tracer after a delay, offset perpendicular to the attack arrow
-## so it runs parallel without overlapping.
-func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardInstance, damage: int, element: Constants.ElementType, delay: float) -> void:
-	await get_tree().create_timer(delay).timeout
-	if _attack_arrows_overlay == null:
-		return
-	var from_pos: Vector2 = _game_board.get_card_global_center(from_creature)
-	var to_pos: Vector2 = _game_board.get_card_global_center(to_creature)
-	if from_pos != Vector2.ZERO and to_pos != Vector2.ZERO:
-		# The parry arrow travels defender→attacker (opposite of the original attack).
-		# Offset perpendicular to the arrow direction so both arrows run side by side.
-		var direction: Vector2 = (to_pos - from_pos).normalized()
-		var perpendicular: Vector2 = Vector2(-direction.y, direction.x)
-		var offset: Vector2 = perpendicular * 20.0
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset)
 
 # ---------------------------------------------------------------------------
 # Sandbox dev mode — command dispatch (the tools themselves live in BattleSandboxController)
