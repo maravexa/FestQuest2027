@@ -562,7 +562,15 @@ func _build_identity_form(fd: EIFactionDef) -> void:
 	fill_pick.color_changed.connect(func(c: Color) -> void:
 		fd.fill_color = c
 		_preview_model(EILibrary.building_model_path(&"command_center", _faction, 1), 2, c))
-	_form_box.add_child(_labeled("Fill color (EI-local)", fill_pick))
+	_form_box.add_child(_labeled("Primary color (building 'Main')", fill_pick))
+
+	var sec_pick := ColorPickerButton.new()
+	sec_pick.custom_minimum_size = Vector2(0, 30)
+	sec_pick.color = fd.secondary_color
+	sec_pick.color_changed.connect(func(c: Color) -> void:
+		fd.secondary_color = c
+		_preview_model(EILibrary.building_model_path(&"command_center", _faction, 1), 2, fd.fill_color))
+	_form_box.add_child(_labeled("Secondary color (building 'Secondary')", sec_pick))
 
 	var edge_pick := ColorPickerButton.new()
 	edge_pick.custom_minimum_size = Vector2(0, 30)
@@ -582,7 +590,7 @@ func _build_identity_form(fd: EIFactionDef) -> void:
 	var note := Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
-	note.text = "Color edits stay local to Empire Icon (they do not change the game-wide guild colors)."
+	note.text = "Primary/Secondary repaint the building art's 'Main'/'Secondary' material slots at load, so one model serves every faction. Color edits stay local to Empire Icon (they do not change the game-wide guild colors)."
 	_form_box.add_child(note)
 
 	_preview_model(EILibrary.building_model_path(&"command_center", _faction, 1), 2, fd.fill_color)
@@ -906,6 +914,11 @@ func _preview_model(path: String, fallback_shape: int, fill: Color) -> void:
 	var model: Node3D = ModelMeshBuilder.build_fitted(path, 0.0, 3.0, 1.0) if path != "" else null
 	if model == null:
 		model = UnitModelFactory.build_primitive(fallback_shape, fill, EILibrary.faction_edge_color(_faction), 1.6, 0.9)
+	else:
+		# Show the faction recolor live in the preview. The form mutates the cached EIFactionDef in place,
+		# so painting from its CURRENT (unsaved) colors makes the color pickers WYSIWYG.
+		var fd: EIFactionDef = EILibrary.faction_def(_faction)
+		EIFactionPainter.paint_with(model, fd.fill_color, fd.secondary_color)
 	_model = model
 	_model_root.add_child(model)
 	_frame_model(GlbLibrary.merged_aabb(model))

@@ -42,7 +42,11 @@ func _init() -> void:
 ## false (and builds nothing) when the model can't load, so the caller falls back to the pictograph.
 ## Call AFTER this node is in the tree (so get_texture() is valid).
 func setup_building(building_id: StringName, faction: int, level: int) -> bool:
-	return _setup_model(EILibrary.building_model_path(building_id, faction, level))
+	if not _setup_model(EILibrary.building_model_path(building_id, faction, level)):
+		return false
+	# Recolor the rendered art to the faction's colors so the build button matches the in-world building.
+	EIFactionPainter.paint(_model, faction)
+	return true
 
 
 ## Dress with a ship's GLB (light boat / transport / war ship). Returns false when the model can't load.

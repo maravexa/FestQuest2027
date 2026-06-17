@@ -16,9 +16,13 @@ extends Resource
 @export var faction: int = 0
 ## Player-facing faction name (e.g. "Imperial Legion").
 @export var display_name: String = ""
-## Empire-Icon-local fill color for this faction's units/buildings/perimeters. Defaults to the
-## game-wide Constants.GUILD_FILL_COLORS value; editing it here only recolors Empire Icon.
+## Empire-Icon-local PRIMARY fill color for this faction's units/buildings/perimeters. Defaults to the
+## game-wide Constants.GUILD_FILL_COLORS value; editing it here only recolors Empire Icon. Painted onto a
+## building GLB's PRIMARY material slot (the `Main` material, by convention) — see EIFactionPainter.
 @export var fill_color: Color = Color(0.5, 0.5, 0.55)
+## Empire-Icon-local SECONDARY/accent color, painted onto a building GLB's SECONDARY material slot
+## (a `Secondary`/`Accent`/`Trim` material, by convention). Defaults to Constants.GUILD_ALT_COLORS.
+@export var secondary_color: Color = Color(0.7, 0.7, 0.72)
 ## Empire-Icon-local edge/border color (defaults to Constants.GUILD_COLORS).
 @export var edge_color: Color = Color(0.1, 0.1, 0.12)
 ## Building-art set code, "IL" or "TF" (which GLB family the faction-prefixed buildings draw from).

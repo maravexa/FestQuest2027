@@ -163,6 +163,10 @@ func _apply_model_skin() -> void:
 	_skin.name = "Skin"
 	add_child(_skin)
 	_skin.add_child(model)
+	# Paint the authored GLB with this faction's colors (its `Main`/`Secondary` material slots), so one
+	# saved model serves every faction. A no-op for art without convention-named materials. See
+	# EIFactionPainter — this is what lets per-faction building art be a single recolored asset.
+	EIFactionPainter.paint(model, faction)
 	_skin_level_applied = lv
 	# The primitive body/outline are replaced by the art. They stay in the tree (hidden): the damage
 	# overlay copies the body mesh, and construction/finish bookkeeping still toggles them harmlessly.
