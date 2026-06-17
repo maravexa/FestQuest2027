@@ -74,20 +74,35 @@ const SKIN_TONES: Array[Dictionary] = [
 	{"name": "Ebony",   "color": Color(0.28, 0.21, 0.17)},
 ]
 
+## Body-shape axes — the granular "gender slider". Each is a float in [0, 1] stored under its `key`;
+## 0 = feminine, 1 = masculine, BODY_NEUTRAL (0.5) = androgynous / base body unchanged. The values are
+## consumed by HumanoidBodyShape (shared/3d), which scales the matching bone poses; this catalogue only
+## stores/sanitises them. The "Feminine ⟷ Masculine" master slider in the Character Creator drives all
+## three together; the individual sliders fine-tune each region.
+const BODY_NEUTRAL: float = 0.5
+const BODY_AXES: Array[Dictionary] = [
+	{"key": "body_shoulders", "region": &"shoulders", "name": "Shoulders"},
+	{"key": "body_chest",     "region": &"chest",     "name": "Chest"},
+	{"key": "body_hips",      "region": &"hips",      "name": "Hips"},
+]
+
 
 ## The default cosmetics for a character (used before the player customises them). The Heroine
 ## defaults to long hair, the Hero to a buzzed cut; both keep natural colours and built-in brows.
 ## Each colour axis carries a palette INDEX plus an optional custom hex OVERRIDE ("" = use the
 ## palette preset); the override lets the Character Creator's colour picker store any hex code.
+## Body shape defaults to NEUTRAL on both base bodies (the slider biases the authored silhouette, so
+## "no change" is the natural starting point); the Heroine still defaults to long hair, the Hero buzzed.
 static func default_for(id: StringName) -> Dictionary:
 	if id == &"heroine":
-		return {"hair": &"long", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
-	return {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
+		return {"hair": &"long", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": "", "body_shoulders": BODY_NEUTRAL, "body_chest": BODY_NEUTRAL, "body_hips": BODY_NEUTRAL}
+	return {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": "", "body_shoulders": BODY_NEUTRAL, "body_chest": BODY_NEUTRAL, "body_hips": BODY_NEUTRAL}
 
 
 ## Sanitises a (possibly disk-loaded) cosmetics dict: coerces ids to StringName, validates them
 ## against the catalogue, clamps colour indices into range, and canonicalises each axis's custom hex
-## override (to "#rrggbb" or "" when absent/invalid). Always returns all eight keys.
+## override (to "#rrggbb" or "" when absent/invalid). Body-shape axes default to NEUTRAL and clamp into
+## [0, 1] (so older saves with no body keys read as androgynous). Always returns all keys.
 static func normalize(cos: Dictionary) -> Dictionary:
 	return {
 		"hair": _valid_id(HAIR, cos.get("hair", &"short"), &"none"),
@@ -98,6 +113,9 @@ static func normalize(cos: Dictionary) -> Dictionary:
 		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
 		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
 		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
+		"body_shoulders": clampf(float(cos.get("body_shoulders", BODY_NEUTRAL)), 0.0, 1.0),
+		"body_chest": clampf(float(cos.get("body_chest", BODY_NEUTRAL)), 0.0, 1.0),
+		"body_hips": clampf(float(cos.get("body_hips", BODY_NEUTRAL)), 0.0, 1.0),
 	}
 
 
@@ -137,6 +155,16 @@ static func effective_eye_color(cos: Dictionary) -> Color:
 
 static func effective_skin_color(cos: Dictionary) -> Color:
 	return _effective_color(SKIN_TONES, int(cos.get("skin", 0)), str(cos.get("skin_hex", "")))
+
+
+## The body-shape dict HumanoidBodyShape consumes — its region keys (`shoulders`/`chest`/`hips`) mapped
+## from the stored `body_*` cosmetics keys, each clamped into [0, 1]. Decouples the 3D component from
+## the save-file key names, mirroring how effective_*_color decouple colour resolution.
+static func body_shape(cos: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for axis: Dictionary in BODY_AXES:
+		out[axis["region"]] = clampf(float(cos.get(axis["key"], BODY_NEUTRAL)), 0.0, 1.0)
+	return out
 
 
 ## The index of a hairstyle id in HAIR (0 when not found) — used by the creator's option cycler.

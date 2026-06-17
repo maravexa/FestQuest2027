@@ -99,8 +99,12 @@ var _hair_value: Label = null
 var _brows_value: Label = null
 ## axis ("hair_color" / "eye_color" / "skin") → { "value": Label, "picker": ColorPickerButton, "hex": Label }.
 var _color_refs: Dictionary = {}
-## Guards the colour pickers from echoing a programmatic colour set back as a custom override.
+## Guards the colour pickers / body sliders from echoing a programmatic set back as a user edit.
 var _syncing: bool = false
+## Body-shape axis key ("body_shoulders" / "body_chest" / "body_hips") → its HSlider.
+var _body_refs: Dictionary = {}
+## The "Feminine ⟷ Masculine" master slider that drives all three body axes together.
+var _body_master: HSlider = null
 
 # ── Clothing controls ────────────────────────────────────────────────────────────────────────────
 ## One entry per gear button: { "btn": Button, "slot": int, "id": String, "color": Color }.
@@ -591,6 +595,20 @@ func _build_appearance_content() -> Control:
 	_color_refs["eye_color"] = _add_color_axis(col, "Eyes", "eye_color")
 	_color_refs["skin"] = _add_color_axis(col, "Skin", "skin")
 
+	col.add_child(_subheading("BUILD"))
+	# Master slider: drags all three regions together (whole-body feminine ⟷ masculine).
+	_body_master = _add_body_slider(col, "Feminine ⟷ Masculine", "")
+	# Granular per-region sliders (shoulders / chest / hips).
+	for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
+		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
+
+	var build_hint: Label = Label.new()
+	build_hint.text = "Middle = androgynous. Reshapes proportions on the current body; worn clothing follows."
+	build_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_hint.add_theme_font_size_override("font_size", 13)
+	build_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	col.add_child(build_hint)
+
 	var hint: Label = Label.new()
 	hint.text = "◀ ▶ steps presets · the swatch opens a colour picker with a hex field."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -693,6 +711,36 @@ func _add_style_cycler(parent: VBoxContainer, title: String, axis: StringName) -
 	row.add_child(next)
 
 	return value
+
+
+## Builds one body-shape slider row (name + HSlider over [0, 1], centred at NEUTRAL). `key` is the
+## cosmetics key it edits ("body_shoulders" etc.), or "" for the master Feminine⟷Masculine slider.
+## Returns the HSlider so refresh can sync it.
+func _add_body_slider(parent: VBoxContainer, title: String, key: String) -> HSlider:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = title
+	name_lbl.custom_minimum_size = Vector2(150, 0)
+	name_lbl.add_theme_font_size_override("font_size", 15)
+	# The master slider reads a touch brighter than its dependent per-region sliders.
+	name_lbl.add_theme_color_override("font_color", Color(0.85, 0.82, 0.6) if key == "" else Color(0.72, 0.76, 0.85))
+	row.add_child(name_lbl)
+
+	var slider: HSlider = HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = CosmeticsCatalog.BODY_NEUTRAL
+	slider.custom_minimum_size = Vector2(150, 0)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.value_changed.connect(_on_body_slider.bind(key))
+	row.add_child(slider)
+
+	return slider
 
 
 ## Builds one colour-axis row: a name, a palette cycler (◀ value ▶), a ColorPickerButton swatch whose
@@ -837,6 +885,13 @@ func _apply_preview_loadout() -> void:
 		PlayerAvatar.apply_loadout(_preview_model, _working_loadout)
 
 
+## Re-applies ONLY the body-shape bone scaling to the preview (no hair/brow/tint) — used for live
+## body-slider dragging, which fires rapidly while a slider is moved.
+func _apply_preview_body() -> void:
+	if _preview_model != null and is_instance_valid(_preview_model):
+		PlayerAvatar.apply_body_shape(_preview_model, _working)
+
+
 ## Attaches head look-at IK to the freshly-built rig plus a small target the head turns toward, so a
 ## left-drag on the preview makes the character look around (the default gaze rests slightly downward,
 ## LOOK_REST, so the character isn't angled up at the player). No-op on a body with no skeleton (the
@@ -959,6 +1014,30 @@ func _refresh_cosmetics_ui() -> void:
 	_refresh_color_axis("hair_color")
 	_refresh_color_axis("eye_color")
 	_refresh_color_axis("skin")
+	_refresh_body_sliders()
+
+
+## Syncs the body-shape sliders (and the master) to the working cosmetics, under the _syncing guard so
+## the programmatic set doesn't echo back through _on_body_slider as a user edit.
+func _refresh_body_sliders() -> void:
+	_syncing = true
+	for key: Variant in _body_refs:
+		(_body_refs[key] as HSlider).value = float(_working.get(str(key), CosmeticsCatalog.BODY_NEUTRAL))
+	_syncing = false
+	_sync_body_master()
+
+
+## Sets the master slider to the average of the three region values (so it reads sensibly after the
+## per-region sliders are tweaked independently). Guarded so it doesn't re-trigger the handler.
+func _sync_body_master() -> void:
+	if _body_master == null:
+		return
+	var sum: float = 0.0
+	for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
+		sum += float(_working.get(str(axis["key"]), CosmeticsCatalog.BODY_NEUTRAL))
+	_syncing = true
+	_body_master.value = sum / float(CosmeticsCatalog.BODY_AXES.size())
+	_syncing = false
 
 
 ## Updates one colour axis's value label, swatch and hex mirror to the working cosmetics. The swatch
@@ -1063,6 +1142,25 @@ func _on_color_picked(color: Color, axis: String) -> void:
 	_working[axis + "_hex"] = "#" + color.to_html(false)
 	_refresh_color_axis(axis)
 	_apply_preview_tint()
+
+
+## Body-shape slider moved. `key` == "" is the master: it drives all three region values (and their
+## sliders) together. A per-region slider updates just its value and re-derives the master display.
+## Either way the working cosmetics change and the preview body reshapes live. Ignored while syncing.
+func _on_body_slider(value: float, key: String) -> void:
+	if _syncing:
+		return
+	if key == "":
+		for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
+			_working[str(axis["key"])] = value
+		_syncing = true
+		for k: Variant in _body_refs:
+			(_body_refs[k] as HSlider).value = value
+		_syncing = false
+	else:
+		_working[key] = value
+		_sync_body_master()
+	_apply_preview_body()
 
 
 ## Equips / unequips a gear piece in the working loadout and live-applies it to the preview. The "None"
