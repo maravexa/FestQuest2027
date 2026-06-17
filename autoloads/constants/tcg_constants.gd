@@ -132,10 +132,10 @@ const LOOT_STEAL_CHANCE: float = 0.5
 const PHYSICAL_STUN_CHANCE_PCT: int = 10
 ## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
-## FROST — stacks required to freeze a creature (skips combat next turn).
-const FROST_FREEZE_THRESHOLD: int = 3
-## STORM — shock (stun) chance percentage per storm stack.
-const STORM_SHOCK_PCT_PER_STACK: int = 15
+## STORM — shock (stun) chance percentage by stack count: 1 stack = 50%, 2 = 75%, 3+ = 100%.
+## Read as STORM_SHOCK_PCT[mini(stacks, size) - 1]. (FROST no longer freezes by a stack
+## threshold — it is a passive -1 speed/stack debuff; see TCGCardInstance.get_effective_speed.)
+const STORM_SHOCK_PCT: Array[int] = [50, 75, 100]
 ## FIRE — burn tick damage per END phase (HIGH_HEAT halves it, floored).
 const BURN_TICK_DAMAGE: int = 1
 ## POISON — true-damage tick per END phase (ROTBORN transmutes the tick into healing).

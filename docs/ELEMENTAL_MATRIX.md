@@ -4,11 +4,11 @@
 
 | Element | Proc Effect | Permanence | Decay |
 |---------|-------------|------------|-------|
-| **Fire** | 1 damage/stack (hits shields first) | Immediate damage | -1/turn |
-| **Poison** | 1 TRUE damage/stack (bypasses shields). UNDEAD immune; ROTBORN heals +1/tick | Immediate damage | -1/turn |
-| **Frost** | Sets lost_turn_count += 1/stack, consumed in upkeep | Consumed | -1/turn |
-| **Storm** | 50%/75%/100% shock by 1/2/3+ stacks, sets stun_turns | Consumed | -1/turn |
-| **Sanguine** | Each stack permanently reduces max_health by 1 | Permanent | -1/turn |
+| **Fire** | 1 damage per upkeep while any stack remains (stack count = duration in rounds, NOT magnitude). Hits shields first; HIGH_HEAT halves it | Damage over time | -1/turn |
+| **Poison** | 1 TRUE damage per upkeep while stacked, bypasses shields (stack count = duration). UNDEAD immune; ROTBORN heals +1/tick | Damage over time | -1/turn |
+| **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
+| **Storm** | Shock (stun) roll each upkeep at 50% / 75% / 100% for 1 / 2 / 3+ stacks; a hit stuns the creature for its next turn | Passive roll | -1/turn |
+| **Sanguine** | −1 max HP per upkeep while stacked, permanently (stack count = duration in rounds). Now a real stacking element — applied by attacks whose ability sets a Sanguine element + `elemental_chance` (e.g. Headmistress Mara) | Permanent drain over time | -1/turn |
 | **Hex** | Each stack reduces effective damage by 1 | Passive debuff | -1/turn |
 | **Shred** | Each stack reduces effective shield by 1 | Passive debuff | -1/turn |
 
@@ -73,13 +73,13 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 
 ## Proc Resolution Order (END Phase — upkeep side only)
 
-1. Fire procs (damage to each creature per fire stack)
-2. Poison procs (true damage per poison stack; UNDEAD immune & stacks cleared, ROTBORN heals +1)
-3. Sanguine procs (max HP drain per stack)
-4. Frost procs (set lost_turn_count, consumed in creature's next upkeep)
-5. Storm procs (shock roll, set stun_turns, consumed)
-6. Hex and Shred: passive, no proc — just reduce effective stats
-7. All stacks decay by 1
-8. Remove dead creatures
-9. ACROBAT/GRACEFUL_TRANSITIONS: auto-switch to defense stance
-10. Temp buffs decrement, expired buffs removed
+1. Fire procs (1 damage while any fire stack remains; HIGH_HEAT halves)
+2. Poison procs (1 true damage while stacked; UNDEAD immune & stacks cleared, ROTBORN heals +1)
+3. Sanguine procs (1 max HP drained while stacked)
+4. Storm procs (shock roll at 50/75/100% for 1/2/3+ stacks; on a hit, stun for the next turn)
+5. Hex, Shred, and Frost: passive, no proc — they reduce effective attack / shield / speed in the
+   `get_effective_*` getters. (Frost additionally flags a creature frozen on the turn its speed hits 0.)
+6. All stacks decay by 1
+7. Remove dead creatures
+8. ACROBAT/GRACEFUL_TRANSITIONS: auto-switch to defense stance
+9. Temp buffs decrement, expired buffs removed

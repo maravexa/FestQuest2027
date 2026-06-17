@@ -35,8 +35,10 @@ static func apply_element_on_hit(
 	return {"applied": new_count > before, "element": element, "new_count": new_count}
 
 ## Resolves all element tick effects on a creature during END phase.
-## Returns {fire: Dictionary, sanguine: Dictionary, frost: Dictionary, storm: Dictionary}
-## Each sub-dict contains the result of that element's tick.
+## Returns {fire: Dictionary, sanguine: Dictionary, storm: Dictionary, frost: Dictionary}.
+## Fire/Sanguine/Storm tick here; FROST is a passive speed debuff (see get_effective_speed) and
+## only reports a "frost" entry on the turn it locks the creature to 0 speed (for the FROZEN
+## overlay/log). HEX/SHRED are likewise passive and never appear here.
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
@@ -76,19 +78,25 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"max_hp_drained": old_max - creature.max_hp,
 		}
 
-	# FROST: if stacks >= FROST_FREEZE_THRESHOLD → freeze creature (skip combat next turn)
+	# FROST: passive SPEED debuff (-1 per stack, applied in get_effective_speed, like HEX/SHRED).
+	# No damage tick. When frost has driven effective speed to 0 the creature is fully locked, so
+	# flag it frozen for the board's FROZEN overlay and the combat log. The 0-speed floor already
+	# prevents it acting; is_frozen is just the player-facing signal, cleared each turn in the
+	# match manager's END phase (re-applied next upkeep if frost still holds speed at 0).
 	var frost_stacks: int = creature.element_stacks.get(Constants.ElementType.FROST, 0)
-	if frost_stacks >= Constants.FROST_FREEZE_THRESHOLD:
+	if frost_stacks > 0 and creature.get_effective_speed() == 0:
 		creature.is_frozen = true
 		results["frost"] = {
 			"stacks": frost_stacks,
 			"frozen": true,
 		}
 
-	# STORM: shock chance = stacks * 15% → stun if procs
+	# STORM: shock (stun) chance ramps with stack count — 1 stack = 50%, 2 = 75%, 3+ = 100%
+	# (Constants.STORM_SHOCK_PCT). On a successful roll the creature is stunned for its next turn.
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
-		var shock_chance: int = storm_stacks * Constants.STORM_SHOCK_PCT_PER_STACK
+		var tier: int = mini(storm_stacks, Constants.STORM_SHOCK_PCT.size()) - 1
+		var shock_chance: int = Constants.STORM_SHOCK_PCT[tier]
 		var stunned: bool = randi() % 100 < shock_chance
 		if stunned:
 			creature.is_stunned = true
@@ -98,7 +106,8 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"stunned": stunned,
 		}
 
-	# HEX and SHRED are passive — handled in get_effective_attack/get_effective_shield
+	# HEX, SHRED, and FROST's speed reduction are passive — applied in the get_effective_* getters
+	# (get_effective_attack / get_effective_shield / get_effective_speed), not ticked here.
 	return results
 
 ## Resolves poison tick separately because poison is true damage (bypasses shields).
