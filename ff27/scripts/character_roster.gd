@@ -1,15 +1,24 @@
-## CharacterRoster — the catalogue of selectable overworld player characters (the bodies the
-## Character Creator offers and that the player walks around as in the 3D overworld).
+## CharacterRoster — the BUILT-IN seed of selectable overworld player characters (the shipped bodies
+## the Character Creator offers and that the player walks around as in the 3D overworld), PLUS the
+## public facade the rest of the game queries the roster through.
 ##
-## Pure data, no scene/autoload dependencies — any script can call CharacterRoster.all(). Each
-## character is backed by its own GLB model file under CHARACTER_DIR, named by the entry's `file`
-## key (the art files keep their free-form names like "Sci Fi Character.glb", so the filename is
-## stored per entry rather than derived from the id). The GLB files are hand-dropped art assets:
-## until a character's model is present, the avatar builder (PlayerAvatar) falls back to the
-## procedural low-poly humanoid, so the roster is safe to ship before the models arrive.
+## As of the character-modding work this file plays two roles:
+##   • It owns the hardcoded built-in roster (CHARACTERS) — the base rigs that ship with the game.
+##   • Its public query methods (all / playable / get_by_id / is_playable / glb_path_for / …) now
+##     DELEGATE to CharacterRegistry, which merges these built-ins with the developer's core
+##     CharacterDef .tres files and any mod characters. So callers keep using CharacterRoster.* and
+##     transparently see custom characters too. The built-in-only helpers (builtin_all / get_builtin /
+##     is_builtin_playable) read the const directly and are what CharacterRegistry seeds from (no
+##     recursion).
 ##
-## The current selection lives in the PlayerCharacter autoload (which persists it); this script is
-## only the static "what characters exist" table.
+## Pure data, no scene dependencies — any script can call CharacterRoster.*. Each built-in character
+## is backed by its own GLB model file under CHARACTER_DIR, named by the entry's `file` key (the art
+## files keep their free-form names like "Sci Fi Character.glb", so the filename is stored per entry
+## rather than derived from the id). The GLB files are hand-dropped art assets: until a character's
+## model is present, the avatar builder (PlayerAvatar) falls back to the procedural low-poly humanoid,
+## so the roster is safe to ship before the models arrive.
+##
+## The current selection lives in the PlayerCharacter autoload (which persists it).
 class_name CharacterRoster
 
 ## Folder that holds the character GLB models (one per roster entry, named by its `file` key). Kept
@@ -59,29 +68,47 @@ const CHARACTERS: Array[Dictionary] = [
 ]
 
 
-## Every roster entry, normalised (all optional keys filled with the defaults plus the derived glb
-## path) so consumers never have to guard for a missing key. Includes the non-playable / NPC bodies —
-## use playable() for the Character Creator's selectable list.
+## Every roster entry (built-ins + core + mod characters), normalised so consumers never have to
+## guard for a missing key. Includes the non-playable / NPC bodies — use playable() for the
+## Character Creator's selectable list. Delegates to CharacterRegistry.
 static func all() -> Array[Dictionary]:
+	return CharacterRegistry.all_entries()
+
+
+## The player-selectable characters only (the ones the Character Creator offers), normalised —
+## built-ins flagged playable plus every core / mod custom character. Delegates to CharacterRegistry.
+static func playable() -> Array[Dictionary]:
+	return CharacterRegistry.playable_entries()
+
+
+## True when `id` is a player-selectable character (vs an NPC-only body). Cosmetics + the Character
+## Creator are gated on this. Spans built-ins, core, and mod characters.
+static func is_playable(id: StringName) -> bool:
+	return CharacterRegistry.is_playable(id)
+
+
+# ── Built-in-only helpers (read the const directly; CharacterRegistry seeds from these) ────────────
+
+## Every BUILT-IN roster entry, normalised. CharacterRegistry merges these with custom characters;
+## this is the un-merged seed (no recursion through the registry).
+static func builtin_all() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for raw: Dictionary in CHARACTERS:
 		out.append(_normalize(raw))
 	return out
 
 
-## The player-selectable characters only (the ones the Character Creator offers), normalised. The
-## non-playable entries stay in `all()` for NPC / static-body use.
-static func playable() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+## The normalised BUILT-IN entry for `id`, or {} when `id` is not a built-in. Used to resolve a
+## custom character's base-rig body (CharacterDef.to_roster_entry borrows the base glb / placement).
+static func get_builtin(id: StringName) -> Dictionary:
 	for raw: Dictionary in CHARACTERS:
-		if bool(raw.get("playable", false)):
-			out.append(_normalize(raw))
-	return out
+		if raw["id"] == id:
+			return _normalize(raw)
+	return {}
 
 
-## True when `id` is a player-selectable character (vs an NPC-only body). Cosmetics + the Character
-## Creator are gated on this.
-static func is_playable(id: StringName) -> bool:
+## True when `id` is a BUILT-IN playable base rig — the only valid base_id for a custom character.
+static func is_builtin_playable(id: StringName) -> bool:
 	for raw: Dictionary in CHARACTERS:
 		if raw["id"] == id:
 			return bool(raw.get("playable", false))
@@ -105,38 +132,31 @@ static func default_playable_id() -> StringName:
 	return default_id()
 
 
-## True when `id` names a roster character.
+## True when `id` names a roster character (built-in, core, or mod). Delegates to CharacterRegistry.
 static func has(id: StringName) -> bool:
-	for raw: Dictionary in CHARACTERS:
-		if raw["id"] == id:
-			return true
-	return false
+	return CharacterRegistry.has(id)
 
 
-## The normalised entry for `id`, or an empty dictionary when `id` is unknown.
+## The normalised entry for `id`, or an empty dictionary when `id` is unknown. Spans built-ins, core,
+## and mod characters. Delegates to CharacterRegistry.
 static func get_by_id(id: StringName) -> Dictionary:
-	for raw: Dictionary in CHARACTERS:
-		if raw["id"] == id:
-			return _normalize(raw)
-	return {}
+	return CharacterRegistry.get_entry(id)
 
 
-## The index of `id` in the roster, or 0 when it isn't found.
+## The index of `id` in the merged roster, or 0 when it isn't found.
 static func index_of(id: StringName) -> int:
-	for i: int in range(CHARACTERS.size()):
-		if CHARACTERS[i]["id"] == id:
+	var entries: Array[Dictionary] = CharacterRegistry.all_entries()
+	for i: int in range(entries.size()):
+		if entries[i].get("id", &"") == id:
 			return i
 	return 0
 
 
-## The GLB model path for `id` (CHARACTER_DIR + the entry's `file`). Returns "" when `id` isn't a
-## roster character or has no `file` set. Does not check the file exists — the avatar builder does
-## that and falls back to the procedural humanoid when it doesn't.
+## The GLB model path for `id` — for a custom character this resolves to its base rig's model.
+## Returns "" when `id` isn't a roster character or has no model. Does not check the file exists —
+## the avatar builder does that and falls back to the procedural humanoid when it doesn't.
 static func glb_path_for(id: StringName) -> String:
-	for raw: Dictionary in CHARACTERS:
-		if raw["id"] == id:
-			return _glb_path(str(raw.get("file", "")))
-	return ""
+	return str(CharacterRegistry.get_entry(id).get("glb", ""))
 
 
 ## Joins a model filename to CHARACTER_DIR, or returns "" for an empty filename.
