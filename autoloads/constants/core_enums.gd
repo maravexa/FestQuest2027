@@ -192,6 +192,7 @@ const DEBUG_ENCRYPTED_INVENTORY: Array[String] = [
 const STACKING_ELEMENTS: Array[ElementType] = [
 	ElementType.FIRE, ElementType.STORM, ElementType.FROST,
 	ElementType.POISON, ElementType.HEX, ElementType.SHRED,
+	ElementType.SANGUINE,
 ]
 
 # ---------------------------------------------------------------------------
@@ -207,8 +208,8 @@ const ANTIDOTE_ELEMENTS: Array[ElementType] = [
 # ---------------------------------------------------------------------------
 const ELEMENT_EFFECTS: Dictionary = {
 	ElementType.FIRE:     "Burn stacks deal damage over time",
-	ElementType.STORM:    "Shock chance scales with stack count",
-	ElementType.FROST:    "Freeze removes combat turns",
+	ElementType.STORM:    "1 damage per tick, 50/50 true or shield damage",
+	ElementType.FROST:    "Reduces speed by 1 per stack (frozen at 0 speed)",
 	ElementType.POISON:   "True damage per stack (bypasses shields)",
 	ElementType.MAGIC:    "No stacks, no procs",
 	ElementType.PHYSICAL: "No stacks, on-hit stun chance",

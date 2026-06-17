@@ -343,8 +343,13 @@ func get_active_attack_type() -> Constants.AttackType:
 		return ability.attack_type
 	return Constants.AttackType.MELEE
 
-## Effective speed = base + speed modifier from active stance ability + aura bonuses
-## + FURY (+1) + HERDSTRIKE (+current_hp). Minimum 1.
+## Effective speed = base + active-stance speed modifier + aura bonuses + FURY (+1)
+## + HERDSTRIKE (+current_hp), floored at 1, then - FROST stacks, floored at 0.
+## FROST is a passive per-stack SPEED debuff — each frost pip removes one combat sub-turn,
+## mirroring how HEX reduces effective attack and SHRED reduces effective shield. Only frost can
+## push a creature to 0 (the non-frost floor stays at 1, so negative speed modifiers behave as
+## before); a creature frosted to 0 takes no combat turns and is flagged frozen — the gradual
+## successor to the old binary freeze (see EffectElements.resolve_element_ticks).
 func get_effective_speed() -> int:
 	if net_display:
 		return net_speed
@@ -363,7 +368,14 @@ func get_effective_speed() -> int:
 	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
 		total += current_hp
-	return maxi(total, 1)
+	# Non-frost speed never drops a creature below one combat turn — preserves the historical floor
+	# for negative stance/gear speed modifiers (e.g. the Undertow tattoo's -2 SPD).
+	total = maxi(total, 1)
+	# FROST stacks then reduce speed (one combat sub-turn per pip), mirroring HEX→attack /
+	# SHRED→shield. Only frost can drive a creature to 0: a fully frosted creature takes no combat
+	# turns and is frozen.
+	total -= element_stacks.get(Constants.ElementType.FROST, 0)
+	return maxi(total, 0)
 
 ## Effective max HP = stored max_hp + health_modifier from the active stance ability.
 ## Gear-granted HP (base stat + gear ability health_modifier) is already baked into max_hp

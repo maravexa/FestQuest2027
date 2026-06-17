@@ -592,6 +592,7 @@ func _connect_signals() -> void:
 	match_manager.element_stack_applied.connect(_results.on_element_applied)
 	match_manager.burn_tick.connect(_results.on_burn_tick)
 	match_manager.poison_tick.connect(_results.on_poison_tick)
+	match_manager.storm_tick.connect(_results.on_storm_tick)
 	match_manager.sanguine_drain.connect(_results.on_sanguine_drain)
 
 	# Direct player damage

@@ -359,6 +359,15 @@ func on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary)
 		_bc._floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#000000"), 0.9)
 	_bc._refresh_all()
 
+func on_storm_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
+	var damage_dealt: int = result.get("hp_lost", 0) + result.get("shield_absorbed", 0)
+	var kind: String = "true damage" if result.get("true_damage", false) else "damage"
+	_bc._combat_log.add_event("%s shocked for %d %s %s" % [_bc._cname(creature), damage_dealt, _bc._celem(Constants.ElementType.STORM), kind], "elements", "shock")
+	if _bc._floating_combat_text != null and damage_dealt > 0:
+		var pos: Vector2 = _bc._game_board.get_card_global_center(creature)
+		_bc._floating_combat_text.spawn_text(pos, str(damage_dealt), Color("#FFDD00"), 0.9)
+	_bc._refresh_all()
+
 func on_sanguine_drain(creature: TCGCardInstance, drained: int) -> void:
 	_bc._combat_log.add_event("%s %s-drained %d max HP" % [_bc._cname(creature), _bc._celem(Constants.ElementType.SANGUINE), drained], "elements", "drain")
 	if _bc._floating_combat_text != null and drained > 0:

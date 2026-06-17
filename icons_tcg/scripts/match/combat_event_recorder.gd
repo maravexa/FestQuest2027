@@ -43,6 +43,7 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.direct_damage_dealt.connect(_on_direct_damage_dealt)
 	mm.burn_tick.connect(_on_burn_tick)
 	mm.poison_tick.connect(_on_poison_tick)
+	mm.storm_tick.connect(_on_storm_tick)
 	mm.sanguine_drain.connect(_on_sanguine_drain)
 	mm.deckout_damage.connect(_on_deckout_damage)
 	mm.bloodlust_triggered.connect(_on_bloodlust_triggered)
@@ -184,6 +185,9 @@ func _on_burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary) -
 
 func _on_poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary) -> void:
 	_record(&"poison", null, creature, &"", stacks, int(Constants.ElementType.POISON), {"result": result})
+
+func _on_storm_tick(creature: TCGCardInstance, stacks: int, result: Dictionary) -> void:
+	_record(&"storm", null, creature, &"", stacks, int(Constants.ElementType.STORM), {"result": result})
 
 func _on_sanguine_drain(creature: TCGCardInstance, stacks: int) -> void:
 	_record(&"sanguine", null, creature, &"", stacks, int(Constants.ElementType.SANGUINE), {})
