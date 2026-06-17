@@ -250,6 +250,29 @@ Units now **stop at that outer border** instead of clipping toward the centre wh
 building, dropping resources off, or building/repairing (`EIUnit._tick_attack` / `_tick_return` /
 `_tick_build` all stop at `interaction_radius()`).
 
+**Faction color — one model, painted per faction (`EIFactionPainter`).** A building's authored GLB is a
+**single asset shared by every faction**; `EIFactionPainter.paint(model, faction)` recolors it at load
+instead of shipping a hand-recolored GLB per guild. It overrides any surface whose **imported material
+name** maps to a color ROLE — `Main` / `Primary` / `Roof` → the faction's **primary** color
+(`EIFactionDef.fill_color`), `Secondary` / `Accent` / `Trim` / `Banner` → its **secondary** color
+(`EIFactionDef.secondary_color`) — with an albedo-tinted **duplicate** of the source material. The shared
+imported material is **never mutated** (Godot shares a PackedScene's sub-resources across instances, so an
+in-place edit would recolor every faction), and tints are **cached per (color + source material)** so a
+field of buildings reuses a handful of materials. Every other material (`Stone`, `Wood`, `Metal_Light`, …)
+is left exactly as authored. Matching is case-insensitive and strips Blender's `.001` / `.005` dedup
+suffixes. The building packs already carry a `Main` material on most structures (command center / barracks /
+outpost / house), which is the primary slot — so the old per-faction `MG_/GG_/BC_/SL_Outpost*.glb` files
+(which differed from `IL_Outpost` **only** by `Main`'s color) are now **redundant** (the IL/TF set recolors
+to every faction at runtime). Painting is applied wherever a building's art renders: **in-world**
+(`EIBuilding._apply_model_skin`), the **HUD build-button thumbnail** (`EIModelThumbnail.setup_building`),
+and the **Faction Editor 3D preview** (live as you drag the color pickers). The placement ghost keeps its
+own green/red **validity** tint (it intentionally overrides all surfaces). **Modding:** any building GLB —
+built-in or from a mod — is faction-painted for free as long as its recolorable materials follow the
+`Main` / `Secondary` naming convention. No script required; the convention IS the contract. The mapping
+itself is the data-driven `EIFactionPainter.ROLE_BY_NAME` table, so a new art set can teach the painter
+extra material names in one place. (Mirrors `PlayerAvatar._tint_cosmetics`' match-by-material-name recolor
+and `RockMeshBuilder`'s per-color material cache.)
+
 **Hovering / clicking a building counts ANYWHERE inside that border circle.** The hover and right-click
 picks (`_hover_pick` / `_pick_target` / `_pick_friendly_building`) used to test a fixed pixel radius from
 the building's projected centre, so the edges of large buildings (the command center especially) often
@@ -533,6 +556,10 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   `EIBuildingIcon`.
 - `EIBuildingIcon` (`scripts/ui/`) — procedural building/ship pictographs; now the **fallback** for the
   build buttons (when the GLB can't load) and the art for the dock's ship-summon menu.
+- `EIFactionPainter` (`scripts/`) — recolors a building's authored GLB to its faction's primary/secondary
+  colors at load by overriding any `Main`/`Secondary`-named material with a cached tinted duplicate, so one
+  saved model serves every faction (see Buildings → "Faction color"). A no-op for art without
+  convention-named materials, so it is safe to call on any model.
 - `EIProgressButton` (`scripts/ui/`) — a `Button` that paints a translucent progress overlay across
   itself from a progress callable; used for every timed action button (research, level-ups, production).
 - `EIAbilityCooldown` (`scripts/ui/`) — a full-rect, mouse-ignore overlay for a god-ability button: while
@@ -585,8 +612,10 @@ object; identity & cards leave them empty.
   button that imports a NEW picture off the OS file browser into `empire_icon/assets/thumbs/`. Clicking a
   thumbnail **selects** it; the right-pane **Apply profile image** commits it and **Clear profile image**
   removes it completely. The applied image shows on the HUD build button in place of the 3D thumbnail.
-- **Identity & Colors** — faction display name, an **Empire-Icon-local** fill/edge color (does NOT
-  touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF building-art set.
+- **Identity & Colors** — faction display name, **Empire-Icon-local** primary (`Main`) / secondary
+  (`Secondary`) / edge colors (does NOT touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF
+  building-art set. The primary/secondary pickers repaint the building art's matching material slots live
+  in the 3D preview (`EIFactionPainter`), so you see the recolor as you drag.
 - **Cards** (Units / Gear / God Abilities) — a read-only summary plus **Edit in Card Editor →**, which
   jumps to the host's **Card Editor tab** pre-focused on that card (`EditorTabHost.switch_to_card`); the
   Card Editor owns card save-to-core. (The legacy standalone path — `EIMainController.open_card_editor`
@@ -602,21 +631,30 @@ code defaults:
   `_default_ship_defs`), and **cache** the result (so edits are live and `building_def(id)` returns the
   same instance). `EILibrary.reload()` drops the caches after a save.
 - A new resource **`EIFactionDef`** (`empire_icon/types/ei_faction_def.gd`) holds per-faction identity:
-  display name, EI-local `fill_color`/`edge_color`, `art_code`, and per-building name / model / thumbnail
-  override dicts. `faction_def(faction)` loads `empire_icon/data/factions/<key>.tres` else a code default
-  seeded from the existing constants. `display_name_for` / `building_model_path` / `building_thumb_path`
-  consult these overrides first; `faction_fill_color` / `faction_edge_color` are the EI-local color
-  accessors every EI visual now calls (instead of `Constants` directly).
+  display name, EI-local `fill_color` (**primary**) / `secondary_color` / `edge_color`, `art_code`, and
+  per-building name / model / thumbnail override dicts. `faction_def(faction)` loads
+  `empire_icon/data/factions/<key>.tres` else a code default seeded from the existing constants
+  (`fill_color` from `GUILD_FILL_COLORS`, `secondary_color` from `GUILD_ALT_COLORS`, `edge_color` from
+  `GUILD_COLORS`). `display_name_for` / `building_model_path` / `building_thumb_path` consult these
+  overrides first; `faction_fill_color` / `faction_secondary_color` / `faction_edge_color` are the EI-local
+  color accessors every EI visual now calls (instead of `Constants` directly) — the first two feed
+  `EIFactionPainter`'s primary/secondary building recolor.
 - `EIBuildingDef` / `EIShipDef` gained optional `model_path` + `thumbnail_path` override fields.
 - "Save to Core" `ResourceSaver.save()`s the edited resource(s) (the building/ship def and/or the
   faction def) under `empire_icon/data/`, then `reload()`s. Missing data dirs fall back to the code
   defaults, so "delete `empire_icon/` and the rest still works" holds.
 
-> **Known follow-ups** (flagged honestly): unit *body* models are built by the shared, card-id-cached
-> `UnitModelFactory.build()` reading `Constants` directly, so an EI-local faction recolor shows on
-> buildings / perimeters / ghosts / HUD immediately but not on already-cached unit primitives (cache
-> invalidation is a small later add). Building base stats (cost/HP/…) are one shared def, so editing
-> them applies across all factions; only name/model/thumb/color are per-faction.
+> **Known follow-ups** (flagged honestly): **buildings** now recolor per faction from a single GLB via
+> `EIFactionPainter` (the `Main`/`Secondary` material slots), so an EI-local faction color shows on
+> building art / perimeters / ghosts / HUD immediately. **Units** are still the gap: unit *body* models are
+> built by the shared, card-id-cached `UnitModelFactory.build()` reading `Constants` directly, so an
+> EI-local recolor does not yet reach already-cached unit primitives — and humanoid unit GLBs keep their
+> authored materials. Routing humanoid unit models through `EIFactionPainter.paint()` after build (and
+> keying the `UnitModelFactory` cache by faction) is the natural next step, reusing the same helper.
+> **Secondary slot:** today's shipped building packs reliably carry only the `Main` (primary) material, so
+> the secondary color is a graceful no-op until art (or a mod) adds a `Secondary`/`Accent` material — the
+> system supports it now. Building base stats (cost/HP/…) are one shared def, so editing them applies
+> across all factions; only name/model/thumb/colors are per-faction.
 
 ## Not yet done / follow-ups
 

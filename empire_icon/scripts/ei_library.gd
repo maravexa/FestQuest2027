@@ -138,6 +138,7 @@ static func _default_faction_def(faction: int) -> EIFactionDef:
 	d.faction = faction
 	d.display_name = String(Constants.GUILD_DISPLAY_NAMES.get(faction, "Guild %d" % faction))
 	d.fill_color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55))
+	d.secondary_color = Constants.GUILD_ALT_COLORS.get(faction, Color(0.7, 0.7, 0.72))
 	d.edge_color = Constants.GUILD_COLORS.get(faction, Color(0.1, 0.1, 0.12))
 	d.art_code = _convention_art_code(faction)
 	d.building_names = {
@@ -169,6 +170,13 @@ static func faction_fill_color(faction: int) -> Color:
 static func faction_edge_color(faction: int) -> Color:
 	var fd: EIFactionDef = faction_def(faction)
 	return fd.edge_color if fd != null else Constants.GUILD_COLORS.get(faction, Color(0.1, 0.1, 0.12))
+
+## Empire-Icon-local SECONDARY/accent color for a faction (EIFactionDef override; defaults to the
+## game-wide Constants.GUILD_ALT_COLORS). Painted onto a building GLB's SECONDARY material slot by
+## EIFactionPainter, the companion to faction_fill_color (the PRIMARY slot).
+static func faction_secondary_color(faction: int) -> Color:
+	var fd: EIFactionDef = faction_def(faction)
+	return fd.secondary_color if fd != null else Constants.GUILD_ALT_COLORS.get(faction, Color(0.7, 0.7, 0.72))
 
 # Canonical lowercase key per guild, used for faction .tres filenames + thumbnail names.
 static func faction_key(faction: int) -> String:
@@ -536,6 +544,12 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 # model. Faction-prefixed art (command center / barracks / outpost / house→tent) comes in two guild
 # sets — IL (Imperial Legion / Mages Guild / Gourmet Guild) and TF (Trashfighters / Bards College /
 # Shadow Legion); the camp / dock / farm art is shared across factions (no prefix).
+#
+# FACTION COLOR is applied at LOAD by EIFactionPainter (not by shipping a recolored GLB per faction): it
+# repaints each model's `Main` (primary) / `Secondary` material slots to the faction's colors, so the two
+# IL/TF sets above cover all six guilds and any building with a `Main` material (incl. the shared farm)
+# becomes faction-colored automatically. The per-faction MG_/GG_/BC_/SL_Outpost*.glb files are therefore
+# redundant (the convention path emits only IL_/TF_, which the painter recolors) and can be removed later.
 
 const ASSET_BASE: String = "res://empire_icon/assets/"
 
