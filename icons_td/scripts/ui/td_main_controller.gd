@@ -244,6 +244,7 @@ func _show_mods() -> void:
 		"TOWER ROSTER",
 		season_filter)
 	mods.game_context = DevCheats.Game.ICONS_TD
+	mods.game_id = &"icons_td"
 	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)

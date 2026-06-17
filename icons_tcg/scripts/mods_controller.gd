@@ -122,6 +122,10 @@ func _build_ui() -> void:
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
 	_mod_list.add_child(dev_btn)
 
+	# Content packs targeting Icons & Minions, listed under DEV TOOLS as read-only "LOADED" rows
+	# (the bundled example pack + any user-installed mods for this game).
+	var mod_buttons: Array[Button] = _build_mod_rows()
+
 	var back_btn: Button = _make_button("BACK")
 	# BACK reads as the leave action: grey fill, red border + text. Pinned BELOW the scroll so it
 	# never scrolls away, but shares the same fixed height as the mod buttons.
@@ -139,12 +143,14 @@ func _build_ui() -> void:
 	# wrong: they grew the font past a line-height fit, which froze the screen. Toggle buttons render
 	# their own text too (their ON/OFF badge is a separate right-edge overlay that never feeds the fit),
 	# so they size in lockstep with the plain buttons.
-	_sized_buttons = [dev_btn, back_btn]
+	_sized_buttons = [dev_btn]
+	_sized_buttons.append_array(mod_buttons)
+	_sized_buttons.append(back_btn)
 	resized.connect(_apply_button_heights)
 	_apply_button_heights.call_deferred()
 
 	MenuStyle.normalize_button_fonts(
-		[dev_btn, back_btn], 120, 16, 0.85)
+		_sized_buttons, 120, 16, 0.85)
 	# Match the ON/OFF badge to the button's own label size, widening the reserved right-edge strip
 	# to fit. Connected AFTER normalize so the button's font is set first and the badge reads the fresh
 	# size on every resize.
@@ -160,6 +166,24 @@ func _build_ui() -> void:
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
+
+## Builds one read-only "LOADED" row per Icons & Minions content pack, added to the mod list under the
+## DEV TOOLS toggle. Returns the row buttons so they share the responsive sizing + font normalization.
+func _build_mod_rows() -> Array[Button]:
+	var out: Array[Button] = []
+	for mod: Dictionary in ModLoader.get_mods_for_game(&"icons_and_minions"):
+		var row: Array = _make_toggle_button(str(mod.get("name", mod.get("mod_id", "Mod"))))
+		var btn: Button = row[0]
+		var indicator: Label = row[1]
+		btn.disabled = true
+		indicator.text = "LOADED"
+		indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR)
+		_mod_list.add_child(btn)
+		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
+		_sync_indicator_font.call_deferred(btn, indicator)
+		out.append(btn)
+	return out
+
 
 ## Updates the DEV TOOLS toggle's ON/OFF indicator to the current combined DevTools state
 ## (on only when all three developer tools are enabled).

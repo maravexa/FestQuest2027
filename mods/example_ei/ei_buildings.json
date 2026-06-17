@@ -1,0 +1,13 @@
+[
+	{
+		"id": "example_spire",
+		"display_name": "Example Spire",
+		"cost": {"WOOD": 120, "STONE": 80},
+		"build_cost": 30.0,
+		"footprint": 1.8,
+		"hp": 500,
+		"model_shape": 1,
+		"model_height": 4.0,
+		"max_level": 2
+	}
+]

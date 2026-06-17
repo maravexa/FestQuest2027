@@ -38,6 +38,10 @@ var _roster_configured: bool = false
 ## filters cheats per game (see DevCheats). Set by the host before add_child(); defaults to I&M.
 var game_context: int = DevCheats.Game.ICONS_MINIONS
 
+## Stable id of the host mini-game (e.g. &"icons_td"). Set by the host before add_child(); used to
+## list only the content packs targeting this game under the DEV TOOLS toggle.
+var game_id: StringName = &""
+
 ## Configures the top bar (SHOP / DECK) for the host mini-game's roster. Call before add_child().
 func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
 	_roster_get = get_cb
@@ -107,16 +111,22 @@ func _build_ui() -> void:
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
 	_mod_list.add_child(dev_btn)
 
+	# Content packs targeting this mini-game, listed under DEV TOOLS as read-only "LOADED" rows
+	# (the bundled example pack + any user-installed mods for this game).
+	var mod_buttons: Array[Button] = _build_mod_rows()
+
 	var back_btn: Button = _make_button("BACK")
 	MenuStyle.style_back_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	column.add_child(back_btn)
 
-	_sized_buttons = [dev_btn, back_btn]
+	_sized_buttons = [dev_btn]
+	_sized_buttons.append_array(mod_buttons)
+	_sized_buttons.append(back_btn)
 	resized.connect(_apply_button_heights)
 	_apply_button_heights.call_deferred()
 
-	MenuStyle.normalize_button_fonts([dev_btn, back_btn], 120, 16, 0.85)
+	MenuStyle.normalize_button_fonts(_sized_buttons, 120, 16, 0.85)
 	dev_btn.resized.connect(func() -> void: _sync_indicator_font(dev_btn, _dev_tools_indicator))
 	_sync_indicator_font.call_deferred(dev_btn, _dev_tools_indicator)
 
@@ -130,6 +140,24 @@ func _build_ui() -> void:
 		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons)
 	bar.game_context = game_context
 	add_child(bar)
+
+
+## Builds one read-only "LOADED" row per content pack targeting this screen's mini-game, added to the
+## mod list under the DEV TOOLS toggle. Returns the row buttons so they share the responsive sizing.
+func _build_mod_rows() -> Array[Button]:
+	var out: Array[Button] = []
+	for mod: Dictionary in ModLoader.get_mods_for_game(game_id):
+		var row: Array = _make_toggle_button(str(mod.get("name", mod.get("mod_id", "Mod"))))
+		var btn: Button = row[0]
+		var indicator: Label = row[1]
+		btn.disabled = true
+		indicator.text = "LOADED"
+		indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR)
+		_mod_list.add_child(btn)
+		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
+		_sync_indicator_font.call_deferred(btn, indicator)
+		out.append(btn)
+	return out
 
 
 func _refresh_states() -> void:

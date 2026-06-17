@@ -1,0 +1,23 @@
+[
+	{
+		"id": "festival_sprite",
+		"name": "Festival Sprite",
+		"rarity": "COMMON",
+		"card_class": "MINION",
+		"guild": "BARDS_COLLEGE",
+		"default_life_state": "LIVING",
+		"base_health": 4,
+		"base_damage": 2,
+		"base_shield": 1,
+		"base_speed": 3,
+		"subclass": "Spark",
+		"flavor_text": "A primitive stub minion shipped to test the mod pipeline end to end.",
+		"attack_ability": {
+			"name": "Spark Jab",
+			"description": "A light physical poke.",
+			"attack_type": "MELEE",
+			"element": "PHYSICAL",
+			"damage_modifier": 0
+		}
+	}
+]

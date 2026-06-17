@@ -1,0 +1,13 @@
+[
+	{
+		"id": "sentry_garb",
+		"display_name": "Sentry Garb (Example)",
+		"description": "An example outfit reusing the shipped ranger parts as primitive stubs.",
+		"slot": 3,
+		"parts": [
+			"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Body.gltf",
+			"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Arms.gltf"
+		],
+		"hides": ["Torso", "Arms"]
+	}
+]

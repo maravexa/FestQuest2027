@@ -49,12 +49,76 @@ static func _ensure_loaded() -> void:
 	_faction_cache = _load_faction_defs()
 
 ## Drop the caches and re-load (call after the Faction Editor saves a .tres so changes go live).
+## Mod-contributed defs are kept (they live in their own lists, owned by ModLoader).
 static func reload() -> void:
 	_data_loaded = false
 	_buildings_cache = []
 	_ships_cache = []
 	_faction_cache = {}
 	_ensure_loaded()
+
+# ---------------------------------------------------------------------------
+# Mod-contributed defs (ModLoader-driven; res://mods/ + user://mods/)
+# ---------------------------------------------------------------------------
+# A mod ships ei_buildings.json / ei_ships.json / ei_factions.json; ModLoader converts each entry to
+# the matching Resource and registers it here. New buildings/ships append after the code defaults;
+# a faction entry overrides one of the six guilds' identity. All are dropped as a group when the mod
+# is disabled. Provenance maps let browsers/editors group by mod pack.
+
+static var _mod_buildings: Array[EIBuildingDef] = []
+static var _mod_ships: Array[EIShipDef] = []
+static var _mod_factions: Dictionary = {}        # faction int -> EIFactionDef
+static var _mod_building_owner: Dictionary = {}  # building id(StringName) -> mod_id(String)
+static var _mod_ship_owner: Dictionary = {}       # ship id(StringName) -> mod_id(String)
+static var _mod_faction_owner: Dictionary = {}    # faction int -> mod_id(String)
+
+static func register_mod_building(def: EIBuildingDef, mod_id: String) -> void:
+	if def == null:
+		return
+	_mod_buildings = _mod_buildings.filter(func(b: EIBuildingDef) -> bool: return b.id != def.id)
+	_mod_buildings.append(def)
+	_mod_building_owner[def.id] = mod_id
+
+static func register_mod_ship(def: EIShipDef, mod_id: String) -> void:
+	if def == null:
+		return
+	_mod_ships = _mod_ships.filter(func(s: EIShipDef) -> bool: return s.id != def.id)
+	_mod_ships.append(def)
+	_mod_ship_owner[def.id] = mod_id
+
+static func register_mod_faction(def: EIFactionDef, mod_id: String) -> void:
+	if def == null:
+		return
+	_mod_factions[def.faction] = def
+	_mod_faction_owner[def.faction] = mod_id
+
+## Drops every def contributed by `mod_id` (ModLoader.disable_mod / unregister_mod).
+static func unregister_mod(mod_id: String) -> void:
+	var kept_b: Array[EIBuildingDef] = []
+	for b: EIBuildingDef in _mod_buildings:
+		if String(_mod_building_owner.get(b.id, "")) == mod_id:
+			_mod_building_owner.erase(b.id)
+		else:
+			kept_b.append(b)
+	_mod_buildings = kept_b
+	var kept_s: Array[EIShipDef] = []
+	for s: EIShipDef in _mod_ships:
+		if String(_mod_ship_owner.get(s.id, "")) == mod_id:
+			_mod_ship_owner.erase(s.id)
+		else:
+			kept_s.append(s)
+	_mod_ships = kept_s
+	for faction: int in _mod_faction_owner.keys().duplicate():
+		if String(_mod_faction_owner.get(faction, "")) == mod_id:
+			_mod_faction_owner.erase(faction)
+			_mod_factions.erase(faction)
+
+## The mod that contributed a building / ship, or "" for a code-default / authored def.
+static func mod_id_for_building(id: StringName) -> String:
+	return String(_mod_building_owner.get(id, ""))
+
+static func mod_id_for_ship(id: StringName) -> String:
+	return String(_mod_ship_owner.get(id, ""))
 
 ## For each code-default building, prefer an authored override .tres when present, THEN append any
 ## authored building whose id isn't a code default (so a modder can ADD a new building purely by data).
@@ -151,8 +215,11 @@ static func _default_faction_def(faction: int) -> EIFactionDef:
 	return d
 
 ## The EIFactionDef for a guild (cached; falls back to a fresh code default for a non-S25 faction).
+## A mod-contributed faction override wins over the authored/code default.
 static func faction_def(faction: int) -> EIFactionDef:
 	_ensure_loaded()
+	if _mod_factions.has(faction):
+		return _mod_factions[faction]
 	if _faction_cache.has(faction):
 		return _faction_cache[faction]
 	var d: EIFactionDef = _default_faction_def(faction)
@@ -382,10 +449,14 @@ const OUTPOST_NAMES: Dictionary = {
 	Constants.GuildFaction.SHADOW_LEGION:   "Pirate Outpost",
 }
 
-## The active building definitions (authored overrides merged over the code defaults, cached).
+## The active building definitions (authored overrides merged over the code defaults, cached),
+## followed by any mod-contributed buildings (ModLoader, from res://mods/ + user://mods/).
 static func building_defs() -> Array[EIBuildingDef]:
 	_ensure_loaded()
-	return _buildings_cache
+	var out: Array[EIBuildingDef] = []
+	out.append_array(_buildings_cache)
+	out.append_array(_mod_buildings)
+	return out
 
 ## The code-defined default building definitions (the bootstrap source of truth; an authored
 ## empire_icon/data/buildings/<id>.tres overrides one of these — see _load_building_defs).
@@ -666,10 +737,14 @@ static func load_image_texture(path: String) -> Texture2D:
 # ship 17. The light boat alone can fish (fill to 15 food at 0.5/sec, then deposit at a dock). The
 # dock gates these three by level (see ship_unlock_level): a level-1 dock builds only the light boat.
 
-## The active ship definitions (authored overrides merged over the code defaults, cached).
+## The active ship definitions (authored overrides merged over the code defaults, cached),
+## followed by any mod-contributed ships (ModLoader, from res://mods/ + user://mods/).
 static func ship_defs() -> Array[EIShipDef]:
 	_ensure_loaded()
-	return _ships_cache
+	var out: Array[EIShipDef] = []
+	out.append_array(_ships_cache)
+	out.append_array(_mod_ships)
+	return out
 
 ## The code-defined default ship definitions (an authored empire_icon/data/ships/<id>.tres overrides
 ## one of these — see _load_ship_defs).

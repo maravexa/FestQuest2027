@@ -1,0 +1,10 @@
+[
+	{
+		"id": "ei_warlord",
+		"display_name": "Empire Warlord (Example)",
+		"description": "A primitive example character preset over the universal hero base rig.",
+		"base_id": "hero",
+		"cosmetics": {},
+		"loadout": {}
+	}
+]

@@ -1,0 +1,20 @@
+[
+	{
+		"id": "demo_gauntlet",
+		"display_name": "Demo Gauntlet (Example)",
+		"tier": "COMMON",
+		"cols": 10,
+		"rows": 7,
+		"base_hp": 20,
+		"start_essence": 10,
+		"path": [
+			[0, 3], [1, 3], [2, 3], [3, 3], [4, 3],
+			[5, 3], [6, 3], [7, 3], [8, 3], [9, 3]
+		],
+		"waves": [
+			{"rarity": "COMMON", "count": 6, "hp_mult": 1.0, "interval": 1.0, "reward": 3},
+			{"rarity": "COMMON", "count": 8, "hp_mult": 1.15, "interval": 0.9, "reward": 4},
+			{"rarity": "ODD", "count": 1, "hp_mult": 2.5, "interval": 1.0, "boss": true, "reward": 6}
+		]
+	}
+]

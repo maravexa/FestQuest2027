@@ -1,0 +1,23 @@
+[
+	{
+		"id": "watchtower_sentinel",
+		"name": "Watchtower Sentinel",
+		"rarity": "RARE",
+		"card_class": "ICON",
+		"guild": "IMPERIAL_LEGION",
+		"default_life_state": "LIVING",
+		"base_health": 12,
+		"base_damage": 5,
+		"base_shield": 3,
+		"base_speed": 2,
+		"subclass": "Sentinel",
+		"flavor_text": "A primitive stub Icon for testing the IconsTD tower pipeline.",
+		"attack_ability": {
+			"name": "Bolt Volley",
+			"description": "A ranged physical bolt.",
+			"attack_type": "RANGED",
+			"element": "PHYSICAL",
+			"damage_modifier": 0
+		}
+	}
+]

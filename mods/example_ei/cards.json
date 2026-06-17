@@ -1,0 +1,23 @@
+[
+	{
+		"id": "arcane_bastion",
+		"name": "Arcane Bastion",
+		"rarity": "EXOTIC",
+		"card_class": "ICON",
+		"guild": "MAGES_GUILD",
+		"default_life_state": "LIVING",
+		"base_health": 16,
+		"base_damage": 6,
+		"base_shield": 4,
+		"base_speed": 2,
+		"subclass": "Bastion",
+		"flavor_text": "A primitive stub Icon for testing the Empire Icon hero pipeline.",
+		"attack_ability": {
+			"name": "Arcane Bolt",
+			"description": "A spell-range magic bolt.",
+			"attack_type": "SPELL",
+			"element": "MAGIC",
+			"damage_modifier": 0
+		}
+	}
+]

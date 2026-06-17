@@ -1,0 +1,7 @@
+{
+	"mod_id": "example_td",
+	"name": "Example Pack — IconsTD",
+	"author": "FestQuest Team",
+	"version": "1.0.0",
+	"games": ["icons_td"]
+}

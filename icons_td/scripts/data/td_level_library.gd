@@ -40,10 +40,14 @@ const DATA_MAPS: String = "res://icons_td/data/maps/"
 static var _cache: Array[TDMapDef] = []
 static var _loaded: bool = false
 
-## Returns every campaign level (as TDMapDef) in display/gating order (authored .tres wins per id).
+## Returns every campaign level (as TDMapDef) in display/gating order (authored .tres wins per id),
+## followed by any mod-contributed levels (ModLoader, from res://mods/ + user://mods/).
 static func get_levels() -> Array[TDMapDef]:
 	_ensure_loaded()
-	return _cache
+	var out: Array[TDMapDef] = []
+	out.append_array(_cache)
+	out.append_array(_mod_levels)
+	return out
 
 ## Returns one level by id as a TDMapDef, or null if unknown.
 static func get_level(level_id: StringName) -> TDMapDef:
@@ -80,10 +84,43 @@ static func _ensure_loaded() -> void:
 		_cache.append(_level_to_def(d))
 
 ## Drop the cache and re-load (call after the Map Editor saves a .tres so changes go live).
+## Mod-contributed levels are kept (they live in their own list, owned by ModLoader).
 static func reload() -> void:
 	_loaded = false
 	_cache = []
 	_ensure_loaded()
+
+# ---------------------------------------------------------------------------
+# Mod-contributed levels (ModLoader-driven; res://mods/ + user://mods/)
+# ---------------------------------------------------------------------------
+# A mod ships td_levels.json; ModLoader converts each entry to a TDMapDef (id prefixed
+# "mod_<mod_id>_") and registers it here. These append after the campaign levels and are dropped as a
+# group when their mod is disabled/unregistered. The provenance map lets browsers group by mod pack.
+
+static var _mod_levels: Array[TDMapDef] = []
+static var _mod_owner: Dictionary = {}  # level_id(StringName) -> mod_id(String)
+
+## Registers (or refreshes) one mod-contributed level. Re-loading a mod replaces its prior entry.
+static func register_mod_level(def: TDMapDef, mod_id: String) -> void:
+	if def == null:
+		return
+	_mod_levels = _mod_levels.filter(func(l: TDMapDef) -> bool: return l.id != def.id)
+	_mod_levels.append(def)
+	_mod_owner[def.id] = mod_id
+
+## Drops every level contributed by `mod_id` (ModLoader.disable_mod / unregister_mod).
+static func unregister_mod(mod_id: String) -> void:
+	var kept: Array[TDMapDef] = []
+	for lvl: TDMapDef in _mod_levels:
+		if String(_mod_owner.get(lvl.id, "")) == mod_id:
+			_mod_owner.erase(lvl.id)
+		else:
+			kept.append(lvl)
+	_mod_levels = kept
+
+## The mod that contributed `level_id`, or "" for a built-in / authored level.
+static func mod_id_for(level_id: StringName) -> String:
+	return String(_mod_owner.get(level_id, ""))
 
 ## res:// path the editor saves a map override to / the loader reads from.
 static func map_def_path(level_id: StringName) -> String:

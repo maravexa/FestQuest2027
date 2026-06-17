@@ -5,6 +5,11 @@ extends Node
 const MODS_DIR := "user://mods/"
 const DISABLED_DIR := "user://mods/_disabled/"
 
+## Read-only mods bundled in the project (the shipped example/starter packs). Scanned alongside
+## user://mods/ so the modding pipeline can be tested end-to-end without a manual install. These can
+## never be disabled (res:// is read-only); they always load and are flagged builtin in get_loaded_mods.
+const RES_MODS_DIR := "res://mods/"
+
 ## Mod id of the Card Editor's custom-card collection. Custom cards are per-profile:
 ## they live under the active profile directory (ProfileMgr.get_custom_cards_dir())
 ## rather than user://mods/, so each account has its own custom cards.
@@ -68,6 +73,12 @@ const ATTACK_TYPE_MAP := {
 	"SPELL": Constants.AttackType.SPELL,
 }
 
+## Empire Icon resource kinds (mirrors EILibrary.ResourceKind) for parsing string-keyed cost dicts in
+## ei_buildings.json / ei_ships.json. A cost may use either the name ("WOOD") or the int id ("1").
+const EI_RESOURCE_MAP := {
+	"FOOD": 0, "WOOD": 1, "STONE": 2, "METAL": 3,
+}
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -89,28 +100,33 @@ func load_all_mods() -> void:
 	_loaded_mods.clear()
 	_mod_textures.clear()
 
-	var dir := DirAccess.open(MODS_DIR)
-	if dir == null:
-		push_warning("ModLoader: Cannot open mods directory")
-		return
-
-	dir.list_dir_begin()
-	var folder_name := dir.get_next()
-	while folder_name != "":
-		# _custom_cards is per-profile now and loaded from the profile dir below, never
-		# from the shared user://mods/ tree.
-		if dir.current_is_dir() and folder_name != "_disabled" \
-				and folder_name != CUSTOM_MOD_ID and not folder_name.begins_with("."):
-			var mod_path := MODS_DIR + folder_name + "/"
-			_load_mod(mod_path, folder_name)
-		folder_name = dir.get_next()
-	dir.list_dir_end()
+	# Bundled example/starter packs shipped in the repo (read-only), then user-installed mods.
+	_scan_mods_dir(RES_MODS_DIR, true)
+	_scan_mods_dir(MODS_DIR, false)
 
 	# Load the active profile's Card Editor custom cards (if any).
 	reload_profile_custom_cards()
 
 	push_warning("ModLoader: Loaded %d mods" % _loaded_mods.size())
 	mods_loaded.emit()
+
+
+## Scans one mods root (res:// or user://) for mod folders and loads each. A missing directory is a
+## no-op (res://mods/ may be absent, user://mods/ is created at startup). `builtin` flags packs shipped
+## in the repo so they're never moved/disabled (res:// is read-only).
+func _scan_mods_dir(base: String, builtin: bool) -> void:
+	var dir := DirAccess.open(base)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var folder_name := dir.get_next()
+	while folder_name != "":
+		# _custom_cards is per-profile and loaded from the profile dir, never from a shared mods tree.
+		if dir.current_is_dir() and folder_name != "_disabled" \
+				and folder_name != CUSTOM_MOD_ID and not folder_name.begins_with("."):
+			_load_mod(base + folder_name + "/", folder_name, builtin)
+		folder_name = dir.get_next()
+	dir.list_dir_end()
 
 
 ## Reloads the active profile's custom-card mod from ProfileMgr.get_custom_cards_dir().
@@ -129,7 +145,7 @@ func reload_profile_custom_cards() -> void:
 # Load a single mod
 # ---------------------------------------------------------------------------
 
-func _load_mod(mod_path: String, folder_name: String) -> void:
+func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> void:
 	var manifest_path := mod_path + "mod.json"
 	if not FileAccess.file_exists(manifest_path):
 		mod_error.emit(folder_name, "Missing mod.json")
@@ -162,28 +178,52 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 	# Load outfits (custom skinned clothing — sets of glTF parts worn on the base rig)
 	var outfit_count := _load_mod_outfits(mod_path, mod_id)
 
+	# Load game-specific content (IconsTD maps; Empire Icon buildings / ships / faction overrides).
+	# These register with the respective layer libraries, tagged by mod_id so they can be grouped and
+	# dropped cleanly. A mod only ships the files for the mini-game(s) it targets.
+	var td_level_count := _load_mod_td_levels(mod_path, mod_id)
+	var ei_building_count := _load_mod_ei_buildings(mod_path, mod_id)
+	var ei_ship_count := _load_mod_ei_ships(mod_path, mod_id)
+	var ei_faction_count := _load_mod_ei_factions(mod_path, mod_id)
+
 	# Load art
 	var art_path := mod_path + "art/"
 	if DirAccess.dir_exists_absolute(art_path):
 		_load_mod_art(art_path, mod_id)
+
+	# Which mini-game(s) this pack targets (empty/absent = applies to all). Used by each game's Mods
+	# screen to list only its own packs under the DEV TOOLS toggle.
+	var games: Array[String] = []
+	for g: Variant in manifest.get("games", []):
+		games.append(String(g))
 
 	_loaded_mods.append({
 		"mod_id": mod_id,
 		"name": manifest.get("name", mod_id),
 		"author": manifest.get("author", "Unknown"),
 		"version": manifest.get("version", "0.0.1"),
+		"games": games,
+		"builtin": builtin,
 		"card_count": card_count,
 		"character_count": character_count,
 		"outfit_count": outfit_count,
+		"td_level_count": td_level_count,
+		"ei_building_count": ei_building_count,
+		"ei_ship_count": ei_ship_count,
+		"ei_faction_count": ei_faction_count,
 		"path": mod_path,
 	})
 
-	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits)" % [
+	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits, %d td-levels, %d ei-buildings, %d ei-ships, %d ei-factions)" % [
 		manifest.get("name", mod_id),
 		manifest.get("author", "Unknown"),
 		card_count,
 		character_count,
 		outfit_count,
+		td_level_count,
+		ei_building_count,
+		ei_ship_count,
+		ei_faction_count,
 	])
 
 	# Load mod hook if present — runs after primary content is confirmed valid.
@@ -274,6 +314,221 @@ func _load_mod_outfits(mod_path: String, mod_id: String) -> int:
 			OutfitRegistry.register_mod_outfit(def)
 			count += 1
 	return count
+
+# ---------------------------------------------------------------------------
+# Game-specific content loading (IconsTD maps; Empire Icon buildings / ships / factions)
+# ---------------------------------------------------------------------------
+
+## Loads td_levels.json (array of TDMapDef JSON) and registers each with TDLevelLibrary. Returns the
+## count registered. The level id is prefixed "mod_<mod_id>_" so packs never collide with the campaign.
+func _load_mod_td_levels(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "td_levels.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_td_level(entry, mod_id)
+		if def != null:
+			TDLevelLibrary.register_mod_level(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads ei_buildings.json (array of EIBuildingDef JSON) and registers each with EILibrary.
+func _load_mod_ei_buildings(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "ei_buildings.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_ei_building(entry, mod_id)
+		if def != null:
+			EILibrary.register_mod_building(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads ei_ships.json (array of EIShipDef JSON) and registers each with EILibrary.
+func _load_mod_ei_ships(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "ei_ships.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_ei_ship(entry, mod_id)
+		if def != null:
+			EILibrary.register_mod_ship(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads ei_factions.json (array of EIFactionDef JSON) and registers each with EILibrary. A faction
+## entry OVERRIDES one of the six S25 guilds' identity (colors, names) — it does not add a new guild.
+func _load_mod_ei_factions(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "ei_factions.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_ei_faction(entry, mod_id)
+		if def != null:
+			EILibrary.register_mod_faction(def, mod_id)
+			count += 1
+	return count
+
+
+## Rarity tier from a JSON value that may be a name ("COMMON") or an int (0-3).
+func _rarity_from_json(value: Variant) -> int:
+	if value is String:
+		return RARITY_MAP.get(value, Constants.Rarity.COMMON)
+	return int(value)
+
+
+## Resource-kind int from a JSON cost key, which may be a name ("WOOD") or an int string ("1").
+func _ei_resource_kind(key: Variant) -> int:
+	var s := String(key)
+	if EI_RESOURCE_MAP.has(s):
+		return int(EI_RESOURCE_MAP[s])
+	return int(s) if s.is_valid_int() else 0
+
+
+## Parses a JSON cost dict ({"WOOD": 100, "STONE": 50} or {"1": 100}) to {ResourceKind int → amount}.
+func _ei_cost_from_json(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if raw is Dictionary:
+		for k: Variant in raw:
+			out[_ei_resource_kind(k)] = int(raw[k])
+	return out
+
+
+func _convert_td_level(data: Dictionary, mod_id: String) -> TDMapDef:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: TD level missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := TDMapDef.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.tier = _rarity_from_json(data.get("tier", "COMMON"))
+	def.cols = int(data.get("cols", 14))
+	def.rows = int(data.get("rows", 9))
+
+	var path: Array[Vector2i] = []
+	for cell: Variant in data.get("path", []):
+		if cell is Array and cell.size() >= 2:
+			path.append(Vector2i(int(cell[0]), int(cell[1])))
+	def.path = path
+
+	def.base_hp = int(data.get("base_hp", 20))
+	def.start_essence = int(data.get("start_essence", 10))
+
+	var waves: Array[Dictionary] = []
+	for w: Variant in data.get("waves", []):
+		if not (w is Dictionary):
+			continue
+		var wave: Dictionary = {
+			"rarity": _rarity_from_json(w.get("rarity", "COMMON")),
+			"count": int(w.get("count", 1)),
+			"hp_mult": float(w.get("hp_mult", 1.0)),
+			"interval": float(w.get("interval", 1.0)),
+		}
+		if w.has("boss"):
+			wave["boss"] = bool(w["boss"])
+		if w.has("reward"):
+			wave["reward"] = int(w["reward"])
+		waves.append(wave)
+	def.waves = waves
+	return def
+
+
+func _convert_ei_building(data: Dictionary, mod_id: String) -> EIBuildingDef:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: EI building missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := EIBuildingDef.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.cost = _ei_cost_from_json(data.get("cost", {}))
+	def.build_cost = float(data.get("build_cost", 20.0))
+	def.footprint = float(data.get("footprint", 2.0))
+	def.hp = int(data.get("hp", 400))
+	def.model_shape = int(data.get("model_shape", 2))
+	def.model_height = float(data.get("model_height", 0.0))
+	def.pop_provided = int(data.get("pop_provided", 0))
+	def.max_level = int(data.get("max_level", 1))
+	return def
+
+
+func _convert_ei_ship(data: Dictionary, mod_id: String) -> EIShipDef:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: EI ship missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := EIShipDef.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.cost = _ei_cost_from_json(data.get("cost", {}))
+	def.build_time = float(data.get("build_time", 12.0))
+	def.pop_cost = int(data.get("pop_cost", 2))
+	def.hp = int(data.get("hp", 200))
+	def.garrison_capacity = int(data.get("garrison_capacity", 3))
+	def.attack_range = float(data.get("attack_range", 11.0))
+	def.projectile_damage = int(data.get("projectile_damage", 8))
+	def.fire_window = float(data.get("fire_window", 2.0))
+	def.move_speed = float(data.get("move_speed", 5.0))
+	def.model_shape = int(data.get("model_shape", 2))
+	def.model_height = float(data.get("model_height", 0.7))
+	def.model_radius = float(data.get("model_radius", 0.9))
+	def.length_scale = float(data.get("length_scale", 1.7))
+	return def
+
+
+func _convert_ei_faction(data: Dictionary, mod_id: String) -> EIFactionDef:
+	var def := EIFactionDef.new()
+	var raw_faction: Variant = data.get("faction", "")
+	if raw_faction is String:
+		def.faction = GUILD_MAP.get(raw_faction, Constants.GuildFaction.IMPERIAL_LEGION)
+	else:
+		def.faction = int(raw_faction)
+	def.display_name = str(data.get("display_name", ""))
+	def.fill_color = _color_from_json(data.get("fill_color", null), Color(0.5, 0.5, 0.55))
+	def.secondary_color = _color_from_json(data.get("secondary_color", null), Color(0.7, 0.7, 0.72))
+	def.edge_color = _color_from_json(data.get("edge_color", null), Color(0.1, 0.1, 0.12))
+	def.art_code = str(data.get("art_code", "IL"))
+	if data.get("building_names", null) is Dictionary:
+		def.building_names = (data["building_names"] as Dictionary).duplicate()
+	return def
+
+
+## A Color from a JSON value: a hex string ("#RRGGBB"), an [r,g,b(,a)] array (0-1), or `fallback`.
+func _color_from_json(value: Variant, fallback: Color) -> Color:
+	if value is String and value != "":
+		return Color(value)
+	if value is Array and value.size() >= 3:
+		var a: float = float(value[3]) if value.size() >= 4 else 1.0
+		return Color(float(value[0]), float(value[1]), float(value[2]), a)
+	return fallback
 
 # ---------------------------------------------------------------------------
 # Card conversion
@@ -419,12 +674,18 @@ func disable_mod(mod_id: String) -> void:
 	var mod: Variant = _get_mod_by_id(mod_id)
 	if mod == null:
 		return
+	# Bundled (res://) packs are read-only and always present — they can't be moved to _disabled/.
+	if bool(mod.get("builtin", false)):
+		push_warning("ModLoader: '%s' is a bundled pack and cannot be disabled" % mod_id)
+		return
 	var source: String = mod.path
 	var dest := DISABLED_DIR + mod_id + "/"
 	DirAccess.rename_absolute(source, dest)
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
+	TDLevelLibrary.unregister_mod(mod_id)
+	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
@@ -441,6 +702,8 @@ func unregister_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
+	TDLevelLibrary.unregister_mod(mod_id)
+	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
@@ -468,6 +731,19 @@ func _remove_mod_textures(mod_id: String) -> void:
 
 func get_loaded_mods() -> Array[Dictionary]:
 	return _loaded_mods
+
+
+## The loaded mods that target `game_id` (its mod.json "games" list contains it, or is empty = all),
+## excluding the per-profile custom-cards pseudo-mod. Backs each mini-game's Mods screen list.
+func get_mods_for_game(game_id: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for mod: Dictionary in _loaded_mods:
+		if str(mod.get("mod_id", "")) == CUSTOM_MOD_ID:
+			continue
+		var games: Array = mod.get("games", [])
+		if games.is_empty() or games.has(String(game_id)):
+			out.append(mod)
+	return out
 
 # ---------------------------------------------------------------------------
 # JSON file reader utility
