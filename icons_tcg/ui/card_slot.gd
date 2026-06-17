@@ -34,13 +34,16 @@ const EMPTY_BG := Color(0.133, 0.133, 0.133, 0.35)
 const EMPTY_BORDER := Color(0.2, 0.2, 0.2, 0.3)
 const STUN_OVERLAY := Color(0.2, 0.2, 0.2, 0.5)
 const FROZEN_COLOR := Color("#44DDFF")
-const CARD_ASPECT_RATIO := 5.0 / 7.0  # width / height (standard playing card)
+# Card frame aspect ratios (width / height) fed to the frame's AspectRatioContainer.
+# ATTACK is a portrait card (taller than wide); DEFENSE is the same card laid on its side.
+const PORTRAIT_RATIO := 5.0 / 7.0   # ATTACK stance (tall)
+const LANDSCAPE_RATIO := 7.0 / 5.0  # DEFENSE stance (wide)
 
 # ---------------------------------------------------------------------------
 # UI references — card frame (aspect-ratio card rectangle inside square slot)
 # ---------------------------------------------------------------------------
 
-var _center_container: CenterContainer = null
+var _frame_arc: AspectRatioContainer = null
 var _card_frame: PanelContainer = null
 var _card_frame_style: StyleBoxFlat = null
 
@@ -108,12 +111,8 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
-	# Re-fit the card frame whenever the slot's own geometry changes. The board re-squares the
-	# slots (rewriting custom_minimum_size.y) on every relayout/window resize, but the card
-	# frame is otherwise only re-sized when a card's display signature changes — so on a pure
-	# resize the frame keeps its stale size and drifts off-center inside its square until the
-	# next change. Reacting to `resized` keeps the frame matched to the slot at all times.
-	resized.connect(_on_slot_resized)
+	# The card frame is sized by its AspectRatioContainer (_frame_arc), which re-fits it to the
+	# slot's current square automatically on every layout pass — no manual re-fit on resize needed.
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
@@ -134,45 +133,12 @@ func _update_font_sizes() -> void:
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 
 
-func _update_card_frame_for_stance(stance: Constants.Stance) -> void:
-	if _card_frame == null:
+## Sets the card frame's aspect ratio for a stance. The frame's AspectRatioContainer then fits it
+## to the slot's current square automatically — no imperative width/height math, no stale geometry.
+func _apply_stance_ratio(stance: Constants.Stance) -> void:
+	if _frame_arc == null:
 		return
-	# Use custom_minimum_size.y — set once by _enforce_slot_squares() and stable across layout passes.
-	# Avoids reading the stale size that can occur during a mid-layout refresh (e.g. after damage).
-	var slot_size: float = custom_minimum_size.y
-	if slot_size <= 0.0:
-		slot_size = size.x  # fallback for the very first frame before squares are enforced
-	if slot_size <= 0.0:
-		return
-	var card_w: float
-	var card_h: float
-	if stance == Constants.Stance.ATTACK:
-		# Portrait: height fills slot, width derived from aspect ratio
-		card_h = slot_size
-		card_w = slot_size * CARD_ASPECT_RATIO
-	else:
-		# Landscape (defense): width fills slot, height derived from aspect ratio
-		card_w = slot_size
-		card_h = slot_size * CARD_ASPECT_RATIO
-	_card_frame.custom_minimum_size = Vector2(card_w, card_h)
-	_card_frame.size = Vector2(card_w, card_h)
-
-
-func _deferred_update_card_frame() -> void:
-	if _card == null:
-		return
-	_update_card_frame_for_stance(_current_stance)
-
-
-## Re-fits the card frame to the slot's current square after a resize. No-op when the slot is
-## empty. Skipped while a stance-switch tween is animating the frame so it doesn't fight the
-## tween — the tween already settles on the correct size for the current slot.
-func _on_slot_resized() -> void:
-	if _card == null:
-		return
-	if _tween != null and _tween.is_running():
-		return
-	_update_card_frame_for_stance(_current_stance)
+	_frame_arc.ratio = PORTRAIT_RATIO if stance == Constants.Stance.ATTACK else LANDSCAPE_RATIO
 
 func _build_ui() -> void:
 	# Slot background — plain square, no content margin, slot-level highlights go here
@@ -186,21 +152,30 @@ func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
-	# CenterContainer fills the slot and centers the card frame within it
-	_center_container = CenterContainer.new()
-	_center_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_center_container.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(_center_container)
+	# AspectRatioContainer fills the slot and sizes the card frame to the card's aspect ratio,
+	# centered. The board lays each slot out as a square (GameBoardController._wrap_slot_in_arc),
+	# so STRETCH_FIT reproduces the old portrait/landscape sizing reactively on every layout pass —
+	# no imperative sizing, no deferred fit, no stale geometry for the frame to drift off-center.
+	_frame_arc = AspectRatioContainer.new()
+	_frame_arc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_frame_arc.ratio = PORTRAIT_RATIO
+	_frame_arc.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_frame_arc.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
+	_frame_arc.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	_frame_arc.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_frame_arc)
 
 	# CardFrame is the actual card rectangle with guild-colored border
 	_card_frame = PanelContainer.new()
+	_card_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_card_frame_style = StyleBoxFlat.new()
 	_card_frame_style.bg_color = Color("#1E1E2E")
 	_card_frame_style.border_color = EMPTY_BORDER
 	_card_frame_style.set_border_width_all(2)
 	_card_frame_style.set_corner_radius_all(4)
 	_card_frame.add_theme_stylebox_override("panel", _card_frame_style)
-	_center_container.add_child(_card_frame)
+	_frame_arc.add_child(_card_frame)
 
 	_build_portrait_layout()
 	_build_overlays()
@@ -412,8 +387,8 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
 		_update_pips(null)
-		# Defer frame sizing so layout is settled (slot size may be stale mid-refresh)
-		call_deferred("_deferred_update_card_frame")
+		# Face-down portal cards always read as a portrait card-back.
+		_apply_stance_ratio(Constants.Stance.ATTACK)
 		return
 
 	_sleeping_card_back.visible = false
@@ -425,6 +400,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_animate_stance_switch(new_stance)
 	else:
 		_current_stance = new_stance
+		_apply_stance_ratio(new_stance)
 
 	# Portrait layout always visible
 	_portrait_layout.visible = true
@@ -461,9 +437,6 @@ func update_display(card_instance: TCGCardInstance) -> void:
 
 	# Element pip counters
 	_update_pips(_card)
-
-	# Defer frame sizing to next frame so all slot sizes are finalized after layout pass
-	call_deferred("_deferred_update_card_frame")
 
 
 ## Builds a comparable snapshot of every mutable field that affects this slot's rendering.
@@ -842,17 +815,11 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 
 	_current_stance = new_stance
 
-	var slot_size: float = custom_minimum_size.y
-	if slot_size <= 0.0:
-		slot_size = size.x  # fallback
-	var target_size: Vector2
-	if new_stance == Constants.Stance.ATTACK:
-		target_size = Vector2(slot_size * CARD_ASPECT_RATIO, slot_size)
-	else:
-		target_size = Vector2(slot_size, slot_size * CARD_ASPECT_RATIO)
+	# Tween the frame's aspect ratio; the AspectRatioContainer re-fits the frame to the slot square
+	# at each interpolated ratio, morphing portrait <-> landscape without any imperative sizing.
+	var target_ratio: float = PORTRAIT_RATIO if new_stance == Constants.Stance.ATTACK else LANDSCAPE_RATIO
 	_tween = create_tween()
-	_tween.tween_property(_card_frame, "custom_minimum_size", target_size, 0.15)
-	_tween.parallel().tween_property(_card_frame, "size", target_size, 0.15)
+	_tween.tween_property(_frame_arc, "ratio", target_ratio, 0.15)
 
 # ---------------------------------------------------------------------------
 # Input

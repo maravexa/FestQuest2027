@@ -17,6 +17,10 @@ squares, then snap back into place an action or two later.*
 
 ## TL;DR
 
+> **Status (update):** the primary fix (F1 + F2) and F3/F4 have been **implemented** on this branch
+> — `card_slot.gd` now drives the frame via an `AspectRatioContainer` and `game_board_controller.gd`
+> no longer pins creature-slot heights. F5/F6 remain advisory. See §Resolution and the closing note.
+
 The straddle/offset bug is a **card-frame sizing race**, not a logic error in the board model.
 The card *frame* (the 5:7 / 7:5 rectangle that holds the art) is **sized imperatively** from a
 value (`CardSlot.custom_minimum_size.y`) that is written **asynchronously** by a separate squaring
@@ -251,8 +255,21 @@ input to go stale, so the transient mis-position cannot occur.
 ### Risk / verification note
 
 There is **no Godot binary in this environment** (per `CLAUDE.md`), so these changes cannot be
-compiled or run here. The fix is layout-structural and should be validated in-editor: spawn creatures,
+compiled or run here. The fix is layout-structural and must be validated in-editor: spawn creatures,
 toggle the hand panel (SPACE) and resize the window repeatedly while creatures are on board, flip
 stances (right-click), and apply damage/auras — confirming frames stay centered in their squares
-throughout, the flip animates smoothly, and pips render as intended. This audit is a report only; no
-code changes were made.
+throughout, the flip animates smoothly, and pips render as intended.
+
+**Implemented on this branch:**
+
+- `icons_tcg/ui/card_slot.gd` — the card frame now lives inside a per-slot `AspectRatioContainer`
+  (`_frame_arc`, `STRETCH_FIT`, centered) whose `ratio` is `PORTRAIT_RATIO` (ATTACK) /
+  `LANDSCAPE_RATIO` (DEFENSE). Removed the imperative `_update_card_frame_for_stance()`,
+  `_deferred_update_card_frame()`, `_on_slot_resized()`, both `call_deferred` frame-fit sites, the
+  `resized` hook, and the `_card_frame.size = …` write (F1, F4). The stance flip now tweens
+  `_frame_arc.ratio` instead of snapping the frame, so the deferred fit can no longer fight it (F3).
+- `icons_tcg/ui/game_board_controller.gd::_apply_slot_square_heights()` — no longer pins
+  `custom_minimum_size.y` on the arc-wrapped creature slots (they are squared by their wrapper); it
+  now only sizes the un-wrapped identity/deck/graveyard squares (F2).
+
+F5 (pip clipping) and F6 (signature-drift comment) are left as advisory follow-ups, untouched.
