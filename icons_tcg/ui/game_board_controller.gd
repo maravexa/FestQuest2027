@@ -871,24 +871,17 @@ func _on_board_resized() -> void:
 	_resquare_queued = false
 	_apply_slot_square_heights()
 
-## Makes each slot as tall as it is wide (a square) by pinning its minimum height to the current
-## row width. Synchronous and idempotent — safe to call from the `resized` signal. Guards on a
-## non-zero width so a premature call (board not yet sized) is a harmless no-op until the real
-## layout arrives.
+## Squares the un-wrapped back-row support squares (identity/deck/graveyard) by pinning their
+## minimum height to the current back-row slot width. The creature slots themselves are squared by
+## their wrapping AspectRatioContainer (see _wrap_slot_in_arc) and no longer need a manual height pin
+## — and pinning them would only feed a lagging value into layout, so we leave them to the arc.
+## Synchronous and idempotent — safe to call from the `resized` signal. Guards on a non-zero width
+## so a premature call (board not yet sized) is a harmless no-op until the real layout arrives.
 func _apply_slot_square_heights() -> void:
-	# Front row: 9 slots share the row width
-	if _player_front_slots.size() > 0 and _player_front_slots[0].size.x > 0:
-		var front_height: float = _player_front_slots[0].size.x
-		for slot: CardSlot in _player_front_slots + _opp_front_slots:
-			slot.custom_minimum_size.y = front_height
-
-	# Back row: slots share row width with identity/deck/graveyard
+	# Back-row slots share their row width with the identity/deck/graveyard squares, so the slot
+	# width is the side length those un-wrapped squares need to read as squares too.
 	if _player_back_slots.size() > 0 and _player_back_slots[0].size.x > 0:
 		var back_height: float = _player_back_slots[0].size.x
-		for slot: CardSlot in _player_back_slots + _opp_back_slots:
-			slot.custom_minimum_size.y = back_height
-
-		# Identity, deck, graveyard squares — same height as back row slots
 		for square: Control in [_player_identity, _opp_identity, _player_deck, _opp_deck, _player_graveyard, _opp_graveyard]:
 			if square != null:
 				square.custom_minimum_size.y = back_height
