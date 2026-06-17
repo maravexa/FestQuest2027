@@ -328,6 +328,10 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.effective_hair_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
+	# Body proportions (the granular gender slider): scales the shoulder / chest / hip bones so the
+	# skinned body — and any worn skinned outfit, which rebinds to the same bones — reshapes with it.
+	# Neutral (0.5) leaves the base body untouched, so default characters are unaffected.
+	HumanoidBodyShape.attach(model_root, CosmeticsCatalog.body_shape(cos))
 
 
 ## Re-applies ONLY the hair / eye / skin colour tints to an already-built, already-cosmeticked model —
@@ -343,6 +347,16 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.effective_hair_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
+
+
+## Re-applies ONLY the body-shape bone scaling (the granular gender slider) to an already-built model —
+## no hair/brow/tint work. Cheap enough for live slider dragging (the Character Creator uses this for
+## body-shape edits and the full apply_cosmetics only for hairstyle / eyebrow swaps). No-op without a
+## Skeleton3D (the procedural placeholder body / a non-base rig), like apply_cosmetics.
+static func apply_body_shape(model_root: Node3D, cosmetics: Dictionary) -> void:
+	if model_root == null:
+		return
+	HumanoidBodyShape.attach(model_root, CosmeticsCatalog.body_shape(CosmeticsCatalog.normalize(cosmetics)))
 
 
 # ── Internal builders ───────────────────────────────────────────────────────────────────

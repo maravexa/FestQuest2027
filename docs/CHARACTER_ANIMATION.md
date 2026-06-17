@@ -64,6 +64,7 @@ ten are byte-for-byte unaffected.
 | `humanoid_attachments.gd` | `HumanoidAttachments` — builds `BoneAttachment3D` mount points on the skeleton (hand/head/chest/…) so worn equipment follows the animated bones. |
 | `humanoid_body_mask.gd` | `HumanoidBodyMask` — hides the base body's below-neck skin while a full outfit is worn (swaps the single body-skin mesh for one clipped at the rig's neck line) so the body can't poke through the cloth. Replaces the old `OUTFIT_GROW` cloth-inflation hack; pairs with `shared/util/skinned_mesh_util.gd`. |
 | `humanoid_cosmetics.gd` | `HumanoidCosmetics` — reskins a GLTF/GLB mesh (hair, brows, **worn outfit parts**) onto the target skeleton by bone name; now also loads `user://` mod files at runtime (GLTFDocument) and applies an optional per-piece fit nudge. See §11. |
+| `humanoid_body_shape.gd` | `HumanoidBodyShape` — the granular **gender slider**: scales the shoulder / chest / hip bones' pose so the body (and worn skinned outfits, which share those bones) reads more feminine ⟷ masculine, androgynous in the middle. No new mesh / morph targets. Re-asserts each frame so animation scale tracks can't wipe it. See §14. |
 
 ### Why direct-AnimationPlayer crossfade, not a code-built `AnimationTree`
 
@@ -334,9 +335,15 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
   outfit's cloth fully covers the torso and the base body does **not** poke through (the below-neck body
   skin is clipped under the outfit, `HumanoidBodyMask`); the cloth reads fitted, not puffy. Removing the
   outfit re-shows the full body; the face / head skin stays intact while an outfit (incl. a hood) is worn.
+- [ ] **BUILD sliders**: drag "Feminine ⟷ Masculine" → shoulders/chest/hips reshape live and the
+  three region sliders track it; drag a region slider alone → only that region changes and the master
+  re-reads as the average. At 0.5 the body is unchanged from the GLB. Equip a skinned outfit → the
+  cloth reshapes with the body (it shares the bones); held gear stays in hand. **Verify the shaping
+  holds while an animation plays** (idle/walk) — if it only sticks at rest, the scale-track re-assert /
+  `process_priority` in `HumanoidBodyShape` is the knob (§14).
 - [ ] Select, return to overworld → the live player shows the same hair + colours (incl. a custom hex)
-  **and** the chosen worn loadout; equip a helmet → it sits over the hair without removing it. Re-open
-  the inventory preview → same look.
+  **and** the chosen worn loadout **and** the chosen build; equip a helmet → it sits over the hair
+  without removing it. Re-open the inventory preview → same look.
 
 ---
 
@@ -486,3 +493,50 @@ Drop a folder in `user://mods/<mod>/` with `mod.json` and an `outfits.json` arra
   (so ship a full set), while the region data is carried for the future per-region UV-mask.
 
 Mod outfits are dropped cleanly on `disable_mod` / `unregister_mod` (`OutfitRegistry.unregister_mod`).
+
+---
+
+## 14. Body shape — the granular gender slider (`HumanoidBodyShape`)
+
+The Character Creator's **Appearance → BUILD** section has a master **"Feminine ⟷ Masculine"** slider
+plus three granular sliders — **Shoulders / Chest / Hips** — each `[0, 1]` with **0.5 = neutral /
+androgynous**. They drive `HumanoidBodyShape` (`shared/3d/humanoid_body_shape.gd`), which reshapes the
+body by **scaling a few bone poses**, not by swapping meshes or morphing.
+
+### Why bone scaling (Option B), not blend shapes
+
+The two shipped bodies (`Superhero_Male/Female_FullBody`) are **separate sculpts on one shared rig**
+with **no morph targets**, and there's no Godot binary here to author/validate morphs (`CLAUDE.md`).
+Bone scaling needs **zero new assets** and — the key win — **skinned content follows for free**: the
+body skin *and* any worn skinned outfit rebind to these same bones (`HumanoidCosmetics`), so they
+reshape together. The trade-off vs blend shapes: it biases *proportions* relative to the chosen base
+silhouette (it can't sculpt true soft-tissue shape, e.g. a chest morph), and the scale magnitudes are
+conservative starting values that **want an in-editor tuning pass** (the `_REGIONS` table).
+
+### How it works
+
+- **Regions → bones.** `shoulders` scales both clavicles, `chest` the upper spine, `hips` the pelvis;
+  bones resolve by name with candidates (UE-Mannequin `clavicle_l`/`spine_03`/`pelvis`, Quaternius
+  `Shoulder.L`/`Chest`/`Hips`, Mixamo). Each region's `fem`/`masc` `Vector3` endpoints are **symmetric
+  about `Vector3.ONE`**, so **0.5 leaves the base body exactly as authored** (default characters are
+  byte-for-byte unaffected — a fully-neutral body even disables `_process`, zero per-frame cost).
+- **Persistence node.** glTF often bakes a scale track on every bone; an **identity scale track would
+  wipe** a one-shot `set_bone_pose_scale`. So `HumanoidBodyShape` runs as a `Node` under the model root
+  with a high `process_priority`, **re-asserting** the non-neutral scales every frame *after* the
+  `AnimationPlayer` writes its pose. ⚠️ This frame-ordering / track-overwrite interaction is the **#1
+  in-editor verification item** — if shaping flickers or only "sticks" while idle, that's the knob.
+- **Data path.** Stored in the cosmetics dict as `body_shoulders` / `body_chest` / `body_hips`
+  (`CosmeticsCatalog.normalize` + `default_for`, so old saves read as neutral). `CosmeticsCatalog
+  .body_shape(cos)` maps them to the region keys the component consumes. `PlayerAvatar.apply_cosmetics`
+  applies it on build / cosmetic-change (so the live player, inventory preview, and card-rendered
+  characters all pick it up via `cosmetics_changed`); `PlayerAvatar.apply_body_shape` is the light
+  re-apply the creator uses for live slider dragging.
+
+### Worn clothing & gear interaction
+
+- **Skinned outfits** (`HumanoidCosmetics` rebind) — follow the bone scaling automatically; the
+  `HumanoidBodyMask` neck clip reads the rig, so it stays correct.
+- **Rigid bone-mounted gear** (`HumanoidAttachments`) — the `BoneAttachment3D` mounts follow the moved
+  bones, so held weapons stay in hand and the helmet on the head. At the extremes the per-item **grip
+  offset / scale** (chest & back pieces especially) may want the same editor tune already noted for
+  attachments in §9.3 — a listed follow-up, not a blocker.
