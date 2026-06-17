@@ -245,7 +245,7 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	card.keywords = []
 	for kw in json_data.get("keywords", []):
 		var kw_name := StringName(kw)
-		if kw_name in Constants.ALL_KEYWORDS:
+		if Constants.is_keyword_known(kw_name):
 			card.keywords.append(kw_name)
 		else:
 			push_warning("ModLoader: Unknown keyword '%s' on card '%s' in mod '%s'" % [kw, raw_id, mod_id])

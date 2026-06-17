@@ -133,8 +133,21 @@ const SPAWN_COST_MINION_ODD     = _TCG.SPAWN_COST_MINION_ODD
 const SPAWN_COST_MINION_COMMON  = _TCG.SPAWN_COST_MINION_COMMON
 const SUMMON_SICKNESS           = _TCG.SUMMON_SICKNESS
 const DECK_RULES                = _TCG.DECK_RULES
-const KEYWORDS                  = _TCG.KEYWORDS
-const ALL_KEYWORDS              = _TCG.ALL_KEYWORDS
+# Derived from _TCG.KEYWORD_REGISTRY (static vars, not consts) — see tcg_constants.gd.
+const KEYWORD_REGISTRY          = _TCG.KEYWORD_REGISTRY
+var KEYWORDS: Array[StringName]     = _TCG.KEYWORDS
+var ALL_KEYWORDS: Array[StringName] = _TCG.ALL_KEYWORDS
+
+## Keyword validation helpers — prefer these over raw membership tests. They delegate to
+## tcg_constants.gd and additionally accept the parametric REFLECT_MELEE_<N> family.
+func is_keyword_known(kw: StringName) -> bool:
+	return _TCG.is_keyword_known(kw)
+
+func is_keyword_authorable(kw: StringName) -> bool:
+	return _TCG.is_keyword_authorable(kw)
+
+func keyword_status(kw: StringName) -> StringName:
+	return _TCG.keyword_status(kw)
 
 # Combat tuning (re-exported from tcg_constants.gd) — balance values for the
 # TCG damage pipeline. See tcg_constants.gd for per-constant documentation.
