@@ -261,9 +261,11 @@ in-place edit would recolor every faction), and tints are **cached per (color + 
 field of buildings reuses a handful of materials. Every other material (`Stone`, `Wood`, `Metal_Light`, …)
 is left exactly as authored. Matching is case-insensitive and strips Blender's `.001` / `.005` dedup
 suffixes. The building packs already carry a `Main` material on most structures (command center / barracks /
-outpost / house), which is the primary slot — so the old per-faction `MG_/GG_/BC_/SL_Outpost*.glb` files
-(which differed from `IL_Outpost` **only** by `Main`'s color) are now **redundant** (the IL/TF set recolors
-to every faction at runtime). Painting is applied wherever a building's art renders: **in-world**
+outpost / house), which is the primary slot — so the old per-faction outpost recolors are now **redundant
+and have been removed**: `BC_/SL_Outpost*.glb` were pure recolors of `TF_Outpost` (byte-identical
+geometry), and `MG_/GG_Outpost*.glb` were recolors of a denser IL-family sculpt that the path convention
+never referenced. All six guilds now render the `IL_`/`TF_Outpost` art recolored at load (Mages/Gourmet ←
+`IL_`, Bards/Shadow ← `TF_`). Painting is applied wherever a building's art renders: **in-world**
 (`EIBuilding._apply_model_skin`), the **HUD build-button thumbnail** (`EIModelThumbnail.setup_building`),
 and the **Faction Editor 3D preview** (live as you drag the color pickers). The placement ghost keeps its
 own green/red **validity** tint (it intentionally overrides all surfaces). **Modding:** any building GLB —

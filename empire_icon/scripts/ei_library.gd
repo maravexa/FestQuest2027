@@ -548,8 +548,9 @@ static func display_name_for(def: EIBuildingDef, faction: int) -> String:
 # FACTION COLOR is applied at LOAD by EIFactionPainter (not by shipping a recolored GLB per faction): it
 # repaints each model's `Main` (primary) / `Secondary` material slots to the faction's colors, so the two
 # IL/TF sets above cover all six guilds and any building with a `Main` material (incl. the shared farm)
-# becomes faction-colored automatically. The per-faction MG_/GG_/BC_/SL_Outpost*.glb files are therefore
-# redundant (the convention path emits only IL_/TF_, which the painter recolors) and can be removed later.
+# becomes faction-colored automatically. The old per-faction MG_/GG_/BC_/SL_Outpost*.glb recolors were
+# therefore redundant (the convention path emits only IL_/TF_, which the painter recolors) and have been
+# removed — Mages/Gourmet now render IL_Outpost and Bards/Shadow TF_Outpost, recolored at load.
 
 const ASSET_BASE: String = "res://empire_icon/assets/"
 
