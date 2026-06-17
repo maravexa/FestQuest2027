@@ -72,12 +72,16 @@ func set_selected_id(id: StringName) -> void:
 	selection_changed.emit(_selected_id)
 
 
-## The cosmetics for `id` (hair / brows / colours), normalised — falls back to that character's
-## defaults when nothing has been saved yet. Always returns all keys (see CosmeticsCatalog).
+## The cosmetics for `id` (hair / brows / colours), normalised. Resolution order: a saved per-id
+## override (the player tweaked this character) → the character's authored look when it's a custom
+## CharacterDef (core / mod) → the base-rig defaults. Always returns all keys (see CosmeticsCatalog).
 func get_cosmetics(id: StringName) -> Dictionary:
 	var key: String = String(id)
 	if _cosmetics.has(key):
 		return CosmeticsCatalog.normalize(_cosmetics[key])
+	var def: CharacterDef = CharacterRegistry.get_def(id)
+	if def != null and not def.cosmetics.is_empty():
+		return CosmeticsCatalog.normalize(def.cosmetics)
 	return CosmeticsCatalog.default_for(id)
 
 
@@ -112,8 +116,11 @@ func _load() -> void:
 	if not (parsed is Dictionary):
 		return
 	var data: Dictionary = parsed as Dictionary
+	# Store the saved id as-is rather than gating on is_playable here: at load time (an early
+	# autoload) mod characters aren't registered yet, so a perfectly valid modded selection would
+	# look non-playable and get discarded. get_selected_id() coerces lazily once everything's loaded.
 	var saved: StringName = StringName(str(data.get("selected", "")))
-	if CharacterRoster.is_playable(saved):
+	if saved != &"":
 		_selected_id = saved
 	var cos: Variant = data.get("cosmetics", {})
 	if cos is Dictionary:
