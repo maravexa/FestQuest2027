@@ -129,6 +129,7 @@ var _base_dropdown: OptionButton = null
 var _base_ids: Array[StringName] = []
 
 # ── Action bar ──────────────────────────────────────────────────────────────────────────────────────
+var _edit_btn: Button = null
 var _save_mod_btn: Button = null
 var _save_core_btn: Button = null
 var _export_btn: Button = null
@@ -248,7 +249,7 @@ func _build_ui() -> void:
 	split.add_child(_build_left_panel())
 	split.add_child(_build_right_panel())
 
-	# Action bar: New / Save Mod / Save to Core / Export / Delete (mod-only).
+	# Action bar: New / Edit / Save Mod / Save to Core / Export / Delete (mod-only).
 	var actions: HBoxContainer = HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 10)
@@ -260,6 +261,13 @@ func _build_ui() -> void:
 	MenuStyle.style_menu_button(new_btn, 18, 150, 44)
 	new_btn.pressed.connect(_on_new)
 	actions.add_child(new_btn)
+
+	_edit_btn = Button.new()
+	_edit_btn.text = "Edit…"
+	_edit_btn.tooltip_text = "Load an existing saved character (Core or Mod) to edit; a following Save overwrites it in place."
+	MenuStyle.style_menu_button(_edit_btn, 18, 150, 44)
+	_edit_btn.pressed.connect(_on_edit)
+	actions.add_child(_edit_btn)
 
 	_save_mod_btn = Button.new()
 	_save_mod_btn.text = "Save Mod"
@@ -1234,7 +1242,7 @@ func _on_base_selected(index: int) -> void:
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
-# Actions: New / Save Mod / Save to Core / Export / Delete
+# Actions: New / Edit / Save Mod / Save to Core / Export / Delete
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 ## Resets the working character to a blank preset on the default base rig.
@@ -1253,6 +1261,44 @@ func _on_new() -> void:
 	_refresh_identity_ui()
 	_refresh_action_states()
 	_set_action_status("New character — customise, then Save Mod or Save to Core.", true)
+
+
+## Opens a picker of the existing file-backed characters — the developer's Save-to-Core .tres files
+## and any saved Mod characters — and jumps the creator to the chosen one so its cosmetics / loadout
+## load for editing; a following Save to Core / Save Mod then overwrites that same file in place. The
+## built-in base rigs aren't listed: they're not editable files (Saving from one creates a NEW
+## character built on it). Re-scans the core folder first so a .tres added on disk this session shows.
+func _on_edit() -> void:
+	CharacterRegistry.reload_core()
+	_entries = CharacterRoster.playable()
+	var menu: PopupMenu = PopupMenu.new()
+	for i: int in range(_entries.size()):
+		var src: StringName = StringName(str(_entries[i].get("source", "builtin")))
+		if src != &"core" and src != &"mod":
+			continue
+		var tag: String = "Core" if src == &"core" else "Mod"
+		var nm: String = str(_entries[i].get("display_name", "Unnamed"))
+		# The item id IS the index into _entries, so id_pressed selects it directly.
+		menu.add_item("%s  ·  %s" % [nm, tag], i)
+	if menu.item_count == 0:
+		menu.queue_free()
+		_set_action_status("No saved characters to edit yet — Save to Core or Save Mod first.", false)
+		return
+	add_child(menu)
+	menu.id_pressed.connect(_on_edit_pick)
+	menu.popup_hide.connect(menu.queue_free)
+	menu.position = Vector2i(_edit_btn.get_screen_position() + Vector2(0.0, _edit_btn.size.y + 4.0))
+	menu.popup()
+
+
+## Selects the character chosen in the Edit picker (the menu item id is its index in _entries) and
+## notes that a following Save overwrites it. _select_character loads its backing CharacterDef into the
+## working state, so Save to Core / Save Mod targets the same file (see _existing_core_id / _on_save_mod).
+func _on_edit_pick(index: int) -> void:
+	if index < 0 or index >= _entries.size():
+		return
+	_select_character(index)
+	_set_action_status("Editing '%s' — adjust it, then Save to Core / Save Mod to overwrite." % _working_name.strip_edges(), true)
 
 
 ## Saves the working character as a shareable mod character (per-profile custom-content mod), then
