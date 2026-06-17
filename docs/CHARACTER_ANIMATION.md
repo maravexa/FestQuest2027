@@ -62,6 +62,8 @@ ten are byte-for-byte unaffected.
 | `humanoid_animator.gd` | `HumanoidAnimator` — the driver. Discovers the model's `AnimationPlayer`/`Skeleton3D`, plays/crossfades clips from a per-frame `tick()`, fires one-shot actions, holds death, and can hot-merge supplemental clip libraries. **This is the component both the overworld and minigames use.** |
 | `humanoid_ik.gd` | `HumanoidIK` — optional head look-at + two-bone foot placement, wired by bone name, **off by default**. |
 | `humanoid_attachments.gd` | `HumanoidAttachments` — builds `BoneAttachment3D` mount points on the skeleton (hand/head/chest/…) so worn equipment follows the animated bones. |
+| `humanoid_body_mask.gd` | `HumanoidBodyMask` — hides the base body's below-neck skin while a full outfit is worn (swaps the single body-skin mesh for one clipped at the rig's neck line) so the body can't poke through the cloth. Replaces the old `OUTFIT_GROW` cloth-inflation hack; pairs with `shared/util/skinned_mesh_util.gd`. |
+| `humanoid_cosmetics.gd` | `HumanoidCosmetics` — reskins a GLTF/GLB mesh (hair, brows, **worn outfit parts**) onto the target skeleton by bone name; now also loads `user://` mod files at runtime (GLTFDocument) and applies an optional per-piece fit nudge. See §11. |
 
 ### Why direct-AnimationPlayer crossfade, not a code-built `AnimationTree`
 
@@ -281,15 +283,26 @@ is available — so if the Character Creator's gaze reads slightly off, that for
    shade the base texture, not brighten it. Wide recolours want a texture-set swap (the pack ships a
    second `T_Hair_*` set and a `T_Superhero_*_Dark` skin). Tune the palettes + hair grip offset in an
    editor pass.
-7. **Worn-outfit cloth fit** — the base Universal Base body is marginally larger than the fitted skinned
-   outfits (measured ~3 mm at the chest), so the torso skin used to poke through the cloth. On attach,
-   `PlayerAvatar` inflates each outfit's CLOTH surfaces outward along their normals by `OUTFIT_GROW`
-   (a per-surface `grow` override, leaving the outfit's own bare-skin `MI_Regular_*` surfaces untouched
-   so the fingers don't balloon) so the clothing covers the body. Growing the *body* inward instead was
-   rejected: the eyes/eyebrows are separate meshes that wouldn't shrink with it. `OUTFIT_GROW` (now
-   **0.018 m**, raised from the initial 0.01 m so the cloth also covers the extra overshoot the body shows
-   at the shoulders/elbows/belly while animating) is a tunable value pending an in-editor confirm; minor
-   bare-hand fingertip clipping can remain.
+7. **Worn-outfit cloth fit (resolved).** The Universal Base body is a SINGLE skinned mesh whose one skin
+   surface (`MI_Superhero_*`) spans the whole body — head, torso, arms, legs, feet (only hair / eyes /
+   eyebrows are separate meshes). The Modular Fantasy outfits are authored to **replace** the below-neck
+   body: each set ships Body + Arms + Legs + Feet and carries its own bare-skin (`MI_Regular_*`) where
+   skin shows (e.g. the hands). The old code layered the cloth OVER the still-rendered body and fought the
+   resulting z-fight / show-through by inflating the cloth outward a fixed `OUTFIT_GROW` (0.018 m) — one
+   metre constant for a spatially-varying gap, so it read puffy where the cloth was tight yet still
+   clipped at animating joints, and it broke at any non-1.0 character scale or a differently-scaled
+   custom garment.
+
+   Now `PlayerAvatar.apply_loadout` **suppresses the base body** under the cloth via `HumanoidBodyMask`
+   (`shared/3d/humanoid_body_mask.gd`): it swaps the body-skin mesh for a copy clipped at the rig's **neck
+   line** (`SkinnedMeshUtil.clip_below_y` drops the below-neck triangles, keeps the head), and restores it
+   when the outfit is removed. The neck line comes from the neck bone's rest height, so it is
+   **scale-correct** on any character / custom body with no tuned constant. With no inner surface there is
+   nothing to poke through, and `OUTFIT_GROW` is gone. This is the **neck-cutoff** tier — it suppresses the
+   whole below-neck body, which is what every shipped outfit and the common full-outfit mod needs; a
+   per-region UV-mask (for sleeve-only / mix-and-match clothing) is the listed upgrade, and
+   `OutfitDefinition.hides` already carries the `BodyRegion` data for it. See §13 for the data-driven,
+   mod-loadable outfit pipeline this plugs into.
 
 ## 10. Verification (no Godot binary here — review by hand, then test in-editor)
 
@@ -318,8 +331,9 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
   to that exact colour; stepping ◀ / ▶ back to a preset clears the custom override.
 - [ ] **Clothing tab**: equip each slot's pieces → they show worn on the live preview (rigid gear on
   its bone mount, skinned outfits deforming with the body); "None" clears the slot. The skinned
-  outfit's cloth fully covers the torso — the base body skin does **not** poke through the chest
-  (`OUTFIT_GROW`); confirm the inflated cloth doesn't read too puffy and tune the constant if so.
+  outfit's cloth fully covers the torso and the base body does **not** poke through (the below-neck body
+  skin is clipped under the outfit, `HumanoidBodyMask`); the cloth reads fitted, not puffy. Removing the
+  outfit re-shows the full body; the face / head skin stays intact while an outfit (incl. a hood) is worn.
 - [ ] Select, return to overworld → the live player shows the same hair + colours (incl. a custom hex)
   **and** the chosen worn loadout; equip a helmet → it sits over the hair without removing it. Re-open
   the inventory preview → same look.
@@ -412,3 +426,63 @@ shared layers still work" invariant holds.
 **Cost note:** building the animation index loads every GLB once (a one-time, session-cached hitch the
 editor shows an "Indexing…" hint for); the per-model viewer load is one instance. This is a dev/editor
 tool — it relies on a readable `res://` asset tree.
+
+---
+
+## 13. Worn outfits & custom clothing (modding)
+
+A worn **outfit** is a set of skinned glTF parts (body / arms / legs / feet, plus hoods / pauldrons)
+that rebind to the character's own skeleton and deform with it — the skinned counterpart of the rigid
+bone-mounted gear in `EquipmentData.EQUIPMENT`. Outfits are **data-driven and mod-loadable**, mirroring
+the custom-character pipeline (`CharacterDef` / `CharacterRegistry`).
+
+### Data model
+
+| Type | Role |
+|------|------|
+| `shared/types/outfit_definition.gd` (`OutfitDefinition`) | One outfit: `id`, `display_name`, `slot` (EquipmentData.Slot, ARMOR), `parts` (glTF/glb paths), `hides` (a `BodyRegion` mask — which base-body regions the cloth replaces), and the fit knobs `fit_scale` / `fit_offset` / `neck_clip_offset`. `extends Resource`, so it serialises as a core `.tres` and round-trips to/from mod JSON. |
+| `shared/types/body_region.gd` (`BodyRegion`) | Bit flags (`HEAD`/`TORSO`/`ARMS`/`HANDS`/`LEGS`/`FEET`, + `BELOW_NECK`) and string-array parse/format for mod JSON. |
+| `shared/types/outfit_registry.gd` (`OutfitRegistry`) | Single source of truth, merging **builtin** (the shipped Modular Fantasy sets, seeded in code) → **core** (`res://shared/data/outfits/*.tres`, add-only) → **mod** (per-mod, from `outfits.json`). Same lazy-static shape as `CharacterRegistry`. |
+
+`EquipmentData` is now a thin facade: `is_skinned` / `parts_for` / `hides_for` / `fit_for` / `slot_for` /
+`all_ids` / `is_equipment` delegate to `OutfitRegistry`, and `ItemDatabase.get_item` synthesises an
+EQUIPMENT inventory row for any registered outfit lacking a hand-authored one. So a registered outfit
+**equips, lists and renders exactly like a built-in** — including in the Character Creator's Clothing
+tab (it enumerates `EquipmentData.all_ids()`).
+
+### How a worn outfit fits the base model
+
+1. **Bone-name skin rebind** (`HumanoidCosmetics.attach`) — each part's `Skin` is rebuilt with
+   `add_named_bind`, so it skins to the target character's own bones. Because the skinning uses the
+   target's bone poses with the part's bind-inverse, a garment authored on the shared rig **scale-
+   normalises to the target automatically** — it fits every character on the rig, at any export scale,
+   with no per-character work. This is the real "scales to the base model" guarantee.
+2. **Body suppression** (`HumanoidBodyMask`) — the base body skin under the cloth is clipped at the neck
+   line so it can't poke through (see §9.7). Scale-correct (neck line from the rig), no magic constant.
+3. **Optional fit nudge** — `fit_scale` / `fit_offset` transform the cloth vertices for a custom garment
+   authored at slightly off proportions, and `neck_clip_offset` tunes the body clip line. All default to
+   identity (no-op), so shipped content is untouched and the knobs are a pure escape hatch.
+
+### Loading custom clothes (a clothing mod)
+
+Drop a folder in `user://mods/<mod>/` with `mod.json` and an `outfits.json` array; `ModLoader`
+(`_load_mod_outfits`) registers each with `OutfitRegistry`. Each entry:
+
+```json
+{
+  "id": "my_robe",
+  "display_name": "Wizard Robe",
+  "parts": ["robe_body.glb", "robe_arms.glb", "robe_legs.glb", "res://.../boots.gltf"],
+  "hides": ["below_neck"],
+  "fit_scale": 1.0,
+  "neck_clip_offset": 0.0
+}
+```
+
+- `parts` may be bare filenames (resolved against the mod folder) or `res://` / `user://` paths.
+- `user://` glTF/glb parts are **loaded at runtime** (`GLTFDocument`) — no editor import step needed.
+- `hides` defaults to `below_neck` (a full-body outfit). Author it to match what the parts actually
+  cover; with the current neck-cutoff tier, any below-neck coverage clips the whole below-neck body
+  (so ship a full set), while the region data is carried for the future per-region UV-mask.
+
+Mod outfits are dropped cleanly on `disable_mod` / `unregister_mod` (`OutfitRegistry.unregister_mod`).

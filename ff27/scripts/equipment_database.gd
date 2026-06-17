@@ -41,52 +41,27 @@ const EQUIPMENT: Dictionary = {
 	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest",     "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 0.9},
 	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
-
-	# --- Modular fantasy outfits (full-body SKINNED clothing) ------------------------------------
-	# These occupy the ARMOR (body) slot — equip one OR the leather cuirass, never both. Unlike the
-	# rigid bone-mounted pieces above, an outfit is a SET of skinned GLTF parts (body / arms / legs /
-	# feet, plus a hood + pauldrons for the rangers) that rebind to the character's own skeleton and
-	# deform with it (PlayerAvatar routes `skinned` entries through HumanoidCosmetics, exactly like
-	# hair). They are authored to the Universal Base Character (UE-Mannequin) rig the playable
-	# characters and hair cosmetics share, so they fit those characters; on an unrigged placeholder
-	# body they simply don't show (fallback-safe). The clothing layers over the base body, which is
-	# marginally larger and otherwise pokes through the torso — so PlayerAvatar inflates the cloth
-	# slightly outward on attach (OUTFIT_GROW) to cover it; minor bare-hand clipping at the fingertips
-	# can remain pending a per-rig tune (same caveat as the grip offsets above).
-	"outfit_peasant_m": {"slot": Slot.ARMOR, "skinned": true, "parts": [
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Body.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Arms.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Legs.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Peasant_Feet.gltf",
-	]},
-	"outfit_peasant_f": {"slot": Slot.ARMOR, "skinned": true, "parts": [
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Body.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Arms.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Legs.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Feet.gltf",
-	]},
-	"outfit_ranger_m": {"slot": Slot.ARMOR, "skinned": true, "parts": [
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Body.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Arms.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Legs.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Feet_Boots.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Head_Hood.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Male_Ranger_Acc_Pauldron.gltf",
-	]},
-	"outfit_ranger_f": {"slot": Slot.ARMOR, "skinned": true, "parts": [
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Body.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Arms.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Legs.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Feet.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Head_Hood.gltf",
-		"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Ranger_Acc_Pauldrons.gltf",
-	]},
 }
 
+# --- Modular fantasy outfits (full-body SKINNED clothing) now live in OutfitRegistry --------------
+# An outfit is a SET of skinned glTF parts (body / arms / legs / feet, plus a hood + pauldrons for the
+# rangers) that rebind to the character's own skeleton and deform with it — distinct from the rigid
+# bone-mounted pieces in EQUIPMENT above. They are authored to the Universal Base (UE-Mannequin) rig the
+# playable characters and hair cosmetics share, so they fit those characters; on an unrigged placeholder
+# body they simply don't show (fallback-safe). They occupy the ARMOR (body) slot — equip one OR the
+# leather cuirass, never both.
+#
+# Outfits are no longer hardcoded here: they are OutfitDefinitions served by OutfitRegistry (builtin /
+# core .tres / mod outfits.json), so custom clothes can be loaded as mods. Each declares which BASE-body
+# regions it replaces (OutfitDefinition.hides); PlayerAvatar suppresses that body skin (HumanoidBodyMask)
+# so the body can't poke through the cloth — replacing the old normal-inflation hack. The outfit query
+# helpers below (is_skinned / parts_for / hides_for / fit_for) and slot_for / all_ids / is_equipment all
+# delegate to OutfitRegistry, so a registered outfit equips, lists and renders like the old built-ins.
 
-## True when `item_id` is a wearable equipment piece.
+
+## True when `item_id` is a wearable equipment piece — a rigid piece OR a registered outfit.
 static func is_equipment(item_id: String) -> bool:
-	return EQUIPMENT.has(item_id)
+	return EQUIPMENT.has(item_id) or OutfitRegistry.is_outfit(item_id)
 
 
 ## The full catalogue entry for a piece (slot / attach / optional model fields), or {} when `item_id`
@@ -95,10 +70,14 @@ static func entry_for(item_id: String) -> Dictionary:
 	return EQUIPMENT.get(item_id, {})
 
 
-## The Slot this piece occupies, or -1 when `item_id` isn't wearable equipment.
+## The Slot this piece occupies, or -1 when `item_id` isn't wearable equipment. Outfits report their
+## OutfitDefinition.slot (the body / armor slot), so EquipmentMgr.equip routes them like the built-ins.
 static func slot_for(item_id: String) -> int:
 	if EQUIPMENT.has(item_id):
 		return int(EQUIPMENT[item_id]["slot"])
+	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
+	if outfit != null:
+		return outfit.slot
 	return -1
 
 
@@ -112,14 +91,31 @@ static func attach_for(item_id: String) -> StringName:
 
 ## True when `item_id` is a SKINNED outfit: a set of GLTF parts that rebind to the character's skeleton
 ## and deform with it (PlayerAvatar routes these through HumanoidCosmetics), rather than a rigid piece
-## mounted to a bone attachment point.
+## mounted to a bone attachment point. Now backed by OutfitRegistry (builtin / core / mod).
 static func is_skinned(item_id: String) -> bool:
-	return bool(EQUIPMENT.get(item_id, {}).get("skinned", false))
+	return OutfitRegistry.is_outfit(item_id)
 
 
 ## The skinned-part GLTF paths that make up an outfit `item_id` (an empty Array for non-outfit pieces).
 static func parts_for(item_id: String) -> Array:
-	return EQUIPMENT.get(item_id, {}).get("parts", [])
+	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
+	return outfit.parts if outfit != null else []
+
+
+## The BodyRegion mask an outfit replaces on the base body (0 for non-outfit pieces) — PlayerAvatar uses
+## it to suppress the body skin under the cloth (HumanoidBodyMask), so the body can't poke through.
+static func hides_for(item_id: String) -> int:
+	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
+	return outfit.hides if outfit != null else 0
+
+
+## An outfit's fit nudge — { scale: float, offset: Vector3, neck_offset: float } — defaulting to identity
+## (no change) for non-outfit pieces. Lets a custom garment correct its proportions / clip line.
+static func fit_for(item_id: String) -> Dictionary:
+	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
+	if outfit == null:
+		return {"scale": 1.0, "offset": Vector3.ZERO, "neck_offset": 0.0}
+	return {"scale": outfit.fit_scale, "offset": outfit.fit_offset, "neck_offset": outfit.neck_clip_offset}
 
 
 ## Human-readable slot name for a piece (e.g. "Weapon — Right Hand"), or "" when not equipment.
@@ -130,9 +126,12 @@ static func slot_name_for(item_id: String) -> String:
 	return SLOT_NAMES.get(slot, "")
 
 
-## Every wearable equipment item_id, in a stable order (the order they appear in EQUIPMENT).
+## Every wearable equipment item_id, in a stable order: the rigid pieces (EQUIPMENT order) followed by
+## every registered outfit (OutfitRegistry order — builtin → core → mod). The Character Creator's
+## Clothing tab and the starter-inventory loop both enumerate this, so registered mod outfits surface.
 static func all_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for id: String in EQUIPMENT:
 		ids.append(id)
+	ids.append_array(OutfitRegistry.all_ids())
 	return ids

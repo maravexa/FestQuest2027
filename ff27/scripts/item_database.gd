@@ -1040,6 +1040,22 @@ static func get_item(item_id: String) -> Dictionary:
 	var derived: Dictionary = RecipeDatabase.derive_meal_def(item_id)
 	if not derived.is_empty():
 		return derived
+	# Registry outfits (core / mod clothing) without a hand-authored ITEMS row above synthesise an
+	# EQUIPMENT entry from their OutfitDefinition, so a loaded custom outfit lists, buys/sells and
+	# equips exactly like the built-in outfits. (The shipped outfits keep their ITEMS rows and hit
+	# the lookup above first.)
+	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
+	if outfit != null:
+		return {
+			"id": item_id,
+			"name": outfit.display_name if outfit.display_name != "" else item_id,
+			"category": Category.EQUIPMENT,
+			"rarity": Rarity.COMMON,
+			"description": outfit.description,
+			"value": 0,
+			"stackable": false,
+			"max_stack": 1,
+		}
 	push_warning("ItemDatabase: Unknown item_id '%s'" % item_id)
 	return {}
 

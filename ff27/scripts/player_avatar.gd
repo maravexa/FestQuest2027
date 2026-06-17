@@ -36,14 +36,6 @@ const EQUIP_NODE: StringName = &"EquipMesh"
 ## hair/brow prefix so worn outfits and cosmetics clear independently of one another.
 const WORN_PREFIX: String = "Worn_"
 
-## How far (metres) a worn skinned outfit's CLOTH is pushed outward along its normals so it sits just
-## OUTSIDE the base body skin instead of letting the body poke through it. The Universal Base body is
-## marginally larger than the fitted outfit (measured ~3 mm at the chest, where the worst clipping
-## showed), and the body deforms further proud at the shoulders/elbows/belly while animating, so the
-## cloth needs more headroom than the static overshoot. Tunable — leaves comfortable margin over the
-## measured overshoot without reading puffy; wants a final in-editor confirm (no Godot binary here).
-const OUTFIT_GROW: float = 0.018
-
 ## Name given to an instanced character GLB under the model root.
 const CHARACTER_NODE: StringName = &"CharacterModel"
 
@@ -253,12 +245,21 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 	# namespace means this never disturbs hair / eyebrow cosmetics (HumanoidCosmetics' default prefix).
 	if skel != null:
 		HumanoidCosmetics.clear(skel, WORN_PREFIX)
-	# Attach the current loadout.
+	# Reset the base body to its full mesh before re-applying — so removing an outfit re-shows the body,
+	# and switching outfits re-clips from a clean state.
+	HumanoidBodyMask.restore(model_root)
+	# Attach the current loadout. Track whether a skinned outfit is worn so we can suppress the base
+	# body skin underneath it (no inner surface left to poke through the cloth — see HumanoidBodyMask).
+	var has_outfit: bool = false
+	var clip_neck_offset: float = 0.0
 	for slot_key: Variant in equipped:
 		var item_id: String = str(equipped[slot_key])
 		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
 		if EquipmentData.is_skinned(item_id):
 			_attach_skinned_outfit(skel, item_id)
+			if BodyRegion.hides_below_neck(EquipmentData.hides_for(item_id)):
+				has_outfit = true
+				clip_neck_offset = float(EquipmentData.fit_for(item_id).get("neck_offset", 0.0))
 			continue
 		var attach_name: StringName = EquipmentData.attach_for(item_id)
 		if attach_name == &"":
@@ -271,45 +272,29 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 			continue
 		visual.name = String(EQUIP_NODE)
 		ap.add_child(visual)
+	# Hide the body the outfit replaces (the body skin is one mesh incl. the head, so this clips at the
+	# rig's neck line rather than hiding the whole mesh). No-op on the procedural body / a non-base rig.
+	if has_outfit:
+		HumanoidBodyMask.apply_clip(model_root, clip_neck_offset)
 
 
 ## Attaches a skinned outfit's parts onto the character `skel` so the clothing deforms with the animated
 ## body — reusing HumanoidCosmetics' name-based skin rebind (the same path hair/brows use), under the
-## WORN_PREFIX namespace so each part clears independently of cosmetics. No-op without a skeleton (the
-## procedural placeholder body has none), so outfits show only on the real rigged characters.
+## WORN_PREFIX namespace so each part clears independently of cosmetics. The bone-name rebind scale-
+## normalises each part to THIS rig (a garment authored on the shared rig fits every character on it for
+## free); the outfit's optional fit nudge (fit_scale / fit_offset) corrects an off-proportioned custom
+## garment. The base body it covers is hidden by the caller (HumanoidBodyMask) so no normal-inflation is
+## needed. No-op without a skeleton (the procedural placeholder body has none), so outfits show only on
+## the real rigged characters.
 static func _attach_skinned_outfit(skel: Skeleton3D, item_id: String) -> void:
 	if skel == null:
 		return
 	var parts: Array = EquipmentData.parts_for(item_id)
+	var fit: Dictionary = EquipmentData.fit_for(item_id)
+	var fit_scale: float = float(fit.get("scale", 1.0))
+	var fit_offset: Vector3 = fit.get("offset", Vector3.ZERO)
 	for i: int in range(parts.size()):
-		var added: Array[MeshInstance3D] = HumanoidCosmetics.attach(skel, String(parts[i]), "%s_%d" % [item_id, i], WORN_PREFIX)
-		# Inflate the freshly-attached cloth so it covers the base body instead of being clipped by it.
-		for mi: MeshInstance3D in added:
-			_inflate_worn_cloth(mi)
-
-
-## Pushes a worn outfit part's CLOTH surfaces outward along their normals by OUTFIT_GROW so the
-## clothing sits just outside the base body skin (which is marginally larger and otherwise pokes
-## through — see OUTFIT_GROW). The grow is set on a per-surface OVERRIDE duplicate so the shared glTF
-## material is never mutated, and on the outfit's own EXPOSED-SKIN surfaces (MI_Regular_*, the bare
-## forearms/hands) it is skipped — inflating those would balloon the fingers, and they aren't the
-## clipping culprit. The outfit meshes are authored at the character's real scale and mounted at
-## identity (HumanoidCosmetics), so grow_amount reads in metres.
-static func _inflate_worn_cloth(mi: MeshInstance3D) -> void:
-	if mi == null or mi.mesh == null:
-		return
-	for s: int in range(mi.mesh.get_surface_count()):
-		var src: Material = mi.mesh.surface_get_material(s)
-		if not (src is BaseMaterial3D):
-			continue
-		# Leave the outfit's own bare-skin surfaces alone (only the cloth needs to cover the body).
-		var mat_name: String = str(src.resource_name).to_lower()
-		if mat_name.contains("regular") or mat_name.contains("skin"):
-			continue
-		var dup: BaseMaterial3D = src.duplicate() as BaseMaterial3D
-		dup.grow = true
-		dup.grow_amount = OUTFIT_GROW
-		mi.set_surface_override_material(s, dup)
+		HumanoidCosmetics.attach(skel, String(parts[i]), "%s_%d" % [item_id, i], WORN_PREFIX, fit_scale, fit_offset)
 
 
 ## (Re)applies hair / eyebrow meshes and hair / eye / skin colour tints to a base character's model

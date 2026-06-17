@@ -44,19 +44,21 @@ static func clear(skeleton: Skeleton3D, prefix: String = COSMETIC_PREFIX) -> voi
 
 ## Attaches the cosmetic GLTF at `scene_path` onto `skeleton`, reskinned to its bones, naming the
 ## created node(s) "<prefix><label>". `prefix` defaults to COSMETIC_PREFIX; pass a different namespace
-## (matched by clear()) to keep an independent set, e.g. worn outfit parts vs hair. Returns the
-## MeshInstance3Ds it added (so the caller can tint them). No-op returning [] when the skeleton is null
-## or the path doesn't load to a scene. Safe for any skinned GLTF authored to the shared rig (hair,
-## eyebrows, modular outfit parts), since the rebind resolves binds by BONE NAME.
-static func attach(skeleton: Skeleton3D, scene_path: String, label: String, prefix: String = COSMETIC_PREFIX) -> Array[MeshInstance3D]:
+## (matched by clear()) to keep an independent set, e.g. worn outfit parts vs hair. `fit_scale` /
+## `fit_offset` apply an optional per-piece fit nudge to the attached mesh (default = identity = no
+## change; used by worn outfits — a garment already scale-matches the rig through the bone-name rebind,
+## this only corrects an off-proportioned custom one). Returns the MeshInstance3Ds it added (so the
+## caller can tint them). No-op returning [] when the skeleton is null or the path doesn't load. Safe
+## for any skinned GLTF/GLB authored to the shared rig (hair, eyebrows, modular outfit parts) — incl.
+## runtime-loaded user:// mod files — since the rebind resolves binds by BONE NAME.
+static func attach(skeleton: Skeleton3D, scene_path: String, label: String, prefix: String = COSMETIC_PREFIX, fit_scale: float = 1.0, fit_offset: Vector3 = Vector3.ZERO) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	if skeleton == null or scene_path == "":
 		return out
-	var packed: PackedScene = load(scene_path) as PackedScene
-	if packed == null:
+	var inst: Node = _instantiate(scene_path)
+	if inst == null:
 		push_warning("HumanoidCosmetics: '%s' is not a loadable scene." % scene_path)
 		return out
-	var inst: Node = packed.instantiate()
 	var src_skel: Skeleton3D = _first_of_type(inst, "Skeleton3D") as Skeleton3D
 	var meshes: Array[Node] = inst.find_children("*", "MeshInstance3D", true, false)
 	var idx: int = 0
@@ -67,6 +69,11 @@ static func attach(skeleton: Skeleton3D, scene_path: String, label: String, pref
 		var mi := MeshInstance3D.new()
 		mi.name = "%s%s%s" % [prefix, label, ("" if idx == 0 else str(idx))]
 		mi.mesh = src_mi.mesh
+		# Optional fit nudge (worn outfits only set this when a custom garment needs it). A non-identity
+		# fit builds a transformed copy so the shared imported mesh is never mutated.
+		var fitted: ArrayMesh = SkinnedMeshUtil.transformed(src_mi.mesh, fit_scale, fit_offset)
+		if fitted != null:
+			mi.mesh = fitted
 		var rebound: Skin = _rebind_skin_by_name(src_mi.skin, src_skel)
 		if rebound != null:
 			# Skinned cosmetic: parent under the skeleton with skeleton = ".." and identity transform,
@@ -112,6 +119,25 @@ static func _rebind_skin_by_name(src_skin: Skin, src_skel: Skeleton3D) -> Skin:
 	if added == 0:
 		return null
 	return skin
+
+
+## Instances a cosmetic / outfit scene from `scene_path`, returning the scene's root Node (or null).
+## An imported res:// scene (the built-ins) loads as a PackedScene. A user:// glTF/glb dropped in by a
+## mod was never run through the editor import pipeline, so it has no PackedScene — those are parsed at
+## runtime with GLTFDocument. This is what lets custom clothes load without an import step.
+static func _instantiate(scene_path: String) -> Node:
+	if ResourceLoader.exists(scene_path):
+		var packed: PackedScene = load(scene_path) as PackedScene
+		if packed != null:
+			return packed.instantiate()
+	var lower: String = scene_path.to_lower()
+	if (lower.ends_with(".glb") or lower.ends_with(".gltf")) and FileAccess.file_exists(scene_path):
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(scene_path, state) == OK:
+			return doc.generate_scene(state)
+		push_warning("HumanoidCosmetics: failed to parse glTF '%s'." % scene_path)
+	return null
 
 
 ## First descendant of `root` of the given class (e.g. "Skeleton3D"), or null.

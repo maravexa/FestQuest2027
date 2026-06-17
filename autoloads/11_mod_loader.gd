@@ -159,6 +159,9 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 	# Load characters (custom playable characters — presets over a built-in base rig)
 	var character_count := _load_mod_characters(mod_path, mod_id)
 
+	# Load outfits (custom skinned clothing — sets of glTF parts worn on the base rig)
+	var outfit_count := _load_mod_outfits(mod_path, mod_id)
+
 	# Load art
 	var art_path := mod_path + "art/"
 	if DirAccess.dir_exists_absolute(art_path):
@@ -171,14 +174,16 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 		"version": manifest.get("version", "0.0.1"),
 		"card_count": card_count,
 		"character_count": character_count,
+		"outfit_count": outfit_count,
 		"path": mod_path,
 	})
 
-	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters)" % [
+	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits)" % [
 		manifest.get("name", mod_id),
 		manifest.get("author", "Unknown"),
 		card_count,
 		character_count,
+		outfit_count,
 	])
 
 	# Load mod hook if present — runs after primary content is confirmed valid.
@@ -242,6 +247,31 @@ func _load_mod_characters(mod_path: String, mod_id: String) -> int:
 		var def: CharacterDef = CharacterRegistry.from_json(character_data, mod_id)
 		if def != null:
 			CharacterRegistry.register_mod_character(def)
+			count += 1
+	return count
+
+# ---------------------------------------------------------------------------
+# Outfit loading (custom skinned clothing)
+# ---------------------------------------------------------------------------
+
+## Loads a mod's outfits.json (an array of OutfitDefinition JSON entries) and registers each with
+## OutfitRegistry. Returns the number registered. An outfit is a set of skinned glTF/glb parts (shipped
+## in the mod folder or referenced by res:// path) worn on the shared base rig — see OutfitDefinition.
+## Parts are loaded at runtime (GLTFDocument) when they're user:// files, so no import step is needed.
+func _load_mod_outfits(mod_path: String, mod_id: String) -> int:
+	var outfits_path := mod_path + "outfits.json"
+	if not FileAccess.file_exists(outfits_path):
+		return 0
+	var outfits_json: Variant = _read_json_file(outfits_path)
+	if not (outfits_json is Array):
+		return 0
+	var count := 0
+	for outfit_data: Variant in outfits_json:
+		if not (outfit_data is Dictionary):
+			continue
+		var def: OutfitDefinition = OutfitRegistry.from_json(outfit_data, mod_id, mod_path)
+		if def != null:
+			OutfitRegistry.register_mod_outfit(def)
 			count += 1
 	return count
 
@@ -394,6 +424,7 @@ func disable_mod(mod_id: String) -> void:
 	DirAccess.rename_absolute(source, dest)
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
+	OutfitRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
@@ -409,6 +440,7 @@ func enable_mod(mod_id: String) -> void:
 func unregister_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
+	OutfitRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
