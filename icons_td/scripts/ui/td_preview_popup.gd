@@ -3,8 +3,13 @@
 ## A small PanelContainer the TDField parks next to whatever the player hovers (transient) or
 ## clicks (pinned) on the play surface. It reads everything straight off the shared card model —
 ## a TDTower's CardDefinition / derived tower stats, or a TDEnemy's live TCGCardInstance — so the
-## numbers match exactly what the engine simulates (range, damage, element, fire rate for towers;
-## live HP and status stacks for creeps).
+## numbers match exactly what the engine simulates.
+##
+## A TOWER is shown as a side-by-side stance comparison: a red-bordered ATTACK column on the left and
+## a blue-bordered DEFENSE column on the right, each spelling out what the tower's damage / shield /
+## fire-rate and damage-triangle special (stun for melee, crit for ranged) would be in that stance.
+## The active stance's column is highlighted (a ● and full-bright heading) and updates live as the
+## player right-clicks to toggle. A CREEP is shown as a single column of live HP / stats / status.
 ##
 ## Purely a display widget: it never captures input (mouse_filter IGNORE throughout) so clicks and
 ## hovers keep flowing to the TDField underneath. TDField owns positioning and visibility.
@@ -14,23 +19,40 @@ extends PanelContainer
 const TITLE_FONT_SIZE: int = 22
 const SUB_FONT_SIZE: int = 14
 const ROW_FONT_SIZE: int = 16
+## Slightly smaller rows inside the narrow stance columns so the key/value pairs fit two-up.
+const COL_ROW_FONT_SIZE: int = 15
+
+## Stance-column accents. The ATTACK column wears a red border, the DEFENSE column a blue one, so a
+## glance tells the two profiles apart (matches the board's offensive-red / defensive-blue language).
+const ATK_BORDER: Color = Color("#E74C3C")  # red — ATTACK stance column
+const DEF_BORDER: Color = Color("#4488FF")  # blue — DEFENSE stance column
+## Damage-triangle special tints (match the floating-combat-text callouts on the field).
+const STUN_COLOR: Color = Color("#FFD54F")
+const CRIT_COLOR: Color = Color("#FF7043")
+const MUTED_COLOR: Color = Color(0.55, 0.57, 0.62)
 
 var _title: Label = null
 var _subtitle: Label = null
 var _rows: VBoxContainer = null
 
 ## The TDTower / TDEnemy currently displayed, so TDField can skip rebuilding the static rows when
-## the same target stays shown (it only refreshes a creep's live HP / status each frame instead).
+## the same target stays shown (it only refreshes the live fields each frame instead).
 var shown_ref: Object = null
 
 ## Live-updating value labels for a shown creep (null while a tower is shown).
 var _hp_value: Label = null
 var _status_value: Label = null
 
+## Live-updating handles for a shown tower (null while a creep is shown): the two stance-column
+## headings (for the active-stance highlight) and the kills value.
+var _atk_heading: Label = null
+var _def_heading: Label = null
+var _kills_value: Label = null
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	MenuStyle.apply_popup_panel(self)
-	custom_minimum_size = Vector2(232.0, 0.0)
+	custom_minimum_size = Vector2(320.0, 0.0)
 
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -57,51 +79,150 @@ func _init() -> void:
 
 	_rows = VBoxContainer.new()
 	_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rows.add_theme_constant_override("separation", 2)
+	_rows.add_theme_constant_override("separation", 3)
 	vb.add_child(_rows)
 
 # ---------------------------------------------------------------------------
-# Tower
+# Tower — side-by-side ATTACK / DEFENSE stance comparison
 # ---------------------------------------------------------------------------
 
 func display_tower(t: TDTower) -> void:
 	shown_ref = t
 	_hp_value = null
 	_status_value = null
+	_atk_heading = null
+	_def_heading = null
+	_kills_value = null
 	var def: CardDefinition = t.definition
 	if def == null:
 		return
 	var element: Constants.ElementType = t.get_element()
 	_set_header(def.card_name, def.rarity, def.living_type, "Tower")
 	_clear_rows()
-	# Attack ability — its name, then the offensive profile derived from it.
-	var attack_name: String = t.get_attack_name()
-	if attack_name != "":
-		_add_row("Attack", attack_name, TDFormat.element_color(element))
-	_add_row("Damage", str(t.get_damage()), Constants.STAT_COLORS["dmg"])
-	_add_row("Element", TDFormat.element_name(element), TDFormat.element_color(element))
-	_add_row("Attack type", TDFormat.attack_type_name(t.get_attack_type()), Color.WHITE)
-	_add_row("Range", "%.1f cells" % t.get_range_cells(), Color.WHITE)
-	var cd: float = t.get_cooldown()
-	if cd > 0.0:
-		_add_row("Fire rate", "%.2f / s" % (1.0 / cd), Color.WHITE)
+
+	# Shared, stance-independent weapon facts (element · attack type · range · splash) above the
+	# columns, since they don't change with stance.
+	var facts: PackedStringArray = [
+		TDFormat.element_name(element),
+		"%s · %.1f cells" % [TDFormat.attack_type_name(t.get_attack_type()), t.get_range_cells()],
+	]
 	if t.has_splash():
-		_add_row("Splash", "%d cell radius" % t.get_splash_radius_cells(), Color.WHITE)
-	# Defense ability ("ward") — its name, then the slow bubble it projects in DEFENSE stance.
-	var defense_name: String = t.get_defense_name()
-	if defense_name != "":
-		_add_row("Defense", defense_name, TDPalette.DEFENSE)
-	var slow: float = t.get_slow_pct()
-	if slow > 0.0:
-		# The ward is repurposed as a slow bubble that is only live in DEFENSE stance.
-		_add_row("Ward slow", "%d%% (DEFENSE)" % roundi(slow * 100.0), TDPalette.DEFENSE)
+		facts.append("splash %d" % t.get_splash_radius_cells())
+	var facts_label: Label = Label.new()
+	facts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	facts_label.text = " · ".join(facts)
+	facts_label.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
+	facts_label.add_theme_color_override("font_color", TDFormat.element_color(element))
+	facts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rows.add_child(facts_label)
+
+	# The two stance columns: ATTACK (red, left) and DEFENSE (blue, right).
+	var cols: HBoxContainer = HBoxContainer.new()
+	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cols.add_theme_constant_override("separation", 8)
+	_rows.add_child(cols)
+	_atk_heading = _build_stance_column(cols, t, Constants.Stance.ATTACK)
+	_def_heading = _build_stance_column(cols, t, Constants.Stance.DEFENSE)
+
+	# Footer: cost + kills (the active stance reads off the highlighted column heading).
+	var foot_sep: HSeparator = HSeparator.new()
+	foot_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_child(foot_sep)
 	_add_row("Cost", "%d ⬡" % t.get_cost(), Color("#9CE0FF"))
-	var attacking: bool = t.is_attacking()
-	_add_row("Stance", "ATTACK" if attacking else "DEFENSE",
-		Color.WHITE if attacking else TDPalette.DEFENSE)
-	if t.kills > 0:
-		_add_row("Kills", str(t.kills), Color("#FFE08A"))
+	_kills_value = _add_row("Kills", str(t.kills), Color("#FFE08A"))
 	_add_keywords(def.keywords)
+	_update_tower_active(t)
+
+## Refreshes only the live fields of an already-shown tower: the active-stance highlight (it moves
+## when the player right-clicks to toggle) and the running kill count. The per-stance stat columns are
+## static for a tower, so they don't need rebuilding each frame.
+func update_tower_dynamic(t: TDTower) -> void:
+	if t == null:
+		return
+	if _kills_value != null:
+		_kills_value.text = str(t.kills)
+	_update_tower_active(t)
+
+## Builds one stance column (a bordered PanelContainer) for stance `s` and returns its heading Label
+## so the caller can move the active-stance highlight without a full rebuild.
+func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance) -> Label:
+	var is_atk: bool = s == Constants.Stance.ATTACK
+	var border: Color = ATK_BORDER if is_atk else DEF_BORDER
+
+	var panel: PanelContainer = PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", _column_stylebox(border))
+	parent.add_child(panel)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 2)
+	panel.add_child(col)
+
+	# Heading ("ATTACK" / "DEFENSE"), coloured; _update_tower_active appends a ● and brightens the
+	# live stance's heading.
+	var heading: Label = Label.new()
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	heading.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(heading)
+
+	# The ability that drives this stance (attack ability on the left, defense/ward on the right).
+	var ab_name: String = t.get_attack_name() if is_atk else t.get_defense_name()
+	var name_label: Label = Label.new()
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_label.text = ab_name if ab_name != "" else "—"
+	name_label.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
+	name_label.add_theme_color_override("font_color", Color(0.84, 0.87, 0.93) if ab_name != "" else MUTED_COLOR)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(name_label)
+
+	var sep: HSeparator = HSeparator.new()
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(sep)
+
+	# Per-stance stats: damage, shield, fire rate, and the damage-triangle special (stun/crit).
+	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_FONT_SIZE)
+	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_FONT_SIZE)
+	var cd: float = t.cooldown_for_stance(s)
+	var rate: String = ("%.2f/s" % (1.0 / cd)) if cd > 0.0 else "—"
+	_add_row_to(col, "RATE", rate, Constants.STAT_COLORS["spd"], COL_ROW_FONT_SIZE)
+	var stun: float = t.stun_chance_for_stance(s)
+	var crit: float = t.crit_chance_for_stance(s)
+	if stun > 0.0:
+		_add_row_to(col, "Stun", "%d%%" % roundi(stun * 100.0), STUN_COLOR, COL_ROW_FONT_SIZE)
+	elif crit > 0.0:
+		_add_row_to(col, "Crit", "%d%% +50%%" % roundi(crit * 100.0), CRIT_COLOR, COL_ROW_FONT_SIZE)
+	else:
+		_add_row_to(col, "Special", "—", MUTED_COLOR, COL_ROW_FONT_SIZE)
+	return heading
+
+## Moves the active-stance highlight: the live stance's heading shows a ● and its accent colour at
+## full brightness, the other dims. Cheap enough to call every frame (update_tower_dynamic).
+func _update_tower_active(t: TDTower) -> void:
+	var atk_on: bool = t.stance == Constants.Stance.ATTACK
+	if _atk_heading != null:
+		_atk_heading.text = "ATTACK ●" if atk_on else "ATTACK"
+		_atk_heading.add_theme_color_override("font_color", ATK_BORDER if atk_on else ATK_BORDER.darkened(0.35))
+	if _def_heading != null:
+		_def_heading.text = "DEFENSE ●" if not atk_on else "DEFENSE"
+		_def_heading.add_theme_color_override("font_color", DEF_BORDER if not atk_on else DEF_BORDER.darkened(0.35))
+
+## A translucent-fill, coloured-border box for a stance column.
+func _column_stylebox(border: Color) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(border.r, border.g, border.b, 0.10)
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 5.0
+	sb.content_margin_bottom = 5.0
+	return sb
 
 # ---------------------------------------------------------------------------
 # Creep
@@ -109,6 +230,9 @@ func display_tower(t: TDTower) -> void:
 
 func display_creep(e: TDEnemy) -> void:
 	shown_ref = e
+	_atk_heading = null
+	_def_heading = null
+	_kills_value = null
 	var inst: TCGCardInstance = e.inst
 	if inst == null or inst.definition == null:
 		return
@@ -155,17 +279,22 @@ func _clear_rows() -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 
-## Adds a "Label  value" row and returns the value Label so callers can live-update it.
+## Adds a "Label  value" row to the main rows column and returns the value Label for live updates.
 func _add_row(key: String, value: String, value_color: Color) -> Label:
+	return _add_row_to(_rows, key, value, value_color, ROW_FONT_SIZE)
+
+## Adds a "Label  value" row to an arbitrary container (the main column or a stance column) and
+## returns the value Label so callers can live-update it.
+func _add_row_to(parent: Container, key: String, value: String, value_color: Color, font_size: int = ROW_FONT_SIZE) -> Label:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 12)
-	_rows.add_child(row)
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
 
 	var key_label: Label = Label.new()
 	key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_label.text = key
-	key_label.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
+	key_label.add_theme_font_size_override("font_size", font_size)
 	key_label.add_theme_color_override("font_color", Color(0.70, 0.73, 0.80))
 	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(key_label)
@@ -173,7 +302,7 @@ func _add_row(key: String, value: String, value_color: Color) -> Label:
 	var val_label: Label = Label.new()
 	val_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	val_label.text = value
-	val_label.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
+	val_label.add_theme_font_size_override("font_size", font_size)
 	val_label.add_theme_color_override("font_color", value_color)
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(val_label)

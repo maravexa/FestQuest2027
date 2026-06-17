@@ -2,27 +2,29 @@
 ##
 ## This is the translation layer between the shared Icons & Minions card model and
 ## tower-defense mechanics. It derives ALL of its behaviour from the card's existing
-## CardDefinition / CardAbility data so IconsTD reuses the card design wholesale:
+## CardDefinition / CardAbility data so IconsTD reuses the card design wholesale.
 ##
-##   * Attack stats come from the card's ATTACK ability (attack_ability):
-##       - range tier  ← attack_type   (MELEE = short, RANGED = long, SPELL = longest)
-##       - damage      ← card.attack + attack_ability.damage_modifier
-##       - element     ← attack_ability.element        (drives DoT / procs in the engine)
-##       - proc/stacks ← elemental_chance / stack_count (reused by EffectElements)
-##       - splash      ← card.splash_radius / SPELL attacks gain inherent AoE
-##     e.g. Arch Mage Mara → Stormbolt is a SPELL ability with STORM element and
-##     stacks, so she becomes a long-range storm tower with splash, exactly as designed.
+## A tower FIRES in BOTH stances (the card game's ATTACK ⇄ DEFENSE split); the active stance
+## reshapes its combat profile exactly like a card-game creature's effective stats:
 ##
-##   * The DEFENSE ability ("ward") is repurposed: towers are never attacked in a tower
-##     defense, so ward becomes a SLOW BUBBLE — an aura that slows creeps passing nearby.
-##       - slow strength ← resist_percent (fallback: scaled shield_modifier)
-##       - bubble radius ← scaled shield_modifier
+##   * Attack TYPE is fixed from the ATTACK ability (the tower's "weapon") and never changes with
+##     stance — it sets the range tier (MELEE short, RANGED long, SPELL longest), the fire cadence,
+##     and which damage-triangle special the tower rolls on each connecting hit:
+##       - MELEE  → STUN chance   (50% ATTACK, 100% DEFENSE) — halts the creep
+##       - RANGED → CRIT chance   (25% ATTACK,  50% DEFENSE) — a crit deals +50% damage
+##       - SPELL  → no special    (trades the control for the longest range + inherent splash)
+##   * Per-stance stats mirror TCGCardInstance's effective-stat model:
+##       - damage ← base attack (+ attack_ability.damage_modifier in ATTACK stance only)
+##       - shield ← base defense (+ defense_ability.shield_modifier in DEFENSE stance only)
+##       - speed  ← base speed (+ the active stance ability's speed_modifier) → fire rate
+##     so ATTACK trades control for raw damage, DEFENSE trades damage for control.
+##   * Element / proc / stacks come from the ATTACK ability (the weapon), in both stances.
 ##
 ## Pure data + helpers (no scene-tree dependency); the engine owns targeting and firing.
 class_name TDTower
 extends RefCounted
 
-## All tuning (range tiers, fire cadence, splash, ward-slow, and placement cost) lives in the
+## All tuning (range tiers, fire cadence, splash, stun/crit, and placement cost) lives in the
 ## Constants facade as Constants.TD_* (autoloads/constants/tower_defense_constants.gd) so a
 ## balance pass / mod can find every IconsTD number in one place.
 
@@ -33,10 +35,10 @@ var cooldown_remaining: float = 0.0
 ## Lifetime kills, for a little post-match flavour / scoring.
 var kills: int = 0
 
-## Current stance, mirroring the card game's ATTACK/DEFENSE split: only the active stance's
-## ability is live. ATTACK = the tower fires at creeps using its attack ability; DEFENSE = the
-## tower holds and projects its ward as a slowing bubble instead of firing. Towers spawn in
-## ATTACK (a tower should shoot the moment it's placed); right-clicking the tower toggles it.
+## Current stance, mirroring the card game's ATTACK/DEFENSE split. The tower FIRES in both stances;
+## the stance only reshapes its profile (ATTACK = more damage / weaker control; DEFENSE = base damage
+## / doubled control). Towers spawn in ATTACK (a tower should shoot the moment it's placed);
+## right-clicking the tower toggles it.
 var stance: Constants.Stance = Constants.Stance.ATTACK
 
 func _init(card_def: CardDefinition) -> void:
@@ -46,16 +48,17 @@ func _init(card_def: CardDefinition) -> void:
 # Stance
 # ---------------------------------------------------------------------------
 
-## Flips ATTACK ⇄ DEFENSE. In ATTACK the tower fires; in DEFENSE it projects its slow bubble.
+## Flips ATTACK ⇄ DEFENSE. Both stances fire; the stance reshapes damage/shield/speed and the
+## damage-triangle special (see the per-stance helpers below).
 func toggle_stance() -> void:
 	stance = Constants.Stance.DEFENSE if stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
 
-## True when the tower is in ATTACK stance and should fire on creeps in range.
+## True when the tower is in ATTACK stance. (Both stances fire — this is just the stance query.)
 func is_attacking() -> bool:
 	return stance == Constants.Stance.ATTACK
 
 # ---------------------------------------------------------------------------
-# Attack derivation (from the card's ATTACK ability)
+# Abilities
 # ---------------------------------------------------------------------------
 
 ## The card's attack ability, or null for the rare card with none.
@@ -64,10 +67,25 @@ func _attack_ability() -> CardAbility:
 		return definition.attack_ability
 	return null
 
+## The card's defense ability ("ward"), or null when the card defines none.
+func _defense_ability() -> CardAbility:
+	if definition != null:
+		return definition.defense_ability
+	return null
+
 ## The attack ability's authored name (e.g. "Stormbolt"), or "" when the card defines no attack.
 func get_attack_name() -> String:
 	var ab: CardAbility = _attack_ability()
 	return ab.ability_name if ab != null else ""
+
+## The defense ability's authored name (e.g. "Greater Ward"), or "" when the card defines none.
+func get_defense_name() -> String:
+	var ab: CardAbility = _defense_ability()
+	return ab.ability_name if ab != null else ""
+
+# ---------------------------------------------------------------------------
+# Attack type / range / element (fixed from the ATTACK ability — the tower's weapon)
+# ---------------------------------------------------------------------------
 
 func get_attack_type() -> Constants.AttackType:
 	var ab: CardAbility = _attack_ability()
@@ -88,16 +106,6 @@ func get_range_cells() -> float:
 ## Range in pixels, derived from the attack type tier and the field's cell size.
 func get_range_px(cell_size: float) -> float:
 	return get_range_cells() * cell_size
-
-## Per-hit damage = base card attack + the attack ability's damage modifier. Floored at 1.
-func get_damage() -> int:
-	var dmg: int = 0
-	if definition != null:
-		dmg += definition.attack
-	var ab: CardAbility = _attack_ability()
-	if ab != null:
-		dmg += ab.damage_modifier
-	return maxi(dmg, 1)
 
 func get_element() -> Constants.ElementType:
 	var ab: CardAbility = _attack_ability()
@@ -135,51 +143,90 @@ func has_splash() -> bool:
 func get_splash_radius_px(cell_size: float) -> float:
 	return float(get_splash_radius_cells()) * cell_size
 
-## Fire cooldown in seconds, from the base cadence scaled by attack type and card speed.
-func get_cooldown() -> float:
+# ---------------------------------------------------------------------------
+# Per-stance stats (mirror TCGCardInstance's effective-stat model)
+# ---------------------------------------------------------------------------
+
+## Per-hit damage for a given stance. ATTACK adds the attack ability's damage_modifier (the offensive
+## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. Floored at 1.
+func damage_for_stance(s: Constants.Stance) -> int:
+	var dmg: int = definition.attack if definition != null else 0
+	if s == Constants.Stance.ATTACK:
+		var ab: CardAbility = _attack_ability()
+		if ab != null:
+			dmg += ab.damage_modifier
+	return maxi(dmg, 1)
+
+## Per-hit damage in the tower's current stance.
+func get_damage() -> int:
+	return damage_for_stance(stance)
+
+## Shield for a given stance. DEFENSE adds the defense ability's shield_modifier (the ward), like the
+## card game. Towers are never attacked, so shield is informational (surfaced in the hover popup).
+func shield_for_stance(s: Constants.Stance) -> int:
+	var shield: int = definition.defense if definition != null else 0
+	if s == Constants.Stance.DEFENSE:
+		var ab: CardAbility = _defense_ability()
+		if ab != null:
+			shield += ab.shield_modifier
+	return maxi(shield, 0)
+
+## Shield in the tower's current stance.
+func get_shield() -> int:
+	return shield_for_stance(stance)
+
+## Effective speed for a given stance = base speed + the active stance ability's speed_modifier
+## (floored at 1). Drives the fire cadence and the popup's per-stance fire-rate readout.
+func speed_for_stance(s: Constants.Stance) -> int:
+	var spd: int = definition.speed if definition != null else 1
+	var ab: CardAbility = _attack_ability() if s == Constants.Stance.ATTACK else _defense_ability()
+	if ab != null:
+		spd += ab.speed_modifier
+	return maxi(spd, 1)
+
+## Effective speed in the tower's current stance.
+func get_effective_speed() -> int:
+	return speed_for_stance(stance)
+
+# ---------------------------------------------------------------------------
+# Damage triangle: per-stance stun (melee) / crit (ranged)
+# ---------------------------------------------------------------------------
+
+## Chance (0..1) a connecting hit STUNS the creep, for a given stance. Melee only; 0 otherwise.
+func stun_chance_for_stance(s: Constants.Stance) -> float:
+	if get_attack_type() != Constants.AttackType.MELEE:
+		return 0.0
+	return Constants.TD_MELEE_STUN_CHANCE_DEFENSE if s == Constants.Stance.DEFENSE \
+		else Constants.TD_MELEE_STUN_CHANCE_ATTACK
+
+## Stun chance in the tower's current stance.
+func get_stun_chance() -> float:
+	return stun_chance_for_stance(stance)
+
+## Chance (0..1) a shot CRITS (+CRIT_DAMAGE_MULT damage), for a given stance. Ranged only; 0 otherwise.
+func crit_chance_for_stance(s: Constants.Stance) -> float:
+	if get_attack_type() != Constants.AttackType.RANGED:
+		return 0.0
+	return Constants.TD_RANGED_CRIT_CHANCE_DEFENSE if s == Constants.Stance.DEFENSE \
+		else Constants.TD_RANGED_CRIT_CHANCE_ATTACK
+
+## Crit chance in the tower's current stance.
+func get_crit_chance() -> float:
+	return crit_chance_for_stance(stance)
+
+# ---------------------------------------------------------------------------
+# Fire cadence
+# ---------------------------------------------------------------------------
+
+## Fire cooldown (seconds) for a given stance: base cadence × attack-type multiplier ÷ effective speed.
+func cooldown_for_stance(s: Constants.Stance) -> float:
 	var mult: float = Constants.TD_COOLDOWN_MULT.get(get_attack_type(), 1.0)
-	var spd: int = maxi(definition.speed if definition != null else 1, 1)
+	var spd: int = maxi(speed_for_stance(s), 1)
 	return Constants.TD_BASE_COOLDOWN * mult / float(spd)
 
-# ---------------------------------------------------------------------------
-# Ward → slow bubble (from the card's DEFENSE ability)
-# ---------------------------------------------------------------------------
-
-func _defense_ability() -> CardAbility:
-	if definition != null:
-		return definition.defense_ability
-	return null
-
-## The defense ability's authored name (e.g. "Greater Ward"), or "" when the card defines no ward.
-func get_defense_name() -> String:
-	var ab: CardAbility = _defense_ability()
-	return ab.ability_name if ab != null else ""
-
-## True when this tower projects a slowing ward bubble. The slow bubble is the DEFENSE-stance
-## ability (the ward), so it is only live while the tower holds in DEFENSE stance — exactly
-## like the card game, where only the active stance's ability applies.
-func has_slow() -> bool:
-	return stance == Constants.Stance.DEFENSE and get_slow_pct() > 0.0
-
-## Slow strength (0..1) applied to creeps inside the bubble. Prefers the ward's
-## resist_percent; otherwise scales off its shield_modifier.
-func get_slow_pct() -> float:
-	var ab: CardAbility = _defense_ability()
-	if ab == null:
-		return 0.0
-	if ab.resist_percent > 0.0:
-		return minf(ab.resist_percent, Constants.TD_SLOW_PCT_MAX)
-	if ab.shield_modifier > 0:
-		return minf(float(ab.shield_modifier) * Constants.TD_SLOW_PCT_PER_SHIELD, Constants.TD_SLOW_PCT_MAX)
-	return 0.0
-
-func get_slow_radius_px(cell_size: float) -> float:
-	var ab: CardAbility = _defense_ability()
-	var shield: int = ab.shield_modifier if ab != null else 0
-	var cells: float = minf(
-		Constants.TD_SLOW_RADIUS_BASE_CELLS + float(maxi(shield, 0)) * Constants.TD_SLOW_RADIUS_PER_SHIELD,
-		Constants.TD_SLOW_RADIUS_MAX_CELLS)
-	return cells * cell_size
+## Fire cooldown in the tower's current stance.
+func get_cooldown() -> float:
+	return cooldown_for_stance(stance)
 
 # ---------------------------------------------------------------------------
 # Economy / cooldown

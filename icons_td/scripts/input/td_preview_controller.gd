@@ -88,6 +88,8 @@ func refresh(host: Control, engine: TDEngine, card_armed: bool) -> void:
 		_popup_shown = target
 	elif target is TDEnemy:
 		_popup.update_creep_dynamic(target as TDEnemy)
+	elif target is TDTower:
+		_popup.update_tower_dynamic(target as TDTower)
 	_position(host, engine, target)
 
 ## True if a tower/creep target is still live on the board (placed tower, alive & marching creep).

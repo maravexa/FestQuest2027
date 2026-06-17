@@ -1,9 +1,9 @@
 ## TDField — the interactive play surface for an IconsTD match.
 ##
 ## A full-rect Control that (a) drives the TDEngine simulation each frame, (b) renders the
-## grid, path, towers, ward bubbles, and creeps via _draw, and (c) handles mouse input for
-## placing/selling towers. Kept in the Control tree (no Node2D / viewport) so it composes
-## cleanly under the CyberGIRL content viewport.
+## grid, path, towers, and creeps via _draw, and (c) handles mouse input for placing/selling
+## towers. Kept in the Control tree (no Node2D / viewport) so it composes cleanly under the
+## CyberGIRL content viewport.
 ##
 ## Combat feedback reuses the Icons & Minions overlays wholesale: a tower hit is drawn by the shared
 ## AttackArrowsOverlay (tracer thickness scales with the damage) and a FloatingCombatText number on
@@ -31,7 +31,6 @@ const COLOR_VIBRANT_RED: Color = TDPalette.VIBRANT_RED
 const COLOR_BASE: Color = TDPalette.BASE          # the base you defend (path exit)
 const COLOR_SPAWN: Color = TDPalette.SPAWN        # where creeps enter (path entry)
 const COLOR_RANGE: Color = TDPalette.RANGE
-const COLOR_SLOW: Color = TDPalette.SLOW
 const COLOR_DEFENSE: Color = TDPalette.DEFENSE    # DEFENSE-stance tower border / marker
 const COLOR_VALID: Color = TDPalette.VALID
 const COLOR_INVALID: Color = TDPalette.INVALID
@@ -49,8 +48,10 @@ const TRACER_DURATION_SCALE: float = 0.4
 const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
 const SHIELD_TEXT_COLOR: Color = Color("#4488FF")
 const HEAL_TEXT_COLOR: Color = Color("#44FF44")
-## Amber "STUN" callout floated when a tower hit halts a creep (melee 50% / ranged 10% chance).
+## Amber "STUN" callout floated when a melee tower hit halts a creep (50% ATTACK / 100% DEFENSE).
 const STUN_TEXT_COLOR: Color = Color("#FFD54F")
+## Orange "CRIT" callout floated when a ranged tower shot crits (+50% damage; 25% ATTACK / 50% DEFENSE).
+const CRIT_TEXT_COLOR: Color = Color("#FF7043")
 
 var engine: TDEngine = null
 ## Shared Icons & Minions combat-feedback overlays (full-rect children, mouse-transparent): the
@@ -134,6 +135,10 @@ func _on_hit_landed(info: Dictionary) -> void:
 		_floating_text.spawn_text(to_g + Vector2(0, -34), "RESIST %d" % resisted, col, 0.65)
 	if bool(info.get("stunned", false)):
 		_floating_text.spawn_text(to_g + Vector2(0, -58), "STUN", STUN_TEXT_COLOR, 0.7)
+	# CRIT callout (ranged shots). A tower is melee XOR ranged, so STUN and CRIT never co-occur — they
+	# share the same vertical slot above the damage number.
+	if bool(info.get("crit", false)):
+		_floating_text.spawn_text(to_g + Vector2(0, -58), "CRIT", CRIT_TEXT_COLOR, 0.75)
 	# Nothing landed and nothing was accounted as resisted (a rare full negation) — float a 0 so the
 	# tracer still reads as "hit, no damage" rather than a silent line.
 	if hp_lost == 0 and shield_abs == 0 and resisted == 0:
@@ -238,7 +243,6 @@ func _draw() -> void:
 	var cs: float = engine.cell_size
 	_draw_grid(cs)
 	_draw_path(cs)
-	_draw_slow_bubbles(cs)
 	_draw_towers(cs)
 	_draw_enemies(cs)
 	_draw_placement_preview(cs)
@@ -298,11 +302,6 @@ func _cell_texture(path: String) -> Texture2D:
 	_cell_tex_cache[path] = tex
 	return tex
 
-func _draw_slow_bubbles(cs: float) -> void:
-	for t: TDTower in engine.towers:
-		if t.has_slow():
-			draw_circle(t.world_pos, t.get_slow_radius_px(cs), COLOR_SLOW)
-
 func _draw_towers(cs: float) -> void:
 	var half: float = cs * 0.42
 	for t: TDTower in engine.towers:
@@ -320,7 +319,7 @@ func _draw_towers(cs: float) -> void:
 			draw_rect(rect, TDFormat.element_color(t.get_element()), true)
 			draw_rect(rect, border if defending else Color.WHITE, false, border_w)
 		if defending:
-			# Corner marker so a DEFENSE-stance (holding/slowing) tower reads at a glance.
+			# Corner marker so a DEFENSE-stance (control) tower reads at a glance.
 			draw_circle(t.world_pos + Vector2(half, -half) * 0.72, cs * 0.10, COLOR_DEFENSE)
 	# Range ring for the selected tower.
 	if _selected_tower != null:
