@@ -394,6 +394,22 @@ of accumulated match time. The host sets `time_mode` (and `game_context`) before
   `add_event` strips BBCode from the text (`_strip_bbcode`, a lazily-compiled `RegEx`) and shows
   `prefix + plain text`.
 
+## Structured Combat Events (mod debugging / headless)
+
+Alongside the human-readable combat log there is a **machine-readable** event stream. `CombatEvent`
+(`icons_tcg/scripts/match/combat_event.gd`) is a typed record — `{kind, turn, phase, actor, actor_id,
+target, target_id, keyword, amount, element, data}` — and `CombatEventRecorder`
+(`.../combat_event_recorder.gd`) subscribes to the match manager's signals and builds one event per
+combat occurrence. `TCGMatchManager` owns a recorder (built in `setup_match`); read the stream with
+`get_combat_events()` (Variant-safe dicts) or connect to `event_recorder.combat_event` for a live feed.
+
+This is **additive and UI-free**: the recorder only observes signals already emitted, never mutating the
+match, and the existing `CombatLogController` display path is unchanged. It exists so a mod author can
+debug effects against structured data (actor/target/keyword/amount/element) instead of re-parsing
+display strings. As part of this, three previously-silent stat mutations now emit signals —
+`bloodlust_triggered`, `bonehunter_triggered`, and `gear_looted` (LOOT gear theft) — so a creature's
+numbers never change without an observable event.
+
 ## Deck Builder
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.

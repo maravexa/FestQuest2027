@@ -51,6 +51,12 @@ signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
 signal deckout_damage(is_player: bool, damage: int)
 
+## Previously-silent permanent stat mutations and gear theft, surfaced so the structured combat
+## event recorder (and any mod debugger) can observe WHY a creature's numbers changed.
+signal bloodlust_triggered(creature: TCGCardInstance)
+signal bonehunter_triggered(creature: TCGCardInstance)
+signal gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance)
+
 # ---------------------------------------------------------------------------
 # Match state
 # ---------------------------------------------------------------------------
@@ -120,6 +126,11 @@ var _turn_timing_active: bool = false
 ## Match statistics for post-game display (typed; see TCGMatchStats).
 var stats: TCGMatchStats = TCGMatchStats.new()
 
+## Structured, UI-free combat-event stream (see CombatEventRecorder). Built in setup_match and
+## fed off this manager's own signals; consumed by mod debugging / headless replay. The UI combat
+## log is unaffected. Read via get_combat_events() or event_recorder.combat_event.
+var event_recorder: CombatEventRecorder = null
+
 ## Dictionary snapshot of the match statistics, with the legacy key spelling.
 ## External consumers (post-game screen, StatsMgr fold, tournament flow, LAN
 ## conclude payload) read through here — never reach into `stats` directly.
@@ -182,6 +193,16 @@ func setup_match(
 		board_state.opponent_deck.append(card)
 
 	ai_controller.setup(opponent_ai, board_state)
+
+	# Structured combat-event stream (UI-free; for mod debugging / headless replay). Additive —
+	# it only observes the signals already emitted below, never altering the match.
+	event_recorder = CombatEventRecorder.new()
+	event_recorder.setup(self)
+
+## Returns the structured combat-event stream as Variant-safe dicts (empty before setup_match).
+## See CombatEvent / CombatEventRecorder.
+func get_combat_events() -> Array:
+	return event_recorder.to_dicts() if event_recorder != null else []
 
 ## Creates TCGCardInstance arrays from a DeckDefinition.
 func _create_card_instances(deck: DeckDefinition, is_player: bool) -> Array[TCGCardInstance]:
@@ -1758,11 +1779,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
 			attacker.bonus_attack += 1
+			bloodlust_triggered.emit(attacker)
 
 		# BONEHUNTER: +1 permanent shield on kill (survives shield resets via get_effective_shield)
 		if attacker.is_alive() and attacker.has_keyword(&"BONEHUNTER"):
 			attacker.bonus_shield += 1
 			attacker.current_shield += 1  # Immediate effect for the rest of current combat
+			bonehunter_triggered.emit(attacker)
 
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
@@ -2053,6 +2076,7 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
 			attacker_hand.append(gear_card)
 			_record_steal(attacker)
+			gear_looted.emit(attacker, target, gear_card)
 	# Clear gear from the dead creature
 	target.equipped_weapon = null
 	target.equipped_shield_gear = null
