@@ -1,0 +1,7 @@
+{
+	"mod_id": "example_ei",
+	"name": "Example Pack — Empire Icon",
+	"author": "FestQuest Team",
+	"version": "1.0.0",
+	"games": ["empire_icon"]
+}

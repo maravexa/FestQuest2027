@@ -1,0 +1,10 @@
+[
+	{
+		"id": "td_commander",
+		"display_name": "TD Commander (Example)",
+		"description": "A primitive example character preset over the universal heroine base rig.",
+		"base_id": "heroine",
+		"cosmetics": {},
+		"loadout": {}
+	}
+]

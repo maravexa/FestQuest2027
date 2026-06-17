@@ -17,7 +17,10 @@ signal grid_refreshed(card_count: int)
 signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
 signal card_hover_exited
 
-var _filter_source: String = "all"  # "all", "core", "modded"
+var _filter_source: String = "all"  # "all", "core", "modded", or "mod:<mod_id>" (a specific pack)
+## The Source filter's button options, in row order: "core", "modded", then one "mod:<id>" per loaded
+## content pack. Used to map a filter value back to its button index for highlighting.
+var _source_options: Array[String] = ["core", "modded"]
 var _filter_type: int = -1          # -1 = all, or Constants.CardClass value
 var _filter_rarity: int = -1        # -1 = all, or Constants.Rarity value
 var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
@@ -457,6 +460,17 @@ func _setup_filter_bar() -> void:
 	_source_row = source_section[1]
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
 	_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded"))
+	# One button per loaded content pack, so cards can be browsed grouped under their mod pack
+	# (e.g. the bundled "Example Pack"). Mirrors the source filter into a per-pack drill-down.
+	_source_options = ["core", "modded"]
+	for mod: Dictionary in ModLoader.get_loaded_mods():
+		var mid: String = str(mod.get("mod_id", ""))
+		if mid == "" or mid == ModLoader.CUSTOM_MOD_ID:
+			continue
+		var pack_name: String = str(mod.get("name", mid))
+		var value: String = "mod:" + mid
+		_add_filter_button(_source_row, pack_name, func(): _set_source_filter(value))
+		_source_options.append(value)
 
 	# TYPE — the "Type" title doubles as the "All" toggle; its four buttons fill one grid line.
 	var type_section: Array = _add_filter_grid_section(left_col, "Type", func(): _set_type_filter(-1))
@@ -807,8 +821,9 @@ func _highlight_active_sort() -> void:
 
 func _set_source_filter(source: String) -> void:
 	_filter_source = source
-	# "all" lights the title instead of a button; Core/Modded sit at button indices 0/1.
-	var active_index: int = ["core", "modded"].find(source)
+	# "all" lights the title instead of a button; Core/Modded and each per-pack button follow the
+	# row order tracked in _source_options.
+	var active_index: int = _source_options.find(source)
 	_highlight_active_filter(_source_row, active_index)
 	_set_filter_title_active(_source_title, source == "all")
 	_refresh_card_grid()
@@ -924,6 +939,11 @@ func _passes_filter(card_def: CardDefinition) -> bool:
 		return false
 	if _filter_source == "modded" and card_def.season != Constants.Season.MOD:
 		return false
+	# A specific pack: show only that mod's cards (ids are prefixed "mod_<mod_id>_").
+	if _filter_source.begins_with("mod:"):
+		var want: String = "mod_%s_" % _filter_source.substr(4)
+		if not String(card_def.id).begins_with(want):
+			return false
 	# Season filter
 	if _filter_season >= 0 and card_def.season != _filter_season:
 		return false

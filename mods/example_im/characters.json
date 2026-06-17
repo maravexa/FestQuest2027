@@ -1,0 +1,10 @@
+[
+	{
+		"id": "festival_hero",
+		"display_name": "Festival Hero (Example)",
+		"description": "A primitive example character preset over the universal hero base rig.",
+		"base_id": "hero",
+		"cosmetics": {},
+		"loadout": {}
+	}
+]

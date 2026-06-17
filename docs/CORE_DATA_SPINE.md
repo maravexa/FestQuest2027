@@ -67,6 +67,18 @@ Applied at READ boundary. CardDatabase stores all cards. Filters applied when bu
 
 Mod = folder in user://mods/ with mod.json + cards.json + art/ (+ optional characters.json). ModLoader scans on startup, converts JSON to CardDefinition, registers with CardDatabase. Card IDs prefixed with "mod_{mod_id}_" to prevent collisions. Art loaded via Image.load() from user:// (not res://). Custom cards from Card Editor saved to the per-profile _custom_cards/ mod.
 
+### Mod scan roots + manifest
+
+ModLoader scans **two roots**: `res://mods/` (read-only bundled/example packs shipped in the repo — flagged `builtin` in `get_loaded_mods()`, can't be disabled) then `user://mods/` (user-installed). `mod.json` carries an optional `"games"` list (e.g. `["icons_td"]`) naming which mini-game(s) the pack targets — empty/absent = all. Each mini-game's Mods screen lists the packs targeting it under the DEV TOOLS toggle via `ModLoader.get_mods_for_game(game_id)`, and the card browser's Source filter gains one button per loaded pack so cards can be browsed grouped by their pack. The repo ships one starter pack per mini-game under `res://mods/example_{im,td,ei}/` with one example of every mod type that game supports (primitive stubs).
+
+### Game-specific mod types
+
+Beyond the shared types (cards / characters / outfits / art / hook), a pack may ship per-game content JSON, converted by ModLoader and registered with the layer's library (tagged by mod_id, dropped on unregister):
+
+- **IconsTD** — `td_levels.json` → `TDMapDef` → `TDLevelLibrary.register_mod_level()` (appended after the campaign levels).
+- **Empire Icon** — `ei_buildings.json` → `EIBuildingDef`, `ei_ships.json` → `EIShipDef`, `ei_factions.json` → `EIFactionDef` (overrides one of the six guilds' identity), all via `EILibrary.register_mod_*()`. (Empire Icon god abilities are derived from SPECIAL cards, so they ride the cards.json path.)
+- Icons & Minions has no game-specific content type beyond the shared ones.
+
 ### Character Modding (CharacterDef / CharacterRegistry)
 
 Characters are data-driven and moddable, mirroring cards but as **presets over a built-in base rig** (no GLB is shipped, so it's all runtime — no import step).

@@ -1,0 +1,11 @@
+[
+	{
+		"faction": "IMPERIAL_LEGION",
+		"display_name": "Imperial Legion (Example)",
+		"fill_color": "#C0392B",
+		"secondary_color": "#E0B23A",
+		"edge_color": "#2A1010",
+		"art_code": "IL",
+		"building_names": {"camp": "Imperial Example Camp"}
+	}
+]
