@@ -212,6 +212,15 @@ func prepare_for_combat() -> void:
 	combat_turns_remaining = get_effective_speed()
 	_combat_turns_set = false
 
+## On a creature's first attack of the COMBAT phase, lock in its combat sub-turn count from
+## effective speed now that stance is committed (prepare_for_combat ran before stance was final).
+## No-op once set for the phase. Replaces the three-line _combat_turns_set boilerplate that was
+## inlined at every attack entry point in the match manager.
+func commit_combat_turns() -> void:
+	if not _combat_turns_set:
+		_combat_turns_set = true
+		combat_turns_remaining = get_effective_speed()
+
 ## Switches stance to the given value.
 ## Adjusts current_shield by the delta in effective shield so the buffer stays
 ## in sync with the new maximum (e.g. switching to DEFENSE adds the defense

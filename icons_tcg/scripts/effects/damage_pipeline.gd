@@ -15,6 +15,21 @@ class_name DamagePipeline
 extends RefCounted
 
 
+## HEAL-element heal amount after CHEF_MASTERY (Healing Mastery), which doubles all healing this
+## attacker does. Shared by the live heal path (_resolve_attack) and the hover preview
+## (preview_attack) so the two can never drift.
+static func heal_amount(attacker: TCGCardInstance, base: int) -> int:
+	if attacker.has_keyword(&"CHEF_MASTERY"):
+		return base * Constants.CHEF_MASTERY_HEAL_MULT
+	return base
+
+## HEAL element vs an UNDEAD target: a heal reverses into 150% true damage. CHEF_MASTERY doubles
+## the base FIRST, then the 1.5x is applied and rounded up — the operation order matters, so the
+## formula lives in exactly one place. Shared by the live and preview paths.
+static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
+	return int(ceil(float(heal_amount(attacker, base)) * Constants.HEAL_VS_UNDEAD_MULT))
+
+
 ## Attacker-side offensive modifiers, applied in pipeline order
 ## (UNDEAD_BANE → BEAST_WHISPERER → BOUNTY_HUNTER). Appends the commit
 ## path's keyword event strings to `events`.
