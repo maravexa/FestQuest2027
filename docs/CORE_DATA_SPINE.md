@@ -65,7 +65,17 @@ Applied at READ boundary. CardDatabase stores all cards. Filters applied when bu
 
 ## Modding Pipeline
 
-Mod = folder in user://mods/ with mod.json + cards.json + art/. ModLoader scans on startup, converts JSON to CardDefinition, registers with CardDatabase. Card IDs prefixed with "mod_{mod_id}_" to prevent collisions. Art loaded via Image.load() from user:// (not res://). Custom cards from Card Editor saved to user://mods/_custom_cards/ as a standard mod.
+Mod = folder in user://mods/ with mod.json + cards.json + art/ (+ optional characters.json). ModLoader scans on startup, converts JSON to CardDefinition, registers with CardDatabase. Card IDs prefixed with "mod_{mod_id}_" to prevent collisions. Art loaded via Image.load() from user:// (not res://). Custom cards from Card Editor saved to the per-profile _custom_cards/ mod.
+
+### Character Modding (CharacterDef / CharacterRegistry)
+
+Characters are data-driven and moddable, mirroring cards but as **presets over a built-in base rig** (no GLB is shipped, so it's all runtime — no import step).
+
+- **CharacterDef** (`shared/types/character_def.gd`): `{ id, display_name, description, base_id, cosmetics, loadout, season }`. `base_id` is a *playable* built-in rig (hero / heroine); cosmetics + loadout reuse the existing `PlayerAvatar` pipeline.
+- **CharacterRegistry** (`shared/types/character_registry.gd`): static class, the single source of truth merging three sources — **builtin** (CharacterRoster's hardcoded seed), **core** (CharacterDef `.tres` under `res://shared/data/characters/`), and **mod** (characters.json entries, ids prefixed `mod_{mod_id}_`). `CharacterRoster` is now a thin facade over it.
+- **ModLoader** reads each mod's `characters.json` → `CharacterRegistry.from_json` → `register_mod_character`; `unregister_mod` drops them.
+- **Character Creator** creates/edits a working character and persists it three ways: *Save Mod* (per-profile custom-content mod, shareable), *Save to Core* (`.tres`, **add-only**), *Export Mod* (zip to user://exports/). Core characters are add-only by design: the registry has no delete_core, and the editor's Delete is mod-only.
+- Per-character cosmetics live in PlayerCharacter keyed by character id (a custom character falls back to its CharacterDef's authored look).
 
 ## Save Format
 

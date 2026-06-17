@@ -329,9 +329,18 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 ## 11. Character cosmetics (hair, eyebrows, colours)
 
 The Character Creator is a full editor for the two **Universal Base characters** (`The Hero` /
-`The Heroine`) — the only `playable` roster entries (`CharacterRoster.is_playable`); the other ten
-are NPC-only bodies. Cosmetics are authored against the UE-Mannequin rig, so they're gated to those
-two. Pieces:
+`The Heroine`) — the only built-in `playable` roster entries (`CharacterRoster.is_builtin_playable`);
+the other ten are NPC-only bodies. Cosmetics are authored against the UE-Mannequin rig, so they're
+gated to those two base rigs.
+
+**Custom characters (modding).** The creator now *creates* characters too: a named **preset** over a
+base rig (cosmetics + worn loadout) saved as a `CharacterDef`. It can **Save Mod** (a shareable,
+per-profile mod that survives restarts), **Save to Core** (a `.tres` under
+`res://shared/data/characters/`, **add-only** — never deleted in-editor), or **Export Mod** (a zip).
+`CharacterRegistry` merges these custom characters into the roster alongside the built-ins, so they
+appear in the creator's switcher and can be selected as the live player. No GLB is shipped — a custom
+character borrows its base rig's body, so the whole feature is runtime-only. See
+`docs/CORE_DATA_SPINE.md` → "Character Modding". Cosmetic pieces:
 
 | Script | Role |
 |--------|------|

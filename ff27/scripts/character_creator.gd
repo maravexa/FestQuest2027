@@ -20,6 +20,15 @@ extends Control
 
 const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 
+## The per-profile custom-content mod the "Save Mod" action writes characters into (shared with the
+## Card Editor's custom cards — it's one "my custom content" mod folder per profile, and a valid
+## shareable mod on its own). Mod character ids become "mod__custom_cards_<raw_id>".
+const CUSTOM_MOD_ID: String = "_custom_cards"
+## Where "Save to Core" writes CharacterDef .tres files (matches CharacterRegistry.CORE_DIR).
+const CORE_DIR: String = "res://shared/data/characters/"
+## Where "Export Mod" drops the shareable .zip.
+const EXPORT_DIR: String = "user://exports/"
+
 ## Manual model-rotation speed (radians/sec) while Q / E are held. The preview no longer
 ## auto-rotates — it starts facing the character and the player turns it themselves.
 const MANUAL_ROTATE_SPEED: float = 1.6
@@ -97,6 +106,34 @@ var _syncing: bool = false
 ## One entry per gear button: { "btn": Button, "slot": int, "id": String, "color": Color }.
 ## "id" == "" marks the per-slot "None" button.
 var _clothing_buttons: Array[Dictionary] = []
+
+# ── Working character (identity being created / edited) ────────────────────────────────────────────
+## The base rig the working character is built on (a built-in playable id). Changing it rebuilds the
+## preview body; cosmetics + loadout carry over.
+var _working_base: StringName = &"hero"
+## Editable identity, written into the saved CharacterDef on Save Mod / Save to Core.
+var _working_name: String = ""
+var _working_desc: String = ""
+## The tier of the highlighted character (&"builtin" / &"core" / &"mod"). Drives which actions are
+## available (e.g. Delete only for mod; the add-only guard for core).
+var _working_source: StringName = &"builtin"
+## The CharacterDef being edited when the highlighted character is custom (core / mod); null when it's
+## a built-in (a Save then creates a brand-new custom character).
+var _working_def: CharacterDef = null
+
+# ── Identity controls (right panel, above the tabs) ─────────────────────────────────────────────────
+var _name_input: LineEdit = null
+var _desc_input: LineEdit = null
+var _base_dropdown: OptionButton = null
+## Parallel to _base_dropdown items: the base rig id for each option.
+var _base_ids: Array[StringName] = []
+
+# ── Action bar ──────────────────────────────────────────────────────────────────────────────────────
+var _save_mod_btn: Button = null
+var _save_core_btn: Button = null
+var _export_btn: Button = null
+var _delete_btn: Button = null
+var _action_status: Label = null
 
 
 func _ready() -> void:
@@ -211,6 +248,55 @@ func _build_ui() -> void:
 	split.add_child(_build_left_panel())
 	split.add_child(_build_right_panel())
 
+	# Action bar: New / Save Mod / Save to Core / Export / Delete (mod-only).
+	var actions: HBoxContainer = HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 10)
+	root.add_child(actions)
+
+	var new_btn: Button = Button.new()
+	new_btn.text = "+ New"
+	new_btn.tooltip_text = "Start a fresh character on the default base body."
+	MenuStyle.style_menu_button(new_btn, 18, 150, 44)
+	new_btn.pressed.connect(_on_new)
+	actions.add_child(new_btn)
+
+	_save_mod_btn = Button.new()
+	_save_mod_btn.text = "Save Mod"
+	_save_mod_btn.tooltip_text = "Save as a shareable mod character (persists across restarts)."
+	MenuStyle.style_menu_button(_save_mod_btn, 18, 170, 44)
+	_save_mod_btn.pressed.connect(_on_save_mod)
+	actions.add_child(_save_mod_btn)
+
+	_save_core_btn = Button.new()
+	_save_core_btn.text = "Save to Core"
+	_save_core_btn.tooltip_text = "Commit this character into the game's core assets (add-only)."
+	MenuStyle.style_menu_button(_save_core_btn, 18, 190, 44)
+	_save_core_btn.pressed.connect(_on_save_core)
+	actions.add_child(_save_core_btn)
+
+	_export_btn = Button.new()
+	_export_btn.text = "Export Mod"
+	_export_btn.tooltip_text = "Export your custom characters as a shareable .zip."
+	MenuStyle.style_menu_button(_export_btn, 18, 180, 44)
+	_export_btn.pressed.connect(_on_export)
+	actions.add_child(_export_btn)
+
+	_delete_btn = Button.new()
+	_delete_btn.text = "Delete"
+	_delete_btn.tooltip_text = "Delete this mod character (core and built-in characters can't be deleted)."
+	MenuStyle.style_menu_button(_delete_btn, 18, 150, 44)
+	_delete_btn.pressed.connect(_on_delete)
+	actions.add_child(_delete_btn)
+
+	# Transient status line for the actions.
+	_action_status = Label.new()
+	_action_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_action_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_action_status.add_theme_font_size_override("font_size", 14)
+	_action_status.add_theme_color_override("font_color", Color(0.7, 0.8, 0.7))
+	root.add_child(_action_status)
+
 	# Footer: Select / Back
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -219,6 +305,7 @@ func _build_ui() -> void:
 
 	var select_btn: Button = Button.new()
 	select_btn.text = "Select"
+	select_btn.tooltip_text = "Play as this character."
 	MenuStyle.style_menu_button(select_btn)
 	MenuStyle.style_start_button(select_btn)
 	select_btn.pressed.connect(_on_select)
@@ -373,6 +460,10 @@ func _build_right_panel() -> Control:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 
+	# Identity strip (Name / Description / Base body) — always visible above the tabs.
+	col.add_child(_build_identity_section())
+	col.add_child(HSeparator.new())
+
 	# Tab bar.
 	var tabs: HBoxContainer = HBoxContainer.new()
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -401,6 +492,75 @@ func _build_right_panel() -> Control:
 	col.add_child(_clothing_content)
 
 	return panel
+
+
+## The identity strip: the working character's Name + Description fields and a Base body selector
+## (which built-in rig — Hero / Heroine — the character is built on). Edits flow into the working
+## character and are persisted by Save Mod / Save to Core.
+func _build_identity_section() -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+
+	col.add_child(_subheading("IDENTITY"))
+
+	# Name.
+	var name_row: HBoxContainer = HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	col.add_child(name_row)
+	var name_lbl: Label = Label.new()
+	name_lbl.text = "Name"
+	name_lbl.custom_minimum_size = Vector2(92, 0)
+	name_lbl.add_theme_font_size_override("font_size", 16)
+	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	name_row.add_child(name_lbl)
+	_name_input = LineEdit.new()
+	_name_input.placeholder_text = "Character name"
+	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_input.add_theme_font_size_override("font_size", 16)
+	_name_input.text_changed.connect(_on_name_changed)
+	name_row.add_child(_name_input)
+
+	# Description.
+	var desc_row: HBoxContainer = HBoxContainer.new()
+	desc_row.add_theme_constant_override("separation", 8)
+	col.add_child(desc_row)
+	var desc_lbl: Label = Label.new()
+	desc_lbl.text = "Description"
+	desc_lbl.custom_minimum_size = Vector2(92, 0)
+	desc_lbl.add_theme_font_size_override("font_size", 16)
+	desc_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	desc_row.add_child(desc_lbl)
+	_desc_input = LineEdit.new()
+	_desc_input.placeholder_text = "A short description"
+	_desc_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_desc_input.add_theme_font_size_override("font_size", 16)
+	_desc_input.text_changed.connect(_on_desc_changed)
+	desc_row.add_child(_desc_input)
+
+	# Base body.
+	var base_row: HBoxContainer = HBoxContainer.new()
+	base_row.add_theme_constant_override("separation", 8)
+	col.add_child(base_row)
+	var base_lbl: Label = Label.new()
+	base_lbl.text = "Base body"
+	base_lbl.custom_minimum_size = Vector2(92, 0)
+	base_lbl.add_theme_font_size_override("font_size", 16)
+	base_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	base_row.add_child(base_lbl)
+	_base_dropdown = OptionButton.new()
+	_base_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_base_dropdown.add_theme_font_size_override("font_size", 16)
+	_base_ids.clear()
+	for entry: Dictionary in CharacterRoster.builtin_all():
+		if not bool(entry.get("playable", false)):
+			continue
+		var bid: StringName = entry.get("id", &"")
+		_base_dropdown.add_item(str(entry.get("display_name", String(bid))))
+		_base_ids.append(bid)
+	_base_dropdown.item_selected.connect(_on_base_selected)
+	base_row.add_child(_base_dropdown)
+
+	return col
 
 
 ## Appearance tab: hairstyle / eyebrow style cyclers, then the three colour axes (palette cycler +
@@ -599,18 +759,42 @@ func _select_character(i: int) -> void:
 		return
 	var n: int = _entries.size()
 	_index = ((i % n) + n) % n
-	var entry: Dictionary = _entries[_index]
-	_working = PlayerCharacter.get_cosmetics(entry.get("id", &""))
+	_load_working_from_entry(_entries[_index])
 	_rebuild_preview()
 	_refresh_character()
 	_refresh_cosmetics_ui()
 	_refresh_clothing_ui()
+	_refresh_identity_ui()
+	_refresh_action_states()
+
+
+## Seeds the working character (identity, base, cosmetics, loadout, source) from a roster entry. For
+## a built-in the working char IS that base rig (source builtin, no def); for a custom character it
+## loads the backing CharacterDef so edits / Save / Delete target it.
+func _load_working_from_entry(entry: Dictionary) -> void:
+	var id: StringName = entry.get("id", &"")
+	_working = PlayerCharacter.get_cosmetics(id)
+	_working_name = str(entry.get("display_name", ""))
+	_working_desc = str(entry.get("description", ""))
+	_working_source = StringName(str(entry.get("source", "builtin")))
+	_working_def = CharacterRegistry.get_def(id)  # null for a built-in
+	if _working_def != null:
+		_working_base = _working_def.base_id
+		if not _working_def.loadout.is_empty():
+			_working_loadout = _working_def.loadout.duplicate()
+	else:
+		# A built-in entry is itself a base rig.
+		_working_base = id
 
 
 ## Frees the old preview body and builds the highlighted character, then applies the working cosmetics
 ## and worn loadout and repopulates the animations dropdown.
 func _rebuild_preview() -> void:
-	var entry: Dictionary = _entries[_index]
+	# Build the body from the working BASE rig (so changing the Base body dropdown rebuilds it); a
+	# custom character borrows its base rig's GLB + placement. Falls back to the highlighted entry.
+	var entry: Dictionary = CharacterRoster.get_builtin(_working_base)
+	if entry.is_empty():
+		entry = _entries[_index]
 	if _preview_model != null and is_instance_valid(_preview_model):
 		_preview_model.queue_free()
 	_preview_model = Node3D.new()
@@ -737,16 +921,25 @@ func _pretty_clip_name(raw: String) -> String:
 
 ## Updates the name / index / description / status labels.
 func _refresh_character() -> void:
-	var entry: Dictionary = _entries[_index]
-	var id: StringName = entry.get("id", &"")
-	_name_label.text = str(entry.get("display_name", ""))
-	_index_label.text = "%d / %d" % [_index + 1, _entries.size()]
-	_desc_label.text = str(entry.get("description", ""))
-	if CharacterRoster.model_exists(id):
+	_name_label.text = _working_name if _working_name != "" else "Unnamed"
+	_index_label.text = "%d / %d  ·  %s" % [_index + 1, _entries.size(), _source_label()]
+	_desc_label.text = _working_desc
+	if CharacterRoster.model_exists(_working_base):
 		_status_label.text = ""
 	else:
-		var missing: String = str(entry.get("glb", "")).get_file()
+		var missing: String = str(CharacterRoster.get_builtin(_working_base).get("glb", "")).get_file()
 		_status_label.text = "Placeholder body — model file not found (%s)" % missing
+
+
+## A short tag for the highlighted character's tier, shown next to the index.
+func _source_label() -> String:
+	match _working_source:
+		&"core":
+			return "Core"
+		&"mod":
+			return "Mod"
+		_:
+			return "Built-in"
 
 
 ## Updates the appearance tab's style values + colour axes to match the working cosmetics.
@@ -972,8 +1165,10 @@ func _on_next() -> void:
 ## returns to the main menu. The loadout is pushed to EquipmentMgr so the created character carries it
 ## into the overworld (visual-only equipment, no inventory cost).
 func _on_select() -> void:
-	var entry: Dictionary = _entries[_index]
-	var id: StringName = entry.get("id", &"")
+	# Commit the WORKING character: a saved custom character selects by its own id; an unsaved working
+	# look (including a freshly-started "New") applies to its base rig — a named, persistent character
+	# requires Save Mod / Save to Core first, which adds it to the roster and reselects it.
+	var id: StringName = _working_def.id if _working_def != null else _working_base
 	PlayerCharacter.set_selected_id(id)
 	PlayerCharacter.set_cosmetics(id, _working)
 	_commit_loadout()
@@ -985,6 +1180,346 @@ func _commit_loadout() -> void:
 	EquipmentMgr.clear()
 	for slot: Variant in _working_loadout:
 		EquipmentMgr.equip(str(_working_loadout[slot]))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+# Identity editing
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+## Syncs the identity controls (Name / Description / Base body) to the working character.
+func _refresh_identity_ui() -> void:
+	if _name_input != null:
+		_name_input.text = _working_name
+	if _desc_input != null:
+		_desc_input.text = _working_desc
+	if _base_dropdown != null:
+		for i: int in range(_base_ids.size()):
+			if _base_ids[i] == _working_base:
+				_base_dropdown.select(i)
+				break
+
+
+## Enables / disables the action buttons for the highlighted character's tier. Delete is mod-only
+## (core / built-in characters can't be removed in-editor); Save Mod / Export need an active profile.
+func _refresh_action_states() -> void:
+	if _delete_btn != null:
+		_delete_btn.disabled = _working_source != &"mod"
+	var has_profile: bool = _profile() != null
+	if _save_mod_btn != null:
+		_save_mod_btn.disabled = not has_profile
+	if _export_btn != null:
+		_export_btn.disabled = not has_profile
+
+
+func _on_name_changed(text: String) -> void:
+	_working_name = text
+	if _name_label != null:
+		_name_label.text = text if text != "" else "Unnamed"
+
+
+func _on_desc_changed(text: String) -> void:
+	_working_desc = text
+	if _desc_label != null:
+		_desc_label.text = text
+
+
+## Switches the working character's base rig: rebuilds the preview body (cosmetics + loadout re-apply)
+## and refreshes the placeholder note.
+func _on_base_selected(index: int) -> void:
+	if index < 0 or index >= _base_ids.size():
+		return
+	_working_base = _base_ids[index]
+	_rebuild_preview()
+	_refresh_character()
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+# Actions: New / Save Mod / Save to Core / Export / Delete
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+## Resets the working character to a blank preset on the default base rig.
+func _on_new() -> void:
+	_working_source = &"builtin"
+	_working_def = null
+	_working_base = CharacterRoster.default_playable_id()
+	_working_name = ""
+	_working_desc = ""
+	_working = CosmeticsCatalog.default_for(_working_base)
+	_working_loadout = {}
+	_rebuild_preview()
+	_refresh_character()
+	_refresh_cosmetics_ui()
+	_refresh_clothing_ui()
+	_refresh_identity_ui()
+	_refresh_action_states()
+	_set_action_status("New character — customise, then Save Mod or Save to Core.", true)
+
+
+## Saves the working character as a shareable mod character (per-profile custom-content mod), then
+## reloads the mod so it's live and selects it in the switcher.
+func _on_save_mod() -> void:
+	if not _require_name():
+		return
+	var profile: Node = _profile()
+	if profile == null:
+		_set_action_status("No active profile — can't save a mod character.", false)
+		return
+	var dir: String = profile.get_custom_cards_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+
+	var raw_id: String = _existing_mod_raw_id()
+	var entry: Dictionary = _working_to_json(raw_id)
+	var all_chars: Array = _load_existing_custom_characters(dir)
+	all_chars = all_chars.filter(func(c: Dictionary) -> bool: return c.get("id", "") != raw_id)
+	all_chars.append(entry)
+	_save_json_file(dir + "characters.json", all_chars)
+	_ensure_custom_manifest(dir)
+
+	# Reload the custom mod so CharacterRegistry picks up the change (re-registers cards too).
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null:
+		mod_loader.unregister_mod(CUSTOM_MOD_ID)
+		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
+
+	_reselect_after_save(StringName("mod_%s_%s" % [CUSTOM_MOD_ID, raw_id]))
+	_set_action_status("Saved mod character '%s'." % _working_name.strip_edges(), true)
+
+
+## Saves the working character into the game core as a CharacterDef .tres (add-only). Overwrites in
+## place when editing an existing core character, else writes a fresh id.
+func _on_save_core() -> void:
+	if not _require_name():
+		return
+	var id: String = _existing_core_id()
+	var path: String = CORE_DIR + id + ".tres"
+	var def: CharacterDef = _build_working_def(id)
+	def.source = &"core"
+	def.tres_path = path
+
+	DirAccess.make_dir_recursive_absolute(CORE_DIR)
+	var err: int = ResourceSaver.save(def, path)
+	if err != OK:
+		_set_action_status("Save to core failed (error %d). Project files may be read-only." % err, false)
+		push_warning("CharacterCreator: save to core failed (error %d) for %s" % [err, path])
+		return
+
+	CharacterRegistry.register_core(def)
+	_reselect_after_save(StringName(id))
+	_set_action_status("Saved core character '%s' → %s" % [def.display_name, path.get_file()], true)
+
+
+## Exports the per-profile custom-content mod as a shareable .zip under user://exports/.
+func _on_export() -> void:
+	var profile: Node = _profile()
+	if profile == null:
+		_set_action_status("No active profile — nothing to export.", false)
+		return
+	var dir: String = profile.get_custom_cards_dir()
+	if not FileAccess.file_exists(dir + "characters.json"):
+		_set_action_status("No custom characters to export yet — Save Mod first.", false)
+		return
+	DirAccess.make_dir_recursive_absolute(EXPORT_DIR)
+	var zip_path: String = EXPORT_DIR + "festquest_custom_%d.zip" % int(Time.get_unix_time_from_system())
+	if _zip_dir(dir, zip_path):
+		_set_action_status("Exported mod → %s" % ProjectSettings.globalize_path(zip_path), true)
+	else:
+		_set_action_status("Export failed.", false)
+
+
+## Deletes the highlighted MOD character from the custom-content mod, reloads, and falls back to the
+## first character. Core and built-in characters can't be deleted here.
+func _on_delete() -> void:
+	if _working_source != &"mod" or _working_def == null:
+		_set_action_status("Only mod characters can be deleted.", false)
+		return
+	var profile: Node = _profile()
+	if profile == null:
+		_set_action_status("No active profile.", false)
+		return
+	var dir: String = profile.get_custom_cards_dir()
+	var raw_id: String = _existing_mod_raw_id()
+	var all_chars: Array = _load_existing_custom_characters(dir)
+	all_chars = all_chars.filter(func(c: Dictionary) -> bool: return c.get("id", "") != raw_id)
+	_save_json_file(dir + "characters.json", all_chars)
+
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null:
+		mod_loader.unregister_mod(CUSTOM_MOD_ID)
+		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
+
+	_entries = CharacterRoster.playable()
+	_select_character(0)
+	_set_action_status("Deleted character.", true)
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+# Action helpers
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+## Re-pulls the roster and highlights the just-saved character (by id) so it shows as the selection.
+func _reselect_after_save(id: StringName) -> void:
+	_entries = CharacterRoster.playable()
+	for i: int in range(_entries.size()):
+		if _entries[i].get("id", &"") == id:
+			_select_character(i)
+			return
+	# Not found (shouldn't happen): refresh in place.
+	_select_character(_index)
+
+
+## True (with a status message on failure) when the working character has a name to save under.
+func _require_name() -> bool:
+	if _working_name.strip_edges() == "":
+		_set_action_status("Enter a name before saving.", false)
+		return false
+	return true
+
+
+## Builds a CharacterDef from the current working state under the given id.
+func _build_working_def(id: String) -> CharacterDef:
+	var def: CharacterDef = CharacterDef.new()
+	def.id = StringName(id)
+	def.display_name = _working_name.strip_edges()
+	def.description = _working_desc.strip_edges()
+	def.base_id = _working_base
+	def.season = Constants.Season.MOD
+	def.cosmetics = CosmeticsCatalog.normalize(_working)
+	def.loadout = _working_loadout.duplicate()
+	return def
+
+
+## The working character serialised to a characters.json entry under `raw_id`.
+func _working_to_json(raw_id: String) -> Dictionary:
+	var loadout_json: Dictionary = {}
+	for slot: Variant in _working_loadout:
+		loadout_json[str(slot)] = str(_working_loadout[slot])
+	return {
+		"id": raw_id,
+		"display_name": _working_name.strip_edges(),
+		"description": _working_desc.strip_edges(),
+		"base_id": String(_working_base),
+		"season": "MOD",
+		"cosmetics": CosmeticsCatalog.normalize(_working),
+		"loadout": loadout_json,
+	}
+
+
+## The raw (un-prefixed) id for a mod save: the existing mod character's id when editing one, else a
+## fresh id derived from the name.
+func _existing_mod_raw_id() -> String:
+	if _working_source == &"mod" and _working_def != null:
+		var prefix: String = "mod_%s_" % _working_def.mod_id
+		return String(_working_def.id).trim_prefix(prefix)
+	return _sanitized_id()
+
+
+## The id for a core save: the existing core character's id when editing one, else a fresh id.
+func _existing_core_id() -> String:
+	if _working_source == &"core" and _working_def != null:
+		return String(_working_def.id)
+	return _sanitized_id()
+
+
+## A filesystem-safe id derived from the working name (mirrors the Card Editor's generator).
+func _sanitized_id() -> String:
+	var raw_id: String = _working_name.strip_edges().to_lower().replace(" ", "_")
+	var clean: String = ""
+	for c: String in raw_id:
+		if c.is_valid_identifier() or c == "_":
+			clean += c
+	return clean if clean != "" else "custom_%d" % Time.get_ticks_msec()
+
+
+## Loads the custom-content mod's characters.json as an array (empty when absent / malformed).
+func _load_existing_custom_characters(dir: String) -> Array:
+	var path: String = dir + "characters.json"
+	if not FileAccess.file_exists(path):
+		return []
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return []
+	var text: String = file.get_as_text()
+	file.close()
+	var json: JSON = JSON.new()
+	if json.parse(text) != OK:
+		return []
+	return json.data if json.data is Array else []
+
+
+## Writes a mod.json manifest for the custom-content mod when one doesn't exist yet (the Card Editor
+## maintains it otherwise — we don't clobber its card_count).
+func _ensure_custom_manifest(dir: String) -> void:
+	if FileAccess.file_exists(dir + "mod.json"):
+		return
+	_save_json_file(dir + "mod.json", {
+		"mod_id": CUSTOM_MOD_ID,
+		"name": "My Custom Content",
+		"author": "Player",
+		"version": "1.0.0",
+		"description": "Custom cards & characters created in-game",
+		"season": "MOD",
+	})
+
+
+func _save_json_file(path: String, data: Variant) -> void:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_warning("CharacterCreator: cannot write '%s'" % path)
+		return
+	file.store_string(JSON.stringify(data, "  "))
+	file.close()
+
+
+## Recursively zips `src_dir` into `zip_path` for a shareable mod. Returns false on failure.
+func _zip_dir(src_dir: String, zip_path: String) -> bool:
+	var packer: ZIPPacker = ZIPPacker.new()
+	if packer.open(zip_path) != OK:
+		return false
+	_zip_add_dir(packer, src_dir, "")
+	packer.close()
+	return true
+
+
+## Adds every file under `dir` to the open packer, prefixing entry names with `rel` (recurses).
+func _zip_add_dir(packer: ZIPPacker, dir: String, rel: String) -> void:
+	var da: DirAccess = DirAccess.open(dir)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var name: String = da.get_next()
+	while name != "":
+		if not name.begins_with("."):
+			var full: String = dir + name
+			var entry: String = rel + name
+			if da.current_is_dir():
+				_zip_add_dir(packer, full + "/", entry + "/")
+			else:
+				var f: FileAccess = FileAccess.open(full, FileAccess.READ)
+				if f != null:
+					var bytes: PackedByteArray = f.get_buffer(f.get_length())
+					f.close()
+					packer.start_file(entry)
+					packer.write_file(bytes)
+					packer.close_file()
+		name = da.get_next()
+	da.list_dir_end()
+
+
+## The active ProfileMgr when a profile exists, else null. Reached by node path (its global
+## identifier is unreliable due to an autoload cyclic dependency — see ProfileMgr / the Card Editor).
+func _profile() -> Node:
+	var p: Node = get_node_or_null("/root/ProfileMgr")
+	if p != null and p.has_method("has_profile") and p.has_profile():
+		return p
+	return null
+
+
+## Shows a transient action-status message (green ok / amber on failure).
+func _set_action_status(message: String, ok: bool) -> void:
+	if _action_status == null:
+		return
+	_action_status.text = message
+	_action_status.add_theme_color_override("font_color", Color("#66CC66") if ok else Color("#CCAA33"))
 
 
 func _on_back() -> void:

@@ -156,6 +156,9 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 					CardDatabase.register_mod_card(card_def)
 					card_count += 1
 
+	# Load characters (custom playable characters — presets over a built-in base rig)
+	var character_count := _load_mod_characters(mod_path, mod_id)
+
 	# Load art
 	var art_path := mod_path + "art/"
 	if DirAccess.dir_exists_absolute(art_path):
@@ -167,13 +170,15 @@ func _load_mod(mod_path: String, folder_name: String) -> void:
 		"author": manifest.get("author", "Unknown"),
 		"version": manifest.get("version", "0.0.1"),
 		"card_count": card_count,
+		"character_count": character_count,
 		"path": mod_path,
 	})
 
-	push_warning("ModLoader: Loaded '%s' by %s (%d cards)" % [
+	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters)" % [
 		manifest.get("name", mod_id),
 		manifest.get("author", "Unknown"),
 		card_count,
+		character_count,
 	])
 
 	# Load mod hook if present — runs after primary content is confirmed valid.
@@ -215,6 +220,30 @@ func _load_mod_hook(mod_path: String, mod_id: String) -> void:
 
 	ModRegistry.register_mod(hook_instance)
 	push_warning("ModLoader: Registered hook for mod '%s'" % mod_id)
+
+# ---------------------------------------------------------------------------
+# Character loading (custom playable characters)
+# ---------------------------------------------------------------------------
+
+## Loads a mod's characters.json (an array of CharacterDef JSON entries) and registers each with
+## CharacterRegistry. Returns the number of characters registered. A character is a preset over a
+## built-in base rig (no GLB shipped), so loading is purely data — no runtime import needed.
+func _load_mod_characters(mod_path: String, mod_id: String) -> int:
+	var characters_path := mod_path + "characters.json"
+	if not FileAccess.file_exists(characters_path):
+		return 0
+	var characters_json: Variant = _read_json_file(characters_path)
+	if not (characters_json is Array):
+		return 0
+	var count := 0
+	for character_data: Variant in characters_json:
+		if not (character_data is Dictionary):
+			continue
+		var def: CharacterDef = CharacterRegistry.from_json(character_data, mod_id)
+		if def != null:
+			CharacterRegistry.register_mod_character(def)
+			count += 1
+	return count
 
 # ---------------------------------------------------------------------------
 # Card conversion
@@ -359,6 +388,7 @@ func disable_mod(mod_id: String) -> void:
 	var dest := DISABLED_DIR + mod_id + "/"
 	DirAccess.rename_absolute(source, dest)
 	CardDatabase.unregister_mod_cards(mod_id)
+	CharacterRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
@@ -373,6 +403,7 @@ func enable_mod(mod_id: String) -> void:
 
 func unregister_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
+	CharacterRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
