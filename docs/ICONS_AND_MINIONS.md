@@ -258,6 +258,23 @@ ELEMENTAL_PARRY / RESIST_MELEE), the type also gates **spell-damage potions**:
 
 See docs/AI_LOGIC.md for the full keyword list with synergy groups.
 
+The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg_constants.gd`
+(one ordered table of `{id, status, group}`); the public `KEYWORDS` (authorable) and `ALL_KEYWORDS`
+(superset) arrays are **derived** from it so they can't drift. Validate with
+`Constants.is_keyword_known()` (also accepts the parametric `REFLECT_MELEE_<N>` family), not raw
+`in ALL_KEYWORDS` tests.
+
+### Keyword Parameters (standardized argument)
+
+A keyword's single numeric argument lives in `CardAbility.keyword_value` — a **whole-number percentage
+0-100** for the chance/resist keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE). It is the
+canonical authoring field; `-1` means "unset", in which case the engine falls back to the legacy float
+fields (`dodge_chance` / `stun_chance` / `resist_percent`, 0.0-1.0) that older cards still use. Always
+read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_stun_pct()` /
+`get_resist_pct()` (0-100) and `get_resist_fraction()` (0.0-1.0 for damage-multiplier math) — so the
+unit conversion lives in exactly one place. Mods can author either `keyword_value` or the legacy floats
+(`ModLoader._convert_ability` reads both).
+
 ## Aura System
 
 Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura_bonuses() scans all allies. Cached on each creature as _cached_aura_bonuses.

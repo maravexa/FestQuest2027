@@ -536,7 +536,7 @@ func get_dodge_chance() -> float:
 	var chance: float = 0.0
 	var dodge_ability: CardAbility = find_ability_with_keyword(&"DODGE")
 	if dodge_ability != null:
-		chance += dodge_ability.dodge_chance
+		chance += float(dodge_ability.get_dodge_pct()) / 100.0
 	if dodge_buff_active:
 		chance += dodge_buff_chance
 	return minf(1.0, chance)

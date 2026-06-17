@@ -301,6 +301,13 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	ability.attack_type = ATTACK_TYPE_MAP.get(json_ability.get("attack_type", "MELEE"), Constants.AttackType.MELEE)
 	ability.element = ELEMENT_MAP.get(json_ability.get("element", "PHYSICAL"), Constants.ElementType.PHYSICAL)
 	ability.elemental_chance = json_ability.get("elemental_chance", 0)
+	ability.stack_count = json_ability.get("stack_count", 1)
+	# Standardized keyword parameter (0-100). Preferred over the legacy float fields, which are
+	# still read for back-compat. -1 leaves it unset so the engine falls back to the floats.
+	ability.keyword_value = json_ability.get("keyword_value", -1)
+	ability.resist_percent = json_ability.get("resist_percent", 0.0)
+	ability.stun_chance = json_ability.get("stun_chance", 0.0)
+	ability.dodge_chance = json_ability.get("dodge_chance", 0.0)
 
 	var resists: Array = json_ability.get("elemental_resistances", [])
 	ability.elemental_resistances = []

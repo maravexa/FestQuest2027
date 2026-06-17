@@ -1767,7 +1767,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
 		var stun_ability: CardAbility = _find_keyword_ability(attacker, &"STUN")
-		if stun_ability != null and randf() < stun_ability.stun_chance:
+		if stun_ability != null and randf() < float(stun_ability.get_stun_pct()) / 100.0:
 			target.is_stunned = true
 			_record_stun(target)
 			creature_stunned.emit(target)
