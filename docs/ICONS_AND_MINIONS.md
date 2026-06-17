@@ -446,6 +446,12 @@ Differences from the Deck Builder:
 
 ## Card Editor
 
+**Entry points.** The Card Editor is reached from the shared EditorNavBar's **CARD EDITOR** button (in the
+deck builder / deck editor, once the Mods submenu's DEV TOOLS toggle is on), from the IconsTD / Empire Icon
+`EditorTabHost`'s Card Editor tab, and directly from the **title screen** (`main_menu.gd` → "Card Editor"),
+which opens it as a full-screen overlay and wires its nav bar's BACK / Shop / Deck Builder / Deck Editor
+buttons (so none are dead) — mirroring the in-game `ProfileBar` host.
+
 **Two panels** (`card_editor_controller.gd`). The **LEFT** panel is the full card-detail preview
 (`CardDetailCreaturePanel`): it fills the body's full height and is only as wide as a 5:7 portrait card
 needs at that height (`_resize_preview_host` sets its `custom_minimum_size.x = height·5/7` on resize, so
@@ -502,21 +508,35 @@ definition, not just user edits.
 
 The **Card3D** button switches the live edit container to a 3D-object editor for the card's optional 3D
 representation. The 3D model lives on the **Icons & Minions** card itself (`CardDefinition.model_shape` +
-`CardDefinition.model_scene`, the "3D Model" export group) — **not** on any mini-game layer — so any layer
-that renders a card as a world object reuses it through `shared/util/unit_model_factory.gd`. Empire Icon's
-units are the first consumer (`ei_unit.gd` → `UnitModelFactory.build(definition)`); a future 3D TCG board
-would share it unchanged.
+`CardDefinition.model_scene` + `CardDefinition.model_character_id`, the "3D Model" export group) — **not**
+on any mini-game layer — so any layer that renders a card as a world object reuses it through
+`shared/util/unit_model_factory.gd`. Empire Icon's units are the first consumer (`ei_unit.gd` →
+`UnitModelFactory.build(definition)`); a future 3D TCG board would share it unchanged.
 
 The panel is a turntable `SubViewport` (orbit-drag / wheel-zoom / double-click-reframe, mirroring the EI
 Faction Editor viewer) rendering `UnitModelFactory.build_fresh(_preview_definition)` — the *uncached*
 sibling of `build()`, so faction / rarity / shape edits aren't masked by its `(id, shape)` cache — framed
-to the model's `GlbLibrary.merged_aabb`. Beneath it a **Select Object** `MenuButton` lists "(Default —
-primitive)" plus every GLB from `GlbLibrary.scan_models()` grouped by category; choosing one sets
-`model_scene = load(path)` (a GLB instantiates as a `PackedScene`) or clears it back to the procedural
-primitive. The mapping persists through **both** saves: Save to Core writes `model_scene`/`model_shape`
-onto the `.tres` (ResourceSaver stores the GLB as an ExtResource, so Empire Icon picks it up on reload);
-Save Mod writes the GLB's res:// path + `model_shape` into `cards.json`, which `ModLoader._convert_mod_card`
-re-loads. The viewport only renders (and the turntable only `_process`es) while CARD3D is the visible mode.
+to the model's `GlbLibrary.merged_aabb`. Beneath it a **Select Object** `MenuButton` lists, in order:
+"(Default — primitive)"; a **"My Characters"** group **first** — the developer's Save-to-Core characters
+(`CharacterRegistry.core_entries()`); then every GLB from `GlbLibrary.scan_models()` grouped by category.
+Choosing a GLB sets `model_scene = load(path)` (instantiated as a `PackedScene`); choosing a character sets
+`model_character_id` (the CharacterDef id); "(Default)" clears both back to the procedural primitive. The
+three are **mutually exclusive** (each choice clears the others), and a character takes precedence over a
+`model_scene`.
+
+A character maps the **base rig + cosmetics + worn loadout**, not a GLB, so it can't be a `PackedScene`.
+`UnitModelFactory` builds it through a **dependency-injection seam** — `register_character_builder(cb)`
+holds a `Callable` the ff27 layer supplies (`PlayerAvatar.build_card_model`, registered in the
+`PlayerCharacter` autoload's `_ready`). This keeps `UnitModelFactory` / `GlbLibrary` ff27-free (the "delete
+`ff27/` and the shared layers still work" invariant); when no builder is registered a character-backed card
+falls back to its `model_scene` / primitive. The character model is built fresh per spawn (never cached —
+heroes, not mass units) with its feet at y=0.
+
+The mapping persists through **both** saves: Save to Core writes `model_scene` / `model_shape` /
+`model_character_id` onto the `.tres` (ResourceSaver stores the GLB as an ExtResource and the character id
+as a plain StringName, so Empire Icon picks them up on reload); Save Mod writes the GLB's res:// path **or**
+the character id + `model_shape` into `cards.json`, which `ModLoader._convert_mod_card` re-loads. The
+viewport only renders (and the turntable only `_process`es) while CARD3D is the visible mode.
 
 ## Hotkeys
 

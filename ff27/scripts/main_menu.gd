@@ -17,7 +17,16 @@ const TCG_MAIN_SCENE: String = "res://icons_tcg/scenes/tcg_main.tscn"
 const TD_MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
 const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
 
+## The Icons & Minions card-tooling scenes the title-screen Card Editor button opens as an overlay.
+## The Card Editor is its own scene; Shop / Deck Builder / Deck Editor are three tabs of the deck
+## builder, reachable via the shared EditorNavBar inside the editor (so its nav buttons aren't dead).
+const CARD_EDITOR_SCENE: String = "res://icons_tcg/scenes/card_editor.tscn"
+const DECK_BUILDER_SCENE: String = "res://icons_tcg/scenes/deck_builder.tscn"
+
 var _seed_input: LineEdit = null
+
+## The currently-open card-tooling overlay (Card Editor / Deck Builder), or null when none is open.
+var _card_tool_overlay: Control = null
 
 ## Themeable elements (main_title context): the backdrop and the plain menu buttons. Special
 ## buttons (start / exit / disabled) keep their semantic colours and are not re-themed.
@@ -145,8 +154,14 @@ func _build_right_column(column: VBoxContainer) -> void:
 	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
 	_plain_buttons.append(cybergirl_btn)
 
-	# Dev tool, anchored at the bottom of the right column.
+	# Dev tools, anchored at the bottom of the right column.
 	column.add_child(_make_spacer(16))
+
+	var card_editor_btn: Button = _add_button(column, "Card Editor")
+	card_editor_btn.tooltip_text = "Dev: create and edit Icons & Minions cards (and their 3D objects)"
+	card_editor_btn.pressed.connect(_on_card_editor_pressed)
+	_plain_buttons.append(card_editor_btn)
+
 	var object_editor_btn: Button = _add_button(column, "3D Object Editor")
 	object_editor_btn.tooltip_text = "Dev: browse every GLB model in the project and preview its animations"
 	object_editor_btn.pressed.connect(_on_object_editor_pressed)
@@ -235,6 +250,52 @@ func _on_character_creator_pressed() -> void:
 ## in the project, inspect its metadata / scene-cost, and preview rig-compatible animations on it.
 func _on_object_editor_pressed() -> void:
 	ObjectEditor.open_for(self)
+
+
+## Opens the Icons & Minions Card Editor directly over the title screen (dev tool).
+func _on_card_editor_pressed() -> void:
+	_open_card_tool(EditorNavBar.View.CARD_EDITOR)
+
+
+## Opens one of the four card-tooling views as a full-screen overlay above the title screen, freeing
+## whichever is open first. Mirrors the in-game ProfileBar host so the editor's shared EditorNavBar
+## buttons all work from the menu too: Card Editor is its own scene; Shop / Deck Builder / Deck Editor
+## open the deck builder on the matching tab. BACK closes the overlay back to this menu.
+func _open_card_tool(view: int) -> void:
+	_close_card_tool()
+	var is_card_editor: bool = view == EditorNavBar.View.CARD_EDITOR
+	var path: String = CARD_EDITOR_SCENE if is_card_editor else DECK_BUILDER_SCENE
+	var scene: PackedScene = load(path)
+	if scene == null:
+		push_warning("MainMenu: could not load card-tool scene '%s'." % path)
+		return
+	var screen: Control = scene.instantiate()
+	if screen is DeckBuilderController:
+		(screen as DeckBuilderController).start_tab = _view_to_builder_tab(view)
+	add_child(screen)
+	_card_tool_overlay = screen
+	# The view's nav bar bubbles navigation up through its controller; BACK closes the whole flow.
+	screen.nav_requested.connect(_open_card_tool)
+	screen.back_requested.connect(_close_card_tool)
+
+
+## Maps an EditorNavBar view to the DeckBuilderController tab that hosts it (Shop / Deck Builder /
+## Deck Editor all live in the one deck-builder scene).
+func _view_to_builder_tab(view: int) -> int:
+	match view:
+		EditorNavBar.View.SHOP:
+			return DeckBuilderController.Tab.SHOP
+		EditorNavBar.View.DECK_EDITOR:
+			return DeckBuilderController.Tab.DECK_EDITOR
+		_:
+			return DeckBuilderController.Tab.DECK_BUILDER
+
+
+## Frees the open card-tooling overlay (if any), returning to the title screen.
+func _close_card_tool() -> void:
+	if _card_tool_overlay != null and is_instance_valid(_card_tool_overlay):
+		_card_tool_overlay.queue_free()
+	_card_tool_overlay = null
 
 
 ## Opens the Unified Theme Editor as an overlay on the title screen, pre-selected to the

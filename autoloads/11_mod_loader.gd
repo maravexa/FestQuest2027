@@ -305,6 +305,11 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	var model_scene_path: String = json_data.get("model_scene", "")
 	if model_scene_path != "" and ResourceLoader.exists(model_scene_path):
 		card.model_scene = load(model_scene_path) as PackedScene
+	# A saved-character mapping (Card3D "My Characters") — built at render time by UnitModelFactory's
+	# character seam from this id; takes precedence over model_scene. Omitted == no character.
+	var model_character: String = json_data.get("model_character_id", "")
+	if model_character != "":
+		card.model_character_id = StringName(model_character)
 
 	return card
 

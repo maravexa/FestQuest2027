@@ -342,6 +342,15 @@ appear in the creator's switcher and can be selected as the live player. No GLB 
 character borrows its base rig's body, so the whole feature is runtime-only. See
 `docs/CORE_DATA_SPINE.md` → "Character Modding". Cosmetic pieces:
 
+**Saved characters as a card's 3D object.** A Save-to-Core character can be picked as an Icons & Minions
+card's 3D model in the **Card Editor → Card3D** "My Characters" group (`CardDefinition.model_character_id`).
+`PlayerAvatar.build_card_model(id)` is the builder — it instances the base rig, applies the def's cosmetics
++ loadout, and seats the feet at y=0 — exposed to the shared `UnitModelFactory` through its
+`register_character_builder` seam (wired in the `PlayerCharacter` autoload, so `UnitModelFactory`/`GlbLibrary`
+stay ff27-free). Empire Icon then renders that card as the animated character (it already
+`HumanoidAnimator.attach`es whatever `UnitModelFactory.build` returns). See `docs/ICONS_AND_MINIONS.md` →
+"Card3D".
+
 | Script | Role |
 |--------|------|
 | `ff27/scripts/cosmetics_catalog.gd` | `CosmeticsCatalog` — pure data: the 6 hairstyles + 2 eyebrow styles (the pack's *"Rigged to Head Bone"* GLTFs) and the hair/eye/skin colour palettes. Each colour axis is stored as a palette **index** (index 0 = "Natural" = `Color.WHITE`) **plus an optional custom hex override** (`*_hex`, "" = use the preset) so the Character Creator's colour picker can store any code; `effective_*_color(cos)` resolves the override-or-preset, `normalize` canonicalises the hex. |

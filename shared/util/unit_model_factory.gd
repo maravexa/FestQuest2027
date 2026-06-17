@@ -24,6 +24,35 @@ const _BODY_RADIUS: float = 0.45
 ## card_id+"_"+shape -> Node3D template
 static var _cache: Dictionary = {}
 
+## Optional character-model builder, injected by the ff27 layer (which owns the avatar pipeline) so
+## this shared factory — and Empire Icon, the 3D Object Editor and the Card Editor that lean on it —
+## stay free of any ff27 dependency (the "delete ff27/ and the shared layers still work" invariant).
+## Given a character id it returns a freshly-built character Node3D (base rig + cosmetics + loadout),
+## or null for an unknown id. When no builder is registered (e.g. ff27 stripped) a character-backed
+## card falls back to its model_scene / primitive.
+static var _character_builder: Callable = Callable()
+
+
+## Registers the character-model builder (PlayerAvatar.build_card_model). Called once at startup by
+## the ff27 layer. Idempotent — a later call replaces the hook.
+static func register_character_builder(cb: Callable) -> void:
+	_character_builder = cb
+
+
+## True once a character builder has been registered (the ff27 avatar pipeline is present).
+static func has_character_builder() -> bool:
+	return _character_builder.is_valid()
+
+
+## Builds the character mapped onto `card` (model_character_id) via the injected builder, or null when
+## the card maps no character / no builder is registered / the id is unknown — so callers fall through
+## to model_scene / primitive. Never cached: a character is a hero-tier model built per spawn, and the
+## build pulls the character's live cosmetics + loadout.
+static func _build_character(card: CardDefinition) -> Node3D:
+	if card.model_character_id == &"" or not _character_builder.is_valid():
+		return null
+	return _character_builder.call(card.model_character_id) as Node3D
+
 
 ## Build (or fetch a cached) 3D model for a card. shape_override picks the primitive when
 ## the card itself is AUTO (the RTS uses this to vary villager/fighter/hero silhouettes that
@@ -32,7 +61,12 @@ static func build(card: CardDefinition, shape_override: int = -1) -> Node3D:
 	if card == null:
 		return _fallback_model(Color.MAGENTA, Color.WHITE)
 
-	# Explicit authored scene wins outright.
+	# A mapped character wins outright (built fresh through the ff27 avatar pipeline).
+	var character: Node3D = _build_character(card)
+	if character != null:
+		return character
+
+	# Explicit authored scene wins next.
 	if card.model_scene != null:
 		return card.model_scene.instantiate()
 
@@ -55,6 +89,9 @@ static func build(card: CardDefinition, shape_override: int = -1) -> Node3D:
 static func build_fresh(card: CardDefinition, shape_override: int = -1) -> Node3D:
 	if card == null:
 		return _fallback_model(Color.MAGENTA, Color.WHITE)
+	var character: Node3D = _build_character(card)
+	if character != null:
+		return character
 	if card.model_scene != null:
 		return card.model_scene.instantiate()
 	var shape: int = shape_override if shape_override >= 0 else card.model_shape

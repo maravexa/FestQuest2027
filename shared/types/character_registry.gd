@@ -106,6 +106,17 @@ static func playable_entries() -> Array[Dictionary]:
 	return out
 
 
+## The developer's Save-to-Core characters as normalised roster entries, in scan order (built-ins and
+## mod characters excluded). Backs the Card Editor's Card3D "My Characters" object group, where a card
+## maps to one of these to render it as that character.
+static func core_entries() -> Array[Dictionary]:
+	_ensure_init()
+	var out: Array[Dictionary] = []
+	for def: CharacterDef in _core:
+		out.append(def.to_roster_entry())
+	return out
+
+
 ## The normalised entry for `id`, or {} when unknown.
 static func get_entry(id: StringName) -> Dictionary:
 	for entry: Dictionary in all_entries():

@@ -36,6 +36,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_selected_id = CharacterRoster.default_playable_id()
 	_load()
+	# Wire the ff27 avatar pipeline into the shared model factory so a card can map its 3D object to a
+	# saved character (base rig + cosmetics + loadout). UnitModelFactory stays ff27-free — it only holds
+	# the Callable; PlayerAvatar (ff27) supplies the build. Done here because this autoload already owns
+	# the character system and loads before any layer that renders cards as world objects.
+	UnitModelFactory.register_character_builder(PlayerAvatar.build_card_model)
 
 
 ## The selected character's id. Always coerced to a PLAYABLE roster id — the Character Creator only

@@ -63,6 +63,12 @@ extends Resource
 @export_enum("Auto", "Cylinder", "Box", "Capsule", "Sphere") var model_shape: int = 0
 ## Explicit model override. When set, the factory instances this instead of a primitive.
 @export var model_scene: PackedScene
+## Optional saved-character override (a CharacterDef id from CharacterRegistry — a developer's
+## Save-to-Core character, a mod character, or a built-in playable rig). When set, the factory builds
+## that character (base rig + cosmetics + worn loadout) through its injected character builder instead
+## of a primitive / model_scene, and this field takes precedence over model_scene. Empty == no
+## character. Additive — every existing card stays valid with the default empty id.
+@export var model_character_id: StringName = &""
 
 @export_group("Meta")
 @export var flavor_text: String
