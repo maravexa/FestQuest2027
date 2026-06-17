@@ -23,9 +23,6 @@ var world_pos: Vector2 = Vector2.ZERO
 var _path_points: Array[Vector2] = []
 var _target_index: int = 1
 
-## Per-frame slow accumulator (0..1), set by ward bubbles each frame before advance().
-var slow_pct: float = 0.0
-
 ## Base HP this creep subtracts if it reaches the end (bosses leak more).
 var leak_damage: int = 1
 
@@ -116,8 +113,7 @@ func advance(delta: float, cell_size: float) -> bool:
 	if _target_index >= _path_points.size():
 		_reached_end = true
 		return true
-	var effective_cells: float = speed_cells * (1.0 - clampf(slow_pct, 0.0, 0.95))
-	var step: float = effective_cells * cell_size * delta
+	var step: float = speed_cells * cell_size * delta
 	var to_target: Vector2 = _path_points[_target_index] - world_pos
 	while step > 0.0 and _target_index < _path_points.size():
 		var dist: float = to_target.length()
@@ -141,12 +137,14 @@ func advance(delta: float, cell_size: float) -> bool:
 ## Applies one tower hit and reports exactly what happened so the field can surface it as floating
 ## combat text (the player asked to see why a tracer sometimes lands no damage). Mirrors the Icons &
 ## Minions damage pipeline: DODGE roll → resistance chain (resolve_incoming_damage) → shields-then-HP
-## (take_damage) → element procs → tower-hit stun roll. Returns:
+## (take_damage) → element procs → damage-triangle stun roll. `stun_chance` is the tower's
+## stance-dependent melee stun chance (0 for ranged/spell, which crit instead — the engine applies the
+## crit multiplier to `damage` before calling this). Returns:
 ##   {dodged, immune, heal, damage, shield_absorbed, hp_lost, resisted, killed, stunned}
 ## where `damage` is the post-resistance amount the tracer thickness reflects, `resisted` is the
 ## amount the creep's defences prevented, `heal` is ROTBORN transmuting a poison hit, and `stunned`
-## is whether this hit halted the creep (melee 50% / ranged 10%, see _roll_stun).
-func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int) -> Dictionary:
+## is whether this hit halted the creep.
+func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int, stun_chance: float) -> Dictionary:
 	if not is_alive():
 		return _hit_result()
 	# DODGE — the creep is a real card instance, so it dodges exactly like a card-game creature
@@ -172,22 +170,21 @@ func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc
 	# shield-absorbed amount, exactly like the card game.
 	if proc_chance > 0:
 		EffectElements.apply_element_on_hit(null, inst, element, proc_chance, stacks)
-	# Tower-hit stun: a melee swing has a high chance, a ranged/spell shot a low one, to halt the
+	# Damage-triangle stun (melee only): roll the tower's stance-dependent stun chance to halt the
 	# creep on the path. Independent of element procs; rolled after damage so a killed creep can't stun.
-	var stunned: bool = _roll_stun(is_melee)
+	var stunned: bool = _roll_stun(stun_chance)
 	return _hit_result(bool(result["killed"]), false, false, 0, dmg,
 		int(result.get("shield_absorbed", 0)), int(result.get("hp_lost", 0)), resisted, stunned)
 
-## Rolls the tower-hit stun for a connecting hit and applies it. Melee hits use
-## Constants.TD_MELEE_STUN_CHANCE, ranged/spell hits TD_RANGED_STUN_CHANCE. Skipped for a dead or
-## status-immune (Mech) creep. On success sets inst.is_stunned so the creep halts until the next
-## element tick clears it (the same transient halt STORM shock uses). Returns whether it stunned.
-func _roll_stun(is_melee: bool) -> bool:
+## Rolls a connecting hit's stun chance and applies it. The chance is the tower's stance-dependent
+## melee stun (Constants.TD_MELEE_STUN_CHANCE_ATTACK / _DEFENSE; 0 for ranged/spell towers, which crit
+## instead). Skipped for a dead or status-immune (Mech) creep. On success sets inst.is_stunned so the
+## creep halts until the next element tick clears it (the same transient halt STORM shock uses).
+func _roll_stun(chance: float) -> bool:
 	if inst == null or not inst.is_alive():
 		return false
 	if inst.get_effective_living_type() == Constants.LivingType.MECH:
 		return false  # Mech is immune to status effects.
-	var chance: float = Constants.TD_MELEE_STUN_CHANCE if is_melee else Constants.TD_RANGED_STUN_CHANCE
 	if chance > 0.0 and randf() < chance:
 		inst.is_stunned = true
 		return true

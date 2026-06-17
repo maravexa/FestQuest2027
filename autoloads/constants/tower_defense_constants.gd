@@ -33,15 +33,6 @@ const SPLASH_FRACTION: float = 0.5
 ## SPELL-type attacks gain this inherent AoE radius (cells) when the card defines no splash_radius.
 const SPELL_INHERENT_SPLASH_CELLS: int = 1
 
-# --- Ward → slow bubble --------------------------------------------------------------------
-## Bubble radius in cells = SLOW_RADIUS_BASE_CELLS + scaled shield_modifier (clamped to MAX).
-const SLOW_RADIUS_BASE_CELLS: float = 1.5
-const SLOW_RADIUS_PER_SHIELD: float = 0.15
-const SLOW_RADIUS_MAX_CELLS: float = 4.0
-## Fallback slow strength derived from shield_modifier when resist_percent is unset.
-const SLOW_PCT_PER_SHIELD: float = 0.05
-const SLOW_PCT_MAX: float = 0.6
-
 # --- Economy -------------------------------------------------------------------------------
 ## Flat placement cost in Essence (the in-match currency) for EVERY Icon, regardless of rarity.
 ## A match starts with exactly this much Essence (see each level's start_essence), so the player
@@ -50,12 +41,22 @@ const TOWER_COST: int = 10
 ## Essence granted per creep killed (wave-completion bonuses come from the wave's reward).
 const KILL_ESSENCE: int = 1
 
-# --- Control: tower-hit stun ---------------------------------------------------------------
-## On top of any element procs, every connecting tower hit rolls a chance to STUN (halt) the creep
-## until the next element tick. Melee swings stun far more often than ranged/spell shots. Status-immune
-## creeps (Mech) never stun. Tuned high for melee so short-range towers act as a chokepoint lockdown.
-const MELEE_STUN_CHANCE: float = 0.5
-const RANGED_STUN_CHANCE: float = 0.1
+# --- Damage triangle: per-stance control (stun) + crit -------------------------------------
+## The attack ability's AttackType drives a stance-modulated special on every connecting hit. Both
+## stances fire now (the stance reshapes the profile, not whether the tower shoots):
+##   MELEE  → STUN chance: halts the creep until the next element tick. Status-immune creeps (Mech)
+##            never stun. Stronger in DEFENSE stance so a melee tower locks the lane down.
+##   RANGED → CRIT chance: a crit multiplies the shot's damage by CRIT_DAMAGE_MULT. Stronger in
+##            DEFENSE stance.
+##   SPELL  → no special modifier (it trades the control for the longest range + inherent splash).
+## ATTACK keeps the attack ability's damage_modifier (more raw damage, weaker control); DEFENSE
+## fires for base attack only (less damage, doubled control) — a genuine ATK↔DEF tradeoff.
+const MELEE_STUN_CHANCE_ATTACK: float = 0.5
+const MELEE_STUN_CHANCE_DEFENSE: float = 1.0
+const RANGED_CRIT_CHANCE_ATTACK: float = 0.25
+const RANGED_CRIT_CHANCE_DEFENSE: float = 0.5
+## Critical hits multiply the shot's damage by this (1.5 = +50%).
+const CRIT_DAMAGE_MULT: float = 1.5
 
 # --- Sim timing ----------------------------------------------------------------------------
 ## How often (seconds) damage-over-time / freeze / shock ticks resolve (the card game's END phase).

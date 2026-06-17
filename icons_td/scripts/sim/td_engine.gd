@@ -18,8 +18,8 @@ signal level_won
 signal level_lost
 ## Emitted once per resolved tower hit (primary + each splash target) carrying the field-local
 ## from/to positions and the full damage breakdown (damage, dodged, immune, heal, hp_lost,
-## shield_absorbed, resisted). TDField listens and drives the shared Icons & Minions tracer +
-## floating-combat-text overlays from it, so the simulation never renders projectiles itself.
+## shield_absorbed, resisted, stunned, crit). TDField listens and drives the shared Icons & Minions
+## tracer + floating-combat-text overlays from it, so the simulation never renders projectiles itself.
 signal hit_landed(info: Dictionary)
 
 # Tuning (kill essence, splash fraction, tick interval, …) lives in the Constants facade as
@@ -245,7 +245,6 @@ func update(delta: float) -> void:
 	if game_over:
 		return
 	_update_spawning(delta)
-	_apply_ward_bubbles()
 	_update_enemies(delta)
 	_update_towers(delta)
 	_cleanup_enemies()
@@ -269,19 +268,6 @@ func _spawn_one() -> void:
 	enemy.leak_damage = 3 if is_boss else 1
 	enemies.append(enemy)
 
-func _apply_ward_bubbles() -> void:
-	for e: TDEnemy in enemies:
-		e.slow_pct = 0.0
-	for t: TDTower in towers:
-		if not t.has_slow():
-			continue
-		var radius: float = t.get_slow_radius_px(cell_size)
-		var pct: float = t.get_slow_pct()
-		var r_sq: float = radius * radius
-		for e: TDEnemy in enemies:
-			if e.world_pos.distance_squared_to(t.world_pos) <= r_sq:
-				e.slow_pct = maxf(e.slow_pct, pct)
-
 func _update_enemies(delta: float) -> void:
 	for e: TDEnemy in enemies:
 		if not e.is_alive():
@@ -295,9 +281,9 @@ func _update_enemies(delta: float) -> void:
 func _update_towers(delta: float) -> void:
 	for t: TDTower in towers:
 		t.tick_cooldown(delta)
-		# DEFENSE-stance towers hold and slow instead of firing (their ward bubble is applied
-		# in _apply_ward_bubbles); only ATTACK-stance towers shoot.
-		if not t.is_attacking() or not t.can_fire():
+		# Towers fire in BOTH stances now — the stance reshapes damage/control (see TDTower), not
+		# whether the tower shoots. Just gate on the fire cooldown.
+		if not t.can_fire():
 			continue
 		var target: TDEnemy = _acquire_target(t)
 		if target == null:
@@ -328,12 +314,20 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var is_melee: bool = t.is_melee()
 	var proc: int = t.get_proc_chance()
 	var stacks: int = t.get_stack_count()
+	# Damage triangle: MELEE towers roll a stance-dependent STUN on each hit; RANGED towers roll a
+	# stance-dependent CRIT (+50% damage). Crit is rolled once for the whole shot so the splash
+	# inherits the boosted damage; the stun chance is rolled per target inside apply_hit.
+	var stun_chance: float = t.get_stun_chance()
+	var crit_chance: float = t.get_crit_chance()
+	var is_crit: bool = crit_chance > 0.0 and randf() < crit_chance
+	if is_crit:
+		dmg = maxi(1, int(round(float(dmg) * Constants.TD_CRIT_DAMAGE_MULT)))
 
 	# Capture the impact point before the hit (a killed creep is cleaned up later, but its world_pos
 	# stays valid this frame) so the tracer + floating number land on the square the creep occupied.
 	var impact: Vector2 = target.world_pos
-	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks)
-	_emit_hit(t.world_pos, impact, element, primary)
+	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance)
+	_emit_hit(t.world_pos, impact, element, primary, is_crit)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
 		t.kills += 1
@@ -347,18 +341,21 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				continue
 			if e.world_pos.distance_squared_to(impact) <= splash_sq:
 				var splash_impact: Vector2 = e.world_pos
-				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks)
+				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
+				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
 				_emit_hit(impact, splash_impact, element, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
 
 ## Packages a resolved hit's positions + breakdown and emits hit_landed for the field overlays.
-func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary) -> void:
+## `crit` flags a RANGED critical shot so the field floats a CRIT callout on the target.
+func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false) -> void:
 	var info: Dictionary = hit.duplicate()
 	info["from"] = from
 	info["to"] = to
 	info["element"] = element
+	info["crit"] = crit
 	hit_landed.emit(info)
 
 # ---------------------------------------------------------------------------

@@ -24,7 +24,6 @@ const BASE: Color = VIBRANT_RED                    # the base you defend (path e
 
 # --- Field overlays ---------------------------------------------------------
 const RANGE: Color = Color(0.45, 0.70, 1.0, 0.30)  # selected-tower range ring
-const SLOW: Color = Color(0.45, 0.85, 1.0, 0.10)   # ward slow-bubble fill
 const DEFENSE: Color = Color(0.45, 0.85, 1.0)      # DEFENSE-stance tower border / marker
 const VALID: Color = Color(0.18, 0.80, 0.44, 0.40) # buildable placement preview
 const INVALID: Color = Color(0.91, 0.30, 0.24, 0.40) # blocked placement preview

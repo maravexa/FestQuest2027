@@ -55,30 +55,43 @@ Every tower derives its behaviour from the card's existing `CardDefinition` / `C
 | Tower property | Source | Notes |
 |---|---|---|
 | Range | `attack_ability.attack_type` | MELEE = short, RANGED = long, **SPELL = longest** |
-| Damage | `card.attack + attack_ability.damage_modifier` | floored at 1 |
+| Damage | `card.attack` (+ `attack_ability.damage_modifier` in ATTACK stance) | DEFENSE fires for base attack only; floored at 1 |
 | Element | `attack_ability.element` | drives DoT/procs via the shared pipeline |
 | Proc / stacks | `elemental_chance` / `stack_count` | reused by `EffectElements.apply_element_on_hit` |
 | Splash | `card.splash_radius`; SPELL gains inherent AoE | secondary targets take 50% |
-| Fire cadence | base × type multiplier ÷ `card.speed` | melee fastest, spell slowest |
-| **Ward → slow bubble** | `defense_ability.resist_percent` / `shield_modifier` | towers aren't attacked, so the ward becomes a slowing aura — **active only in DEFENSE stance** |
+| Fire cadence | base × type multiplier ÷ effective speed | speed = `card.speed` + active stance ability's `speed_modifier`; melee fastest, spell slowest |
+| **DEFENSE-stance shield / speed** | `defense_ability.shield_modifier` / `speed_modifier` | both stances fire; DEFENSE swaps the attack ability's damage bonus for the ward's shield (informational — towers aren't attacked) + speed, plus doubled control |
 | Place cost (Essence) | `Constants.TD_TOWER_COST` | **flat 10 for every Icon**, regardless of rarity |
 
-Every tower hit also rolls a **stun** independent of element procs — a **melee** swing
-`Constants.TD_MELEE_STUN_CHANCE` (50%), a **ranged/spell** shot `TD_RANGED_STUN_CHANCE` (10%) —
-halting the creep until the next element tick (Mech is immune). The tower hover popup lists the
-**attack ability name** and **defense ability (ward) name** alongside the derived stats.
+### Damage triangle (per attack type, scaled by stance)
+
+Every connecting tower hit also rolls the **damage triangle** special for its attack type, scaled by
+the active stance (**both stances fire now** — see Stance below):
+
+| Attack type | Range | ATTACK stance | DEFENSE stance |
+|---|---|---|---|
+| MELEE | shortest | 50% **stun** | 100% **stun** |
+| RANGED | medium | 25% **crit** (+50% dmg) | 50% **crit** (+50% dmg) |
+| SPELL | longest | — (no special) | — (no special) |
+
+A **stun** halts the creep until the next element tick (Mech is immune); a **crit** multiplies the
+shot's damage by `Constants.TD_CRIT_DAMAGE_MULT` (1.5) and is rolled once for the whole shot so the
+splash inherits it. The chances live in Constants as `TD_MELEE_STUN_CHANCE_ATTACK` / `_DEFENSE` and
+`TD_RANGED_CRIT_CHANCE_ATTACK` / `_DEFENSE`. The field floats a `STUN` / `CRIT` callout on the creep
+when one lands.
 
 Example: **Arch Mage Mara** — Stormbolt is a SPELL ability with STORM element + stacks → a
-long-range storm tower with splash; her Greater Ward (RESIST 50%) → a 50% slow bubble.
+long-range storm tower with splash and no stun/crit; toggling her to DEFENSE swaps Stormbolt's damage
+bonus for Greater Ward's shield + speed (and would double a melee/ranged tower's control).
 
 ### Stance (ATTACK ⇄ DEFENSE)
 
-Towers carry the same `Constants.Stance` as card-game creatures: only the active stance's
-ability is live. **ATTACK** (the default — a freshly placed tower fires immediately) shoots
-creeps using the attack ability; **DEFENSE** holds fire and instead projects the ward's slow
-bubble. Right-click a tower to toggle. A DEFENSE-stance tower is drawn with a cyan border and
-a corner marker, and shows its slow bubble. (A tower whose card has no ward does nothing in
-DEFENSE — toggle it back.)
+Towers carry the same `Constants.Stance` as card-game creatures and **fire in both stances** — the
+stance reshapes the profile, not whether the tower shoots. **ATTACK** (the default — a freshly placed
+tower fires immediately) keeps the attack ability's damage bonus for more raw damage and the weaker
+control roll; **DEFENSE** fires for base attack only but with the doubled control (100% stun / 50%
+crit) and the defense ability's shield/speed. Right-click a tower to toggle. A DEFENSE-stance tower is
+drawn with a cyan border and a corner marker.
 
 ### Beams + damage numbers (shared Icons & Minions overlays)
 
@@ -105,7 +118,7 @@ like any card-game creature) and runs the same resistance → shields → procs 
 ## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
 
 - `TDEngine` (RefCounted) — grid layout, wave spawning, creep movement, tower targeting
-  ("first"/most-advanced in range), ward bubbles, the Essence economy, win/lose. Enemy
+  ("first"/most-advanced in range), the per-stance stun/crit rolls, the Essence economy, win/lose. Enemy
   CardDefinitions are resolved from `CardDatabase.query([S25], [rarity])` at runtime, so
   wave tables never hard-code card ids. **Economy:** a match starts with `start_essence` (10), every
   Icon costs a flat `Constants.TD_TOWER_COST` (10), and `try_place_tower` enforces **one of each Icon
@@ -130,11 +143,14 @@ like any card-game creature) and runs the same resistance → shields → procs 
   (`COLOR_VIBRANT_GREEN` #2ECC71 / `COLOR_VIBRANT_RED` #E74C3C), not the old muted tones.
 - `TDPreviewPopup` (`td_preview_popup.gd`, a `PanelContainer`) — the floating info card TDField
   parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
-  transient popup; **left-clicking** one pins it until you click elsewhere. Towers read name /
-  rarity / type, **attack ability name**, damage, element, attack type, range (cells), fire rate,
-  splash, **defense ability (ward) name**, ward-slow, cost, stance, kills, keywords; creeps read
-  name / rarity / type, **live HP**, attack/defense/
-  speed, element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
+  transient popup; **left-clicking** one pins it until you click elsewhere. A **tower** is shown as a
+  **side-by-side stance comparison** — a **red-bordered ATTACK** column (left) and a **blue-bordered
+  DEFENSE** column (right), each spelling out that stance's **damage / shield / fire-rate** and the
+  damage-triangle special (**stun** for melee, **crit** for ranged) — over a shared header (name /
+  rarity / type, element · attack type · range · splash) and footer (cost, kills). The **live stance's
+  column is highlighted** (a ● heading, full-bright accent) and tracks right-click toggles live
+  (`update_tower_dynamic`). **Creeps** read name / rarity / type, **live HP**, attack/defense/speed,
+  element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
   come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
 - `td_battle.tscn` / `TDBattleController` — the match HUD + the end-of-match overlay; reports
