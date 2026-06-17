@@ -187,6 +187,15 @@ the dispatch literals, read only by `get_special_preview()`. Failure mode is **c
 preview number), never a gameplay change — chosen because combat can't be compile/run-tested in this
 environment. ⚠ It must be kept in sync with the dispatch until Phase C folds them together.
 
+**Phase A drift guard (shipped).** `SpecialResolver.validate_preview_coverage()` checks (in debug
+builds, once per session, from `resolve_special`) that every `SPECIAL_PREVIEW` key still names a real
+SPECIAL-class card, `push_warning`-ing any that drifted (renamed / removed / mistyped). It deliberately
+canNOT catch the reverse case — a damaging special with NO mirror entry — because that needs the
+resolver's per-card arm list, which is code, not data. That asymmetry is exactly why folding the
+literals into a single data-driven source (Phase C/D) **stays gated on a Godot run**: making
+`resolve_special` read fields requires populating each `.tres` to match its literal exactly, and a
+silent mismatch would change real damage, untestable here.
+
 **Breaking points blocking a one-shot data migration (why Phase A is a mirror, not the unification):**
 1. **Verification burden** — making `resolve_special` read fields requires populating each `.tres` to
    match its literal *exactly*; any mismatch silently changes real damage, untestable here.
@@ -257,6 +266,23 @@ ELEMENTAL_PARRY / RESIST_MELEE), the type also gates **spell-damage potions**:
 ## Keyword Reference
 
 See docs/AI_LOGIC.md for the full keyword list with synergy groups.
+
+The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg_constants.gd`
+(one ordered table of `{id, status, group}`); the public `KEYWORDS` (authorable) and `ALL_KEYWORDS`
+(superset) arrays are **derived** from it so they can't drift. Validate with
+`Constants.is_keyword_known()` (also accepts the parametric `REFLECT_MELEE_<N>` family), not raw
+`in ALL_KEYWORDS` tests.
+
+### Keyword Parameters (standardized argument)
+
+A keyword's single numeric argument lives in `CardAbility.keyword_value` — a **whole-number percentage
+0-100** for the chance/resist keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE). It is the
+canonical authoring field; `-1` means "unset", in which case the engine falls back to the legacy float
+fields (`dodge_chance` / `stun_chance` / `resist_percent`, 0.0-1.0) that older cards still use. Always
+read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_stun_pct()` /
+`get_resist_pct()` (0-100) and `get_resist_fraction()` (0.0-1.0 for damage-multiplier math) — so the
+unit conversion lives in exactly one place. Mods can author either `keyword_value` or the legacy floats
+(`ModLoader._convert_ability` reads both).
 
 ## Aura System
 
@@ -376,6 +402,22 @@ of accumulated match time. The host sets `time_mode` (and `game_context`) before
   tokens overriding that colour for their own span. The collapsed top-bar preview is a plain `Label`, so
   `add_event` strips BBCode from the text (`_strip_bbcode`, a lazily-compiled `RegEx`) and shows
   `prefix + plain text`.
+
+## Structured Combat Events (mod debugging / headless)
+
+Alongside the human-readable combat log there is a **machine-readable** event stream. `CombatEvent`
+(`icons_tcg/scripts/match/combat_event.gd`) is a typed record — `{kind, turn, phase, actor, actor_id,
+target, target_id, keyword, amount, element, data}` — and `CombatEventRecorder`
+(`.../combat_event_recorder.gd`) subscribes to the match manager's signals and builds one event per
+combat occurrence. `TCGMatchManager` owns a recorder (built in `setup_match`); read the stream with
+`get_combat_events()` (Variant-safe dicts) or connect to `event_recorder.combat_event` for a live feed.
+
+This is **additive and UI-free**: the recorder only observes signals already emitted, never mutating the
+match, and the existing `CombatLogController` display path is unchanged. It exists so a mod author can
+debug effects against structured data (actor/target/keyword/amount/element) instead of re-parsing
+display strings. As part of this, three previously-silent stat mutations now emit signals —
+`bloodlust_triggered`, `bonehunter_triggered`, and `gear_looted` (LOOT gear theft) — so a creature's
+numbers never change without an observable event.
 
 ## Deck Builder
 

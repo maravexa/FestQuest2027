@@ -15,6 +15,21 @@ class_name DamagePipeline
 extends RefCounted
 
 
+## HEAL-element heal amount after CHEF_MASTERY (Healing Mastery), which doubles all healing this
+## attacker does. Shared by the live heal path (_resolve_attack) and the hover preview
+## (preview_attack) so the two can never drift.
+static func heal_amount(attacker: TCGCardInstance, base: int) -> int:
+	if attacker.has_keyword(&"CHEF_MASTERY"):
+		return base * Constants.CHEF_MASTERY_HEAL_MULT
+	return base
+
+## HEAL element vs an UNDEAD target: a heal reverses into 150% true damage. CHEF_MASTERY doubles
+## the base FIRST, then the 1.5x is applied and rounded up — the operation order matters, so the
+## formula lives in exactly one place. Shared by the live and preview paths.
+static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
+	return int(ceil(float(heal_amount(attacker, base)) * Constants.HEAL_VS_UNDEAD_MULT))
+
+
 ## Attacker-side offensive modifiers, applied in pipeline order
 ## (UNDEAD_BANE → BEAST_WHISPERER → BOUNTY_HUNTER). Appends the commit
 ## path's keyword event strings to `events`.
@@ -79,11 +94,11 @@ static func defense_modifiers(
 	# or ranged). Works for RESIST from creature abilities and from equipped gear.
 	var resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element and dmg > 0:
-		var reduced: int = int(dmg * (1.0 - resist_ability.resist_percent))
-		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%.0f%% reduction, %d → %d)!" % [
+		var reduced: int = int(dmg * (1.0 - resist_ability.get_resist_fraction()))
+		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
-			resist_ability.resist_percent * 100.0,
+			resist_ability.get_resist_pct(),
 			dmg, reduced,
 		]})
 		resisted_total += dmg - reduced
@@ -93,10 +108,10 @@ static func defense_modifiers(
 	# resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY element.
 	var resist_all_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_ALL")
 	if resist_all_ability != null and dmg > 0:
-		var ra_reduced: int = int(dmg * (1.0 - resist_all_ability.resist_percent))
-		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
+		var ra_reduced: int = int(dmg * (1.0 - resist_all_ability.get_resist_fraction()))
+		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %d%% of all damage (%d → %d)!" % [
 			target.definition.card_name,
-			resist_all_ability.resist_percent * 100.0,
+			resist_all_ability.get_resist_pct(),
 			dmg, ra_reduced,
 		]})
 		resisted_total += dmg - ra_reduced
@@ -109,10 +124,10 @@ static func defense_modifiers(
 	if is_melee and dmg > 0:
 		var melee_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_MELEE")
 		if melee_resist_ability != null:
-			var mr_reduced: int = int(dmg * (1.0 - melee_resist_ability.resist_percent))
-			events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%.0f%% reduction, %d → %d)!" % [
+			var mr_reduced: int = int(dmg * (1.0 - melee_resist_ability.get_resist_fraction()))
+			events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%d%% reduction, %d → %d)!" % [
 				target.definition.card_name,
-				melee_resist_ability.resist_percent * 100.0,
+				melee_resist_ability.get_resist_pct(),
 				dmg, mr_reduced,
 			]})
 			resisted_total += dmg - mr_reduced

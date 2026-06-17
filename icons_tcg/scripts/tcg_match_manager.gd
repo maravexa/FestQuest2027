@@ -51,6 +51,12 @@ signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
 signal deckout_damage(is_player: bool, damage: int)
 
+## Previously-silent permanent stat mutations and gear theft, surfaced so the structured combat
+## event recorder (and any mod debugger) can observe WHY a creature's numbers changed.
+signal bloodlust_triggered(creature: TCGCardInstance)
+signal bonehunter_triggered(creature: TCGCardInstance)
+signal gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance)
+
 # ---------------------------------------------------------------------------
 # Match state
 # ---------------------------------------------------------------------------
@@ -120,6 +126,11 @@ var _turn_timing_active: bool = false
 ## Match statistics for post-game display (typed; see TCGMatchStats).
 var stats: TCGMatchStats = TCGMatchStats.new()
 
+## Structured, UI-free combat-event stream (see CombatEventRecorder). Built in setup_match and
+## fed off this manager's own signals; consumed by mod debugging / headless replay. The UI combat
+## log is unaffected. Read via get_combat_events() or event_recorder.combat_event.
+var event_recorder: CombatEventRecorder = null
+
 ## Dictionary snapshot of the match statistics, with the legacy key spelling.
 ## External consumers (post-game screen, StatsMgr fold, tournament flow, LAN
 ## conclude payload) read through here — never reach into `stats` directly.
@@ -182,6 +193,16 @@ func setup_match(
 		board_state.opponent_deck.append(card)
 
 	ai_controller.setup(opponent_ai, board_state)
+
+	# Structured combat-event stream (UI-free; for mod debugging / headless replay). Additive —
+	# it only observes the signals already emitted below, never altering the match.
+	event_recorder = CombatEventRecorder.new()
+	event_recorder.setup(self)
+
+## Returns the structured combat-event stream as Variant-safe dicts (empty before setup_match).
+## See CombatEvent / CombatEventRecorder.
+func get_combat_events() -> Array:
+	return event_recorder.to_dicts() if event_recorder != null else []
 
 ## Creates TCGCardInstance arrays from a DeckDefinition.
 func _create_card_instances(deck: DeckDefinition, is_player: bool) -> Array[TCGCardInstance]:
@@ -342,9 +363,7 @@ func _auto_attack_undefended_player(attacking_is_player: bool) -> bool:
 			continue
 		if creature.get_active_element() == Constants.ElementType.HEAL:
 			continue
-		if not creature._combat_turns_set:
-			creature._combat_turns_set = true
-			creature.combat_turns_remaining = creature.get_effective_speed()
+		creature.commit_combat_turns()
 		while creature.is_alive() and creature.can_attack():
 			_resolve_direct_player_damage(creature, target_is_player)
 			creature.combat_turns_remaining -= 1
@@ -838,9 +857,7 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	attacker.switch_stance(chosen_stance)
 	# On the first attack, recalculate combat turns from effective speed now that
 	# stance is committed. prepare_for_combat() ran before stance was finalized.
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 	if target == null:
 		_resolve_direct_player_damage(attacker, false)
 	else:
@@ -878,9 +895,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 
 	_resolve_conjure_minion(attacker, true, source_is_player, chosen)
 	attacker.combat_turns_remaining -= 1
@@ -932,9 +947,7 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 
 	_resolve_recycle_gear(attacker, true, source_is_player, include_special, chosen)
 	attacker.combat_turns_remaining -= 1
@@ -959,9 +972,7 @@ func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictiona
 		return {"damage": 0, "dead": false}
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 	var damage: int = _resolve_direct_player_damage(attacker, false)
 	attacker.combat_turns_remaining -= 1
 	var dead: bool = _check_hp_death()
@@ -1076,9 +1087,7 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	if target == null or not valid_targets.has(target):
 		return false
 	attacker.switch_stance(chosen_stance)
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 	_resolve_attack(attacker, target)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
@@ -1109,9 +1118,7 @@ func apply_remote_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 		return {"damage": 0, "dead": false}
 	if not board_state.get_valid_targets(attacker, side).is_empty():
 		return {"damage": 0, "dead": false}
-	if not attacker._combat_turns_set:
-		attacker._combat_turns_set = true
-		attacker.combat_turns_remaining = attacker.get_effective_speed()
+	attacker.commit_combat_turns()
 	# The attacking side strikes the OTHER side's face.
 	var damage: int = _resolve_direct_player_damage(attacker, not side)
 	attacker.combat_turns_remaining -= 1
@@ -1209,9 +1216,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
 			if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, false):
-				if not attacker._combat_turns_set:
-					attacker._combat_turns_set = true
-					attacker.combat_turns_remaining = attacker.get_effective_speed()
+				attacker.commit_combat_turns()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
 				# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
@@ -1232,9 +1237,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				var research_target: TCGCardInstance = _best_research_target(attacker)
 				if research_target != null:
 					attacker.switch_stance(Constants.Stance.ATTACK)
-					if not attacker._combat_turns_set:
-						attacker._combat_turns_set = true
-						attacker.combat_turns_remaining = attacker.get_effective_speed()
+					attacker.commit_combat_turns()
 					if ai_action_delay > 0.0 and is_inside_tree():
 						await get_tree().create_timer(ai_action_delay).timeout
 					_resolve_attack(attacker, research_target)
@@ -1246,9 +1249,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
 			if targets.is_empty():
-				if not attacker._combat_turns_set:
-					attacker._combat_turns_set = true
-					attacker.combat_turns_remaining = attacker.get_effective_speed()
+				attacker.commit_combat_turns()
 
 				# HEAL element: with no enemies to hit, heal the most-injured Living ally
 				# instead of "attacking" the player face with a heal.
@@ -1302,9 +1303,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 
 			attacker.switch_stance(chosen_stance)
 
-			if not attacker._combat_turns_set:
-				attacker._combat_turns_set = true
-				attacker.combat_turns_remaining = attacker.get_effective_speed()
+			attacker.commit_combat_turns()
 
 			# HEAL element: a heal "attack" heals Living, deals true damage to Undead, and
 			# no-ops on Mech (per HealEffMatrix). Redirect to a constructive target — an injured
@@ -1435,19 +1434,14 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
 	# amount is capped at the target's missing HP to match _resolve_heal_attack.
 	if element == Constants.ElementType.HEAL and not target.is_undead():
-		var heal_amount: int = raw
-		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
+		var heal_amount: int = DamagePipeline.heal_amount(attacker, raw)
 		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
 		return _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
 
 	# Step 8c: HEAL vs undead deals 150% true damage
 	if element == Constants.ElementType.HEAL and target.is_undead():
-		var base_dmg: int = raw
-		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
-		raw = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
+		raw = DamagePipeline.heal_vs_undead_damage(attacker, raw)
 
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
@@ -1593,9 +1587,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 8b: HEAL vs non-undead — heals the target instead of dealing damage.
 	# MECH is unaffected (HealEffMatrix[heal][MECH] = 0). Returns early.
 	if attack_element == Constants.ElementType.HEAL and not target.is_undead():
-		var heal_amount: int = effective_damage
+		var heal_amount: int = DamagePipeline.heal_amount(attacker, effective_damage)
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			heal_amount *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal amount!" % attacker.definition.card_name})
 		_resolve_heal_attack(attacker, target, heal_amount, keyword_events)
 		attacker.combat_turns_remaining -= 1
@@ -1604,11 +1597,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Step 8c: HEAL vs undead — 150% damage (heal reverses against undead).
 	# CHEF_MASTERY doubles the base before the 150% multiplier.
 	if attack_element == Constants.ElementType.HEAL and target.is_undead():
-		var base_dmg: int = effective_damage
 		if attacker.has_keyword(&"CHEF_MASTERY"):
-			base_dmg *= Constants.CHEF_MASTERY_HEAL_MULT
 			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
-		effective_damage = int(ceil(float(base_dmg) * Constants.HEAL_VS_UNDEAD_MULT))
+		effective_damage = DamagePipeline.heal_vs_undead_damage(attacker, effective_damage)
 		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
 	# Steps 6 + 8 + 8d-8f: target-side resistance chain (HIGH_HEAT, undead
@@ -1758,16 +1749,18 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
 			attacker.bonus_attack += 1
+			bloodlust_triggered.emit(attacker)
 
 		# BONEHUNTER: +1 permanent shield on kill (survives shield resets via get_effective_shield)
 		if attacker.is_alive() and attacker.has_keyword(&"BONEHUNTER"):
 			attacker.bonus_shield += 1
 			attacker.current_shield += 1  # Immediate effect for the rest of current combat
+			bonehunter_triggered.emit(attacker)
 
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
 		var stun_ability: CardAbility = _find_keyword_ability(attacker, &"STUN")
-		if stun_ability != null and randf() < stun_ability.stun_chance:
+		if stun_ability != null and randf() < float(stun_ability.get_stun_pct()) / 100.0:
 			target.is_stunned = true
 			_record_stun(target)
 			creature_stunned.emit(target)
@@ -1915,9 +1908,7 @@ func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstanc
 	if not sacrifice.has_keyword(&"LAUNCHABLE"):
 		_handle_creature_death(sacrifice)
 	# Commit stance / speed on first attack
-	if not launcher._combat_turns_set:
-		launcher._combat_turns_set = true
-		launcher.combat_turns_remaining = launcher.get_effective_speed()
+	launcher.commit_combat_turns()
 	_resolve_attack(launcher, target, bonus_damage)
 	launcher.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
@@ -2053,6 +2044,7 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
 			attacker_hand.append(gear_card)
 			_record_steal(attacker)
+			gear_looted.emit(attacker, target, gear_card)
 	# Clear gear from the dead creature
 	target.equipped_weapon = null
 	target.equipped_shield_gear = null
