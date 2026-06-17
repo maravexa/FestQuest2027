@@ -187,6 +187,15 @@ the dispatch literals, read only by `get_special_preview()`. Failure mode is **c
 preview number), never a gameplay change — chosen because combat can't be compile/run-tested in this
 environment. ⚠ It must be kept in sync with the dispatch until Phase C folds them together.
 
+**Phase A drift guard (shipped).** `SpecialResolver.validate_preview_coverage()` checks (in debug
+builds, once per session, from `resolve_special`) that every `SPECIAL_PREVIEW` key still names a real
+SPECIAL-class card, `push_warning`-ing any that drifted (renamed / removed / mistyped). It deliberately
+canNOT catch the reverse case — a damaging special with NO mirror entry — because that needs the
+resolver's per-card arm list, which is code, not data. That asymmetry is exactly why folding the
+literals into a single data-driven source (Phase C/D) **stays gated on a Godot run**: making
+`resolve_special` read fields requires populating each `.tres` to match its literal exactly, and a
+silent mismatch would change real damage, untestable here.
+
 **Breaking points blocking a one-shot data migration (why Phase A is a mirror, not the unification):**
 1. **Verification burden** — making `resolve_special` read fields requires populating each `.tres` to
    match its literal *exactly*; any mismatch silently changes real damage, untestable here.

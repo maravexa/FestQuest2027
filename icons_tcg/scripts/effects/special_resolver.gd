@@ -127,6 +127,26 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# be added (the get_special_preview branch already handles it).
 }
 
+## One-shot guard so the debug-build coverage check below runs once per session, not per special cast.
+static var _preview_coverage_checked: bool = false
+
+## Dev-only drift guard for the hand-maintained SPECIAL_PREVIEW mirror. The authoritative special
+## numbers still live in resolve_special()'s per-card dispatch, so the mirror can rot when a special is
+## renamed, removed, or mistyped. This verifies every mirror key still names a real SPECIAL-class card
+## and returns the problems (also push_warning'd at first cast in debug builds). It canNOT detect the
+## reverse — a damaging special with no mirror entry — because that needs the resolver's arm list, which
+## is code not data; the full unification (docs: "Special Number Migration", Phase C/D) therefore stays
+## gated on a Godot run, as the team documented.
+static func validate_preview_coverage() -> PackedStringArray:
+	var problems: PackedStringArray = []
+	for key: StringName in SPECIAL_PREVIEW:
+		var def: CardDefinition = CardDatabase.get_card(key)
+		if def == null:
+			problems.append("SPECIAL_PREVIEW key '%s' names no known card (renamed/removed?)" % key)
+		elif def.card_class != Constants.CardClass.SPECIAL:
+			problems.append("SPECIAL_PREVIEW key '%s' is not a SPECIAL card (class=%d)" % [key, def.card_class])
+	return problems
+
 
 ## Resolve a special card's effect.
 ## Returns a Dictionary with: targets_hit, total_damage, total_healed, special_effect, splash_pattern
@@ -137,6 +157,11 @@ static func resolve_special(
 	is_player: bool
 ) -> Dictionary:
 	var card_def := card.definition
+	# Dev-only, once per session: flag any SPECIAL_PREVIEW mirror entry that has drifted from the cards.
+	if OS.is_debug_build() and not _preview_coverage_checked:
+		_preview_coverage_checked = true
+		for problem: String in validate_preview_coverage():
+			push_warning("SpecialResolver preview drift: " + problem)
 	# UNTARGETABLE / BURROW (and STEALTH, BODY_DOUBLE, sleeping Icons, PORTAL) protect a creature
 	# from being aimed at — that includes AoE specials and auto-targeted picks, not just single
 	# targets. Filter both sides to targetable creatures so no whole-side effect (damage, buff,
