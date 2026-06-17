@@ -97,6 +97,31 @@ static func build_entry(model_root: Node3D, entry: Dictionary) -> HumanoidAnimat
 	return null
 
 
+## Builds a standalone character model for use as a CARD'S 3D object — the builder UnitModelFactory's
+## character seam calls (registered by the PlayerCharacter autoload). Instances the character's base
+## rig, then applies its saved look (a custom core / mod CharacterDef carries authored cosmetics +
+## worn loadout; a built-in playable rig uses the player's saved per-character cosmetics). The model
+## is seated with its FEET at y=0 — the factory's "drop onto terrain by the feet" convention — rather
+## than the overworld's capsule-centre y_offset, which would sink a unit below its footing. Returns
+## null for an unknown character id so the factory falls back to the card's model_scene / primitive.
+static func build_card_model(character_id: StringName) -> Node3D:
+	var entry: Dictionary = CharacterRoster.get_by_id(character_id)
+	if entry.is_empty():
+		return null
+	entry = entry.duplicate()
+	entry["y_offset"] = 0.0
+	var root := Node3D.new()
+	root.name = "CharacterModel_%s" % str(character_id)
+	build_entry(root, entry)
+	var def: CharacterDef = CharacterRegistry.get_def(character_id)
+	if def != null:
+		apply_cosmetics(root, def.cosmetics)
+		apply_loadout(root, def.loadout)
+	else:
+		apply_cosmetics(root, PlayerCharacter.get_cosmetics(character_id))
+	return root
+
+
 ## Wires the animation rig onto a freshly-instanced GLB body: discovers its AnimationPlayer/Skeleton3D
 ## via HumanoidAnimator, and builds bone-followed equipment mount points on the skeleton so worn gear
 ## tracks the animated bones. Returns the animator (null only if the GLB unexpectedly carried no

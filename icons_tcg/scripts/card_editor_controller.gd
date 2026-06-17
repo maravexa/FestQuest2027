@@ -1040,19 +1040,26 @@ func _refresh_card3d_preview() -> void:
 	_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
 	_update_card3d_object_label()
 
-## Updates the "current object" caption from the card's model_scene (or the primitive fallback).
+## Updates the "current object" caption from the card's mapped character / model_scene (or the
+## primitive fallback). A character takes precedence (it overrides model_scene in the factory).
 func _update_card3d_object_label() -> void:
 	if _v3d_object_label == null:
 		return
-	if _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
+	if _preview_definition.model_character_id != &"":
+		var ce: Dictionary = CharacterRegistry.get_entry(_preview_definition.model_character_id)
+		var cname: String = str(ce.get("display_name", _preview_definition.model_character_id))
+		_v3d_object_label.text = "Object: %s (character)" % cname
+	elif _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
 		_v3d_object_label.text = "Object: %s" % _preview_definition.model_scene.resource_path.get_file()
 	else:
 		var keys: Array = UnitModelFactory.Shape.keys()
 		var shape_name: String = str(keys[clampi(_preview_definition.model_shape, 0, keys.size() - 1)])
 		_v3d_object_label.text = "Object: (default primitive — %s)" % shape_name.capitalize()
 
-## Populates the Select Object popup: a "(Default — primitive)" revert, then every GLB grouped by
-## category. _card3d_entries stays index-parallel (separators carry {"kind":"none"}).
+## Populates the Select Object popup: a "(Default — primitive)" revert, then the developer's
+## Save-to-Core characters as a "My Characters" group FIRST (a character maps to the base rig +
+## cosmetics + loadout via UnitModelFactory's character seam, not a GLB scene), then every GLB grouped
+## by category. _card3d_entries stays index-parallel (separators carry {"kind":"none"}).
 func _populate_card3d_menu() -> void:
 	if _card3d_menu == null:
 		return
@@ -1060,6 +1067,15 @@ func _populate_card3d_menu() -> void:
 	_card3d_entries.clear()
 	_card3d_menu.add_item("(Default — primitive)")
 	_card3d_entries.append({"kind": "default", "path": ""})
+	# Saved-to-core characters come first, as their own group.
+	var characters: Array[Dictionary] = CharacterRegistry.core_entries()
+	if not characters.is_empty():
+		_card3d_menu.add_separator("My Characters")
+		_card3d_entries.append({"kind": "none", "path": ""})
+		for c: Dictionary in characters:
+			var cid: StringName = c.get("id", &"")
+			_card3d_menu.add_item("   %s" % str(c.get("display_name", cid)))
+			_card3d_entries.append({"kind": "character", "id": cid})
 	var last_cat: String = ""
 	for m: Dictionary in GlbLibrary.scan_models():
 		var cat: String = String(m["category"])
@@ -1070,8 +1086,9 @@ func _populate_card3d_menu() -> void:
 		_card3d_menu.add_item("   %s" % String(m["name"]))
 		_card3d_entries.append({"kind": "glb", "path": String(m["path"])})
 
-## Maps the chosen object onto the card: "(Default)" clears model_scene (primitive); a GLB loads as the
-## model_scene PackedScene. Refreshes the 3D preview either way. (Separators no-op.)
+## Maps the chosen object onto the card: "(Default)" reverts to the primitive; a "character" maps a
+## saved character (model_character_id); a GLB loads as the model_scene PackedScene. The three are
+## mutually exclusive, so each choice clears the others. Refreshes the 3D preview. (Separators no-op.)
 func _on_card3d_object_chosen(index: int) -> void:
 	if index < 0 or index >= _card3d_entries.size():
 		return
@@ -1079,10 +1096,15 @@ func _on_card3d_object_chosen(index: int) -> void:
 	match entry.get("kind", "none"):
 		"default":
 			_preview_definition.model_scene = null
+			_preview_definition.model_character_id = &""
+		"character":
+			_preview_definition.model_character_id = entry.get("id", &"")
+			_preview_definition.model_scene = null  # a character takes precedence; drop any GLB
 		"glb":
 			var path: String = entry.get("path", "")
 			if path != "" and ResourceLoader.exists(path):
 				_preview_definition.model_scene = load(path) as PackedScene
+				_preview_definition.model_character_id = &""
 			else:
 				_set_save_status("Could not load 3D object '%s'." % path.get_file(), false)
 				return
@@ -2127,9 +2149,12 @@ func _definition_to_json(card_id: String) -> Dictionary:
 		}
 
 	# 3D object mapping (Card3D editor) — the primitive shape plus, when a GLB is mapped, its res://
-	# path (ModLoader re-loads it on the way back in). Omit model_scene when on the default primitive.
+	# path, or when a saved character is mapped, its id (ModLoader re-loads either on the way back in).
+	# Omit both when on the default primitive.
 	json["model_shape"] = _preview_definition.model_shape
-	if _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
+	if _preview_definition.model_character_id != &"":
+		json["model_character_id"] = String(_preview_definition.model_character_id)
+	elif _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
 		json["model_scene"] = _preview_definition.model_scene.resource_path
 
 	# Collect keywords from all abilities
@@ -2257,8 +2282,10 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	else:
 		_preview_definition.art_focus = null
 
-	# 3D object mapping (Card3D editor) — model_shape primitive + an optional model_scene GLB path.
+	# 3D object mapping (Card3D editor) — model_shape primitive + an optional model_scene GLB path or a
+	# saved-character id (a character takes precedence; the two never coexist from the editor).
 	_preview_definition.model_shape = int(card_data.get("model_shape", 0))
+	_preview_definition.model_character_id = StringName(str(card_data.get("model_character_id", "")))
 	var model_path: String = card_data.get("model_scene", "")
 	if model_path != "" and ResourceLoader.exists(model_path):
 		_preview_definition.model_scene = load(model_path) as PackedScene
@@ -2399,6 +2426,7 @@ func _on_clear_pressed() -> void:
 	# Reset the 3D-object mapping back to the default primitive.
 	_preview_definition.model_scene = null
 	_preview_definition.model_shape = 0
+	_preview_definition.model_character_id = &""
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2475,6 +2503,7 @@ func _on_new_pressed() -> void:
 	# Fresh card → default primitive 3D object.
 	_preview_definition.model_scene = null
 	_preview_definition.model_shape = 0
+	_preview_definition.model_character_id = &""
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2631,6 +2660,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	# 3D object mapping (Card3D editor). Carried so the 3D preview / Save round-trips the .tres.
 	_preview_definition.model_scene = card_def.model_scene
 	_preview_definition.model_shape = card_def.model_shape
+	_preview_definition.model_character_id = card_def.model_character_id
 
 	# Art: pull the card's existing texture into the preview, or clear the selection when art-less.
 	var tex: Texture2D = CardDatabase.get_card_texture(card_def.id)
@@ -2724,10 +2754,12 @@ func _on_save_to_core_pressed() -> void:
 	card.creature_tag = _preview_definition.creature_tag
 	# Authored crop framing (null == centered identity; ResourceSaver inlines the sub-resource).
 	card.art_focus = _preview_definition.art_focus
-	# 3D object mapping (Card3D editor): the primitive shape + an optional GLB scene. ResourceSaver
-	# writes model_scene as an ExtResource pointing at the GLB, so Empire Icon picks it up on reload.
+	# 3D object mapping (Card3D editor): the primitive shape + an optional GLB scene OR a saved-
+	# character id. ResourceSaver writes model_scene as an ExtResource pointing at the GLB, and the
+	# character id as a plain StringName, so Empire Icon / the editor pick them up on reload.
 	card.model_shape = _preview_definition.model_shape
 	card.model_scene = _preview_definition.model_scene
+	card.model_character_id = _preview_definition.model_character_id
 
 	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
 	# editor-omitted fields), or null them out when the editor left the section blank.
