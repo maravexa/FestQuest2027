@@ -132,10 +132,12 @@ const LOOT_STEAL_CHANCE: float = 0.5
 const PHYSICAL_STUN_CHANCE_PCT: int = 10
 ## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
-## STORM — shock (stun) chance percentage by stack count: 1 stack = 50%, 2 = 75%, 3+ = 100%.
-## Read as STORM_SHOCK_PCT[mini(stacks, size) - 1]. (FROST no longer freezes by a stack
-## threshold — it is a passive -1 speed/stack debuff; see TCGCardInstance.get_effective_speed.)
-const STORM_SHOCK_PCT: Array[int] = [50, 75, 100]
+## STORM — damage-over-time tick: 1 damage per upkeep while stacked, split 50/50 each tick between
+## TRUE damage (bypasses shields, poison-style) and NORMAL damage (shields first, fire-style).
+## A hybrid of FIRE and POISON. (FROST is a passive -1 speed/stack debuff with no tick — see
+## TCGCardInstance.get_effective_speed.)
+const STORM_TICK_DAMAGE: int = 1
+const STORM_TRUE_DAMAGE_CHANCE_PCT: int = 50
 ## FIRE — burn tick damage per END phase (HIGH_HEAT halves it, floored).
 const BURN_TICK_DAMAGE: int = 1
 ## POISON — true-damage tick per END phase (ROTBORN transmutes the tick into healing).

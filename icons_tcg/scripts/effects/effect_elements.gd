@@ -91,19 +91,23 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"frozen": true,
 		}
 
-	# STORM: shock (stun) chance ramps with stack count — 1 stack = 50%, 2 = 75%, 3+ = 100%
-	# (Constants.STORM_SHOCK_PCT). On a successful roll the creature is stunned for its next turn.
+	# STORM: damage-over-time hybrid of FIRE and POISON — 1 damage per upkeep while stacked, with a
+	# 50/50 split each tick between TRUE damage (bypasses shields, like poison) and NORMAL damage
+	# (absorbed by shields first, like fire). Replaces the old shock/stun mechanic.
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
-		var tier: int = mini(storm_stacks, Constants.STORM_SHOCK_PCT.size()) - 1
-		var shock_chance: int = Constants.STORM_SHOCK_PCT[tier]
-		var stunned: bool = randi() % 100 < shock_chance
-		if stunned:
-			creature.is_stunned = true
+		var is_true: bool = randi() % 100 < Constants.STORM_TRUE_DAMAGE_CHANCE_PCT
+		var storm_result: Dictionary
+		if is_true:
+			storm_result = creature.take_true_damage(Constants.STORM_TICK_DAMAGE)
+		else:
+			storm_result = creature.take_damage(Constants.STORM_TICK_DAMAGE)
 		results["storm"] = {
 			"stacks": storm_stacks,
-			"shock_chance": shock_chance,
-			"stunned": stunned,
+			"hp_lost": storm_result.get("hp_lost", 0),
+			"shield_absorbed": storm_result.get("shield_absorbed", 0),
+			"killed": storm_result.get("killed", false),
+			"true_damage": is_true,
 		}
 
 	# HEX, SHRED, and FROST's speed reduction are passive — applied in the get_effective_* getters

@@ -7,7 +7,7 @@
 - DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (TRANSMUTATION_WARD, REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
 - PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
 - COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
-- END: Element stacks proc (fire damage, poison true damage, storm → stun check, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
+- END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
 
 ## Turns vs Rounds (special card durations)
 

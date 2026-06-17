@@ -48,6 +48,7 @@ signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, da
 
 signal burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
+signal storm_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
 signal deckout_damage(is_player: bool, damage: int)
 
@@ -2195,9 +2196,8 @@ func _execute_end_phase() -> void:
 			sanguine_drain.emit(card, tick_results["sanguine"]["max_hp_drained"])
 		if tick_results.has("frost") and tick_results["frost"].get("frozen", false):
 			creature_frozen.emit(card)
-		if tick_results.has("storm") and tick_results["storm"].get("stunned", false):
-			_record_stun(card)
-			creature_stunned.emit(card)
+		if tick_results.has("storm"):
+			storm_tick.emit(card, tick_results["storm"]["stacks"], tick_results["storm"])
 
 	# 2. Poison ticks (true damage, via EffectElements) — same once-per-round upkeep side
 	for card: TCGCardInstance in upkeep_creatures:

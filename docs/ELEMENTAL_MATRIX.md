@@ -7,7 +7,7 @@
 | **Fire** | 1 damage per upkeep while any stack remains (stack count = duration in rounds, NOT magnitude). Hits shields first; HIGH_HEAT halves it | Damage over time | -1/turn |
 | **Poison** | 1 TRUE damage per upkeep while stacked, bypasses shields (stack count = duration). UNDEAD immune; ROTBORN heals +1/tick | Damage over time | -1/turn |
 | **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
-| **Storm** | Shock (stun) roll each upkeep at 50% / 75% / 100% for 1 / 2 / 3+ stacks; a hit stuns the creature for its next turn | Passive roll | -1/turn |
+| **Storm** | 1 damage per upkeep while stacked (stack count = duration in rounds). Each tick is a 50/50 split: TRUE damage (bypasses shields, like Poison) or NORMAL damage (shields first, like Fire) | Damage over time | -1/turn |
 | **Sanguine** | −1 max HP per upkeep while stacked, permanently (stack count = duration in rounds). Now a real stacking element — applied by attacks whose ability sets a Sanguine element + `elemental_chance` (e.g. Headmistress Mara) | Permanent drain over time | -1/turn |
 | **Hex** | Each stack reduces effective damage by 1 | Passive debuff | -1/turn |
 | **Shred** | Each stack reduces effective shield by 1 | Passive debuff | -1/turn |
@@ -76,7 +76,7 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 1. Fire procs (1 damage while any fire stack remains; HIGH_HEAT halves)
 2. Poison procs (1 true damage while stacked; UNDEAD immune & stacks cleared, ROTBORN heals +1)
 3. Sanguine procs (1 max HP drained while stacked)
-4. Storm procs (shock roll at 50/75/100% for 1/2/3+ stacks; on a hit, stun for the next turn)
+4. Storm procs (1 damage while stacked; 50% true damage / 50% normal damage absorbed by shields)
 5. Hex, Shred, and Frost: passive, no proc — they reduce effective attack / shield / speed in the
    `get_effective_*` getters. (Frost additionally flags a creature frozen on the turn its speed hits 0.)
 6. All stacks decay by 1
