@@ -1,0 +1,26 @@
+{
+	"_comment": "Checked-in baseline of MorphRegistry. ADDITIVE-ONLY: registry_validation.validate_registries() FAILS if any id here is renamed/removed or its blend_shape changes. To register a NEW channel, append it to MorphRegistry.ENTRIES AND append it here (never edit/remove an existing line).",
+	"version": 1,
+	"channels": [
+		{"id": "body.gender", "blend_shape": "gender"},
+		{"id": "body.shoulder_width", "blend_shape": "shoulder_width"},
+		{"id": "body.chest", "blend_shape": "chest"},
+		{"id": "body.bust", "blend_shape": "bust"},
+		{"id": "body.hips", "blend_shape": "hips"},
+		{"id": "body.waist", "blend_shape": "waist"},
+		{"id": "body.weight", "blend_shape": "weight"},
+		{"id": "body.muscle", "blend_shape": "muscle"},
+		{"id": "body.belly", "blend_shape": "belly"},
+		{"id": "face.brow_height", "blend_shape": "brow_height"},
+		{"id": "face.brow_width", "blend_shape": "brow_width"},
+		{"id": "face.eye_size", "blend_shape": "eye_size"},
+		{"id": "face.eye_spacing", "blend_shape": "eye_spacing"},
+		{"id": "face.cheek_fullness", "blend_shape": "cheek_fullness"},
+		{"id": "face.nose_length", "blend_shape": "nose_length"},
+		{"id": "face.nose_width", "blend_shape": "nose_width"},
+		{"id": "face.jaw_width", "blend_shape": "jaw_width"},
+		{"id": "face.chin_length", "blend_shape": "chin_length"},
+		{"id": "face.mouth_width", "blend_shape": "mouth_width"},
+		{"id": "face.lip_fullness", "blend_shape": "lip_fullness"}
+	]
+}

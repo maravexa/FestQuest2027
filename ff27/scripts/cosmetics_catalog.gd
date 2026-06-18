@@ -157,9 +157,11 @@ static func effective_skin_color(cos: Dictionary) -> Color:
 	return _effective_color(SKIN_TONES, int(cos.get("skin", 0)), str(cos.get("skin_hex", "")))
 
 
-## The body-shape dict HumanoidBodyShape consumes — its region keys (`shoulders`/`chest`/`hips`) mapped
-## from the stored `body_*` cosmetics keys, each clamped into [0, 1]. Decouples the 3D component from
-## the save-file key names, mirroring how effective_*_color decouple colour resolution.
+## The body-shape dict in region keys (`shoulders`/`chest`/`hips`), mapped from the stored `body_*`
+## cosmetics keys and clamped into [0, 1]. DEPRECATED for the live render path: as of the morph-target
+## migration, PlayerAvatar passes the whole cosmetics dict to HumanoidBodyShape, which routes the `body_*`
+## keys through BodyShapeCompat to morph channels itself (see plugin_api/character/). Kept for any tool that
+## still wants the region view; the keys are unchanged so it round-trips.
 static func body_shape(cos: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for axis: Dictionary in BODY_AXES:

@@ -1,81 +1,73 @@
-## HumanoidBodyShape — the granular "gender slider": reshapes a humanoid rig's proportions by scaling
-## a few key bones' POSE SCALE (shoulders / chest / hips), so the body can read more feminine or more
-## masculine — or an androgynous blend in the middle — WITHOUT a second mesh or any morph targets.
+## HumanoidBodyShape — applies a character's body proportions to a humanoid model. As of the morph-target
+## migration (character Phase 0) this does TWO things, and ONLY these two:
 ##
-## Why bone scaling (not blend shapes): the shipped Universal Base bodies are two separate sculpts on
-## ONE shared rig and carry no morph targets, and there is no Godot binary here to author/validate
-## morphs (see CLAUDE.md). Scaling bone poses needs no new assets, and — crucially — SKINNED content
-## (the body skin AND worn outfits, which rebind to these same bones in HumanoidCosmetics) follows the
-## scaling for free. Rigid bone-mounted gear (HumanoidAttachments) follows the moved bones too; its
-## per-item grip offset may want a small editor tune at the extremes (a listed follow-up).
+##   1. SURFACE SHAPE → MORPH TARGETS. The interim "gender slider" keys (`body_shoulders` / `body_chest` /
+##      `body_hips`) no longer scale bones. They route through BodyShapeCompat to MorphRegistry channel ids
+##      and are applied as BLENDSHAPE WEIGHTS on the body mesh (resolved by the channel's blend_shape name).
+##      A caller on the new path may also pass already-resolved morphs under a "morphs" sub-dict. When the
+##      mesh has no such blendshape (the Phase-0 placeholder body, or any non-morph rig) this is a clean
+##      no-op — so the slider keeps round-tripping with zero data loss while the sculpted body_v1 catches up.
 ##
-## Three regions, each a value in [0, 1] with 0.5 = NEUTRAL. The fem/masc scale endpoints are symmetric
-## about Vector3.ONE, so the neutral midpoint leaves the base body EXACTLY as authored (scale 1,1,1) —
-## the slider biases proportions RELATIVE to whichever base body (The Hero / The Heroine) is selected;
-## it does not swap the underlying silhouette (that would need the blend-shape route).
+##   2. SKELETAL SCALE → BONES. Bones are now retained ONLY for height / limb-length scale, read from the
+##      `height` / `arm_length` / `leg_length` keys (each a multiplier, 1.0 = neutral). These are bone pose
+##      scales, re-asserted every frame AFTER the AnimationPlayer writes its pose (glTF bakes scale tracks
+##      that would otherwise wipe a one-shot set), exactly as the old shoulder/chest/hip scaling was.
 ##
-## Persistence is a frame node: animation clips often carry per-bone scale tracks (glTF bakes TRS on
-## every bone), and an identity scale track would wipe a one-shot `set_bone_pose_scale`. So this runs as
-## a Node parented under the model root with a high process_priority, RE-ASSERTING the non-neutral
-## scales every frame AFTER the AnimationPlayer has written its pose. Neutral regions need no upkeep, so
-## a fully-neutral body disables _process entirely (zero per-frame cost — the common case).
+## DEPRECATION NOTE: the previous behaviour — scaling clavicle / chest / pelvis bones to fake a gender
+## silhouette — is REMOVED. Surface shape (gender, weight, muscle, chest, hips, and all face shape) is morph
+## territory now (see docs/CHARACTER_ANIMATION.md → §14 and plugin_api/character/). The old cosmetics keys
+## are NOT deleted: they still feed morphs through the compat shim and read back losslessly.
 ##
 ## Reusable + autoload-free like the other shared/3d/humanoid_* components. Bones resolve by name with
-## candidates (UE-Mannequin `clavicle_l`/`spine_03`/`pelvis`, Quaternius `Shoulder.L`/`Chest`/`Hips`,
-## Mixamo `mixamorig:*`), so it no-ops cleanly on a rig that lacks them.
+## candidates (UE-Mannequin / Quaternius / Mixamo / MakeHuman), so it no-ops cleanly on a rig that lacks
+## them. Morph application is by blendshape name, equally rig-tolerant.
 class_name HumanoidBodyShape
 extends Node
 
 ## Node name used under the model root, so attach() can find/reuse a prior instance.
 const NODE_NAME: String = "HumanoidBodyShape"
 
-## The midpoint value: androgynous / base body unchanged. Each region's value is in [0, 1].
-const NEUTRAL: float = 0.5
+## Neutral skeletal multiplier (no scale change). Height / limb keys default to this.
+const NEUTRAL_SCALE: float = 1.0
 
-## region → { bones: [ [candidate names], ... ], fem: Vector3 (value 0), masc: Vector3 (value 1) }.
-## A region may target several bone groups (shoulders = both clavicles). fem/masc are symmetric about
-## Vector3.ONE so value 0.5 yields no scaling. Uniform-ish scales keep this axis-agnostic across rigs
-## whose bone-local axes differ; the exact magnitudes are conservative starting values and want an
-## in-editor pass (see docs/CHARACTER_ANIMATION.md).
-const _REGIONS: Dictionary = {
-	&"shoulders": {
-		"bones": [
-			["clavicle_l", "Shoulder.L", "shoulder_l", "mixamorig:leftshoulder"],
-			["clavicle_r", "Shoulder.R", "shoulder_r", "mixamorig:rightshoulder"],
-		],
-		"fem": Vector3(0.90, 0.93, 0.90),
-		"masc": Vector3(1.10, 1.07, 1.10),
-	},
-	&"chest": {
-		"bones": [
-			["spine_03", "Chest", "spine_02", "upperchest", "mixamorig:spine2"],
-		],
-		"fem": Vector3(0.95, 0.98, 0.95),
-		"masc": Vector3(1.05, 1.02, 1.05),
-	},
-	&"hips": {
-		"bones": [
-			["pelvis", "Hips", "mixamorig:hips"],
-		],
-		# Feminine reads WIDER at the hips, masculine narrower — so this region's endpoints invert.
-		"fem": Vector3(1.07, 1.00, 1.05),
-		"masc": Vector3(0.93, 1.00, 0.95),
-	},
+## Conservative clamp on skeletal multipliers, matching CharacterDefinition.skeletal_scale.
+const MIN_SCALE: float = 0.5
+const MAX_SCALE: float = 2.0
+
+## Skeletal-scale regions: a shape key → the bone groups it uniformly scales. UNIFORM scale is used (not a
+## per-axis stretch) because bone-local axes differ across rigs; this is axis-agnostic and is a conservative
+## starting value pending an in-editor tune (see docs/CHARACTER_ANIMATION.md). Scaling a region's root bone
+## carries its children, so `arm_length` lengthens the whole arm, `leg_length` the whole leg, and `height`
+## the whole body.
+const _SKELETAL: Dictionary = {
+	"height": [
+		["pelvis", "Hips", "spine05", "mixamorig:Hips", "Root", "root"],
+	],
+	"arm_length": [
+		["upperarm01.L", "upperarm.L", "UpperArm.L", "upperarm_l", "mixamorig:LeftArm"],
+		["upperarm01.R", "upperarm.R", "UpperArm.R", "upperarm_r", "mixamorig:RightArm"],
+	],
+	"leg_length": [
+		["upperleg01.L", "upperleg.L", "UpperLeg.L", "thigh_l", "mixamorig:LeftUpLeg"],
+		["upperleg01.R", "upperleg.R", "UpperLeg.R", "thigh_r", "mixamorig:RightUpLeg"],
+	],
 }
 
 ## The rig this instance reshapes.
 var _skeleton: Skeleton3D = null
 
-## bone_idx (int) → Vector3 scale to RE-ASSERT every frame. Holds only the non-neutral bones (neutral
-## ones are set once in set_shape and need no per-frame upkeep), so it's empty for a default body.
+## The model root (so morph application can walk every MeshInstance3D, not just skeleton children).
+var _model_root: Node = null
+
+## bone_idx (int) → Vector3 scale to RE-ASSERT every frame. Holds only non-neutral skeletal scales, so it
+## is empty for a default-height body (no per-frame cost — the common case).
 var _scales: Dictionary = {}
 
 
-## Ensures a HumanoidBodyShape node exists under `model_root` bound to its skeleton, sets the target
-## `shape` ({ shoulders, chest, hips } each 0..1; missing keys default to NEUTRAL), and returns it
-## (null when the model has no Skeleton3D — the procedural placeholder body / a non-rigged model).
-## Safe to call repeatedly: it reuses the existing node, so re-applying on a cosmetic change or live
-## slider drag just retargets the same node.
+## Ensures a HumanoidBodyShape node exists under `model_root` bound to its skeleton, applies the body
+## `shape` (a cosmetics-style dict — see the class doc for the keys it reads), and returns it (null when the
+## model has no Skeleton3D — the procedural placeholder / a non-rigged model). Safe to call repeatedly: it
+## reuses the existing node, so re-applying on a cosmetic change or live slider drag retargets the same node.
 static func attach(model_root: Node, shape: Dictionary) -> HumanoidBodyShape:
 	if model_root == null:
 		return null
@@ -90,24 +82,28 @@ static func attach(model_root: Node, shape: Dictionary) -> HumanoidBodyShape:
 		node.process_priority = 500
 		model_root.add_child(node)
 	node._skeleton = skel
+	node._model_root = model_root
 	node.set_shape(shape)
 	return node
 
 
-## Retargets to a new `shape`. Sets every resolved bone's pose scale ONCE (so a region returned to
-## neutral is reset to 1,1,1), then keeps only the non-neutral bones for the per-frame re-assert and
-## toggles _process accordingly (off when fully neutral — no upkeep, no cost).
+## Retargets to a new `shape`: (1) applies surface morphs as blendshape weights (once — animation doesn't
+## touch them), and (2) sets the height/limb skeletal scales, keeping the non-neutral ones for the per-frame
+## re-assert and toggling _process accordingly (off when all scales are neutral — no upkeep, no cost).
 func set_shape(shape: Dictionary) -> void:
 	_scales.clear()
 	if _skeleton == null or not is_instance_valid(_skeleton):
 		set_process(false)
 		return
-	for region: StringName in _REGIONS:
-		var v: float = clampf(float(shape.get(region, NEUTRAL)), 0.0, 1.0)
-		var spec: Dictionary = _REGIONS[region]
-		var scale: Vector3 = (spec["fem"] as Vector3).lerp(spec["masc"] as Vector3, v)
-		var is_neutral: bool = scale.is_equal_approx(Vector3.ONE)
-		for candidates: Variant in spec["bones"]:
+
+	_apply_morphs(shape)
+
+	# Skeletal scale (height / limb), bones only.
+	for key: String in _SKELETAL:
+		var mult: float = clampf(float(shape.get(key, NEUTRAL_SCALE)), MIN_SCALE, MAX_SCALE)
+		var scale: Vector3 = Vector3.ONE * mult
+		var is_neutral: bool = is_equal_approx(mult, NEUTRAL_SCALE)
+		for candidates: Variant in _SKELETAL[key]:
 			var idx: int = _resolve_bone(_skeleton, candidates as Array)
 			if idx < 0:
 				continue
@@ -125,7 +121,39 @@ func _process(_delta: float) -> void:
 		_skeleton.set_bone_pose_scale(idx, _scales[idx])
 
 
-# ── Internal helpers ─────────────────────────────────────────────────────────────────────
+# ── Internal ──────────────────────────────────────────────────────────────────────────────────────────
+
+## Resolves the surface morph weights from `shape` (legacy body_* keys via the compat shim, plus any
+## explicit "morphs" sub-dict on the new path) and writes them as blendshape values on every mesh under the
+## model that carries the matching blendshape. No-op for absent blendshapes (Phase-0 placeholder body), so
+## this is always safe to call.
+func _apply_morphs(shape: Dictionary) -> void:
+	var weights: Dictionary = BodyShapeCompat.to_morph_weights(shape)
+	var explicit: Variant = shape.get("morphs", null)
+	if explicit is Dictionary:
+		for ch: Variant in (explicit as Dictionary):
+			var cid: StringName = StringName(str(ch))
+			if MorphRegistry.has_channel(cid):
+				weights[cid] = MorphRegistry.clamp_value(cid, float((explicit as Dictionary)[ch]))
+	if weights.is_empty() or _model_root == null:
+		return
+	# Resolve each channel id to its blendshape name once, then stamp it onto every mesh that has it.
+	var by_name: Dictionary = {}  # blendshape name (String) → weight (float)
+	for cid: Variant in weights:
+		var name: String = MorphRegistry.blend_shape_name(StringName(str(cid)))
+		if name != "":
+			by_name[name] = float(weights[cid])
+	if by_name.is_empty():
+		return
+	for n: Node in _model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.mesh.get_blend_shape_count() == 0:
+			continue
+		for bs_name: String in by_name:
+			var bidx: int = mi.find_blend_shape_by_name(bs_name)
+			if bidx != -1:
+				mi.set_blend_shape_value(bidx, float(by_name[bs_name]))
+
 
 ## The bone index of the first present candidate (exact match first, then case-insensitive), or -1.
 static func _resolve_bone(skeleton: Skeleton3D, candidates: Array) -> int:
