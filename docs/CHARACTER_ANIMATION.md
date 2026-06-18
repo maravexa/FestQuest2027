@@ -64,7 +64,7 @@ ten are byte-for-byte unaffected.
 | `humanoid_attachments.gd` | `HumanoidAttachments` — builds `BoneAttachment3D` mount points on the skeleton (hand/head/chest/…) so worn equipment follows the animated bones. |
 | `humanoid_body_mask.gd` | `HumanoidBodyMask` — hides the base body's below-neck skin while a full outfit is worn (swaps the single body-skin mesh for one clipped at the rig's neck line) so the body can't poke through the cloth. Replaces the old `OUTFIT_GROW` cloth-inflation hack; pairs with `shared/util/skinned_mesh_util.gd`. |
 | `humanoid_cosmetics.gd` | `HumanoidCosmetics` — reskins a GLTF/GLB mesh (hair, brows, **worn outfit parts**) onto the target skeleton by bone name; now also loads `user://` mod files at runtime (GLTFDocument) and applies an optional per-piece fit nudge. See §11. |
-| `humanoid_body_shape.gd` | `HumanoidBodyShape` — the granular **gender slider**: scales the shoulder / chest / hip bones' pose so the body (and worn skinned outfits, which share those bones) reads more feminine ⟷ masculine, androgynous in the middle. No new mesh / morph targets. Re-asserts each frame so animation scale tracks can't wipe it. See §14. |
+| `humanoid_body_shape.gd` | `HumanoidBodyShape` — **migrated to morph targets** (character Phase 0). Surface shape (the old shoulder/chest/hip "gender slider") now routes through `BodyShapeCompat` to `MorphRegistry` channels and applies as **blendshape weights**; **bones are retained only for height / limb skeletal scale**. Old cosmetics keys still round-trip. See §14 and `docs/CHARACTER_SYSTEM.md`. |
 
 ### Why direct-AnimationPlayer crossfade, not a code-built `AnimationTree`
 
@@ -497,6 +497,17 @@ Mod outfits are dropped cleanly on `disable_mod` / `unregister_mod` (`OutfitRegi
 ---
 
 ## 14. Body shape — the granular gender slider (`HumanoidBodyShape`)
+
+> **⚠️ SUPERSEDED by the morph-target system (character Phase 0 froze it; Phase 1 made it real).** Surface
+> shape — the gender silhouette, weight, muscle, chest, hips, and all face shape — is now **morph targets**,
+> not bone scaling. `HumanoidBodyShape` keeps **only** height / limb **skeletal scale** on bones (the
+> normalized `body_height` / `body_limb` keys, 0.5 neutral). Body-shape cosmetics keys (`body_masc` /
+> `body_shoulders` / `body_chest` / `body_hips` / `body_weight` / `body_muscle` / …) route through
+> `BodyShapeCompat` to `MorphRegistry` channels (0–1, 0.5 neutral) and are **composed** by `MorphComposer`
+> into signed blendshape weights — the master gender sets region defaults, granular sliders offset on top,
+> weight/muscle compose additively. Old four-slider saves migrate as identity. See `docs/CHARACTER_SYSTEM.md`
+> §10. The text below describes the **interim bone-scaling** approach for historical context only; its
+> `_REGIONS` table is gone (replaced by the `_SKELETAL_NORM` height/limb table).
 
 The Character Creator's **Appearance → BUILD** section has a master **"Feminine ⟷ Masculine"** slider
 plus three granular sliders — **Shoulders / Chest / Hips** — each `[0, 1]` with **0.5 = neutral /

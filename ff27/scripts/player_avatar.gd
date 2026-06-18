@@ -328,10 +328,11 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.effective_hair_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
-	# Body proportions (the granular gender slider): scales the shoulder / chest / hip bones so the
-	# skinned body — and any worn skinned outfit, which rebinds to the same bones — reshapes with it.
-	# Neutral (0.5) leaves the base body untouched, so default characters are unaffected.
-	HumanoidBodyShape.attach(model_root, CosmeticsCatalog.body_shape(cos))
+	# Body proportions: the interim gender-slider keys (body_shoulders/chest/hips) now route through the
+	# morph compat shim to blendshape weights, and bones carry only height/limb skeletal scale (see
+	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
+	# the shim read its legacy keys; neutral (0.5) sliders leave the body untouched, so defaults are safe.
+	HumanoidBodyShape.attach(model_root, cos)
 
 
 ## Re-applies ONLY the hair / eye / skin colour tints to an already-built, already-cosmeticked model —
@@ -356,7 +357,7 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 static func apply_body_shape(model_root: Node3D, cosmetics: Dictionary) -> void:
 	if model_root == null:
 		return
-	HumanoidBodyShape.attach(model_root, CosmeticsCatalog.body_shape(CosmeticsCatalog.normalize(cosmetics)))
+	HumanoidBodyShape.attach(model_root, CosmeticsCatalog.normalize(cosmetics))
 
 
 # ── Internal builders ───────────────────────────────────────────────────────────────────

@@ -1,0 +1,7 @@
+{
+	"_comment": "neck_seam_v1 contract — the canonical shared vertex RING where a face_v1 head welds to a body_v1 body. tools/blender/split_head.py EMITS this file (ordered ring vertex positions + matching UVs, same winding on head and body). NeckSeam.validate_against_contract() checks a modded head's ring against it. ADDITIVE-ONLY after freeze: a new seam topology is neck_seam_v2, never an edit here. Until split_head.py runs against the real body_v1, positions/uvs are empty and seam validation passes gracefully (there is nothing to weld against yet).",
+	"version": 1,
+	"seam_bone": "Neck",
+	"positions": [],
+	"uvs": []
+}

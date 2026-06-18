@@ -1,0 +1,21 @@
+{
+	"_comment": "Checked-in baseline of SlotRegistry. ADDITIVE-ONLY: registry_validation.validate_registries() FAILS if any id here is renamed/removed or its bit (slot number) changes. To register a NEW slot, append it to SlotRegistry.ENTRIES with the next free bit AND append it here (never edit/remove/renumber an existing line).",
+	"version": 1,
+	"slots": [
+		{"id": "head", "bit": 0},
+		{"id": "hair", "bit": 1},
+		{"id": "face", "bit": 2},
+		{"id": "neck", "bit": 3},
+		{"id": "body", "bit": 4},
+		{"id": "arms", "bit": 5},
+		{"id": "hands", "bit": 6},
+		{"id": "waist", "bit": 7},
+		{"id": "legs", "bit": 8},
+		{"id": "feet", "bit": 9},
+		{"id": "back", "bit": 10},
+		{"id": "ring_l", "bit": 11},
+		{"id": "ring_r", "bit": 12},
+		{"id": "ears", "bit": 13},
+		{"id": "eyes", "bit": 14}
+	]
+}

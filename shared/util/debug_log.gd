@@ -39,3 +39,15 @@ const PERF_DIAG_ENABLED: bool = true
 static func perf(msg: String) -> void:
 	if PERF_DIAG_ENABLED:
 		print(msg)
+
+
+## Gate for the character-standard check ([CHARSTD] family in
+## tools/character_standard_check.gd + the Phase-0 character demo), so the
+## bone-map / registry validation report can be read from the terminal.
+const CHARSTD_DIAG_ENABLED: bool = true
+
+
+## Character-standard validation output. Message should carry its own [CHARSTD] tag.
+static func character(msg: String) -> void:
+	if CHARSTD_DIAG_ENABLED:
+		print(msg)
