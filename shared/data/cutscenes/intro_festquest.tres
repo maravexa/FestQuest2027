@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="CutsceneDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/cutscene/cutscene_definition.gd" id="1_def"]
+[ext_resource type="Script" path="res://shared/types/cutscene/cutscene_beat.gd" id="2_beat"]
+[ext_resource type="Script" path="res://shared/types/dialogue/dialogue_line.gd" id="3_line"]
+
+[sub_resource type="Resource" id="Line_1"]
+script = ExtResource("3_line")
+speaker_name = ""
+text = "The festival of [color=#ffd24a]FestQuest[/color] returns to the city of Ancora…"
+chars_per_second = 38.0
+
+[sub_resource type="Resource" id="Line_2"]
+script = ExtResource("3_line")
+speaker_name = "CyberGIRL"
+speaker_color = Color(0, 1, 1, 1)
+text = "Welcome back, Champion. Three [b]layers[/b] of reality are waiting — and only one of them is real."
+chars_per_second = 45.0
+
+[sub_resource type="Resource" id="Line_3"]
+script = ExtResource("3_line")
+speaker_name = "The Bard"
+speaker_color = Color(0.85, 0.55, 1, 1)
+text = "[i]A song, a card, a blade…[/i] choose your game, and the Doubloons will follow!"
+chars_per_second = 45.0
+
+[sub_resource type="Resource" id="Line_4"]
+script = ExtResource("3_line")
+speaker_name = ""
+text = "Your quest begins now. [b]Press Next[/b] to enter the Overworld."
+chars_per_second = 38.0
+
+[sub_resource type="Resource" id="Beat_1"]
+script = ExtResource("2_beat")
+dialogue = SubResource("Line_1")
+
+[sub_resource type="Resource" id="Beat_2"]
+script = ExtResource("2_beat")
+dialogue = SubResource("Line_2")
+
+[sub_resource type="Resource" id="Beat_3"]
+script = ExtResource("2_beat")
+dialogue = SubResource("Line_3")
+
+[sub_resource type="Resource" id="Beat_4"]
+script = ExtResource("2_beat")
+dialogue = SubResource("Line_4")
+
+[resource]
+script = ExtResource("1_def")
+cutscene_id = &"intro_festquest"
+title = "FestQuest — Intro"
+cutscene_type = 0
+advance_mode = 0
+default_beat_seconds = 4.0
+allow_skip = true
+intro_transition = 1
+outro_transition = 3
+transition_seconds = 0.7
+transition_color = Color(0, 0, 0, 1)
+beats = Array[ExtResource("2_beat")]([SubResource("Beat_1"), SubResource("Beat_2"), SubResource("Beat_3"), SubResource("Beat_4")])
