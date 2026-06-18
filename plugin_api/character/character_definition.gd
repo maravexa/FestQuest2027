@@ -21,15 +21,18 @@
 class_name CharacterDefinition
 extends Resource
 
-const SCHEMA_VERSION: int = 2
+const SCHEMA_VERSION: int = 3
 
 ## Skeletal-scale keys (the `skeletal` dict — STRING keys, matching the .tres + cosmetics serialisation).
-## Phase 1 stores NORMALIZED values (0–1, 0.5 = neutral) to match the morph-channel convention, under
-## `body_height` / `body_limb`. These drive BONES only — height scales the whole rig, limb scales arms+legs.
-## HumanoidBodyShape converts them to pose-scale multipliers. The Phase-0 multiplier keys
-## (`height`/`arm_length`/`leg_length`, 1.0 neutral) are still read for back-compat.
-const SKELETAL_KEYS: Array[String] = ["body_height", "body_limb"]
+## Stores NORMALIZED values (0–1, 0.5 = neutral) to match the morph-channel convention: `body_scale` (uniform
+## overall size), `body_height` (VERTICAL-only stretch), and `body_arm` / `body_leg` (the split limb length).
+## These drive BONES/skeleton only. HumanoidBodyShape converts them to scale. The Phase-0 multiplier keys
+## (`height`/`arm_length`/`leg_length`, 1.0 neutral) and the pre-split `body_limb` are still read for back-compat.
+const SKELETAL_KEYS: Array[String] = ["body_scale", "body_height", "body_arm", "body_leg"]
 const SKELETAL_DEFAULT: float = 0.5
+## Pre-split normalized key (0.5 neutral): the single "Limb Length" before it split into arm + leg. Read for
+## back-compat — migrated to body_arm/body_leg on load, and passed through to HumanoidBodyShape if still present.
+const COMPAT_SKELETAL_KEYS: Array[String] = ["body_limb"]
 ## Legacy Phase-0 multiplier keys (1.0 neutral), migrated to the normalized keys on load.
 const LEGACY_SKELETAL_KEYS: Array[String] = ["height", "arm_length", "leg_length"]
 
@@ -79,8 +82,9 @@ func face_morphs() -> MorphSet:
 	return face if face != null else MorphSet.new()
 
 
-## A NORMALIZED skeletal value (0–1, 0.5 = neutral) for a Phase-1 key (`body_height` / `body_limb`),
-## defaulting to neutral. The creator UI reads/writes these directly.
+## A NORMALIZED skeletal value (0–1, 0.5 = neutral) for a skeletal key (a SKELETAL_KEYS entry —
+## body_scale / body_height / body_arm / body_leg — or a COMPAT key), defaulting to neutral. The creator UI
+## reads/writes these directly.
 func skeletal_norm(key: String) -> float:
 	return clampf(float(skeletal.get(key, SKELETAL_DEFAULT)), 0.0, 1.0)
 
@@ -90,6 +94,10 @@ func skeletal_norm(key: String) -> float:
 func skeletal_shape() -> Dictionary:
 	var out: Dictionary = {}
 	for key: String in SKELETAL_KEYS:
+		if skeletal.has(key):
+			out[key] = skeletal_norm(key)
+	# Pre-split limb key, if an unmigrated def still carries it (HumanoidBodyShape maps it to arm + leg).
+	for key: String in COMPAT_SKELETAL_KEYS:
 		if skeletal.has(key):
 			out[key] = skeletal_norm(key)
 	# Pass through any legacy multiplier keys untouched (HumanoidBodyShape still understands them).
@@ -120,10 +128,16 @@ func targets_current_standard() -> bool:
 ##   v1 → v2: skeletal stored MULTIPLIERS (height/arm_length/leg_length, 1.0 neutral); v2 stores NORMALIZED
 ##            values (body_height/body_limb, 0.5 neutral). Convert mult → normalized (inverse of
 ##            HumanoidBodyShape._norm_to_mult, ±15% range), folding arm+leg into the single limb axis.
+##   v2 → v3: the single uniform `body_height` split into `body_scale` (uniform overall size) + a new
+##            VERTICAL-only `body_height`; the single `body_limb` split into `body_arm` + `body_leg`. To keep
+##            an existing character's silhouette, the old uniform body_height moves to body_scale (new vertical
+##            body_height stays neutral) and body_limb seeds both arm + leg.
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
 	if from_version < 2:
 		out["skeletal"] = _migrate_skeletal_v1_to_v2(out.get("skeletal", {}))
+	if from_version < 3:
+		out["skeletal"] = _migrate_skeletal_v2_to_v3(out.get("skeletal", {}))
 	out["schema_version"] = SCHEMA_VERSION
 	return out
 
@@ -138,6 +152,21 @@ static func _migrate_skeletal_v1_to_v2(old: Dictionary) -> Dictionary:
 	var leg: float = float(old.get("leg_length", 1.0))
 	if old.has("arm_length") or old.has("leg_length"):
 		out["body_limb"] = _mult_to_norm((arm + leg) * 0.5)
+	return out
+
+
+## v2 normalized skeletal dict → v3. Preserves silhouette: the old uniform `body_height` becomes `body_scale`
+## (and the new vertical-only body_height is left neutral); `body_limb` seeds both `body_arm` and `body_leg`.
+static func _migrate_skeletal_v2_to_v3(old: Dictionary) -> Dictionary:
+	var out: Dictionary = old.duplicate(true)
+	if old.has("body_height"):
+		out["body_scale"] = clampf(float(old["body_height"]), 0.0, 1.0)
+		out.erase("body_height")  # new body_height (vertical-only) defaults to neutral
+	if old.has("body_limb"):
+		var limb: float = clampf(float(old["body_limb"]), 0.0, 1.0)
+		out["body_arm"] = limb
+		out["body_leg"] = limb
+		out.erase("body_limb")
 	return out
 
 

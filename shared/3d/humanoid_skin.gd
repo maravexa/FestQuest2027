@@ -51,6 +51,26 @@ static func apply_tattoo(model_root: Node3D, tattoo_tex: Texture2D, ink_sheen: f
 			mi.set_surface_override_material(s, mat)
 
 
+## Fast-path texture swap for live painting: when the skin surfaces are ALREADY on the tattoo shader (from a
+## prior apply_tattoo), this just updates the `tattoo_tex` parameter — far cheaper than rebuilding a
+## ShaderMaterial per surface on every preview frame. Falls back to a one-time full apply_tattoo when the skin
+## is still plain (first stroke). Pass a transparent texture to show "nothing" while keeping the shader bound;
+## use clear_tattoo() to fully restore the plain skin.
+static func update_tattoo_texture(model_root: Node3D, tattoo_tex: Texture2D) -> void:
+	if model_root == null:
+		return
+	for mi: MeshInstance3D in _skin_meshes(model_root):
+		for s: int in range(mi.mesh.get_surface_count()):
+			if not _is_skin_surface(mi, s):
+				continue
+			var mat: ShaderMaterial = mi.get_surface_override_material(s) as ShaderMaterial
+			if mat == null or mat.shader != SKIN_SHADER:
+				apply_tattoo(model_root, tattoo_tex)  # not yet swapped: do the one-time full apply
+				return
+			mat.set_shader_parameter("tattoo_tex", tattoo_tex)
+			mat.set_shader_parameter("has_tattoo", tattoo_tex != null)
+
+
 ## Restores the plain (pre-tattoo) skin material on every surface HumanoidSkin previously swapped. Safe /
 ## no-op when no tattoo was applied.
 static func clear_tattoo(model_root: Node3D) -> void:

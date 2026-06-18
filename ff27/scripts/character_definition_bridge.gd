@@ -8,7 +8,8 @@
 ## Split (matches CharacterDefinition's sub-sections):
 ##   • body morphs  — the body_* shape keys → a MorphSet of MorphRegistry channel VALUES (0–1) via
 ##                    BodyShapeCompat (identity).
-##   • skeletal     — body_height / body_limb (normalized, 0.5 neutral).
+##   • skeletal     — the bone/skeleton scale axes (body_scale / body_height / body_arm / body_leg, normalized,
+##                    0.5 neutral); driven by CharacterDefinition.SKELETAL_KEYS so the two stay in lockstep.
 ##   • skin         — everything else in the cosmetics dict (hair / brows / colours): the portrait inputs.
 ## Round-trip: to_cosmetics(from_cosmetics(cos)) == CosmeticsCatalog.normalize(cos).
 class_name CharacterDefinitionBridge
@@ -35,11 +36,11 @@ static func from_cosmetics(id: StringName, display_name: String, cosmetics: Dict
 	# Body morphs: the gender macro + region + comp channels (skeletal keys are excluded — those are bones).
 	def.body = BodyShapeCompat.to_morph_set(_morph_subset(cos))
 
-	# Skeletal: normalized height / limb (String keys, matching the .tres + cosmetics serialisation).
-	def.skeletal = {
-		"body_height": clampf(float(cos.get("body_height", 0.5)), 0.0, 1.0),
-		"body_limb": clampf(float(cos.get("body_limb", 0.5)), 0.0, 1.0),
-	}
+	# Skeletal: the normalized bone/skeleton scale axes (String keys, matching the .tres + cosmetics
+	# serialisation). Excluded from the morph subset above — these drive bones/skeleton, not blendshapes.
+	def.skeletal = {}
+	for key: String in CharacterDefinition.SKELETAL_KEYS:
+		def.skeletal[key] = clampf(float(cos.get(key, CharacterDefinition.SKELETAL_DEFAULT)), 0.0, 1.0)
 
 	# Skin: the colour/style subset only (portrait inputs).
 	var skin: Dictionary = {}
@@ -61,8 +62,8 @@ static func to_cosmetics(def: CharacterDefinition) -> Dictionary:
 	for key: Variant in def.skin:
 		out[str(key)] = def.skin[key]
 	out.merge(BodyShapeCompat.to_cosmetics(def.body_morphs().resolved()), true)
-	out["body_height"] = def.skeletal_norm("body_height")
-	out["body_limb"] = def.skeletal_norm("body_limb")
+	for key: String in CharacterDefinition.SKELETAL_KEYS:
+		out[key] = def.skeletal_norm(key)
 	return CosmeticsCatalog.normalize(out)
 
 
@@ -71,8 +72,8 @@ static func to_cosmetics(def: CharacterDefinition) -> Dictionary:
 static func _morph_subset(cos: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for key: String in CosmeticsCatalog.ALL_BODY_KEYS:
-		if key == "body_height" or key == "body_limb":
-			continue
+		if key in CharacterDefinition.SKELETAL_KEYS:
+			continue  # bone/skeleton scale axes, not morph channels
 		if cos.has(key):
 			out[key] = cos[key]
 	return out

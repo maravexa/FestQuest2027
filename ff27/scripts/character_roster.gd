@@ -45,9 +45,11 @@ const DEFAULT_YAW_DEG: float = 0.0
 ##
 ## The first ten are the Quaternius "Ultimate Animated Characters" (their own rig + 24 baked clips).
 ## They are NOT player-selectable (`playable` is absent / false): they're reserved as static / NPC
-## bodies for the world, kept in the roster so NPC spawners can pull them by id. Only the last two —
-## the Quaternius "Universal Base Characters" (the UE-Mannequin rig), marked `playable` — are offered
-## in the Character Creator, because the cosmetic add-ons (hair / eyebrows) are authored for that rig.
+## bodies for the world, kept in the roster so NPC spawners can pull them by id. The playable entries
+## offered in the Character Creator are the two Quaternius "Universal Base Characters" (the UE-Mannequin
+## rig), whose cosmetic add-ons (hair / eyebrows) are authored for that rig, PLUS the MakeHuman-derived
+## "MakeHuman Base" — the only body that carries morph-target blendshapes, so the BUILD-tab sliders reshape
+## it (the UE rigs have no blendshapes, so their BUILD sliders are silent no-ops by design).
 ## The base characters ship with NO baked clips, so they're animated entirely by the Universal
 ## Animation Library packs the HumanoidAnimator merges in (see shared/3d/humanoid_animator.gd →
 ## SUPPLEMENTAL_ANIM_GLBS). They are ~1.8 m tall with feet at the origin, so the default placement
@@ -65,6 +67,11 @@ const CHARACTERS: Array[Dictionary] = [
 	{"id": &"traveller",  "display_name": "The Traveller",  "file": "Animated Woman-nIItLV9nxS.glb", "description": "Seasoned roamer chasing the next bracket."},
 	{"id": &"hero",       "display_name": "The Hero",       "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",   "description": "Universal-build champion. Fully customisable hair, brows and colours.", "playable": true},
 	{"id": &"heroine",    "display_name": "The Heroine",    "file": "Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf", "description": "Universal-build champion. Fully customisable hair, brows and colours.", "playable": true},
+	# MakeHuman-derived base body (CharacterStandard.BODY_V1_SCENE). Unlike the UE-Mannequin rigs above, this
+	# mesh ships the body.* / face.* BLENDSHAPES, so the BUILD-tab morph sliders (gender / shoulders / chest /
+	# hips / weight / muscle) actually reshape it. The file is produced by tools/blender/export_body_v1.py and
+	# dropped in at the path below; until then the avatar builder falls back to the procedural placeholder.
+	{"id": &"makehuman",  "display_name": "MakeHuman Base", "file": "res://shared/3d/bodies/body_v1.glb", "description": "Morph-target base body — full BUILD sliders. Requires body_v1.glb (see tools/blender/export_body_v1.py).", "playable": true},
 ]
 
 
@@ -163,6 +170,10 @@ static func glb_path_for(id: StringName) -> String:
 static func _glb_path(file: String) -> String:
 	if file == "":
 		return ""
+	# An absolute res:// path is used verbatim (the MakeHuman body_v1 base lives outside CHARACTER_DIR, under
+	# shared/3d/bodies/); plain filenames resolve relative to the character art folder.
+	if file.begins_with("res://"):
+		return file
 	return CHARACTER_DIR + file
 
 

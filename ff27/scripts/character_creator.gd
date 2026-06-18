@@ -112,6 +112,9 @@ var _body_master: HSlider = null
 var _clothing_buttons: Array[Dictionary] = []
 
 # ── Tattoo paint mode (character Phase 4) ──────────────────────────────────────────────────────────
+## Resolution for the live, low-res paint PREVIEW baked on the main thread during a drag (the full-res
+## NATIVE bake runs in the background on commit). Small enough to stamp per motion without a hitch.
+const TATTOO_PREVIEW_RES: int = 512
 ## The working design (canonical stroke list) painted onto the preview; persisted via the bridge into
 ## CharacterDefinition.tattoo and re-bakeable as a shareable .tres.
 var _tattoo_design: TattooDesign = null
@@ -121,6 +124,14 @@ var _painter: TattooPainter = null
 var _paint_mode: bool = false
 ## True while a paint drag is in progress (between press and release).
 var _painting_stroke: bool = false
+## Low-res committed tattoo buffer (TATTOO_PREVIEW_RES) for instant live-paint feedback during a drag: the
+## in-progress stroke is stamped over this each motion. Rebuilt on each commit / undo / clear; sized lazily.
+var _tattoo_lo_buf: PackedByteArray = PackedByteArray()
+## Generation token for the background full-res bake — a newer commit bumps it so a stale bake's result is
+## dropped on arrival (latest wins).
+var _tattoo_bake_gen: int = 0
+## Reused low-res texture for the live drag preview (updated in place each motion, not re-created).
+var _tattoo_preview_tex: ImageTexture = null
 ## UI refs synced by _refresh_tattoo_ui.
 var _paint_toggle: Button = null
 var _paint_swatch: ColorPickerButton = null
@@ -631,10 +642,17 @@ func _build_appearance_content() -> Control:
 	build_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
 	col.add_child(build_hint)
 
-	# Skeletal scale (bones, not morphs): height + a single limb-length axis.
+	# Skeletal scale (bones/skeleton, not morphs): overall size, vertical-only height, split arm + leg length.
 	col.add_child(_subheading("PROPORTIONS"))
 	for axis: Dictionary in CosmeticsCatalog.SKELETAL_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
+
+	var prop_hint: Label = Label.new()
+	prop_hint.text = "Overall Scale resizes the whole body; Height stretches vertically only (width is the Weight slider above)."
+	prop_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prop_hint.add_theme_font_size_override("font_size", 13)
+	prop_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	col.add_child(prop_hint)
 
 	var hint: Label = Label.new()
 	hint.text = "◀ ▶ steps presets · the swatch opens a colour picker with a hex field."
@@ -837,16 +855,56 @@ func _refresh_tattoo_ui() -> void:
 		_paint_sym_value.text = ["Off", "Left/Right", "Top/Bottom"][_paint_symmetry]
 
 
-## Re-bakes the working design and re-composites it onto the preview skin (body + head). Cheap (cached),
-## called on stroke end / undo / clear — never per frame.
+## Commits the working design to the preview skin: rebuilds the low-res base + shows it immediately (so the
+## just-finished stroke is visible at once), then bakes the full-res texture on a JobSystem worker and swaps
+## the crisp result in when it returns. Called on stroke end / undo / clear / preview rebuild — NEVER per drag
+## frame (that is _preview_tattoo_live). The background bake is why even a large design never freezes the UI.
 func _repaint_tattoo() -> void:
 	if _preview_model == null or not is_instance_valid(_preview_model):
 		return
 	if _tattoo_design == null or _tattoo_design.is_empty():
+		_tattoo_lo_buf = TattooBaker.blank_bytes(TATTOO_PREVIEW_RES)
+		_tattoo_bake_gen += 1  # supersede any in-flight bake (its stale result is dropped on arrival)
 		HumanoidSkin.clear_tattoo(_preview_model)
 		return
-	var tex: ImageTexture = TattooBaker.bake(_tattoo_design, TattooBaker.NATIVE_RESOLUTION)
-	HumanoidSkin.apply_tattoo(_preview_model, tex)
+	# Low-res base, shown instantly as a stopgap until the crisp bake lands.
+	_tattoo_lo_buf = TattooBaker.bake_bytes(_tattoo_design, TATTOO_PREVIEW_RES)
+	HumanoidSkin.update_tattoo_texture(_preview_model, TattooBaker.bytes_to_texture(_tattoo_lo_buf, TATTOO_PREVIEW_RES))
+	# Full-res bake in the background (latest generation wins). Snapshot the strokes so the worker never reads
+	# the design while a later edit mutates it.
+	_tattoo_bake_gen += 1
+	var gen: int = _tattoo_bake_gen
+	var strokes: Array[Dictionary] = _tattoo_design.ordered_strokes()
+	var res: int = TattooBaker.NATIVE_RESOLUTION
+	# Pure compute (no self / scene tree — just static raster on the snapshot), so it is safe on a worker.
+	var compute: Callable = func() -> Variant:
+		return TattooBaker.bake_strokes(strokes, res)
+	JobSystem.submit_streaming(compute, _on_tattoo_baked.bind(res, gen))
+
+
+## Background full-res bake completion (main thread, via JobSystem.pump). Swaps the crisp texture onto the
+## preview skin unless a newer commit superseded this bake (gen mismatch) or the preview is gone.
+func _on_tattoo_baked(result: Variant, res: int, gen: int) -> void:
+	if gen != _tattoo_bake_gen or _preview_model == null or not is_instance_valid(_preview_model):
+		return
+	if result is PackedByteArray:
+		HumanoidSkin.update_tattoo_texture(_preview_model, TattooBaker.bytes_to_texture(result as PackedByteArray, res))
+
+
+## Live, low-res paint feedback DURING a drag: stamps the in-progress stroke over the committed low-res base
+## and composites it immediately (no background round-trip, no full re-bake). Cheap enough to run per motion.
+func _preview_tattoo_live() -> void:
+	if _preview_model == null or not is_instance_valid(_preview_model) or _painter == null:
+		return
+	var open: Array[Dictionary] = _painter.open_stroke_dicts()
+	if open.is_empty():
+		return
+	# Lazily (re)build the committed low-res base — covers first use and any design change since.
+	if _tattoo_lo_buf.size() != TATTOO_PREVIEW_RES * TATTOO_PREVIEW_RES * 4:
+		_tattoo_lo_buf = TattooBaker.bake_bytes(_tattoo_design, TATTOO_PREVIEW_RES)
+	var buf: PackedByteArray = TattooBaker.stamp_stroke_bytes(_tattoo_lo_buf, open, TATTOO_PREVIEW_RES)
+	_tattoo_preview_tex = TattooBaker.bytes_into_texture(_tattoo_preview_tex, buf, TATTOO_PREVIEW_RES)
+	HumanoidSkin.update_tattoo_texture(_preview_model, _tattoo_preview_tex)
 
 
 ## Clothing tab: every equipable gear piece grouped by body slot, each a toggle that shows the piece
@@ -1461,8 +1519,9 @@ func _on_preview_gui_input(event: InputEvent) -> void:
 
 
 ## Handles a paint gesture on the preview: left press starts a stroke, left drag extends it (resolving the
-## UV under the cursor), release commits + re-bakes. Returns true when it consumed the event (so the caller
-## skips the rotate/look path). Left button only — wheel-zoom still works in paint mode.
+## UV under the cursor) with a live low-res preview each motion, release commits + bakes (full-res, in the
+## background). Returns true when it consumed the event (so the caller skips the rotate/look path). Left
+## button only — wheel-zoom still works in paint mode.
 func _handle_paint_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -1471,6 +1530,7 @@ func _handle_paint_input(event: InputEvent) -> bool:
 			_painting_stroke = true
 			_painter.begin_stroke()
 			_painter.extend_stroke(event.position)
+			_preview_tattoo_live()
 			return true
 		else:
 			if _painting_stroke:
@@ -1480,6 +1540,7 @@ func _handle_paint_input(event: InputEvent) -> bool:
 			return true
 	elif event is InputEventMouseMotion and _painting_stroke and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		_painter.extend_stroke(event.position)
+		_preview_tattoo_live()
 		return true
 	return false
 

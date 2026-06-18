@@ -8,11 +8,14 @@
 ##      has no such blendshape (a placeholder body / non-morph rig) this is a clean no-op — so the data keeps
 ##      round-tripping while the sculpted body_v1 catches up.
 ##
-##   2. SKELETAL SCALE → BONES. Bones are retained ONLY for height / limb-length scale. Phase 1 reads the
-##      normalized keys `body_height` / `body_limb` (0–1, 0.5 neutral) and converts them to bone pose-scale
-##      multipliers; the legacy multiplier keys (`height` / `arm_length` / `leg_length`, 1.0 neutral) are
-##      still accepted for back-compat. Pose scales are re-asserted every frame AFTER the AnimationPlayer
-##      writes its pose (glTF bakes scale tracks that would otherwise wipe a one-shot set).
+##   2. SKELETAL SCALE → BONES + NODE. Bones/skeleton are retained ONLY for stature: overall size, vertical
+##      height, and the (now split) arm / leg length. Phase 1 reads the normalized keys `body_scale` (uniform
+##      overall size), `body_height` (VERTICAL-only — a Y scale on the skeleton node so the body grows taller,
+##      not wider), and `body_arm` / `body_leg` (0–1, 0.5 neutral), converting them to scale multipliers; the
+##      pre-split `body_limb` key (drives both arm + leg) and the legacy multiplier keys (`height` /
+##      `arm_length` / `leg_length`, 1.0 neutral) are still accepted for back-compat. Bone pose scales are
+##      re-asserted every frame AFTER the AnimationPlayer writes its pose (glTF bakes scale tracks that would
+##      otherwise wipe a one-shot set); the node Y scale needs no animation defence but is re-asserted too.
 ##
 ## DEPRECATION NOTE: the previous behaviour — scaling clavicle / chest / pelvis bones to fake a gender
 ## silhouette — is REMOVED. Surface shape (gender, weight, muscle, chest, hips, and all face shape) is morph
@@ -44,16 +47,20 @@ const MAX_SCALE: float = 2.0
 ## v=0 → 1-RANGE, v=0.5 → 1.0, v=1 → 1+RANGE. Conservative ±15% pending an in-editor tune.
 const SKELETAL_NORM_RANGE: float = 0.15
 
-## Normalized skeletal key (0–1, 0.5 neutral) → the bone groups it uniformly scales. `body_limb` drives BOTH
-## arms and legs together (the BUILD tab's single "Limb Length" control). UNIFORM scale is used (not a per-
-## axis stretch) because bone-local axes differ across rigs; conservative starting values (see the doc).
+## Normalized BONE-scale keys (0–1, 0.5 neutral) → the bone groups each UNIFORMLY pose-scales. `body_scale`
+## is overall stature (the pelvis/root, so it scales the whole body); `body_arm` / `body_leg` are the split
+## limb-length controls. UNIFORM scale is used (not a per-axis stretch) because bone-local axes differ across
+## rigs. VERTICAL height is NOT here — it is a node-level Y scale (see _apply_height). The pre-split
+## `body_limb` key maps onto body_arm + body_leg in set_shape for back-compat.
 const _SKELETAL_NORM: Dictionary = {
-	"body_height": [
+	"body_scale": [
 		["pelvis", "Hips", "spine05", "mixamorig:Hips", "Root", "root"],
 	],
-	"body_limb": [
+	"body_arm": [
 		["upperarm01.L", "upperarm.L", "UpperArm.L", "upperarm_l", "mixamorig:LeftArm"],
 		["upperarm01.R", "upperarm.R", "UpperArm.R", "upperarm_r", "mixamorig:RightArm"],
+	],
+	"body_leg": [
 		["upperleg01.L", "upperleg.L", "UpperLeg.L", "thigh_l", "mixamorig:LeftUpLeg"],
 		["upperleg01.R", "upperleg.R", "UpperLeg.R", "thigh_r", "mixamorig:RightUpLeg"],
 	],
@@ -85,6 +92,10 @@ var _model_root: Node = null
 ## is empty for a default-height body (no per-frame cost — the common case).
 var _scales: Dictionary = {}
 
+## Vertical-height NODE scale to re-assert: a Skeleton3D-node scale (Vector3.ONE when neutral). Kept separate
+## from _scales because it is a NODE scale (taller-not-wider), not a per-bone pose scale.
+var _node_scale: Vector3 = Vector3.ONE
+
 
 ## Ensures a HumanoidBodyShape node exists under `model_root` bound to its skeleton, applies the body
 ## `shape` (a cosmetics-style dict — see the class doc for the keys it reads), and returns it (null when the
@@ -110,26 +121,36 @@ static func attach(model_root: Node, shape: Dictionary) -> HumanoidBodyShape:
 
 
 ## Retargets to a new `shape`: (1) applies surface morphs as blendshape weights (once — animation doesn't
-## touch them), and (2) sets the height/limb skeletal scales, keeping the non-neutral ones for the per-frame
-## re-assert and toggling _process accordingly (off when all scales are neutral — no upkeep, no cost).
+## touch them), (2) sets the bone-scale stature axes (overall size + arm/leg length), keeping the non-neutral
+## ones for the per-frame re-assert, and (3) sets the vertical-only height as a node Y scale. Toggles _process
+## (off only when every scale is neutral — no upkeep, no cost).
 func set_shape(shape: Dictionary) -> void:
 	_scales.clear()
+	_node_scale = Vector3.ONE
 	if _skeleton == null or not is_instance_valid(_skeleton):
 		set_process(false)
 		return
 
 	_apply_morphs(shape)
 
-	# Skeletal scale (height / limb), bones only. Normalized keys first (the Phase 1 canonical form), then
-	# the legacy multiplier keys for back-compat. A later key wins on the same bone (legacy overrides), but
-	# the two key sets don't overlap in practice.
+	# Bone-scale stature (overall size + split limb length). Normalized keys first (the canonical form), then
+	# the pre-split body_limb (→ both limbs) and the legacy multiplier keys, for back-compat.
 	for key: String in _SKELETAL_NORM:
 		if shape.has(key):
 			_apply_scale_group(_SKELETAL_NORM[key] as Array, _norm_to_mult(float(shape[key])))
+	if shape.has("body_limb"):
+		var limb_mult: float = _norm_to_mult(float(shape["body_limb"]))
+		_apply_scale_group(_SKELETAL_NORM["body_arm"] as Array, limb_mult)
+		_apply_scale_group(_SKELETAL_NORM["body_leg"] as Array, limb_mult)
 	for key: String in _SKELETAL_MULT:
 		if shape.has(key):
 			_apply_scale_group(_SKELETAL_MULT[key] as Array, clampf(float(shape[key]), MIN_SCALE, MAX_SCALE))
-	set_process(not _scales.is_empty())
+
+	# Vertical-only height: a Y scale on the skeleton node (taller, not wider — width is the morph-driven
+	# body_weight). Outside the bone hierarchy, so it survives animation; set here and re-asserted in _process.
+	_apply_height(shape)
+
+	set_process(not _scales.is_empty() or _node_scale != Vector3.ONE)
 
 
 ## Sets a uniform pose scale on each resolved bone in `groups`, recording the non-neutral ones for the
@@ -152,12 +173,25 @@ func _norm_to_mult(v: float) -> float:
 	return clampf(mult, MIN_SCALE, MAX_SCALE)
 
 
+## Sets the VERTICAL-only Height as a Y-axis scale on the skeleton node (so the body grows taller without
+## getting wider — width/girth is the morph-driven body_weight). Neutral / absent resets the node to 1. Note:
+## legacy body_height saves (which used to mean uniform size) now read as vertical-only by design.
+func _apply_height(shape: Dictionary) -> void:
+	var ky: float = 1.0
+	if shape.has("body_height"):
+		ky = _norm_to_mult(float(shape["body_height"]))
+	_node_scale = Vector3(1.0, ky, 1.0)
+	_skeleton.scale = _node_scale
+
+
 func _process(_delta: float) -> void:
 	if _skeleton == null or not is_instance_valid(_skeleton):
 		set_process(false)
 		return
 	for idx: int in _scales:
 		_skeleton.set_bone_pose_scale(idx, _scales[idx])
+	if _node_scale != Vector3.ONE:
+		_skeleton.scale = _node_scale
 
 
 # ── Internal ──────────────────────────────────────────────────────────────────────────────────────────
