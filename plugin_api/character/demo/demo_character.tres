@@ -22,15 +22,17 @@ weights = {
 
 [resource]
 script = ExtResource("1")
-schema_version = 2
+schema_version = 3
 id = &"demo_phase1"
 display_name = "Phase 1 Demo Character"
 skeleton_version = &"skeleton_v1"
 body_version = &"body_v1"
 body = SubResource("MorphSet_body")
 skeletal = {
-"body_height": 0.7,
-"body_limb": 0.6
+"body_arm": 0.6,
+"body_height": 0.5,
+"body_leg": 0.6,
+"body_scale": 0.7
 }
 face = SubResource("MorphSet_face")
 skin = {

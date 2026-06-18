@@ -119,16 +119,34 @@ func _test_bridge_roundtrip() -> void:
 # ── Migration ─────────────────────────────────────────────────────────────────────────────────────
 
 func _test_skeletal_migration() -> void:
+	# v1 (multipliers) → current. height 1.15 → uniform overall size; arm/leg 1.0 → neutral limbs. After the
+	# v2→v3 split the uniform size lands in body_scale, the limb axis splits into body_arm/body_leg, and the
+	# new VERTICAL-only body_height defaults neutral (absent).
 	var v1: Dictionary = {"schema_version": 1, "skeletal": {"height": 1.15, "arm_length": 1.0, "leg_length": 1.0}}
-	var v2: Dictionary = CharacterDefinition.migrate(v1, 1)
-	var skel: Dictionary = v2.get("skeletal", {})
+	var migrated: Dictionary = CharacterDefinition.migrate(v1, 1)
+	var skel: Dictionary = migrated.get("skeletal", {})
 	var ok: bool = (
-		int(v2.get("schema_version", 0)) == CharacterDefinition.SCHEMA_VERSION
-		and _approx(float(skel.get("body_height", -9.0)), 1.0)
-		and _approx(float(skel.get("body_limb", -9.0)), 0.5)
+		int(migrated.get("schema_version", 0)) == CharacterDefinition.SCHEMA_VERSION
+		and _approx(float(skel.get("body_scale", -9.0)), 1.0)
+		and _approx(float(skel.get("body_arm", -9.0)), 0.5)
+		and _approx(float(skel.get("body_leg", -9.0)), 0.5)
 		and not skel.has("height")
+		and not skel.has("body_limb")
 	)
-	_assert(ok, "CharacterDefinition v1→v2 skeletal migration (mult → normalized)")
+	_assert(ok, "CharacterDefinition v1→v3 skeletal migration (mult → normalized → split axes)")
+
+	# A pure v2 def (already normalized) splits on load: uniform body_height → body_scale; body_limb → arm+leg.
+	var v2: Dictionary = {"schema_version": 2, "skeletal": {"body_height": 0.8, "body_limb": 0.3}}
+	var up: Dictionary = CharacterDefinition.migrate(v2, 2)
+	var s2: Dictionary = up.get("skeletal", {})
+	var ok2: bool = (
+		_approx(float(s2.get("body_scale", -9.0)), 0.8)
+		and _approx(float(s2.get("body_arm", -9.0)), 0.3)
+		and _approx(float(s2.get("body_leg", -9.0)), 0.3)
+		and not s2.has("body_height")
+		and not s2.has("body_limb")
+	)
+	_assert(ok2, "CharacterDefinition v2→v3 skeletal split (body_height→scale, limb→arm+leg)")
 
 
 # ── Harness ───────────────────────────────────────────────────────────────────────────────────────

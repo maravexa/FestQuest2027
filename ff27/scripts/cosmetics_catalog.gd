@@ -100,10 +100,13 @@ const BODY_COMP_AXES: Array[Dictionary] = [
 	{"key": "body_muscle", "name": "Muscle"},
 ]
 
-## Skeletal-scale sliders (bones, not morphs): height + a single limb-length axis.
+## Skeletal-scale sliders (bones/skeleton, not morphs): overall size, vertical-only height, and the split
+## arm + leg length. (Pre-split saves used a single "Limb Length" → body_limb; normalize() migrates it.)
 const SKELETAL_AXES: Array[Dictionary] = [
+	{"key": "body_scale",  "name": "Overall Scale"},
 	{"key": "body_height", "name": "Height"},
-	{"key": "body_limb",   "name": "Limb Length"},
+	{"key": "body_arm",    "name": "Arm Length"},
+	{"key": "body_leg",    "name": "Leg Length"},
 ]
 
 ## All body-shape keys that default to neutral and clamp to [0,1] (master + regions + comp + skeletal).
@@ -111,7 +114,7 @@ const ALL_BODY_KEYS: Array[String] = [
 	"body_masc",
 	"body_shoulders", "body_chest", "body_hips",
 	"body_weight", "body_muscle",
-	"body_height", "body_limb",
+	"body_scale", "body_height", "body_arm", "body_leg",
 ]
 
 
@@ -149,6 +152,14 @@ static func normalize(cos: Dictionary) -> Dictionary:
 	# with only body_shoulders/chest/hips read the rest as neutral, so they migrate untouched.
 	for key: String in ALL_BODY_KEYS:
 		out[key] = clampf(float(cos.get(key, BODY_NEUTRAL)), 0.0, 1.0)
+	# Migrate the pre-split single "Limb Length": a save carrying body_limb but not the new split keys seeds
+	# both arm + leg from it. New saves carry body_arm/body_leg directly, so this is a no-op for them.
+	if cos.has("body_limb"):
+		var limb: float = clampf(float(cos.get("body_limb", BODY_NEUTRAL)), 0.0, 1.0)
+		if not cos.has("body_arm"):
+			out["body_arm"] = limb
+		if not cos.has("body_leg"):
+			out["body_leg"] = limb
 	return out
 
 

@@ -75,6 +75,18 @@ func end_stroke() -> void:
 	_open_path = PackedVector2Array()
 
 
+## The in-progress (open) stroke(s) as bake-ready stroke dicts — the current drag plus its symmetric twin
+## when symmetry is on — WITHOUT committing them. For the live paint preview. Empty when nothing is open.
+func open_stroke_dicts() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _open_path.is_empty():
+		return out
+	out.append(_stroke_dict(_open_path))
+	if symmetry != SymmetryAxis.OFF:
+		out.append(_stroke_dict(_mirror(_open_path, symmetry)))
+	return out
+
+
 ## Pops the most recent commit (1 stroke, or 2 with symmetry) off the design — the undo op.
 func undo() -> void:
 	if _design == null:
@@ -169,6 +181,11 @@ static func _ray_tri(o: Vector3, d: Vector3, a: Vector3, b: Vector3, c: Vector3)
 
 
 # ── Internal ────────────────────────────────────────────────────────────────────────────────────────
+
+## A bake-ready stroke dict for `path` using the current brush settings (matches TattooDesign's stroke shape).
+func _stroke_dict(path: PackedVector2Array) -> Dictionary:
+	return {"brush": brush, "uv_path": path, "size": size, "color": color, "layer": layer, "blend_mode": blend_mode}
+
 
 ## Commits a stroke (and its symmetric twin) to the design with the current brush settings, recording how
 ## many strokes were appended for undo.

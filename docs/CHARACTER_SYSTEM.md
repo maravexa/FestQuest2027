@@ -39,10 +39,13 @@ it will land; until then `CharacterAssembler` falls back to a registered builder
 The interim approach faked a "gender silhouette" by scaling shoulder / chest / hip **bones**
 (`shared/3d/humanoid_body_shape.gd`). That is **removed**. Going forward:
 
-- **Bones = skeletal scale only** — height / limb length. `HumanoidBodyShape` reads `height` /
-  `arm_length` / `leg_length` and scales the matching bones (re-asserted each frame so animation scale
-  tracks can't wipe it).
-- **All surface shape = morph targets** — gender, weight, muscle, chest, hips, and all face shape.
+- **Bones/skeleton = stature scale only** — overall size, vertical height, and limb length.
+  `HumanoidBodyShape` reads `body_scale` (uniform pelvis pose-scale), `body_arm` / `body_leg` (upper-arm /
+  upper-leg pose-scale, the split limb axes), all re-asserted each frame so animation scale tracks can't wipe
+  them, plus `body_height` as a **vertical-only Y scale on the Skeleton3D node** (taller, not wider). The
+  Phase-0 multiplier keys (`height`/`arm_length`/`leg_length`) and the pre-split `body_limb` are still read.
+- **All surface shape = morph targets** — gender, weight (girth/width), muscle, chest, hips, and all face
+  shape. (So "taller" is bones; "wider/heavier" is the `weight` morph.)
 
 ### Compat shim (no data loss)
 
@@ -162,12 +165,15 @@ Missing channels fall back to the registry default (0.5 → neutral). Unit tests
 comp-independence, face passthrough, bridge round-trip, migration).
 
 ### Skeletal scale (the retained bone role)
-`skeleton.height` / `skeleton.limb` are stored NORMALIZED (0–1, 0.5 neutral) in
-`CharacterDefinition.skeletal` as `body_height` / `body_limb`. `HumanoidBodyShape` converts them to bone
-pose-scale multipliers (±15% range) and re-asserts them each frame (the glTF baked-scale-track guard from
-Phase 0). They are applied AFTER morphs and compose cleanly with the per-frame re-assert. The Phase-0
-multiplier keys (`height`/`arm_length`/`leg_length`) are still read for back-compat; `CharacterDefinition`
-migrates v1→v2 (multiplier → normalized, arm+leg → the single limb axis).
+Four NORMALIZED axes (0–1, 0.5 neutral) live in `CharacterDefinition.skeletal` (`SKELETAL_KEYS`):
+`body_scale` (uniform overall size), `body_height` (VERTICAL-only — a Y scale on the Skeleton3D node, so the
+body grows taller without getting wider; width/girth is the `weight` morph), and `body_arm` / `body_leg`
+(the split limb-length axes). `HumanoidBodyShape` converts the bone axes to pose-scale multipliers (±15%
+range) and re-asserts them each frame (the glTF baked-scale-track guard); the node Y scale is set once and
+re-asserted defensively. They apply AFTER morphs. The Phase-0 multiplier keys
+(`height`/`arm_length`/`leg_length`) and the pre-split `body_limb` are still read for back-compat;
+`CharacterDefinition` migrates v1→v2 (multiplier → normalized, arm+leg → the single limb axis) then v2→v3
+(uniform `body_height` → `body_scale`; `body_limb` → `body_arm` + `body_leg`).
 
 ### Blender export (`tools/blender/export_body_v1.py`)
 A reproducible headless `bpy` recipe (Blender 4.2 LTS + MPFB2 2.0+) that bakes the MakeHuman base + a
@@ -187,7 +193,8 @@ a `region` vertex-colour attribute (+ `region.<name>` vertex groups). `BodyRegio
 ### Creator BUILD tab + CharacterDefinition bridge
 The interim four sliders are replaced: the master drives `body.gender` (it reshapes the regions via
 composition rather than dragging their sliders), granular region sliders fine-tune, new Weight/Muscle
-sliders drive the comp channels, and a PROPORTIONS group drives height/limb. All flow through the existing
+sliders drive the comp channels, and a PROPORTIONS group drives the skeletal axes (Overall Scale, Height,
+Arm Length, Leg Length). All flow through the existing
 cosmetics → `PlayerAvatar.apply_cosmetics` → `HumanoidBodyShape` → `MorphComposer` path, so the live
 preview, overworld player, inventory preview, and card models all reshape. `CharacterDefinitionBridge`
 (`ff27/scripts/`) converts the cosmetics dict ↔ `CharacterDefinition` losslessly (body morphs / skeletal /
@@ -306,9 +313,18 @@ by mirroring the UV path across u=0.5 (or v) into a twin stroke, toggleable. `un
 Stamps each ordered stroke's brush footprint along its UV path (pen/marker/spray/stamp), composites per blend
 mode (normal/multiply/add/overlay/erase), then **DILATES** painted pixels past UV-island edges so seams show
 no gap. Resolution-independent: `resolution_for_profile()` → 2048 native / 256 retro from the SAME stroke
-list. Cached by (design, resolution) so a repaint or profile switch re-bakes once, never per frame. CPU
-(Image, bounded to each footprint), so it's deterministic + headless-testable; a GPU bake is a future
-optimisation that doesn't change the stroke-list contract.
+list. `bake()` is cached by (design, resolution) so a repaint or profile switch re-bakes once, never per frame.
+
+**Performance / threading.** The raster works on the Image's **raw RGBA8 byte buffer** (`PackedByteArray`
+indexing), not per-pixel `get_pixel`/`set_pixel` — the per-call overhead of the latter is what used to make a
+paint stroke freeze the game for seconds. The byte raster is **pure** (no scene tree / GPU): `bake_strokes()`
+/ `bake_bytes()` / `stamp_stroke_bytes()` return a `PackedByteArray` and so run on a **`JobSystem` worker
+thread**; `bytes_to_texture()` / `bytes_into_texture()` turn the result into an `ImageTexture` and MUST run on
+the main thread. The Character Creator paints with this split: a **live low-res preview** (512²) is stamped
+on the main thread each drag motion (the in-progress stroke over the committed base, via `stamp_stroke_bytes`
++ in-place `ImageTexture.update`), and the **full-res 2048 bake** runs in the background on stroke-commit,
+swapping in when ready (a generation token drops a stale bake superseded by a newer stroke). A GPU bake is a
+future optimisation that doesn't change the stroke-list contract.
 
 ### Cross-seam continuity
 One tattoo texture covers BOTH body_v1 and face_v1 (shared UV atlas; the Phase-3 neck_seam_v1 ring has shared
