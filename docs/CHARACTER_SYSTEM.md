@@ -182,7 +182,11 @@ fields**, sorted for determinism, the paint-grade UV preserved, the game rig tha
 the profile, and **body-region tags** (§ below). Fixed export flags (`export_apply=False`,
 `export_morph=True`, …) keep it byte-stable. `--print-contract` lists the blendshape names to diff against
 `MorphRegistry` (no Blender needed). There is no Blender in CI/dev (CLAUDE.md) — this is the recipe; run it
-on a workstation and commit the glb.
+on a workstation and commit the glb. **The full re-export contract — non-empty registry-named shape keys
+(else the BUILD sliders are silent no-ops), a skin-hinted material (else white skin that ignores the skin
+colour), and a `Head`-bearing rig matching the cosmetic/animation rig (else attached hair drops to the
+pelvis) — plus a headless pre-commit verifier, is in `docs/BODY_V1_EXPORT.md`.** The current
+`body_v1.glb` in the repo violates all three and must be regenerated.
 
 ### Region addressability (Phase 2 prep — tag only, no hiding)
 The export assigns each vertex a body region from its dominant deform bone and bakes the region index into
