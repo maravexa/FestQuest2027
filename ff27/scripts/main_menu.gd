@@ -167,6 +167,11 @@ func _build_right_column(column: VBoxContainer) -> void:
 	object_editor_btn.pressed.connect(_on_object_editor_pressed)
 	_plain_buttons.append(object_editor_btn)
 
+	var cutscene_editor_btn: Button = _add_button(column, "Cutscene Editor")
+	cutscene_editor_btn.tooltip_text = "Dev: author 2D cutscenes — background slideshow + dialogue, with intro/outro transitions"
+	cutscene_editor_btn.pressed.connect(_on_cutscene_editor_pressed)
+	_plain_buttons.append(cutscene_editor_btn)
+
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
 func _make_column_header(text: String) -> Label:
@@ -255,6 +260,12 @@ func _on_object_editor_pressed() -> void:
 ## Opens the Icons & Minions Card Editor directly over the title screen (dev tool).
 func _on_card_editor_pressed() -> void:
 	_open_card_tool(EditorNavBar.View.CARD_EDITOR)
+
+
+## Opens the 2D Cutscene Editor (dev tool) as an overlay on the title screen — author a slideshow of
+## background images layered with the reusable dialogue component, with chosen intro/outro transitions.
+func _on_cutscene_editor_pressed() -> void:
+	CutsceneEditor.open_for(self)
 
 
 ## Opens one of the four card-tooling views as a full-screen overlay above the title screen, freeing
