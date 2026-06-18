@@ -191,3 +191,47 @@ cosmetics → `PlayerAvatar.apply_cosmetics` → `HumanoidBodyShape` → `MorphC
 preview, overworld player, inventory preview, and card models all reshape. `CharacterDefinitionBridge`
 (`ff27/scripts/`) converts the cosmetics dict ↔ `CharacterDefinition` losslessly (body morphs / skeletal /
 skin split), so the BUILD-tab values read/write a `CharacterDefinition` and round-trip.
+
+## 11. Phase 2 — auto-fit clothing pipeline (the linchpin)
+
+Resolves the morph-vs-modding tension: a modder ships a plain static mesh; clothing then fits any body and
+follows the morphs **without runtime wrapping and without cloth sim**.
+
+### The trick: import-time bake, runtime name-match
+A garment ships blendshapes **named to the same `MorphRegistry` ids as the body** (`weight`, `gender`,
+`hips`, …). `HumanoidBodyShape` already drives *every* mesh's blendshapes by name, so the body and the worn
+cloth reshape from **one weight set**, in lockstep, at near-zero cost. The fitting therefore happens **once,
+at import time**; the runtime is pure name-matched blendshape driving.
+
+### Authoring/import tool — `tools/blender/autofit_outfit.py`
+Headless `bpy` (Blender 4.2). For an **AUTOFIT** garment it: binds the cloth to `body_v1` with a **Surface
+Deform** modifier (**Mesh Deform** cage fallback for loose/floating geometry); drives the body to **each**
+morph channel and bakes the wrapped cloth deformation as a matching cloth blendshape; transfers skin weights
+body → cloth (**Data Transfer**, interpolated nearest-face — smooth across joints); and emits the cloth GLB
++ an `OutfitItem` `.tres` (`fit_mode = AUTOFIT`, `occupied_slots`, `hide_mask`, `target_body_version`,
+`driven_channels`). Deterministic. **SHIPS_MORPHS** garments skip the wrap (they already carry the morph-id
+blendshapes). Only the body silhouette channels are baked (cloth doesn't follow face shape).
+
+### Runtime equip — `HumanoidOutfit` + `CharacterAssembler.equip()`
+`CharacterAssembler.equip(item)` / `unequip_slot()` / `unequip_all()` manage the worn set (keyed by
+`SlotRegistry` slot, evicting conflicts). `HumanoidOutfit` (shared/3d) reskins each garment onto the
+character skeleton by bone name (reusing `HumanoidCosmetics`, which preserves the cloth blendshapes), then
+re-applies `HumanoidBodyShape` so the new cloth picks up the body's morph weights. `SHIPS_MORPHS` and
+`AUTOFIT` are identical at runtime. `assemble()` auto-equips `CharacterDefinition.equipment` via a registered
+outfit resolver. Items are attached inner→outer by slot layer.
+
+### Body-region hiding — `SkinnedMeshUtil.clip_by_region`
+Independent insurance against poke-through: the combined `OutfitItem.hide_mask` is tested against the Phase-1
+per-vertex region tag (`BodyRegionMap`), and the body's covered-region triangles are dropped (a triangle is
+dropped only when all three vertices are hidden, so boundary triangles survive — no holes). All vertices are
+kept and blendshapes preserved (index-buffer filter), cached per (mesh, mask, offset), restored on unequip.
+
+### Inward skin offset
+At the cloth boundary the surviving hidden-region vertices are pushed inward along their normal by a tunable
+`skin_offset` (default ≈5 mm; `OutfitItem.skin_offset` override), applied to the base AND every blendshape
+array so morph deltas stay valid — so tight cloth wins the z-fight without a visible pinch.
+
+### Modder docs
+`docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
+AUTOFIT vs SHIPS_MORPHS, running the tool, troubleshooting). Tests: `tools/character_phase2_test.gd`
+(region clip, blendshape preservation, inward offset, outfit metadata, baked-channel detection).

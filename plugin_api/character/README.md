@@ -38,7 +38,9 @@ channels, and the old keys still **round-trip** losslessly.
 | `morph_registry.gd` | `MorphRegistry` — additive-only `body.*` / `face.*` channels (id → blendshape), 0–1/0.5. |
 | `morph_composer.gd` | `MorphComposer` — pure, order-independent channel values → signed blendshape weights. |
 | `slot_registry.gd` | `SlotRegistry` — equipment slots, layer order, per-slot hide masks. |
-| `body_region_map.gd` | `BodyRegionMap` — decodes body_v1's per-vertex region tags (Phase-2 hide-mask prep). |
+| `body_region_map.gd` | `BodyRegionMap` — decodes body_v1's per-vertex region tags (drives hide masks). |
+| `outfit_item.gd` | `OutfitItem` — garment schema: slots, `hide_mask`, `fit_mode`, `skin_offset`, `driven_channels`. |
+| `i_clothing_autofit.gd` | `IClothingAutofit` — auto-fit contract/validator (the wrap is import-time, not runtime). |
 | `registry_validation.gd` | `validate_registries()` — additive-only guard vs `snapshots/`. |
 | `character_bone_map.gd` | `CharacterBoneMap` + `validate_bonemap()` — MakeHuman → profile, walks every bone. |
 | `character_definition.gd` | `CharacterDefinition` — body / face / skin / tattoo / equipment; portrait = face + skin. |
@@ -60,13 +62,20 @@ shape keys named to the `MorphRegistry` blend_shape fields, the paint-grade UV p
 mappable game rig, and per-vertex body-region tags. No Blender in CI/dev — run it on a workstation and
 commit the glb. `--print-contract` lists the blendshape names to diff against the registry.
 
+Outfits are produced by `tools/blender/autofit_outfit.py` (Blender 4.2): it wraps a plain cloth mesh onto
+`body_v1`, bakes cloth blendshapes named to the same morph ids, transfers skin weights, and emits the cloth
+GLB + an `OutfitItem.tres`. At runtime `HumanoidOutfit` (shared/3d) reskins the garment and
+`HumanoidBodyShape` drives body + cloth from one weight set. See `docs/modding/making_an_outfit.md`.
+
 ## Validate
 
 Headless: `godot --headless -s res://tools/character_standard_check.gd` (exit 0 = pass). Runs
 `validate_registries()`, `validate_bonemap()`, the profile cross-check, and the compat round-trip.
 `godot --headless -s res://tools/character_phase1_test.gd` runs the morph-composition unit tests
 (order-independence, master/granular/comp rules, clamping), the cosmetics↔CharacterDefinition round-trip,
-and the v1→v2 skeletal migration.
+and the v1→v2 skeletal migration. `godot --headless -s res://tools/character_phase2_test.gd` runs the
+auto-fit tests (region clip + blendshape preservation + inward skin offset, outfit metadata, baked-channel
+detection).
 
 Visual: open `plugin_api/character/demo/character_phase0_demo.tscn` — assembles the demo character, applies a
 `body.*` + a `face.*` morph, and switches `native`/`retro` at runtime (keys `1` / `2`, `M` for PSX geometry).

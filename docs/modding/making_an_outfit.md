@@ -1,0 +1,108 @@
+# Making a FestQuest Outfit
+
+This guide is for **modders**: how to take a plain piece of clothing and turn it into a FestQuest outfit
+that fits any character and follows the body as it morphs (skinny↔heavy, feminine⟷masculine) — without
+clipping, and without you hand-rigging anything.
+
+You do **not** need to understand the engine internals. You need Blender and a cloth mesh.
+
+> **The one idea that makes this work.** A FestQuest body reshapes through *morph targets* (blendshapes)
+> named like `weight`, `gender`, `hips`, …. An outfit ships the **same-named** blendshapes. At runtime the
+> game drives the body and your outfit from one set of sliders, so they reshape together for free. The
+> import tool *bakes* those outfit blendshapes for you by wrapping your cloth onto the body and recording
+> how it deforms at each morph. There is no cloth physics — it's all baked, fast, and deterministic.
+
+---
+
+## 0. What you need
+
+- **Blender 4.2 LTS.**
+- A **cloth mesh** (`.glb`, `.obj`, or `.fbx`). CC0 / your own. It should be a clean, manifold-ish surface.
+- The **`body_v1` Blender file** (`body_v1.blend`) — the FestQuest base body with its morph shape keys.
+  (Shipped with the modding kit, or rebuild it with `tools/blender/export_body_v1.py`.)
+
+## 1. Align your cloth to the NEUTRAL body
+
+Open `body_v1.blend`. Make sure every morph slider is at its **neutral** value (the base body — all shape
+key values 0). Import your cloth and move/scale it so it sits naturally **on** the neutral body:
+
+- The cloth should rest just *outside* the skin, lightly — like real clothing, not shrink-wrapped and not
+  floating centimetres away. Surface Deform binds best when the cloth hugs the surface.
+- Cover the body parts you intend to cover. Where the cloth ends (a sleeve hem, a neckline), the skin will
+  show — that's fine and expected.
+- **Do not** pose the body. Alignment is done in the rest pose.
+
+> Loose/flowing geometry (a skirt, a cape, a baggy sleeve) that floats well off the body is fine — the tool
+> falls back to a *Mesh Deform* cage for parts Surface Deform can't bind. But the closer it sits, the better
+> it follows.
+
+## 2. Decide your slots and what the outfit hides
+
+**Slots** (which equipment slot(s) the outfit occupies — two outfits in the same slot can't be worn at
+once). Pick from `SlotRegistry`: `head, hair, face, neck, body, arms, hands, waist, legs, feet, back,
+ring_l, ring_r, ears, eyes`. A jacket is usually `body,arms`; trousers `legs`; gloves `hands`.
+
+**Hide mask** (which body regions to *delete* under the cloth so skin can't poke through). Pick from
+`BodyRegion`: `head, torso, arms, hands, legs, feet` (or `below_neck` for a full-body suit). A T-shirt
+hides `torso,arms`; shorts hide `legs` partially — declare what your cloth actually covers. The engine also
+applies a small **inward skin offset** at the cloth edge so tight cloth wins the z-fight; you rarely need to
+touch it, but `--skin-offset` is there (metres; `-1` = engine default ≈ 5 mm).
+
+## 3. AUTOFIT vs SHIPS_MORPHS
+
+| | What it means | When |
+|---|---|---|
+| **AUTOFIT** | You ship a plain static mesh; the import tool wraps + bakes the morph blendshapes for you. | The normal modder path. |
+| **SHIPS_MORPHS** | Your mesh already carries blendshapes named `weight`/`gender`/`hips`/… that you authored by hand. | Hero/bespoke outfits where you want exact control. |
+
+If in doubt, use **AUTOFIT**.
+
+## 4. Run the import tool (AUTOFIT)
+
+```
+blender --background --python tools/blender/autofit_outfit.py -- \
+    --body  body_v1.blend \
+    --cloth my_tshirt.glb \
+    --id    my_tshirt --name "My T-Shirt" \
+    --slots body,arms --hide torso,arms \
+    --fit-mode autofit \
+    --out-glb  mods/my_mod/outfits/my_tshirt.glb \
+    --out-tres mods/my_mod/outfits/my_tshirt.tres
+```
+
+What it does, in order: binds your cloth to the body (Surface Deform; Mesh Deform fallback), drives the body
+through each morph and **bakes a matching cloth blendshape**, transfers the body's skin weights onto the
+cloth (so it animates), then writes the cloth **GLB** and an **OutfitItem `.tres`**. Output is deterministic
+— same inputs, same files.
+
+`blender --background --python tools/blender/autofit_outfit.py -- --print-contract` lists the exact
+blendshape names and region bits (handy for SHIPS_MORPHS).
+
+## 5. SHIPS_MORPHS authoring (advanced)
+
+If you author your own morphs: add shape keys to your cloth named **exactly** to the morph blendshape names
+from `--print-contract` (`weight`, `gender`, `shoulder_width`, `chest`, `bust`, `hips`, `waist`, `muscle`,
+`belly`). Sculpt each so the cloth matches the body at that morph's extreme. Skin the cloth to the FestQuest
+rig (bone names matter — bind by name). Then either run the tool with `--fit-mode ships_morphs` (it skips the
+wrap, still writes the `.tres` and transfers weights if needed) or write the `.tres` by hand with
+`fit_mode = 0`. You don't have to cover every channel — a rigid boot can carry only `weight`, or none.
+
+## 6. Drop it in your mod
+
+Put the `.glb` + `.tres` under your mod's outfit folder. The `.tres` is the OutfitItem; the game resolves it
+by `id`. That's it — equip it in-game and it follows the body across the full morph range.
+
+## Troubleshooting
+
+- **Cloth clips through at heavy/extreme morphs.** Your cloth sat too tight against the neutral body, so it
+  has no room to expand. Give it a touch more breathing space at neutral and re-run. Surface Deform follows
+  the surface; if the neutral fit is skin-tight, an outward morph can still pass through at the extreme.
+- **Pinching/candy-wrapper at the shoulders or hips.** Weight transfer artifact. The tool uses *interpolated
+  nearest-face* transfer (smooth across joints) specifically to avoid this; if it persists, make sure your
+  cloth has enough edge loops across the joint, or add a corrective smooth in your source mesh.
+- **Skin pokes through at the hem.** Your `--hide` mask doesn't cover that region, or the region is coarser
+  than your hem. The body is segmented into `head/torso/arms/hands/legs/feet`; a sleeve that ends mid-forearm
+  still lives in the `arms` region, so hiding `arms` removes the whole arm. Either cover the area with cloth
+  or accept the hem line; finer sub-regions are a future addition.
+- **Outfit ignores morphs entirely.** Its blendshapes aren't named to the morph ids. Check `--print-contract`
+  and re-bake (AUTOFIT) or rename your shape keys (SHIPS_MORPHS).

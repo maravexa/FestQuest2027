@@ -23,6 +23,8 @@ extends Node
 signal character_assembled(id: StringName)
 ## Emitted after reapply_skin() re-runs cosmetics on the already-built model.
 signal character_reassembled(id: StringName)
+## Emitted after the worn outfit set changes (equip/unequip).
+signal outfit_changed()
 
 ## Injected seam: build the body_v1 mesh under a model root.
 ##   Callable(model_root: Node3D, body_version: StringName) -> void
@@ -32,9 +34,17 @@ static var _body_builder: Callable = Callable()
 ##   Callable(model_root: Node3D, skin: Dictionary) -> void
 static var _cosmetics_applier: Callable = Callable()
 
+## Injected seam: resolve an outfit id (from CharacterDefinition.equipment) to an OutfitItem.
+##   Callable(id: StringName) -> OutfitItem   (returns null when unknown)
+static var _outfit_resolver: Callable = Callable()
+
 ## The def + model this instance currently owns (so reapply_skin can target the live model).
 var _def: CharacterDefinition = null
 var _model_root: Node3D = null
+
+## Worn outfit: SlotRegistry slot id (StringName) → OutfitItem. An item occupying several slots appears under
+## each; _worn_items() dedupes. Equipping into an occupied slot evicts the prior occupant of that slot.
+var _equipped: Dictionary = {}
 
 
 ## Registers the body-mesh builder (ff27/PlayerAvatar supplies build_entry/build_humanoid through a small
@@ -46,6 +56,12 @@ static func register_body_builder(c: Callable) -> void:
 ## Registers the cosmetics applier (ff27/PlayerAvatar.apply_cosmetics). Idempotent.
 static func register_cosmetics_applier(c: Callable) -> void:
 	_cosmetics_applier = c
+
+
+## Registers the outfit resolver (id → OutfitItem) so assemble() can equip a def's `equipment` map and
+## callers can equip by id. Idempotent.
+static func register_outfit_resolver(c: Callable) -> void:
+	_outfit_resolver = c
 
 
 ## Assembles `def` under `parent`, returning the model root Node3D (added as a child of `parent`). The
@@ -75,13 +91,61 @@ func assemble(def: CharacterDefinition, parent: Node3D) -> Node3D:
 	if _cosmetics_applier.is_valid():
 		_cosmetics_applier.call(model_root, def.skin)
 
-	# 3. Full morph + skeletal pass — the body & face MorphSets plus height/limb scale. This reuses the
-	#    HumanoidBodyShape node the cosmetics applier created (if any) and re-applies the COMPLETE set, so
-	#    face morphs and skeletal scale (which the legacy cosmetics path doesn't carry) are included.
+	# 3. Worn outfit (Phase 2): equip the def's equipment map (via the registered resolver) so garments are
+	#    attached BEFORE the morph pass — that way the freshly-skinned cloth blendshapes get driven too.
+	_equip_from_def(def)
+	if not _equipped.is_empty():
+		HumanoidOutfit.apply(model_root, _worn_items())
+
+	# 4. Full morph + skeletal pass — the body & face MorphSets plus height/limb scale, applied to EVERY mesh
+	#    by blendshape name, so the body AND the worn cloth (whose blendshapes share the MorphRegistry ids)
+	#    reshape from one weight set, in lockstep.
 	HumanoidBodyShape.attach(model_root, _build_shape(def))
 
 	character_assembled.emit(def.id)
 	return model_root
+
+
+## Equips an OutfitItem onto the live model: registers it under each slot it occupies (evicting prior
+## occupants), re-attaches the worn set, and re-drives morphs so the new cloth follows. No-op without a model.
+func equip(item: OutfitItem) -> void:
+	if item == null or _model_root == null or not is_instance_valid(_model_root):
+		return
+	# Evict any currently-worn item that shares ANY slot with the newcomer (a multi-slot occupant is removed
+	# from all of its slots, not just the contested one), then register the newcomer under each of its slots.
+	for slot: StringName in item.occupied_slots:
+		var cur: Variant = _equipped.get(slot, null)
+		if cur != null and cur != item:
+			for s: StringName in _equipped.keys():
+				if _equipped[s] == cur:
+					_equipped.erase(s)
+	for slot: StringName in item.occupied_slots:
+		_equipped[slot] = item
+	_refresh_outfits()
+
+
+## Unequips whatever occupies `slot` (and every other slot that item also held). No-op when the slot is empty.
+func unequip_slot(slot: StringName) -> void:
+	var item: Variant = _equipped.get(slot, null)
+	if item == null:
+		return
+	for s: StringName in _equipped.keys():
+		if _equipped[s] == item:
+			_equipped.erase(s)
+	_refresh_outfits()
+
+
+## Removes every worn outfit.
+func unequip_all() -> void:
+	if _equipped.is_empty():
+		return
+	_equipped.clear()
+	_refresh_outfits()
+
+
+## The deduped set of currently-worn OutfitItems (an item spanning several slots appears once).
+func equipped_items() -> Array[OutfitItem]:
+	return _worn_items()
 
 
 ## Re-applies skin + morphs to the ALREADY-built model with a new skin dict — the hook the owner connects
@@ -114,6 +178,39 @@ func _build_shape(def: CharacterDefinition) -> Dictionary:
 	shape["morphs"] = _merge_morphs(def)
 	shape.merge(def.skeletal_shape(), true)
 	return shape
+
+
+## Re-attaches the worn outfit set and re-drives morphs (so cloth follows). Shared by equip/unequip.
+func _refresh_outfits() -> void:
+	if _model_root == null or not is_instance_valid(_model_root):
+		return
+	HumanoidOutfit.apply(_model_root, _worn_items())
+	if _def != null:
+		HumanoidBodyShape.attach(_model_root, _build_shape(_def))
+	outfit_changed.emit()
+
+
+## The deduped worn OutfitItems (preserves no particular order; HumanoidOutfit re-sorts by layer).
+func _worn_items() -> Array[OutfitItem]:
+	var out: Array[OutfitItem] = []
+	for slot: StringName in _equipped:
+		var item: OutfitItem = _equipped[slot]
+		if item != null and not out.has(item):
+			out.append(item)
+	return out
+
+
+## Equips the def's `equipment` map ({slot id : outfit id}) through the registered resolver. No-op without a
+## resolver (the equipment stays declarative until something can turn ids into OutfitItems).
+func _equip_from_def(def: CharacterDefinition) -> void:
+	_equipped.clear()
+	if not _outfit_resolver.is_valid():
+		return
+	for slot: Variant in def.equipment:
+		var item: Variant = _outfit_resolver.call(StringName(str(def.equipment[slot])))
+		if item is OutfitItem:
+			for s: StringName in (item as OutfitItem).occupied_slots:
+				_equipped[s] = item
 
 
 ## body.* + face.* resolved channel weights merged into one { id : weight } dict.

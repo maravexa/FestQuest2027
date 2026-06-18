@@ -1,26 +1,33 @@
 ## OutfitItem — a versioned, wearable garment/equipment definition.
 ##
-## Phase 0 freezes the SCHEMA only — no auto-fit, no cloth sim, no mesh building. An OutfitItem declares
-## which body version it was authored for, which SlotRegistry slots it occupies, which base-body regions
-## it hides (BodyRegion mask), how it adapts to a morphed body (`fit_mode`), which profile bones it rigidly
-## mounts to (for non-skinned hard-surface pieces), and its material maps.
+## An OutfitItem declares which body version it was authored for, which SlotRegistry slots it occupies,
+## which base-body regions it hides (BodyRegion mask), how it adapts to a morphed body (`fit_mode`), which
+## profile bones it rigidly mounts to (for non-skinned hard-surface pieces), and its material maps.
 ##
-## `fit_mode` is the seam for Phase 2 (clothing auto-fit), which is a STUB this phase:
-##   • SHIPS_MORPHS — the garment carries its OWN copies of the body.* blendshapes, so it deforms in
-##     lockstep with the body for free (the robust path; preferred for hero outfits).
-##   • AUTOFIT     — the garment ships neutral and is shrink-wrapped to the morphed body at equip time by
-##     the Phase-2 auto-fit solver (not implemented; see i_clothing_autofit.gd).
+## `fit_mode` (Phase 2 auto-fit pipeline):
+##   • SHIPS_MORPHS — the garment carries its OWN blendshapes named to MorphRegistry ids (hand-authored, or
+##     the preferred path for hero outfits). The runtime just drives them from the body's weight set.
+##   • AUTOFIT     — the garment shipped neutral and was wrapped + baked against body_v1 by the import tool
+##     (tools/blender/autofit_outfit.py), producing the SAME morph-id blendshapes. At RUNTIME the two are
+##     identical (skinned mesh + morph-id blendshapes driven in lockstep); the difference is purely at
+##     author/import time (AUTOFIT runs the wrap; SHIPS_MORPHS does not).
+##
+## KEY CONTRACT: a garment's blendshapes are named to the same MorphRegistry ids as the body, so one weight
+## set (the body's composed morphs) drives body AND cloth together — see HumanoidBodyShape + HumanoidOutfit.
 ##
 ## Versioned like the card-data resources: bump `schema_version` + extend migrate() on a shape change.
 class_name OutfitItem
 extends Resource
 
-const SCHEMA_VERSION: int = 1
+const SCHEMA_VERSION: int = 2
+
+## Magnitude sentinel: skin_offset < 0 means "use HumanoidOutfit.DEFAULT_SKIN_OFFSET".
+const SKIN_OFFSET_DEFAULT: float = -1.0
 
 ## How a garment adapts to a morphed body. Stored as the int value (additive-only; never renumber).
 enum FitMode {
-	SHIPS_MORPHS = 0,  ## carries its own body.* blendshapes; deforms with the body automatically.
-	AUTOFIT = 1,       ## neutral mesh shrink-wrapped to the morphed body by the Phase-2 solver (stub).
+	SHIPS_MORPHS = 0,  ## carries its own morph-id blendshapes; deforms with the body automatically.
+	AUTOFIT = 1,       ## wrapped + baked against body_v1 at import time, producing the same blendshapes.
 }
 
 @export var schema_version: int = SCHEMA_VERSION
@@ -30,7 +37,7 @@ enum FitMode {
 @export var display_name: String = ""
 
 @export_group("Compatibility")
-## The body version this garment was authored against. CharacterAssembler / the future equip path gate on
+## The body version this garment was authored against. CharacterAssembler / the equip path gate on
 ## CharacterStandard.is_current_body_version() so a mismatched garment fails loud, not silent.
 @export var target_body_version: StringName = CharacterStandard.BODY_VERSION
 
@@ -41,9 +48,17 @@ enum FitMode {
 ## BodyRegion bitmask of base-body regions this item replaces (so the body is suppressed underneath). May
 ## differ from the slots' default_hide (e.g. a crop top hides less than the BODY slot default).
 @export var hide_mask: int = BodyRegion.NONE
+## Inward skin-offset magnitude (metres) applied to covered-region body skin at the cloth boundary so tight
+## cloth wins the z-fight. < 0 = use HumanoidOutfit.DEFAULT_SKIN_OFFSET; 0 = none; tune up for puffy cloth.
+@export var skin_offset: float = SKIN_OFFSET_DEFAULT
 
 @export_group("Fit")
 @export var fit_mode: FitMode = FitMode.SHIPS_MORPHS
+## The MorphRegistry channels whose blendshapes this garment carries (the import tool records what it baked;
+## a SHIPS_MORPHS author lists what they authored). INFORMATIONAL — the runtime drives by blendshape-name
+## match regardless — but lets tools validate coverage and the equip path warn on a missing channel. Empty
+## = "whatever blendshapes the mesh happens to carry".
+@export var driven_channels: Array[StringName] = []
 ## Profile (skeleton_v1) bone names this item rigidly mounts to, for HARD-SURFACE pieces that don't skin
 ## (a helmet → ["Head"], a pauldron → ["LeftShoulder"]). Skinned garments leave this empty and bind by
 ## bone name across the whole skeleton instead.
@@ -52,8 +67,7 @@ enum FitMode {
 @export_group("Assets")
 ## The garment part mesh resource paths (res:// PackedScene/GLB, or user:// GLB for a mod).
 @export var mesh_paths: Array[String] = []
-## Slot/surface-name (String) → material or texture resource path. Free-form map consumed by the future
-## equip path; Phase 0 only stores it.
+## Slot/surface-name (String) → material or texture resource path. Free-form map consumed by the equip path.
 @export var material_maps: Dictionary = {}
 
 
@@ -72,12 +86,23 @@ func conflicts_with(other: OutfitItem) -> bool:
 	return other != null and (occupancy_mask() & other.occupancy_mask()) != 0
 
 
-## Migration stub — returns the upgraded data Dictionary. Phase 0 is identity; later phases branch per
-## version. Kept signature-compatible with the other character schemas.
+## The draw/resolve layer for this item — the MAX layer of its occupied slots (outermost wins), so a jacket
+## (body+arms) sorts over a shirt. SlotRegistry layer order; 0 when it occupies no known slot.
+func draw_layer() -> int:
+	var best: int = 0
+	for slot: StringName in occupied_slots:
+		best = maxi(best, SlotRegistry.layer_of(slot))
+	return best
+
+
+## Migration. v1 → v2 added `skin_offset` and `driven_channels`; both default safely, so v1 data upgrades
+## by passing through (Godot fills the new exports with their defaults on load).
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
-	match from_version:
-		SCHEMA_VERSION:
-			return data.duplicate(true)
-		_:
-			push_warning("OutfitItem.migrate: unknown from_version %d; passing data through." % from_version)
-			return data.duplicate(true)
+	var out: Dictionary = data.duplicate(true)
+	if from_version < 2:
+		if not out.has("skin_offset"):
+			out["skin_offset"] = SKIN_OFFSET_DEFAULT
+		if not out.has("driven_channels"):
+			out["driven_channels"] = []
+	out["schema_version"] = SCHEMA_VERSION
+	return out
