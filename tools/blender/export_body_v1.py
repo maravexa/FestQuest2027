@@ -36,6 +36,14 @@ USAGE
 NOTE ON ENVIRONMENT: there is no Blender in the FestQuest CI/dev container (see
 CLAUDE.md). This script is the reproducible RECIPE; run it on a workstation with
 the pinned Blender + MPFB to (re)generate the asset, then commit the glb.
+
+WHAT A CORRECT EXPORT MUST CONTAIN (and how the committed glb fell short — empty
+shape keys / no skin material / raw MakeHuman rig), plus a headless pre-commit
+verification: see docs/BODY_V1_EXPORT.md. In particular, if the log prints
+"MPFB TargetService unavailable — emitting an empty (flat) ...", the morphs WILL
+bake empty (the BUILD sliders then do nothing) — fix the MPFB install and re-run.
+Note this script bakes morphs + regions only; the SKIN MATERIAL and the canonical
+(UE-named) RIG must come from the prepared base .blend.
 ────────────────────────────────────────────────────────────────────────────────
 """
 
