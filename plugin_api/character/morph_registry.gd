@@ -118,3 +118,20 @@ static func is_well_formed(id: StringName) -> bool:
 		if s.begins_with(ns + ".") and s.length() > ns.length() + 1:
 			return true
 	return false
+
+
+## The namespace of a channel id ("body" / "face"), or "" when malformed/unknown. The leaf before the dot.
+static func namespace_of(id: StringName) -> String:
+	var s: String = String(id)
+	var dot: int = s.find(".")
+	return s.substr(0, dot) if dot > 0 else ""
+
+
+## The namespace of the channel that a BLENDSHAPE NAME belongs to ("body" / "face" / ""). Used by
+## HumanoidBodyShape to route a composed blendshape to the head vs the body mesh (face.* → head, body.* →
+## body). "" when no channel drives that blendshape name (a custom/unknown shape — caller may pass it through).
+static func namespace_of_blend_shape(name: String) -> String:
+	for e: Dictionary in ENTRIES:
+		if str(e["blend_shape"]) == name:
+			return namespace_of(e["id"])
+	return ""

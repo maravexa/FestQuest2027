@@ -38,6 +38,13 @@ static var _cosmetics_applier: Callable = Callable()
 ##   Callable(id: StringName) -> OutfitItem   (returns null when unknown)
 static var _outfit_resolver: Callable = Callable()
 
+## Injected seam: build the face_v1 head meshes under the body skeleton (demo / headless fallback for the
+## absent GLB).  Callable(skel: Skeleton3D, prefix: String) -> Array[MeshInstance3D]
+static var _head_builder: Callable = Callable()
+
+## True once a separate face_v1 head has been welded on (so the body's built-in head is hidden at the seam).
+var _head_welded: bool = false
+
 ## The def + model this instance currently owns (so reapply_skin can target the live model).
 var _def: CharacterDefinition = null
 var _model_root: Node3D = null
@@ -64,6 +71,12 @@ static func register_outfit_resolver(c: Callable) -> void:
 	_outfit_resolver = c
 
 
+## Registers the head builder (skel, prefix → Array[MeshInstance3D]) used when the face_v1 GLB is absent
+## (demo / headless). Idempotent.
+static func register_head_builder(c: Callable) -> void:
+	_head_builder = c
+
+
 ## Assembles `def` under `parent`, returning the model root Node3D (added as a child of `parent`). The
 ## model root holds the body mesh and the HumanoidBodyShape node driving morphs + skeletal scale.
 func assemble(def: CharacterDefinition, parent: Node3D) -> Node3D:
@@ -87,19 +100,25 @@ func assemble(def: CharacterDefinition, parent: Node3D) -> Node3D:
 	else:
 		_default_build_body(model_root, def.body_version)
 
-	# 2. Skin / cosmetics through the existing pipeline (hair / brows / tint + legacy body_* morphs).
+	# 2. Head (Phase 3): weld the separate face_v1 head onto the skeleton and tag meshes so face.* morphs
+	#    route to the head and body.* to the body. When welded, the body's built-in head is hidden at the
+	#    neck seam by folding BodyRegion.HEAD into the outfit hide mask (step 4). No-op (false) on a
+	#    procedural/rigless body or when no head is available — the body then keeps its own head.
+	_head_welded = HumanoidHead.attach(model_root, CharacterStandard.FACE_V1_SCENE, _head_builder)
+
+	# 3. Skin / cosmetics through the existing pipeline (hair / brows / tint + legacy body_* morphs).
 	if _cosmetics_applier.is_valid():
 		_cosmetics_applier.call(model_root, def.skin)
 
-	# 3. Worn outfit (Phase 2): equip the def's equipment map (via the registered resolver) so garments are
-	#    attached BEFORE the morph pass — that way the freshly-skinned cloth blendshapes get driven too.
+	# 4. Worn outfit (Phase 2): equip the def's equipment map so garments attach BEFORE the morph pass (the
+	#    freshly-skinned cloth blendshapes then get driven too). `_base_hide()` clips the body's head when a
+	#    separate head is welded. Always called so the head-clip applies even with no outfit.
 	_equip_from_def(def)
-	if not _equipped.is_empty():
-		HumanoidOutfit.apply(model_root, _worn_items())
+	HumanoidOutfit.apply(model_root, _worn_items(), _base_hide())
 
-	# 4. Full morph + skeletal pass — the body & face MorphSets plus height/limb scale, applied to EVERY mesh
-	#    by blendshape name, so the body AND the worn cloth (whose blendshapes share the MorphRegistry ids)
-	#    reshape from one weight set, in lockstep.
+	# 5. Full morph + skeletal pass — body & face MorphSets + height/limb scale, applied per mesh by
+	#    blendshape NAME and routed by namespace (face.* → head, body.* → body), so head, body, and worn cloth
+	#    all reshape from one weight set, in lockstep.
 	HumanoidBodyShape.attach(model_root, _build_shape(def))
 
 	character_assembled.emit(def.id)
@@ -180,14 +199,21 @@ func _build_shape(def: CharacterDefinition) -> Dictionary:
 	return shape
 
 
-## Re-attaches the worn outfit set and re-drives morphs (so cloth follows). Shared by equip/unequip.
+## Re-attaches the worn outfit set and re-drives morphs (so cloth follows). Shared by equip/unequip. The
+## head weld persists across outfit changes, so its head-clip is folded back in via _base_hide().
 func _refresh_outfits() -> void:
 	if _model_root == null or not is_instance_valid(_model_root):
 		return
-	HumanoidOutfit.apply(_model_root, _worn_items())
+	HumanoidOutfit.apply(_model_root, _worn_items(), _base_hide())
 	if _def != null:
 		HumanoidBodyShape.attach(_model_root, _build_shape(_def))
 	outfit_changed.emit()
+
+
+## The non-outfit body-region hide: BodyRegion.HEAD when a separate head is welded (so the body's built-in
+## head is clipped at the neck seam), else NONE.
+func _base_hide() -> int:
+	return BodyRegion.HEAD if _head_welded else BodyRegion.NONE
 
 
 ## The deduped worn OutfitItems (preserves no particular order; HumanoidOutfit re-sorts by layer).

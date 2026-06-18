@@ -41,6 +41,9 @@ channels, and the old keys still **round-trip** losslessly.
 | `body_region_map.gd` | `BodyRegionMap` — decodes body_v1's per-vertex region tags (drives hide masks). |
 | `outfit_item.gd` | `OutfitItem` — garment schema: slots, `hide_mask`, `fit_mode`, `skin_offset`, `driven_channels`. |
 | `i_clothing_autofit.gd` | `IClothingAutofit` — auto-fit contract/validator (the wrap is import-time, not runtime). |
+| `neck_seam.gd` | `NeckSeam` — neck_seam_v1 contract: rig-derived seam plane + ring weldability comparator. |
+| `portrait_renderer.gd` | `PortraitRenderer` — head-only portrait → ViewportTexture for card/inventory UI. |
+| `i_face_portrait.gd` | `IFacePortrait` — portrait contract (implemented by PortraitRenderer). |
 | `registry_validation.gd` | `validate_registries()` — additive-only guard vs `snapshots/`. |
 | `character_bone_map.gd` | `CharacterBoneMap` + `validate_bonemap()` — MakeHuman → profile, walks every bone. |
 | `character_definition.gd` | `CharacterDefinition` — body / face / skin / tattoo / equipment; portrait = face + skin. |
@@ -67,6 +70,12 @@ Outfits are produced by `tools/blender/autofit_outfit.py` (Blender 4.2): it wrap
 GLB + an `OutfitItem.tres`. At runtime `HumanoidOutfit` (shared/3d) reskins the garment and
 `HumanoidBodyShape` drives body + cloth from one weight set. See `docs/modding/making_an_outfit.md`.
 
+The head is split from the body by `tools/blender/split_head.py` (Blender 4.2): it carves the base into a
+neck-down `body_v1.glb` + a head `face_v1.glb` sharing the frozen `neck_seam_v1` ring (so the weld is
+seamless with no runtime cut), keeping body.* shapes on the body and face.* on the head. At runtime
+`HumanoidHead` (shared/3d) welds the head and tags meshes so morphs route per namespace; `PortraitRenderer`
+renders head-only portraits. See `docs/modding/making_a_head.md`.
+
 ## Validate
 
 Headless: `godot --headless -s res://tools/character_standard_check.gd` (exit 0 = pass). Runs
@@ -75,7 +84,8 @@ Headless: `godot --headless -s res://tools/character_standard_check.gd` (exit 0 
 (order-independence, master/granular/comp rules, clamping), the cosmetics↔CharacterDefinition round-trip,
 and the v1→v2 skeletal migration. `godot --headless -s res://tools/character_phase2_test.gd` runs the
 auto-fit tests (region clip + blendshape preservation + inward skin offset, outfit metadata, baked-channel
-detection).
+detection). `godot --headless -s res://tools/character_phase3_test.gd` runs the head/face tests (face_v1 /
+neck_seam_v1 contracts, namespace helpers, per-mesh morph routing head↔body, seam-ring comparator, seam plane).
 
 Visual: open `plugin_api/character/demo/character_phase0_demo.tscn` — assembles the demo character, applies a
 `body.*` + a `face.*` morph, and switches `native`/`retro` at runtime (keys `1` / `2`, `M` for PSX geometry).

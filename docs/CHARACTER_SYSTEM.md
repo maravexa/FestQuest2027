@@ -5,10 +5,10 @@ binds to. It lives in the stable `plugin_api/character/` interface directory (ad
 deprecate-don't-delete) so it can be a hard contract that the Character Creator, the avatar pipeline, mods,
 and the three combat engines all depend on without depending on each other.
 
-**Phase 0** froze the standard + data scaffolding; **Phase 1** (§10) makes the body shape *real* — the
-morph channel set, the composition logic, the Blender export, the skeletal scale, and the creator BUILD
-tab. Clothing auto-fit, the face/portrait split, and tattoo painting remain **later phases**, present only
-as interface stubs (`plugin_api/character/i_*.gd`).
+**Phase 0** froze the standard + data scaffolding; **Phase 1** (§10) makes the body shape *real* (morph
+channels, composition, export, skeletal scale, creator BUILD tab); **Phase 2** (§11) is the auto-fit
+clothing pipeline; **Phase 3** (§12) splits the head into `face_v1` and renders portraits. Tattoo painting
+remains a **later phase** (`i_tattoo_painter.gd`) — and will need to span the neck seam.
 
 > **Diegetic fidelity gap.** The player avatar is high-fidelity (MakeHuman-derived); the world and the
 > "in-VR-game" assets are low-poly. This gap is intentional and is realised as a **render path**
@@ -235,3 +235,49 @@ array so morph deltas stay valid — so tight cloth wins the z-fight without a v
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
 AUTOFIT vs SHIPS_MORPHS, running the tool, troubleshooting). Tests: `tools/character_phase2_test.gd`
 (region clip, blendshape preservation, inward offset, outfit metadata, baked-channel detection).
+
+## 12. Phase 3 — head/face split + portraits
+
+Isolates the head so faces can be authored, swapped, and morphed independently of the body, and renders
+portraits for the card / inventory UI — cashing in the Phase-0 PORTRAIT INVARIANT (`face` + `skin` alone).
+
+### face_v1 + neck_seam_v1 (frozen contracts)
+`CharacterStandard` adds `FACE_VERSION = "face_v1"` (the head topology) and `NECK_SEAM_VERSION =
+"neck_seam_v1"` (the weld). The seam sits at the top of the `Neck` bone (rig-derived, scale-correct); the
+head's neck-bottom ring and the body's neck-top ring share identical positions + UVs + normals + one skin-
+texture region. `split_head.py` carves BOTH meshes from one source so the shared ring is bit-identical →
+seam continuity is **baked**, the runtime just attaches (no per-frame cost). A head and a body mix freely
+when both target body_v1 / face_v1 / skeleton_v1 / neck_seam_v1.
+
+### Split tool — `tools/blender/split_head.py`
+Headless `bpy` + `bmesh`. Splits the base along the `region.head` / body boundary (majority-vote per
+triangle) into `body_v1.glb` (neck-down, keeps body.* shape keys + region tags) and `face_v1.glb` (head,
+keeps face.* shape keys), sharing the seam ring. Emits `snapshots/neck_seam_v1.json` (ordered ring positions
++ UVs) — the contract `NeckSeam` validates a modded head against. Deterministic.
+
+### Morph routing — `HumanoidBodyShape` + `MORPH_NS_META`
+The head mesh is tagged `morph_ns = "face"` and the body mesh `"body"`; `HumanoidBodyShape` then applies only
+face.* blendshapes to the head and only body.* to the body (untagged meshes take everything — back-compat).
+`MorphRegistry.namespace_of_blend_shape()` maps a blendshape name → its channel namespace. This enforces the
+hard constraint: face.* move only the head, body.* only the body. (Facial gender currently comes from face.*
+channels only; coupling the body.gender macro onto the head is a documented future option.)
+
+### Weld — `HumanoidHead` + `CharacterAssembler`
+`HumanoidHead.attach()` reskins face_v1 onto the body skeleton by bone name (reusing `HumanoidCosmetics`,
+preserving the head's blendshapes), tags head + body meshes, and returns whether it welded. `assemble()`
+welds the head before the morph pass; when welded it folds `BodyRegion.HEAD` into the hide mask
+(`_base_hide()`) so a non-split/full body's built-in head is clipped (a no-op on the shipped neck-down body).
+`NeckSeam.seam_y()` derives the seam plane from the rig; `NeckSeam.rings_match()` / `validate_against_contract()`
+are the modder-interop weldability checks.
+
+### Portraits — `PortraitRenderer` (implements `IFacePortrait`)
+A `Node` owning its own `SubViewport` + `World3D`, so overworld animation can't bleed in. It builds a face_v1
+head in a fixed neutral pose, applies `face` morphs (head tagged "face") + `skin` (hair/tint), frames a
+portrait camera (fov 24, soft upper-front-left key + grey ambient, transparent bg, shadows off), and renders
+ONCE to a `ViewportTexture` for a card/inventory `TextureRect`. It takes `CharacterDefinition.portrait_inputs()`
+(`face` + `skin`) ALONE — never the body/equipment. `set_retro()` lowers the render to `RETRO_PORTRAIT_HEIGHT`
+(128, a higher floor than the full-screen body) and the consumer applies `retro_post` to the displaying rect.
+
+### Modder docs + tests
+`docs/modding/making_a_head.md` (head authoring + seam contract). Tests: `tools/character_phase3_test.gd`
+(version contracts, namespace helpers, morph routing head↔body, seam-ring comparator, rig-derived seam plane).

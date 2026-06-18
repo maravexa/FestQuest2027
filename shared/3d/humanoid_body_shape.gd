@@ -28,6 +28,11 @@ extends Node
 ## Node name used under the model root, so attach() can find/reuse a prior instance.
 const NODE_NAME: String = "HumanoidBodyShape"
 
+## MeshInstance3D meta key tagging which morph NAMESPACE a mesh accepts: "face" (head mesh → face.* only),
+## "body" (body mesh → body.* only), or absent/"" (takes everything — the legacy single-mesh body). Set by
+## CharacterAssembler when it welds a separate head, so morphs route to the correct mesh (character Phase 3).
+const MORPH_NS_META: StringName = &"morph_ns"
+
 ## Neutral skeletal multiplier (no scale change). Legacy multiplier keys default to this.
 const NEUTRAL_SCALE: float = 1.0
 
@@ -181,10 +186,28 @@ func _apply_morphs(shape: Dictionary) -> void:
 		var mi: MeshInstance3D = n as MeshInstance3D
 		if mi == null or mi.mesh == null or mi.mesh.get_blend_shape_count() == 0:
 			continue
+		# Per-mesh morph ROUTING (character Phase 3): a mesh tagged MORPH_NS_META = "face" (the head) only
+		# takes face.* blendshapes, "body" only body.*, untagged takes everything (back-compat). This is what
+		# keeps face.* off the body and body.* off the head once the head is split into its own mesh.
+		var mesh_ns: String = str(mi.get_meta(MORPH_NS_META, ""))
 		for bs_name: String in by_name:
+			if not _ns_allows(mesh_ns, bs_name):
+				continue
 			var bidx: int = mi.find_blend_shape_by_name(bs_name)
 			if bidx != -1:
 				mi.set_blend_shape_value(bidx, float(by_name[bs_name]))
+
+
+## True when a mesh tagged `mesh_ns` ("head" / "body" / "") should receive the blendshape `bs_name`. Head
+## meshes take only face.* shapes, body meshes only body.*; an unknown/untagged mesh or a blendshape no
+## channel claims passes through (so custom shapes and the legacy single-mesh body still work).
+static func _ns_allows(mesh_ns: String, bs_name: String) -> bool:
+	if mesh_ns == "":
+		return true
+	var bs_ns: String = MorphRegistry.namespace_of_blend_shape(bs_name)
+	if bs_ns == "":
+		return true
+	return bs_ns == mesh_ns
 
 
 ## The bone index of the first present candidate (exact match first, then case-insensitive), or -1.

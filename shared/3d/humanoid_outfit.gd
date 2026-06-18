@@ -35,9 +35,11 @@ static var _clip_cache: Dictionary = {}
 
 ## Equips `items` onto `model_root`: clears any previously-worn character outfit, reskins each garment onto
 ## the skeleton (in SlotRegistry layer order, inner → outer), and clips the body regions the items hide
-## (combined mask) with the strongest requested inward skin offset. The caller MUST re-apply
-## HumanoidBodyShape afterwards so the freshly-attached garment blendshapes pick up the body's morph weights.
-static func apply(model_root: Node3D, items: Array[OutfitItem]) -> void:
+## (combined mask) with the strongest requested inward skin offset. `base_hide` folds in regions hidden for a
+## non-outfit reason — notably BodyRegion.HEAD when a separate face_v1 head is welded on (character Phase 3),
+## so the body's built-in head is clipped at the neck seam. The caller MUST re-apply HumanoidBodyShape
+## afterwards so the freshly-attached garment blendshapes pick up the body's morph weights.
+static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int = BodyRegion.NONE) -> void:
 	clear(model_root)
 	if model_root == null:
 		return
@@ -47,7 +49,7 @@ static func apply(model_root: Node3D, items: Array[OutfitItem]) -> void:
 	var sorted: Array[OutfitItem] = items.duplicate()
 	sorted.sort_custom(func(a: OutfitItem, b: OutfitItem) -> bool: return a.draw_layer() < b.draw_layer())
 
-	var combined_hide: int = BodyRegion.NONE
+	var combined_hide: int = base_hide
 	var skin_offset: float = 0.0
 	for item: OutfitItem in sorted:
 		if item == null:
