@@ -99,10 +99,12 @@ func skeletal_shape() -> Dictionary:
 	return out
 
 
-## The (face, skin) pair sufficient to reconstruct a portrait — the PORTRAIT INVARIANT made executable.
-## Returns { "face": MorphSet, "skin": Dictionary }; deliberately omits body, skeletal, tattoo, equipment.
+## The (face, skin, tattoo) inputs sufficient to reconstruct a portrait — the PORTRAIT INVARIANT made
+## executable. Returns { "face": MorphSet, "skin": Dictionary, "tattoo": TattooDesign }; deliberately omits
+## body, skeletal, equipment. The tattoo is included so a FACE tattoo shows in the portrait (it is part of the
+## face's look); it lives in skin UV space, so it needs no body to render.
 func portrait_inputs() -> Dictionary:
-	return {"face": face_morphs(), "skin": skin.duplicate(true)}
+	return {"face": face_morphs(), "skin": skin.duplicate(true), "tattoo": tattoo}
 
 
 ## True when this def targets the build's current frozen standards (both skeleton and body version).

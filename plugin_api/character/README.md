@@ -44,6 +44,11 @@ channels, and the old keys still **round-trip** losslessly.
 | `neck_seam.gd` | `NeckSeam` — neck_seam_v1 contract: rig-derived seam plane + ring weldability comparator. |
 | `portrait_renderer.gd` | `PortraitRenderer` — head-only portrait → ViewportTexture for card/inventory UI. |
 | `i_face_portrait.gd` | `IFacePortrait` — portrait contract (implemented by PortraitRenderer). |
+| `tattoo_design.gd` | `TattooDesign` — the canonical UV stroke list (source of truth; bake is derived). |
+| `tattoo_baker.gd` | `TattooBaker` — stroke list → RGBA texture (stamp + blend + seam dilation), cached, per-profile res. |
+| `tattoo_painter.gd` | `TattooPainter` — raycast→UV brush painter (occlusion + symmetry + undo). |
+| `skin_tattoo.gdshader` | skin shader compositing the tattoo layer (+ raised-ink normal / sheen). |
+| `i_tattoo_painter.gd` | `ITattooPainter` — tattoo contract (implemented by TattooPainter / TattooBaker). |
 | `registry_validation.gd` | `validate_registries()` — additive-only guard vs `snapshots/`. |
 | `character_bone_map.gd` | `CharacterBoneMap` + `validate_bonemap()` — MakeHuman → profile, walks every bone. |
 | `character_definition.gd` | `CharacterDefinition` — body / face / skin / tattoo / equipment; portrait = face + skin. |
@@ -76,6 +81,11 @@ seamless with no runtime cut), keeping body.* shapes on the body and face.* on t
 `HumanoidHead` (shared/3d) welds the head and tags meshes so morphs route per namespace; `PortraitRenderer`
 renders head-only portraits. See `docs/modding/making_a_head.md`.
 
+Tattoos are painted in the creator (TATTOO paint mode) as a `TattooDesign` stroke list, baked to a texture by
+`TattooBaker` and composited over skin by `skin_tattoo.gdshader` via `HumanoidSkin` (shared/3d) — texture-
+space, so they ride morphs + animation and span the neck seam (one shared UV atlas). See
+`docs/modding/making_a_tattoo.md`.
+
 ## Validate
 
 Headless: `godot --headless -s res://tools/character_standard_check.gd` (exit 0 = pass). Runs
@@ -86,6 +96,8 @@ and the v1→v2 skeletal migration. `godot --headless -s res://tools/character_p
 auto-fit tests (region clip + blendshape preservation + inward skin offset, outfit metadata, baked-channel
 detection). `godot --headless -s res://tools/character_phase3_test.gd` runs the head/face tests (face_v1 /
 neck_seam_v1 contracts, namespace helpers, per-mesh morph routing head↔body, seam-ring comparator, seam plane).
+`godot --headless -s res://tools/character_phase4_test.gd` runs the tattoo tests (bake stamp/blend/dilation/
+cache, per-profile resolution, raycast UV + occlusion, symmetry mirror, undo, `.tres` round-trip).
 
 Visual: open `plugin_api/character/demo/character_phase0_demo.tscn` — assembles the demo character, applies a
 `body.*` + a `face.*` morph, and switches `native`/`retro` at runtime (keys `1` / `2`, `M` for PSX geometry).

@@ -1,29 +1,28 @@
-## ITattooPainter — PHASE 4 INTERFACE STUB (tattoo painting + bake). NOT IMPLEMENTED in Phase 0.
+## ITattooPainter — the tattoo CONTRACT (character Phase 4: IMPLEMENTED). The canonical form is the
+## TattooDesign STROKE LIST in UV space (resolution-independent, portable, authored against the body_v1
+## paint-grade UV); the baked texture is always derived, never the source of truth.
 ##
-## Frozen seam for the tattoo system's runtime side. Declared now because the CANONICAL FORM is frozen in
-## Phase 0: a tattoo is a TattooDesign STROKE LIST in UV space (resolution-independent, portable), authored
-## against the body_v1 paint-grade UV (see CharacterStandard.BODY_V1_UV_ASSUMPTION). BAKING that stroke list
-## down to a texture overlaid on the skin is the Phase-4 job. Do NOT add logic here in Phase 0.
+## Two responsibilities, both now real:
+##   • paint — TattooPainter (a Node): raycast camera → skin mesh, resolve the UV at the nearest hit
+##     (occlusion handled), and append a brush stroke to a TattooDesign. Supports symmetry + undo. Painted in
+##     the neutral pose so the rest-mesh UVs match the screen; the UV strokes then ride every morph/pose.
+##   • bake  — TattooBaker: render the ordered stroke list → an RGBA texture (CPU stamp + blend modes + seam
+##     dilation), cached by (design, resolution) and re-baked per RenderProfile (high native / low retro).
+##     HumanoidSkin composites it via skin_tattoo.gdshader, so the tattoo lives in UV space on the skin and
+##     follows morphs + animation for free (the reason texture-space beats Decal nodes here).
 ##
-## Two responsibilities, when built:
-##   • paint — interactive authoring: append strokes to a TattooDesign as the player draws on the model's
-##     UV (raycast hit → UV → stroke). Pure data, so it stays undoable and portable.
-##   • bake  — resolve the ordered stroke list into a skin-overlay texture on the body_v1 UV, then composite
-##     it onto the skin material. Bake is deferred (a stroke list re-bakes at any resolution); the canonical
-##     design never stores pixels.
-##
-## TODO(phase4): implement TattooPainter (UV raycast authoring) + TattooBaker (stroke-list → SubViewport/
-## ImageTexture bake onto the paint-grade UV). Gate both on TattooDesign.fits_current_body().
+## TattooPainter extends Node (to host the paint session) so it can't `extend` this RefCounted interface; it
+## matches the API by convention. This file documents the contract + a default no-op for any non-Node baker.
 class_name ITattooPainter
 extends RefCounted
 
 
-## Bake `design`'s strokes into a skin-overlay texture at `resolution`. STUB: returns null and warns.
-func bake(_design: TattooDesign, _resolution: Vector2i = Vector2i(2048, 2048)) -> Texture2D:
-	push_warning("ITattooPainter.bake: Phase-4 stub — tattoo baking is not implemented yet.")
-	return null
+## Bake `design`'s strokes into a skin-overlay texture at `resolution`. Default delegates to TattooBaker.
+func bake(design: TattooDesign, resolution: int = TattooBaker.NATIVE_RESOLUTION) -> Texture2D:
+	return TattooBaker.bake(design, resolution)
 
 
-## Begin an interactive paint session on `model_root`, appending strokes to `design`. STUB: no-op.
+## Begin an interactive paint session on `model_root`, appending strokes to `design`. Default: no-op (use
+## TattooPainter, a Node, for the real session).
 func begin_paint(_design: TattooDesign, _model_root: Node3D) -> void:
-	push_warning("ITattooPainter.begin_paint: Phase-4 stub — tattoo painting is not implemented yet.")
+	push_warning("ITattooPainter.begin_paint: use TattooPainter (a Node) for the real paint session.")

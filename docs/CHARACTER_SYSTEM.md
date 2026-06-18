@@ -7,8 +7,9 @@ and the three combat engines all depend on without depending on each other.
 
 **Phase 0** froze the standard + data scaffolding; **Phase 1** (§10) makes the body shape *real* (morph
 channels, composition, export, skeletal scale, creator BUILD tab); **Phase 2** (§11) is the auto-fit
-clothing pipeline; **Phase 3** (§12) splits the head into `face_v1` and renders portraits. Tattoo painting
-remains a **later phase** (`i_tattoo_painter.gd`) — and will need to span the neck seam.
+clothing pipeline; **Phase 3** (§12) splits the head into `face_v1` and renders portraits; **Phase 4** (§13)
+is the tattoo painting layer — the final phase. The character system is now feature-complete; the `i_*.gd`
+interfaces are all implemented (clothing auto-fit, portraits, tattoo).
 
 > **Diegetic fidelity gap.** The player avatar is high-fidelity (MakeHuman-derived); the world and the
 > "in-VR-game" assets are low-poly. This gap is intentional and is realised as a **render path**
@@ -281,3 +282,47 @@ ONCE to a `ViewportTexture` for a card/inventory `TextureRect`. It takes `Charac
 ### Modder docs + tests
 `docs/modding/making_a_head.md` (head authoring + seam contract). Tests: `tools/character_phase3_test.gd`
 (version contracts, namespace helpers, morph routing head↔body, seam-ring comparator, rig-derived seam plane).
+
+## 13. Phase 4 — tattoo painting layer (final phase)
+
+A paint-anywhere tattoo system composited in the skin shader, with the resolution-independent stroke list as
+the canonical form. Texture-space (not Godot `Decal` nodes), so tattoos ride morphs + animation for free.
+
+### Canonical form + shader composite
+`TattooDesign` (the Phase-0 stroke list: brush / uv_path / size / colour / layer / blend_mode +
+target_body_version) is the source of truth; the baked texture is always derived. `skin_tattoo.gdshader`
+(toon, matching the body) composites `mix(skin, ink.rgb, ink.a)` over skin albedo, with optional raised-ink
+NORMAL_MAP (gated by ink alpha) and an ink-sheen specular lobe. `HumanoidSkin` (shared/3d) swaps the body +
+head skin surfaces to this material, carrying the current skin tint + imported texture, and restores on clear.
+
+### Brush painter — `TattooPainter`
+Raycasts camera → skin mesh (Möller–Trumbore on the rest mesh, painted in the neutral pose), resolves the UV
+at the **nearest** hit (so you can't paint through to the far side — occlusion), and appends a stroke. The
+three hard parts: **seam bleed** is handled by the baker's dilation; **occlusion** by nearest-hit; **symmetry**
+by mirroring the UV path across u=0.5 (or v) into a twin stroke, toggleable. `undo()` pops the last commit
+(1 stroke, or 2 with symmetry).
+
+### Baker — `TattooBaker`
+Stamps each ordered stroke's brush footprint along its UV path (pen/marker/spray/stamp), composites per blend
+mode (normal/multiply/add/overlay/erase), then **DILATES** painted pixels past UV-island edges so seams show
+no gap. Resolution-independent: `resolution_for_profile()` → 2048 native / 256 retro from the SAME stroke
+list. Cached by (design, resolution) so a repaint or profile switch re-bakes once, never per frame. CPU
+(Image, bounded to each footprint), so it's deterministic + headless-testable; a GPU bake is a future
+optimisation that doesn't change the stroke-list contract.
+
+### Cross-seam continuity
+One tattoo texture covers BOTH body_v1 and face_v1 (shared UV atlas; the Phase-3 neck_seam_v1 ring has shared
+UVs), so a stroke crossing the seam lands on contiguous UV and `HumanoidSkin` composites the same texture on
+both meshes — continuous by construction.
+
+### Integration
+`CharacterAssembler` bakes + composites the def's tattoo after the morph pass (`_apply_tattoo`, re-run on
+`reapply_skin` and `repaint_tattoo()`), at `set_tattoo_resolution()`. `PortraitRenderer` bakes the FACE tattoo
+onto the head (portrait_inputs now carries `tattoo`), so face tattoos appear in portraits. The creator's
+**TATTOO** paint-mode section (brush / ink / size / symmetry / undo / clear) drives a `TattooPainter` on the
+live preview and re-bakes via `_repaint_tattoo`; the design persists into `CharacterDefinition.tattoo` via
+`CharacterDefinitionBridge` and exports as a shareable `.tres`.
+
+### Modder docs + tests
+`docs/modding/making_a_tattoo.md`. Tests: `tools/character_phase4_test.gd` (bake stamp/blend/dilation/cache,
+per-profile resolution, raycast UV + occlusion, symmetry mirror, undo, `.tres` round-trip pixel-identical).

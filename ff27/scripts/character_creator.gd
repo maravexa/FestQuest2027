@@ -111,6 +111,23 @@ var _body_master: HSlider = null
 ## "id" == "" marks the per-slot "None" button.
 var _clothing_buttons: Array[Dictionary] = []
 
+# ── Tattoo paint mode (character Phase 4) ──────────────────────────────────────────────────────────
+## The working design (canonical stroke list) painted onto the preview; persisted via the bridge into
+## CharacterDefinition.tattoo and re-bakeable as a shareable .tres.
+var _tattoo_design: TattooDesign = null
+## The painter bound to the live preview (raycast → UV → stroke), built lazily when paint mode turns on.
+var _painter: TattooPainter = null
+## When true, dragging on the preview PAINTS instead of rotating the head.
+var _paint_mode: bool = false
+## True while a paint drag is in progress (between press and release).
+var _painting_stroke: bool = false
+## UI refs synced by _refresh_tattoo_ui.
+var _paint_toggle: Button = null
+var _paint_swatch: ColorPickerButton = null
+var _paint_size: HSlider = null
+var _paint_brush_value: Label = null
+var _paint_sym_value: Label = null
+
 # ── Working character (identity being created / edited) ────────────────────────────────────────────
 ## The base rig the working character is built on (a built-in playable id). Changing it rebuilds the
 ## preview body; cosmetics + loadout carry over.
@@ -626,7 +643,210 @@ func _build_appearance_content() -> Control:
 	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
 	col.add_child(hint)
 
+	_build_tattoo_section(col)
+
 	return scroll
+
+
+## TATTOO paint-mode controls (character Phase 4): a paint-mode toggle, brush / colour / size / layer,
+## symmetry, and undo / clear. With paint mode on, dragging on the preview stamps strokes into the working
+## TattooDesign; the preview re-bakes + re-composites live. The design persists into CharacterDefinition.tattoo
+## (via CharacterDefinitionBridge) and exports as a shareable .tres.
+func _build_tattoo_section(col: VBoxContainer) -> void:
+	col.add_child(_subheading("TATTOO"))
+
+	_paint_toggle = Button.new()
+	_paint_toggle.toggle_mode = true
+	_paint_toggle.text = "Paint Mode: Off"
+	MenuStyle.style_menu_button(_paint_toggle, 15, 0, 34)
+	_paint_toggle.toggled.connect(_on_paint_mode_toggled)
+	col.add_child(_paint_toggle)
+
+	# Brush cycler.
+	var brush_row: HBoxContainer = HBoxContainer.new()
+	brush_row.add_theme_constant_override("separation", 6)
+	col.add_child(brush_row)
+	var blbl: Label = Label.new()
+	blbl.text = "Brush"
+	blbl.custom_minimum_size = Vector2(70, 0)
+	blbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	brush_row.add_child(blbl)
+	var bprev: Button = Button.new()
+	bprev.text = "◀"
+	MenuStyle.style_menu_button(bprev, 14, 30, 28)
+	bprev.pressed.connect(_on_brush_cycle.bind(-1))
+	brush_row.add_child(bprev)
+	_paint_brush_value = Label.new()
+	_paint_brush_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_paint_brush_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_paint_brush_value.add_theme_color_override("font_color", Color.WHITE)
+	brush_row.add_child(_paint_brush_value)
+	var bnext: Button = Button.new()
+	bnext.text = "▶"
+	MenuStyle.style_menu_button(bnext, 14, 30, 28)
+	bnext.pressed.connect(_on_brush_cycle.bind(1))
+	brush_row.add_child(bnext)
+
+	# Colour + size.
+	var col_row: HBoxContainer = HBoxContainer.new()
+	col_row.add_theme_constant_override("separation", 6)
+	col.add_child(col_row)
+	var clbl: Label = Label.new()
+	clbl.text = "Ink"
+	clbl.custom_minimum_size = Vector2(70, 0)
+	clbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	col_row.add_child(clbl)
+	_paint_swatch = ColorPickerButton.new()
+	_paint_swatch.custom_minimum_size = Vector2(56, 28)
+	_paint_swatch.color = Color.BLACK
+	_paint_swatch.color_changed.connect(_on_ink_color_changed)
+	col_row.add_child(_paint_swatch)
+	_paint_size = HSlider.new()
+	_paint_size.min_value = 0.005
+	_paint_size.max_value = 0.08
+	_paint_size.step = 0.005
+	_paint_size.value = 0.02
+	_paint_size.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_paint_size.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col_row.add_child(_paint_size)
+
+	# Symmetry cycler.
+	var sym_row: HBoxContainer = HBoxContainer.new()
+	sym_row.add_theme_constant_override("separation", 6)
+	col.add_child(sym_row)
+	var slbl: Label = Label.new()
+	slbl.text = "Symmetry"
+	slbl.custom_minimum_size = Vector2(70, 0)
+	slbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	sym_row.add_child(slbl)
+	var sym_btn: Button = Button.new()
+	MenuStyle.style_menu_button(sym_btn, 14, 0, 28)
+	sym_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sym_btn.pressed.connect(_on_symmetry_cycle)
+	sym_row.add_child(sym_btn)
+	_paint_sym_value = Label.new()
+	_paint_sym_value.add_theme_color_override("font_color", Color.WHITE)
+	sym_btn.add_child(_paint_sym_value)
+	_paint_sym_value.set_anchors_preset(Control.PRESET_CENTER)
+
+	# Undo / Clear.
+	var act_row: HBoxContainer = HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 6)
+	col.add_child(act_row)
+	var undo_btn: Button = Button.new()
+	undo_btn.text = "Undo Stroke"
+	MenuStyle.style_menu_button(undo_btn, 14, 0, 30)
+	undo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	undo_btn.pressed.connect(_on_tattoo_undo)
+	act_row.add_child(undo_btn)
+	var clear_btn: Button = Button.new()
+	clear_btn.text = "Clear"
+	MenuStyle.style_menu_button(clear_btn, 14, 0, 30)
+	clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clear_btn.pressed.connect(_on_tattoo_clear)
+	act_row.add_child(clear_btn)
+
+	var tip: Label = Label.new()
+	tip.text = "Turn Paint Mode on, then drag on the character to ink. Tattoos ride morphs and show in portraits."
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.add_theme_font_size_override("font_size", 13)
+	tip.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	col.add_child(tip)
+
+	_refresh_tattoo_ui()
+
+
+## The brushes the paint UI cycles through (id + label).
+const _PAINT_BRUSHES: Array[Dictionary] = [
+	{"id": &"pen", "name": "Pen"},
+	{"id": &"marker", "name": "Marker"},
+	{"id": &"spray", "name": "Spray"},
+	{"id": &"stamp", "name": "Stamp"},
+]
+var _paint_brush_index: int = 0
+var _paint_symmetry: int = 0  # TattooPainter.SymmetryAxis
+
+
+## Ensures the working TattooDesign exists (lazy — most characters have none).
+func _ensure_tattoo_design() -> void:
+	if _tattoo_design == null:
+		_tattoo_design = TattooDesign.new()
+
+
+## Ensures the painter exists and is bound to the CURRENT preview model + camera + working design (rebinds
+## after a preview rebuild). Returns false when there's no rigged preview to paint on.
+func _ensure_painter() -> bool:
+	if _preview_model == null or not is_instance_valid(_preview_model):
+		return false
+	_ensure_tattoo_design()
+	if _painter == null:
+		_painter = TattooPainter.new()
+		add_child(_painter)
+	_painter.begin_paint(_tattoo_design, _preview_model, _preview_camera)
+	_painter.brush = _PAINT_BRUSHES[_paint_brush_index]["id"]
+	_painter.color = _paint_swatch.color if _paint_swatch != null else Color.BLACK
+	_painter.size = _paint_size.value if _paint_size != null else 0.02
+	_painter.symmetry = _paint_symmetry
+	return true
+
+
+func _on_paint_mode_toggled(on: bool) -> void:
+	_paint_mode = on
+	if on:
+		_ensure_painter()
+	if _paint_toggle != null:
+		_paint_toggle.text = "Paint Mode: On" if on else "Paint Mode: Off"
+
+
+func _on_brush_cycle(dir: int) -> void:
+	_paint_brush_index = wrapi(_paint_brush_index + dir, 0, _PAINT_BRUSHES.size())
+	if _painter != null:
+		_painter.brush = _PAINT_BRUSHES[_paint_brush_index]["id"]
+	_refresh_tattoo_ui()
+
+
+func _on_ink_color_changed(_c: Color) -> void:
+	if _painter != null:
+		_painter.color = _paint_swatch.color
+
+
+func _on_symmetry_cycle() -> void:
+	_paint_symmetry = wrapi(_paint_symmetry + 1, 0, 3)  # OFF / AXIS_U / AXIS_V
+	if _painter != null:
+		_painter.symmetry = _paint_symmetry
+	_refresh_tattoo_ui()
+
+
+func _on_tattoo_undo() -> void:
+	if _painter != null:
+		_painter.undo()
+		_repaint_tattoo()
+
+
+func _on_tattoo_clear() -> void:
+	if _tattoo_design != null:
+		_tattoo_design.strokes.clear()
+		_repaint_tattoo()
+
+
+## Syncs the paint UI labels/state.
+func _refresh_tattoo_ui() -> void:
+	if _paint_brush_value != null:
+		_paint_brush_value.text = str(_PAINT_BRUSHES[_paint_brush_index]["name"])
+	if _paint_sym_value != null:
+		_paint_sym_value.text = ["Off", "Left/Right", "Top/Bottom"][_paint_symmetry]
+
+
+## Re-bakes the working design and re-composites it onto the preview skin (body + head). Cheap (cached),
+## called on stroke end / undo / clear — never per frame.
+func _repaint_tattoo() -> void:
+	if _preview_model == null or not is_instance_valid(_preview_model):
+		return
+	if _tattoo_design == null or _tattoo_design.is_empty():
+		HumanoidSkin.clear_tattoo(_preview_model)
+		return
+	var tex: ImageTexture = TattooBaker.bake(_tattoo_design, TattooBaker.NATIVE_RESOLUTION)
+	HumanoidSkin.apply_tattoo(_preview_model, tex)
 
 
 ## Clothing tab: every equipable gear piece grouped by body slot, each a toggle that shows the piece
@@ -873,6 +1093,7 @@ func _rebuild_preview() -> void:
 	_apply_preview_loadout()
 	_populate_animations()
 	_setup_head_look()
+	_repaint_tattoo()  # re-composite any painted tattoo onto the freshly-built preview skin.
 
 
 ## Re-applies the working cosmetics to the (already built) preview model — no rebuild, so cosmetic
@@ -1223,6 +1444,9 @@ func _cycle_id(list: Array[Dictionary], current: StringName, dir: int) -> String
 ## Mouse over the preview: the wheel nudges the continuous zoom target (eased to it in _process), and
 ## a left-drag turns the character's head to look around (eased back to level on release).
 func _on_preview_gui_input(event: InputEvent) -> void:
+	# Paint mode: left-drag inks the character (raycast → UV → stroke) instead of rotating the head.
+	if _paint_mode and _handle_paint_input(event):
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_target = clampf(_zoom_target + ZOOM_STEP, 0.0, 1.0)
@@ -1234,6 +1458,30 @@ func _on_preview_gui_input(event: InputEvent) -> void:
 		_look_offset.x = clampf(_look_offset.x + event.relative.x * LOOK_SENS, -LOOK_MAX, LOOK_MAX)
 		_look_offset.y = clampf(_look_offset.y - event.relative.y * LOOK_SENS, -LOOK_MAX, LOOK_MAX)
 		_apply_look()
+
+
+## Handles a paint gesture on the preview: left press starts a stroke, left drag extends it (resolving the
+## UV under the cursor), release commits + re-bakes. Returns true when it consumed the event (so the caller
+## skips the rotate/look path). Left button only — wheel-zoom still works in paint mode.
+func _handle_paint_input(event: InputEvent) -> bool:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if not _ensure_painter():
+				return false
+			_painting_stroke = true
+			_painter.begin_stroke()
+			_painter.extend_stroke(event.position)
+			return true
+		else:
+			if _painting_stroke:
+				_painter.end_stroke()
+				_painting_stroke = false
+				_repaint_tattoo()
+			return true
+	elif event is InputEventMouseMotion and _painting_stroke and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		_painter.extend_stroke(event.position)
+		return true
+	return false
 
 
 ## Parks the preview camera at the current (continuous) zoom: interpolates height + distance between

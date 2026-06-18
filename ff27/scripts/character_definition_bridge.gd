@@ -21,13 +21,16 @@ const SKIN_KEYS: Array[String] = [
 ]
 
 
-## Builds a CharacterDefinition from a (possibly raw) cosmetics dict. `id`/`display_name` identify it.
-static func from_cosmetics(id: StringName, display_name: String, cosmetics: Dictionary) -> CharacterDefinition:
+## Builds a CharacterDefinition from a (possibly raw) cosmetics dict. `id`/`display_name` identify it; an
+## optional `tattoo` design (character Phase 4) is carried straight onto def.tattoo so the canonical schema
+## holds the painted strokes.
+static func from_cosmetics(id: StringName, display_name: String, cosmetics: Dictionary, tattoo: TattooDesign = null) -> CharacterDefinition:
 	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
 
 	var def := CharacterDefinition.new()
 	def.id = id
 	def.display_name = display_name
+	def.tattoo = tattoo
 
 	# Body morphs: the gender macro + region + comp channels (skeletal keys are excluded — those are bones).
 	def.body = BodyShapeCompat.to_morph_set(_morph_subset(cos))

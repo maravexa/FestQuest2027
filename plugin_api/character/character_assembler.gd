@@ -45,6 +45,9 @@ static var _head_builder: Callable = Callable()
 ## True once a separate face_v1 head has been welded on (so the body's built-in head is hidden at the seam).
 var _head_welded: bool = false
 
+## The resolution the tattoo layer bakes at (paint-grade native by default; lower for a retro context).
+var _tattoo_resolution: int = TattooBaker.NATIVE_RESOLUTION
+
 ## The def + model this instance currently owns (so reapply_skin can target the live model).
 var _def: CharacterDefinition = null
 var _model_root: Node3D = null
@@ -121,8 +124,25 @@ func assemble(def: CharacterDefinition, parent: Node3D) -> Node3D:
 	#    all reshape from one weight set, in lockstep.
 	HumanoidBodyShape.attach(model_root, _build_shape(def))
 
+	# 6. Tattoo (Phase 4): bake the stroke list → texture and composite it onto the body + head skin (one
+	#    atlas spans the seam). In UV space, so it rides the morphs applied above.
+	_apply_tattoo(def)
+
 	character_assembled.emit(def.id)
 	return model_root
+
+
+## Sets the tattoo bake resolution (e.g. TattooBaker.RETRO_RESOLUTION for an in-VR retro context). Re-bakes
+## on the next apply.
+func set_tattoo_resolution(res: int) -> void:
+	_tattoo_resolution = maxi(8, res)
+
+
+## Re-bakes + re-applies the current def's tattoo to the live model (call after the design changes, e.g. from
+## the paint UI). No-op without a model.
+func repaint_tattoo() -> void:
+	if _model_root != null and is_instance_valid(_model_root):
+		_apply_tattoo(_def)
 
 
 ## Equips an OutfitItem onto the live model: registers it under each slot it occupies (evicting prior
@@ -177,6 +197,7 @@ func reapply_skin(new_skin: Dictionary) -> void:
 	if _cosmetics_applier.is_valid():
 		_cosmetics_applier.call(_model_root, _def.skin)
 	HumanoidBodyShape.attach(_model_root, _build_shape(_def))
+	_apply_tattoo(_def)  # cosmetics re-tint changed the skin override — re-composite the tattoo over it.
 	character_reassembled.emit(_def.id)
 
 
@@ -214,6 +235,18 @@ func _refresh_outfits() -> void:
 ## head is clipped at the neck seam), else NONE.
 func _base_hide() -> int:
 	return BodyRegion.HEAD if _head_welded else BodyRegion.NONE
+
+
+## Bakes the def's tattoo stroke list (if any, and it fits the current body) and composites it onto the skin;
+## clears the tattoo layer otherwise. The bake is cached by TattooBaker, so repeated calls are cheap.
+func _apply_tattoo(def: CharacterDefinition) -> void:
+	if def == null or _model_root == null:
+		return
+	if def.tattoo != null and not def.tattoo.is_empty() and def.tattoo.fits_current_body():
+		var tex: ImageTexture = TattooBaker.bake(def.tattoo, _tattoo_resolution)
+		HumanoidSkin.apply_tattoo(_model_root, tex)
+	else:
+		HumanoidSkin.clear_tattoo(_model_root)
 
 
 ## The deduped worn OutfitItems (preserves no particular order; HumanoidOutfit re-sorts by layer).

@@ -67,6 +67,15 @@ func render_portrait(portrait_inputs: Dictionary, size: Vector2i = DEFAULT_SIZE)
 	shape["morphs"] = face.resolved() if face != null else {}
 	HumanoidBodyShape.attach(_head_root, shape)
 
+	# Composite a FACE tattoo onto the head so it appears in the portrait (same shared UV atlas as the body,
+	# so a tattoo crossing the neck seam reads consistently here too). Baked at the portrait resolution.
+	var tattoo: TattooDesign = portrait_inputs.get("tattoo", null)
+	if tattoo != null and not tattoo.is_empty() and tattoo.fits_current_body():
+		var res: int = _viewport.size.y
+		HumanoidSkin.apply_tattoo(_head_root, TattooBaker.bake(tattoo, res))
+	else:
+		HumanoidSkin.clear_tattoo(_head_root)
+
 	_frame_camera()
 	# Render one frame on demand (no per-frame cost, no animation bleed), then hand back the texture.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
