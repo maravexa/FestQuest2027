@@ -498,15 +498,16 @@ Mod outfits are dropped cleanly on `disable_mod` / `unregister_mod` (`OutfitRegi
 
 ## 14. Body shape — the granular gender slider (`HumanoidBodyShape`)
 
-> **⚠️ SUPERSEDED by the morph-target migration (character Phase 0).** Surface shape — the gender
-> silhouette, weight, muscle, chest, hips, and all face shape — is now **morph targets**, not bone scaling.
-> `HumanoidBodyShape` keeps **only** height / limb **skeletal scale** on bones; the old
-> `body_shoulders` / `body_chest` / `body_hips` cosmetics keys route through `BodyShapeCompat`
-> (`plugin_api/character/`) to `MorphRegistry` channels and apply as **blendshape weights** (a clean no-op
-> on a mesh lacking those blendshapes), and they still **round-trip** losslessly. See
-> `docs/CHARACTER_SYSTEM.md` for the canonical standard. The text below describes the **interim** bone-
-> scaling approach for historical context; the `_REGIONS` table it references has been replaced by the
-> `_SKELETAL` (height/limb) table.
+> **⚠️ SUPERSEDED by the morph-target system (character Phase 0 froze it; Phase 1 made it real).** Surface
+> shape — the gender silhouette, weight, muscle, chest, hips, and all face shape — is now **morph targets**,
+> not bone scaling. `HumanoidBodyShape` keeps **only** height / limb **skeletal scale** on bones (the
+> normalized `body_height` / `body_limb` keys, 0.5 neutral). Body-shape cosmetics keys (`body_masc` /
+> `body_shoulders` / `body_chest` / `body_hips` / `body_weight` / `body_muscle` / …) route through
+> `BodyShapeCompat` to `MorphRegistry` channels (0–1, 0.5 neutral) and are **composed** by `MorphComposer`
+> into signed blendshape weights — the master gender sets region defaults, granular sliders offset on top,
+> weight/muscle compose additively. Old four-slider saves migrate as identity. See `docs/CHARACTER_SYSTEM.md`
+> §10. The text below describes the **interim bone-scaling** approach for historical context only; its
+> `_REGIONS` table is gone (replaced by the `_SKELETAL_NORM` height/limb table).
 
 The Character Creator's **Appearance → BUILD** section has a master **"Feminine ⟷ Masculine"** slider
 plus three granular sliders — **Shoulders / Chest / Hips** — each `[0, 1]` with **0.5 = neutral /

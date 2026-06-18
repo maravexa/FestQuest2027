@@ -67,14 +67,14 @@ func _check_bonemap() -> bool:
 	return bool(r["ok"])
 
 
-## The acceptance round-trip: legacy slider values → morph weights → back to slider values, lossless.
+## The acceptance round-trip: legacy slider values → channel values → back to slider values, lossless.
 func _check_compat_roundtrip() -> bool:
 	var ok: bool = true
 	var cases: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
 	for s: float in cases:
 		var cos: Dictionary = {"body_shoulders": s, "body_chest": s, "body_hips": s}
-		var weights: Dictionary = BodyShapeCompat.to_morph_weights(cos)
-		var back: Dictionary = BodyShapeCompat.to_cosmetics(weights)
+		var values: Dictionary = BodyShapeCompat.to_channel_values(cos)
+		var back: Dictionary = BodyShapeCompat.to_cosmetics(values)
 		for key: String in ["body_shoulders", "body_chest", "body_hips"]:
 			if not is_equal_approx(float(back[key]), s):
 				DebugLog.character("[CHARSTD] FAIL compat round-trip %s: %f -> %f" % [key, s, back[key]])

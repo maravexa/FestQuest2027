@@ -74,16 +74,44 @@ const SKIN_TONES: Array[Dictionary] = [
 	{"name": "Ebony",   "color": Color(0.28, 0.21, 0.17)},
 ]
 
-## Body-shape axes — the granular "gender slider". Each is a float in [0, 1] stored under its `key`;
-## 0 = feminine, 1 = masculine, BODY_NEUTRAL (0.5) = androgynous / base body unchanged. The values are
-## consumed by HumanoidBodyShape (shared/3d), which scales the matching bone poses; this catalogue only
-## stores/sanitises them. The "Feminine ⟷ Masculine" master slider in the Character Creator drives all
-## three together; the individual sliders fine-tune each region.
+## Body-shape axes — each a float in [0, 1] stored under its `key`, BODY_NEUTRAL (0.5) = neutral / base body
+## unchanged. As of character Phase 1 these route through BodyShapeCompat → MorphRegistry channels and are
+## COMPOSED into blendshape weights by MorphComposer (this catalogue only stores/sanitises the values).
+##
+## The master "Feminine ⟷ Masculine" slider drives BODY_MASTER_KEY (the gender macro); MorphComposer uses it
+## to set the GRANULAR region defaults, and the granular sliders below apply OFFSETS on top (0.5 = follow the
+## gender default). BODY_COMP_AXES (weight / muscle) compose independently. SKELETAL_AXES (height / limb) are
+## the retained BONE role — HumanoidBodyShape scales bones from them, not morphs.
 const BODY_NEUTRAL: float = 0.5
+
+## The master gender macro key (Feminine 0 ⟷ Masculine 1, 0.5 androgynous).
+const BODY_MASTER_KEY: String = "body_masc"
+
+## Granular region sliders (offsets on top of the gender default).
 const BODY_AXES: Array[Dictionary] = [
 	{"key": "body_shoulders", "region": &"shoulders", "name": "Shoulders"},
 	{"key": "body_chest",     "region": &"chest",     "name": "Chest"},
 	{"key": "body_hips",      "region": &"hips",      "name": "Hips"},
+]
+
+## Body-composition sliders (gender-independent, additive).
+const BODY_COMP_AXES: Array[Dictionary] = [
+	{"key": "body_weight", "name": "Weight"},
+	{"key": "body_muscle", "name": "Muscle"},
+]
+
+## Skeletal-scale sliders (bones, not morphs): height + a single limb-length axis.
+const SKELETAL_AXES: Array[Dictionary] = [
+	{"key": "body_height", "name": "Height"},
+	{"key": "body_limb",   "name": "Limb Length"},
+]
+
+## All body-shape keys that default to neutral and clamp to [0,1] (master + regions + comp + skeletal).
+const ALL_BODY_KEYS: Array[String] = [
+	"body_masc",
+	"body_shoulders", "body_chest", "body_hips",
+	"body_weight", "body_muscle",
+	"body_height", "body_limb",
 ]
 
 
@@ -94,9 +122,12 @@ const BODY_AXES: Array[Dictionary] = [
 ## Body shape defaults to NEUTRAL on both base bodies (the slider biases the authored silhouette, so
 ## "no change" is the natural starting point); the Heroine still defaults to long hair, the Hero buzzed.
 static func default_for(id: StringName) -> Dictionary:
+	var base: Dictionary = {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
 	if id == &"heroine":
-		return {"hair": &"long", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": "", "body_shoulders": BODY_NEUTRAL, "body_chest": BODY_NEUTRAL, "body_hips": BODY_NEUTRAL}
-	return {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": "", "body_shoulders": BODY_NEUTRAL, "body_chest": BODY_NEUTRAL, "body_hips": BODY_NEUTRAL}
+		base["hair"] = &"long"
+	for key: String in ALL_BODY_KEYS:
+		base[key] = BODY_NEUTRAL
+	return base
 
 
 ## Sanitises a (possibly disk-loaded) cosmetics dict: coerces ids to StringName, validates them
@@ -104,7 +135,7 @@ static func default_for(id: StringName) -> Dictionary:
 ## override (to "#rrggbb" or "" when absent/invalid). Body-shape axes default to NEUTRAL and clamp into
 ## [0, 1] (so older saves with no body keys read as androgynous). Always returns all keys.
 static func normalize(cos: Dictionary) -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"hair": _valid_id(HAIR, cos.get("hair", &"short"), &"none"),
 		"hair_color": clampi(int(cos.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
 		"hair_color_hex": _valid_hex(cos.get("hair_color_hex", "")),
@@ -113,10 +144,12 @@ static func normalize(cos: Dictionary) -> Dictionary:
 		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
 		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
 		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
-		"body_shoulders": clampf(float(cos.get("body_shoulders", BODY_NEUTRAL)), 0.0, 1.0),
-		"body_chest": clampf(float(cos.get("body_chest", BODY_NEUTRAL)), 0.0, 1.0),
-		"body_hips": clampf(float(cos.get("body_hips", BODY_NEUTRAL)), 0.0, 1.0),
 	}
+	# All body-shape keys (master / regions / comp / skeletal): default neutral, clamp to [0,1]. Older saves
+	# with only body_shoulders/chest/hips read the rest as neutral, so they migrate untouched.
+	for key: String in ALL_BODY_KEYS:
+		out[key] = clampf(float(cos.get(key, BODY_NEUTRAL)), 0.0, 1.0)
+	return out
 
 
 ## The resource path to a hairstyle's mesh, or "" for the bald / unknown entry.

@@ -21,12 +21,17 @@
 class_name CharacterDefinition
 extends Resource
 
-const SCHEMA_VERSION: int = 1
+const SCHEMA_VERSION: int = 2
 
-## Skeletal-scale keys (the `skeletal` dict). Each is a multiplier; 1.0 = body_v1 authored scale. These
-## drive BONES only — height scales the whole rig, the limb keys scale along the limb's length.
-const SKELETAL_KEYS: Array[StringName] = [&"height", &"arm_length", &"leg_length"]
-const SKELETAL_DEFAULT: float = 1.0
+## Skeletal-scale keys (the `skeletal` dict — STRING keys, matching the .tres + cosmetics serialisation).
+## Phase 1 stores NORMALIZED values (0–1, 0.5 = neutral) to match the morph-channel convention, under
+## `body_height` / `body_limb`. These drive BONES only — height scales the whole rig, limb scales arms+legs.
+## HumanoidBodyShape converts them to pose-scale multipliers. The Phase-0 multiplier keys
+## (`height`/`arm_length`/`leg_length`, 1.0 neutral) are still read for back-compat.
+const SKELETAL_KEYS: Array[String] = ["body_height", "body_limb"]
+const SKELETAL_DEFAULT: float = 0.5
+## Legacy Phase-0 multiplier keys (1.0 neutral), migrated to the normalized keys on load.
+const LEGACY_SKELETAL_KEYS: Array[String] = ["height", "arm_length", "leg_length"]
 
 @export var schema_version: int = SCHEMA_VERSION
 
@@ -74,9 +79,24 @@ func face_morphs() -> MorphSet:
 	return face if face != null else MorphSet.new()
 
 
-## A skeletal-scale multiplier (defaults to 1.0 / clamped to a sane positive range).
-func skeletal_scale(key: StringName) -> float:
-	return clampf(float(skeletal.get(key, SKELETAL_DEFAULT)), 0.5, 2.0)
+## A NORMALIZED skeletal value (0–1, 0.5 = neutral) for a Phase-1 key (`body_height` / `body_limb`),
+## defaulting to neutral. The creator UI reads/writes these directly.
+func skeletal_norm(key: String) -> float:
+	return clampf(float(skeletal.get(key, SKELETAL_DEFAULT)), 0.0, 1.0)
+
+
+## The skeletal sub-dict the assembler hands to HumanoidBodyShape: the normalized keys verbatim (it
+## converts them to multipliers). Returns only the present keys so absent ones stay at neutral.
+func skeletal_shape() -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in SKELETAL_KEYS:
+		if skeletal.has(key):
+			out[key] = skeletal_norm(key)
+	# Pass through any legacy multiplier keys untouched (HumanoidBodyShape still understands them).
+	for key: String in LEGACY_SKELETAL_KEYS:
+		if skeletal.has(key):
+			out[key] = float(skeletal[key])
+	return out
 
 
 ## The (face, skin) pair sufficient to reconstruct a portrait — the PORTRAIT INVARIANT made executable.
@@ -93,12 +113,32 @@ func targets_current_standard() -> bool:
 	)
 
 
-## Migration stub. Returns the upgraded top-level data Dictionary; nested MorphSet/TattooDesign payloads
-## are migrated by their own migrate() during a full load. Phase 0 is identity; later phases branch here.
+## Migration. Returns the upgraded top-level data Dictionary; nested MorphSet/TattooDesign payloads are
+## migrated by their own migrate() during a full load.
+##   v1 → v2: skeletal stored MULTIPLIERS (height/arm_length/leg_length, 1.0 neutral); v2 stores NORMALIZED
+##            values (body_height/body_limb, 0.5 neutral). Convert mult → normalized (inverse of
+##            HumanoidBodyShape._norm_to_mult, ±15% range), folding arm+leg into the single limb axis.
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
-	match from_version:
-		SCHEMA_VERSION:
-			return data.duplicate(true)
-		_:
-			push_warning("CharacterDefinition.migrate: unknown from_version %d; passing data through." % from_version)
-			return data.duplicate(true)
+	var out: Dictionary = data.duplicate(true)
+	if from_version < 2:
+		out["skeletal"] = _migrate_skeletal_v1_to_v2(out.get("skeletal", {}))
+	out["schema_version"] = SCHEMA_VERSION
+	return out
+
+
+## v1 multiplier skeletal dict → v2 normalized dict. Unknown/absent → neutral (0.5). Arm+leg average into
+## the single `body_limb` axis. Multipliers outside the ±15% normalized range clamp (logged by the caller).
+static func _migrate_skeletal_v1_to_v2(old: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	if old.has("height"):
+		out["body_height"] = _mult_to_norm(float(old["height"]))
+	var arm: float = float(old.get("arm_length", 1.0))
+	var leg: float = float(old.get("leg_length", 1.0))
+	if old.has("arm_length") or old.has("leg_length"):
+		out["body_limb"] = _mult_to_norm((arm + leg) * 0.5)
+	return out
+
+
+## Bone-scale multiplier (1.0 neutral) → normalized value (0–1, 0.5 neutral), ±15% range, clamped.
+static func _mult_to_norm(mult: float) -> float:
+	return clampf(0.5 + (mult - 1.0) / (2.0 * 0.15), 0.0, 1.0)

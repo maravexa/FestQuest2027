@@ -35,8 +35,10 @@ channels, and the old keys still **round-trip** losslessly.
 | File | Role |
 |------|------|
 | `character_standard.gd` | `CharacterStandard` — frozen versions, the 56-bone `skeleton_v1` list, the body_v1 UV assumption. |
-| `morph_registry.gd` | `MorphRegistry` — additive-only `body.*` / `face.*` channels (id → blendshape). |
+| `morph_registry.gd` | `MorphRegistry` — additive-only `body.*` / `face.*` channels (id → blendshape), 0–1/0.5. |
+| `morph_composer.gd` | `MorphComposer` — pure, order-independent channel values → signed blendshape weights. |
 | `slot_registry.gd` | `SlotRegistry` — equipment slots, layer order, per-slot hide masks. |
+| `body_region_map.gd` | `BodyRegionMap` — decodes body_v1's per-vertex region tags (Phase-2 hide-mask prep). |
 | `registry_validation.gd` | `validate_registries()` — additive-only guard vs `snapshots/`. |
 | `character_bone_map.gd` | `CharacterBoneMap` + `validate_bonemap()` — MakeHuman → profile, walks every bone. |
 | `character_definition.gd` | `CharacterDefinition` — body / face / skin / tattoo / equipment; portrait = face + skin. |
@@ -51,10 +53,20 @@ channels, and the old keys still **round-trip** losslessly.
 | `i_tattoo_painter.gd` | **Phase 4 stub** — tattoo paint + bake seam. |
 | `demo/` | Phase-0 acceptance demo (`.tscn` + `.gd` + `.tres`). |
 
+## Body asset
+
+The sculpted `body_v1.glb` is produced by `tools/blender/export_body_v1.py` (Blender 4.2 LTS + MPFB2):
+shape keys named to the `MorphRegistry` blend_shape fields, the paint-grade UV preserved, the profile-
+mappable game rig, and per-vertex body-region tags. No Blender in CI/dev — run it on a workstation and
+commit the glb. `--print-contract` lists the blendshape names to diff against the registry.
+
 ## Validate
 
 Headless: `godot --headless -s res://tools/character_standard_check.gd` (exit 0 = pass). Runs
 `validate_registries()`, `validate_bonemap()`, the profile cross-check, and the compat round-trip.
+`godot --headless -s res://tools/character_phase1_test.gd` runs the morph-composition unit tests
+(order-independence, master/granular/comp rules, clamping), the cosmetics↔CharacterDefinition round-trip,
+and the v1→v2 skeletal migration.
 
 Visual: open `plugin_api/character/demo/character_phase0_demo.tscn` — assembles the demo character, applies a
 `body.*` + a `face.*` morph, and switches `native`/`retro` at runtime (keys `1` / `2`, `M` for PSX geometry).

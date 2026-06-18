@@ -596,18 +596,28 @@ func _build_appearance_content() -> Control:
 	_color_refs["skin"] = _add_color_axis(col, "Skin", "skin")
 
 	col.add_child(_subheading("BUILD"))
-	# Master slider: drags all three regions together (whole-body feminine ⟷ masculine).
-	_body_master = _add_body_slider(col, "Feminine ⟷ Masculine", "")
-	# Granular per-region sliders (shoulders / chest / hips).
+	# Master gender macro: MorphComposer uses it to set the granular region DEFAULTS (it reshapes the body
+	# live), while the per-region sliders below offset on top. It no longer overwrites the region sliders.
+	_body_master = _add_body_slider(col, "Feminine ⟷ Masculine", CosmeticsCatalog.BODY_MASTER_KEY)
+	_body_refs[CosmeticsCatalog.BODY_MASTER_KEY] = _body_master
+	# Granular per-region offset sliders (shoulders / chest / hips); 0.5 = follow the gender default.
 	for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
+		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
+	# Body-composition sliders (weight / muscle); independent of gender.
+	for axis: Dictionary in CosmeticsCatalog.BODY_COMP_AXES:
 		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
 
 	var build_hint: Label = Label.new()
-	build_hint.text = "Middle = androgynous. Reshapes proportions on the current body; worn clothing follows."
+	build_hint.text = "Middle = neutral. Master sets the gendered default; per-region sliders fine-tune. Worn clothing follows."
 	build_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	build_hint.add_theme_font_size_override("font_size", 13)
 	build_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
 	col.add_child(build_hint)
+
+	# Skeletal scale (bones, not morphs): height + a single limb-length axis.
+	col.add_child(_subheading("PROPORTIONS"))
+	for axis: Dictionary in CosmeticsCatalog.SKELETAL_AXES:
+		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
 
 	var hint: Label = Label.new()
 	hint.text = "◀ ▶ steps presets · the swatch opens a colour picker with a hex field."
@@ -1024,20 +1034,6 @@ func _refresh_body_sliders() -> void:
 	for key: Variant in _body_refs:
 		(_body_refs[key] as HSlider).value = float(_working.get(str(key), CosmeticsCatalog.BODY_NEUTRAL))
 	_syncing = false
-	_sync_body_master()
-
-
-## Sets the master slider to the average of the three region values (so it reads sensibly after the
-## per-region sliders are tweaked independently). Guarded so it doesn't re-trigger the handler.
-func _sync_body_master() -> void:
-	if _body_master == null:
-		return
-	var sum: float = 0.0
-	for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
-		sum += float(_working.get(str(axis["key"]), CosmeticsCatalog.BODY_NEUTRAL))
-	_syncing = true
-	_body_master.value = sum / float(CosmeticsCatalog.BODY_AXES.size())
-	_syncing = false
 
 
 ## Updates one colour axis's value label, swatch and hex mirror to the working cosmetics. The swatch
@@ -1148,18 +1144,11 @@ func _on_color_picked(color: Color, axis: String) -> void:
 ## sliders) together. A per-region slider updates just its value and re-derives the master display.
 ## Either way the working cosmetics change and the preview body reshapes live. Ignored while syncing.
 func _on_body_slider(value: float, key: String) -> void:
-	if _syncing:
+	if _syncing or key == "":
 		return
-	if key == "":
-		for axis: Dictionary in CosmeticsCatalog.BODY_AXES:
-			_working[str(axis["key"])] = value
-		_syncing = true
-		for k: Variant in _body_refs:
-			(_body_refs[k] as HSlider).value = value
-		_syncing = false
-	else:
-		_working[key] = value
-		_sync_body_master()
+	# Every BUILD/PROPORTIONS slider drives exactly its own cosmetics key now (the master is just the gender
+	# macro — MorphComposer reshapes the regions from it, so dragging it does not move the region sliders).
+	_working[key] = value
 	_apply_preview_body()
 
 

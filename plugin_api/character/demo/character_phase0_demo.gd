@@ -1,14 +1,15 @@
-## character_phase0_demo.gd — the Phase-0 acceptance demo.
+## character_phase0_demo.gd — the character-system acceptance demo (Phase 0 render path + Phase 1 morphs).
 ##
-## Loads a CharacterDefinition .tres, assembles a body_v1 character through CharacterAssembler, applies its
-## body.* and face.* morphs (real blendshape deltas on the demo body), and renders it through BOTH
-## RenderProfiles — "native" and "retro" — switchable at runtime (buttons + the 1/2/M keys).
+## Loads a CharacterDefinition .tres, assembles a body_v1 character through CharacterAssembler, COMPOSES its
+## body.* (master gender + region + comp) and face.* morphs via MorphComposer into blendshape weights, applies
+## the normalized skeletal scale, and renders it through BOTH RenderProfiles — "native" and "retro" —
+## switchable at runtime (buttons + the 1/2/M keys).
 ##
-## Because Phase 0 doesn't ship the sculpted MakeHuman body_v1 export yet, the demo registers its OWN body
-## builder with the assembler: a skinned single-bone box carrying the exact blendshapes the MorphRegistry
-## names ("weight", "shoulder_width", "nose_length"). That proves the whole pipeline — def → assemble →
-## morphs → render path — end to end with no external asset. The real body_v1 drops in later at
-## CharacterStandard.BODY_V1_SCENE and the demo body builder is no longer needed.
+## Because the sculpted MakeHuman body_v1 export isn't shipped in-repo yet, the demo registers its OWN body
+## builder with the assembler: a skinned single-bone box carrying a few blendshapes named per the
+## MorphRegistry ("weight", "shoulder_width", "nose_length"). That proves the whole pipeline — def →
+## assemble → compose → render path — end to end with no external asset (blendshapes the box lacks no-op
+## cleanly). The real body_v1 drops in later at CharacterStandard.BODY_V1_SCENE.
 ##
 ## Attach to a Control (see character_phase0_demo.tscn). Run from the editor, or as the main scene.
 extends Control

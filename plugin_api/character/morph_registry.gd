@@ -12,44 +12,52 @@
 ## resolves a MorphSet's weights to blendshape indices by this name; an absent blendshape (e.g. the Phase-0
 ## placeholder body) is a graceful no-op, so the registry can ship ahead of the sculpted morphs.
 ##
-## Value domain: each channel declares [min_value, max_value] with a default. Bidirectional channels (a
-## fem⟷masc axis) use [-1, 1] centred on 0; unidirectional channels (weight, a single sculpt direction)
-## use [0, 1]. A blendshape weight is clamped into this range by CharacterAssembler.
+## Value domain (Phase 1 convention): every channel value is **0–1 with 0.5 = neutral / base body
+## untouched**, matching the interim slider convention so old saves migrate cleanly (identity). The signed
+## blendshape WEIGHT actually applied to the mesh ([-1,1], 0 = base) is computed by MorphComposer — channels
+## store intent (0..1), MorphComposer turns intent into blendshape weights. A channel's `default` is its
+## neutral 0.5; `min_value`/`max_value` are the stored-value bounds (0..1).
+##
+## Master vs region: `body.gender` is the master Feminine(0) ⟷ Masculine(1) macro (0.5 = androgynous). It
+## does NOT map 1:1 to one blendshape — MorphComposer uses it to bias the region channel defaults AND drives
+## a holistic `gender` blendshape (authored region-exclusive). The region channels (`body.shoulder_width`,
+## `body.chest`, `body.hips`, …) are offsets layered on top. See MorphComposer for the exact rules.
 class_name MorphRegistry
 
 ## A morph channel descriptor. `id` is the stable namespaced key; keep it forever.
 ##   id          : StringName  — "body.*" or "face.*", additive-only, never renamed/removed.
 ##   blend_shape : String      — the blendshape name on the body_v1 mesh this drives.
 ##   display_name: String      — UI label, free to edit.
-##   min_value   : float       — domain floor.
-##   max_value   : float       — domain ceiling.
-##   default     : float       — neutral resting value (must be within [min, max]).
+##   min_value   : float       — stored-value floor (0.0 under the 0–1 convention).
+##   max_value   : float       — stored-value ceiling (1.0 under the 0–1 convention).
+##   default     : float       — neutral resting value (0.5 = base body untouched).
 ##   deprecated  : bool        — hidden from new UIs but still applied for back-compat.
 const ENTRIES: Array[Dictionary] = [
-	# ── body.* — surface silhouette (NOT skeletal scale; height/limb are bones) ──────────────────────
-	{"id": &"body.gender", "blend_shape": "gender", "display_name": "Feminine ⟷ Masculine", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.shoulder_width", "blend_shape": "shoulder_width", "display_name": "Shoulder Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.chest", "blend_shape": "chest", "display_name": "Chest", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.bust", "blend_shape": "bust", "display_name": "Bust", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.hips", "blend_shape": "hips", "display_name": "Hip Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.waist", "blend_shape": "waist", "display_name": "Waist", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.weight", "blend_shape": "weight", "display_name": "Weight", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.muscle", "blend_shape": "muscle", "display_name": "Muscle", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"body.belly", "blend_shape": "belly", "display_name": "Belly", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
+	# ── body.* — surface silhouette (NOT skeletal scale; height/limb are bones). 0–1, 0.5 = neutral. ──
+	{"id": &"body.gender", "blend_shape": "gender", "display_name": "Feminine ⟷ Masculine", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.shoulder_width", "blend_shape": "shoulder_width", "display_name": "Shoulder Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.chest", "blend_shape": "chest", "display_name": "Chest", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.bust", "blend_shape": "bust", "display_name": "Bust", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.hips", "blend_shape": "hips", "display_name": "Hip Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.waist", "blend_shape": "waist", "display_name": "Waist", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.weight", "blend_shape": "weight", "display_name": "Weight", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.muscle", "blend_shape": "muscle", "display_name": "Muscle", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.belly", "blend_shape": "belly", "display_name": "Belly", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 
 	# ── face.* — head/face shape. A portrait is reconstructible from face.* + skin alone (see
-	#    CharacterDefinition), so NO face channel may depend on a body.* channel. ──────────────────────
-	{"id": &"face.brow_height", "blend_shape": "brow_height", "display_name": "Brow Height", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.brow_width", "blend_shape": "brow_width", "display_name": "Brow Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.eye_size", "blend_shape": "eye_size", "display_name": "Eye Size", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.eye_spacing", "blend_shape": "eye_spacing", "display_name": "Eye Spacing", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.cheek_fullness", "blend_shape": "cheek_fullness", "display_name": "Cheek Fullness", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.nose_length", "blend_shape": "nose_length", "display_name": "Nose Length", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.nose_width", "blend_shape": "nose_width", "display_name": "Nose Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.jaw_width", "blend_shape": "jaw_width", "display_name": "Jaw Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.chin_length", "blend_shape": "chin_length", "display_name": "Chin Length", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.mouth_width", "blend_shape": "mouth_width", "display_name": "Mouth Width", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
-	{"id": &"face.lip_fullness", "blend_shape": "lip_fullness", "display_name": "Lip Fullness", "min_value": -1.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
+	#    CharacterDefinition), so NO face channel may depend on a body.* channel. Registered now; the head
+	#    stays part of the single body mesh this phase (no separate face mesh yet). 0–1, 0.5 = neutral. ──
+	{"id": &"face.brow_height", "blend_shape": "brow_height", "display_name": "Brow Height", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.brow_width", "blend_shape": "brow_width", "display_name": "Brow Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.eye_size", "blend_shape": "eye_size", "display_name": "Eye Size", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.eye_spacing", "blend_shape": "eye_spacing", "display_name": "Eye Spacing", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.cheek_fullness", "blend_shape": "cheek_fullness", "display_name": "Cheek Fullness", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.nose_length", "blend_shape": "nose_length", "display_name": "Nose Length", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.nose_width", "blend_shape": "nose_width", "display_name": "Nose Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.jaw_width", "blend_shape": "jaw_width", "display_name": "Jaw Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.chin_length", "blend_shape": "chin_length", "display_name": "Chin Length", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.mouth_width", "blend_shape": "mouth_width", "display_name": "Mouth Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.lip_fullness", "blend_shape": "lip_fullness", "display_name": "Lip Fullness", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 ]
 
 ## Allowed namespaces. A channel id MUST begin with one of these followed by a dot.

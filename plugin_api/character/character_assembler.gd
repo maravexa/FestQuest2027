@@ -105,15 +105,14 @@ func resolved_morphs() -> Dictionary:
 
 # ── Internal ──────────────────────────────────────────────────────────────────────────────────────────
 
-## The shape dict HumanoidBodyShape consumes for a def: the skin/cosmetics keys (so the compat shim sees the
-## legacy body_* sliders) PLUS an explicit "morphs" sub-dict (the resolved body+face channels) PLUS the
-## height/limb skeletal multipliers. The explicit morphs take precedence over the legacy keys for any
-## overlapping channel, so an authored MorphSet wins over a stale slider.
+## The shape dict HumanoidBodyShape consumes for a def: the skin/cosmetics keys (so the compat layer sees any
+## legacy body_* sliders) PLUS an explicit "morphs" sub-dict (the resolved body+face channel VALUES, 0–1)
+## PLUS the normalized skeletal keys (body_height / body_limb). The explicit morphs take precedence over the
+## legacy cosmetics keys for any overlapping channel, so an authored MorphSet wins over a stale slider.
 func _build_shape(def: CharacterDefinition) -> Dictionary:
 	var shape: Dictionary = def.skin.duplicate(true)
 	shape["morphs"] = _merge_morphs(def)
-	for key: StringName in CharacterDefinition.SKELETAL_KEYS:
-		shape[String(key)] = def.skeletal_scale(key)
+	shape.merge(def.skeletal_shape(), true)
 	return shape
 
 

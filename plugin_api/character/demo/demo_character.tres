@@ -7,33 +7,33 @@
 script = ExtResource("2")
 schema_version = 1
 weights = {
-&"body.weight": 0.6,
-&"body.shoulder_width": 0.35
+&"body.gender": 0.8,
+&"body.shoulder_width": 0.7,
+&"body.weight": 0.7,
+&"body.muscle": 0.65
 }
 
 [sub_resource type="Resource" id="MorphSet_face"]
 script = ExtResource("2")
 schema_version = 1
 weights = {
-&"face.nose_length": 0.5
+&"face.nose_length": 0.85
 }
 
 [resource]
 script = ExtResource("1")
-schema_version = 1
-id = &"demo_phase0"
-display_name = "Phase 0 Demo Character"
+schema_version = 2
+id = &"demo_phase1"
+display_name = "Phase 1 Demo Character"
 skeleton_version = &"skeleton_v1"
 body_version = &"body_v1"
 body = SubResource("MorphSet_body")
 skeletal = {
-"height": 1.05
+"body_height": 0.7,
+"body_limb": 0.6
 }
 face = SubResource("MorphSet_face")
 skin = {
-"body_chest": 0.65,
-"body_hips": 0.6,
-"body_shoulders": 0.7,
 "hair": &"short",
 "hair_color": 0,
 "skin": 0

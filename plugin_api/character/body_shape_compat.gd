@@ -1,70 +1,66 @@
-## BodyShapeCompat — the migration shim from the INTERIM bone-scaling "gender slider" onto the morph-target
-## body system. It is the single place that translates the legacy cosmetics keys
-## (`body_shoulders` / `body_chest` / `body_hips`, each a [0,1] slider with 0.5 = neutral) to and from the
-## additive-only morph-channel ids in MorphRegistry.
+## BodyShapeCompat — the bridge between the legacy cosmetics-dict body keys and the MorphRegistry channel
+## ids. It is the single place that maps `body_*` cosmetics keys to/from morph channels.
 ##
-## Why a shim and not a rename: the legacy keys must keep ROUND-TRIPPING (they are already in player saves
-## and mod JSON), so we never delete them — we re-INTERPRET them. The old bone-scaling of shoulders/chest/
-## hips is gone (those surfaces are morphs now); bones are reduced to height/limb skeletal scale only
-## (see HumanoidBodyShape). This shim is what lets the existing slider UI and saves drive the new morphs
-## with zero data loss.
+## Phase 1 unifies the convention: BOTH the cosmetics keys and the morph channels are now **0–1 with 0.5 =
+## neutral**, so the mapping is an IDENTITY on the value (only the KEY name changes). This is what makes old
+## four-slider saves migrate cleanly — `body_shoulders = 0.7` becomes `body.shoulder_width = 0.7`, no
+## rescaling, no data loss. (Phase 0 mapped slider 0–1 onto a signed [-1,1] weight; that signed step now
+## lives in MorphComposer, which converts channel VALUES into blendshape WEIGHTS. The compat layer no longer
+## does any rescaling.)
 ##
-## Domain mapping: legacy slider s∈[0,1] (0.5 neutral) ⇄ morph weight w∈[-1,1] (0 neutral):
-##     w = (s - 0.5) * 2.0          s = w * 0.5 + 0.5
-## so 0.5⇄0, 0⇄-1, 1⇄+1 — exact and invertible, which is what makes the round-trip lossless.
+## The old keys are NOT deleted — they keep round-tripping. New BUILD-tab channels (the master gender macro,
+## weight, muscle) get their own cosmetics keys here too, so the existing cosmetics-dict pipeline drives the
+## full morph set without a schema change.
 class_name BodyShapeCompat
 
-## Legacy cosmetics key (String, as stored in the cosmetics dict) -> MorphRegistry channel id. Frozen:
-## these three keys are the entire interim body-shape surface, and each maps to one morph channel.
+## Legacy/extended cosmetics key (String) -> MorphRegistry channel id. Additive: the first three are the
+## frozen interim keys; the rest were added in Phase 1 so the cosmetics dict can carry the whole BUILD tab.
 const KEY_TO_CHANNEL: Dictionary = {
 	"body_shoulders": &"body.shoulder_width",
 	"body_chest": &"body.chest",
 	"body_hips": &"body.hips",
+	"body_masc": &"body.gender",
+	"body_weight": &"body.weight",
+	"body_muscle": &"body.muscle",
+	"body_waist": &"body.waist",
+	"body_bust": &"body.bust",
+	"body_belly": &"body.belly",
 }
 
-## The legacy neutral slider value (mirrors CosmeticsCatalog.BODY_NEUTRAL — duplicated here so this shim
-## stays autoload/catalogue-free, like the other shared/3d-adjacent helpers).
-const LEGACY_NEUTRAL: float = 0.5
+## The neutral value shared by both conventions (0.5).
+const NEUTRAL: float = 0.5
 
 
-## A legacy slider value [0,1] → morph weight [-1,1].
-static func slider_to_weight(s: float) -> float:
-	return (clampf(s, 0.0, 1.0) - LEGACY_NEUTRAL) * 2.0
-
-
-## A morph weight [-1,1] → legacy slider value [0,1] (the inverse — used for round-trip read-back).
-static func weight_to_slider(w: float) -> float:
-	return clampf(w, -1.0, 1.0) * 0.5 + LEGACY_NEUTRAL
-
-
-## Translates a (possibly legacy) cosmetics dict's body_* keys into morph weights:
-##   { MorphRegistry-id (StringName) : weight (float, clamped to the channel domain) }
-## Missing keys default to neutral. This is what HumanoidBodyShape applies as blendshape weights.
-static func to_morph_weights(cosmetics: Dictionary) -> Dictionary:
+## Translates a cosmetics dict's body_* keys into morph CHANNEL VALUES (0–1, identity):
+##   { MorphRegistry-id (StringName) : value (float, clamped to the channel domain) }
+## Missing keys default to neutral. This is what feeds MorphComposer (which then derives blendshape weights).
+static func to_channel_values(cosmetics: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for key: String in KEY_TO_CHANNEL:
+		if not cosmetics.has(key):
+			continue
 		var channel: StringName = KEY_TO_CHANNEL[key]
-		var s: float = float(cosmetics.get(key, LEGACY_NEUTRAL))
-		out[channel] = MorphRegistry.clamp_value(channel, slider_to_weight(s))
+		out[channel] = MorphRegistry.clamp_value(channel, float(cosmetics[key]))
 	return out
 
 
-## The same translation as a MorphSet (for feeding CharacterDefinition.body / the assembler).
+## The inverse: morph channel values → the legacy/extended body_* cosmetics keys (identity), so a value set
+## on the new path reads back through the cosmetics dict WITHOUT loss. This is the round-trip the acceptance
+## criteria check (set sliders → assemble → read back).
+static func to_cosmetics(channel_values: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in KEY_TO_CHANNEL:
+		var channel: StringName = KEY_TO_CHANNEL[key]
+		if not channel_values.has(channel):
+			continue
+		out[key] = MorphRegistry.clamp_value(channel, float(channel_values[channel]))
+	return out
+
+
+## A MorphSet built from a cosmetics dict's body_* keys (for feeding CharacterDefinition.body).
 static func to_morph_set(cosmetics: Dictionary) -> MorphSet:
 	var ms := MorphSet.new()
-	var weights: Dictionary = to_morph_weights(cosmetics)
-	for channel: Variant in weights:
-		ms.set_weight(StringName(str(channel)), float(weights[channel]))
+	var values: Dictionary = to_channel_values(cosmetics)
+	for channel: Variant in values:
+		ms.set_weight(StringName(str(channel)), float(values[channel]))
 	return ms
-
-
-## The inverse: morph weights → the legacy body_* cosmetics keys, so a value set on the new path reads
-## back through the old keys WITHOUT loss. Only the three legacy-backed keys are produced. This is the
-## round-trip the acceptance criteria check (set sliders → assemble → read back).
-static func to_cosmetics(weights: Dictionary) -> Dictionary:
-	var out: Dictionary = {}
-	for key: String in KEY_TO_CHANNEL:
-		var channel: StringName = KEY_TO_CHANNEL[key]
-		var w: float = float(weights.get(channel, 0.0))
-		out[key] = weight_to_slider(w)
-	return out

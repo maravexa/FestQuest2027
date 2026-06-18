@@ -5,9 +5,10 @@ binds to. It lives in the stable `plugin_api/character/` interface directory (ad
 deprecate-don't-delete) so it can be a hard contract that the Character Creator, the avatar pipeline, mods,
 and the three combat engines all depend on without depending on each other.
 
-This doc covers **Phase 0**: freezing the standard and the data scaffolding. The full creator, clothing
-auto-fit, the face/portrait split, and tattoo painting are **later phases**, present now only as
-clearly-marked interface stubs (`plugin_api/character/i_*.gd`).
+**Phase 0** froze the standard + data scaffolding; **Phase 1** (§10) makes the body shape *real* — the
+morph channel set, the composition logic, the Blender export, the skeletal scale, and the creator BUILD
+tab. Clothing auto-fit, the face/portrait split, and tattoo painting remain **later phases**, present only
+as interface stubs (`plugin_api/character/i_*.gd`).
 
 > **Diegetic fidelity gap.** The player avatar is high-fidelity (MakeHuman-derived); the world and the
 > "in-VR-game" assets are low-poly. This gap is intentional and is realised as a **render path**
@@ -126,3 +127,67 @@ This is **orthogonal** to Godot's automatic mesh LOD — keep LOD enabled for pe
 
 `i_clothing_autofit.gd` (Phase 2), `i_face_portrait.gd` (Phase 3), `i_tattoo_painter.gd` (Phase 4) are
 frozen seams with no implementation — the TODO markers name what each will do and what it binds to.
+
+## 10. Phase 1 — base body + morph channels (the shape made real)
+
+### Normalization convention (unified)
+Every body-shape **channel value** is now **0–1 with 0.5 = neutral**, matching the interim slider
+convention so old four-slider saves migrate as IDENTITY (no rescaling). This is what the UI sliders and
+`MorphSet` store. The signed **blendshape weight** actually applied to the mesh ([-1,1], 0 = base) is
+derived by `MorphComposer`. `BodyShapeCompat` is therefore an identity key-rename now (`body_shoulders` →
+`body.shoulder_width`), and the Phase-0 signed `[-1,1]` step moved into the composer. `MorphRegistry`
+channel domains were updated to `[0,1]/0.5` (ids + blend_shape names unchanged → the snapshot guard is
+unaffected; the additive-only invariant holds).
+
+### The morph channels (`MorphRegistry`)
+- **`body.gender`** — the master Feminine(0) ⟷ Masculine(1) macro (0.5 androgynous). This is the channel
+  the prompt calls *body.masc*; it kept its Phase-0 id per the additive-only invariant.
+- Granular regions — **`body.shoulder_width`** (prompt *body.shoulders*), **`body.chest`**, **`body.hips`**,
+  plus `body.waist`, `body.bust`.
+- Composition — **`body.weight`**, **`body.muscle`**, plus `body.belly`.
+- `face.*` registered (head shape) but not wired to a separate mesh this phase — the head stays part of the
+  single body mesh.
+
+### Composition rules (`MorphComposer`, pure + order-independent)
+With `signed(v) = (v-0.5)*2`:
+1. master `g = signed(body.gender)`.
+2. region blendshape `w[r] = clamp(GENDER_BIAS[r]*g + signed(channel[r]), -1, 1)` — the **master sets the
+   region default**, the granular channel is an **offset** on top (0.5 → no offset).
+3. composition channel `w[c] = clamp(signed(channel[c]), -1, 1)` — additive, gender-independent.
+4. holistic `w["gender"] = clamp(g, -1, 1)` — carries face/hands/overall; **authored region-exclusive** so
+   gender does not double-apply on the regions (the Blender export enforces the split).
+Missing channels fall back to the registry default (0.5 → neutral). Unit tests:
+`tools/character_phase1_test.gd` (neutral, order-independence, master-default, offset, clamp,
+comp-independence, face passthrough, bridge round-trip, migration).
+
+### Skeletal scale (the retained bone role)
+`skeleton.height` / `skeleton.limb` are stored NORMALIZED (0–1, 0.5 neutral) in
+`CharacterDefinition.skeletal` as `body_height` / `body_limb`. `HumanoidBodyShape` converts them to bone
+pose-scale multipliers (±15% range) and re-asserts them each frame (the glTF baked-scale-track guard from
+Phase 0). They are applied AFTER morphs and compose cleanly with the per-frame re-assert. The Phase-0
+multiplier keys (`height`/`arm_length`/`leg_length`) are still read for back-compat; `CharacterDefinition`
+migrates v1→v2 (multiplier → normalized, arm+leg → the single limb axis).
+
+### Blender export (`tools/blender/export_body_v1.py`)
+A reproducible headless `bpy` recipe (Blender 4.2 LTS + MPFB2 2.0+) that bakes the MakeHuman base + a
+chosen target set into `shared/3d/bodies/body_v1.glb`: shape keys **named to the MorphRegistry blend_shape
+fields**, sorted for determinism, the paint-grade UV preserved, the game rig that `CharacterBoneMap`s onto
+the profile, and **body-region tags** (§ below). Fixed export flags (`export_apply=False`,
+`export_morph=True`, …) keep it byte-stable. `--print-contract` lists the blendshape names to diff against
+`MorphRegistry` (no Blender needed). There is no Blender in CI/dev (CLAUDE.md) — this is the recipe; run it
+on a workstation and commit the glb.
+
+### Region addressability (Phase 2 prep — tag only, no hiding)
+The export assigns each vertex a body region from its dominant deform bone and bakes the region index into
+a `region` vertex-colour attribute (+ `region.<name>` vertex groups). `BodyRegionMap`
+(`plugin_api/character/body_region_map.gd`) decodes it and maps each region index onto the existing
+`BodyRegion` bitflags. **No hide behaviour is implemented** — that is Phase 2; this only lays the data down.
+
+### Creator BUILD tab + CharacterDefinition bridge
+The interim four sliders are replaced: the master drives `body.gender` (it reshapes the regions via
+composition rather than dragging their sliders), granular region sliders fine-tune, new Weight/Muscle
+sliders drive the comp channels, and a PROPORTIONS group drives height/limb. All flow through the existing
+cosmetics → `PlayerAvatar.apply_cosmetics` → `HumanoidBodyShape` → `MorphComposer` path, so the live
+preview, overworld player, inventory preview, and card models all reshape. `CharacterDefinitionBridge`
+(`ff27/scripts/`) converts the cosmetics dict ↔ `CharacterDefinition` losslessly (body morphs / skeletal /
+skin split), so the BUILD-tab values read/write a `CharacterDefinition` and round-trip.
