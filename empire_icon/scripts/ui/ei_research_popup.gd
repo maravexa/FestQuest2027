@@ -1,11 +1,16 @@
 ## EIResearchPopup — the in-match research view: the canonical research tree as a playable popup.
 ##
 ## Opened from the bottom-bar "Research" button (and the Command Center popup's copy). A single global
-## overlay with a BUILDING SWITCHER that shows the selected building's tree via EIResearchTreeCanvas in
-## READ-ONLY mode. Nodes are dependency-gated: an item is LOCKED until its prerequisites are researched
-## (EIFactionState.prerequisites_met). Hovering a node shows a detail card (cost / time / buffs /
-## prerequisites / status); clicking an available + affordable node researches THAT item
-## (EIFactionState.try_research_item — the one-at-a-time / producing / cost rules are enforced there).
+## overlay with a row of BUILDING TABS (Command Center always first) that shows the selected building's
+## tree via EIResearchTreeCanvas in READ-ONLY mode. Nodes are dependency-gated: an item is LOCKED until
+## its prerequisites are researched (EIFactionState.prerequisites_met). Hovering a node shows a detail
+## card (cost / time / buffs / prerequisites / status); clicking an available + affordable node researches
+## THAT item (EIFactionState.try_research_item — the one-at-a-time / producing / cost rules are enforced
+## there).
+##
+## The switcher is a row of plain Buttons (a tabbed panel), NOT an OptionButton: an OptionButton opens its
+## list as a subwindow PopupMenu, whose selection did not route back reliably inside this nested match HUD
+## (the dropdown "did nothing"). Tabs handle their own click directly, so switching buildings just works.
 ##
 ## Owned by EIMatchController (created once, added to the HUD root, ticked each frame). Presentation only:
 ## it reads the player's EIFactionState / EIEconomy and routes a click back through try_research_item.
@@ -26,7 +31,9 @@ var _building_id: StringName = &"command_center"
 var _avail_ids: Dictionary = {}  # id -> true, the currently-available items (rebuilt each refresh)
 
 var _backdrop: ColorRect = null
-var _building_opt: OptionButton = null
+var _tab_bar: HBoxContainer = null
+var _tab_ids: Array[StringName] = []     # the building each tab drives (parallel to _tab_buttons)
+var _tab_buttons: Array[Button] = []     # the live tab buttons (kept so styling never indexes stale nodes)
 var _canvas: EIResearchTreeCanvas = null
 var _empty_hint: Label = null
 var _detail: PanelContainer = null
@@ -53,13 +60,16 @@ func open(w: EIWorld) -> void:
 		return
 	if not _built:
 		_build()
-	_populate_buildings()
 	_canvas.read_only = true
 	_canvas.state_resolver = Callable(self, "_node_state")
-	_canvas.set_building(_state.faction, _building_id)
+	# Always (re)open on the Command Center tab. Make the popup visible FIRST so _refresh() (called by
+	# _select_building) isn't skipped by its own `not visible` guard — _select_building then drives the
+	# canvas and populates node states before the player sees it.
+	_building_id = &"command_center"
 	visible = true
+	_rebuild_tabs()
+	_select_building(_building_id)
 	_hide_detail()
-	_refresh()
 
 
 func close() -> void:
@@ -112,7 +122,7 @@ func _build() -> void:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_child(col)
 
-	# Top bar: title · building switcher · close.
+	# Top bar: title · close.
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 10)
 	col.add_child(bar)
@@ -124,26 +134,36 @@ func _build() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
-	var blbl := Label.new()
-	blbl.text = "Building:"
-	blbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-	bar.add_child(blbl)
-	_building_opt = OptionButton.new()
-	_building_opt.custom_minimum_size = Vector2(220, 0)
-	_building_opt.item_selected.connect(_on_building_selected)
-	bar.add_child(_building_opt)
 	var close_btn := Button.new()
 	close_btn.text = "Close (Esc)"
 	close_btn.pressed.connect(close)
 	bar.add_child(close_btn)
 
+	# Building tabs (one per building, Command Center first). Wrapped in a horizontal scroll so a long
+	# row (many buildings / long faction-specific names) never overflows the panel.
+	var tab_scroll := ScrollContainer.new()
+	tab_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.custom_minimum_size = Vector2(0, 44)
+	col.add_child(tab_scroll)
+	_tab_bar = HBoxContainer.new()
+	_tab_bar.add_theme_constant_override("separation", 6)
+	tab_scroll.add_child(_tab_bar)
+
 	col.add_child(HSeparator.new())
 
-	# The tree canvas in a scroll region (it can grow wider/taller than the panel).
+	# Body holds the tree canvas (in a scroll region) and the empty-state hint, both filling it. A plain
+	# Control (not a Container) lets both children anchor full-rect and overlap — the proven EditorTabHost
+	# content pattern — so the hint can sit centred over the tree without a fragile multi-child Container.
+	var body := Control.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.clip_contents = true
+	col.add_child(body)
+
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(scroll)
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	body.add_child(scroll)
 	_canvas = Canvas.new()
 	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -153,10 +173,10 @@ func _build() -> void:
 	scroll.add_child(_canvas)
 
 	# Empty-state hint, overlaid (centred) over the tree when the selected building has no authored
-	# research yet, so the popup never shows a blank body. A second child of the PanelContainer fills
-	# the same inner rect as `col`; mouse-ignore so it never blocks the switcher / close button beneath
-	# it. Hidden by default; toggled per-building in _refresh().
+	# research yet, so the popup never shows a blank body. Mouse-ignore so it never blocks the tree
+	# beneath it. Hidden by default; toggled per-building in _refresh().
 	_empty_hint = Label.new()
+	_empty_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_empty_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_empty_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -165,41 +185,57 @@ func _build() -> void:
 	_empty_hint.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
 	_empty_hint.text = "No research has been authored for this building yet.\n\nResearch trees are created in the Research Tree Editor (Auto-populate → Save to Core)."
 	_empty_hint.visible = false
-	frame.add_child(_empty_hint)
+	body.add_child(_empty_hint)
 
 
-func _populate_buildings() -> void:
-	if _building_opt == null:
+## Rebuild the building tab row. Command Center is ALWAYS the first tab, then the Barracks, then every
+## other building that carries authored research for this faction. One plain Button per building (a tab);
+## clicking it switches the tree. Mirrors the old dropdown's building set, minus the OptionButton.
+func _rebuild_tabs() -> void:
+	if _tab_bar == null or _state == null:
 		return
-	_building_opt.clear()
+	# Remove old tabs from the tree immediately (so a reopen never overlaps stale buttons or throws off
+	# _style_tabs' indexing) and queue them for safe deletion.
+	for c: Node in _tab_bar.get_children():
+		_tab_bar.remove_child(c)
+		c.queue_free()
+	_tab_ids.clear()
+	_tab_buttons.clear()
+
 	var faction: int = _state.faction
+	var ordered: Array[StringName] = []
 	var seen: Dictionary = {}
-	var idx: int = 0
-	var first_id: StringName = &""
+	# Force the canonical research hosts first, in order, so Command Center always leads and the row is
+	# never empty even before any research is authored.
+	for forced: StringName in [&"command_center", &"barracks"]:
+		if not seen.has(forced) and EILibrary.building_def(forced) != null:
+			ordered.append(forced)
+			seen[forced] = true
+	# Then any other building that carries authored research for this faction (mods / future buildings).
 	for def: EIBuildingDef in EILibrary.building_defs():
 		if def == null or seen.has(def.id):
 			continue
-		# List buildings that carry authored research for this faction, PLUS the canonical research
-		# hosts (command center + barracks) so the switcher is never empty — even before any research
-		# is authored. Without this an unauthored faction shows a blank dropdown (and the canvas then
-		# renders nothing, so the whole popup looks collapsed instead of filling the screen).
-		if not (_faction_building_has_research(faction, def.id) or def.is_command_center or def.is_barracks):
-			continue
-		seen[def.id] = true
-		_building_opt.add_item(EILibrary.display_name_for(def, faction))
-		_building_opt.set_item_metadata(idx, def.id)
-		if first_id == &"":
-			first_id = def.id
-		if def.id == _building_id:
-			_building_opt.select(idx)
-		idx += 1
-	if idx == 0:
-		_building_id = &""
-		return
-	# If the remembered building has no research, fall back to the first listed one.
-	if not _building_has_option(_building_id):
-		_building_id = first_id
-		_building_opt.select(0)
+		if _faction_building_has_research(faction, def.id) or def.is_command_center or def.is_barracks:
+			ordered.append(def.id)
+			seen[def.id] = true
+
+	for bid: StringName in ordered:
+		var def: EIBuildingDef = EILibrary.building_def(bid)
+		var label: String = EILibrary.display_name_for(def, faction) if def != null else String(bid)
+		var tab := Button.new()
+		tab.text = label
+		tab.focus_mode = Control.FOCUS_NONE
+		tab.add_theme_font_size_override("font_size", 15)
+		tab.clip_text = true
+		tab.pressed.connect(_select_building.bind(bid))
+		_tab_bar.add_child(tab)
+		_tab_ids.append(bid)
+		_tab_buttons.append(tab)
+
+	# Make sure the remembered building is one of the tabs; otherwise fall back to the first (Command
+	# Center). _select_building (called by open()) applies it and styles the active tab.
+	if not _tab_ids.has(_building_id):
+		_building_id = _tab_ids[0] if not _tab_ids.is_empty() else &""
 
 
 func _faction_building_has_research(faction: int, building_id: StringName) -> bool:
@@ -209,18 +245,47 @@ func _faction_building_has_research(faction: int, building_id: StringName) -> bo
 	return false
 
 
-func _building_has_option(building_id: StringName) -> bool:
-	for i: int in _building_opt.item_count:
-		if StringName(_building_opt.get_item_metadata(i)) == building_id:
-			return true
-	return false
-
-
-func _on_building_selected(idx: int) -> void:
-	_building_id = StringName(_building_opt.get_item_metadata(idx))
+## Switch the tree to `building_id`: drive the canvas, restyle the tabs (active highlighted), and refresh
+## node states. The shared entry point for both the tab buttons and open()'s initial selection.
+func _select_building(building_id: StringName) -> void:
+	if _state == null:
+		return
+	_building_id = building_id
 	_hide_detail()
-	_canvas.set_building(_state.faction, _building_id)
+	if _canvas != null:
+		_canvas.set_building(_state.faction, _building_id)
+	_style_tabs()
 	_refresh()
+
+
+## Highlight the active tab (bright text + gold underline) and dim the rest.
+func _style_tabs() -> void:
+	for i: int in _tab_buttons.size():
+		var tab: Button = _tab_buttons[i]
+		if not is_instance_valid(tab):
+			continue
+		_apply_tab_style(tab, _tab_ids[i] == _building_id)
+
+
+func _apply_tab_style(tab: Button, active: bool) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.18, 0.20, 0.26, 1.0) if active else Color(0.10, 0.11, 0.14, 1.0)
+	sb.corner_radius_top_left = 6
+	sb.corner_radius_top_right = 6
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	sb.border_width_bottom = 3
+	sb.border_color = Color("#E0C341") if active else Color(0.22, 0.24, 0.30)
+	var hover := sb.duplicate() as StyleBoxFlat
+	hover.bg_color = sb.bg_color.lightened(0.08)
+	tab.add_theme_stylebox_override("normal", sb)
+	tab.add_theme_stylebox_override("hover", hover)
+	tab.add_theme_stylebox_override("pressed", hover)
+	tab.add_theme_stylebox_override("focus", sb)
+	tab.add_theme_color_override("font_color", Color("#F2E4A6") if active else Color(0.72, 0.74, 0.80))
+	tab.add_theme_color_override("font_hover_color", Color.WHITE)
 
 
 # ---------------------------------------------------------------------------
