@@ -240,18 +240,9 @@ static func _scan_dir(dir_path: String, out: Array[Dictionary]) -> void:
 ## The asset category for a model path: the folder just inside an "assets/" dir (characters, creatures,
 ## gear, props, terrain, …), else the top-level layer folder (e.g. "empire_icon" for assets directly
 ## under it). Groups deep sub-trees (the base-character exports) under their nearest asset folder.
+## Delegates to AssetCatalog.category_for so the heuristic lives in exactly one place (behaviour-preserving).
 static func _category_for(path: String) -> String:
-	var rel: String = path.trim_prefix("res://")
-	var parts: PackedStringArray = rel.split("/")
-	var ai: int = -1
-	for i: int in parts.size():
-		if parts[i] == "assets":
-			ai = i
-			break
-	# A subfolder exists between "assets/" and the file → that subfolder is the category.
-	if ai >= 0 and ai + 1 < parts.size() - 1:
-		return parts[ai + 1]
-	return parts[0] if parts.size() > 0 else "other"
+	return AssetCatalog.category_for(path)
 
 
 ## Triangle count of a Mesh, summed over surfaces: indexed surfaces by index count, else vertex count.

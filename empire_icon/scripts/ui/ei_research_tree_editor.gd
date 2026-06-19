@@ -45,13 +45,8 @@ var _listed_items: Array[EIResearchItem] = []  # parallel to _items_list rows
 var _form_box: VBoxContainer = null
 var _effects_box: VBoxContainer = null
 
-## res:// roots the research-item icon picker scans (the same set the Faction Editor's picker uses) and
-## the directory an uploaded icon is written into. The lazy-loading ImagePickerGrid streams the thumbnails.
-const IMAGE_SCAN_ROOTS: Array[String] = [
-	"res://empire_icon/assets/",
-	"res://assets/",
-	"res://ff27/assets/",
-]
+## Directory an uploaded research icon is written into. The picker (AssetPickerGrid) lists every image in
+## the game via AssetCatalog and streams its thumbnails lazily.
 const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
 
 
@@ -571,9 +566,14 @@ func _show_item_form(item: EIResearchItem) -> void:
 	picker_scroll.custom_minimum_size = Vector2(0, 200)
 	picker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	picker_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var picker := ImagePickerGrid.new()
+	var picker := AssetPickerGrid.new()
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picker.configure(IMAGE_SCAN_ROOTS, THUMBS_DIR, "research_%s" % String(item.id))
+	# Context-aware: scope to Empire Icon + the shared spine (incl. card art) + the overworld, with a
+	# Source/Category/Search filter bar so a research icon can be found among any art in the game.
+	picker.configure_catalog(
+		[AssetCatalog.AssetType.IMAGE],
+		[AssetCatalog.Source.EMPIRE_ICON, AssetCatalog.Source.SHARED, AssetCatalog.Source.OVERWORLD],
+		true, THUMBS_DIR, "research_%s" % String(item.id))
 	picker.image_selected.connect(func(path: String) -> void:
 		item.icon_path = path
 		if is_instance_valid(icon):
