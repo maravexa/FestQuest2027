@@ -245,6 +245,29 @@ static func faction_secondary_color(faction: int) -> Color:
 	var fd: EIFactionDef = faction_def(faction)
 	return fd.secondary_color if fd != null else Constants.GUILD_ALT_COLORS.get(faction, Color(0.7, 0.7, 0.72))
 
+## Every authored research-tree item for a faction (the canonical Empire Icon tech tree). Lives on the
+## faction's EIFactionDef, so it round-trips through the Faction / Research-Tree editors' Save-to-Core.
+static func faction_research_items(faction: int) -> Array:
+	var fd: EIFactionDef = faction_def(faction)
+	return fd.research_items if fd != null else []
+
+## The research items attached to one building at one level (the per-building-level "research array").
+static func research_items_for(faction: int, building_id: StringName, level: int) -> Array:
+	var out: Array = []
+	for it: EIResearchItem in faction_research_items(faction):
+		if it != null and it.building_id == building_id and it.building_level == level:
+			out.append(it)
+	return out
+
+## How many research-tree levels a building exposes: the command center spans the four civ tiers
+## (COMMON→EXOTIC); every other building spans its own 1..max_level.
+static func research_levels_for(def: EIBuildingDef) -> int:
+	if def == null:
+		return 1
+	if def.is_command_center:
+		return CIV_TIERS.size()
+	return maxi(def.max_level, 1)
+
 # Canonical lowercase key per guild, used for faction .tres filenames + thumbnail names.
 static func faction_key(faction: int) -> String:
 	match faction:

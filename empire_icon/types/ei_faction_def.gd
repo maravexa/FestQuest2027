@@ -37,3 +37,9 @@ extends Resource
 ## Per-building 2D profile-image path overrides keyed by building id String (a res:// .png path).
 ## When set, the HUD build button shows this image instead of the rendered 3D thumbnail.
 @export var building_thumb_overrides: Dictionary = {}
+
+## Authored research-tree items for this faction — the canonical Empire Icon tech tree (replacing the
+## old gear-card-by-rarity grouping). Each EIResearchItem names the building + level it hangs off and
+## the tunable buffs it grants. Authored in the Research Tree Editor and saved into this faction's
+## .tres. Empty for the code-default faction (no authored research yet).
+@export var research_items: Array[EIResearchItem] = []

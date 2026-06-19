@@ -99,9 +99,10 @@ IconsTD's tower translation:
 | Move speed | scaled from `card.speed` |
 | Population cost | by rarity (villager 1 → hero 4) |
 
-- **Gear cards** (`CardClass.GEAR`) populate the **tech tree** at the command center, grouped by
-  rarity tier. Researching a node applies its stat/keyword bonuses to all friendly units of that
-  faction.
+- The **tech tree** is now the faction's authored **research items** (per building + level — see
+  "Research Tree Editor" / "Runtime: research items ARE the in-match tech tree"), which replaced the old
+  gear-card-by-rarity research. A research item can still be *seeded from* a `CardClass.GEAR` card (name +
+  art), but its buffs are tuned in the Research Tree Editor and applied to friendly units on completion.
 - **Special cards** (`CardClass.SPECIAL`) become the deity's **god abilities** (keys 1–8).
 
 ## Maps & terrain (`EITerrain`)
@@ -394,9 +395,10 @@ isometric 3D render → pictograph, shared via `_building_button_texture`).
 
 ## Civilization levels (rarity tiers)
 
-`Common → Odd → Rare → Exotic`. To advance a level you must first **research every gear node of the
-current tier** in the tech tree, then **purchase the level-up** (costs resources, takes **30 s**).
-Each level-up:
+`Common → Odd → Rare → Exotic`. To advance a level you must first **research every currently-available
+research item** (those whose building is owned at the required level — `EIFactionState.can_level_up`),
+then **purchase the level-up** (costs resources, takes **30 s**). A faction with no authored research can
+advance freely. Each level-up:
 
 1. unlocks the next tier's units/recruits,
 2. **summons one hero** from your 4-hero deck,
@@ -657,6 +659,78 @@ code defaults:
 > the secondary color is a graceful no-op until art (or a mod) adds a `Secondary`/`Accent` material — the
 > system supports it now. Building base stats (cost/HP/…) are one shared def, so editing them applies
 > across all factions; only name/model/thumb/colors are per-faction.
+
+## Research Tree Editor (dev tool)
+
+`EIResearchTreeEditor` (`empire_icon/scripts/ui/ei_research_tree_editor.gd`) is a **sibling tab** to the
+Faction Editor, opened from the same EI menu **FACTION EDITOR** button. The shared `EditorTabHost` was
+generalized to host extra tabs (`extra_editors = [{editor, label}]`, default empty so IconsTD's two-tab
+host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEARCH TREES"** tab beside
+**Faction Editor** and **Card Editor**.
+
+It authors each faction's **research tree**: **every building at every level holds a research array**.
+The left pane is a **Faction → Building → Level** drill-down with the list of research items for that
+building+level (Add / Remove); the right pane is the selected item's edit form. The research tree is the
+**canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity grouping); building levels
+come from `EILibrary.research_levels_for(def)` — the command center spans the four civ tiers, every other
+building spans its own `1..max_level`.
+
+Each **research item** (`EIResearchItem`, `empire_icon/types/ei_research_item.gd`) is either authored
+from scratch (**CUSTOM**) or **seeded from an existing GEAR / SPECIAL card** (a card dropdown that, on
+pick, **populates the item's name + card art** via `CardDatabase.get_card_texture`). It carries a name,
+description, an optional resource **cost** (blank → the level's `gear_research_cost` default), a research
+**time** (0 → `RESEARCH_SECONDS` default), and a list of tunable **buffs**.
+
+Each **buff** (`EIResearchEffect`, `empire_icon/types/ei_research_effect.gd`) is fully drop-down driven:
+- **Effect** — `EffectType` (attack / melee / ranged / spell damage, max HP, defense, move speed, attack
+  range/speed, **carry weight**, gather rate, **element damage**, element resistance, **grant keyword**,
+  vision range, population cap, build speed).
+- **Operation** — `ADD (+)` or `MULTIPLY (×)`, with an **Amount** (so "carry weight +5" and "storm
+  damage ×2 = doubled" are both expressible).
+- **Element** — `Constants.ElementType` (shown only for element effects, e.g. Storm).
+- **Keyword** — a `Constants.KEYWORDS` id (shown only for GRANT_KEYWORD).
+- **Applies to** — `TargetScope`: **All units**, **Specific units** (a checkbox grid of the faction's
+  unit cards → `target_card_ids`, e.g. "melee damage on these fighters"), or **By unit tier** (villager /
+  fighter / hero). POP_CAP is faction-wide and ignores scope.
+
+**Persistence.** Research items live on `EIFactionDef.research_items` (a typed `Array[EIResearchItem]`,
+each holding `Array[EIResearchEffect]` sub-resources). The editor mutates the cached `EIFactionDef` in
+place (live), and **Save to Core** `ResourceSaver.save()`s the faction's `.tres`
+(`EILibrary.faction_def_path`) + `EILibrary.reload()`s — the same pipeline the Faction Editor uses. New
+accessors: `EILibrary.faction_research_items(faction)` / `research_items_for(faction, building_id, level)`
+/ `research_levels_for(def)`. Missing faction data still falls back to the code default (empty research),
+so "delete `empire_icon/` and the rest works" holds.
+
+### Runtime: research items ARE the in-match tech tree
+
+The authored research items are the faction's **live tech tree** (the old gear-card-by-rarity research
+was retired). The single existing research entry points — the bottom-bar **Research** button and the
+command center popup's copy (both `EICivCommands` → the default HQ) — now research the **next available
+research item** (`EIFactionState.next_research_item`), and the in-world **blue research donut** reads item
+state. The **Research button itself shows the item's name + profile art** (the source card's art, or its
+explicit icon) as a left-aligned thumbnail — like a barracks summon button — driven by
+`EICivCommands.update_research_button` / `research_subject_item` / `research_item_texture` (the subject is
+the in-progress node while researching, else the next available node); the `(done/total)` count moved to
+the button tooltip. A research item is **available** when the faction owns
+its building at (or above) its level (`EIFactionState._owns_building_at_level`; the command center's
+"level" is the civ level, so its nodes unlock as the civ advances). The civ **level-up is gated** on
+having researched everything currently available (`EIFactionState.can_level_up` — non-blocking when a
+faction has no authored research), preserving the "research what's unlocked, then advance" loop. The AI
+(`EIAIController._manage_research`) drives the same `try_research_next` path.
+
+**Buff application.** `EICivProgression` owns the research timer + completed set; on completion it emits
+`research_changed`, wired in `EIWorld._setup_faction` to `EIFactionState.reapply_research_all()`. Each
+unit recomputes its effective stats from captured base values via `EIUnit.apply_research_buffs(effects)`
+(idempotent — `ADD` effects sum, `MULTIPLY` effects multiply per stat channel, max-HP buffs preserve the
+HP fraction), filtered by the effect's scope (all / specific card ids / unit tier). Newly spawned units
+(and ships) get the faction's active buffs in `EIWorld.spawn_unit` / `spawn_ship`. Live stat channels:
+**attack** (ATTACK / MELEE / RANGED / SPELL / ELEMENT damage — the element variant only when the unit's
+attack element matches), **MAX_HP**, **DEFENSE** (armor subtracted in `EIUnit.take_hit`, never below 1),
+**MOVE_SPEED**, **ATTACK_RANGE**, **CARRY_CAPACITY** + **GATHER_RATE** (used in `_tick_gather`),
+**BUILD_SPEED** (scales `_tick_build` labour/repair), and **POP_CAP** (faction-wide, applied to the
+economy as a delta). `ELEMENT_RESIST` / `VISION_RANGE` / `ATTACK_SPEED` / `GRANT_KEYWORD` are authored +
+scoped but stored-only at runtime (a unit has no element-resist / vision / attack-speed / keyword combat
+hook yet) — the documented next step.
 
 ## Not yet done / follow-ups
 

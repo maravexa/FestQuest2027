@@ -1,0 +1,880 @@
+## EIResearchTreeEditor — the Empire Icon Research Tree dev tool.
+##
+## A sibling tab to the Faction Editor (inside the shared EditorTabHost). It authors each faction's
+## research tree: "every building at every level gets a research array", and each array holds
+## EIResearchItems. An item is created from scratch (CUSTOM) or seeded from an existing GEAR / SPECIAL
+## card (which populates its name + art). Each item carries a list of tunable buffs (EIResearchEffect)
+## chosen from drop-downs, e.g. "Melee damage +5 (specific units)", "Carry weight +5 (all units)",
+## "Storm damage ×2 (all units)".
+##
+## The editor mutates the cached EIFactionDef.research_items in place (so edits are live), and
+## Save-to-Core writes the faction's .tres via ResourceSaver + EILibrary.reload(), exactly like the
+## Faction Editor. In-match application of these buffs is a deliberate follow-up (the data + authoring
+## ships first); see docs/EMPIRE_ICON.md.
+class_name EIResearchTreeEditor
+extends Control
+
+signal closed
+
+## Embedded inside the EditorTabHost tab (no own backdrop / Close button); set before _ready().
+var embedded: bool = false
+var _tab_host: Node = null
+var _host: Node = null
+
+var _faction: int = Constants.GuildFaction.IMPERIAL_LEGION
+var _building_id: StringName = &""
+var _level: int = 1
+var _current_item: EIResearchItem = null
+
+# Top-bar widgets.
+var _faction_opt: OptionButton = null
+var _save_btn: Button = null
+var _status: Label = null
+
+# Left pane.
+var _building_opt: OptionButton = null
+var _level_opt: OptionButton = null
+var _items_list: ItemList = null
+var _remove_btn: Button = null
+var _listed_items: Array[EIResearchItem] = []  # parallel to _items_list rows
+
+# Right pane (the selected item's form).
+var _form_box: VBoxContainer = null
+var _effects_box: VBoxContainer = null
+
+
+## Standalone entry point (parity with EIFactionEditor); normally launched embedded via EditorTabHost.
+static func open_for(host: Node) -> EIResearchTreeEditor:
+	var editor := EIResearchTreeEditor.new()
+	editor._host = host
+	var layer := CanvasLayer.new()
+	layer.name = "EIResearchTreeEditorLayer"
+	layer.layer = 200
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	layer.add_child(editor)
+	host.get_viewport().add_child(layer)
+	return editor
+
+
+func set_tab_host(host: Node) -> void:
+	_tab_host = host
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_ui()
+	_populate_factions()
+	_populate_buildings()
+	_populate_levels()
+	_refresh_items_list()
+
+
+# ---------------------------------------------------------------------------
+# UI construction
+# ---------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	var host_panel: Control = _build_chrome()
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+	host_panel.add_child(root)
+
+	root.add_child(_build_top_bar())
+	root.add_child(HSeparator.new())
+
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 12)
+	root.add_child(body)
+
+	body.add_child(_build_left_pane())
+
+	var form_scroll := ScrollContainer.new()
+	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(form_scroll)
+	_form_box = VBoxContainer.new()
+	_form_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_form_box.add_theme_constant_override("separation", 8)
+	form_scroll.add_child(_form_box)
+
+
+func _build_chrome() -> Control:
+	if embedded:
+		var panel := PanelContainer.new()
+		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var esb := StyleBoxFlat.new()
+		esb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+		esb.set_content_margin_all(14)
+		panel.add_theme_stylebox_override("panel", esb)
+		add_child(panel)
+		return panel
+
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(backdrop)
+
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 24
+	frame.offset_top = 24
+	frame.offset_right = -24
+	frame.offset_bottom = -24
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
+	sb.border_color = Color(0.30, 0.34, 0.42)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(14)
+	frame.add_theme_stylebox_override("panel", sb)
+	add_child(frame)
+	return frame
+
+
+func _build_top_bar() -> Control:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+
+	var title := Label.new()
+	title.text = "EMPIRE ICON — RESEARCH TREES"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color("#E0C341"))
+	bar.add_child(title)
+
+	var tag := Label.new()
+	tag.text = "dev tool"
+	tag.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	bar.add_child(tag)
+
+	bar.add_child(_spacer())
+
+	bar.add_child(_mini_label("Faction:"))
+	_faction_opt = OptionButton.new()
+	_faction_opt.custom_minimum_size = Vector2(190, 0)
+	_faction_opt.item_selected.connect(_on_faction_selected)
+	bar.add_child(_faction_opt)
+
+	bar.add_child(_spacer())
+
+	_status = Label.new()
+	_status.add_theme_color_override("font_color", Color(0.6, 0.7, 0.6))
+	bar.add_child(_status)
+
+	_save_btn = Button.new()
+	_save_btn.text = "Save to Core"
+	MenuStyle.style_save_to_core_button(_save_btn)
+	_save_btn.pressed.connect(_on_save_pressed)
+	bar.add_child(_save_btn)
+
+	if not embedded:
+		var close := Button.new()
+		close.text = "Close (Esc)"
+		close.pressed.connect(_on_close_pressed)
+		bar.add_child(close)
+	return bar
+
+
+func _build_left_pane() -> Control:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(360, 0)
+	col.size_flags_horizontal = Control.SIZE_FILL
+	col.add_theme_constant_override("separation", 8)
+
+	col.add_child(_section("Research tree"))
+
+	_building_opt = OptionButton.new()
+	_building_opt.item_selected.connect(_on_building_selected)
+	col.add_child(_labeled("Building", _building_opt))
+
+	_level_opt = OptionButton.new()
+	_level_opt.item_selected.connect(_on_level_selected)
+	col.add_child(_labeled("Level", _level_opt))
+
+	col.add_child(_section("Research items"))
+	var note := Label.new()
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	note.text = "Each building level holds a research array. Add items, then tune their buffs on the right."
+	col.add_child(note)
+
+	_items_list = ItemList.new()
+	_items_list.custom_minimum_size = Vector2(0, 240)
+	_items_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_items_list.item_selected.connect(_on_item_selected)
+	col.add_child(_items_list)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	var add_btn := Button.new()
+	add_btn.text = "+ Add item"
+	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_btn.pressed.connect(_on_add_item)
+	btn_row.add_child(add_btn)
+	_remove_btn = Button.new()
+	_remove_btn.text = "Remove"
+	_remove_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_remove_btn.pressed.connect(_on_remove_item)
+	btn_row.add_child(_remove_btn)
+	col.add_child(btn_row)
+	return col
+
+
+# ---------------------------------------------------------------------------
+# Faction / building / level pickers
+# ---------------------------------------------------------------------------
+
+func _populate_factions() -> void:
+	_faction_opt.clear()
+	for i: int in EILibrary.S25_GUILDS.size():
+		var g: int = EILibrary.S25_GUILDS[i]
+		_faction_opt.add_item(EILibrary.faction_def(g).display_name, g)
+		_faction_opt.set_item_metadata(i, g)
+	_faction_opt.selected = 0
+	_faction = EILibrary.S25_GUILDS[0]
+
+
+func _on_faction_selected(idx: int) -> void:
+	_faction = int(_faction_opt.get_item_metadata(idx))
+	_populate_buildings()
+	_populate_levels()
+	_refresh_items_list()
+
+
+func _populate_buildings() -> void:
+	_building_opt.clear()
+	var defs: Array[EIBuildingDef] = EILibrary.building_defs()
+	for i: int in defs.size():
+		var def: EIBuildingDef = defs[i]
+		_building_opt.add_item(EILibrary.display_name_for(def, _faction))
+		_building_opt.set_item_metadata(i, def.id)
+	if defs.is_empty():
+		_building_id = &""
+		return
+	_building_opt.selected = 0
+	_building_id = StringName(_building_opt.get_item_metadata(0))
+
+
+func _on_building_selected(idx: int) -> void:
+	_building_id = StringName(_building_opt.get_item_metadata(idx))
+	_populate_levels()
+	_refresh_items_list()
+
+
+func _populate_levels() -> void:
+	_level_opt.clear()
+	var def: EIBuildingDef = EILibrary.building_def(_building_id)
+	var levels: int = EILibrary.research_levels_for(def)
+	for lv: int in range(1, levels + 1):
+		_level_opt.add_item("Level %d" % lv)
+		_level_opt.set_item_metadata(lv - 1, lv)
+	_level_opt.selected = 0
+	_level = 1
+
+
+func _on_level_selected(idx: int) -> void:
+	_level = int(_level_opt.get_item_metadata(idx))
+	_refresh_items_list()
+
+
+# ---------------------------------------------------------------------------
+# Research item list
+# ---------------------------------------------------------------------------
+
+func _refresh_items_list() -> void:
+	if _items_list == null:
+		return
+	_items_list.clear()
+	_listed_items.clear()
+	for it: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, _level):
+		var label: String = it.display_name if it.display_name != "" else String(it.id)
+		var n: int = it.effects.size()
+		_items_list.add_item("%s   (%d buff%s)" % [label, n, "" if n == 1 else "s"])
+		_listed_items.append(it)
+	# Keep the selection valid; clear the form when nothing is selected.
+	if _current_item != null and _listed_items.has(_current_item):
+		var idx: int = _listed_items.find(_current_item)
+		_items_list.select(idx)
+		_show_item_form(_current_item)
+	else:
+		_current_item = null
+		_clear_form()
+	_update_remove_button()
+
+
+func _on_item_selected(idx: int) -> void:
+	if idx < 0 or idx >= _listed_items.size():
+		return
+	_current_item = _listed_items[idx]
+	_show_item_form(_current_item)
+	_update_remove_button()
+
+
+func _on_add_item() -> void:
+	if _building_id == &"":
+		return
+	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	var item := EIResearchItem.new()
+	item.id = _new_item_id()
+	item.building_id = _building_id
+	item.building_level = _level
+	item.display_name = "New Research"
+	fd.research_items.append(item)
+	_current_item = item
+	_refresh_items_list()
+	_set_status("Item added — Save to Core to persist.", true)
+
+
+func _on_remove_item() -> void:
+	if _current_item == null:
+		return
+	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	fd.research_items.erase(_current_item)
+	_current_item = null
+	_refresh_items_list()
+	_set_status("Item removed — Save to Core to persist.", true)
+
+
+## A unique research-item id within the faction (the id is the .tres sub-resource key + the runtime key).
+func _new_item_id() -> StringName:
+	var existing: Dictionary = {}
+	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
+		existing[it.id] = true
+	var base: String = "res_%s_%s_l%d" % [EILibrary.faction_key(_faction), String(_building_id), _level]
+	var n: int = 1
+	while existing.has(StringName("%s_%d" % [base, n])):
+		n += 1
+	return StringName("%s_%d" % [base, n])
+
+
+func _update_remove_button() -> void:
+	if _remove_btn != null:
+		_remove_btn.disabled = _current_item == null
+
+
+# ---------------------------------------------------------------------------
+# Item form
+# ---------------------------------------------------------------------------
+
+func _show_item_form(item: EIResearchItem) -> void:
+	_clear_form()
+	if item == null:
+		return
+
+	var def: EIBuildingDef = EILibrary.building_def(item.building_id)
+	var bname: String = EILibrary.display_name_for(def, _faction) if def != null else String(item.building_id)
+	_form_box.add_child(_section("Research item"))
+	_form_box.add_child(_read_row("Attached to", "%s · Level %d" % [bname, item.building_level]))
+
+	# Source: new custom item, or seeded from a GEAR / SPECIAL card.
+	var source_opt := OptionButton.new()
+	source_opt.add_item("New custom item")
+	source_opt.set_item_metadata(0, EIResearchItem.Source.CUSTOM)
+	source_opt.add_item("From Gear card")
+	source_opt.set_item_metadata(1, EIResearchItem.Source.GEAR_CARD)
+	source_opt.add_item("From Special card")
+	source_opt.set_item_metadata(2, EIResearchItem.Source.SPECIAL_CARD)
+	source_opt.selected = _source_index(item.source)
+	source_opt.item_selected.connect(func(i: int) -> void:
+		item.source = int(source_opt.get_item_metadata(i))
+		if item.source == EIResearchItem.Source.CUSTOM:
+			item.source_card_id = &""
+		_show_item_form(item))
+	_form_box.add_child(_labeled("Source", source_opt))
+
+	# Card picker (only when sourced from a card). Selecting a card populates name + art.
+	if item.source != EIResearchItem.Source.CUSTOM:
+		var card_class: int = Constants.CardClass.GEAR if item.source == EIResearchItem.Source.GEAR_CARD else Constants.CardClass.SPECIAL
+		var cards: Array = _cards_of_class(card_class)
+		var card_opt := OptionButton.new()
+		if cards.is_empty():
+			card_opt.add_item("(no %s cards for this faction)" % _kind_word(card_class))
+			card_opt.disabled = true
+		else:
+			for i: int in cards.size():
+				var c: CardDefinition = cards[i]
+				card_opt.add_item(c.card_name if c.card_name != "" else String(c.id))
+				card_opt.set_item_metadata(i, c.id)
+				if c.id == item.source_card_id:
+					card_opt.selected = i
+			card_opt.item_selected.connect(func(i: int) -> void:
+				_apply_source_card(item, CardDatabase.get_card(StringName(card_opt.get_item_metadata(i)))))
+		_form_box.add_child(_labeled("Card", card_opt))
+
+	# Name + description.
+	var name_edit := LineEdit.new()
+	name_edit.text = item.display_name
+	name_edit.text_changed.connect(func(t: String) -> void:
+		item.display_name = t
+		_refresh_list_label(item))
+	_form_box.add_child(_labeled("Name", name_edit))
+
+	var desc_edit := LineEdit.new()
+	desc_edit.text = item.description
+	desc_edit.placeholder_text = "Short description (optional)"
+	desc_edit.text_changed.connect(func(t: String) -> void: item.description = t)
+	_form_box.add_child(_labeled("Description", desc_edit))
+
+	# Icon preview (card art when sourced from a card).
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(0, 140)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture = _item_texture(item)
+	_form_box.add_child(icon)
+
+	# Cost (blank → tier default).
+	_form_box.add_child(_section("Research cost"))
+	for kind: int in EILibrary.ALL_RESOURCES:
+		_form_box.add_child(_labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(item.cost, kind)))
+	var cost_hint := Label.new()
+	cost_hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	cost_hint.text = "Leave all at 0 to use the level default (%s)." % EILibrary.format_cost(item.effective_cost())
+	cost_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_form_box.add_child(cost_hint)
+
+	# Research time (0 → default).
+	_form_box.add_child(_section("Research time"))
+	_form_box.add_child(_labeled("Seconds (0 = default %ds)" % int(EILibrary.RESEARCH_SECONDS),
+		_float_spin(item.research_seconds, 0.0, 600.0, 1.0, func(v: float) -> void: item.research_seconds = v)))
+
+	# Buffs (effects).
+	_form_box.add_child(_section("Buffs"))
+	var buff_note := Label.new()
+	buff_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	buff_note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	buff_note.text = "Add the effects this research grants. Each picks WHAT it changes, HOW (add / multiply) and WHICH units it targets."
+	_form_box.add_child(buff_note)
+
+	_effects_box = VBoxContainer.new()
+	_effects_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_effects_box.add_theme_constant_override("separation", 8)
+	_form_box.add_child(_effects_box)
+	_rebuild_effects(item)
+
+	var add_effect := Button.new()
+	add_effect.text = "+ Add effect"
+	add_effect.pressed.connect(func() -> void:
+		item.effects.append(EIResearchEffect.new())
+		_rebuild_effects(item)
+		_refresh_list_label(item))
+	_form_box.add_child(add_effect)
+
+
+func _apply_source_card(item: EIResearchItem, card: CardDefinition) -> void:
+	if card == null:
+		return
+	item.source = EIResearchItem.Source.GEAR_CARD if card.card_class == Constants.CardClass.GEAR else EIResearchItem.Source.SPECIAL_CARD
+	item.source_card_id = card.id
+	item.display_name = card.card_name
+	_show_item_form(item)
+	_refresh_list_label(item)
+	_set_status("Populated from %s — Save to Core to persist." % card.card_name, true)
+
+
+# ---------------------------------------------------------------------------
+# Effects editor
+# ---------------------------------------------------------------------------
+
+func _rebuild_effects(item: EIResearchItem) -> void:
+	if _effects_box == null:
+		return
+	for c: Node in _effects_box.get_children():
+		c.queue_free()
+	if item.effects.is_empty():
+		var empty := Label.new()
+		empty.text = "No buffs yet — press “Add effect”."
+		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+		_effects_box.add_child(empty)
+		return
+	for i: int in item.effects.size():
+		_effects_box.add_child(_effect_row(item, item.effects[i], i))
+
+
+func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Control:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.13, 0.17, 1.0)
+	sb.border_color = Color(0.25, 0.28, 0.35)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	var head := HBoxContainer.new()
+	var head_lbl := Label.new()
+	head_lbl.text = "Effect %d — %s" % [idx + 1, effect.describe()]
+	head_lbl.add_theme_color_override("font_color", Color("#9FD6FF"))
+	head_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(head_lbl)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(func() -> void:
+		item.effects.remove_at(idx)
+		_rebuild_effects(item)
+		_refresh_list_label(item))
+	head.add_child(del)
+	box.add_child(head)
+
+	# Effect type (rebuilds the row group, since conditional fields depend on it).
+	var type_opt := OptionButton.new()
+	for t: int in EIResearchEffect.EffectType.values():
+		var pos: int = type_opt.item_count
+		type_opt.add_item(String(EIResearchEffect.TYPE_NAMES.get(t, "Effect")))
+		type_opt.set_item_metadata(pos, t)
+		if t == effect.effect_type:
+			type_opt.selected = pos
+	type_opt.item_selected.connect(func(i: int) -> void:
+		effect.effect_type = int(type_opt.get_item_metadata(i))
+		_rebuild_effects(item)
+		_refresh_list_label(item))
+	box.add_child(_labeled("Effect", type_opt))
+
+	# Element parameter.
+	if EIResearchEffect.type_needs_element(effect.effect_type):
+		var el_opt := OptionButton.new()
+		var el_keys: Array = Constants.ElementType.keys()
+		for e: int in el_keys.size():
+			el_opt.add_item(String(el_keys[e]).capitalize())
+			el_opt.set_item_metadata(e, e)
+			if e == effect.element:
+				el_opt.selected = e
+		el_opt.item_selected.connect(func(i: int) -> void:
+			effect.element = int(el_opt.get_item_metadata(i))
+			_after_effect_change(item, idx))
+		box.add_child(_labeled("Element", el_opt))
+
+	# Keyword parameter.
+	if EIResearchEffect.type_needs_keyword(effect.effect_type):
+		var kw_opt := OptionButton.new()
+		kw_opt.add_item("(none)")
+		kw_opt.set_item_metadata(0, &"")
+		var kws: Array = Constants.KEYWORDS
+		for k: int in kws.size():
+			var pos: int = kw_opt.item_count
+			kw_opt.add_item(String(kws[k]))
+			kw_opt.set_item_metadata(pos, kws[k])
+			if StringName(kws[k]) == effect.keyword:
+				kw_opt.selected = pos
+		kw_opt.item_selected.connect(func(i: int) -> void:
+			effect.keyword = StringName(kw_opt.get_item_metadata(i))
+			_after_effect_change(item, idx))
+		box.add_child(_labeled("Keyword", kw_opt))
+
+	# Operation + magnitude (skipped for keyword grants, which have no magnitude).
+	if not EIResearchEffect.type_needs_keyword(effect.effect_type):
+		var op_opt := OptionButton.new()
+		for o: int in EIResearchEffect.Operation.values():
+			var pos: int = op_opt.item_count
+			op_opt.add_item(String(EIResearchEffect.OP_NAMES.get(o, "Op")))
+			op_opt.set_item_metadata(pos, o)
+			if o == effect.operation:
+				op_opt.selected = pos
+		op_opt.item_selected.connect(func(i: int) -> void:
+			effect.operation = int(op_opt.get_item_metadata(i))
+			_after_effect_change(item, idx))
+		box.add_child(_labeled("Operation", op_opt))
+
+		box.add_child(_labeled("Amount", _float_spin(effect.magnitude, -10000.0, 10000.0, 0.5,
+			func(v: float) -> void:
+				effect.magnitude = v
+				_after_effect_change(item, idx))))
+
+	# Target scope (faction-wide effects ignore it).
+	if EIResearchEffect.type_is_faction_wide(effect.effect_type):
+		var fw := Label.new()
+		fw.text = "Faction-wide effect (applies to the whole faction)."
+		fw.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+		box.add_child(fw)
+		return panel
+
+	var scope_opt := OptionButton.new()
+	for s: int in EIResearchEffect.TargetScope.values():
+		var pos: int = scope_opt.item_count
+		scope_opt.add_item(String(EIResearchEffect.SCOPE_NAMES.get(s, "Scope")))
+		scope_opt.set_item_metadata(pos, s)
+		if s == effect.target_scope:
+			scope_opt.selected = pos
+	scope_opt.item_selected.connect(func(i: int) -> void:
+		effect.target_scope = int(scope_opt.get_item_metadata(i))
+		_rebuild_effects(item)
+		_refresh_list_label(item))
+	box.add_child(_labeled("Applies to", scope_opt))
+
+	if effect.target_scope == EIResearchEffect.TargetScope.SPECIFIC_UNITS:
+		box.add_child(_unit_picker(effect))
+	elif effect.target_scope == EIResearchEffect.TargetScope.BY_RARITY:
+		var rar_opt := OptionButton.new()
+		for r: int in _unit_rarities():
+			var pos: int = rar_opt.item_count
+			rar_opt.add_item(_rarity_label(r))
+			rar_opt.set_item_metadata(pos, r)
+			if r == effect.target_rarity:
+				rar_opt.selected = pos
+		rar_opt.item_selected.connect(func(i: int) -> void:
+			effect.target_rarity = int(rar_opt.get_item_metadata(i))
+			_after_effect_change(item, idx))
+		box.add_child(_labeled("Unit tier", rar_opt))
+
+	return panel
+
+
+## A wrapping grid of CheckBoxes — the faction's unit cards — toggling membership in target_card_ids.
+func _unit_picker(effect: EIResearchEffect) -> Control:
+	var box := VBoxContainer.new()
+	box.add_child(_mini_label("Units that get this buff:"))
+	var grid := FlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 4)
+	var units: Array = _faction_unit_cards()
+	if units.is_empty():
+		grid.add_child(_mini_label("(no unit cards for this faction)"))
+	for c: CardDefinition in units:
+		var cb := CheckBox.new()
+		cb.text = c.card_name if c.card_name != "" else String(c.id)
+		cb.button_pressed = c.id in effect.target_card_ids
+		var cid: StringName = c.id
+		cb.toggled.connect(func(on: bool) -> void:
+			if on:
+				if cid not in effect.target_card_ids:
+					effect.target_card_ids.append(cid)
+			else:
+				effect.target_card_ids.erase(cid))
+		grid.add_child(cb)
+	box.add_child(grid)
+	return box
+
+
+## After a value-only edit (no structural change), just refresh the header line + the list caption.
+func _after_effect_change(item: EIResearchItem, idx: int) -> void:
+	_refresh_list_label(item)
+	if _effects_box == null or idx < 0 or idx >= _effects_box.get_child_count():
+		return
+	var panel: Node = _effects_box.get_child(idx)
+	# The header label is the first child of the panel's VBox's first HBox.
+	var box: Node = panel.get_child(0) if panel.get_child_count() > 0 else null
+	if box == null or box.get_child_count() == 0:
+		return
+	var head: Node = box.get_child(0)
+	if head.get_child_count() > 0 and head.get_child(0) is Label:
+		(head.get_child(0) as Label).text = "Effect %d — %s" % [idx + 1, item.effects[idx].describe()]
+
+
+# ---------------------------------------------------------------------------
+# Save to core
+# ---------------------------------------------------------------------------
+
+func _on_save_pressed() -> void:
+	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	var err: int = _save_resource(fd, EILibrary.faction_def_path(_faction))
+	if err != OK:
+		_set_status("Save failed (error %d). Project files may be read-only." % err, false)
+		return
+	# Remember the selection, reload so the on-disk overrides become the live defs, then rebind.
+	var sel_id: StringName = _current_item.id if _current_item != null else &""
+	EILibrary.reload()
+	_current_item = _resolve_item(sel_id)
+	_refresh_items_list()
+	_set_status("Saved to core ✓", true)
+
+
+func _resolve_item(item_id: StringName) -> EIResearchItem:
+	if item_id == &"":
+		return null
+	for it: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, _level):
+		if it.id == item_id:
+			return it
+	return null
+
+
+func _save_resource(res: Resource, path: String) -> int:
+	if res == null:
+		return ERR_INVALID_PARAMETER
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	return ResourceSaver.save(res, path)
+
+
+# ---------------------------------------------------------------------------
+# Card / unit helpers
+# ---------------------------------------------------------------------------
+
+func _cards_of_class(card_class: int) -> Array:
+	var out: Array = []
+	for c: CardDefinition in CardDatabase.get_all_cards():
+		if c.season == Constants.Season.S25 and c.faction == _faction and c.card_class == card_class:
+			out.append(c)
+	out.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
+		if a.rarity != b.rarity:
+			return a.rarity < b.rarity
+		return a.card_name.naturalnocasecmp_to(b.card_name) < 0)
+	return out
+
+
+func _faction_unit_cards() -> Array:
+	var out: Array = []
+	for c: CardDefinition in CardDatabase.get_all_cards():
+		if c.season == Constants.Season.S25 and c.faction == _faction \
+				and (c.card_class == Constants.CardClass.MINION or c.card_class == Constants.CardClass.ICON):
+			out.append(c)
+	out.sort_custom(func(a: CardDefinition, b: CardDefinition) -> bool:
+		if a.rarity != b.rarity:
+			return a.rarity < b.rarity
+		return a.card_name.naturalnocasecmp_to(b.card_name) < 0)
+	return out
+
+
+func _item_texture(item: EIResearchItem) -> Texture2D:
+	if item.source_card_id != &"":
+		var tex: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
+		if tex != null:
+			return tex
+	if item.icon_path != "":
+		return EILibrary.load_image_texture(item.icon_path)
+	return null
+
+
+## The unit rarity tiers (villager / fighter / hero / hero) used by the BY_RARITY scope dropdown.
+func _unit_rarities() -> Array:
+	return [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]
+
+
+func _rarity_label(rarity: int) -> String:
+	match rarity:
+		Constants.Rarity.COMMON: return "Villager (Common)"
+		Constants.Rarity.ODD: return "Fighter (Odd)"
+		Constants.Rarity.RARE: return "Hero (Rare)"
+		Constants.Rarity.EXOTIC: return "Hero (Exotic)"
+		_: return "Tier %d" % rarity
+
+
+func _source_index(source: int) -> int:
+	match source:
+		EIResearchItem.Source.GEAR_CARD: return 1
+		EIResearchItem.Source.SPECIAL_CARD: return 2
+		_: return 0
+
+
+func _kind_word(card_class: int) -> String:
+	return "Gear" if card_class == Constants.CardClass.GEAR else "Special"
+
+
+func _refresh_list_label(item: EIResearchItem) -> void:
+	var idx: int = _listed_items.find(item)
+	if idx < 0 or _items_list == null:
+		return
+	var label: String = item.display_name if item.display_name != "" else String(item.id)
+	var n: int = item.effects.size()
+	_items_list.set_item_text(idx, "%s   (%d buff%s)" % [label, n, "" if n == 1 else "s"])
+
+
+# ---------------------------------------------------------------------------
+# Small form helpers (mirror EIFactionEditor)
+# ---------------------------------------------------------------------------
+
+func _clear_form() -> void:
+	_effects_box = null
+	for c: Node in _form_box.get_children():
+		c.queue_free()
+
+
+func _section(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_color_override("font_color", Color("#3FE0B0"))
+	return l
+
+
+func _labeled(text: String, control: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(170, 0)
+	row.add_child(l)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(control)
+	return row
+
+
+func _read_row(label: String, value: String) -> HBoxContainer:
+	var v := Label.new()
+	v.text = value
+	v.add_theme_color_override("font_color", Color(0.82, 0.85, 0.9))
+	return _labeled(label, v)
+
+
+func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callable) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.value_changed.connect(func(v: float) -> void: setter.call(v))
+	return s
+
+
+## A SpinBox bound to one resource entry of a cost Dictionary (erases the key at 0 so blank = default).
+func _cost_spin(cost: Dictionary, kind: int) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = 0
+	s.max_value = 100000
+	s.step = 5
+	s.value = int(cost.get(kind, 0))
+	s.value_changed.connect(func(v: float) -> void:
+		if int(v) <= 0:
+			cost.erase(kind)
+		else:
+			cost[kind] = int(v))
+	return s
+
+
+func _mini_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
+	return l
+
+
+func _spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return c
+
+
+func _set_status(text: String, ok: bool = true) -> void:
+	if _status == null:
+		return
+	_status.text = text
+	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
+
+
+# ---------------------------------------------------------------------------
+# Lifecycle (standalone only; embedded Esc is routed by the host menu)
+# ---------------------------------------------------------------------------
+
+func _input(event: InputEvent) -> void:
+	if embedded:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_on_close_pressed()
+
+
+func _on_close_pressed() -> void:
+	closed.emit()
+	var parent: Node = get_parent()
+	if parent is CanvasLayer:
+		parent.queue_free()
+	else:
+		queue_free()
