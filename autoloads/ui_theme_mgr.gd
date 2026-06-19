@@ -26,7 +26,6 @@ const CONTEXTS: Array[StringName] = [
 	&"tcg_menu", &"tcg_play", &"tcg_profile",
 	&"td_menu", &"td_play", &"td_profile",
 	&"empire_menu", &"empire_play", &"empire_profile",
-	&"fq_menu", &"fq_play",
 ]
 
 ## Display names for the editor dropdown.
@@ -42,8 +41,6 @@ const CONTEXT_NAMES: Dictionary = {
 	&"empire_menu": "Empire Icon — Menus",
 	&"empire_play": "Empire Icon — Play",
 	&"empire_profile": "Empire Icon — Profile Bar",
-	&"fq_menu": "FestQuest — Menus",
-	&"fq_play": "FestQuest — Play",
 }
 
 ## Per-menu-context TITLE WORDS — the heading glyph-tiles each mini-game menu shows, with the

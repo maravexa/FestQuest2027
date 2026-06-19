@@ -1,4 +1,4 @@
-## KeybindManager — central registry and persistence for the FestQuest Overworld's
+## KeybindManager — central registry and persistence for the FF27 overworld's
 ## remappable controls. Owns the set of player-facing input actions, seeds their default
 ## key bindings into Godot's InputMap on startup, and overlays any per-user overrides loaded
 ## from disk. The Overworld pause menu's Controls panel reads and rewrites bindings through

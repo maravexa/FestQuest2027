@@ -1,7 +1,7 @@
 ## ListBuilder — helpers for the procedurally rebuilt list UIs.
 ## The clear-children + re-populate pattern (and its Button/Label boilerplate)
-## was repeated across the FestQuest, FF27, and CyberGIRL controllers; build
-## those rows through these statics instead.
+## was repeated across the FF27 and CyberGIRL controllers; build those rows
+## through these statics instead.
 class_name ListBuilder
 
 

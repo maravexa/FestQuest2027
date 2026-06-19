@@ -33,8 +33,8 @@ var _preview_col: VBoxContainer
 # TextureRect, so the docked view is a true thumbnail and the Fullscreen toggle just lets the same
 # render grow. Because the real title / CyberGIRL / mini-game menu / profile-bar scenes already
 # restyle on UIThemeMgr.theme_changed, every field edit updates the preview live with no per-widget
-# mirroring. Contexts with no single previewable scene yet (the battle/_play screens and FestQuest's
-# menus) show a placeholder instead of a stand-in mock. The preview forwards ONLY mouse-motion into
+# mirroring. Contexts with no single previewable scene yet (the battle/_play screens) show a
+# placeholder instead of a stand-in mock. The preview forwards ONLY mouse-motion into
 # the viewport (remapped through the letterbox), so the wired widgets show their hover states live
 # (button hovers, the SHOP/DECK border lift) — but clicks are never forwarded, so nothing navigates.
 var _pv_frame: PanelContainer
@@ -48,7 +48,7 @@ var _pv_fullscreen: bool = false
 var _pv_fullscreen_btn: Button
 
 ## Maps an editor context to the real scene whose look it themes. Contexts NOT listed here (the
-## battle/_play screens and FestQuest's menus) have no single previewable scene yet and fall back to
+## battle/_play screens) have no single previewable scene yet and fall back to
 ## a placeholder. Profile-bar contexts reuse their game's menu scene, which already floats the
 ## themeable ProfileBar on top, so the bar is previewed in situ.
 const _PREVIEW_SCENES: Dictionary = {
@@ -645,8 +645,6 @@ func _placeholder_text(context: StringName) -> String:
 	var name_str: String = UIThemeMgr.get_context_display_name(context)
 	if String(context).ends_with("_play"):
 		return "Live preview not available yet for\n“%s”\n\nThe battle screens aren't theme-wired yet — your edits still Save to Core and will apply in-match once those screens adopt the theme." % name_str
-	if context == &"fq_menu":
-		return "Live preview not available yet for\n“%s”\n\nFestQuest's menus are assembled from several child controllers, with no single scene to mirror." % name_str
 	return "No preview scene mapped for\n“%s”." % name_str
 
 

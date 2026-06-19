@@ -129,12 +129,10 @@ func setup(card: CardDefinition, faction_id: int, player_owned: bool, world_ref)
 	max_hp = int(round(max_hp * (3.0 if role == Role.HERO else 2.0)))
 	current_hp = max_hp
 
-	var atk_dmg: int = card.attack if card != null else 1
-	var atk_type: int = Constants.AttackType.MELEE
-	if card != null and card.attack_ability != null:
-		atk_dmg += card.attack_ability.damage_modifier
-		atk_type = card.attack_ability.attack_type
-	attack_damage = maxi(atk_dmg, 1)
+	# Shared card→stats kernel (same base + attack-ability formula IconsTD's tower uses). EI units
+	# have no stance toggle, so they read the ATTACK-stance profile; range/move_speed stay EI tables.
+	attack_damage = CardStatProfile.attack_for_stance(card, Constants.Stance.ATTACK)
+	var atk_type: int = CardStatProfile.attack_type(card)
 	attack_range = EILibrary.range_for_attack_type(atk_type)
 	is_ranged_attacker = atk_type != Constants.AttackType.MELEE
 

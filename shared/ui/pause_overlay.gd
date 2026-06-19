@@ -89,7 +89,7 @@ func _make_button(parent: VBoxContainer, text: String) -> Button:
 
 
 ## Configures the overlay for a play context, an optional quit-button label, and whether the
-## Quit button is shown at all (the JRPG battle has no exit flow, so it hides Quit).
+## Quit button is shown at all (a context with no exit flow can hide Quit).
 func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true) -> void:
 	_context = context_id
 	_quit_btn.text = quit_label

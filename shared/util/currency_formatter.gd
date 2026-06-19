@@ -1,7 +1,7 @@
 ## CurrencyFormatter — shared currency display formatting.
 ## Single source of truth for the "Xg Ys Zc" doubloon string; previously
-## duplicated (with diverging letter case) in BattleResultsController and
-## Shop2DController. All methods are static.
+## duplicated (with diverging letter case) across the result and shop screens.
+## All methods are static.
 class_name CurrencyFormatter
 
 

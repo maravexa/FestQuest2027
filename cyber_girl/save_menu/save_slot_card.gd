@@ -239,8 +239,6 @@ func _layer_display_name(layer_id: String) -> String:
 			return "3D Overworld"
 		"icons_tcg":
 			return "TCG Match"
-		"festquest":
-			return "FestQuest RPG"
 		_:
 			return "Unknown"
 

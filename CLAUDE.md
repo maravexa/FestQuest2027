@@ -2,7 +2,7 @@
 
 ## Project Identity
 
-FestQuest 2027 is a Godot 4.6 / GDScript game with three nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
+FestQuest 2027 is a Godot 4.6 / GDScript game with nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
 
 ## Architecture Documentation
 
@@ -12,7 +12,6 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 |-----|------------------------|
 | `docs/CORE_DATA_SPINE.md` | Autoloads, Constants, CardDatabase, CardDefinition, TCGCardInstance, season filtering, save/load, modding pipeline |
 | `docs/ICONS_AND_MINIONS.md` | Card game: combat engine, damage pipeline, keywords, stance system, card slots, card preview, deck builder, card editor, card browser |
-| `docs/FESTQUEST_RPG.md` | 2D JRPG: battle engine, party system, zone progression, shops, Act 1 content |
 | `docs/FESTQUEST_2027.md` | 3D overworld: player controller, terminal interaction, CyberGIRL integration, layer transitions, scene organization |
 | `docs/CHARACTER_ANIMATION.md` | Humanoid skeletal animation: the shared Quaternius rig, the reusable `HumanoidAnimator` (overworld player + 3D minigame units), `HumanoidClipMap` clip resolution, `HumanoidIK`, `HumanoidAttachments`, dodge-roll/emote actions, supplemental animation downloads (asset file types), the **3D Object Editor** dev tool (`ObjectEditor` + `GlbLibrary`: browse every GLB, inspect cost/rig, preview rig-compatible animations) |
 | `docs/CHARACTER_SYSTEM.md` | Character standard (`plugin_api/character/`): the frozen `skeleton_v1` (`SkeletonProfileHumanoid`) + `body_v1` (MakeHuman-derived, paint-grade UV) contracts, the additive-only `MorphRegistry`/`SlotRegistry` (+ snapshot guard), the versioned schemas (`CharacterDefinition`/`MorphSet`/`OutfitItem`/`TattooDesign`), `CharacterBoneMap` + `validate_bonemap()`, `CharacterAssembler`, the morph migration of `HumanoidBodyShape` via `BodyShapeCompat` (bones = height/limb only now), and the `RenderProfile` native/retro render path. Phases 2–4 are interface stubs (`i_*.gd`). |
@@ -28,18 +27,16 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 
 ## Architecture — The Nesting
 
-Three game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
+Multiple game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
 
 ```
 FF27 RPG (3D tactical grid) → pauses when CyberGIRL opens
   └── CyberGIRL Menu (diegetic layer manager)
         ├── Option 1: Icons TCG (card game engine)
-        ├── Option 2: FestQuest RPG (2D JRPG — Acts 1 + 2)
-        │     └── Card battles / brackets → loads Icons TCG with S25+S26 filter
-        └── Option 3: Datashards (open loot containers)
+        └── Option 2: Datashards (open loot containers)
 ```
 
-The CyberGIRL IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. The layer stack can be 3 deep: `FF27 (paused) → FestQuest (paused) → Icons TCG`.
+The CyberGIRL IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. Layers nest by pausing their parent: e.g. `FF27 (paused) → Icons TCG`.
 
 ## Season System
 
@@ -47,10 +44,8 @@ Every card, encounter, and bracket is tagged with a Season enum: `S25`, `S26`, o
 
 | Layer | Available Seasons | Currency |
 |-------|------------------|----------|
-| FestQuest Act 1 | S25 | Doubloons (copper/silver/gold) |
-| FestQuest Act 2 | S25 + S26 | Doubloons |
 | FF27 | S25 + S26 + S27 | Credits |
-| Icons TCG (from CyberGIRL) | Filtered by parent layer context | — |
+| Icons TCG (from CyberGIRL) | Filtered by parent layer context | Doubloons (copper/silver/gold) |
 
 Season filtering happens at the READ boundary. `CardCollectionMgr` stores all cards; consumers call `get_available_cards(seasons)`.
 
@@ -68,33 +63,32 @@ Repair    [   0.0,    0.0,   +1.0  ]   # only affects Mech
 - Undead: high risk/reward. Heal damages them. Present in all seasons.
 - Mech: S27 exclusive. Immune to Heal (positive and negative). Requires Repair. Immune to status effects.
 
-This matrix is consumed by all three combat engines via `shared/util/heal_resolver.gd`. Never duplicate this logic.
+This matrix is consumed by every combat engine via `shared/util/heal_resolver.gd`. Never duplicate this logic.
 
-## Autoloads (10 singletons)
+## Autoloads (core singletons)
 
-Registered in `project.godot` in dependency order. Use numbered prefixes on filenames.
+Registered in `project.godot` in dependency order. The table below is the curated core spine; the **authoritative, complete autoload list is `project.godot`** (`[autoload]` section), which registers additional managers (Profile, Stats, Achievements, Audio, Tournament, Deck, per-layer save managers, etc.).
 
 | # | Name | Path | Purpose |
 |---|------|------|---------|
-| 1 | Constants | `autoloads/01_constants.gd` | Enums, HealEffMatrix, rarity colors, datashard tables |
+| 1 | Constants | `autoloads/constants/constants.gd` | Enums, HealEffMatrix, rarity colors, datashard tables (facade over `autoloads/constants/*`) |
 | 2 | CardDatabase | `autoloads/02_card_database.gd` | Loads all CardDefinition .tres, query API |
 | 3 | CardCollectionMgr | `autoloads/03_card_collection_manager.gd` | Owned cards, player decks, signals |
 | 4 | CurrencyMgr | `autoloads/04_currency_manager.gd` | Doubloons (stored as copper int) + Credits |
 | 5 | DatashardInventory | `autoloads/05_datashard_inventory.gd` | Unopened shard instances |
 | 6 | ResourceInventory | `autoloads/06_resource_inventory.gd` | Crafting material stacks |
 | 7 | CraftingManager | `autoloads/07_crafting_manager.gd` | Known specs, craft gear from spec + resources |
-| 8 | ShopManager | `autoloads/08_shop_manager.gd` | Both Slithering Crescents, rotation timer, inventory gen |
-| 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
-| 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
+| 8 | GameLayerMgr | `autoloads/09_game_layer_mgr.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
+| 9 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
 
 Plus the cross-cutting **`JobSystem`** autoload (`shared/util/job_system.gd`, registered first) — the lane-based background worker pool for all off-main-thread CPU work (chunk streaming + minigame AI). Targets a 4-core minimum. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
 
 Plus the FF27 **Scripts** autoloads: **`SnippetDatabase`** (`autoloads/snippet_database.gd`, loads all `CodeSnippet` `.tres`) and **`ScriptForge`** (`autoloads/script_forge.gd`, owns code-snippet counts + compiled Scripts, compile/decompile, RAM budget; serialized by `FF27SaveManager`). Compiled Scripts replaced the deprecated `HackDefinition`. See `docs/SCRIPTS_AND_HACKING.md`.
 
-## Three Combat Engines
+## Combat Engines
 
 ### 1. Icons TCG (Card Game — Gwent-style)
-- Used by: CyberGIRL Option 1, FestQuest card battles, FF27 card table encounters
+- Used by: CyberGIRL Option 1, FF27 card table encounters
 - The engine receives a `season_filter` and an `opponent_config` from whatever launches it
 - The TCG engine itself never knows which layer launched it
 - 5 AI personalities: ALL_IN, DEFENSIVE, CONTROL, ATTRITION, COUNTERSTEAL
@@ -102,14 +96,7 @@ Plus the FF27 **Scripts** autoloads: **`SnippetDatabase`** (`autoloads/snippet_d
 - Difficulty tiers 1–4 control execution quality, not strategy choice
 - Deck composition tracked as type vector `[Living, Undead, Mech]` with matrix math for AI decisions
 
-### 2. FestQuest JRPG (2D turn-based — Pokemon-style)
-- Static party of 5 per act (one per guild: Legate, Mage, Trashfighter, Bard, Gourmet)
-- No XP grinding — level up only on boss defeat. Each level = stat boost + 1 new ability per member
-- Zone progression is linear: beat zone boss → level up → unlock next zone
-- Common battles exist for card drops and doubloon income, not leveling
-- Two-roll loot: 50% gate → creature-matched card pool
-
-### 3. FF27 Tactical RPG (3D grid — BG3-lite)
+### 2. FF27 Tactical RPG (3D grid — BG3-lite)
 - 8×8 to 12×12 tile grid, low-poly 3D
 - Party of 5: 1 protagonist (always present) + up to 4 recruited allies from roster
 - Turn order by Speed stat. Each unit: Move → Action (or Action → Move)
@@ -148,14 +135,12 @@ Datashards are sealed loot containers. Earned from tactical battles and purchase
 
 ## Shop System — The Slithering Crescent
 
-Two instances of the same shop, different presentations and currencies:
+The FF27 overworld shop:
 
 | Shop | Currency | Sells | Rotation |
 |------|----------|-------|----------|
-| FestQuest 2D | Doubloons | S25/S26 cards directly, consumables | In-game timer (~20 min FQ play) |
 | FF27 3D | Credits | Datashards, crafting resources, specs, basic gear, hacks (rare rates), decryption upgrades | In-game timer (~30 min FF27 play) |
 
-- Each shop has independent timer (FQ play time doesn't advance FF27 shop)
 - Timer pauses when layer is not active
 - Rotation is deterministic from seed (save/reload doesn't reroll)
 - Rare hacks: ~10% chance per rotation. Exotic hacks: ~2% chance per rotation
@@ -172,11 +157,10 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 - Some gear is type-restricted (Mech-only, Undead-only, Living-only)
 - Basic pre-made gear available in shop
 
-## Resource Types (37 total)
+## Resource Types (30 total)
 
 - 6 shared enums: LivingType, Season, Rarity, AIPersonalityMode, ElementType, GuildFaction
 - 10 shared resources: CardDefinition, DeckDefinition, AIPersonality, BoardCondition, TournamentBracket, IconChallenge, CasualOpponent, DeckTemplate, BracketProgress, ShopListing
-- 7 FestQuest resources: JRPGPartyMember, JRPGAbility, EncounterTable, ZoneDefinition, LevelDefinition, BossEncounter, LootResolver
 - 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition, CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, CyberGirlState, TerrainType
 
 ## Coding Standards
@@ -229,7 +213,7 @@ Rules:
 - `scenes/` = Godot .tscn scene files
 - `assets/` = Raw art, audio, fonts
 
-Layer-specific code lives in that layer's folder. Only truly shared items live in `shared/`. You should be able to delete `ff27/` entirely and FestQuest + Icons TCG still work.
+Layer-specific code lives in that layer's folder. Only truly shared items live in `shared/`. You should be able to delete `ff27/` entirely and Icons TCG still works.
 
 ## Implementation Phases
 
@@ -240,18 +224,16 @@ Build from the spine outward. Each phase is independently testable.
 3. **Icons TCG Engine** — Card game, AI system, personality FSM
 4. **Tournament System** — Brackets, IconChallenge, bracket UI
 5. **CyberGIRL Shell** — GameLayerMgr, menu UI, viewport overlay
-6. **FestQuest 2D Act 1** — JRPG engine, static party, zone progression, loot, shop, card table
-7. **FestQuest Act 2** — New act content, cumulative season filter
-8. **FF27 Foundation** — Character creation, 3D world, player controller, shop
-9. **Tactical Combat** — Grid engine, abilities, tactical AI, loot resolver
-10. **Datashard + Crafting** — DatashardInventory, ResourceInventory, CraftingManager, CyberGIRL opener, decryption gate
-11. **Shop + Economy Polish** — Rotation timers, deterministic inventory, decryption upgrades
-12. **FF27 Recruitment + Party** — Allegiance quests, roster management, type progression
-13. **Integration + Polish** — Full save/load, cross-layer validation, complete playthrough testing
+6. **FF27 Foundation** — Character creation, 3D world, player controller, shop
+7. **Tactical Combat** — Grid engine, abilities, tactical AI, loot resolver
+8. **Datashard + Crafting** — DatashardInventory, ResourceInventory, CraftingManager, CyberGIRL opener, decryption gate
+9. **Shop + Economy Polish** — Rotation timers, deterministic inventory, decryption upgrades
+10. **FF27 Recruitment + Party** — Allegiance quests, roster management, type progression
+11. **Integration + Polish** — Full save/load, cross-layer validation, complete playthrough testing
 
 ## Key Invariants (never violate these)
 
-1. HealEffMatrix is defined once in Constants, consumed by 3 engines. Never duplicate.
+1. HealEffMatrix is defined once in Constants, consumed by every combat engine. Never duplicate.
 2. Season filtering at READ boundary, not WRITE. CardCollectionMgr stores everything.
 3. The CyberGIRL IS GameLayerMgr. No separate layer manager exists.
 4. All card acquisition goes through `CardCollectionMgr.add_card()`. No backdoors.

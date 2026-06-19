@@ -39,7 +39,7 @@ func _process(delta: float) -> void:
 		_auto_save_cooldown -= delta
 
 	# Only advance/fire the autosave while FF27 is the active layer. A full synchronous
-	# serialize+write would otherwise hitch the game while a TCG/FestQuest layer is open on top
+	# serialize+write would otherwise hitch the game while a mini-game layer is open on top
 	# (this autoload runs with PROCESS_MODE_ALWAYS). Pausing the timer also resumes it where it
 	# left off when the player returns to FF27.
 	if _auto_save_enabled and _is_ff27_active():
@@ -123,7 +123,7 @@ func auto_save() -> void:
 	_auto_save_cooldown = AUTO_SAVE_MIN_INTERVAL
 
 
-## True when FF27 is the active layer (no TCG/FestQuest layer pushed on top of it).
+## True when FF27 is the active layer (no mini-game layer pushed on top of it).
 ## Falls back to true when the layer manager is unavailable (tests / standalone).
 func _is_ff27_active() -> bool:
 	var glm: Node = get_node_or_null("/root/GameLayerMgr")

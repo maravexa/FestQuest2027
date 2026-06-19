@@ -106,7 +106,7 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 - **CyberGIRL** (`cyber_girl/scripts/settings_panel.gd`, a clone of the Mods panel with a
   "Themes" row): Controls → Settings → Themes → `cybergirl`.
 - **Pause screens** via `shared/ui/pause_overlay.gd` (`PauseOverlay`, Resume / Theme / Quit):
-  Icons TCG, Icons TD and FestQuest JRPG adopt it on Escape; Empire Icon has a Theme button on
+  Icons TCG and Icons TD adopt it on Escape; Empire Icon has a Theme button on
   its native pause menu. Each opens the editor at that game's `*_play` context.
 
 ## How to make a screen consume a theme (the Phase 3 pattern)
@@ -150,8 +150,8 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   words** ICONS / & / MINIONS etc. via `MenuStyle.apply_title_word_theme`); and the **profile bar**
   (its bottom rule **and the SHOP / DECK buttons** — fill, border, hover border, text, outline, font —
   restyle per `*_profile` context; the remaining function-coded widgets keep their semantic colours).
-- **Deferred (heavier):** FestQuest menus (scattered child controllers), play-screen chrome
-  (card_battle board, ei_match HUD, campaign posters, jrpg battle), the remaining profile-bar widgets
+- **Deferred (heavier):** play-screen chrome
+  (card_battle board, ei_match HUD, campaign posters), the remaining profile-bar widgets
   (the doubloon counter, the `>_` Console button, the avatar frame), and mod-theme loading.
 
 ## Gotchas

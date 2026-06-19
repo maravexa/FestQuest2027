@@ -1,5 +1,5 @@
 ## CurrencyMgr — manages Doubloons (stored as copper int) and Credits.
-## Doubloons are the FestQuest 2D currency; Credits are the FF27 currency.
+## Doubloons are the Icons card-game currency; Credits are the FF27 currency.
 extends Node
 
 signal doubloons_changed(new_amount: int)

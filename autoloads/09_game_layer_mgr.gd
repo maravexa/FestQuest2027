@@ -1,7 +1,7 @@
 ## GameLayerMgr — controls the CyberGIRL (Gameplay Inventory Reality Link), the diegetic
 ## handheld device that manages the layer stack, season context, and decryption level.
 ## The CyberGIRL IS this manager (invariant #3). No separate layer manager exists.
-## Layer stack depth max: 3 (FF27 paused → FestQuest paused → Icons TCG).
+## Layers nest by pausing their parent (e.g. FF27 paused → Icons TCG).
 extends Node
 
 # ---------------------------------------------------------------------------
