@@ -788,8 +788,13 @@ was retired). The canonical in-match surface is the **research popup** (`EIResea
 `empire_icon/scripts/ui/ei_research_popup.gd`): the bottom-bar **Research** button and the command-center
 popup's copy are now **plain "Research" buttons that open it** (the bar button keeps its progress ring,
 filled from `EICivCommands.research_fraction`; both route through the controller's `_open_research`). The
-popup is a single global overlay with a **building switcher** that renders the selected building's tree
-with `EIResearchTreeCanvas` in **read-only mode** (no "+"/link authoring): squares are styled by
+popup is a single global overlay with a **row of building tabs** — one per building, **Command Center
+always first**, then the Barracks, then any other building carrying authored research — that renders the
+selected building's tree with `EIResearchTreeCanvas` in **read-only mode** (no "+"/link authoring). The
+tabs are plain `Button`s (`_rebuild_tabs` / `_select_building`), **not** an `OptionButton`: an
+`OptionButton` opens its list as a subwindow `PopupMenu`, whose selection did not route back inside this
+nested match HUD (the old dropdown "did nothing" when picked), so the switcher is a tabbed panel that
+handles its own clicks. The popup **(re)opens on the Command Center tab** every time. Squares are styled by
 **NodeState** — **Locked** (greyed, prerequisites/building unmet), **Available** (click to research),
 **Unaffordable** (can't pay yet), **Active** (researching, …), **Done** (✓) — and **hovering** a node
 shows a detail card (icon, cost via `EIWidgets.cost_markup`, time, each buff's `EIResearchEffect.describe()`,
