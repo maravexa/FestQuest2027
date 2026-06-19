@@ -690,11 +690,27 @@ host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEAR
 **Faction Editor** and **Card Editor**.
 
 It authors each faction's **research tree**: **every building at every level holds a research array**.
-The left pane is a **Faction → Building → Level** drill-down with the list of research items for that
-building+level (Add / Remove); the right pane is the selected item's edit form. The research tree is the
-**canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity grouping); building levels
-come from `EILibrary.research_levels_for(def)` — the command center spans the four civ tiers, every other
-building spans its own `1..max_level`.
+The layout is three columns: a small **left controls** pane (Faction + Building pickers, a **Link mode**
+toggle, a Remove button, a rarity-row legend, and Auto-populate), a centre **2D tech-tree canvas**
+(`EIResearchTreeCanvas`, `empire_icon/scripts/ui/ei_research_tree_canvas.gd`), and the right **item edit
+form**. The Level dropdown + flat item list were replaced by the canvas — you now see the whole selected
+building's research at once. The research tree is the **canonical Empire Icon tech tree** (replacing the
+old gear-card-by-rarity grouping); building levels come from `EILibrary.research_levels_for(def)` — the
+command center spans the four civ tiers, every other building spans its own `1..max_level`.
+
+**The canvas** draws four top-to-bottom rows by rarity tier — **Common, Odd, Rare, Exotic** = building
+levels **1→4** — each tinted a *muted* (darkened, semi-transparent) version of its `Constants.RARITY_COLORS`
+shade so it reads as a backdrop, not a vibrant chip. A building's level-N research items render as
+**square buttons** in row N (icon + name); rows beyond the building's level span are dimmed and accept no
+new items. Each row has a **"+"** that adds an item at that level; **clicking a square** selects it for
+the right-hand form. **Dependencies** (`EIResearchItem.prerequisites` — ids of same-building, strictly
+lower-level items) are drawn as **connecting lines** (with an arrow head at the dependent end) behind the
+squares via `Control._draw()` / `draw_line`. Edges are authored two interchangeable ways, kept in sync:
+**Link mode** on the canvas (click a prerequisite square, then a higher-row square, to toggle a line), or
+a **Prerequisites** checklist in the item form. Dependencies are **enforced in-match** (see "Runtime:
+research items ARE the in-match tech tree" — an item with unmet prerequisites is locked); removing an item
+also scrubs its id from every other item's `prerequisites` so no dangling edges remain. The same
+`EIResearchTreeCanvas` renders both this editor and the in-match read-only research popup.
 
 Each **research item** (`EIResearchItem`, `empire_icon/types/ei_research_item.gd`) is either authored
 from scratch (**CUSTOM**) or **seeded from an existing GEAR / SPECIAL card** (a card dropdown that, on
@@ -738,19 +754,29 @@ so "delete `empire_icon/` and the rest works" holds.
 ### Runtime: research items ARE the in-match tech tree
 
 The authored research items are the faction's **live tech tree** (the old gear-card-by-rarity research
-was retired). The single existing research entry points — the bottom-bar **Research** button and the
-command center popup's copy (both `EICivCommands` → the default HQ) — now research the **next available
-research item** (`EIFactionState.next_research_item`), and the in-world **blue research donut** reads item
-state. The **Research button itself shows the item's name + profile art** (the source card's art, or its
-explicit icon) as a left-aligned thumbnail — like a barracks summon button — driven by
-`EICivCommands.update_research_button` / `research_subject_item` / `research_item_texture` (the subject is
-the in-progress node while researching, else the next available node); the `(done/total)` count moved to
-the button tooltip. A research item is **available** when the faction owns
-its building at (or above) its level (`EIFactionState._owns_building_at_level`; the command center's
-"level" is the civ level, so its nodes unlock as the civ advances). The civ **level-up is gated** on
-having researched everything currently available (`EIFactionState.can_level_up` — non-blocking when a
-faction has no authored research), preserving the "research what's unlocked, then advance" loop. The AI
-(`EIAIController._manage_research`) drives the same `try_research_next` path.
+was retired). The canonical in-match surface is the **research popup** (`EIResearchPopup`,
+`empire_icon/scripts/ui/ei_research_popup.gd`): the bottom-bar **Research** button and the command-center
+popup's copy are now **plain "Research" buttons that open it** (the bar button keeps its progress ring,
+filled from `EICivCommands.research_fraction`; both route through the controller's `_open_research`). The
+popup is a single global overlay with a **building switcher** that renders the selected building's tree
+with `EIResearchTreeCanvas` in **read-only mode** (no "+"/link authoring): squares are styled by
+**NodeState** — **Locked** (greyed, prerequisites/building unmet), **Available** (click to research),
+**Unaffordable** (can't pay yet), **Active** (researching, …), **Done** (✓) — and **hovering** a node
+shows a detail card (icon, cost via `EIWidgets.cost_markup`, time, each buff's `EIResearchEffect.describe()`,
+the prerequisite list with ✓/✗, and a status line). **Clicking** an available node researches THAT item
+(`EIFactionState.try_research_item`), instead of the old "next available" inline button. The in-world
+**blue research donut** still reads item state, and `EICivCommands.update_research_button` /
+`research_subject_item` remain for the donut/legacy callers.
+
+A research item is **available** when the faction owns its building at (or above) its level
+(`EIFactionState._owns_building_at_level`; the command center's "level" is the civ level) **AND all of its
+`prerequisites` are researched** (`EIFactionState.prerequisites_met`) — the authored dependency tree is
+now **enforced**: `available_research_items` excludes locked items and `try_research_item` refuses them. A
+dangling prerequisite simply leaves an item unreachable (it never enters `available`), so it cannot
+deadlock the level-up gate. The civ **level-up is gated** on having researched everything currently
+available (`EIFactionState.can_level_up` — non-blocking when a faction has no authored research). The AI
+(`EIAIController._manage_research`) drives the same `try_research_next` path and so respects the gating
+automatically.
 
 **Buff application.** `EICivProgression` owns the research timer + completed set; on completion it emits
 `research_changed`, wired in `EIWorld._setup_faction` to `EIFactionState.reapply_research_all()`. Each

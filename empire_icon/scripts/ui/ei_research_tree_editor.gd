@@ -23,7 +23,6 @@ var _host: Node = null
 
 var _faction: int = Constants.GuildFaction.IMPERIAL_LEGION
 var _building_id: StringName = &""
-var _level: int = 1
 var _current_item: EIResearchItem = null
 
 # Top-bar widgets.
@@ -36,10 +35,11 @@ var _confirm_dialog: ConfirmationDialog = null
 
 # Left pane.
 var _building_opt: OptionButton = null
-var _level_opt: OptionButton = null
-var _items_list: ItemList = null
+var _link_toggle: CheckButton = null
 var _remove_btn: Button = null
-var _listed_items: Array[EIResearchItem] = []  # parallel to _items_list rows
+
+# Centre pane (the 2D tech-tree view of the selected building's research).
+var _canvas: EIResearchTreeCanvas = null
 
 # Right pane (the selected item's form).
 var _form_box: VBoxContainer = null
@@ -74,8 +74,7 @@ func _ready() -> void:
 	_build_ui()
 	_populate_factions()
 	_populate_buildings()
-	_populate_levels()
-	_refresh_items_list()
+	_rebuild_canvas()
 
 
 # ---------------------------------------------------------------------------
@@ -97,10 +96,13 @@ func _build_ui() -> void:
 	body.add_theme_constant_override("separation", 12)
 	root.add_child(body)
 
+	# Left controls | centre tech-tree canvas | right item form.
 	body.add_child(_build_left_pane())
+	body.add_child(_build_canvas_pane())
 
 	var form_scroll := ScrollContainer.new()
-	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_scroll.custom_minimum_size = Vector2(420, 0)
+	form_scroll.size_flags_horizontal = Control.SIZE_FILL
 	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(form_scroll)
@@ -108,6 +110,26 @@ func _build_ui() -> void:
 	_form_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_form_box.add_theme_constant_override("separation", 8)
 	form_scroll.add_child(_form_box)
+
+
+## The centre pane: a scroll region wrapping the 2D research-tree canvas (it can grow wider/taller than
+## the viewport, so both scroll axes are enabled).
+func _build_canvas_pane() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.07, 0.09, 1.0)
+	sb.set_corner_radius_all(8)
+	scroll.add_theme_stylebox_override("panel", sb)
+	_canvas = EIResearchTreeCanvas.new()
+	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas.item_selected.connect(_on_canvas_item_selected)
+	_canvas.add_requested.connect(_on_add_item)
+	_canvas.tree_changed.connect(_on_canvas_tree_changed)
+	scroll.add_child(_canvas)
+	return scroll
 
 
 func _build_chrome() -> Control:
@@ -199,36 +221,24 @@ func _build_left_pane() -> Control:
 	_building_opt.item_selected.connect(_on_building_selected)
 	col.add_child(_labeled("Building", _building_opt))
 
-	_level_opt = OptionButton.new()
-	_level_opt.item_selected.connect(_on_level_selected)
-	col.add_child(_labeled("Level", _level_opt))
-
-	col.add_child(_section("Research items"))
 	var note := Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
-	note.text = "Each building level holds a research array. Add items, then tune their buffs on the right."
+	note.text = "The tree shows this building's research as four rarity rows (Common→Exotic = levels 1→4). Press a row's “+” to add an item, click a square to edit it on the right."
 	col.add_child(note)
 
-	_items_list = ItemList.new()
-	_items_list.custom_minimum_size = Vector2(0, 240)
-	_items_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_items_list.item_selected.connect(_on_item_selected)
-	col.add_child(_items_list)
+	_link_toggle = CheckButton.new()
+	_link_toggle.text = "Link mode (wire dependencies)"
+	_link_toggle.tooltip_text = "When on, click a prerequisite square then a higher-row square to add/remove a dependency line (instead of selecting)."
+	_link_toggle.toggled.connect(_on_link_toggled)
+	col.add_child(_link_toggle)
 
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
-	var add_btn := Button.new()
-	add_btn.text = "+ Add item"
-	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_btn.pressed.connect(_on_add_item)
-	btn_row.add_child(add_btn)
 	_remove_btn = Button.new()
-	_remove_btn.text = "Remove"
-	_remove_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_remove_btn.text = "Remove selected item"
 	_remove_btn.pressed.connect(_on_remove_item)
-	btn_row.add_child(_remove_btn)
-	col.add_child(btn_row)
+	col.add_child(_remove_btn)
+
+	col.add_child(_rarity_legend())
 
 	col.add_child(_section("Auto-populate"))
 	var auto_btn := Button.new()
@@ -260,9 +270,9 @@ func _populate_factions() -> void:
 
 func _on_faction_selected(idx: int) -> void:
 	_faction = int(_faction_opt.get_item_metadata(idx))
+	_current_item = null
 	_populate_buildings()
-	_populate_levels()
-	_refresh_items_list()
+	_rebuild_canvas()
 
 
 func _populate_buildings() -> void:
@@ -281,44 +291,23 @@ func _populate_buildings() -> void:
 
 func _on_building_selected(idx: int) -> void:
 	_building_id = StringName(_building_opt.get_item_metadata(idx))
-	_populate_levels()
-	_refresh_items_list()
-
-
-func _populate_levels() -> void:
-	_level_opt.clear()
-	var def: EIBuildingDef = EILibrary.building_def(_building_id)
-	var levels: int = EILibrary.research_levels_for(def)
-	for lv: int in range(1, levels + 1):
-		_level_opt.add_item("Level %d" % lv)
-		_level_opt.set_item_metadata(lv - 1, lv)
-	_level_opt.selected = 0
-	_level = 1
-
-
-func _on_level_selected(idx: int) -> void:
-	_level = int(_level_opt.get_item_metadata(idx))
-	_refresh_items_list()
+	_current_item = null
+	_rebuild_canvas()
 
 
 # ---------------------------------------------------------------------------
-# Research item list
+# Research-tree canvas
 # ---------------------------------------------------------------------------
 
-func _refresh_items_list() -> void:
-	if _items_list == null:
+## Rebuild the centre tech-tree view for the current faction + building, preserving (and re-showing) the
+## current selection when it still exists.
+func _rebuild_canvas() -> void:
+	if _canvas == null:
 		return
-	_items_list.clear()
-	_listed_items.clear()
-	for it: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, _level):
-		var label: String = it.display_name if it.display_name != "" else String(it.id)
-		var n: int = it.effects.size()
-		_items_list.add_item("%s   (%d buff%s)" % [label, n, "" if n == 1 else "s"])
-		_listed_items.append(it)
-	# Keep the selection valid; clear the form when nothing is selected.
-	if _current_item != null and _listed_items.has(_current_item):
-		var idx: int = _listed_items.find(_current_item)
-		_items_list.select(idx)
+	_canvas.set_building(_faction, _building_id)
+	if _current_item != null and _current_item.building_id == _building_id \
+			and _current_item in EILibrary.faction_research_items(_faction):
+		_canvas.set_selected(_current_item.id)
 		_show_item_form(_current_item)
 	else:
 		_current_item = null
@@ -326,26 +315,37 @@ func _refresh_items_list() -> void:
 	_update_remove_button()
 
 
-func _on_item_selected(idx: int) -> void:
-	if idx < 0 or idx >= _listed_items.size():
-		return
-	_current_item = _listed_items[idx]
-	_show_item_form(_current_item)
+func _on_canvas_item_selected(item: EIResearchItem) -> void:
+	_current_item = item
+	_show_item_form(item)
 	_update_remove_button()
 
 
-func _on_add_item() -> void:
+func _on_canvas_tree_changed() -> void:
+	# An edge was wired/cleared on the canvas; keep the form's prerequisite checklist in sync.
+	if _current_item != null:
+		_show_item_form(_current_item)
+	_set_status("Dependency updated — Save to Core to persist.", true)
+
+
+func _on_link_toggled(on: bool) -> void:
+	if _canvas != null:
+		_canvas.link_mode = on
+
+
+## Add a new research item at `level` on the current building (driven by a row's "+" on the canvas).
+func _on_add_item(level: int) -> void:
 	if _building_id == &"":
 		return
 	var fd: EIFactionDef = EILibrary.faction_def(_faction)
 	var item := EIResearchItem.new()
-	item.id = _new_item_id()
+	item.id = _new_item_id_for(_building_id, level)
 	item.building_id = _building_id
-	item.building_level = _level
+	item.building_level = level
 	item.display_name = "New Research"
 	fd.research_items.append(item)
 	_current_item = item
-	_refresh_items_list()
+	_rebuild_canvas()
 	_set_status("Item added — Save to Core to persist.", true)
 
 
@@ -353,15 +353,15 @@ func _on_remove_item() -> void:
 	if _current_item == null:
 		return
 	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	var removed_id: StringName = _current_item.id
 	fd.research_items.erase(_current_item)
+	# Scrub the removed item's id from every other item's prerequisites so no dangling edges remain.
+	for it: EIResearchItem in fd.research_items:
+		if it != null and removed_id in it.prerequisites:
+			it.prerequisites.erase(removed_id)
 	_current_item = null
-	_refresh_items_list()
+	_rebuild_canvas()
 	_set_status("Item removed — Save to Core to persist.", true)
-
-
-## A unique research-item id within the faction (the id is the .tres sub-resource key + the runtime key).
-func _new_item_id() -> StringName:
-	return _new_item_id_for(_building_id, _level)
 
 
 ## A unique research-item id for an arbitrary building + level within the faction. Accounts for items
@@ -419,7 +419,7 @@ func _do_auto_populate() -> void:
 
 	_current_item = null
 	_select_building_in_dropdown(&"command_center")
-	_refresh_items_list()
+	_rebuild_canvas()
 	_set_status("Auto-populated Command Center + Barracks — Save to Core to persist.", true)
 
 
@@ -477,7 +477,6 @@ func _select_building_in_dropdown(building_id: StringName) -> void:
 		if StringName(_building_opt.get_item_metadata(i)) == building_id:
 			_building_opt.select(i)
 			_building_id = building_id
-			_populate_levels()
 			return
 
 
@@ -578,6 +577,7 @@ func _show_item_form(item: EIResearchItem) -> void:
 		item.icon_path = path
 		if is_instance_valid(icon):
 			icon.texture = _item_texture(item)
+		_refresh_list_label(item)
 		_set_status("Icon set — Save to Core to persist.", true))
 	picker_scroll.add_child(picker)
 	_form_box.add_child(picker_scroll)
@@ -591,6 +591,7 @@ func _show_item_form(item: EIResearchItem) -> void:
 			icon.texture = _item_texture(item)
 		if is_instance_valid(picker):
 			picker.set_selected_path("")
+		_refresh_list_label(item)
 		_set_status("Icon cleared — Save to Core to persist.", true))
 	_form_box.add_child(clear_icon)
 
@@ -608,6 +609,11 @@ func _show_item_form(item: EIResearchItem) -> void:
 	_form_box.add_child(_section("Research time"))
 	_form_box.add_child(_labeled("Seconds (0 = default %ds)" % int(EILibrary.RESEARCH_SECONDS),
 		_float_spin(item.research_seconds, 0.0, 600.0, 1.0, func(v: float) -> void: item.research_seconds = v)))
+
+	# Prerequisites (the dependency tree). Checkboxes for same-building items at a strictly lower level;
+	# this is the second authoring path alongside the canvas's Link mode, kept in sync.
+	_form_box.add_child(_section("Prerequisites"))
+	_form_box.add_child(_prerequisites_picker(item))
 
 	# Buffs (effects).
 	_form_box.add_child(_section("Buffs"))
@@ -847,6 +853,68 @@ func _unit_picker(effect: EIResearchEffect) -> Control:
 	return box
 
 
+## A wrapping list of checkboxes for the research items this one can depend on: same building, strictly
+## lower level (so the tree only unlocks upward). Toggling updates item.prerequisites and redraws the
+## canvas lines. Stays in sync with the canvas's Link mode (both edit the same array).
+func _prerequisites_picker(item: EIResearchItem) -> Control:
+	var box := VBoxContainer.new()
+	var candidates: Array[EIResearchItem] = []
+	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
+		if it != null and it != item and it.building_id == item.building_id and it.building_level < item.building_level:
+			candidates.append(it)
+	if candidates.is_empty():
+		box.add_child(_mini_label("No lower-level research on this building yet — add items on the rows above to depend on them."))
+		return box
+	box.add_child(_mini_label("Must research these first (same building, lower level):"))
+	var grid := FlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 4)
+	for it: EIResearchItem in candidates:
+		var label: String = it.display_name if it.display_name != "" else String(it.id)
+		var cb := CheckBox.new()
+		cb.text = "%s (L%d)" % [label, it.building_level]
+		cb.button_pressed = it.id in item.prerequisites
+		cb.toggled.connect(func(on: bool) -> void:
+			if on:
+				if it.id not in item.prerequisites:
+					item.prerequisites.append(it.id)
+			else:
+				item.prerequisites.erase(it.id)
+			if _canvas != null:
+				_canvas.set_building(_faction, _building_id)
+				_canvas.set_selected(item.id)
+			_set_status("Dependency updated — Save to Core to persist.", true))
+		grid.add_child(cb)
+	box.add_child(grid)
+	return box
+
+
+## A small swatch legend mirroring the canvas rows (muted rarity colors, Common→Exotic = levels 1→4).
+func _rarity_legend() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.add_child(_section("Rows"))
+	var tiers: Array = [
+		[Constants.Rarity.COMMON, "Common · L1"],
+		[Constants.Rarity.ODD, "Odd · L2"],
+		[Constants.Rarity.RARE, "Rare · L3"],
+		[Constants.Rarity.EXOTIC, "Exotic · L4"],
+	]
+	for t: Array in tiers:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var sw := ColorRect.new()
+		sw.custom_minimum_size = Vector2(22, 16)
+		var c: Color = Constants.RARITY_COLORS.get(int(t[0]), Color(0.3, 0.3, 0.3)).darkened(0.45)
+		c.a = 0.85
+		sw.color = c
+		row.add_child(sw)
+		row.add_child(_mini_label(String(t[1])))
+		box.add_child(row)
+	return box
+
+
 ## A checkbox toggling membership of `id` in the effect's target_card_ids (shared by unit cards + ships).
 func _target_checkbox(effect: EIResearchEffect, id: StringName, label: String) -> CheckBox:
 	var cb := CheckBox.new()
@@ -890,15 +958,15 @@ func _on_save_pressed() -> void:
 	var sel_id: StringName = _current_item.id if _current_item != null else &""
 	EILibrary.reload()
 	_current_item = _resolve_item(sel_id)
-	_refresh_items_list()
+	_rebuild_canvas()
 	_set_status("Saved to core ✓", true)
 
 
 func _resolve_item(item_id: StringName) -> EIResearchItem:
 	if item_id == &"":
 		return null
-	for it: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, _level):
-		if it.id == item_id:
+	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
+		if it != null and it.id == item_id:
 			return it
 	return null
 
@@ -975,13 +1043,10 @@ func _kind_word(card_class: int) -> String:
 	return "Gear" if card_class == Constants.CardClass.GEAR else "Special"
 
 
+## After a value-only edit (name / icon / buff), refresh the item's square on the canvas in place.
 func _refresh_list_label(item: EIResearchItem) -> void:
-	var idx: int = _listed_items.find(item)
-	if idx < 0 or _items_list == null:
-		return
-	var label: String = item.display_name if item.display_name != "" else String(item.id)
-	var n: int = item.effects.size()
-	_items_list.set_item_text(idx, "%s   (%d buff%s)" % [label, n, "" if n == 1 else "s"])
+	if _canvas != null:
+		_canvas.refresh_item(item)
 
 
 # ---------------------------------------------------------------------------

@@ -81,6 +81,7 @@ var _root: Control = null
 var _arm_building: Callable = Callable()  # (def: EIBuildingDef) -> void
 var _arm_ability: Callable = Callable()   # (slot: int) -> void
 var _idle_pressed: Callable = Callable()  # () -> void
+var _open_research: Callable = Callable()  # () -> void  (opens the research tree popup)
 
 # Resource table value cells (EILibrary.ResourceKind → Label) + the Pop row.
 var _res_labels: Dictionary = {}
@@ -123,6 +124,12 @@ func setup(root: Control, arm_building: Callable, arm_ability: Callable, idle_pr
 	_arm_building = arm_building
 	_arm_ability = arm_ability
 	_idle_pressed = idle_pressed
+
+
+## Inject the "open the research tree popup" action. Set after the world/popup exist (the bar button is
+## built earlier in build(), so its press lambda reads this callable at click time).
+func set_open_research(cb: Callable) -> void:
+	_open_research = cb
 
 
 # ---------------------------------------------------------------------------
@@ -479,17 +486,21 @@ func _build_info_buttons() -> Control:
 	# Empty button text: the title is an overlay label above the bottom cost strip (written by the shared
 	# EICivCommands updater via the "title_label" meta). The progress getter is the LAST argument so the
 	# inline lambda closes cleanly.
+	# Plain "Research" button: keeps the progress ring (the active research fills it) but now OPENS the
+	# research tree popup instead of researching the next item inline. The whole tech tree is authored +
+	# browsed there (EIResearchPopup); per-item research happens by clicking a node.
 	_bar_research_btn = EIWidgets.make_progress_button("",
 		func() -> float: return EICivCommands.research_fraction(world.player_state()))
 	_bar_research_btn.custom_minimum_size = Vector2(120, 44)
 	_bar_research_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_research_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_bar_research_btn.pressed.connect(func() -> void:
-		EICivCommands.research_or_queue(world.player_state())
-		refresh())
+		if _open_research.is_valid():
+			_open_research.call())
 	col.add_child(_bar_research_btn)
-	_bar_research_btn.set_meta("title_label", _make_button_overlay_title(_bar_research_btn))
-	_bar_research_cost = _make_button_bottom_cost(_bar_research_btn)
+	var research_title: Label = _make_button_overlay_title(_bar_research_btn)
+	research_title.text = "Research"
+	_bar_research_btn.set_meta("title_label", research_title)
 
 	_bar_levelup_btn = EIWidgets.make_progress_button("",
 		func() -> float: return EICivCommands.levelup_fraction(world.player_state()))
@@ -677,7 +688,8 @@ func refresh() -> void:
 		_pop_label.text = "%d/%d" % [eco.pop_used, eco.pop_cap]
 	if st != null:
 		_update_rarity_borders(st.civ.current_tier)
-		EICivCommands.update_research_button(_bar_research_btn, _bar_research_cost, st, eco)
+		# The bar Research button is a plain popup-opener now (its ring still fills from research_fraction);
+		# only the Level Up button keeps its inline title/cost refresh.
 		EICivCommands.update_levelup_button(_bar_levelup_btn, _bar_levelup_cost, st, eco)
 		if _idle_btn != null:
 			var idle_count: int = world.get_idle_villagers(world.player_faction).size()

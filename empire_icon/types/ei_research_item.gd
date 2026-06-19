@@ -39,6 +39,11 @@ enum Source {
 @export var research_seconds: float = 0.0
 ## The tunable buffs applied to friendly units once this item is researched.
 @export var effects: Array[EIResearchEffect] = []
+## Ids of other research items (same faction + building, strictly lower level) that must be researched
+## before this one — the dependency tree authored in the Research Tree Editor. Drawn as connecting lines
+## in the editor + the in-match research popup, and ENFORCED in-match: an item with unmet prerequisites
+## is locked (excluded from EIFactionState.available_research_items and refused by try_research_item).
+@export var prerequisites: Array[StringName] = []
 
 
 ## Effective research time, falling back to the library default when unset.

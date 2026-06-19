@@ -205,6 +205,8 @@ func try_research_item(item: EIResearchItem) -> bool:
 		return false
 	if not _owns_building_at_level(item.building_id, item.building_level):
 		return false
+	if not prerequisites_met(item):
+		return false
 	# The command center can't research while it is spawning a villager (one progress bar at a time).
 	if hq != null and is_instance_valid(hq) and hq.is_producing():
 		return false
@@ -217,17 +219,31 @@ func try_research_item(item: EIResearchItem) -> bool:
 # Research tree (the canonical per-building/per-level tech tree)
 # ---------------------------------------------------------------------------
 
-## Research items this faction can research RIGHT NOW: not yet researched and their building is owned at
-## (or above) the required level. Sorted by building level so lower-tier nodes surface first.
+## Research items this faction can research RIGHT NOW: not yet researched, their building is owned at
+## (or above) the required level, AND every prerequisite item has been researched. Sorted by building
+## level so lower-tier nodes surface first.
 func available_research_items() -> Array:
 	var out: Array = []
 	for it in EILibrary.faction_research_items(faction):
 		if it == null or civ.is_researched(it.id):
 			continue
-		if _owns_building_at_level(it.building_id, it.building_level):
+		if _owns_building_at_level(it.building_id, it.building_level) and prerequisites_met(it):
 			out.append(it)
 	out.sort_custom(func(a, b): return a.building_level < b.building_level)
 	return out
+
+
+## True when every prerequisite of `item` (the authored dependency tree — ids of same-building, lower-
+## level research items) has been researched. Empty / null prerequisites are trivially met. A dangling
+## prerequisite id (referencing a deleted item) can never be satisfied, so the item simply stays locked
+## and out of `available_research_items` — it cannot deadlock the level-up gate, only sit unreachable.
+func prerequisites_met(item: EIResearchItem) -> bool:
+	if item == null or item.prerequisites.is_empty():
+		return true
+	for pre_id in item.prerequisites:
+		if not civ.is_researched(pre_id):
+			return false
+	return true
 
 
 func next_research_item() -> EIResearchItem:

@@ -64,6 +64,8 @@ var _perimeter_hover = null  # EIBuilding
 ## The left-click action popup for a friendly building or a selected ship (EIBuildingPanel). It owns its
 ## own popup state + content; the controller just opens / ticks / closes it (extracted from here).
 var _building_panel: EIBuildingPanel = null
+## The in-match research tree popup (EIResearchPopup), opened from the bottom-bar / CC "Research" button.
+var _research_popup: EIResearchPopup = null
 ## Red placement-ghost error text ("Cannot build on water", "Insufficient resources", …).
 var _place_error: Label = null
 ## Last known world-mouse position (HUD space) for live hover/placement refresh between motion events.
@@ -141,7 +143,15 @@ func setup(cfg: Dictionary) -> void:
 	# camera getter (so it positions itself beside the entity), and a callback to refresh the bottom bar
 	# after an action. Created before the first await so _process never sees world != null with a null panel.
 	_building_panel = EIBuildingPanel.new()
-	_building_panel.setup(_world, _hud, func() -> Camera3D: return _rig.get_camera() if _rig != null else null, _refresh_hud)
+	_building_panel.setup(_world, _hud, func() -> Camera3D: return _rig.get_camera() if _rig != null else null, _refresh_hud, _open_research)
+
+	# The in-match research tree popup is its own overlay component (read-only EIResearchTreeCanvas). The
+	# bottom-bar and command-center "Research" buttons both open it via the _open_research callable.
+	_research_popup = EIResearchPopup.new()
+	_research_popup.on_changed = _refresh_hud
+	_hud.add_child(_research_popup)
+	if _hud_component != null:
+		_hud_component.set_open_research(_open_research)
 
 	# The bottom command bar (EIHud) was built in _build_hud (before the world existed); give it the world
 	# now so its refresh() can read the economy / faction state.
@@ -285,6 +295,13 @@ func _build_hover_panel(hud: Control) -> void:
 func _refresh_hud() -> void:
 	if _hud_component != null:
 		_hud_component.refresh()
+
+
+## Open the in-match research tree popup (from the bottom-bar / command-center "Research" button).
+func _open_research() -> void:
+	if _research_popup != null and _world != null:
+		_building_panel.close()
+		_research_popup.open(_world)
 
 
 ## Idle Villager button: jump the camera + selection to the idle villager nearest the current view,
@@ -1013,6 +1030,9 @@ func _process(delta: float) -> void:
 	# Keep the action popup (building / ship) in sync (garrison roster, barracks level, production, …).
 	if _building_panel != null:
 		_building_panel.tick()
+	# Keep the research popup's node states live (research finishing, resources changing).
+	if _research_popup != null:
+		_research_popup.tick()
 
 
 func _on_match_over(player_won: bool) -> void:
@@ -1062,6 +1082,9 @@ func handle_back() -> bool:
 	if _placement.is_armed():
 		_disarm_placement()
 		_flash("")
+		return true
+	if _research_popup != null and _research_popup.is_open():
+		_research_popup.close()
 		return true
 	if _building_panel != null and _building_panel.is_open():
 		_building_panel.close()
