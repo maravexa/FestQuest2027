@@ -3,16 +3,18 @@
 The MakeHuman-derived base body (`shared/3d/bodies/body_v1.glb`,
 `CharacterStandard.BODY_V1_SCENE`) is the only playable body that carries morph-target
 blendshapes, so it is the body the Character Creator's **BUILD** sliders reshape. It is
-produced by `tools/blender/export_body_v1.py` and **hand-committed** (there is no Blender in
-CI/dev — see CLAUDE.md). This doc is the contract that a committed `body_v1.glb` must satisfy,
-why the version currently in the repo does not, and exactly how to regenerate it.
+produced by `tools/blender/build_body_v1_base.py` + `tools/blender/export_body_v1.py` and
+**hand-committed** (there is no Blender in CI/dev — see CLAUDE.md). This doc is the contract that a
+committed `body_v1.glb` must satisfy, why the original near-raw export did not, and how to regenerate
+it — now a **fully automated** two-command headless pipeline (§4), no manual bone editing in Blender.
 
-> **TL;DR** The committed `body_v1.glb` is a near-raw MakeHuman/MPFB export: its
-> registry-named shape keys are **empty**, it ships **no skin material**, and it kept the **raw
-> MakeHuman rig names**. Those three defects are, respectively, why the gender/BUILD sliders do
-> nothing, why the skin is pure white and ignores the skin-colour setting, and why attached hair
-> drops to the lower belly. All three are fixed by a single correct re-export — no game-code
-> change is required.
+> **TL;DR** The original `body_v1.glb` was a near-raw MakeHuman/MPFB export: its registry-named shape
+> keys were **empty**, it shipped **no skin material**, and it kept the **raw MakeHuman rig names**.
+> Those three defects were, respectively, why the gender/BUILD sliders did nothing, why the skin was
+> pure white and ignored the skin-colour setting, and why attached hair dropped to the lower belly.
+> All three are fixed by regenerating the asset with the automated pipeline in §4 — no game-code
+> change is required. Run §4.2 → §4.3 → §5; the §5 gate prints `20/20 shape keys non-empty, skin
+> material present, Head bone present` when the asset is correct.
 
 ---
 
@@ -74,132 +76,128 @@ symptoms; (4)–(6) are the existing invariants the export already targets — d
 
 ## 3. Why the current export came out wrong
 
-`export_body_v1.py` already encodes (1), (4), (5), (6). It produced an empty result because of a
-**runtime gap during the bake**, and it does **not** yet handle (2) or (3):
+The original one-script export came out wrong for three independent reasons; the **current two-script
+pipeline (§4) fixes each**. Recorded here so the failure modes are understood, not repeated:
 
-- **(1) empty shapes:** `_evaluate_target_coords()` returns `None` — and `bake_blendshapes()`
-  then writes a flat key — whenever `from mpfb.services.targetservice import TargetService`
-  raises (MPFB not enabled, wrong MPFB version, or the MakeHuman **target library** / `shapes/*.target`
-  files not installed). The committed file shows exactly this: 20 correctly-named, empty keys. The
-  bake **must** run in a Blender where `TargetService` imports **and** the referenced target files
-  resolve.
-- **(2) material:** the script assigns no material. The skin material + texture must be present on
-  the body mesh **in the base `.blend`** (the glTF exporter then exports it automatically), or the
-  script must be extended to assign one before `export_glb()`.
-- **(3) rig:** the script exports whatever armature is in the base `.blend`. The base must contain
-  the **canonical UE-named game rig** (not the MakeHuman "Default" rig), or be retargeted/renamed to
-  it before export.
-
-So: fixing only the MPFB bake fixes the sliders, but the body would **still** be white with
-belly-hair. Prepare the base `.blend` to also satisfy (2) and (3).
+- **(1) empty shapes — was:** the old bake imported `mpfb.services.targetservice` and called
+  `set_macro_detail` / `reset_all_targets`. On the installed MPFB those don't exist (the module is
+  `bl_ext.blender_org.mpfb` and the API is `load_target` / `set_target_value` / `reapply_macro_details`),
+  so the import raised, the bake wrote flat keys, and the committed file showed exactly that: 20
+  correctly-named, **empty** keys. **Now:** `export_body_v1.py` auto-detects the MPFB module path and
+  bakes each morph's delta on a pristine `create_human()` against the real API + the bundled target
+  library, applying it by vertex index — every morph prints a non-zero `max delta`.
+- **(2) material — was:** the bake assigned no material, so the mesh exported material-less and Godot
+  rendered it white. **Now:** `build_body_v1_base.py` assigns the skin-hinted `MH_Skin` material in
+  the base `.blend`, which the glTF exporter carries through.
+- **(3) rig — was:** the base `.blend` kept the raw MakeHuman "Default" rig (head bone `head`), so hair
+  weighted to `Head` fell to the root. **Now:** `build_body_v1_base.py` binds the body to the actual
+  65-bone UE skeleton (head bone `Head`) via weight transfer, matching the playable bodies.
 
 ---
 
 ## 4. How to regenerate it
 
-### 4.1 Workstation prerequisites (pinned — MPFB and the glTF exporter are version-sensitive)
+The whole regeneration is **automated by two headless scripts** — you do not open Blender's UI or
+edit bones by hand. `build_body_v1_base.py` produces the base `.blend` (contract 2–4);
+`export_body_v1.py` bakes the morphs onto it and writes the `.glb` (contract 1). A third script,
+`check_body_v1_glb.py`, gates the result with no Blender at all.
 
-- **Blender 4.2 LTS** (4.2.x).
-- **MPFB2 2.0.0+** enabled, **including its MakeHuman asset/target library** so the
-  `shapes/*.target` files in `BLEND_SHAPE_TARGETS` resolve. Sanity-check inside Blender:
-  `from mpfb.services.targetservice import TargetService` must import without error.
-- The bundled `io_scene_gltf2` exporter.
+### 4.1 Workstation prerequisites (one-time)
 
-### 4.2 Prepare the base `.blend` once (the reviewable inputs)
+- **Blender 4.2 LTS or newer** (developed/verified on **Blender 5.1** — the scripts auto-detect the
+  MPFB module path on both the 4.2 `mpfb` addon and the 4.3/5.x `bl_ext.<repo>.mpfb` extension).
+- **MPFB2** installed and enabled. Its **bundled MakeHuman data library is sufficient** — the
+  `data/targets/**` and `data/rigs/**` that ship with the extension are all the scripts need; you do
+  **not** have to download a separate MakeHuman asset pack. To install MPFB: Blender → *Edit →
+  Preferences → Get Extensions*, search **MPFB**, *Install*, and tick it on. (Sanity check: a fresh
+  `blender --background` prints `MPFB initialization has finished` in its log.)
+- The bundled `io_scene_gltf2` exporter (ships with Blender).
+- A checkout of this repo (the donor UE skeleton is read from
+  `ff27/assets/characters/…/Godot - UE/Superhero_Male_FullBody.gltf`).
 
-Open MPFB and build the base human, then make it satisfy contract (2)–(4):
-
-1. **New Human** at the neutral macro pose (gender 0.5, etc.) so the Basis is androgynous.
-2. Add the **game rig with UE-mannequin bone names** (contract 3). If you start from the MakeHuman
-   "Default" rig, rename its bones to the UE names (`head → Head`, `spine0n → spine_0n`,
-   `clavicle.L → clavicle_l`, `upperarm01.L → upperarm_l`, `wrist.L → hand_l`, `upperleg01.L →
-   thigh_l`, `lowerleg01.L → calf_l`, `foot.L → foot_l`, `toe…/ball → ball_l`, …) and re-parent the
-   mesh's vertex groups accordingly. The fastest robust route is to retarget onto the same skeleton
-   the `Superhero_*_FullBody.gltf` bodies use.
-3. Assign a **skin material named `MH_Skin`** (or any name containing a skin hint) carrying the
-   MakeHuman skin **albedo texture** (contract 2).
-4. Keep the **paint-grade UV** untouched (contract 4).
-5. Save as `tools/blender/body_v1_base.blend`.
-
-### 4.3 Run the export
+### 4.2 Build the base `.blend` (fully automated — contract 2–4)
 
 ```bash
-# Verify the name contract first (no Blender needed) — must match MorphRegistry:
+blender --background --python tools/blender/build_body_v1_base.py -- \
+    --donor "ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf" \
+    --out   tools/blender/body_v1_base.blend \
+    --render-check /tmp/body_v1_base_check.png      # optional QA render (front + side)
+```
+
+What it does, with no manual Blender work:
+
+1. **New Human** via MPFB at the neutral macro (gender/age/… = 0.5) → the androgynous Basis with the
+   frozen paint-grade UV (contract 4, untouched).
+2. **Real UE skeleton, not a renamed MakeHuman rig.** MakeHuman's "Default" rig and the UE-mannequin
+   rig are *different skeletons* (5-segment spine + twist/helper bones vs. the UE 3-segment spine),
+   so a literal bone rename can't produce contract (3). Instead the script imports the **exact 65-bone
+   UE armature** the `Superhero_*_FullBody` bodies use and transfers skin weights onto the MakeHuman
+   mesh — so body_v1 ends up *identical-rig* to the playable bodies (same bone names **and** the
+   T-pose rest the name-based `HumanoidAnimator` retarget assumes; see `shared/3d/humanoid_animator.gd`).
+   To make the weight transfer clean it first reposes the MakeHuman A-pose arms to the UE T-pose using
+   MakeHuman's own (high-quality) rig, then transfers in matched pose, then **smooths** the transferred
+   weights so joints (esp. the hands) deform cleanly.
+   - **Built at the skeleton's NATIVE scale.** The MakeHuman mesh is scaled UP to fill the native UE
+     skeleton (≈1.82 m), rather than scaling the skeleton down to the mesh. This is essential: every
+     hairstyle and worn outfit is skinned to that skeleton with a **native bind pose**
+     (`HumanoidCosmetics._rebind_skin_by_name`), so a scaled-down skeleton makes hair float as an
+     ill-fitting wig and feet clothing offset. The mesh's `body_v1_morph_scale` custom prop records the
+     scale so the export sizes its morph deltas to match.
+3. **`MH_Skin` material** (skin-hinted name → the runtime tint binds; contract 2). Pass
+   `--skin-texture <albedo.png>` to plug a MakeHuman skin albedo (the tint multiplies it); without it
+   the material is a neutral skin tone, which still satisfies the contract.
+
+> **The one place a human may want to look:** the auto-transferred + smoothed weights are clean over
+> the torso, arms, and legs; the **fingers** are the only zone that may still want a touch-up. Eyeball
+> the `--render-check` PNGs; if you want crisper hands, open the base `.blend` and adjust the finger
+> weights before running the export. Everything else is hands-off.
+
+### 4.3 Bake the morphs + export the `.glb` (contract 1)
+
+```bash
+# Verify the morph-name contract first (no Blender needed) — must equal MorphRegistry:
 python3 tools/blender/export_body_v1.py --print-contract
 
-# Bake + export on the workstation:
+# Bake + export:
 blender --background --python tools/blender/export_body_v1.py -- \
     --base tools/blender/body_v1_base.blend \
     --out  shared/3d/bodies/body_v1.glb
 ```
 
-Watch the log: if you see `! MPFB TargetService unavailable — emitting an empty (flat) '<name>'`,
-**stop** — the morphs will be empty again. Fix the MPFB install/target library and re-run.
+`export_body_v1.py` bakes each of the 20 `MorphRegistry` morphs as a **real, non-zero** shape key. It
+does so robustly: it computes each morph's per-vertex delta on a *pristine* `create_human()` (where
+MPFB's `TargetService` is guaranteed to work), then adds them to the base mesh by vertex index (the
+base shares MakeHuman's vertex count + order) — so the maths never runs on the reposed/rebound body.
+Each delta is scaled by `body_v1_morph_scale` (the base is built at native UE scale) and **zeroed on
+hand/finger verts** — MakeHuman's shoulder-width target nudges the whole arm+hand, and that delta,
+baked in A-pose and applied to the T-pose hand, would curl the fingers when the shoulder slider moves.
+It then strips the MakeHuman helper geometry (the skirt/tights/eyelash fit volumes, deleted via bmesh
+so shape keys survive), tags the body regions, and exports. Watch the log: any `! EMPTY` next to a
+morph means a target file did not resolve (check the MPFB install).
+
+> **Runtime note (skin tint):** body_v1 carries a `region` `COLOR_0` attribute (Phase 2 hide masks).
+> Godot's glTF importer auto-enables `vertex_color_use_as_albedo` when `COLOR_0` is present, which
+> multiplies the skin by the near-black region colour → a pitch-black body that ignores the skin tint.
+> `PlayerAvatar._set_albedo` forces `vertex_color_use_as_albedo = false` on the tinted skin material to
+> neutralise this — keep that line if you touch the cosmetics tint path.
+
+> *Known simplification:* the holistic **gender** morph is baked from the MakeHuman gender macro, which
+> includes a little torso movement, so it is not perfectly region-exclusive vs. shoulders/chest/hips
+> (`MorphComposer` rule 4). The BUILD sliders all work; gender just double-applies slightly on the
+> torso. Refining this (subtracting the region morphs) is a future polish item.
 
 ---
 
 ## 5. Pre-commit verification (headless, no Blender)
 
-Before committing the regenerated `.glb`, gate it with this check — it catches all three defects by
-reading the glTF JSON chunk directly. Save as `tools/check_body_v1_glb.py`:
-
-```python
-#!/usr/bin/env python3
-"""Fails (exit 1) if shared/3d/bodies/body_v1.glb violates the body_v1 contract:
-empty named shape keys, no skin material, or a missing `Head` bone."""
-import struct, json, sys
-
-PATH = "shared/3d/bodies/body_v1.glb"
-# The runtime-driven names = MorphRegistry blend_shape fields (body.* + face.*).
-REQUIRED = {
-    "gender","shoulder_width","chest","bust","hips","waist","weight","muscle","belly",
-    "brow_height","brow_width","eye_size","eye_spacing","cheek_fullness","nose_length",
-    "nose_width","jaw_width","chin_length","mouth_width","lip_fullness",
-}
-SKIN_HINTS = ("skin","body","superhero","face","head")
-
-with open(PATH, "rb") as f:
-    data = f.read()
-clen, _ = struct.unpack_from("<I4s", data, 12)
-g = json.loads(data[20:20 + clen].decode("utf-8", "replace"))
-acc, problems = g["accessors"], []
-
-# (1) every required shape key present AND non-empty
-mesh = g["meshes"][0]
-names = mesh.get("extras", {}).get("targetNames", [])
-targets = mesh["primitives"][0].get("targets", [])
-nonempty = set()
-for i, t in enumerate(targets):
-    nm = names[i] if i < len(names) else ""
-    a = acc[t["POSITION"]] if "POSITION" in t else {}
-    mn, mx = a.get("min"), a.get("max")
-    delta = max((abs(c) for c in (mn or []) + (mx or [])), default=0.0)
-    if nm in REQUIRED and delta > 1e-5:
-        nonempty.add(nm)
-missing = REQUIRED - nonempty
-if missing:
-    problems.append("empty/missing shape keys: " + ", ".join(sorted(missing)))
-
-# (2) at least one skin-hinted material
-mats = [m.get("name", "").lower() for m in g.get("materials", [])]
-if not any(any(h in n for h in SKIN_HINTS) for n in mats):
-    problems.append("no skin-hinted material (materials=%s)" % mats)
-
-# (3) a `Head` bone (case-sensitive — that is what the hairstyles bind to)
-bone_names = {g["nodes"][j].get("name", "") for j in g.get("skins", [{}])[0].get("joints", [])}
-if "Head" not in bone_names:
-    problems.append("rig has no exact `Head` bone (hair binds to `Head`)")
-
-if problems:
-    print("body_v1.glb FAILED contract:")
-    for p in problems: print("  - " + p)
-    sys.exit(1)
-print("body_v1.glb OK: %d/%d shape keys non-empty, skin material present, Head bone present"
-      % (len(nonempty), len(REQUIRED)))
-```
+Gate the regenerated `.glb` with `tools/check_body_v1_glb.py` (committed) — it catches all three
+defects by reading the glTF JSON chunk directly:
 
 ```bash
-python3 tools/check_body_v1_glb.py   # exit 0 = safe to commit
+python3 tools/check_body_v1_glb.py            # defaults to shared/3d/bodies/body_v1.glb
+python3 tools/check_body_v1_glb.py /tmp/x.glb # or gate an arbitrary build
+# exit 0 = safe to commit; it prints e.g.
+#   body_v1.glb OK: 20/20 shape keys non-empty, skin material present, Head bone present
 ```
 
 Then confirm in-engine: open the Character Creator, pick **MakeHuman Base**, and check that the
@@ -209,14 +207,21 @@ BUILD sliders reshape the body, the **Skin** colour axis tints it, and a hairsty
 
 ## 6. Commit
 
-Commit **both** the binary and its import sidecar so the asset imports deterministically:
+Commit the regenerated binary and its import sidecar so the asset imports deterministically:
 
 ```
 shared/3d/bodies/body_v1.glb
 shared/3d/bodies/body_v1.glb.import
 ```
 
-(If you add `tools/check_body_v1_glb.py`, commit that too and run it in the SessionStart hook.)
+The toolchain that produces it is committed alongside (so the asset is reproducible):
+
+```
+tools/blender/build_body_v1_base.py   # base .blend builder (contract 2–4)
+tools/blender/body_v1_base.blend      # the reviewable base input
+tools/blender/export_body_v1.py       # morph bake + export (contract 1)
+tools/check_body_v1_glb.py            # headless contract gate (run in the SessionStart hook)
+```
 
 ---
 

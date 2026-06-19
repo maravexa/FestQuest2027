@@ -58,6 +58,12 @@ const ENTRIES: Array[Dictionary] = [
 	{"id": &"face.chin_length", "blend_shape": "chin_length", "display_name": "Chin Length", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 	{"id": &"face.mouth_width", "blend_shape": "mouth_width", "display_name": "Mouth Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 	{"id": &"face.lip_fullness", "blend_shape": "lip_fullness", "display_name": "Lip Fullness", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"face.ear_size", "blend_shape": "ear_size", "display_name": "Ear Size", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	{"id": &"body.age", "blend_shape": "age", "display_name": "Age", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	# Ethnicity / heritage: ADDITIVE race blendshapes (default 0 = base blend; +1 = full that heritage).
+	{"id": &"body.eth_african", "blend_shape": "eth_african", "display_name": "African", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
+	{"id": &"body.eth_asian", "blend_shape": "eth_asian", "display_name": "Asian", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
+	{"id": &"body.eth_caucasian", "blend_shape": "eth_caucasian", "display_name": "European", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
 ]
 
 ## Allowed namespaces. A channel id MUST begin with one of these followed by a dot.

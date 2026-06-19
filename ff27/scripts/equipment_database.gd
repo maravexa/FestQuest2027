@@ -37,8 +37,6 @@ const EQUIPMENT: Dictionary = {
 	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.0, 0.35, 0.0)},
 	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.1, -0.05)},
-	"helmet":        {"slot": Slot.HELMET,  "attach": &"Head"},
-	"leather_armor": {"slot": Slot.ARMOR,   "attach": &"Chest",     "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 0.9},
 	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }

@@ -939,24 +939,6 @@ const ITEMS: Dictionary = {
 		"stackable": false,
 		"max_stack": 1
 	},
-	"helmet": {
-		"name": "Iron Helmet",
-		"category": Category.EQUIPMENT,
-		"rarity": Rarity.UNCOMMON,
-		"description": "A domed iron helm with a narrow visor slit. Worn on the head.",
-		"value": 45,
-		"stackable": false,
-		"max_stack": 1
-	},
-	"leather_armor": {
-		"name": "Leather Armor",
-		"category": Category.EQUIPMENT,
-		"rarity": Rarity.COMMON,
-		"description": "A hardened leather cuirass with a wide belt. Worn over the chest.",
-		"value": 50,
-		"stackable": false,
-		"max_stack": 1
-	},
 	"maras_amulet": {
 		"name": "Mara's Amulet",
 		"category": Category.EQUIPMENT,

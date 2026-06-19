@@ -24,6 +24,24 @@ const KEY_TO_CHANNEL: Dictionary = {
 	"body_muscle": &"body.muscle",
 	"body_waist": &"body.waist",
 	"body_bust": &"body.bust",
+	"body_age": &"body.age",
+	# Face-sculpt sliders (FACE tab).
+	"face_brow_height": &"face.brow_height",
+	"face_brow_width": &"face.brow_width",
+	"face_eye_size": &"face.eye_size",
+	"face_eye_spacing": &"face.eye_spacing",
+	"face_cheek": &"face.cheek_fullness",
+	"face_nose_length": &"face.nose_length",
+	"face_nose_width": &"face.nose_width",
+	"face_jaw_width": &"face.jaw_width",
+	"face_chin_length": &"face.chin_length",
+	"face_mouth_width": &"face.mouth_width",
+	"face_lip_fullness": &"face.lip_fullness",
+	"face_ear_size": &"face.ear_size",
+	# Ethnicity / heritage (additive).
+	"eth_african": &"body.eth_african",
+	"eth_asian": &"body.eth_asian",
+	"eth_caucasian": &"body.eth_caucasian",
 	"body_belly": &"body.belly",
 }
 

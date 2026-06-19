@@ -96,6 +96,9 @@ var _scales: Dictionary = {}
 ## from _scales because it is a NODE scale (taller-not-wider), not a per-bone pose scale.
 var _node_scale: Vector3 = Vector3.ONE
 
+## The last shape dict applied, so a late-attached worn outfit can be re-driven (see redrive()).
+var _last_shape: Dictionary = {}
+
 
 ## Ensures a HumanoidBodyShape node exists under `model_root` bound to its skeleton, applies the body
 ## `shape` (a cosmetics-style dict — see the class doc for the keys it reads), and returns it (null when the
@@ -116,8 +119,20 @@ static func attach(model_root: Node, shape: Dictionary) -> HumanoidBodyShape:
 		model_root.add_child(node)
 	node._skeleton = skel
 	node._model_root = model_root
+	node._last_shape = shape
 	node.set_shape(shape)
 	return node
+
+
+## Re-drives the morph pass from the last-applied shape so a mesh attached AFTER the last attach() — a
+## worn outfit equipped by PlayerAvatar.apply_loadout / HumanoidOutfit — picks up the body's current morph
+## weights (its blendshapes are named to the same MorphRegistry ids). No-op when nothing was applied yet.
+static func redrive(model_root: Node) -> void:
+	if model_root == null:
+		return
+	var node: HumanoidBodyShape = model_root.get_node_or_null(NodePath(NODE_NAME)) as HumanoidBodyShape
+	if node != null and not node._last_shape.is_empty():
+		node._apply_morphs(node._last_shape)
 
 
 ## Retargets to a new `shape`: (1) applies surface morphs as blendshape weights (once — animation doesn't

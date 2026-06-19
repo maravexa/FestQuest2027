@@ -101,12 +101,19 @@ def parse_args(argv):
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     p = argparse.ArgumentParser(description="Auto-fit a cloth mesh to body_v1 (reproducible).")
     p.add_argument("--body", help="body_v1 .blend carrying the morph shape keys.")
-    p.add_argument("--cloth", help="cloth mesh (.glb/.obj/.fbx) aligned to the neutral body.")
+    p.add_argument("--cloth", help="a single cloth mesh (.glb/.obj/.fbx) aligned to the neutral body.")
+    p.add_argument("--parts", default="",
+                   help="comma-separated cloth files for a MULTI-PART outfit. They are MERGED into one "
+                        "cloth and baked to a single --out-glb (shared textures embed once). Overrides --cloth.")
     p.add_argument("--id", default="outfit")
     p.add_argument("--name", default="Outfit")
     p.add_argument("--slots", default="body", help="comma SlotRegistry ids, e.g. body,arms")
     p.add_argument("--hide", default="", help="comma BodyRegion names, e.g. torso,arms")
     p.add_argument("--fit-mode", default="autofit", choices=["autofit", "ships_morphs"])
+    p.add_argument("--tex-size", type=int, default=1024,
+                   help="Downscale cloth textures so their longest side is <= this many px before export "
+                        "(source garment textures are often 4K — too heavy for the modest-hardware budget). "
+                        "0 disables.")
     p.add_argument("--skin-offset", type=float, default=-1.0)
     p.add_argument("--out-glb", default="")
     p.add_argument("--out-tres", default="")
@@ -125,7 +132,7 @@ def print_contract():
 
 # ── Blender-side steps ──────────────────────────────────────────────────────────────────────────────
 
-def load_inputs(args):
+def load_body(args):
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(args.body))
     body = _find_body_mesh()
     arm = _find_armature()
@@ -133,23 +140,53 @@ def load_inputs(args):
         raise SystemExit("autofit_outfit: body .blend must contain the body mesh + armature.")
     if body.data.shape_keys is None:
         raise SystemExit("autofit_outfit: body has no morph shape keys (run export_body_v1 first).")
-    cloth = _import_cloth(os.path.abspath(args.cloth))
-    if cloth is None:
-        raise SystemExit("autofit_outfit: could not import cloth '%s'." % args.cloth)
-    return body, arm, cloth
+    return body, arm
 
 
-def _import_cloth(path):
-    low = path.lower()
+def _import_cloth(paths):
+    """Imports one or more garment files and returns a SINGLE static cloth mesh at its rest shape.
+    Real source garments are rigged + multi-part (a body + arms + belts skinned to the UE rig), and a
+    multi-part OUTFIT is several files sharing one material/texture set. We strip each part's rig
+    (removing the Armature modifier leaves the bind/rest shape, which aligns to the body's neutral
+    pose), join EVERYTHING into one cloth, and drop the imported armatures + the stray bounds meshes.
+    Merging into one mesh is what keeps the baked glb lean: the shared textures embed ONCE, not once
+    per part. Surface Deform / the bake then operate on a clean static mesh."""
     before = set(bpy.data.objects)
-    if low.endswith(".glb") or low.endswith(".gltf"):
-        bpy.ops.import_scene.gltf(filepath=path)
-    elif low.endswith(".obj"):
-        bpy.ops.wm.obj_import(filepath=path)
-    elif low.endswith(".fbx"):
-        bpy.ops.import_scene.fbx(filepath=path)
-    new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
-    return new[0] if new else None
+    for path in paths:
+        low = path.lower()
+        if low.endswith(".glb") or low.endswith(".gltf"):
+            bpy.ops.import_scene.gltf(filepath=path)
+        elif low.endswith(".obj"):
+            bpy.ops.wm.obj_import(filepath=path)
+        elif low.endswith(".fbx"):
+            bpy.ops.import_scene.fbx(filepath=path)
+    imported = [o for o in bpy.data.objects if o not in before]
+    all_meshes = [o for o in imported if o.type == "MESH"]
+    if not all_meshes:
+        return None
+    # Keep only the SKINNED garment parts: the modular glTFs ship a stray unskinned "Icosphere"
+    # bounds mesh alongside the cloth. Garment parts carry vertex groups; the bounds mesh has none.
+    garment = [m for m in all_meshes if len(m.vertex_groups) > 0]
+    if not garment:                         # fallback: no groups anywhere → take the largest mesh
+        garment = [max(all_meshes, key=lambda m: len(m.data.vertices))]
+    for m in garment:                       # static-ify each part (drop rig, keep rest shape)
+        m.modifiers.clear()
+        m.parent = None
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in garment:
+        m.select_set(True)
+    cloth = garment[0]
+    bpy.context.view_layer.objects.active = cloth
+    if len(garment) > 1:                    # merge all parts into one cloth mesh (one material set)
+        bpy.ops.object.join()
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in list(bpy.data.objects):        # drop the imported armature(s) + the bounds mesh
+        if o in imported and o is not cloth:
+            bpy.data.objects.remove(o, do_unlink=True)
+    _log("imported cloth '%s': %d verts (%d source part(s))"
+         % (cloth.name, len(cloth.data.vertices), len(paths)))
+    return cloth
 
 
 def _find_body_mesh():
@@ -247,6 +284,30 @@ def transfer_weights(cloth, body, arm):
     cloth.parent = arm
 
 
+def downscale_textures(max_dim):
+    """Shrinks every loaded image so its longest side is <= max_dim, then PACKS it so the glTF exporter
+    embeds the resized pixels (not the original external file). The merged-outfit glb otherwise embeds the
+    source garment's 4K textures, which blows the modest-hardware texture budget (CLAUDE.md). No-op for
+    max_dim <= 0. Only the cloth carries textures here (the body's MH_Skin is plain), so this is scoped."""
+    if max_dim <= 0:
+        return
+    for img in bpy.data.images:
+        w, h = img.size
+        if w == 0 or h == 0:
+            continue
+        longest = max(w, h)
+        if longest <= max_dim:
+            continue
+        s = float(max_dim) / float(longest)
+        nw, nh = max(1, int(round(w * s))), max(1, int(round(h * s)))
+        img.scale(nw, nh)
+        try:
+            img.pack()  # decouple from the external file so the scaled pixels are what gets embedded
+        except RuntimeError:
+            pass
+        _log("  downscaled texture '%s' %dx%d -> %dx%d" % (img.name, w, h, nw, nh))
+
+
 def export(cloth, arm, out_glb):
     out_abs = os.path.abspath(out_glb)
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
@@ -270,7 +331,7 @@ def hide_mask_from(names):
     return mask
 
 
-def write_tres(args, glb_res_path):
+def write_tres(args, glb_res_paths):
     slots = [s.strip() for s in args.slots.split(",") if s.strip()]
     hide_mask = hide_mask_from(args.hide)
     fit_mode = 1 if args.fit_mode == "autofit" else 0
@@ -278,6 +339,8 @@ def write_tres(args, glb_res_path):
 
     def sn_array(items):
         return "Array[StringName]([%s])" % ", ".join('&"%s"' % i for i in items)
+
+    mesh_paths_str = "Array[String]([%s])" % ", ".join('"%s"' % p for p in glb_res_paths)
 
     lines = [
         '[gd_resource type="Resource" script_class="OutfitItem" load_steps=2 format=3]',
@@ -296,7 +359,7 @@ def write_tres(args, glb_res_path):
         "fit_mode = %d" % fit_mode,
         "driven_channels = %s" % sn_array(driven),
         "rigid_attach_bones = Array[StringName]([])",
-        'mesh_paths = Array[String](["%s"])' % glb_res_path,
+        "mesh_paths = %s" % mesh_paths_str,
         "material_maps = {}",
         "",
     ]
@@ -308,9 +371,14 @@ def write_tres(args, glb_res_path):
 
 
 def _res_path(out_glb):
-    """Best-effort res://-relative path for the glb (assumes it lands under the project)."""
-    p = os.path.abspath(out_glb).replace("\\", "/")
-    return "res://" + p.split("/")[-3] + "/" + "/".join(p.split("/")[-2:]) if "/" in p else p
+    """res://-relative path for the glb, relative to the project root (the CWD when the tool is
+    run from the repo, as documented). Falls back to a basename if it lands outside the project."""
+    ap = os.path.abspath(out_glb)
+    root = os.getcwd()
+    rel = os.path.relpath(ap, root)
+    if rel.startswith(".."):
+        return "res://" + os.path.basename(ap)
+    return "res://" + rel.replace("\\", "/")
 
 
 def main():
@@ -320,18 +388,30 @@ def main():
         return
     if bpy is None:
         raise SystemExit("autofit_outfit: run inside Blender (bpy not importable).")
-    if not args.out_glb or not args.out_tres:
+    if not args.out_tres or not args.out_glb:
         raise SystemExit("autofit_outfit: --out-glb and --out-tres are required.")
-    body, arm, cloth = load_inputs(args)
+    # An outfit's parts are MERGED into one cloth + baked to a single glb (shared textures embed once).
+    if args.parts:
+        part_files = [os.path.abspath(p.strip()) for p in args.parts.split(",") if p.strip()]
+    elif args.cloth:
+        part_files = [os.path.abspath(args.cloth)]
+    else:
+        raise SystemExit("autofit_outfit: provide --cloth or --parts.")
+
+    body, arm = load_body(args)
+    cloth = _import_cloth(part_files)
+    if cloth is None:
+        raise SystemExit("autofit_outfit: could not import any cloth from %s." % part_files)
     if args.fit_mode == "autofit":
         mod = bind_wrap(cloth, body)
         bake_blendshapes(cloth, body)
         remove_wrap(cloth, mod)
     else:
-        _log("ships_morphs: skipping wrap/bake; using the cloth's authored shape keys as-is")
+        _log("ships_morphs: using the cloth's authored shape keys as-is")
     transfer_weights(cloth, body, arm)
+    downscale_textures(args.tex_size)
     export(cloth, arm, args.out_glb)
-    write_tres(args, _res_path(args.out_glb))
+    write_tres(args, [_res_path(args.out_glb)])
 
 
 if __name__ == "__main__":

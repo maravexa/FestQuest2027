@@ -75,6 +75,22 @@ through each morph and **bakes a matching cloth blendshape**, transfers the body
 cloth (so it animates), then writes the cloth **GLB** and an **OutfitItem `.tres`**. Output is deterministic
 — same inputs, same files.
 
+**Multi-part outfits** (a body + arms + legs + boots sharing one texture set): pass them all to `--parts`
+(comma-separated) instead of `--cloth`. They are MERGED into one cloth and baked to a single `--out-glb`, so
+the shared textures embed **once** rather than once per part (the difference between a ~40 MB and a ~180 MB
+outfit):
+
+```
+    --parts "parts/Body.gltf,parts/Arms.gltf,parts/Legs.gltf,parts/Boots.gltf" \
+    --out-glb mods/my_mod/outfits/my_outfit.glb  --out-tres mods/my_mod/outfits/my_outfit.tres
+```
+
+Core (developer) outfits go under `res://shared/data/outfits/items/`, with the OutfitItem `id` matching the
+`OutfitDefinition` id (e.g. `outfit_ranger_m`). `OutfitItemRegistry` resolves them, and the live renderer
+(`PlayerAvatar.apply_loadout` / `CharacterAssembler`) prefers the conforming baked version over the raw
+parts, falling back to raw parts when no baked OutfitItem exists. `--body` is the morph-carrying `.blend`
+from `export_body_v1.py --out-blend`.
+
 `blender --background --python tools/blender/autofit_outfit.py -- --print-contract` lists the exact
 blendshape names and region bits (handy for SHIPS_MORPHS).
 
@@ -89,8 +105,37 @@ wrap, still writes the `.tres` and transfers weights if needed) or write the `.t
 
 ## 6. Drop it in your mod
 
-Put the `.glb` + `.tres` under your mod's outfit folder. The `.tres` is the OutfitItem; the game resolves it
-by `id`. That's it — equip it in-game and it follows the body across the full morph range.
+There are two ways to ship it, depending on whether the outfit is **core/dev** content or a **runtime mod**:
+
+**Core / shipped (developer):** put the `.glb` + `.tres` under `res://shared/data/outfits/items/`, with the
+OutfitItem `id` matching the `OutfitDefinition` id (e.g. `outfit_ranger_m`). `OutfitItemRegistry` scans that
+folder and the game resolves the outfit by `id`.
+
+**Runtime mod (hot-loadable):** the conform bake itself needs Blender, so it must be done **offline** — but
+once you've baked the `.glb`, the game can load it at runtime with **no Blender and no import step**. Ship the
+baked `.glb` in your mod folder and declare it in `outfits.json` with `"conforming": true`:
+
+```json
+[
+  {
+    "id": "my_robe",
+    "display_name": "My Robe",
+    "conforming": true,
+    "parts": ["my_robe.glb"],
+    "slots": ["body", "arms", "legs"],
+    "hides": ["below_neck"]
+  }
+]
+```
+
+`ModLoader` registers it as both an `OutfitDefinition` (so it lists + equips in-game) **and** a conforming
+`OutfitItem` (so it renders through the morph-following Phase-2 path). Enabling/disabling the mod adds/removes
+it live. Omit `"conforming"` (or ship raw parts) and you get the old rebind-by-name path — cheaper, but it
+won't conform to the body or follow the BUILD sliders.
+
+> The `.tres` from §4 is for the **core** path (it carries `res://` mesh paths). For a **mod**, reference the
+> baked `.glb` by filename in `outfits.json` (paths resolve relative to the mod folder) — you don't ship the
+> `.tres`.
 
 ## Troubleshooting
 

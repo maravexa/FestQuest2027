@@ -29,7 +29,6 @@ ModRegistry="*res://core/mod_registry.gd"
 Constants="*res://autoloads/constants/constants.gd"
 KeybindManager="*res://autoloads/keybind_manager.gd"
 VideoSettings="*res://autoloads/video_settings.gd"
-PlayerCharacter="*res://autoloads/player_character.gd"
 ChunkStateStore="*res://autoloads/chunk_state_store.gd"
 CardDatabase="*res://autoloads/02_card_database.gd"
 ProfileMgr="*res://autoloads/profile_manager.gd"
@@ -39,7 +38,6 @@ TournamentMgr="*res://autoloads/05_tournament_mgr.gd"
 DeckMgr="*res://autoloads/06_deck_mgr.gd"
 AudioMgr="*res://autoloads/07_audio_mgr.gd"
 CyberDeckThemeMgr="*res://autoloads/08_cyber_deck_theme_mgr.gd"
-UIThemeMgr="*res://autoloads/ui_theme_mgr.gd"
 GameLayerMgr="*res://autoloads/09_game_layer_mgr.gd"
 SaveManager="*res://autoloads/10_save_manager.gd"
 ModLoader="*res://autoloads/11_mod_loader.gd"
@@ -60,6 +58,8 @@ AchievementMgr="*res://autoloads/achievement_manager.gd"
 DevTools="*res://autoloads/dev_tools.gd"
 SnippetDatabase="*res://autoloads/snippet_database.gd"
 ScriptForge="*res://autoloads/script_forge.gd"
+PlayerCharacter="*res://autoloads/player_character.gd"
+UIThemeMgr="*res://autoloads/ui_theme_mgr.gd"
 
 [debug]
 
@@ -79,6 +79,10 @@ project/assembly_name="FestQuest 2027"
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg", "res://addons/icons_td/plugin.cfg", "res://addons/empire_icon/plugin.cfg", "res://addons/lore_importer/plugin.cfg", "res://addons/card_manifest/plugin.cfg")
+
+[filesystem]
+
+import/blender/enabled=false
 
 [input]
 

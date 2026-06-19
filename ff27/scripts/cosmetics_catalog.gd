@@ -42,6 +42,43 @@ const BROWS: Array[Dictionary] = [
 	{"id": &"none",    "display_name": "None",    "file": ""},
 ]
 
+## Eye STYLE options — how the body_v1 eyeballs are rendered (procedural_eye.gdshader's eye_mode). The
+## eye-colour axis drives the iris (Human) / solid colour (Solid) / glow colour (Glowing). The `mode` is the
+## shader's eye_mode int. Only body_v1 has the procedural eyeballs; other bodies ignore this.
+const EYE_STYLES: Array[Dictionary] = [
+	{"id": &"human",    "display_name": "Human",    "mode": 2},
+	{"id": &"solid",    "display_name": "Solid",    "mode": 0},
+	{"id": &"emissive", "display_name": "Glowing",  "mode": 1},
+]
+
+
+## Folder of body_v1-conformed hair/brow glbs (Surface-Deform-wrapped to the MakeHuman skull by
+## tools/blender/autofit_outfit.py). The UE hairstyles are shaped for the bulkier Superhero head, so on
+## body_v1 they float off the crown; the conformed versions sit flush.
+const FITTED_COSMETIC_DIR: String = "res://shared/3d/bodies/hair_fitted/"
+
+
+## Maps a raw hair/brow path to its body_v1-conformed glb when one exists, else returns the raw path.
+## PlayerAvatar uses this for the MakeHuman body (its head needs the conformed fit); other bodies keep raw.
+static func fitted_cosmetic_path(raw_path: String) -> String:
+	if raw_path == "":
+		return ""
+	var fp: String = FITTED_COSMETIC_DIR + raw_path.get_file().get_basename() + ".glb"
+	return fp if ResourceLoader.exists(fp) else raw_path
+
+
+## The shader eye_mode int for an eye-style id (default Human / 2).
+static func eye_style_mode(id: StringName) -> int:
+	for e: Dictionary in EYE_STYLES:
+		if e["id"] == id:
+			return int(e["mode"])
+	return 2
+
+
+## The index of an eye-style id in EYE_STYLES (0 when not found) — for the creator's option cycler.
+static func eye_style_index_of(id: StringName) -> int:
+	return _index_in(EYE_STYLES, id)
+
 ## Hair-colour palette (index 0 = Natural = unchanged texture; the rest tint via multiply).
 const HAIR_COLORS: Array[Dictionary] = [
 	{"name": "Natural", "color": Color.WHITE},
@@ -66,7 +103,7 @@ const EYE_COLORS: Array[Dictionary] = [
 
 ## Skin-tone palette (index 0 = Natural = unchanged; the rest shade darker via multiply).
 const SKIN_TONES: Array[Dictionary] = [
-	{"name": "Natural", "color": Color.WHITE},
+	{"name": "White", "color": Color.WHITE},
 	{"name": "Tan",     "color": Color(0.82, 0.66, 0.52)},
 	{"name": "Olive",   "color": Color(0.70, 0.56, 0.42)},
 	{"name": "Brown",   "color": Color(0.54, 0.40, 0.30)},
@@ -91,6 +128,7 @@ const BODY_MASTER_KEY: String = "body_masc"
 const BODY_AXES: Array[Dictionary] = [
 	{"key": "body_shoulders", "region": &"shoulders", "name": "Shoulders"},
 	{"key": "body_chest",     "region": &"chest",     "name": "Chest"},
+	{"key": "body_bust",      "region": &"bust",      "name": "Bust"},
 	{"key": "body_hips",      "region": &"hips",      "name": "Hips"},
 ]
 
@@ -98,6 +136,31 @@ const BODY_AXES: Array[Dictionary] = [
 const BODY_COMP_AXES: Array[Dictionary] = [
 	{"key": "body_weight", "name": "Weight"},
 	{"key": "body_muscle", "name": "Muscle"},
+	{"key": "body_age",    "name": "Age (young ⟷ old)"},
+]
+
+## Face-sculpt axes (FACE tab) — each centred at NEUTRAL (0.5). Drive the baked face.* morphs.
+const FACE_AXES: Array[Dictionary] = [
+	{"key": "face_brow_height", "name": "Brow Height"},
+	{"key": "face_brow_width",  "name": "Brow Width"},
+	{"key": "face_eye_size",    "name": "Eye Size"},
+	{"key": "face_eye_spacing", "name": "Eye Spacing"},
+	{"key": "face_cheek",       "name": "Cheeks"},
+	{"key": "face_nose_length", "name": "Nose Length"},
+	{"key": "face_nose_width",  "name": "Nose Width"},
+	{"key": "face_jaw_width",   "name": "Jaw Width"},
+	{"key": "face_chin_length", "name": "Chin Length"},
+	{"key": "face_mouth_width", "name": "Mouth Width"},
+	{"key": "face_lip_fullness","name": "Lip Fullness"},
+	{"key": "face_ear_size",    "name": "Ear Size"},
+]
+
+## Ethnicity / heritage axes — ADDITIVE (default 0, range 0..1): blend toward each heritage on top of the
+## base. Stored under ALL_BODY_KEYS but seeded to 0 (not NEUTRAL) — see default_for / normalize.
+const ETHNICITY_AXES: Array[Dictionary] = [
+	{"key": "eth_african",   "name": "African"},
+	{"key": "eth_asian",     "name": "Asian"},
+	{"key": "eth_caucasian", "name": "European"},
 ]
 
 ## Skeletal-scale sliders (bones/skeleton, not morphs): overall size, vertical-only height, and the split
@@ -112,10 +175,17 @@ const SKELETAL_AXES: Array[Dictionary] = [
 ## All body-shape keys that default to neutral and clamp to [0,1] (master + regions + comp + skeletal).
 const ALL_BODY_KEYS: Array[String] = [
 	"body_masc",
-	"body_shoulders", "body_chest", "body_hips",
-	"body_weight", "body_muscle",
+	"body_shoulders", "body_chest", "body_bust", "body_hips",
+	"body_weight", "body_muscle", "body_age",
+	"face_brow_height", "face_brow_width", "face_eye_size", "face_eye_spacing", "face_cheek",
+	"face_nose_length", "face_nose_width", "face_jaw_width", "face_chin_length", "face_mouth_width",
+	"face_lip_fullness", "face_ear_size",
 	"body_scale", "body_height", "body_arm", "body_leg",
 ]
+
+## Additive body keys (heritage): default 0 (not NEUTRAL), clamp [0,1]. Kept separate so default_for /
+## normalize seed them to 0.
+const ADDITIVE_BODY_KEYS: Array[String] = ["eth_african", "eth_asian", "eth_caucasian"]
 
 
 ## The default cosmetics for a character (used before the player customises them). The Heroine
@@ -125,11 +195,13 @@ const ALL_BODY_KEYS: Array[String] = [
 ## Body shape defaults to NEUTRAL on both base bodies (the slider biases the authored silhouette, so
 ## "no change" is the natural starting point); the Heroine still defaults to long hair, the Hero buzzed.
 static func default_for(id: StringName) -> Dictionary:
-	var base: Dictionary = {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "skin": 0, "skin_hex": ""}
+	var base: Dictionary = {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "eye_style": &"human", "skin": 0, "skin_hex": ""}
 	if id == &"heroine":
 		base["hair"] = &"long"
 	for key: String in ALL_BODY_KEYS:
 		base[key] = BODY_NEUTRAL
+	for key: String in ADDITIVE_BODY_KEYS:
+		base[key] = 0.0
 	return base
 
 
@@ -145,6 +217,7 @@ static func normalize(cos: Dictionary) -> Dictionary:
 		"brows": _valid_id(BROWS, cos.get("brows", &"default"), &"default"),
 		"eye_color": clampi(int(cos.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
 		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
+		"eye_style": _valid_id(EYE_STYLES, cos.get("eye_style", &"human"), &"human"),
 		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
 		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
 	}
@@ -152,6 +225,8 @@ static func normalize(cos: Dictionary) -> Dictionary:
 	# with only body_shoulders/chest/hips read the rest as neutral, so they migrate untouched.
 	for key: String in ALL_BODY_KEYS:
 		out[key] = clampf(float(cos.get(key, BODY_NEUTRAL)), 0.0, 1.0)
+	for key: String in ADDITIVE_BODY_KEYS:
+		out[key] = clampf(float(cos.get(key, 0.0)), 0.0, 1.0)
 	# Migrate the pre-split single "Limb Length": a save carrying body_limb but not the new split keys seeds
 	# both arm + leg from it. New saves carry body_arm/body_leg directly, so this is a no-op for them.
 	if cos.has("body_limb"):

@@ -287,7 +287,7 @@ const RESOURCE_COLORS: Dictionary = {
 }
 
 ## Starting stockpile for every faction.
-const START_RESOURCES: Dictionary = {
+const START_RESOURCES: Dictionary = {     
 	ResourceKind.FOOD: 200, ResourceKind.WOOD: 200, ResourceKind.STONE: 100, ResourceKind.METAL: 50,
 }
 

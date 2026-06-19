@@ -263,10 +263,11 @@ func _worn_items() -> Array[OutfitItem]:
 ## resolver (the equipment stays declarative until something can turn ids into OutfitItems).
 func _equip_from_def(def: CharacterDefinition) -> void:
 	_equipped.clear()
-	if not _outfit_resolver.is_valid():
-		return
+	# Use the explicitly-registered resolver if present, else fall back to the baked-outfit registry so a
+	# def's `equipment` ids resolve to their conformed OutfitItems with no extra startup wiring.
 	for slot: Variant in def.equipment:
-		var item: Variant = _outfit_resolver.call(StringName(str(def.equipment[slot])))
+		var oid := StringName(str(def.equipment[slot]))
+		var item: Variant = _outfit_resolver.call(oid) if _outfit_resolver.is_valid() else OutfitItemRegistry.get_item(oid)
 		if item is OutfitItem:
 			for s: StringName in (item as OutfitItem).occupied_slots:
 				_equipped[s] = item

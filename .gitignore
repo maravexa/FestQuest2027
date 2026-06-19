@@ -5,6 +5,7 @@
 *.export.cfg
 # Godot build output
 build/
+builds/
 # export_presets.cfg intentionally tracked for CI/CD
 # Mono/.NET (if using C#)
 .mono/

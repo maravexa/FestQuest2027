@@ -309,10 +309,19 @@ func _load_mod_outfits(mod_path: String, mod_id: String) -> int:
 	for outfit_data: Variant in outfits_json:
 		if not (outfit_data is Dictionary):
 			continue
+		# Always register an OutfitDefinition so the FF27 item/equip system sees the id as a skinned,
+		# equippable, listable outfit (raw-parts render path / inventory entry).
 		var def: OutfitDefinition = OutfitRegistry.from_json(outfit_data, mod_id, mod_path)
 		if def != null:
 			OutfitRegistry.register_mod_outfit(def)
 			count += 1
+		# When the mod pre-baked the garment ("conforming": true — its glb carries the morph-id
+		# blendshapes), ALSO register a matching OutfitItem so PlayerAvatar/CharacterAssembler render it
+		# through the conforming Phase-2 path (HumanoidOutfit + morph-driven cloth) instead of raw parts.
+		if bool((outfit_data as Dictionary).get("conforming", false)):
+			var item: OutfitItem = OutfitItem.from_json(outfit_data, mod_id, mod_path)
+			if item != null:
+				OutfitItemRegistry.register_mod_item(item, mod_id)
 	return count
 
 # ---------------------------------------------------------------------------
@@ -684,6 +693,7 @@ func disable_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
+	OutfitItemRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
@@ -702,6 +712,7 @@ func unregister_mod(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
+	OutfitItemRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)

@@ -49,8 +49,18 @@ const COMP_CHANNELS: Array[StringName] = [
 	&"body.weight", &"body.muscle", &"body.belly",
 ]
 
+## ADDITIVE channels (default 0, range 0..1 — not a centred 0.5 axis): ethnicity/heritage race blendshapes.
+const ADDITIVE_CHANNELS: Array[StringName] = [
+	&"body.eth_african", &"body.eth_asian", &"body.eth_caucasian",
+]
+
 ## The master macro channel (rule 1) and its holistic blendshape (rule 4).
 const MASTER_CHANNEL: StringName = &"body.gender"
+
+## Weight heavy-side extrapolation: the top half of the Weight slider drives body.weight's blendshape up
+## to WEIGHT_HEAVY_MAX (>1.0) so the character can get heavier than MakeHuman's baked maximum.
+const WEIGHT_HEAVY_GAIN: float = 1.6
+const WEIGHT_HEAVY_MAX: float = 1.6
 
 
 ## Composes channel values → { blend_shape_name (String) : weight (float, [-1,1]) }. Pure + order-
@@ -71,16 +81,27 @@ static func compose(channels: Dictionary) -> Dictionary:
 		var offset: float = _signed(_value(channels, r))
 		_emit(out, r, clampf(bias + offset, -1.0, 1.0))
 
-	# Rule 3: composition channels, additive and gender-independent.
+	# Rule 3: composition channels, additive and gender-independent. Weight gets a heavy-side gain so the
+	# top half of the slider drives the blendshape PAST 1.0 (MakeHuman's heaviest) — Godot extrapolates
+	# blendshapes, so this keeps adding bulk beyond the baked extreme without a new bake.
 	for c: StringName in COMP_CHANNELS:
-		_emit(out, c, clampf(_signed(_value(channels, c)), -1.0, 1.0))
+		var cv: float = _signed(_value(channels, c))
+		if c == &"body.weight" and cv > 0.0:
+			_emit(out, c, clampf(cv * WEIGHT_HEAVY_GAIN, -1.0, WEIGHT_HEAVY_MAX))
+		else:
+			_emit(out, c, clampf(cv, -1.0, 1.0))
 
-	# face.* (and any other registered channel not already handled): direct signed weight, no coupling.
+	# face.* + age + ear (and any other registered channel not already handled): direct SIGNED weight, no
+	# coupling. Ethnicity is ADDITIVE instead (default 0, +1 = full heritage — not a centred 0.5 axis).
 	for id: Variant in channels:
 		var sid: StringName = StringName(str(id))
 		if sid == MASTER_CHANNEL or sid in REGION_CHANNELS or sid in COMP_CHANNELS:
 			continue
-		if MorphRegistry.has_channel(sid):
+		if not MorphRegistry.has_channel(sid):
+			continue
+		if sid in ADDITIVE_CHANNELS:
+			_emit(out, sid, clampf(_value(channels, sid), 0.0, 1.0))
+		else:
 			_emit(out, sid, clampf(_signed(_value(channels, sid)), -1.0, 1.0))
 
 	return out

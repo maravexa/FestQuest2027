@@ -36,6 +36,10 @@ const EQUIP_NODE: StringName = &"EquipMesh"
 ## hair/brow prefix so worn outfits and cosmetics clear independently of one another.
 const WORN_PREFIX: String = "Worn_"
 
+## The procedural eyeball shader bound to body_v1's MH_Eye surface (see _apply_eyes).
+const EYE_SHADER: Shader = preload("res://plugin_api/character/procedural_eye.gdshader")
+
+
 ## Name given to an instanced character GLB under the model root.
 const CHARACTER_NODE: StringName = &"CharacterModel"
 
@@ -241,25 +245,34 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		var existing: Node = ap.get_node_or_null(NodePath(String(EQUIP_NODE)))
 		if existing != null:
 			existing.free()
-	# Clear previously-worn skinned outfit parts (held under the skeleton). The distinct WORN_PREFIX
-	# namespace means this never disturbs hair / eyebrow cosmetics (HumanoidCosmetics' default prefix).
+	# Clear previously-worn skinned outfit parts. WORN_PREFIX is the legacy raw-parts namespace;
+	# HumanoidOutfit.clear drops the character-Phase-2 (conformed) namespace. Both are distinct from
+	# HumanoidCosmetics' hair/brow default prefix, so cosmetics are never disturbed.
 	if skel != null:
 		HumanoidCosmetics.clear(skel, WORN_PREFIX)
+	HumanoidOutfit.clear(model_root)
 	# Reset the base body to its full mesh before re-applying — so removing an outfit re-shows the body,
 	# and switching outfits re-clips from a clean state.
 	HumanoidBodyMask.restore(model_root)
-	# Attach the current loadout. Track whether a skinned outfit is worn so we can suppress the base
-	# body skin underneath it (no inner surface left to poke through the cloth — see HumanoidBodyMask).
-	var has_outfit: bool = false
+	# Attach the current loadout. A skinned outfit takes the Phase-2 path when a baked, body_v1-conforming
+	# OutfitItem exists for its id (conforms + follows the BUILD morphs), else the legacy raw-parts path.
+	var phase2_items: Array[OutfitItem] = []
+	var has_legacy_outfit: bool = false
+	var attached_skinned: bool = false
 	var clip_neck_offset: float = 0.0
 	for slot_key: Variant in equipped:
 		var item_id: String = str(equipped[slot_key])
 		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
 		if EquipmentData.is_skinned(item_id):
-			_attach_skinned_outfit(skel, item_id)
-			if BodyRegion.hides_below_neck(EquipmentData.hides_for(item_id)):
-				has_outfit = true
-				clip_neck_offset = float(EquipmentData.fit_for(item_id).get("neck_offset", 0.0))
+			attached_skinned = true
+			var baked: OutfitItem = OutfitItemRegistry.get_item(StringName(item_id))
+			if baked != null and baked.fits_current_body():
+				phase2_items.append(baked)  # HumanoidOutfit handles attach + region-hide below.
+			else:
+				_attach_skinned_outfit(skel, item_id)  # legacy raw parts (no conform / morph-follow)
+				if BodyRegion.hides_below_neck(EquipmentData.hides_for(item_id)):
+					has_legacy_outfit = true
+					clip_neck_offset = float(EquipmentData.fit_for(item_id).get("neck_offset", 0.0))
 			continue
 		var attach_name: StringName = EquipmentData.attach_for(item_id)
 		if attach_name == &"":
@@ -272,10 +285,16 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 			continue
 		visual.name = String(EQUIP_NODE)
 		ap.add_child(visual)
-	# Hide the body the outfit replaces (the body skin is one mesh incl. the head, so this clips at the
-	# rig's neck line rather than hiding the whole mesh). No-op on the procedural body / a non-base rig.
-	if has_outfit:
+	# Phase-2 outfits: HumanoidOutfit reskins the conformed parts + clips the covered body regions.
+	if not phase2_items.is_empty():
+		HumanoidOutfit.apply(model_root, phase2_items)
+	# Legacy skinned outfits clip the body at the rig's neck line (the body skin is one mesh incl. the head).
+	if has_legacy_outfit:
 		HumanoidBodyMask.apply_clip(model_root, clip_neck_offset)
+	# Re-drive the morph pass so any freshly-attached garment blendshapes (Phase-2 conformed, or a legacy
+	# part that happens to ship morph-id blendshapes) pick up the body's current morph weights.
+	if attached_skinned:
+		HumanoidBodyShape.redrive(model_root)
 
 
 ## Attaches a skinned outfit's parts onto the character `skel` so the clothing deforms with the animated
@@ -311,8 +330,13 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 		return
 	HumanoidCosmetics.clear(skel)
 	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
-	# Hair mesh (reskinned onto the character's head bone).
+	# Hair mesh (reskinned onto the character's head bone). On the MakeHuman body_v1 use the body_v1-CONFORMED
+	# hairstyle (Surface-Deform-wrapped to the MakeHuman skull) instead of the raw UE asset, so it sits flush;
+	# the conform binds to body_v1's own Head, so no fit offset is needed.
+	var is_mh_body: bool = _has_region_body(model_root)
 	var hair_path: String = CosmeticsCatalog.hair_path(cos["hair"])
+	if is_mh_body:
+		hair_path = CosmeticsCatalog.fitted_cosmetic_path(hair_path)
 	if hair_path != "":
 		HumanoidCosmetics.attach(skel, hair_path, "Hair")
 	# Eyebrows: keep the built-in brows for "default", hide them otherwise; attach a swap mesh when one
@@ -320,6 +344,8 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	var brow_id: StringName = cos["brows"]
 	_set_builtin_brows_visible(model_root, brow_id == &"default")
 	var brow_path: String = CosmeticsCatalog.brow_path(brow_id)
+	if is_mh_body:
+		brow_path = CosmeticsCatalog.fitted_cosmetic_path(brow_path)
 	if brow_path != "":
 		HumanoidCosmetics.attach(skel, brow_path, "Brows")
 	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass. Each
@@ -328,6 +354,9 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.effective_hair_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
+	# body_v1's procedural eyeballs (MH_Eye): style + colour from the cosmetics (overrides the generic tint).
+	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
+			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
 	# Body proportions: the interim gender-slider keys (body_shoulders/chest/hips) now route through the
 	# morph compat shim to blendshape weights, and bones carry only height/limb skeletal scale (see
 	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
@@ -348,6 +377,8 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.effective_hair_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
+	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
+			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
 
 
 ## Re-applies ONLY the body-shape bone scaling (the granular gender slider) to an already-built model —
@@ -361,6 +392,16 @@ static func apply_body_shape(model_root: Node3D, cosmetics: Dictionary) -> void:
 
 
 # ── Internal builders ───────────────────────────────────────────────────────────────────
+
+## True when this model is the MakeHuman body_v1 (its body mesh carries the per-vertex region attribute).
+## Used to apply body_v1-only cosmetic fit nudges (e.g. hair) without touching the UE Superhero bodies.
+static func _has_region_body(model_root: Node3D) -> bool:
+	for n: Node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi != null and mi.mesh != null and BodyRegionMap.has_region_data(mi.mesh):
+			return true
+	return false
+
 
 ## First Skeleton3D anywhere under `model_root`, or null (procedural body / no rig).
 static func _find_skeleton(model_root: Node3D) -> Skeleton3D:
@@ -412,11 +453,36 @@ static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: C
 			mi.set_surface_override_material(s, dup)
 
 
+## Binds the procedural eye shader to body_v1's eyeball surface (material 'MH_Eye' ONLY — the UE Superhero
+## bodies' textured 'MI_Eyes' are left to the generic tint). `eye_mode` is procedural_eye.gdshader's mode
+## (0 solid / 1 glowing / 2 human); `eye_color` drives the iris (human) / solid colour / glow. No-op when
+## the body has no MH_Eye surface (Superhero bodies / procedural placeholder), so it's always safe.
+static func _apply_eyes(model_root: Node3D, eye_color: Color, eye_mode: int) -> void:
+	for n: Node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var src: Material = mi.mesh.surface_get_material(s)
+			if src == null or not str(src.resource_name).to_lower().contains("mh_eye"):
+				continue
+			var mat := ShaderMaterial.new()
+			mat.shader = EYE_SHADER
+			mat.set_shader_parameter("eye_mode", eye_mode)
+			mat.set_shader_parameter("eye_color", eye_color)
+			mi.set_surface_override_material(s, mat)
+
+
 ## Sets a material's albedo tint, supporting both the glTF StandardMaterial3D / ORMMaterial3D and the
 ## toon ShaderMaterial used by the procedural body / equipment.
 static func _set_albedo(mat: Material, col: Color) -> void:
 	if mat is BaseMaterial3D:
 		(mat as BaseMaterial3D).albedo_color = col
+		# body_v1 carries a "region" COLOR_0 attribute (Phase 2 hide masks); Godot's glTF
+		# importer auto-enables vertex_color_use_as_albedo when COLOR_0 is present, which
+		# multiplies the skin by the near-black region colour → a pitch-black body that
+		# ignores the tint. The region colour is data, never meant as albedo, so force it off.
+		(mat as BaseMaterial3D).vertex_color_use_as_albedo = false
 	elif mat is ShaderMaterial:
 		(mat as ShaderMaterial).set_shader_parameter("albedo_color", col)
 
@@ -489,10 +555,6 @@ static func _build_equipment_visual(item_id: String) -> Node3D:
 			return _build_sword()
 		"shield":
 			return _build_shield()
-		"helmet":
-			return _build_helmet()
-		"leather_armor":
-			return _build_leather_armor()
 		"maras_amulet":
 			return _build_amulet()
 		"hunting_bow":
@@ -543,34 +605,6 @@ static func _build_shield() -> Node3D:
 	root.position = Vector3(0.0, 0.12, 0.0)
 	root.add_child(_box(Vector3(0.34, 0.46, 0.04), Vector3(0.0, 0.0, -0.04), wood))    # board
 	root.add_child(_sphere(0.07, 8, 4, Vector3(0.0, 0.0, -0.08), dark))                # boss
-	return root
-
-
-## Helmet — a domed great-helm over the head, with a dark visor slit at the front.
-static func _build_helmet() -> Node3D:
-	var root := Node3D.new()
-	var steel: ShaderMaterial = _toon(_STEEL)
-	var dark: ShaderMaterial = _toon(Color(0.12, 0.12, 0.14))
-	root.add_child(_sphere(0.255, 10, 6, Vector3(0.0, 0.02, 0.0), steel))              # dome
-	root.add_child(_box(Vector3(0.30, 0.04, 0.04), Vector3(0.0, 0.0, -0.235), dark))   # visor slit
-	return root
-
-
-## Leather armor — a cuirass capsule enveloping the torso.
-static func _build_leather_armor() -> Node3D:
-	var root := Node3D.new()
-	var leather: ShaderMaterial = _toon(_LEATHER)
-	var dark: ShaderMaterial = _toon(Color(0.30, 0.20, 0.10))
-	var torso := MeshInstance3D.new()
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.30
-	mesh.height = 0.9
-	mesh.radial_segments = 10
-	mesh.rings = 4
-	torso.mesh = mesh
-	torso.material_override = leather
-	root.add_child(torso)
-	root.add_child(_box(Vector3(0.64, 0.07, 0.64), Vector3(0.0, -0.28, 0.0), dark))    # belt
 	return root
 
 

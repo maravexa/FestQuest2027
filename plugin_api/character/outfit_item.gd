@@ -95,6 +95,60 @@ func draw_layer() -> int:
 	return best
 
 
+## Builds a mod OutfitItem from an outfits.json entry flagged `"conforming": true` — a garment the modder
+## pre-baked through tools/blender/autofit_outfit.py (so its glb already carries the morph-id blendshapes,
+## i.e. SHIPS_MORPHS at runtime). The id is prefixed "mod_<mod_id>_" to match the parallel OutfitDefinition
+## ModLoader registers for the same entry (so EquipmentData sees it as a skinned, equippable outfit and the
+## Phase-2 resolver finds the conforming OutfitItem). `mod_path` resolves bare part filenames to the mod
+## folder (user://) so the glb ships alongside outfits.json. Returns null when malformed.
+static func from_json(data: Dictionary, mod_id: String, mod_path: String) -> OutfitItem:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("OutfitItem: mod '%s' has a conforming outfit with no id; skipped." % mod_id)
+		return null
+	var item := OutfitItem.new()
+	item.schema_version = SCHEMA_VERSION
+	item.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	item.display_name = str(data.get("display_name", raw_id))
+	item.fit_mode = FitMode.SHIPS_MORPHS  # a mod ships the already-baked glb; the runtime just drives it.
+	item.skin_offset = float(data.get("skin_offset", SKIN_OFFSET_DEFAULT))
+	item.occupied_slots = _to_sn_array(data.get("slots", [&"body"]))
+	item.driven_channels = _to_sn_array(data.get("driven_channels", []))
+	if data.has("hides"):
+		item.hide_mask = BodyRegion.from_string_array(data.get("hides", []))
+	else:
+		item.hide_mask = BodyRegion.BELOW_NECK  # default: a full-body outfit replaces the below-neck body
+	item.mesh_paths = _resolve_paths(data.get("mesh_paths", data.get("parts", [])), mod_path)
+	if item.mesh_paths.is_empty():
+		push_warning("OutfitItem: mod '%s' outfit '%s' has no mesh; skipped." % [mod_id, raw_id])
+		return null
+	return item
+
+
+## A StringName array from a JSON list (skips blanks).
+static func _to_sn_array(raw: Variant) -> Array[StringName]:
+	var out: Array[StringName] = []
+	if raw is Array:
+		for v: Variant in raw:
+			var s: String = str(v).strip_edges()
+			if s != "":
+				out.append(StringName(s))
+	return out
+
+
+## Resolves a JSON path list to absolute paths: res:// / user:// kept; a bare filename joins onto the mod
+## folder so a mod ships its glb alongside outfits.json (mirrors OutfitRegistry._resolve_parts).
+static func _resolve_paths(raw: Variant, mod_path: String) -> Array[String]:
+	var out: Array[String] = []
+	if raw is Array:
+		for p: Variant in raw:
+			var s: String = str(p).strip_edges()
+			if s == "":
+				continue
+			out.append(s if (s.begins_with("res://") or s.begins_with("user://")) else mod_path.path_join(s))
+	return out
+
+
 ## Migration. v1 → v2 added `skin_offset` and `driven_channels`; both default safely, so v1 data upgrades
 ## by passing through (Godot fills the new exports with their defaults on load).
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:

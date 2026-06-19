@@ -97,6 +97,7 @@ var _clothing_content: Control = null
 # ── Appearance controls ──────────────────────────────────────────────────────────────────────────
 var _hair_value: Label = null
 var _brows_value: Label = null
+var _eyes_value: Label = null
 ## axis ("hair_color" / "eye_color" / "skin") → { "value": Label, "picker": ColorPickerButton, "hex": Label }.
 var _color_refs: Dictionary = {}
 ## Guards the colour pickers / body sliders from echoing a programmatic set back as a user edit.
@@ -617,6 +618,7 @@ func _build_appearance_content() -> Control:
 	col.add_child(_subheading("STYLE"))
 	_hair_value = _add_style_cycler(col, "Hair", &"hair")
 	_brows_value = _add_style_cycler(col, "Eyebrows", &"brows")
+	_eyes_value = _add_style_cycler(col, "Eyes", &"eye_style")
 
 	col.add_child(_subheading("COLORS"))
 	_color_refs["hair_color"] = _add_color_axis(col, "Hair", "hair_color")
@@ -641,6 +643,16 @@ func _build_appearance_content() -> Control:
 	build_hint.add_theme_font_size_override("font_size", 13)
 	build_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
 	col.add_child(build_hint)
+
+	# Heritage / ethnicity (additive — slide from base toward each heritage; 0 = none).
+	col.add_child(_subheading("HERITAGE"))
+	for axis: Dictionary in CosmeticsCatalog.ETHNICITY_AXES:
+		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
+
+	# Face-sculpt sliders (the baked face.* morphs).
+	col.add_child(_subheading("FACE"))
+	for axis: Dictionary in CosmeticsCatalog.FACE_AXES:
+		_body_refs[str(axis["key"])] = _add_body_slider(col, str(axis["name"]), str(axis["key"]))
 
 	# Skeletal scale (bones/skeleton, not morphs): overall size, vertical-only height, split arm + leg length.
 	col.add_child(_subheading("PROPORTIONS"))
@@ -1127,8 +1139,16 @@ func _load_working_from_entry(entry: Dictionary) -> void:
 		if not _working_def.loadout.is_empty():
 			_working_loadout = _working_def.loadout.duplicate()
 	else:
-		# A built-in entry is itself a base rig.
+		# A built-in entry is itself a base rig — a FRESH template. Start it on a random preset skin tone
+		# (clearing any custom hex) so a new character isn't always the same default colour. A saved custom
+		# character keeps its chosen skin (it has a def, so this branch is skipped).
 		_working_base = id
+		_working["skin"] = randi() % CosmeticsCatalog.SKIN_TONES.size()
+		_working["hair_color"] = randi() % CosmeticsCatalog.HAIR_COLORS.size()
+		_working["eye_color"] = randi() % CosmeticsCatalog.EYE_COLORS.size()
+		_working.erase("skin_hex")
+		_working.erase("hair_color_hex")
+		_working.erase("eye_color_hex")
 
 
 ## Frees the old preview body and builds the highlighted character, then applies the working cosmetics
@@ -1300,6 +1320,8 @@ func _refresh_cosmetics_ui() -> void:
 	_hair_value.text = str(CosmeticsCatalog.HAIR[hair_idx]["display_name"])
 	var brow_idx: int = CosmeticsCatalog.brow_index_of(_working.get("brows", &"default"))
 	_brows_value.text = str(CosmeticsCatalog.BROWS[brow_idx]["display_name"])
+	var eye_idx: int = CosmeticsCatalog.eye_style_index_of(_working.get("eye_style", &"human"))
+	_eyes_value.text = str(CosmeticsCatalog.EYE_STYLES[eye_idx]["display_name"])
 	_refresh_color_axis("hair_color")
 	_refresh_color_axis("eye_color")
 	_refresh_color_axis("skin")
@@ -1393,6 +1415,8 @@ func _on_style_cycle(axis: StringName, dir: int) -> void:
 			_working["hair"] = _cycle_id(CosmeticsCatalog.HAIR, _working.get("hair", &"none"), dir)
 		&"brows":
 			_working["brows"] = _cycle_id(CosmeticsCatalog.BROWS, _working.get("brows", &"default"), dir)
+		&"eye_style":
+			_working["eye_style"] = _cycle_id(CosmeticsCatalog.EYE_STYLES, _working.get("eye_style", &"human"), dir)
 	_refresh_cosmetics_ui()
 	_apply_preview_cosmetics()
 
