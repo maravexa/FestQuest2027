@@ -34,7 +34,7 @@ var _upload_base: String = "upload"
 var _show_upload: bool = true
 
 var _selected_path: String = ""
-var _cells: Array[Dictionary] = []  # {button: Button, path: String}
+var _cells: Array[Dictionary] = []  # {button: Button, path: String, entry: AssetEntry}
 var _grid: FlowContainer = null
 var _loader: LazyLoader = null
 var _file_dialog: FileDialog = null
@@ -93,6 +93,9 @@ func _build() -> void:
 		c.queue_free()
 	_cells.clear()
 
+	# Subclass seam: AssetPickerGrid builds its filter bar here, above the grid. No-op in the base.
+	_build_header()
+
 	if _show_upload:
 		var upload := Button.new()
 		upload.text = "Upload…"
@@ -118,35 +121,65 @@ func _fill_grid() -> void:
 	if _loader != null:
 		_loader.reset()
 
-	var images: Array[Dictionary] = _scanned_images()
-	if images.is_empty():
+	var entries: Array[AssetEntry] = _row_entries()
+	if entries.is_empty():
 		var empty := Label.new()
-		empty.text = "No pictures found — use Upload… to add one." if _show_upload else "No pictures found."
+		empty.text = _empty_text()
 		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
 		_grid.add_child(empty)
 		return
 
-	for m: Dictionary in images:
-		var path: String = String(m["path"])
+	for entry: AssetEntry in entries:
 		var btn := Button.new()
 		btn.custom_minimum_size = thumb_size
 		btn.expand_icon = true
 		btn.add_theme_constant_override("icon_max_width", int(thumb_size.x))
-		btn.tooltip_text = String(m["name"])
-		btn.pressed.connect(_on_cell_pressed.bind(path))
+		btn.tooltip_text = entry.name
+		btn.pressed.connect(_on_cell_pressed.bind(entry))
 		_grid.add_child(btn)
-		_cells.append({"button": btn, "path": path})
-		# Lazy thumbnail: decode the Image off-thread (pure), then build + assign the texture on the
-		# main thread. Both closures capture only locals (path / btn) so they stay safe if this picker
-		# is freed mid-load — the apply no-ops on the freed button.
-		var produce := func() -> Variant:
-			var img := Image.new()
-			return img if img.load(path) == OK else null
+		_cells.append({"button": btn, "path": entry.path, "entry": entry})
+		# Lazy thumbnail via the shared AssetEntry contract: `produce` is PURE (decode / pass-through, safe
+		# off-thread on a JobSystem worker); `texture_from_result` runs on the MAIN thread. Both closures
+		# capture only locals (entry / btn), so they stay safe if this picker is freed mid-load — the apply
+		# no-ops on the now-freed button.
+		var produce: Callable = entry.thumbnail_produce()
 		var apply := func(result: Variant) -> void:
-			if is_instance_valid(btn) and result is Image:
-				btn.icon = ImageTexture.create_from_image(result)
+			if is_instance_valid(btn):
+				var tex: Texture2D = entry.texture_from_result(result)
+				if tex != null:
+					btn.icon = tex
 		_loader.enqueue(produce, apply)
 	_highlight()
+
+
+## Override seam: the rows the grid renders, as AssetEntry. The base wraps its res:// image scan
+## (ImageLibrary, via _scanned_images) so every cell flows through the same thumbnail pipeline;
+## AssetPickerGrid overrides this to return AssetCatalog.query() results.
+func _row_entries() -> Array[AssetEntry]:
+	var out: Array[AssetEntry] = []
+	for m: Dictionary in _scanned_images():
+		var e := AssetEntry.new()
+		e.path = String(m["path"])
+		e.name = String(m["name"])
+		e.asset_type = AssetCatalog.AssetType.IMAGE
+		out.append(e)
+	return out
+
+
+## Override seam: the label shown when the grid is empty.
+func _empty_text() -> String:
+	return "No pictures found — use Upload… to add one." if _show_upload else "No pictures found."
+
+
+## Override seam: build a header (e.g. a filter bar) above the grid. No-op in the base.
+func _build_header() -> void:
+	pass
+
+
+## Override seam: notified with the full AssetEntry when a cell is clicked (the base emits only the path
+## via image_selected). AssetPickerGrid uses this to also emit entry_selected(entry).
+func _on_entry_selected(_entry: AssetEntry) -> void:
+	pass
 
 
 ## The path-only codebase scan, cached so a rebuild doesn't re-walk the disk; rescanned after Upload /
@@ -162,10 +195,11 @@ func _scanned_images() -> Array[Dictionary]:
 # Selection
 # ---------------------------------------------------------------------------
 
-func _on_cell_pressed(path: String) -> void:
-	_selected_path = path
+func _on_cell_pressed(entry: AssetEntry) -> void:
+	_selected_path = entry.path
 	_highlight()
-	image_selected.emit(path)
+	image_selected.emit(entry.path)
+	_on_entry_selected(entry)
 
 
 ## Brighten the selected cell, dim the rest (no dimming when nothing is selected — mirrors the editor's
@@ -203,7 +237,10 @@ func _on_upload_chosen(src_path: String) -> void:
 	var dest: String = _import_image(src_path, _upload_base)
 	if dest == "":
 		return
-	_scanned = false  # force a rescan so the freshly imported picture appears
+	_scanned = false  # force a rescan so the freshly imported picture appears (base image scan)
+	# A new picture landed on disk → drop the catalog's IMAGE index so any AssetPickerGrid (which pulls
+	# from AssetCatalog, not the base scan) — including this one — re-includes it on the next _fill_grid.
+	AssetCatalog.invalidate(AssetCatalog.AssetType.IMAGE)
 	_fill_grid()
 	_selected_path = dest
 	_highlight()

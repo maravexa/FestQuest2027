@@ -108,6 +108,9 @@ func load_all_mods() -> void:
 	reload_profile_custom_cards()
 
 	push_warning("ModLoader: Loaded %d mods" % _loaded_mods.size())
+	# The set of mod cards / art changed → drop the catalog's cached indices so the next editor/menu
+	# query re-includes (or drops) them.
+	AssetCatalog.invalidate()
 	mods_loaded.emit()
 
 
@@ -140,6 +143,8 @@ func reload_profile_custom_cards() -> void:
 	var custom_path: String = profile_mgr.get_custom_cards_dir()
 	if FileAccess.file_exists(custom_path + "mod.json"):
 		_load_mod(custom_path, CUSTOM_MOD_ID)
+	# Custom-card set changed → refresh the catalog's cached indices.
+	AssetCatalog.invalidate()
 
 # ---------------------------------------------------------------------------
 # Load a single mod
@@ -675,6 +680,13 @@ func _load_mod_art(art_path: String, mod_id: String) -> void:
 func get_mod_texture(card_id: StringName) -> Texture2D:
 	return _mod_textures.get(card_id, null)
 
+
+## All loaded mod textures, keyed by full id ("mod_<mod_id>_<basename>"). Read-only — AssetCatalog reads
+## this to surface runtime mod art (built in memory from user:// files, with no scannable res:// path) in
+## the IMAGE catalog. Returns the live dict; callers must NOT mutate it.
+func get_mod_textures() -> Dictionary:
+	return _mod_textures
+
 # ---------------------------------------------------------------------------
 # Enable / disable mods
 # ---------------------------------------------------------------------------
@@ -699,6 +711,7 @@ func disable_mod(mod_id: String) -> void:
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
+	AssetCatalog.invalidate()
 
 
 func enable_mod(mod_id: String) -> void:
@@ -706,6 +719,7 @@ func enable_mod(mod_id: String) -> void:
 	var dest := MODS_DIR + mod_id + "/"
 	DirAccess.rename_absolute(source, dest)
 	_load_mod(dest, mod_id)
+	AssetCatalog.invalidate()
 
 
 func unregister_mod(mod_id: String) -> void:
@@ -718,6 +732,7 @@ func unregister_mod(mod_id: String) -> void:
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
+	AssetCatalog.invalidate()
 
 # ---------------------------------------------------------------------------
 # Helpers

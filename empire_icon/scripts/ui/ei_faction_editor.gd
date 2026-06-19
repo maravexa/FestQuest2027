@@ -19,16 +19,6 @@ enum Kind { BUILDING, SHIP, IDENTITY, UNIT, GEAR, GOD }
 ## res:// directory editor-imported profile images are written to (the picker's Upload writes here).
 const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
 
-## res:// roots the profile-image picker scans for existing codebase pictures. The "Upload" button
-## writes into THUMBS_DIR (under the first root), so uploads show up here on the next open; the shared
-## art (assets/, including card_art/) and the FF27 art are also pulled in so a building/ship portrait
-## can be picked from any picture already in the project. ImageLibrary dedups across roots.
-const IMAGE_SCAN_ROOTS: Array[String] = [
-	"res://empire_icon/assets/",
-	"res://assets/",
-	"res://ff27/assets/",
-]
-
 # Viewer tuning (mirrors the shared Object Editor's orbit feel).
 const ORBIT_SENS: float = 0.01
 const PAN_SENS: float = 0.0016
@@ -94,7 +84,7 @@ var _img_path_label: Label = null            # right-pane label showing the APPL
 # The shared lazy-loading picker (shared/ui/image_picker_grid.gd): builds its cells immediately and
 # streams the thumbnails in over a few frames / off-thread, so opening a building/ship no longer stalls
 # while hundreds of card-art thumbnails decode. Rebuilt per object by _build_left_image_library().
-var _img_picker: ImagePickerGrid = null
+var _img_picker: AssetPickerGrid = null
 
 
 ## Drop-in entry point: instance on a dedicated high CanvasLayer (above the EI menu / pause) that runs
@@ -700,8 +690,13 @@ func _build_left_image_library() -> void:
 	note.text = "Pick a picture, then press 'Apply profile image' (right). Upload… imports a new one."
 	_form_box.add_child(note)
 
-	_img_picker = ImagePickerGrid.new()
-	_img_picker.configure(IMAGE_SCAN_ROOTS, THUMBS_DIR, _img_base_name)
+	# Context-aware picker: scope to the layers a building/ship portrait sensibly draws from (Empire Icon
+	# art, the shared spine incl. card art, and the overworld), with a Source/Category/Search filter bar.
+	_img_picker = AssetPickerGrid.new()
+	_img_picker.configure_catalog(
+		[AssetCatalog.AssetType.IMAGE],
+		[AssetCatalog.Source.EMPIRE_ICON, AssetCatalog.Source.SHARED, AssetCatalog.Source.OVERWORLD],
+		true, THUMBS_DIR, _img_base_name)
 	_img_picker.image_selected.connect(_select_image)
 	_form_box.add_child(_img_picker)
 	_img_picker.set_selected_path(_img_selected_path)

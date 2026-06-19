@@ -1,0 +1,195 @@
+## AssetPickerGrid — the reusable, context-aware asset picker every editor / menu drops in instead of
+## hand-rolling its own scan + filter bank.
+##
+## Extends the lazy ImagePickerGrid (instant cells, thumbnails streamed a few per frame / off the main
+## thread) and adds a FILTER BAR driven by AssetCatalog: pick the asset TYPE(s), filter by SOURCE/context
+## (Shared / Overworld / a mini-game / Mods), narrow by category, and live-search by name. Selection emits
+## the base `image_selected(path)` (back-compat) AND `entry_selected(entry)` with the full AssetEntry
+## (source, mod_id, card_id, runtime texture) so a consumer can do more than store a path.
+##
+## Typical use (Empire Icon Faction Editor profile picker):
+##   var picker := AssetPickerGrid.new()
+##   picker.configure_catalog([AssetCatalog.AssetType.IMAGE],
+##       [AssetCatalog.Source.EMPIRE_ICON, AssetCatalog.Source.SHARED, AssetCatalog.Source.OVERWORLD],
+##       true, THUMBS_DIR, base_name)
+##   picker.image_selected.connect(_on_pick)   # or picker.entry_selected.connect(...)
+class_name AssetPickerGrid
+extends ImagePickerGrid
+
+## Richer than the base image_selected(path): carries the full AssetEntry (source / mod_id / card_id / …).
+signal entry_selected(entry: AssetEntry)
+
+# The asset types this picker may show (the configured scope). _query.types is the ACTIVE type filter
+# within that scope (driven by the Type dropdown).
+var _configured_types: Array[int] = [AssetCatalog.AssetType.IMAGE]
+# The sources this picker is allowed to show (its scope). "All" in the Source dropdown means this set;
+# empty means "every source present across the configured types".
+var _allowed_sources: Array[int] = []
+var _query := AssetCatalog.AssetQuery.new()
+
+# Filter-bar widgets (rebuilt by _build_header on each _build()).
+var _type_opt: OptionButton = null
+var _source_opt: OptionButton = null
+var _category_opt: OptionButton = null
+var _search_edit: LineEdit = null
+
+
+## Configure by SEMANTICS instead of raw roots: which asset type(s) to show (AssetCatalog.AssetType
+## values), which sources to scope to (AssetCatalog.Source values; empty = every source present), and
+## (optionally) where the Upload button imports new pictures. `types`/`default_sources` are taken as
+## untyped Arrays and copied into typed int arrays here, so plain `[AssetCatalog.AssetType.IMAGE]`
+## literals at the call site are always accepted. Safe before or after _ready().
+func configure_catalog(types: Array, default_sources: Array = [],
+		show_upload: bool = true, upload_dir: String = "", upload_base: String = "asset") -> void:
+	_configured_types = []
+	for t: Variant in types:
+		_configured_types.append(int(t))
+	_allowed_sources = []
+	for s: Variant in default_sources:
+		_allowed_sources.append(int(s))
+	_query = AssetCatalog.AssetQuery.new()
+	_query.types = _configured_types.duplicate()
+	_query.sources = _allowed_sources.duplicate()
+	_show_upload = show_upload
+	_upload_dir = upload_dir
+	_upload_base = upload_base
+	if is_inside_tree():
+		_build()
+
+
+# ── Overrides of the base seams ──────────────────────────────────────────────────────────────────
+
+## Pull rows from the catalog (filtered by the live _query) instead of the base's raw image scan.
+func _row_entries() -> Array[AssetEntry]:
+	return AssetCatalog.query(_query)
+
+
+func _empty_text() -> String:
+	return "No assets match the current filters."
+
+
+## A cell was clicked — re-emit it as the richer entry_selected (image_selected already fired in the base).
+func _on_entry_selected(entry: AssetEntry) -> void:
+	entry_selected.emit(entry)
+
+
+## Build the filter bar above the grid.
+func _build_header() -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 6)
+
+	# Type filter — only meaningful when more than one type is in scope.
+	if _configured_types.size() > 1:
+		_type_opt = OptionButton.new()
+		_type_opt.add_item("All Types", -1)
+		for t: int in _configured_types:
+			_type_opt.add_item(_type_label(t), t)
+		_type_opt.item_selected.connect(_on_type_selected)
+		bar.add_child(_type_opt)
+
+	# Source (context) filter — the headline feature: scope the grid to a layer or to mods.
+	var sources: Array[int] = _allowed_sources if not _allowed_sources.is_empty() else _present_sources()
+	if sources.size() > 1:
+		_source_opt = OptionButton.new()
+		_source_opt.add_item("All Sources", -1)
+		for s: int in sources:
+			_source_opt.add_item(AssetCatalog.source_label(s), s)
+		_source_opt.item_selected.connect(_on_source_selected)
+		bar.add_child(_source_opt)
+
+	# Category filter.
+	_category_opt = OptionButton.new()
+	_rebuild_category_options()
+	_category_opt.item_selected.connect(_on_category_selected)
+	bar.add_child(_category_opt)
+
+	# Live search.
+	_search_edit = LineEdit.new()
+	_search_edit.placeholder_text = "Search…"
+	_search_edit.clear_button_enabled = true
+	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search_edit.text_changed.connect(_on_search_changed)
+	bar.add_child(_search_edit)
+
+	add_child(bar)
+
+
+# ── Filter-bar callbacks ─────────────────────────────────────────────────────────────────────────
+
+func _on_type_selected(idx: int) -> void:
+	var t: int = _type_opt.get_item_id(idx)
+	if t < 0:
+		_query.types = _configured_types.duplicate()
+	else:
+		var sel: Array[int] = [t]
+		_query.types = sel
+	_rebuild_category_options()
+	_query.categories = []
+	_fill_grid()
+
+
+func _on_source_selected(idx: int) -> void:
+	var s: int = _source_opt.get_item_id(idx)
+	if s < 0:
+		_query.sources = _allowed_sources.duplicate()
+	else:
+		var sel: Array[int] = [s]
+		_query.sources = sel
+	_rebuild_category_options()
+	_query.categories = []
+	_fill_grid()
+
+
+func _on_category_selected(idx: int) -> void:
+	# Item 0 is "All Categories" → no category filter; otherwise filter to the clicked category.
+	var cats: Array[String] = []
+	if idx != 0:
+		cats.append(_category_opt.get_item_text(idx))
+	_query.categories = cats
+	_fill_grid()
+
+
+func _on_search_changed(text: String) -> void:
+	_query.search = text
+	_fill_grid()
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
+
+## Repopulate the Category dropdown from the categories present under the active type+source filter.
+func _rebuild_category_options() -> void:
+	if _category_opt == null:
+		return
+	_category_opt.clear()
+	_category_opt.add_item("All Categories")
+	var active_sources: Array[int] = _query.sources if not _query.sources.is_empty() else _allowed_sources
+	var seen: Dictionary = {}
+	for t: int in _query.types:
+		for c: String in AssetCatalog.categories_present(t, active_sources):
+			if not seen.has(c):
+				seen[c] = true
+				_category_opt.add_item(c)
+
+
+## Union of sources present across the configured types (used when no scope was given).
+func _present_sources() -> Array[int]:
+	var seen: Dictionary = {}
+	var out: Array[int] = []
+	for t: int in _configured_types:
+		for s: int in AssetCatalog.sources_present(t):
+			if not seen.has(s):
+				seen[s] = true
+				out.append(s)
+	return out
+
+
+func _type_label(t: int) -> String:
+	match t:
+		AssetCatalog.AssetType.IMAGE: return "Images"
+		AssetCatalog.AssetType.MODEL: return "3D Models"
+		AssetCatalog.AssetType.CARD: return "Cards"
+		AssetCatalog.AssetType.CUTSCENE: return "Cutscenes"
+		AssetCatalog.AssetType.THEME: return "Themes"
+		AssetCatalog.AssetType.CHARACTER: return "Characters"
+		AssetCatalog.AssetType.DECK: return "Decks"
+		_: return "Other"
