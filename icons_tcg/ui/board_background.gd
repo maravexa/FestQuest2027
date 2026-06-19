@@ -1,5 +1,5 @@
 ## BoardBackground — themed background behind the Icons TCG board.
-## Draws parchment (FestQuest/S25-S26) or cyber (FF27/S27) theme via _draw().
+## Draws parchment (S25-S26) or cyber (FF27/S27) theme via _draw().
 ## Instantiated and themed by CardBattleController based on launch context.
 class_name BoardBackground
 extends Control

@@ -36,7 +36,6 @@ The NovaCarta Exchange is the primary stock market for the five megacorporations
 - Quest completions favor the allied corporation
 - Purchasing cards or items from a guild boosts that corporation
 - Tournament wins shift prices based on the guild played
-- Narrative decisions in the FestQuest RPG move markets
 
 The NCX supports a full simulation: market buy/sell orders, short selling, options (calls and puts with expiry tied to day/night cycles), and insider tips from NPCs and quest rewards. Signals stack — winning a tournament with a MaraTech-aligned deck after completing a MaraTech quest compounds the MTEK price bump.
 
@@ -339,7 +338,6 @@ Four systems feed signals into per-ticker price models. Signals stack — compou
 - Quest completions favor the allied corporation
 - Purchasing cards or items from a guild boosts that corporation
 - Tournament wins shift prices based on guild played
-- Narrative decisions in FestQuest RPG move markets
 
 ### Trading Instruments
 
