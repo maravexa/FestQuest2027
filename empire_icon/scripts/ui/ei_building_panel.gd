@@ -18,6 +18,7 @@ var world: EIWorld = null
 var hud: Control = null
 ## () -> Camera3D, for projecting the entity's world position to screen when positioning the popup.
 var _camera_getter: Callable = Callable()
+var _open_research: Callable = Callable()  # () -> void  (opens the research tree popup)
 ## () -> void, fired after an action so the host can refresh the bottom-bar HUD (resource readout, etc.).
 var _on_action: Callable = Callable()
 
@@ -41,11 +42,12 @@ var _ship_fish_label: Label = null
 var _ship_fish_btn: Button = null
 
 
-func setup(p_world: EIWorld, p_hud: Control, camera_getter: Callable, on_action: Callable) -> void:
+func setup(p_world: EIWorld, p_hud: Control, camera_getter: Callable, on_action: Callable, open_research: Callable = Callable()) -> void:
 	world = p_world
 	hud = p_hud
 	_camera_getter = camera_getter
 	_on_action = on_action
+	_open_research = open_research
 
 
 func is_open() -> bool:
@@ -488,8 +490,9 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	_update_cc_levelup()
 
 
-## The command center also hosts a Research button (mirrors the HUD's), so the player can research the
-## current tier's gear right from the CC popup. Text/cost refresh live via EICivCommands.
+## The command center also hosts a Research button (mirrors the HUD's): a plain "Research" button that
+## OPENS the research tree popup (keeping its progress ring), where the player browses the tree and clicks
+## a node to research it.
 func _build_cc_research(vb: VBoxContainer) -> void:
 	var entry := VBoxContainer.new()
 	entry.add_theme_constant_override("separation", 0)
@@ -498,21 +501,18 @@ func _build_cc_research(vb: VBoxContainer) -> void:
 		func() -> float: return EICivCommands.research_fraction(world.player_state()))
 	_cc_research_btn.custom_minimum_size = Vector2(200, 30)
 	_cc_research_btn.pressed.connect(func():
-		EICivCommands.research_or_queue(world.player_state())
-		_update_cc_levelup())
+		if _open_research.is_valid():
+			_open_research.call())
 	entry.add_child(_cc_research_btn)
-	_cc_research_cost = EIWidgets.make_cost_label()
-	entry.add_child(_cc_research_cost)
-	EICivCommands.update_research_button(_cc_research_btn, _cc_research_cost, world.player_state(), world.player_economy())
 
 
-## Refresh the CC popup's Level Up + Research buttons from civ state. No-op when the popup isn't a
-## command center (the refs are null then, and EICivCommands no-ops on a null button).
+## Refresh the CC popup's Level Up button from civ state. No-op when the popup isn't a command center
+## (the refs are null then, and EICivCommands no-ops on a null button). The Research button is a plain
+## popup-opener now (its ring fills from research_fraction), so it needs no inline refresh.
 func _update_cc_levelup() -> void:
 	var st := world.player_state()
 	var eco := world.player_economy()
 	EICivCommands.update_levelup_button(_cc_levelup_btn, _cc_levelup_cost, st, eco)
-	EICivCommands.update_research_button(_cc_research_btn, _cc_research_cost, st, eco)
 
 
 ## Generic per-building Level Up control shown in every non-command-center popup. Capped at the civ

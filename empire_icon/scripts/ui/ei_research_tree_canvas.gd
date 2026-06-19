@@ -20,6 +20,15 @@ signal add_requested(level: int)
 ## Emitted after the tree structure changed here (an edge toggled) so the editor marks itself dirty.
 signal tree_changed
 
+## Read-only (in-match) signals: a square clicked → research intent; hover enter/exit (with the square's
+## global rect so the caller can park a detail popup beside it).
+signal item_activated(item: EIResearchItem)
+signal item_hovered(item: EIResearchItem, global_rect: Rect2)
+signal item_unhovered
+
+## In-match per-node lifecycle state (supplied by state_resolver in read-only mode).
+enum NodeState { LOCKED, AVAILABLE, UNAFFORDABLE, ACTIVE, DONE }
+
 const ROW_COUNT: int = 4
 const ROW_HEIGHT: float = 168.0
 const LEFT_MARGIN: float = 138.0
@@ -35,6 +44,14 @@ var link_mode: bool = false:
 		_link_source_id = &""
 		_restyle_squares()
 		queue_redraw()
+
+## When true the canvas is a read-only viewer (the in-match research popup): no "+" add affordances and
+## no link mode — squares are styled by their NodeState (via state_resolver), clicks emit item_activated,
+## and hovering emits item_hovered / item_unhovered.
+var read_only: bool = false
+## In read-only mode: item (EIResearchItem) -> NodeState int. Set by the popup, which knows the faction
+## state. When unset, every square renders as AVAILABLE.
+var state_resolver: Callable = Callable()
 
 var _faction: int = -1
 var _building_id: StringName = &""
@@ -120,12 +137,13 @@ func rebuild() -> void:
 				_rects[item.id] = Rect2(Vector2(x, row_y), SQUARE)
 				_items_by_id[item.id] = item
 				x += SQUARE.x + SQUARE_GAP
-			# Per-row "+" add affordance.
-			var add_btn: Button = _make_add_button(level)
-			add_child(add_btn)
-			add_btn.position = Vector2(x, row_y + (SQUARE.y - SQUARE.y * 0.5) * 0.5)
-			add_btn.size = Vector2(SQUARE.y * 0.5, SQUARE.y * 0.5)
-			x += SQUARE.y * 0.5 + SQUARE_GAP
+			# Per-row "+" add affordance (authoring only — hidden in the read-only in-match viewer).
+			if not read_only:
+				var add_btn: Button = _make_add_button(level)
+				add_child(add_btn)
+				add_btn.position = Vector2(x, row_y + (SQUARE.y - SQUARE.y * 0.5) * 0.5)
+				add_btn.size = Vector2(SQUARE.y * 0.5, SQUARE.y * 0.5)
+				x += SQUARE.y * 0.5 + SQUARE_GAP
 		widest = maxf(widest, x)
 
 	custom_minimum_size = Vector2(widest + RIGHT_PAD, ROW_COUNT * ROW_HEIGHT)
@@ -227,7 +245,24 @@ func _make_square(item: EIResearchItem) -> Button:
 	vb.add_child(lbl)
 
 	b.add_child(vb)
-	b.pressed.connect(_on_square_pressed.bind(item))
+	if read_only:
+		# In-match viewer: a corner state badge (✓ / …), hover → detail popup, click → research intent.
+		var badge := Label.new()
+		badge.name = "badge"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_font_size_override("font_size", 16)
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.offset_left = -24.0
+		badge.offset_top = 2.0
+		badge.offset_right = -4.0
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		b.add_child(badge)
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_entered.connect(func() -> void: item_hovered.emit(item, Rect2(b.global_position, b.size)))
+		b.mouse_exited.connect(func() -> void: item_unhovered.emit())
+		b.pressed.connect(func() -> void: item_activated.emit(item))
+	else:
+		b.pressed.connect(_on_square_pressed.bind(item))
 	return b
 
 
@@ -299,15 +334,73 @@ func _handle_link_click(item: EIResearchItem) -> void:
 # Styling
 # ---------------------------------------------------------------------------
 
+## Re-apply per-node state styling (read-only viewer) without rebuilding — cheap enough to call each tick
+## so nodes update live as research completes / resources change.
+func refresh_states() -> void:
+	_restyle_squares()
+	queue_redraw()
+
+
 func _restyle_squares() -> void:
 	for id_any in _squares.keys():
 		var id: StringName = id_any
 		var b: Button = _squares[id]
 		if not is_instance_valid(b):
 			continue
+		if read_only:
+			_apply_state_style(id, b)
+			continue
 		var selected: bool = id == _selected_id
 		var is_link_src: bool = link_mode and id == _link_source_id
 		_style_square(b, selected, is_link_src)
+
+
+## Style + gate one square by its NodeState (read-only viewer). Only AVAILABLE / UNAFFORDABLE squares are
+## clickable (research intent); LOCKED / ACTIVE / DONE are display-only. A corner badge shows ✓ (done) or
+## … (researching); locked squares are greyed + dimmed.
+func _apply_state_style(id: StringName, b: Button) -> void:
+	var item: EIResearchItem = _items_by_id.get(id, null)
+	var state: int = NodeState.AVAILABLE
+	if state_resolver.is_valid() and item != null:
+		state = int(state_resolver.call(item))
+	var border := Color(0.34, 0.38, 0.46)
+	var bg := Color(0.13, 0.15, 0.19, 0.96)
+	var badge_text := ""
+	var badge_col := Color.WHITE
+	var clickable := false
+	var dim := false
+	match state:
+		NodeState.DONE:
+			border = Color("#4FE08A"); badge_text = "✓"; badge_col = Color("#4FE08A")
+		NodeState.ACTIVE:
+			border = Color("#E0C341"); badge_text = "…"; badge_col = Color("#E0C341")
+		NodeState.AVAILABLE:
+			border = Color("#9FD6FF"); clickable = true
+		NodeState.UNAFFORDABLE:
+			border = Color("#C98A3A"); clickable = true
+		NodeState.LOCKED:
+			border = Color(0.28, 0.30, 0.36); bg = Color(0.10, 0.11, 0.13, 0.96); dim = true
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(6)
+	sb.set_border_width_all(3 if state == NodeState.ACTIVE else 2)
+	sb.border_color = border
+	var hover := sb.duplicate() as StyleBoxFlat
+	hover.bg_color = bg.lightened(0.06)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
+	b.add_theme_stylebox_override("focus", sb)
+	# LOCKED / ACTIVE / DONE squares are disabled (display-only) — override the disabled stylebox too so
+	# they keep their state border instead of falling back to the theme's default disabled box.
+	b.add_theme_stylebox_override("disabled", sb)
+	b.modulate = Color(0.6, 0.6, 0.66, 1.0) if dim else Color(1, 1, 1, 1)
+	b.disabled = not clickable
+	var badge := b.get_node_or_null("badge") as Label
+	if badge != null:
+		badge.text = badge_text
+		badge.add_theme_color_override("font_color", badge_col)
 
 
 func _style_square(b: Button, selected: bool, is_link_src: bool) -> void:
