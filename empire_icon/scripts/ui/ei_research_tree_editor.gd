@@ -189,6 +189,12 @@ func _build_top_bar() -> Control:
 	_faction_opt.item_selected.connect(_on_faction_selected)
 	bar.add_child(_faction_opt)
 
+	var new_faction_btn := Button.new()
+	new_faction_btn.text = "+ New Faction"
+	new_faction_btn.tooltip_text = "Create a new faction seeded from the Default Template's research tree (Save to Core to persist)."
+	new_faction_btn.pressed.connect(_on_new_faction_pressed)
+	bar.add_child(new_faction_btn)
+
 	bar.add_child(_spacer())
 
 	_status = Label.new()
@@ -260,12 +266,19 @@ func _build_left_pane() -> Control:
 
 func _populate_factions() -> void:
 	_faction_opt.clear()
-	for i: int in EILibrary.S25_GUILDS.size():
-		var g: int = EILibrary.S25_GUILDS[i]
+	# The editable "Default Template" first, then the six guilds, then any editor-created custom factions.
+	var ids: Array[int] = EILibrary.editor_faction_ids()
+	for i: int in ids.size():
+		var g: int = ids[i]
 		_faction_opt.add_item(EILibrary.faction_def(g).display_name, g)
 		_faction_opt.set_item_metadata(i, g)
-	_faction_opt.selected = 0
-	_faction = EILibrary.S25_GUILDS[0]
+	# Keep the current faction selected if it's still present (after a save / New Faction); else default
+	# to the first guild so opening the tool still lands on Imperial Legion, not the template.
+	var sel: int = ids.find(_faction)
+	if sel < 0:
+		_faction = EILibrary.S25_GUILDS[0]
+		sel = ids.find(_faction)
+	_faction_opt.selected = maxi(sel, 0)
 
 
 func _on_faction_selected(idx: int) -> void:
@@ -273,6 +286,18 @@ func _on_faction_selected(idx: int) -> void:
 	_current_item = null
 	_populate_buildings()
 	_rebuild_canvas()
+
+
+## Create a new faction (id allocated above the guilds), seeded with a copy of the template's research
+## tree, select it, and focus the tool on it. It lives in EILibrary's cache until Save to Core writes it.
+func _on_new_faction_pressed() -> void:
+	var d: EIFactionDef = EILibrary.create_custom_faction()
+	_faction = d.faction
+	_current_item = null
+	_populate_factions()
+	_populate_buildings()
+	_rebuild_canvas()
+	_set_status("Created \"%s\" — edit its tree and Save to Core to persist." % d.display_name, true)
 
 
 func _populate_buildings() -> void:

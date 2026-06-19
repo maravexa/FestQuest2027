@@ -748,8 +748,38 @@ each holding `Array[EIResearchEffect]` sub-resources). The editor mutates the ca
 place (live), and **Save to Core** `ResourceSaver.save()`s the faction's `.tres`
 (`EILibrary.faction_def_path`) + `EILibrary.reload()`s — the same pipeline the Faction Editor uses. New
 accessors: `EILibrary.faction_research_items(faction)` / `research_items_for(faction, building_id, level)`
-/ `research_levels_for(def)`. Missing faction data still falls back to the code default (empty research),
-so "delete `empire_icon/` and the rest works" holds.
+/ `research_levels_for(def)`. "Delete `empire_icon/` and the rest works" still holds — the template below
+is code-generated.
+
+### The default research template + creating factions
+
+No guild ships hand-authored research, so the layer carries a **generic, faction-agnostic default tree**
+(`EIResearchTemplate`, `empire_icon/scripts/ei_research_template.gd`): modest per-tier **CUSTOM** buff
+nodes on the **Command Center** (Field Rations → pop cap, Foraging Tools → gather, Hardened Hides → HP,
+Pack Mules → carry, Honed Edges → attack, Forced March → move, Veteran Drill → armor, Master Engineers →
+build speed) and the **Barracks** (Sharpened Blades / Marksmanship / Siege Training). It carries **no
+`UNLOCK_GOD_ABILITY` nodes**, so a faction on the template keeps the **legacy** per-civ-tier god-ability
+reveal rather than flipping to research-gated.
+
+The template is exposed two ways:
+
+- **Runtime fallback.** `EILibrary._load_faction_defs()` **bakes an independent deep copy** of the
+  template into every faction whose own `research_items` is empty (the six guilds included), so the
+  in-match research popup, the AI's research loop, and the level-up gate are never empty. Authored
+  factions (non-empty research) are untouched. Because each gets its **own** copy, editing one faction's
+  tree never mutates another's or the template's.
+- **Its own "faction" in the editors.** The template is a sentinel faction id (`EILibrary.TEMPLATE_FACTION`,
+  saved as `data/factions/template.tres`) listed **first** in both editors' Faction dropdown as **"Default
+  Template"** — select it to view/edit the canonical default and **Save to Core** to persist it.
+  `EILibrary.editor_faction_ids()` is the shared list (template · the six guilds · any custom factions).
+
+A **"+ New Faction"** button beside the Research Tree Editor's Faction picker
+(`EIResearchTreeEditor._on_new_faction_pressed` → `EILibrary.create_custom_faction()`) allocates a fresh
+faction id (`FIRST_CUSTOM_FACTION` and up), **seeds it with a deep copy of the current template tree**,
+registers it live in the cache, and focuses the tool on it; **Save to Core** writes
+`data/factions/faction_<id>.tres` (re-discovered on load by `_scan_custom_faction_ids()`). New factions
+are **editor/authoring artifacts** — the skirmish faction picker (`ei_main_controller.gd`) is unchanged
+and still offers only the six playable guilds (a custom faction has no card pool yet).
 
 ### Runtime: research items ARE the in-match tech tree
 
@@ -774,7 +804,8 @@ A research item is **available** when the faction owns its building at (or above
 now **enforced**: `available_research_items` excludes locked items and `try_research_item` refuses them. A
 dangling prerequisite simply leaves an item unreachable (it never enters `available`), so it cannot
 deadlock the level-up gate. The civ **level-up is gated** on having researched everything currently
-available (`EIFactionState.can_level_up` — non-blocking when a faction has no authored research). The AI
+available (`EIFactionState.can_level_up` — non-blocking only for a faction with a genuinely empty tree;
+since every faction now inherits the default template, the gate is live in a normal match). The AI
 (`EIAIController._manage_research`) drives the same `try_research_next` path and so respects the gating
 automatically.
 
