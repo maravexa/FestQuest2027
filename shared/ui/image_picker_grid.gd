@@ -139,13 +139,13 @@ func _fill_grid() -> void:
 		# Lazy thumbnail: decode the Image off-thread (pure), then build + assign the texture on the
 		# main thread. Both closures capture only locals (path / btn) so they stay safe if this picker
 		# is freed mid-load — the apply no-ops on the freed button.
-		_loader.enqueue(
-			func() -> Variant:
-				var img := Image.new()
-				return img if img.load(path) == OK else null,
-			func(result: Variant) -> void:
-				if is_instance_valid(btn) and result is Image:
-					btn.icon = ImageTexture.create_from_image(result))
+		var produce := func() -> Variant:
+			var img := Image.new()
+			return img if img.load(path) == OK else null
+		var apply := func(result: Variant) -> void:
+			if is_instance_valid(btn) and result is Image:
+				btn.icon = ImageTexture.create_from_image(result)
+		_loader.enqueue(produce, apply)
 	_highlight()
 
 
