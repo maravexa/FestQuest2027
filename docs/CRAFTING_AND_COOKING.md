@@ -66,6 +66,18 @@ effects bar in `OverworldHUD`; eaten from the inventory panel's **Eat** button.
   menu lists known recipes, shows an ingredient checklist (have / need), offers a herb slot in
   cook mode, and commits behind a one-second progress bar.
 
+### CyberGIRL Crafting hub (second entry point)
+
+The same `StationMenu` (craft + cook modes) and the `ScriptForgeMenu` are also reachable from the
+CyberGIRL menu → Inventory → **Crafting**, which opens `CyberGirlCraftingHub`
+(`cyber_girl/scripts/crafting_hub.gd`, scene `cyber_girl/scenes/crafting_hub.tscn`) — a single
+detail screen with **Crafting / Cooking / Scripting** tabs. It reuses the real menus rather than
+duplicating them: each is switched into **embedded mode** via `StationMenu.set_embedded(true)` /
+`ScriptForgeMenu.set_embedded(true)`, which hides the full-screen dimming catcher and the Close
+button, leaves `ui_cancel` for the hub's Back/ESC, and lets the panel fill the device screen. The
+in-world stations and the Build-Mode **Systems** tab remain unchanged, so both entry points share
+one source of truth per system.
+
 ## Save / load
 
 `FF27SaveManager` serializes `CookingManager`, `CraftingManager`, and `PlayerVitals`, and resets
