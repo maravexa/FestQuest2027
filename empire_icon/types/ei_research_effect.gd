@@ -5,9 +5,11 @@
 ## (effect_type), HOW (operation + magnitude), an optional element / keyword parameter, and WHICH
 ## friendly units it applies to (target_scope + card ids / rarity).
 ##
-## NOTE: this is the authored data contract only — in-match application of these buffs to live units is
-## a deliberate follow-up (see docs/EMPIRE_ICON.md → "Research Tree Editor"). The values round-trip
-## through Save-to-Core so a faction's buffs are fully tunable now.
+## Applied at runtime by EIUnit.apply_research_buffs() (stat channels: attack via ATTACK/MELEE/RANGED/
+## SPELL/ELEMENT damage, MAX_HP, DEFENSE→armor, MOVE_SPEED, ATTACK_RANGE, CARRY_CAPACITY, GATHER_RATE,
+## BUILD_SPEED) and by EIFactionState (POP_CAP, faction-wide). ELEMENT_RESIST / VISION_RANGE /
+## ATTACK_SPEED / GRANT_KEYWORD are stored + scoped but their combat consumption is a follow-up (a unit
+## has no element-resist / vision / attack-speed / keyword hook yet). See docs/EMPIRE_ICON.md.
 class_name EIResearchEffect
 extends Resource
 

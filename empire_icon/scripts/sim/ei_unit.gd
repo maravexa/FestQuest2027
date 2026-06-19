@@ -47,6 +47,27 @@ var attack_range: float = EILibrary.RANGE_MELEE
 var is_ranged_attacker: bool = false
 var move_speed: float = EILibrary.MOVE_SPEED_BASE
 var pop_cost: int = 1
+## Attack type (Constants.AttackType), kept so research buffs can target melee / ranged / spell damage.
+var attack_type: int = Constants.AttackType.MELEE
+
+# --- research buffs (EIResearchEffect) ---------------------------------------
+# Per-unit stats research can scale. They default to the library baselines; apply_research_buffs()
+# recomputes each effective value from its captured _base_* below, so re-applying is idempotent.
+var armor: int = 0
+var carry_capacity: int = EILibrary.CARRY_CAPACITY
+var gather_rate: float = EILibrary.GATHER_RATE
+var build_rate: float = 1.0
+## Combat keywords granted by research (stored for inspection; combat consumption is a follow-up).
+var granted_keywords: Array[StringName] = []
+# Base stats captured after setup, before any research buff is applied.
+var _base_attack: int = 1
+var _base_max_hp: int = 10
+var _base_move_speed: float = EILibrary.MOVE_SPEED_BASE
+var _base_attack_range: float = EILibrary.RANGE_MELEE
+var _base_armor: int = 0
+var _base_carry_capacity: int = EILibrary.CARRY_CAPACITY
+var _base_gather_rate: float = EILibrary.GATHER_RATE
+var _base_build_rate: float = 1.0
 
 # --- runtime ---
 var world = null  # EIWorld (untyped to avoid a cyclic class_name dependency)
@@ -133,12 +154,14 @@ func setup(card: CardDefinition, faction_id: int, player_owned: bool, world_ref)
 	# have no stance toggle, so they read the ATTACK-stance profile; range/move_speed stay EI tables.
 	attack_damage = CardStatProfile.attack_for_stance(card, Constants.Stance.ATTACK)
 	var atk_type: int = CardStatProfile.attack_type(card)
+	attack_type = atk_type
 	attack_range = EILibrary.range_for_attack_type(atk_type)
 	is_ranged_attacker = atk_type != Constants.AttackType.MELEE
 
 	var spd: int = card.speed if card != null else 1
 	move_speed = EILibrary.MOVE_SPEED_BASE + float(maxi(spd, 1)) * EILibrary.MOVE_SPEED_PER_SPEED
 
+	_capture_base_stats()
 	_build_visual()
 
 
@@ -211,12 +234,14 @@ func setup_ship(sdef: EIShipDef, faction_id: int, player_owned: bool, world_ref)
 	max_hp = maxi(sdef.hp, 1)
 	current_hp = max_hp
 	attack_damage = maxi(sdef.projectile_damage, 0)
+	attack_type = Constants.AttackType.RANGED
 	attack_range = sdef.attack_range
 	move_speed = sdef.move_speed
 	fish_capacity = sdef.fish_capacity
 	fish_rate = sdef.fish_rate
 	_ship_height = sdef.model_height
 	ship_radius = sdef.model_radius + 0.8
+	_capture_base_stats()
 	_build_ship_visual()
 
 
@@ -505,11 +530,133 @@ func is_selectable() -> bool:
 func take_hit(dmg: int, _attacker = null) -> void:
 	if not is_alive() or garrisoned:
 		return
-	if dmg > 0 and world != null and world.has_method("spawn_hit_spark"):
+	# DEFENSE research subtracts armor (never below 1 so armor can't make a unit invincible).
+	var net: int = dmg
+	if dmg > 0 and armor > 0:
+		net = maxi(dmg - armor, 1)
+	if net > 0 and world != null and world.has_method("spawn_hit_spark"):
 		world.spawn_hit_spark(global_position + Vector3(0.0, 0.7, 0.0))
-	current_hp -= maxi(dmg, 0)
+	current_hp -= maxi(net, 0)
 	if current_hp <= 0:
 		_die()
+
+
+# ---------------------------------------------------------------------------
+# Research buffs (EIResearchEffect) — applied by the faction state on spawn and when a research item
+# completes. Effective stats are recomputed from the captured _base_* each call, so re-applying the
+# full active-effect list is idempotent (no drift from repeated applications).
+# ---------------------------------------------------------------------------
+
+## Snapshot the post-setup stats as the un-buffed baseline. Called at the end of setup / setup_ship.
+func _capture_base_stats() -> void:
+	_base_attack = attack_damage
+	_base_max_hp = max_hp
+	_base_move_speed = move_speed
+	_base_attack_range = attack_range
+	_base_armor = armor
+	_base_carry_capacity = carry_capacity
+	_base_gather_rate = gather_rate
+	_base_build_rate = build_rate
+
+
+## Recompute effective stats from the base values plus the supplied research effects (those whose scope
+## matches this unit). ADD effects sum, MULTIPLY effects multiply, per affected stat channel.
+func apply_research_buffs(effects: Array) -> void:
+	var add: Dictionary = {}  # channel(StringName) -> float
+	var mul: Dictionary = {}  # channel(StringName) -> float
+	granted_keywords = []
+	for e in effects:
+		if e == null or not _research_effect_targets_me(e):
+			continue
+		var chan: StringName = _research_channel(e)
+		if chan == &"keyword":
+			if e.keyword != &"" and e.keyword not in granted_keywords:
+				granted_keywords.append(e.keyword)
+			continue
+		if chan == &"":
+			continue  # element-resist / vision / attack-speed / pop-cap: no per-unit stat (yet)
+		if e.operation == EIResearchEffect.Operation.MULTIPLY:
+			mul[chan] = float(mul.get(chan, 1.0)) * e.magnitude
+		else:
+			add[chan] = float(add.get(chan, 0.0)) + e.magnitude
+	attack_damage = _buffed_int(_base_attack, add, mul, &"attack", 0)
+	move_speed = _buffed_float(_base_move_speed, add, mul, &"move", 0.0)
+	attack_range = _buffed_float(_base_attack_range, add, mul, &"range", 0.0)
+	armor = _buffed_int(_base_armor, add, mul, &"armor", 0)
+	carry_capacity = _buffed_int(_base_carry_capacity, add, mul, &"carry", 1)
+	gather_rate = _buffed_float(_base_gather_rate, add, mul, &"gather", 0.0)
+	build_rate = _buffed_float(_base_build_rate, add, mul, &"build", 0.0)
+	_apply_hp_buff(add, mul)
+
+
+func _buffed_int(base: int, add: Dictionary, mul: Dictionary, chan: StringName, lo: int) -> int:
+	var v: float = (float(base) + float(add.get(chan, 0.0))) * float(mul.get(chan, 1.0))
+	return maxi(int(round(v)), lo)
+
+
+func _buffed_float(base: float, add: Dictionary, mul: Dictionary, chan: StringName, lo: float) -> float:
+	var v: float = (base + float(add.get(chan, 0.0))) * float(mul.get(chan, 1.0))
+	return maxf(v, lo)
+
+
+## Max-HP buffs preserve the current HP fraction (a freshly-buffed full-HP unit stays full).
+func _apply_hp_buff(add: Dictionary, mul: Dictionary) -> void:
+	var new_max: int = maxi(int(round((float(_base_max_hp) + float(add.get(&"hp", 0.0))) * float(mul.get(&"hp", 1.0)))), 1)
+	if new_max == max_hp:
+		return
+	var ratio: float = float(current_hp) / float(maxi(max_hp, 1))
+	max_hp = new_max
+	current_hp = clampi(int(round(float(new_max) * ratio)), 1, new_max)
+
+
+## The stat channel a research effect drives for THIS unit (&"" = no per-unit effect; &"keyword" = grant).
+func _research_channel(e) -> StringName:
+	match e.effect_type:
+		EIResearchEffect.EffectType.ATTACK_DAMAGE:
+			return &"attack"
+		EIResearchEffect.EffectType.MELEE_DAMAGE:
+			return &"attack" if attack_type == Constants.AttackType.MELEE else &""
+		EIResearchEffect.EffectType.RANGED_DAMAGE:
+			return &"attack" if attack_type == Constants.AttackType.RANGED else &""
+		EIResearchEffect.EffectType.SPELL_DAMAGE:
+			return &"attack" if attack_type == Constants.AttackType.SPELL else &""
+		EIResearchEffect.EffectType.ELEMENT_DAMAGE:
+			return &"attack" if _attack_element() == e.element else &""
+		EIResearchEffect.EffectType.MAX_HP:
+			return &"hp"
+		EIResearchEffect.EffectType.DEFENSE:
+			return &"armor"
+		EIResearchEffect.EffectType.MOVE_SPEED:
+			return &"move"
+		EIResearchEffect.EffectType.ATTACK_RANGE:
+			return &"range"
+		EIResearchEffect.EffectType.CARRY_CAPACITY:
+			return &"carry"
+		EIResearchEffect.EffectType.GATHER_RATE:
+			return &"gather"
+		EIResearchEffect.EffectType.BUILD_SPEED:
+			return &"build"
+		EIResearchEffect.EffectType.GRANT_KEYWORD:
+			return &"keyword"
+		_:
+			return &""
+
+
+func _attack_element() -> int:
+	return definition.get_attack_element() if definition != null else Constants.ElementType.PHYSICAL
+
+
+## Whether a (non-faction-wide) research effect's target scope includes this unit.
+func _research_effect_targets_me(e) -> bool:
+	if EIResearchEffect.type_is_faction_wide(e.effect_type):
+		return false
+	match e.target_scope:
+		EIResearchEffect.TargetScope.SPECIFIC_UNITS:
+			return definition != null and definition.id in e.target_card_ids
+		EIResearchEffect.TargetScope.BY_RARITY:
+			return definition != null and definition.rarity == e.target_rarity
+		_:
+			return true
 
 
 # ---------------------------------------------------------------------------
@@ -808,13 +955,13 @@ func _tick_gather(delta: float) -> StringName:
 		return &""
 	# Harvest into the per-kind load (mixing kinds up to CARRY_CAPACITY TOTAL). Only take as much as
 	# there is room for, so the node isn't depleted past what the worker can actually carry off.
-	var room: float = float(EILibrary.CARRY_CAPACITY) - carried_total()
+	var room: float = float(carry_capacity) - carried_total()
 	if room <= 0.0:
 		state = State.RETURN
 		return &""
 	var kind: int = gather_node.resource_type
-	_add_carried(kind, gather_node.harvest(minf(EILibrary.GATHER_RATE * delta, room)))
-	if carried_total() >= float(EILibrary.CARRY_CAPACITY):
+	_add_carried(kind, gather_node.harvest(minf(gather_rate * delta, room)))
+	if carried_total() >= float(carry_capacity):
 		state = State.RETURN
 	return _work_action_for_kind(kind)
 
@@ -975,9 +1122,9 @@ func _tick_build(delta: float) -> StringName:
 		_move_toward(bpos, delta)
 		return &""
 	if b.under_construction:
-		b.add_build_progress(delta)
+		b.add_build_progress(delta * build_rate)
 	else:
-		b.add_repair(EILibrary.REPAIR_RATE * delta)
+		b.add_repair(EILibrary.REPAIR_RATE * delta * build_rate)
 	if not is_instance_valid(b) or _build_target_done(b):
 		_finish_build_step()
 	return HumanoidClipMap.BUILD

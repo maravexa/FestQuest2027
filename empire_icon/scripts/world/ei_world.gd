@@ -405,6 +405,9 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 		fs.god.unlock_for_tier(tier)
 		fs.summon_hero_for_tier(tier))
 
+	# A completed research item re-applies the faction's buffs to its whole standing army immediately.
+	fs.civ.research_changed.connect(fs.reapply_research_all)
+
 	# Three starting villagers, spawned toward the map center (inland from a coastal HQ).
 	var to_center := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
 	to_center = to_center.normalized() if to_center.length() > 0.01 else Vector3(0.0, 0.0, 1.0)
@@ -434,6 +437,9 @@ func spawn_unit(card: CardDefinition, faction: int, is_player: bool, pos: Vector
 	_content_root.add_child(u)
 	u.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
 	u.setup(card, faction, is_player, self)
+	var fs = faction_state(faction)
+	if fs != null:
+		fs.apply_research_to_unit(u)
 	_units.append(u)
 	return u
 
@@ -464,6 +470,9 @@ func spawn_ship(sdef: EIShipDef, faction: int, is_player: bool, pos: Vector3) ->
 	_content_root.add_child(u)
 	u.global_position = Vector3(pos.x, EITerrain.WATER_LEVEL, pos.z)
 	u.setup_ship(sdef, faction, is_player, self)
+	var fs = faction_state(faction)
+	if fs != null:
+		fs.apply_research_to_unit(u)
 	_units.append(u)
 	return u
 

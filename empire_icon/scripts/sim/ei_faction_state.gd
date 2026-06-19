@@ -25,6 +25,9 @@ var _special_cards: Array = []
 var _hero_deck: Array = []
 var _heroes_summoned: int = 0
 
+## Population-cap bonus already granted by completed POP_CAP research (so the delta is applied once).
+var _research_pop_bonus: int = 0
+
 
 func _init() -> void:
 	economy = EIEconomy.new()
@@ -38,7 +41,6 @@ func configure(faction_id: int, player_owned: bool, hero_deck: Array) -> void:
 	is_player = player_owned
 	_classify_cards()
 	_hero_deck = _resolve_hero_deck(hero_deck)
-	civ.init_gear(_gear_cards)
 	god.init_from_specials(faction, _special_cards)
 
 
@@ -188,32 +190,119 @@ func try_upgrade_building(building) -> bool:
 	return building.start_upgrade()
 
 
-## Research the next un-researched gear node of the current tier (used by a building's queued-research
-## task firing when production ends). Returns true if research started.
+## Research the next available research item (used by a building's queued-research task firing when
+## production ends, and by the bottom-bar / command-center Research buttons). Returns true if it started.
 func try_research_next() -> bool:
-	for c in civ.gear_for_tier(civ.current_tier):
-		if not civ.is_researched(c.id):
-			return try_research(c)
-	return false
+	return try_research_item(next_research_item())
 
 
-func try_research(card: CardDefinition) -> bool:
-	if card == null or card.card_class != Constants.CardClass.GEAR:
+## Begin researching a specific authored research item. Enforces availability (building owned at level),
+## the one-task-at-a-time rule, and pays its cost. Returns true if research started.
+func try_research_item(item: EIResearchItem) -> bool:
+	if item == null or civ.is_researching() or civ.is_researched(item.id):
 		return false
-	if card.rarity != civ.current_tier or civ.is_researched(card.id):
-		return false
-	if civ.is_researching():
+	if not _owns_building_at_level(item.building_id, item.building_level):
 		return false
 	# The command center can't research while it is spawning a villager (one progress bar at a time).
 	if hq != null and is_instance_valid(hq) and hq.is_producing():
 		return false
-	if not economy.spend(EILibrary.gear_research_cost(card.rarity)):
+	if not economy.spend(item.effective_cost()):
 		return false
-	return civ.start_research(card)
+	return civ.start_research(item)
+
+
+# ---------------------------------------------------------------------------
+# Research tree (the canonical per-building/per-level tech tree)
+# ---------------------------------------------------------------------------
+
+## Research items this faction can research RIGHT NOW: not yet researched and their building is owned at
+## (or above) the required level. Sorted by building level so lower-tier nodes surface first.
+func available_research_items() -> Array:
+	var out: Array = []
+	for it in EILibrary.faction_research_items(faction):
+		if it == null or civ.is_researched(it.id):
+			continue
+		if _owns_building_at_level(it.building_id, it.building_level):
+			out.append(it)
+	out.sort_custom(func(a, b): return a.building_level < b.building_level)
+	return out
+
+
+func next_research_item() -> EIResearchItem:
+	var avail: Array = available_research_items()
+	return avail[0] if not avail.is_empty() else null
+
+
+## True if the faction owns a finished building of `building_id` at level ≥ `level`. The command center
+## is special-cased: its "level" is the civilization level (it advances via the civ level-up, not a
+## building upgrade), so a command-center research node unlocks once civ_level() reaches its level.
+func _owns_building_at_level(building_id: StringName, level: int) -> bool:
+	if building_id == &"command_center":
+		return civ.civ_level() >= level
+	if world == null or not world.has_method("get_all_buildings"):
+		return false
+	for b in world.get_all_buildings():
+		if b == null or not is_instance_valid(b) or b.faction != faction:
+			continue
+		if b.def == null or b.def.id != building_id or b.under_construction:
+			continue
+		if b.level >= level:
+			return true
+	return false
+
+
+## Every effect from every completed research item (the active faction buffs).
+func active_research_effects() -> Array:
+	var out: Array = []
+	for it in EILibrary.faction_research_items(faction):
+		if it != null and civ.is_researched(it.id):
+			out.append_array(it.effects)
+	return out
+
+
+## Apply the faction's active research buffs to one unit (called on spawn + when research completes).
+func apply_research_to_unit(unit) -> void:
+	if unit == null or not is_instance_valid(unit):
+		return
+	unit.apply_research_buffs(active_research_effects())
+
+
+## Re-apply research buffs to every friendly unit + refresh the faction-wide effects. Connected to
+## civ.research_changed so a completed research item takes effect immediately on the existing army.
+func reapply_research_all() -> void:
+	if world == null or not world.has_method("get_units"):
+		return
+	for u in world.get_units(faction):
+		apply_research_to_unit(u)
+	_apply_faction_wide_research()
+
+
+## Faction-wide research (POP_CAP, ADD only): recompute the bonus from completed items and apply only
+## the delta, so it never double-counts across repeated calls.
+func _apply_faction_wide_research() -> void:
+	var bonus: int = 0
+	for it in EILibrary.faction_research_items(faction):
+		if it == null or not civ.is_researched(it.id):
+			continue
+		for e in it.effects:
+			if e != null and e.effect_type == EIResearchEffect.EffectType.POP_CAP and e.operation == EIResearchEffect.Operation.ADD:
+				bonus += int(round(e.magnitude))
+	var delta: int = bonus - _research_pop_bonus
+	if delta != 0:
+		economy.add_pop_cap(delta)
+		_research_pop_bonus = bonus
+
+
+## True once the civ can advance AND every currently-available research node has been researched (so you
+## research what's unlocked before levelling). Non-blocking when the faction has no authored research.
+func can_level_up() -> bool:
+	if not civ.can_start_level_up():
+		return false
+	return available_research_items().is_empty()
 
 
 func try_start_level_up() -> bool:
-	if not civ.can_start_level_up():
+	if not can_level_up():
 		return false
 	# The command center can't advance the civ while it is spawning a villager (one progress bar).
 	if hq != null and is_instance_valid(hq) and hq.is_producing():

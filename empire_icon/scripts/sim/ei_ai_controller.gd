@@ -75,11 +75,9 @@ func _gather_pref(index: int) -> int:
 
 
 func _manage_research() -> void:
-	# Research the cheapest un-researched node in the current tier, then buy the level-up.
-	for card in state.civ.gear_for_tier(state.civ.current_tier):
-		if not state.civ.is_researched(card.id):
-			if state.try_research(card):
-				return
+	# Research the next available research node, then buy the level-up once nothing is left to research.
+	if state.try_research_next():
+		return
 	state.try_start_level_up()
 
 
