@@ -79,26 +79,17 @@ static func _mk(id: String, display_name: String, description: String, part_file
 
 static func _scan_core() -> void:
 	_core.clear()
-	var dir: DirAccess = DirAccess.open(CORE_DIR)
-	if dir == null:
-		return  # No core outfits authored yet — totally normal.
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var path: String = CORE_DIR + file_name
-			var res: Resource = load(path)
-			if res is OutfitDefinition:
-				var def: OutfitDefinition = res as OutfitDefinition
-				def.source = &"core"
-				def.tres_path = path
-				if def.id == &"":
-					def.id = StringName(file_name.get_basename())
-				_core.append(def)
-			else:
-				push_warning("OutfitRegistry: '%s' is not an OutfitDefinition; skipped." % path)
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	for path: String in ResourceLibrary.list_resource_paths(CORE_DIR):
+		var res: Resource = load(path)
+		if res is OutfitDefinition:
+			var def: OutfitDefinition = res as OutfitDefinition
+			def.source = &"core"
+			def.tres_path = path
+			if def.id == &"":
+				def.id = StringName(path.get_file().get_basename())
+			_core.append(def)
+		else:
+			push_warning("OutfitRegistry: '%s' is not an OutfitDefinition; skipped." % path)
 
 
 # ── Queries ───────────────────────────────────────────────────────────────────────────────────────

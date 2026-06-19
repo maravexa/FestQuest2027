@@ -13,33 +13,11 @@ func _ready() -> void:
 
 
 func _load_all() -> void:
-	_scan_directory(SNIPPET_DIR)
+	# ResourceLibrary handles the recursive walk and the exported-build *.tres.remap form.
+	for path: String in ResourceLibrary.list_resource_paths(SNIPPET_DIR, true):
+		_register(ResourceLoader.load(path), path)
 	if _snippets.is_empty():
 		push_warning("SnippetDatabase: no code snippets loaded from %s" % SNIPPET_DIR)
-
-
-func _scan_directory(path: String) -> void:
-	var dir: DirAccess = DirAccess.open(path)
-	if dir == null:
-		push_warning("SnippetDatabase: cannot open directory '%s'" % path)
-		return
-	dir.list_dir_begin()
-	var entry: String = dir.get_next()
-	while entry != "":
-		if entry == "." or entry == "..":
-			entry = dir.get_next()
-			continue
-		var full_path: String = path.path_join(entry)
-		if dir.current_is_dir():
-			_scan_directory(full_path)
-		elif entry.ends_with(".tres") or entry.ends_with(".tres.remap"):
-			# In exported builds the on-disk name is *.tres.remap; ResourceLoader follows
-			# the remap when handed the *.tres path, so strip the suffix before loading.
-			var load_path: String = full_path.trim_suffix(".remap")
-			var res: Resource = ResourceLoader.load(load_path)
-			_register(res, load_path)
-		entry = dir.get_next()
-	dir.list_dir_end()
 
 
 func _register(res: Resource, source_path: String) -> void:
