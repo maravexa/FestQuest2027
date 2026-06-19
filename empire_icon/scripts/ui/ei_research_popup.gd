@@ -35,6 +35,7 @@ var _tab_bar: HBoxContainer = null
 var _tab_ids: Array[StringName] = []     # the building each tab drives (parallel to _tab_buttons)
 var _tab_buttons: Array[Button] = []     # the live tab buttons (kept so styling never indexes stale nodes)
 var _canvas: EIResearchTreeCanvas = null
+var _scroll: ScrollContainer = null
 var _empty_hint: Label = null
 var _detail: PanelContainer = null
 var _detail_box: VBoxContainer = null
@@ -67,6 +68,9 @@ func open(w: EIWorld) -> void:
 	# canvas and populates node states before the player sees it.
 	_building_id = &"command_center"
 	visible = true
+	# Force a full-rect fill of the HUD now that we're shown — guards against the anchor rect not having
+	# resolved to the parent size while the popup sat hidden (which would shrink-wrap the framed panel).
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_rebuild_tabs()
 	_select_building(_building_id)
 	_hide_detail()
@@ -105,13 +109,16 @@ func _build() -> void:
 	_backdrop.gui_input.connect(_on_backdrop_input)
 	add_child(_backdrop)
 
-	# Full-rect with generous margins → a large centred panel that tracks the viewport size.
+	# Full-rect with generous margins → a large centred panel that tracks the viewport size. The
+	# custom_minimum_size floor guarantees the framed panel can never shrink-wrap to just its title +
+	# tab row even if the anchor rect resolves degenerately (the long-standing "small panel" symptom).
 	var frame := PanelContainer.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.offset_left = 80.0
 	frame.offset_top = 56.0
 	frame.offset_right = -80.0
 	frame.offset_bottom = -56.0
+	frame.custom_minimum_size = Vector2(720.0, 480.0)
 	frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	MenuStyle.apply_popup_panel(frame)
 	add_child(frame)
@@ -152,18 +159,18 @@ func _build() -> void:
 
 	col.add_child(HSeparator.new())
 
-	# Body holds the tree canvas (in a scroll region) and the empty-state hint, both filling it. A plain
-	# Control (not a Container) lets both children anchor full-rect and overlap — the proven EditorTabHost
-	# content pattern — so the hint can sit centred over the tree without a fragile multi-child Container.
-	var body := Control.new()
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.clip_contents = true
-	col.add_child(body)
-
+	# Tree canvas in a scroll region. The scroll is a DIRECT child of the VBox with EXPAND_FILL, so the
+	# container stretches it to fill the remaining height — the proven pattern (mirrors the Research Tree
+	# Editor and this popup's own original layout). The earlier plain-Control wrapper that hosted the
+	# scroll via anchors collapsed to zero height in this nested match HUD, which left the framed panel
+	# shrink-wrapped to its title + tabs ("small panel, no content"). The min height keeps the tree area
+	# visible regardless of how the surrounding anchors resolve; the canvas (taller) then scrolls within.
 	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	body.add_child(scroll)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0.0, 360.0)
+	col.add_child(scroll)
+	_scroll = scroll
 	_canvas = Canvas.new()
 	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -172,12 +179,13 @@ func _build() -> void:
 	_canvas.item_unhovered.connect(_on_item_unhovered)
 	scroll.add_child(_canvas)
 
-	# Empty-state hint, overlaid (centred) over the tree when the selected building has no authored
-	# research yet, so the popup never shows a blank body. Mouse-ignore so it never blocks the tree
-	# beneath it. Hidden by default; toggled per-building in _refresh().
+	# Empty-state hint, shown INSTEAD of the tree when the selected building has no authored research yet
+	# (so the popup never shows a blank body). A sibling VBox child with the same EXPAND_FILL + min height
+	# as the scroll; _refresh() swaps which of the two is visible. Hidden by default.
 	_empty_hint = Label.new()
-	_empty_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_empty_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_empty_hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_empty_hint.custom_minimum_size = Vector2(0.0, 360.0)
 	_empty_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -185,7 +193,7 @@ func _build() -> void:
 	_empty_hint.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
 	_empty_hint.text = "No research has been authored for this building yet.\n\nResearch trees are created in the Research Tree Editor (Auto-populate → Save to Core)."
 	_empty_hint.visible = false
-	body.add_child(_empty_hint)
+	col.add_child(_empty_hint)
 
 
 ## Rebuild the building tab row. Command Center is ALWAYS the first tab, then the Barracks, then every
@@ -301,9 +309,13 @@ func _refresh() -> void:
 			_avail_ids[it.id] = true
 	if _canvas != null:
 		_canvas.refresh_states()
-	# Show the empty-state hint when the selected building has no authored research (its tree is bare).
+	# Swap the tree for the empty-state hint when the selected building has no authored research (a bare
+	# tree). Exactly one of the two is visible, each filling the body, so neither can collapse the panel.
+	var has_research: bool = _building_id != &"" and _faction_building_has_research(_state.faction, _building_id)
+	if _scroll != null:
+		_scroll.visible = has_research
 	if _empty_hint != null:
-		_empty_hint.visible = _building_id != &"" and not _faction_building_has_research(_state.faction, _building_id)
+		_empty_hint.visible = not has_research
 
 
 ## item (EIResearchItem) -> EIResearchTreeCanvas.NodeState. Uses only public faction state.
