@@ -31,6 +31,9 @@ var _faction_opt: OptionButton = null
 var _save_btn: Button = null
 var _status: Label = null
 
+# Confirm before the (destructive to CC + barracks) auto-populate; created lazily.
+var _confirm_dialog: ConfirmationDialog = null
+
 # Left pane.
 var _building_opt: OptionButton = null
 var _level_opt: OptionButton = null
@@ -231,6 +234,18 @@ func _build_left_pane() -> Control:
 	_remove_btn.pressed.connect(_on_remove_item)
 	btn_row.add_child(_remove_btn)
 	col.add_child(btn_row)
+
+	col.add_child(_section("Auto-populate"))
+	var auto_btn := Button.new()
+	auto_btn.text = "⟳ Auto-populate research"
+	auto_btn.tooltip_text = "Fill this faction's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research from its cards, matched to levels by rarity (Common→1, Odd→2, Rare→3, Exotic→4)."
+	auto_btn.pressed.connect(_on_auto_populate_pressed)
+	col.add_child(auto_btn)
+	var auto_note := Label.new()
+	auto_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	auto_note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	auto_note.text = "Command Center → potions + specials (2 per civ level, each unlocks its god ability). Barracks → weapon/armor/shield. Other buildings are left untouched."
+	col.add_child(auto_note)
 	return col
 
 
@@ -351,10 +366,18 @@ func _on_remove_item() -> void:
 
 ## A unique research-item id within the faction (the id is the .tres sub-resource key + the runtime key).
 func _new_item_id() -> StringName:
+	return _new_item_id_for(_building_id, _level)
+
+
+## A unique research-item id for an arbitrary building + level within the faction. Accounts for items
+## already in the faction (including ones appended earlier in the same loop), so auto-populate's many
+## appends each get a fresh id.
+func _new_item_id_for(building_id: StringName, level: int) -> StringName:
 	var existing: Dictionary = {}
 	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
-		existing[it.id] = true
-	var base: String = "res_%s_%s_l%d" % [EILibrary.faction_key(_faction), String(_building_id), _level]
+		if it != null:
+			existing[it.id] = true
+	var base: String = "res_%s_%s_l%d" % [EILibrary.faction_key(_faction), String(building_id), level]
 	var n: int = 1
 	while existing.has(StringName("%s_%d" % [base, n])):
 		n += 1
@@ -364,6 +387,103 @@ func _new_item_id() -> StringName:
 func _update_remove_button() -> void:
 	if _remove_btn != null:
 		_remove_btn.disabled = _current_item == null
+
+
+# ---------------------------------------------------------------------------
+# Auto-populate (seed the faction's Command Center + Barracks research from its cards)
+# ---------------------------------------------------------------------------
+
+func _on_auto_populate_pressed() -> void:
+	if _confirm_dialog == null:
+		_confirm_dialog = ConfirmationDialog.new()
+		_confirm_dialog.title = "Auto-populate research"
+		_confirm_dialog.confirmed.connect(_do_auto_populate)
+		add_child(_confirm_dialog)
+	_confirm_dialog.dialog_text = "Auto-fill %s's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research, matched to levels by rarity?\n\nThis REPLACES those two buildings' existing research items. Other buildings are untouched. Save to Core to persist." % EILibrary.faction_def(_faction).display_name
+	_confirm_dialog.popup_centered(Vector2i(480, 200))
+
+
+## Replace the Command Center + Barracks research arrays with items seeded from this faction's cards:
+## the Command Center gets POTION gear + SPECIAL cards (two per civ level, each defaulting to its
+## UNLOCK_GOD_ABILITY buff); the Barracks gets WEAPON / ARMOR / SHIELD gear. Cards land on the level
+## matching their rarity (Common→1 … Exotic→4), clamped to the building's level span. Research on every
+## OTHER building is preserved.
+func _do_auto_populate() -> void:
+	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	var kept: Array[EIResearchItem] = []
+	for it: EIResearchItem in fd.research_items:
+		if it != null and it.building_id != &"command_center" and it.building_id != &"barracks":
+			kept.append(it)
+	fd.research_items = kept
+
+	# Command Center: potions (by rarity) + specials (2 per civ level, each unlocking its god ability).
+	_populate_gear(fd, &"command_center", ["Potion"])
+	_populate_specials(fd)
+	# Barracks: weapon / armor / shield (by rarity).
+	_populate_gear(fd, &"barracks", ["Weapon", "Armor", "Shield"])
+
+	_current_item = null
+	_select_building_in_dropdown(&"command_center")
+	_refresh_items_list()
+	_set_status("Auto-populated Command Center + Barracks — Save to Core to persist.", true)
+
+
+## Append a seeded GEAR research item for every gear card whose subclass is in `subclasses`, on
+## `building_id`, each at the level matching its rarity (clamped to the building's research level span).
+func _populate_gear(fd: EIFactionDef, building_id: StringName, subclasses: Array) -> void:
+	var def: EIBuildingDef = EILibrary.building_def(building_id)
+	var levels: int = EILibrary.research_levels_for(def)
+	for c: CardDefinition in _cards_of_class(Constants.CardClass.GEAR):
+		if c.subclass in subclasses:
+			var level: int = clampi(_rarity_research_level(c.rarity), 1, levels)
+			fd.research_items.append(_make_seeded_item(building_id, level, c, false))
+
+
+## Append the faction's SPECIAL cards to the Command Center, two per civ level (in rarity order), each
+## with the UNLOCK_GOD_ABILITY buff so researching it reveals that god ability.
+func _populate_specials(fd: EIFactionDef) -> void:
+	var levels: int = EILibrary.research_levels_for(EILibrary.building_def(&"command_center"))
+	var specials: Array = _cards_of_class(Constants.CardClass.SPECIAL)
+	for i: int in specials.size():
+		var level: int = clampi(i / EIGodAbilities.ABILITIES_PER_TIER + 1, 1, levels)
+		fd.research_items.append(_make_seeded_item(&"command_center", level, specials[i], true))
+
+
+## Build one research item seeded from a card on a building+level. `god_unlock` adds the
+## UNLOCK_GOD_ABILITY buff (used for specials).
+func _make_seeded_item(building_id: StringName, level: int, card: CardDefinition, god_unlock: bool) -> EIResearchItem:
+	var item := EIResearchItem.new()
+	item.id = _new_item_id_for(building_id, level)
+	item.building_id = building_id
+	item.building_level = level
+	item.source = EIResearchItem.Source.GEAR_CARD if card.card_class == Constants.CardClass.GEAR else EIResearchItem.Source.SPECIAL_CARD
+	item.source_card_id = card.id
+	item.display_name = card.card_name
+	if god_unlock:
+		var eff := EIResearchEffect.new()
+		eff.effect_type = EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY
+		item.effects.append(eff)
+	return item
+
+
+## Map a card rarity to its research-tree level: Common→1, Odd→2, Rare→3, Exotic→4.
+func _rarity_research_level(rarity: int) -> int:
+	match rarity:
+		Constants.Rarity.COMMON: return 1
+		Constants.Rarity.ODD: return 2
+		Constants.Rarity.RARE: return 3
+		Constants.Rarity.EXOTIC: return 4
+		_: return 1
+
+
+## Point the Building dropdown (and the level + items view) at `building_id` after auto-populate.
+func _select_building_in_dropdown(building_id: StringName) -> void:
+	for i: int in _building_opt.item_count:
+		if StringName(_building_opt.get_item_metadata(i)) == building_id:
+			_building_opt.select(i)
+			_building_id = building_id
+			_populate_levels()
+			return
 
 
 # ---------------------------------------------------------------------------
