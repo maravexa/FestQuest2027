@@ -72,11 +72,11 @@ This matrix is consumed by all three combat engines via `shared/util/heal_resolv
 
 ## Autoloads (10 singletons)
 
-Registered in `project.godot` in dependency order. Use numbered prefixes on filenames.
+Registered in `project.godot` in dependency order. The table below is the curated core spine; the **authoritative, complete autoload list is `project.godot`** (`[autoload]` section), which registers additional managers (Profile, Stats, Achievements, Audio, Tournament, Deck, per-layer save managers, etc.).
 
 | # | Name | Path | Purpose |
 |---|------|------|---------|
-| 1 | Constants | `autoloads/01_constants.gd` | Enums, HealEffMatrix, rarity colors, datashard tables |
+| 1 | Constants | `autoloads/constants/constants.gd` | Enums, HealEffMatrix, rarity colors, datashard tables (facade over `autoloads/constants/*`) |
 | 2 | CardDatabase | `autoloads/02_card_database.gd` | Loads all CardDefinition .tres, query API |
 | 3 | CardCollectionMgr | `autoloads/03_card_collection_manager.gd` | Owned cards, player decks, signals |
 | 4 | CurrencyMgr | `autoloads/04_currency_manager.gd` | Doubloons (stored as copper int) + Credits |
@@ -84,7 +84,7 @@ Registered in `project.godot` in dependency order. Use numbered prefixes on file
 | 6 | ResourceInventory | `autoloads/06_resource_inventory.gd` | Crafting material stacks |
 | 7 | CraftingManager | `autoloads/07_crafting_manager.gd` | Known specs, craft gear from spec + resources |
 | 8 | ShopManager | `autoloads/08_shop_manager.gd` | Both Slithering Crescents, rotation timer, inventory gen |
-| 9 | GameLayerMgr | `autoloads/09_game_layer_manager.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
+| 9 | GameLayerMgr | `autoloads/09_game_layer_mgr.gd` | CyberGIRL, push/pop stack, season filter, decryption level |
 | 10 | SaveManager | `autoloads/10_save_manager.gd` | Serializes all above into one save file |
 
 Plus the cross-cutting **`JobSystem`** autoload (`shared/util/job_system.gd`, registered first) — the lane-based background worker pool for all off-main-thread CPU work (chunk streaming + minigame AI). Targets a 4-core minimum. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
