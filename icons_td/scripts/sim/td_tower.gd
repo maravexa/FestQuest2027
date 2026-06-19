@@ -88,10 +88,7 @@ func get_defense_name() -> String:
 # ---------------------------------------------------------------------------
 
 func get_attack_type() -> Constants.AttackType:
-	var ab: CardAbility = _attack_ability()
-	if ab != null:
-		return ab.attack_type
-	return Constants.AttackType.MELEE
+	return CardStatProfile.attack_type(definition)
 
 ## Range in grid cells, by the attack type tier (melee short, ranged far, spell farthest).
 func get_range_cells() -> float:
@@ -108,22 +105,13 @@ func get_range_px(cell_size: float) -> float:
 	return get_range_cells() * cell_size
 
 func get_element() -> Constants.ElementType:
-	var ab: CardAbility = _attack_ability()
-	if ab != null:
-		return ab.element
-	return Constants.ElementType.PHYSICAL
+	return CardStatProfile.element(definition)
 
 func get_proc_chance() -> int:
-	var ab: CardAbility = _attack_ability()
-	if ab != null:
-		return ab.elemental_chance
-	return 0
+	return CardStatProfile.proc_chance(definition)
 
 func get_stack_count() -> int:
-	var ab: CardAbility = _attack_ability()
-	if ab != null:
-		return maxi(ab.stack_count, 1)
-	return 1
+	return CardStatProfile.stack_count(definition)
 
 func is_melee() -> bool:
 	return get_attack_type() == Constants.AttackType.MELEE
@@ -150,12 +138,7 @@ func get_splash_radius_px(cell_size: float) -> float:
 ## Per-hit damage for a given stance. ATTACK adds the attack ability's damage_modifier (the offensive
 ## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. Floored at 1.
 func damage_for_stance(s: Constants.Stance) -> int:
-	var dmg: int = definition.attack if definition != null else 0
-	if s == Constants.Stance.ATTACK:
-		var ab: CardAbility = _attack_ability()
-		if ab != null:
-			dmg += ab.damage_modifier
-	return maxi(dmg, 1)
+	return CardStatProfile.attack_for_stance(definition, s)
 
 ## Per-hit damage in the tower's current stance.
 func get_damage() -> int:
@@ -164,12 +147,7 @@ func get_damage() -> int:
 ## Shield for a given stance. DEFENSE adds the defense ability's shield_modifier (the ward), like the
 ## card game. Towers are never attacked, so shield is informational (surfaced in the hover popup).
 func shield_for_stance(s: Constants.Stance) -> int:
-	var shield: int = definition.defense if definition != null else 0
-	if s == Constants.Stance.DEFENSE:
-		var ab: CardAbility = _defense_ability()
-		if ab != null:
-			shield += ab.shield_modifier
-	return maxi(shield, 0)
+	return CardStatProfile.shield_for_stance(definition, s)
 
 ## Shield in the tower's current stance.
 func get_shield() -> int:
@@ -178,11 +156,7 @@ func get_shield() -> int:
 ## Effective speed for a given stance = base speed + the active stance ability's speed_modifier
 ## (floored at 1). Drives the fire cadence and the popup's per-stance fire-rate readout.
 func speed_for_stance(s: Constants.Stance) -> int:
-	var spd: int = definition.speed if definition != null else 1
-	var ab: CardAbility = _attack_ability() if s == Constants.Stance.ATTACK else _defense_ability()
-	if ab != null:
-		spd += ab.speed_modifier
-	return maxi(spd, 1)
+	return CardStatProfile.speed_for_stance(definition, s)
 
 ## Effective speed in the tower's current stance.
 func get_effective_speed() -> int:
