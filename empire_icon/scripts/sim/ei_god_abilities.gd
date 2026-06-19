@@ -1,9 +1,16 @@
 ## EIGodAbilities — the player-deity's 8 god abilities, sourced from the faction's SPECIAL cards.
 ##
-## Two abilities unlock per civilization tier (COMMON→EXOTIC = 8 total → keys 1–8). Each has a
-## 120-second cooldown. Casting applies an area damage (enemies) or heal (friendlies) at a ground
-## point, reusing the world's radius query. The targeting reticle/preview is owned by
-## EIAbilityTargeter; this class owns the data, cooldowns, and effect resolution.
+## Up to 8 abilities (keys 1–8), each with a 120-second cooldown. Casting applies an area damage
+## (enemies) or heal (friendlies) at a ground point, reusing the world's radius query. The targeting
+## reticle/preview is owned by EIAbilityTargeter; this class owns the data, cooldowns, and resolution.
+##
+## Unlocking has two modes (chosen by init_from_specials' `gated`):
+##   • RESEARCH-GATED — when the faction authored UNLOCK_GOD_ABILITY research (two SPECIAL nodes per civ
+##     level on the command center). Abilities start LOCKED; researching a special's node reveals it
+##     (unlock_by_card_id). This is the authored path the Research Tree Editor builds.
+##   • LEGACY (fallback) — a faction with no god-unlock research keeps the original behaviour: the
+##     COMMON tier's two start unlocked and two more reveal per civ level-up (unlock_for_tier), so the
+##     shipped guilds still get their abilities without authored research.
 class_name EIGodAbilities
 extends RefCounted
 
@@ -18,14 +25,25 @@ var faction: int = 0
 var slots: Array[EIGodAbilityDef] = []
 ## Remaining cooldown per slot (seconds).
 var _cooldown: Array[float] = []
-## How many slots are currently unlocked (grows with civ tier).
+## Per-slot unlocked flag (parallel to `slots`) — the source of truth for is_unlocked().
+var _unlocked: Array[bool] = []
+## When true, abilities start LOCKED and are revealed ONLY by researching their SPECIAL card at the
+## command center (EIFactionState drives unlock_by_card_id on research completion). When false — a
+## faction that authored no god-unlock research, i.e. the shipped default — they fall back to the legacy
+## per-civ-tier reveal so the built-in guilds keep their god abilities. Set by init_from_specials.
+var research_gated: bool = false
+## Cached count of unlocked slots (recomputed on every change; handy for "X / 8"-style reads).
 var unlocked_count: int = 0
 
 
-func init_from_specials(faction_id: int, special_cards: Array) -> void:
+## Build the ability slots from the faction's SPECIAL cards. `gated` makes them research-gated (all
+## start locked); otherwise the COMMON tier's two start unlocked and the rest reveal per civ level-up.
+func init_from_specials(faction_id: int, special_cards: Array, gated: bool = false) -> void:
 	faction = faction_id
+	research_gated = gated
 	slots.clear()
 	_cooldown.clear()
+	_unlocked.clear()
 	var idx: int = 0
 	for card in special_cards:
 		if idx >= SLOT_COUNT:
@@ -34,9 +52,13 @@ func init_from_specials(faction_id: int, special_cards: Array) -> void:
 			continue
 		slots.append(_make_def(card, idx))
 		_cooldown.append(0.0)
+		_unlocked.append(false)
 		idx += 1
-	# Start with the COMMON tier's two abilities unlocked.
-	unlocked_count = mini(ABILITIES_PER_TIER, slots.size())
+	# Research-gated → everything starts locked (researched at the command center). Otherwise fall back
+	# to the legacy reveal: start with the COMMON tier's two abilities unlocked.
+	if not research_gated:
+		_unlock_first(ABILITIES_PER_TIER)
+	_recount()
 
 
 func _make_def(card: CardDefinition, slot_index: int) -> EIGodAbilityDef:
@@ -61,19 +83,49 @@ func _make_def(card: CardDefinition, slot_index: int) -> EIGodAbilityDef:
 	return d
 
 
-## Called on each civ level-up to reveal the next two abilities.
+## Legacy per-tier reveal (only used when NOT research_gated): reveal the first (tier_idx+1)·2 abilities
+## on each civ level-up. Research-gated factions ignore this — their abilities unlock via research.
 func unlock_for_tier(tier: int) -> void:
 	var tier_idx: int = EILibrary.CIV_TIERS.find(tier)
 	if tier_idx < 0:
 		return
-	var target: int = mini((tier_idx + 1) * ABILITIES_PER_TIER, slots.size())
-	if target > unlocked_count:
-		unlocked_count = target
+	var before: int = unlocked_count
+	_unlock_first((tier_idx + 1) * ABILITIES_PER_TIER)
+	_recount()
+	if unlocked_count > before:
 		unlocked_changed.emit(unlocked_count)
 
 
+## Research-gated reveal: unlock the ability slot whose SPECIAL card matches `card_id` (the card a
+## completed research item was seeded from). Idempotent; no-op when no slot matches / already unlocked.
+func unlock_by_card_id(card_id: StringName) -> void:
+	if card_id == &"":
+		return
+	for i in range(slots.size()):
+		if slots[i] != null and slots[i].card_id == card_id and i < _unlocked.size() and not _unlocked[i]:
+			_unlocked[i] = true
+			_recount()
+			unlocked_changed.emit(unlocked_count)
+			return
+
+
+## Mark the first `n` slots unlocked (legacy/fallback path). Never re-locks an already-unlocked slot.
+func _unlock_first(n: int) -> void:
+	for i in range(mini(n, _unlocked.size())):
+		_unlocked[i] = true
+
+
+## Recompute the cached unlocked_count from the per-slot flags.
+func _recount() -> void:
+	var c: int = 0
+	for u in _unlocked:
+		if u:
+			c += 1
+	unlocked_count = c
+
+
 func is_unlocked(slot: int) -> bool:
-	return slot >= 0 and slot < unlocked_count
+	return slot >= 0 and slot < _unlocked.size() and _unlocked[slot]
 
 
 func get_def(slot: int) -> EIGodAbilityDef:

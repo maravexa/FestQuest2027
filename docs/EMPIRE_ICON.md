@@ -34,6 +34,8 @@ These were extracted into `shared/` so IconsTD, the TCG 3D board, and future lay
 | **WorldPicker** | `shared/util/world_picker.gd` | Camera + mouse → terrain/world raycast (`pick_ground`, `pick_body`). Generalizes the private `_raycast_terrain()` that was buried inside FF27's `build_mode_controller.gd`. |
 | **RTSCameraRig** | `shared/3d/rts_camera_rig.gd` | Self-contained isometric pan/zoom/rotate rig (Camera3D). Extracted from the RTS-mode logic embedded in FF27's `player_controller.gd` so it can be dropped into any 3D scene without the FF27 player. |
 | **CardDefinition 3D fields** | `shared/types/card_definition.gd` | Added an optional `@export var model_shape` + `model_scene` so cards can carry a 3D representation. **Additive and non-breaking** — defaults keep every existing card valid. |
+| **LazyLoader** | `shared/util/lazy_loader.gd` | Frame-budgeted batch runner: generalizes `CardBrowserController`'s progressive reveal. Offloads each job to JobSystem's background lane when present (decode off-thread, build on the main thread within JobSystem's finalize budget), else runs a few per frame. The shared "load a grid of assets without freezing the game" primitive. |
+| **ImagePickerGrid** | `shared/ui/image_picker_grid.gd` | A reusable "pick a picture already in the project" thumbnail grid built on `LazyLoader` (scan + instant cells + lazy thumbnails + Upload + selection). Used by both EI editors; ready for any other shop/editor asset picker. |
 
 > Follow-up reuse candidates (left as-is for this bootstrap, noted here): the FF27
 > `HarvestableStructure` scatter could expose a headless "harvest world provider"; the TCG
@@ -402,7 +404,9 @@ advance freely. Each level-up:
 
 1. unlocks the next tier's units/recruits,
 2. **summons one hero** from your 4-hero deck,
-3. **unlocks two more god abilities**.
+3. **unlocks two more god abilities** — but *only* for a faction with no authored god-unlock research;
+   when the faction's research tree gates them, god abilities are instead **researched at the command
+   center** (see "God abilities").
 
 Four tiers × 2 = **8 god abilities** → bound to keys **1–8**. The civilization Level Up itself is on
 the **default command center** (see below), surfaced both in its popup and as the always-on bottom-bar
@@ -411,7 +415,19 @@ Level Up button.
 ## God abilities (the deity)
 
 `EIGodAbilities` owns the 8 ability slots (sourced from the faction's SPECIAL cards), each with a
-**120 s cooldown**. Pressing **1–8** arms that ability and shows a **3D targeting reticle** on the
+**120 s cooldown**.
+
+**Unlocking — two modes** (chosen per faction by `init_from_specials`' `gated` flag, set from
+`EIFactionState._has_god_unlock_research()`): when the faction's research tree authors
+**`UNLOCK_GOD_ABILITY`** nodes (the Research Tree Editor's auto-populate puts **two SPECIAL nodes per
+civ level on the command center**, each carrying that buff by default), abilities **start LOCKED** and
+are revealed by **researching that special at the command center** — on `research_changed`,
+`EIFactionState._apply_god_unlocks()` calls `EIGodAbilities.unlock_by_card_id(item.source_card_id)`
+(idempotent). A faction with **no** such research keeps the **legacy** reveal: the COMMON tier's two
+start unlocked and two more unlock per civ level-up (`unlock_for_tier`), so the shipped guilds are
+unchanged. Per-slot unlock state lives in `EIGodAbilities._unlocked`.
+
+Pressing **1–8** arms that ability and shows a **3D targeting reticle** on the
 terrain (`EIAbilityTargeter`); left-click casts at the aimed point, right-click cancels. Effects
 (area damage/heal/buff) reuse the shared element pipeline. The HUD ability bar is a **2×4 grid** of
 buttons filling the bottom bar's **right third**: each shows the special's **FULL widescreen CARD ART**
@@ -613,9 +629,14 @@ object; identity & cards leave them empty.
   profile image**. The profile-image **picker grid** lives in the **left form pane, under the stats**: a
   **thumbnail grid of pictures already in the codebase** (`ImageLibrary.scan_images` over
   `empire_icon/assets/`, the shared `assets/` incl. `card_art/`, and `ff27/assets/`) plus an **Upload…**
-  button that imports a NEW picture off the OS file browser into `empire_icon/assets/thumbs/`. Clicking a
-  thumbnail **selects** it; the right-pane **Apply profile image** commits it and **Clear profile image**
-  removes it completely. The applied image shows on the HUD build button in place of the 3D thumbnail.
+  button that imports a NEW picture off the OS file browser into `empire_icon/assets/thumbs/`. The grid is
+  the shared **`ImagePickerGrid`** (`shared/ui/image_picker_grid.gd`): its cells appear instantly and the
+  thumbnails **stream in lazily** (a few per frame, or off the main thread via JobSystem) on a
+  **`LazyLoader`** (`shared/util/lazy_loader.gd`) — so opening a building/ship no longer hitches while
+  hundreds of card-art images decode at once. Clicking a thumbnail **selects** it; the right-pane **Apply
+  profile image** commits it and **Clear profile image** removes it completely. The applied image shows on
+  the HUD build button in place of the 3D thumbnail. (The Research Tree Editor reuses the same picker for
+  per-research-item icons.)
 - **Identity & Colors** — faction display name, **Empire-Icon-local** primary (`Main`) / secondary
   (`Secondary`) / edge colors (does NOT touch the game-wide `Constants.GUILD_FILL_COLORS`), and the IL/TF
   building-art set. The primary/secondary pickers repaint the building art's matching material slots live
@@ -684,14 +705,27 @@ description, an optional resource **cost** (blank → the level's `gear_research
 Each **buff** (`EIResearchEffect`, `empire_icon/types/ei_research_effect.gd`) is fully drop-down driven:
 - **Effect** — `EffectType` (attack / melee / ranged / spell damage, max HP, defense, move speed, attack
   range/speed, **carry weight**, gather rate, **element damage**, element resistance, **grant keyword**,
-  vision range, population cap, build speed).
+  vision range, population cap, build speed, **unlock god ability**). The `UNLOCK_GOD_ABILITY` effect is
+  presence-only (no operation/amount/scope) and faction-wide: researching the item reveals the god
+  ability sourced from the item's SPECIAL card (`item.source_card_id`) — see "God abilities".
 - **Operation** — `ADD (+)` or `MULTIPLY (×)`, with an **Amount** (so "carry weight +5" and "storm
-  damage ×2 = doubled" are both expressible).
+  damage ×2 = doubled" are both expressible). Hidden for presence-only effects (`type_has_magnitude`).
 - **Element** — `Constants.ElementType` (shown only for element effects, e.g. Storm).
 - **Keyword** — a `Constants.KEYWORDS` id (shown only for GRANT_KEYWORD).
 - **Applies to** — `TargetScope`: **All units**, **Specific units** (a checkbox grid of the faction's
-  unit cards → `target_card_ids`, e.g. "melee damage on these fighters"), or **By unit tier** (villager /
-  fighter / hero). POP_CAP is faction-wide and ignores scope.
+  unit cards **AND the three Empire-Icon-specific dock ships** → `target_card_ids`; the ships aren't TCG
+  cards, so this is the only place to buff them — e.g. "gather rate +N" on the fishing boat, which
+  `EIUnit` honours by its ship-def id and which also scales a boat's fishing rate), or **By unit tier**
+  (villager / fighter / hero; ships have no tier). POP_CAP / UNLOCK_GOD_ABILITY are faction-wide and
+  ignore scope.
+
+Each research item also carries a **profile-image picker** (the shared lazy `ImagePickerGrid`): a picked
+or uploaded picture **overrides the source card art** (and is the only picture a CUSTOM item has).
+Resource-cost fields are tinted their **resource color** (matching the HUD readout). An **Auto-populate**
+button seeds the whole faction's tree from its cards in one click: the **Command Center** gets POTION
+gear + SPECIAL cards (two specials per civ level, each with the `UNLOCK_GOD_ABILITY` buff), the
+**Barracks** gets WEAPON / ARMOR / SHIELD gear, each placed on the level matching its rarity
+(Common→1 … Exotic→4, clamped to the building's span). Every other building's research is preserved.
 
 **Persistence.** Research items live on `EIFactionDef.research_items` (a typed `Array[EIResearchItem]`,
 each holding `Array[EIResearchEffect]` sub-resources). The editor mutates the cached `EIFactionDef` in
@@ -726,10 +760,13 @@ HP fraction), filtered by the effect's scope (all / specific card ids / unit tie
 (and ships) get the faction's active buffs in `EIWorld.spawn_unit` / `spawn_ship`. Live stat channels:
 **attack** (ATTACK / MELEE / RANGED / SPELL / ELEMENT damage — the element variant only when the unit's
 attack element matches), **MAX_HP**, **DEFENSE** (armor subtracted in `EIUnit.take_hit`, never below 1),
-**MOVE_SPEED**, **ATTACK_RANGE**, **CARRY_CAPACITY** + **GATHER_RATE** (used in `_tick_gather`),
+**MOVE_SPEED**, **ATTACK_RANGE**, **CARRY_CAPACITY** + **GATHER_RATE** (used in `_tick_gather` — and the
+same GATHER channel scales a fishing boat's `fish_rate`, so a "gather rate" buff speeds fishing),
 **BUILD_SPEED** (scales `_tick_build` labour/repair), and **POP_CAP** (faction-wide, applied to the
-economy as a delta). `ELEMENT_RESIST` / `VISION_RANGE` / `ATTACK_SPEED` / `GRANT_KEYWORD` are authored +
-scoped but stored-only at runtime (a unit has no element-resist / vision / attack-speed / keyword combat
+economy as a delta). **Ships** (no card `definition`) are buffable too: `apply_research_buffs` runs on
+them like any unit, and `_research_effect_targets_me` answers SPECIFIC_UNITS by the ship's `ship_def.id`
+(ALL_UNITS includes them; BY_RARITY never does). `ELEMENT_RESIST` / `VISION_RANGE` / `ATTACK_SPEED` /
+`GRANT_KEYWORD` are authored + scoped but stored-only at runtime (a unit has no element-resist / vision / attack-speed / keyword combat
 hook yet) — the documented next step.
 
 ## Not yet done / follow-ups

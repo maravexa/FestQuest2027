@@ -31,6 +31,9 @@ var _faction_opt: OptionButton = null
 var _save_btn: Button = null
 var _status: Label = null
 
+# Confirm before the (destructive to CC + barracks) auto-populate; created lazily.
+var _confirm_dialog: ConfirmationDialog = null
+
 # Left pane.
 var _building_opt: OptionButton = null
 var _level_opt: OptionButton = null
@@ -41,6 +44,15 @@ var _listed_items: Array[EIResearchItem] = []  # parallel to _items_list rows
 # Right pane (the selected item's form).
 var _form_box: VBoxContainer = null
 var _effects_box: VBoxContainer = null
+
+## res:// roots the research-item icon picker scans (the same set the Faction Editor's picker uses) and
+## the directory an uploaded icon is written into. The lazy-loading ImagePickerGrid streams the thumbnails.
+const IMAGE_SCAN_ROOTS: Array[String] = [
+	"res://empire_icon/assets/",
+	"res://assets/",
+	"res://ff27/assets/",
+]
+const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
 
 
 ## Standalone entry point (parity with EIFactionEditor); normally launched embedded via EditorTabHost.
@@ -222,6 +234,18 @@ func _build_left_pane() -> Control:
 	_remove_btn.pressed.connect(_on_remove_item)
 	btn_row.add_child(_remove_btn)
 	col.add_child(btn_row)
+
+	col.add_child(_section("Auto-populate"))
+	var auto_btn := Button.new()
+	auto_btn.text = "⟳ Auto-populate research"
+	auto_btn.tooltip_text = "Fill this faction's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research from its cards, matched to levels by rarity (Common→1, Odd→2, Rare→3, Exotic→4)."
+	auto_btn.pressed.connect(_on_auto_populate_pressed)
+	col.add_child(auto_btn)
+	var auto_note := Label.new()
+	auto_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	auto_note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	auto_note.text = "Command Center → potions + specials (2 per civ level, each unlocks its god ability). Barracks → weapon/armor/shield. Other buildings are left untouched."
+	col.add_child(auto_note)
 	return col
 
 
@@ -342,10 +366,18 @@ func _on_remove_item() -> void:
 
 ## A unique research-item id within the faction (the id is the .tres sub-resource key + the runtime key).
 func _new_item_id() -> StringName:
+	return _new_item_id_for(_building_id, _level)
+
+
+## A unique research-item id for an arbitrary building + level within the faction. Accounts for items
+## already in the faction (including ones appended earlier in the same loop), so auto-populate's many
+## appends each get a fresh id.
+func _new_item_id_for(building_id: StringName, level: int) -> StringName:
 	var existing: Dictionary = {}
 	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
-		existing[it.id] = true
-	var base: String = "res_%s_%s_l%d" % [EILibrary.faction_key(_faction), String(_building_id), _level]
+		if it != null:
+			existing[it.id] = true
+	var base: String = "res_%s_%s_l%d" % [EILibrary.faction_key(_faction), String(building_id), level]
 	var n: int = 1
 	while existing.has(StringName("%s_%d" % [base, n])):
 		n += 1
@@ -355,6 +387,103 @@ func _new_item_id() -> StringName:
 func _update_remove_button() -> void:
 	if _remove_btn != null:
 		_remove_btn.disabled = _current_item == null
+
+
+# ---------------------------------------------------------------------------
+# Auto-populate (seed the faction's Command Center + Barracks research from its cards)
+# ---------------------------------------------------------------------------
+
+func _on_auto_populate_pressed() -> void:
+	if _confirm_dialog == null:
+		_confirm_dialog = ConfirmationDialog.new()
+		_confirm_dialog.title = "Auto-populate research"
+		_confirm_dialog.confirmed.connect(_do_auto_populate)
+		add_child(_confirm_dialog)
+	_confirm_dialog.dialog_text = "Auto-fill %s's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research, matched to levels by rarity?\n\nThis REPLACES those two buildings' existing research items. Other buildings are untouched. Save to Core to persist." % EILibrary.faction_def(_faction).display_name
+	_confirm_dialog.popup_centered(Vector2i(480, 200))
+
+
+## Replace the Command Center + Barracks research arrays with items seeded from this faction's cards:
+## the Command Center gets POTION gear + SPECIAL cards (two per civ level, each defaulting to its
+## UNLOCK_GOD_ABILITY buff); the Barracks gets WEAPON / ARMOR / SHIELD gear. Cards land on the level
+## matching their rarity (Common→1 … Exotic→4), clamped to the building's level span. Research on every
+## OTHER building is preserved.
+func _do_auto_populate() -> void:
+	var fd: EIFactionDef = EILibrary.faction_def(_faction)
+	var kept: Array[EIResearchItem] = []
+	for it: EIResearchItem in fd.research_items:
+		if it != null and it.building_id != &"command_center" and it.building_id != &"barracks":
+			kept.append(it)
+	fd.research_items = kept
+
+	# Command Center: potions (by rarity) + specials (2 per civ level, each unlocking its god ability).
+	_populate_gear(fd, &"command_center", ["Potion"])
+	_populate_specials(fd)
+	# Barracks: weapon / armor / shield (by rarity).
+	_populate_gear(fd, &"barracks", ["Weapon", "Armor", "Shield"])
+
+	_current_item = null
+	_select_building_in_dropdown(&"command_center")
+	_refresh_items_list()
+	_set_status("Auto-populated Command Center + Barracks — Save to Core to persist.", true)
+
+
+## Append a seeded GEAR research item for every gear card whose subclass is in `subclasses`, on
+## `building_id`, each at the level matching its rarity (clamped to the building's research level span).
+func _populate_gear(fd: EIFactionDef, building_id: StringName, subclasses: Array) -> void:
+	var def: EIBuildingDef = EILibrary.building_def(building_id)
+	var levels: int = EILibrary.research_levels_for(def)
+	for c: CardDefinition in _cards_of_class(Constants.CardClass.GEAR):
+		if c.subclass in subclasses:
+			var level: int = clampi(_rarity_research_level(c.rarity), 1, levels)
+			fd.research_items.append(_make_seeded_item(building_id, level, c, false))
+
+
+## Append the faction's SPECIAL cards to the Command Center, two per civ level (in rarity order), each
+## with the UNLOCK_GOD_ABILITY buff so researching it reveals that god ability.
+func _populate_specials(fd: EIFactionDef) -> void:
+	var levels: int = EILibrary.research_levels_for(EILibrary.building_def(&"command_center"))
+	var specials: Array = _cards_of_class(Constants.CardClass.SPECIAL)
+	for i: int in specials.size():
+		var level: int = clampi(i / EIGodAbilities.ABILITIES_PER_TIER + 1, 1, levels)
+		fd.research_items.append(_make_seeded_item(&"command_center", level, specials[i], true))
+
+
+## Build one research item seeded from a card on a building+level. `god_unlock` adds the
+## UNLOCK_GOD_ABILITY buff (used for specials).
+func _make_seeded_item(building_id: StringName, level: int, card: CardDefinition, god_unlock: bool) -> EIResearchItem:
+	var item := EIResearchItem.new()
+	item.id = _new_item_id_for(building_id, level)
+	item.building_id = building_id
+	item.building_level = level
+	item.source = EIResearchItem.Source.GEAR_CARD if card.card_class == Constants.CardClass.GEAR else EIResearchItem.Source.SPECIAL_CARD
+	item.source_card_id = card.id
+	item.display_name = card.card_name
+	if god_unlock:
+		var eff := EIResearchEffect.new()
+		eff.effect_type = EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY
+		item.effects.append(eff)
+	return item
+
+
+## Map a card rarity to its research-tree level: Common→1, Odd→2, Rare→3, Exotic→4.
+func _rarity_research_level(rarity: int) -> int:
+	match rarity:
+		Constants.Rarity.COMMON: return 1
+		Constants.Rarity.ODD: return 2
+		Constants.Rarity.RARE: return 3
+		Constants.Rarity.EXOTIC: return 4
+		_: return 1
+
+
+## Point the Building dropdown (and the level + items view) at `building_id` after auto-populate.
+func _select_building_in_dropdown(building_id: StringName) -> void:
+	for i: int in _building_opt.item_count:
+		if StringName(_building_opt.get_item_metadata(i)) == building_id:
+			_building_opt.select(i)
+			_building_id = building_id
+			_populate_levels()
+			return
 
 
 # ---------------------------------------------------------------------------
@@ -420,7 +549,10 @@ func _show_item_form(item: EIResearchItem) -> void:
 	desc_edit.text_changed.connect(func(t: String) -> void: item.description = t)
 	_form_box.add_child(_labeled("Description", desc_edit))
 
-	# Icon preview (card art when sourced from a card).
+	# Profile image. A picked / uploaded picture OVERRIDES the source card art (and is the ONLY picture a
+	# CUSTOM item has). The shared lazy-loading ImagePickerGrid streams its thumbnails in over a few
+	# frames / off-thread, so the picker never hitches. The preview reflects the current pick.
+	_form_box.add_child(_section("Profile image"))
 	var icon := TextureRect.new()
 	icon.custom_minimum_size = Vector2(0, 140)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -428,10 +560,44 @@ func _show_item_form(item: EIResearchItem) -> void:
 	icon.texture = _item_texture(item)
 	_form_box.add_child(icon)
 
-	# Cost (blank → tier default).
+	var img_note := Label.new()
+	img_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	img_note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	img_note.text = "Pick a picture for this research's icon (overrides the source card art). Custom research has no card, so set its icon here. Upload… imports a new one."
+	_form_box.add_child(img_note)
+
+	# Bound height so the (potentially large) thumbnail grid doesn't dominate the form — it scrolls.
+	var picker_scroll := ScrollContainer.new()
+	picker_scroll.custom_minimum_size = Vector2(0, 200)
+	picker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	picker_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var picker := ImagePickerGrid.new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.configure(IMAGE_SCAN_ROOTS, THUMBS_DIR, "research_%s" % String(item.id))
+	picker.image_selected.connect(func(path: String) -> void:
+		item.icon_path = path
+		if is_instance_valid(icon):
+			icon.texture = _item_texture(item)
+		_set_status("Icon set — Save to Core to persist.", true))
+	picker_scroll.add_child(picker)
+	_form_box.add_child(picker_scroll)
+	picker.set_selected_path(item.icon_path)
+
+	var clear_icon := Button.new()
+	clear_icon.text = "Clear icon (use source card art)" if item.source_card_id != &"" else "Clear icon"
+	clear_icon.pressed.connect(func() -> void:
+		item.icon_path = ""
+		if is_instance_valid(icon):
+			icon.texture = _item_texture(item)
+		if is_instance_valid(picker):
+			picker.set_selected_path("")
+		_set_status("Icon cleared — Save to Core to persist.", true))
+	_form_box.add_child(clear_icon)
+
+	# Cost (blank → tier default). Each resource label is tinted its resource color (EILibrary.RESOURCE_COLORS).
 	_form_box.add_child(_section("Research cost"))
 	for kind: int in EILibrary.ALL_RESOURCES:
-		_form_box.add_child(_labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(item.cost, kind)))
+		_form_box.add_child(_resource_cost_row(item.cost, kind))
 	var cost_hint := Label.new()
 	cost_hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 	cost_hint.text = "Leave all at 0 to use the level default (%s)." % EILibrary.format_cost(item.effective_cost())
@@ -472,9 +638,24 @@ func _apply_source_card(item: EIResearchItem, card: CardDefinition) -> void:
 	item.source = EIResearchItem.Source.GEAR_CARD if card.card_class == Constants.CardClass.GEAR else EIResearchItem.Source.SPECIAL_CARD
 	item.source_card_id = card.id
 	item.display_name = card.card_name
+	# A SPECIAL becomes a god ability: default its buff to UNLOCK that god ability, so 'research the
+	# special at the command center to gain it' works out of the box (the god abilities start locked).
+	if card.card_class == Constants.CardClass.SPECIAL:
+		_ensure_god_unlock_effect(item)
 	_show_item_form(item)
 	_refresh_list_label(item)
 	_set_status("Populated from %s — Save to Core to persist." % card.card_name, true)
+
+
+## Ensure a SPECIAL-sourced research item carries the UNLOCK_GOD_ABILITY buff (selected by default), so
+## researching it reveals the god ability it was seeded from. Adds one only if the item has none yet.
+func _ensure_god_unlock_effect(item: EIResearchItem) -> void:
+	for e: EIResearchEffect in item.effects:
+		if e != null and e.effect_type == EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY:
+			return
+	var eff := EIResearchEffect.new()
+	eff.effect_type = EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY
+	item.effects.append(eff)
 
 
 # ---------------------------------------------------------------------------
@@ -570,8 +751,8 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 			_after_effect_change(item, idx))
 		box.add_child(_labeled("Keyword", kw_opt))
 
-	# Operation + magnitude (skipped for keyword grants, which have no magnitude).
-	if not EIResearchEffect.type_needs_keyword(effect.effect_type):
+	# Operation + magnitude (skipped for presence-only effects: keyword grants and god-ability unlocks).
+	if EIResearchEffect.type_has_magnitude(effect.effect_type):
 		var op_opt := OptionButton.new()
 		for o: int in EIResearchEffect.Operation.values():
 			var pos: int = op_opt.item_count
@@ -592,7 +773,12 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	# Target scope (faction-wide effects ignore it).
 	if EIResearchEffect.type_is_faction_wide(effect.effect_type):
 		var fw := Label.new()
-		fw.text = "Faction-wide effect (applies to the whole faction)."
+		fw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if effect.effect_type == EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY:
+			var sp: String = item.display_name if item.source_card_id != &"" else "(seed this item from a Special card)"
+			fw.text = "Unlocks the god ability from this item's Special card: %s. God abilities start LOCKED — research this at the Command Center to gain it." % sp
+		else:
+			fw.text = "Faction-wide effect (applies to the whole faction)."
 		fw.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 		box.add_child(fw)
 		return panel
@@ -628,7 +814,10 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	return panel
 
 
-## A wrapping grid of CheckBoxes — the faction's unit cards — toggling membership in target_card_ids.
+## A wrapping grid of CheckBoxes toggling membership in target_card_ids. Lists the faction's imported
+## TCG unit cards AND the Empire-Icon-specific water units (the three dock ships) — the ships aren't
+## cards, so this picker is the only place they can be buffed (e.g. "gather rate +N" on the fishing
+## boat). EIUnit._research_effect_targets_me matches a ship by its ship def id.
 func _unit_picker(effect: EIResearchEffect) -> Control:
 	var box := VBoxContainer.new()
 	box.add_child(_mini_label("Units that get this buff:"))
@@ -640,19 +829,36 @@ func _unit_picker(effect: EIResearchEffect) -> Control:
 	if units.is_empty():
 		grid.add_child(_mini_label("(no unit cards for this faction)"))
 	for c: CardDefinition in units:
-		var cb := CheckBox.new()
-		cb.text = c.card_name if c.card_name != "" else String(c.id)
-		cb.button_pressed = c.id in effect.target_card_ids
-		var cid: StringName = c.id
-		cb.toggled.connect(func(on: bool) -> void:
-			if on:
-				if cid not in effect.target_card_ids:
-					effect.target_card_ids.append(cid)
-			else:
-				effect.target_card_ids.erase(cid))
-		grid.add_child(cb)
+		grid.add_child(_target_checkbox(effect, c.id, c.card_name if c.card_name != "" else String(c.id)))
 	box.add_child(grid)
+
+	# Empire-Icon-specific water units (the dock ships): light boat / transport / war ship. Same faction
+	# across the board, so they're listed for every faction's research.
+	var ships: Array[EIShipDef] = EILibrary.ship_defs()
+	if not ships.is_empty():
+		box.add_child(_mini_label("Ships (Empire Icon units):"))
+		var ship_grid := FlowContainer.new()
+		ship_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ship_grid.add_theme_constant_override("h_separation", 10)
+		ship_grid.add_theme_constant_override("v_separation", 4)
+		for s: EIShipDef in ships:
+			ship_grid.add_child(_target_checkbox(effect, s.id, s.display_name if s.display_name != "" else String(s.id)))
+		box.add_child(ship_grid)
 	return box
+
+
+## A checkbox toggling membership of `id` in the effect's target_card_ids (shared by unit cards + ships).
+func _target_checkbox(effect: EIResearchEffect, id: StringName, label: String) -> CheckBox:
+	var cb := CheckBox.new()
+	cb.text = label
+	cb.button_pressed = id in effect.target_card_ids
+	cb.toggled.connect(func(on: bool) -> void:
+		if on:
+			if id not in effect.target_card_ids:
+				effect.target_card_ids.append(id)
+		else:
+			effect.target_card_ids.erase(id))
+	return cb
 
 
 ## After a value-only edit (no structural change), just refresh the header line + the list caption.
@@ -734,12 +940,13 @@ func _faction_unit_cards() -> Array:
 
 
 func _item_texture(item: EIResearchItem) -> Texture2D:
-	if item.source_card_id != &"":
-		var tex: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
-		if tex != null:
-			return tex
+	# An explicit icon OVERRIDES the source card art (and is the only picture a CUSTOM item has).
 	if item.icon_path != "":
-		return EILibrary.load_image_texture(item.icon_path)
+		var t: Texture2D = EILibrary.load_image_texture(item.icon_path)
+		if t != null:
+			return t
+	if item.source_card_id != &"":
+		return CardDatabase.get_card_texture(item.source_card_id)
 	return null
 
 
@@ -822,6 +1029,16 @@ func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callab
 	s.value = value
 	s.value_changed.connect(func(v: float) -> void: setter.call(v))
 	return s
+
+
+## A cost row whose LABEL is tinted the resource's color (Food red / Wood green / Stone grey / Metal
+## brown), so the four research-cost fields read at a glance — matching the HUD resource readout.
+func _resource_cost_row(cost: Dictionary, kind: int) -> HBoxContainer:
+	var row := _labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(cost, kind))
+	var lbl := row.get_child(0) as Label
+	if lbl != null:
+		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS.get(kind, Color.WHITE))
+	return row
 
 
 ## A SpinBox bound to one resource entry of a cost Dictionary (erases the key at 0 so blank = default).

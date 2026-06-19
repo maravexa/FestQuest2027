@@ -32,6 +32,8 @@ enum EffectType {
 	VISION_RANGE = 14,   ## sight radius
 	POP_CAP = 15,        ## faction population cap (faction-wide; ignores scope)
 	BUILD_SPEED = 16,    ## construction/repair labour rate
+	UNLOCK_GOD_ABILITY = 17, ## research-gate a god ability — unlocks the slot sourced from this item's
+	                         ## SPECIAL card (item.source_card_id). Faction-wide, no magnitude/scope.
 }
 
 ## How the magnitude is combined with the base value.
@@ -83,6 +85,7 @@ const TYPE_NAMES: Dictionary = {
 	EffectType.VISION_RANGE: "Vision range",
 	EffectType.POP_CAP: "Population cap",
 	EffectType.BUILD_SPEED: "Build speed",
+	EffectType.UNLOCK_GOD_ABILITY: "Unlock god ability",
 }
 
 const OP_NAMES: Dictionary = {
@@ -107,14 +110,23 @@ static func type_needs_keyword(t: int) -> bool:
 	return t == EffectType.GRANT_KEYWORD
 
 
-## True when this effect type is faction-wide (POP_CAP) and ignores the per-unit target scope.
+## True when this effect type is faction-wide (POP_CAP / UNLOCK_GOD_ABILITY) and ignores the per-unit
+## target scope.
 static func type_is_faction_wide(t: int) -> bool:
-	return t == EffectType.POP_CAP
+	return t == EffectType.POP_CAP or t == EffectType.UNLOCK_GOD_ABILITY
+
+
+## True when this effect type carries an Add/Multiply magnitude. Presence-only effects (a keyword grant,
+## a god-ability unlock) have none, so the editor hides the operation + amount fields for them.
+static func type_has_magnitude(t: int) -> bool:
+	return t != EffectType.GRANT_KEYWORD and t != EffectType.UNLOCK_GOD_ABILITY
 
 
 ## A short human-readable line for the research item summary, e.g. "Storm damage ×2 (all units)".
 func describe() -> String:
 	var label: String = String(TYPE_NAMES.get(effect_type, "Effect"))
+	if effect_type == EffectType.UNLOCK_GOD_ABILITY:
+		return "Unlock god ability"
 	if EIResearchEffect.type_needs_element(effect_type):
 		label = "%s %s" % [_element_name(element), "damage" if effect_type == EffectType.ELEMENT_DAMAGE else "resist"]
 	elif effect_type == EffectType.GRANT_KEYWORD:

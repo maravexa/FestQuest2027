@@ -16,9 +16,8 @@ extends Control
 ## Editor categories surfaced in the object dropdown.
 enum Kind { BUILDING, SHIP, IDENTITY, UNIT, GEAR, GOD }
 
-## res:// directory editor-imported profile images are written to.
+## res:// directory editor-imported profile images are written to (the picker's Upload writes here).
 const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
-const IMAGE_SIZE: int = 512
 
 ## res:// roots the profile-image picker scans for existing codebase pictures. The "Upload" button
 ## writes into THUMBS_DIR (under the first root), so uploads show up here on the next open; the shared
@@ -85,9 +84,6 @@ var _dist_min: float = 0.5
 var _dist_max: float = 60.0
 var _turntable: bool = true
 
-# Lazy dialogs.
-var _file_dialog: FileDialog = null
-
 # Active object's profile-image editing state, shared between the LEFT-pane picker grid (select +
 # Upload, under the stats) and the RIGHT-pane Apply / Clear buttons.
 var _img_get_thumb: Callable = Callable()    # () -> String : the object's current profile-image path
@@ -95,13 +91,10 @@ var _img_set_thumb: Callable = Callable()    # (String) -> void : write the obje
 var _img_base_name: String = ""              # base filename for an Upload's imported picture
 var _img_selected_path: String = ""          # the grid thumbnail currently chosen (committed by Apply)
 var _img_path_label: Label = null            # right-pane label showing the APPLIED image path
-var _img_grid: FlowContainer = null          # left-pane thumbnail grid (rebuilt per object / after upload)
-var _img_grid_cells: Array[Dictionary] = []  # {button, path} so the selection can be re-highlighted
-
-# Cached codebase image scan (so switching objects doesn't re-walk the disk each time); the flag forces
-# a rescan after an Upload so the freshly imported picture shows up in the grid.
-var _image_scan: Array[Dictionary] = []
-var _image_scanned: bool = false
+# The shared lazy-loading picker (shared/ui/image_picker_grid.gd): builds its cells immediately and
+# streams the thumbnails in over a few frames / off-thread, so opening a building/ship no longer stalls
+# while hundreds of card-art thumbnails decode. Rebuilt per object by _build_left_image_library().
+var _img_picker: ImagePickerGrid = null
 
 
 ## Drop-in entry point: instance on a dedicated high CanvasLayer (above the EI menu / pause) that runs
@@ -480,7 +473,7 @@ func _build_building_form(def: EIBuildingDef) -> void:
 
 	_form_box.add_child(_section("Resource cost"))
 	for kind: int in EILibrary.ALL_RESOURCES:
-		_form_box.add_child(_labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(def.cost, kind)))
+		_form_box.add_child(_resource_cost_row(def.cost, kind))
 
 	_form_box.add_child(_section("Stats"))
 	_form_box.add_child(_labeled("Max HP", _int_spin(def.hp, 1, 100000, func(v: int) -> void: def.hp = v)))
@@ -521,7 +514,7 @@ func _build_ship_form(sdef: EIShipDef) -> void:
 
 	_form_box.add_child(_section("Resource cost"))
 	for kind: int in EILibrary.ALL_RESOURCES:
-		_form_box.add_child(_labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(sdef.cost, kind)))
+		_form_box.add_child(_resource_cost_row(sdef.cost, kind))
 
 	_form_box.add_child(_section("Stats"))
 	_form_box.add_child(_labeled("Max HP", _int_spin(sdef.hp, 1, 100000, func(v: int) -> void: sdef.hp = v)))
@@ -693,10 +686,12 @@ func _build_asset_sections(get_model: Callable, set_model: Callable, get_thumb: 
 	_build_left_image_library()
 
 
-## The profile-image PICKER, moved into the LEFT form pane (beneath the stats): an "Upload…" button that
-## imports a NEW picture off the OS file browser into the codebase, above a thumbnail GRID of pictures
-## already in the codebase. Clicking a thumbnail SELECTS it (highlighted + previewed); the right-pane
-## "Apply profile image" commits the selection, "Clear profile image" removes it.
+## The profile-image PICKER, in the LEFT form pane (beneath the stats): the shared, lazy-loading
+## ImagePickerGrid (an "Upload…" button + a thumbnail grid of pictures already in the project). Clicking
+## a thumbnail SELECTS it (the picker highlights it) and previews it; the right-pane "Apply profile image"
+## commits the selection, "Clear profile image" removes it. The grid's cells appear instantly and their
+## thumbnails stream in lazily (a few per frame / off the main thread via JobSystem), so opening a
+## building/ship no longer hitches while hundreds of card-art images decode.
 func _build_left_image_library() -> void:
 	_form_box.add_child(_section("Profile Image Library"))
 	var note := Label.new()
@@ -705,86 +700,18 @@ func _build_left_image_library() -> void:
 	note.text = "Pick a picture, then press 'Apply profile image' (right). Upload… imports a new one."
 	_form_box.add_child(note)
 
-	var upload := Button.new()
-	upload.text = "Upload…"
-	upload.pressed.connect(func() -> void:
-		_open_image_dialog(func(src: String) -> void:
-			var dest: String = _import_image(src, _img_base_name)
-			if dest == "":
-				_set_status("Could not import image.", false)
-				return
-			_image_scanned = false  # force a rescan so the freshly imported picture appears
-			_fill_left_image_grid()
-			_select_image(dest)))
-	_form_box.add_child(upload)
-
-	_img_grid = FlowContainer.new()
-	_img_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_img_grid.add_theme_constant_override("h_separation", 6)
-	_img_grid.add_theme_constant_override("v_separation", 6)
-	_form_box.add_child(_img_grid)
-	_fill_left_image_grid()
+	_img_picker = ImagePickerGrid.new()
+	_img_picker.configure(IMAGE_SCAN_ROOTS, THUMBS_DIR, _img_base_name)
+	_img_picker.image_selected.connect(_select_image)
+	_form_box.add_child(_img_picker)
+	_img_picker.set_selected_path(_img_selected_path)
 
 
-## (Re)build the left-pane thumbnail grid from the cached codebase image scan. Each thumbnail SELECTS its
-## res:// path on click (committed by Apply); the active selection is highlighted.
-func _fill_left_image_grid() -> void:
-	if _img_grid == null or not is_instance_valid(_img_grid):
-		return
-	for c: Node in _img_grid.get_children():
-		c.queue_free()
-	_img_grid_cells.clear()
-	var images: Array[Dictionary] = _scanned_images()
-	if images.is_empty():
-		var empty := Label.new()
-		empty.text = "No pictures in the codebase yet — use Upload… to add one."
-		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-		_img_grid.add_child(empty)
-		return
-	for m: Dictionary in images:
-		var path: String = String(m["path"])
-		var tex: Texture2D = EILibrary.load_image_texture(path)
-		if tex == null:
-			continue
-		var tb := TextureButton.new()
-		tb.texture_normal = tex
-		tb.ignore_texture_size = true
-		tb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-		tb.custom_minimum_size = Vector2(72, 72)
-		tb.tooltip_text = String(m["name"])
-		tb.pressed.connect(_select_image.bind(path))
-		_img_grid.add_child(tb)
-		_img_grid_cells.append({"button": tb, "path": path})
-	_highlight_selected_image()
-
-
-## The codebase image scan, cached (so switching objects doesn't re-walk the disk); rescanned after an
-## Upload sets _image_scanned = false.
-func _scanned_images() -> Array[Dictionary]:
-	if not _image_scanned:
-		_image_scan = ImageLibrary.scan_images(IMAGE_SCAN_ROOTS)
-		_image_scanned = true
-	return _image_scan
-
-
-## Select (but don't yet commit) a library picture as the candidate profile image: highlight it in the
-## grid and show it in the 2D preview. "Apply profile image" commits it to the object.
+## A library picture was clicked in the picker: hold it as the candidate profile image (the picker owns
+## the highlight) and show it in the 2D preview. "Apply profile image" commits it to the object.
 func _select_image(path: String) -> void:
 	_img_selected_path = path
-	_highlight_selected_image()
 	_set_image_from_path(path)
-
-
-## Brighten the selected thumbnail and dim the rest (no dimming when nothing is selected).
-func _highlight_selected_image() -> void:
-	for cell: Dictionary in _img_grid_cells:
-		var tb: TextureButton = cell["button"]
-		if not is_instance_valid(tb):
-			continue
-		if _img_selected_path == "" or String(cell["path"]) == _img_selected_path:
-			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
-		else:
-			tb.modulate = Color(0.5, 0.5, 0.55, 1.0)
 
 
 ## Commit the selected library picture as the object's profile image (the "Apply profile image" button).
@@ -808,7 +735,8 @@ func _clear_profile_image() -> void:
 		return
 	_img_set_thumb.call("")
 	_img_selected_path = ""
-	_highlight_selected_image()
+	if _img_picker != null and is_instance_valid(_img_picker):
+		_img_picker.set_selected_path("")
 	if _img_path_label != null and is_instance_valid(_img_path_label):
 		_img_path_label.text = _short_path("")
 	_set_image_from_path("")
@@ -846,8 +774,7 @@ func _clear_asset_sections() -> void:
 	_img_set_thumb = Callable()
 	_img_selected_path = ""
 	_img_path_label = null
-	_img_grid = null
-	_img_grid_cells.clear()
+	_img_picker = null
 
 
 # ---------------------------------------------------------------------------
@@ -889,20 +816,6 @@ func _save_resource(res: Resource, path: String) -> int:
 		return ERR_INVALID_PARAMETER
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	return ResourceSaver.save(res, path)
-
-
-## Copy an external image into res://empire_icon/assets/thumbs/<base_name>.png (resized square).
-## Returns the res:// destination path, or "" on failure.
-func _import_image(src_path: String, base_name: String) -> String:
-	var img := Image.new()
-	if img.load(src_path) != OK:
-		return ""
-	img.resize(IMAGE_SIZE, IMAGE_SIZE, Image.INTERPOLATE_LANCZOS)
-	DirAccess.make_dir_recursive_absolute(THUMBS_DIR)
-	var dest: String = THUMBS_DIR + base_name + ".png"
-	if img.save_png(dest) != OK:
-		return ""
-	return dest
 
 
 # ---------------------------------------------------------------------------
@@ -1052,6 +965,16 @@ func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callab
 	return s
 
 
+## A cost row whose LABEL is tinted the resource's color (Food red / Wood green / Stone grey / Metal
+## brown), matching the HUD resource readout so the four cost fields read at a glance.
+func _resource_cost_row(cost: Dictionary, kind: int) -> HBoxContainer:
+	var row := _labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(cost, kind))
+	var lbl := row.get_child(0) as Label
+	if lbl != null:
+		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS.get(kind, Color.WHITE))
+	return row
+
+
 ## A SpinBox bound to one resource entry of a cost Dictionary (erases the key when set to 0 so cost
 ## captions stay clean).
 func _cost_spin(cost: Dictionary, kind: int) -> SpinBox:
@@ -1110,24 +1033,6 @@ func _set_status(text: String, ok: bool = true) -> void:
 		return
 	_status.text = text
 	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
-
-
-# ---------------------------------------------------------------------------
-# Image upload dialog (the picker's "Upload…" imports a NEW picture off the OS file browser)
-# ---------------------------------------------------------------------------
-
-func _open_image_dialog(on_pick: Callable) -> void:
-	if _file_dialog == null:
-		_file_dialog = FileDialog.new()
-		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.jpg, *.jpeg ; JPEG", "*.webp ; WebP"])
-		_file_dialog.size = Vector2i(640, 480)
-		add_child(_file_dialog)
-	for c: Dictionary in _file_dialog.file_selected.get_connections():
-		_file_dialog.file_selected.disconnect(c["callable"])
-	_file_dialog.file_selected.connect(func(p: String) -> void: on_pick.call(p))
-	_file_dialog.popup_centered()
 
 
 # ---------------------------------------------------------------------------
