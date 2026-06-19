@@ -1,0 +1,57 @@
+## EIResearchItem — one node in an Empire Icon faction's research tree.
+##
+## Each item is attached to a building (an EIBuildingDef id) at a specific building LEVEL — "every
+## building at every level gets a research array". An item can be authored from scratch (CUSTOM) or
+## seeded from an existing GEAR / SPECIAL card (which populates its name + art). Researching it grants
+## the tunable buffs in `effects`.
+##
+## Stored as a sub-resource inside EIFactionDef.research_items, so a faction's whole research tree
+## round-trips through the Faction / Research-Tree editors' Save-to-Core. The new building+level tree is
+## the canonical Empire Icon tech tree (replacing the old gear-card-by-rarity grouping).
+class_name EIResearchItem
+extends Resource
+
+## Where this item's identity came from.
+enum Source {
+	CUSTOM = 0,        ## authored from scratch
+	GEAR_CARD = 1,     ## seeded from a CardClass.GEAR card
+	SPECIAL_CARD = 2,  ## seeded from a CardClass.SPECIAL card
+}
+
+@export var id: StringName = &""
+## The building this research hangs off (an EIBuildingDef id, e.g. &"command_center", &"barracks").
+@export var building_id: StringName = &""
+## The building LEVEL that unlocks this research (1-based).
+@export var building_level: int = 1
+@export var display_name: String = ""
+@export var description: String = ""
+## How the item was sourced (CUSTOM, or populated from a GEAR / SPECIAL card).
+@export var source: int = Source.CUSTOM
+## When source != CUSTOM, the card id whose name + art seeded this item ("" for CUSTOM). Also resolves
+## the item's icon at display time (CardDatabase.get_card_texture).
+@export var source_card_id: StringName = &""
+## Optional explicit res:// image path for the icon ("" → fall back to the source card art, then none).
+@export var icon_path: String = ""
+## Resource cost to research (EILibrary.ResourceKind int → amount). Empty → use the EILibrary default
+## for the building level (gear_research_cost by tier).
+@export var cost: Dictionary = {}
+## Seconds to complete research (0 → EILibrary.RESEARCH_SECONDS default).
+@export var research_seconds: float = 0.0
+## The tunable buffs applied to friendly units once this item is researched.
+@export var effects: Array[EIResearchEffect] = []
+
+
+## Effective research time, falling back to the library default when unset.
+func effective_seconds() -> float:
+	return research_seconds if research_seconds > 0.0 else EILibrary.RESEARCH_SECONDS
+
+
+## Effective resource cost, falling back to the library tier default (keyed off building_level) when
+## the author left the cost blank.
+func effective_cost() -> Dictionary:
+	if cost != null and not cost.is_empty():
+		return cost
+	# Map building level 1..4 onto the civ rarity tiers for the default research cost.
+	var tiers: Array = EILibrary.CIV_TIERS
+	var idx: int = clampi(building_level - 1, 0, tiers.size() - 1)
+	return EILibrary.gear_research_cost(int(tiers[idx]))

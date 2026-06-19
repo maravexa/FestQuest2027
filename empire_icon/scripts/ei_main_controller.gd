@@ -29,7 +29,7 @@ var _map_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
-## The tabbed Faction Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
+## The tabbed Faction Editor / Research Trees / Card Editor screen (EditorTabHost), full-screen sub-screen.
 var _editor_instance: Control = null
 ## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
 var _main_buttons: Array[Button] = []
@@ -238,8 +238,9 @@ func _on_mods_back() -> void:
 # Faction Editor (dev tool)
 # ---------------------------------------------------------------------------
 
-## Opens the Faction Editor as a full-screen sub-screen with two tabs (Faction Editor + the shared
-## Card Editor), mirroring how Skirmish / Mods replace the menu rather than floating over it.
+## Opens the Faction Editor as a full-screen sub-screen with three tabs (Faction Editor + Research
+## Trees + the shared Card Editor), mirroring how Skirmish / Mods replace the menu rather than floating
+## over it.
 func _open_faction_editor() -> void:
 	if _editor_instance != null:
 		return
@@ -251,6 +252,8 @@ func _open_faction_editor() -> void:
 	var host := EditorTabHost.new()
 	host.primary_editor = EIFactionEditor.new()
 	host.primary_label = "FACTION EDITOR"
+	# A sibling tab for authoring each faction's research tree (per building + level).
+	host.extra_editors = [{"editor": EIResearchTreeEditor.new(), "label": "RESEARCH TREES"}]
 	_editor_instance = host
 	add_child(host)
 	host.closed.connect(_on_editor_closed)

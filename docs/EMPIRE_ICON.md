@@ -658,6 +658,56 @@ code defaults:
 > system supports it now. Building base stats (cost/HP/…) are one shared def, so editing them applies
 > across all factions; only name/model/thumb/colors are per-faction.
 
+## Research Tree Editor (dev tool)
+
+`EIResearchTreeEditor` (`empire_icon/scripts/ui/ei_research_tree_editor.gd`) is a **sibling tab** to the
+Faction Editor, opened from the same EI menu **FACTION EDITOR** button. The shared `EditorTabHost` was
+generalized to host extra tabs (`extra_editors = [{editor, label}]`, default empty so IconsTD's two-tab
+host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEARCH TREES"** tab beside
+**Faction Editor** and **Card Editor**.
+
+It authors each faction's **research tree**: **every building at every level holds a research array**.
+The left pane is a **Faction → Building → Level** drill-down with the list of research items for that
+building+level (Add / Remove); the right pane is the selected item's edit form. The research tree is the
+**canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity grouping); building levels
+come from `EILibrary.research_levels_for(def)` — the command center spans the four civ tiers, every other
+building spans its own `1..max_level`.
+
+Each **research item** (`EIResearchItem`, `empire_icon/types/ei_research_item.gd`) is either authored
+from scratch (**CUSTOM**) or **seeded from an existing GEAR / SPECIAL card** (a card dropdown that, on
+pick, **populates the item's name + card art** via `CardDatabase.get_card_texture`). It carries a name,
+description, an optional resource **cost** (blank → the level's `gear_research_cost` default), a research
+**time** (0 → `RESEARCH_SECONDS` default), and a list of tunable **buffs**.
+
+Each **buff** (`EIResearchEffect`, `empire_icon/types/ei_research_effect.gd`) is fully drop-down driven:
+- **Effect** — `EffectType` (attack / melee / ranged / spell damage, max HP, defense, move speed, attack
+  range/speed, **carry weight**, gather rate, **element damage**, element resistance, **grant keyword**,
+  vision range, population cap, build speed).
+- **Operation** — `ADD (+)` or `MULTIPLY (×)`, with an **Amount** (so "carry weight +5" and "storm
+  damage ×2 = doubled" are both expressible).
+- **Element** — `Constants.ElementType` (shown only for element effects, e.g. Storm).
+- **Keyword** — a `Constants.KEYWORDS` id (shown only for GRANT_KEYWORD).
+- **Applies to** — `TargetScope`: **All units**, **Specific units** (a checkbox grid of the faction's
+  unit cards → `target_card_ids`, e.g. "melee damage on these fighters"), or **By unit tier** (villager /
+  fighter / hero). POP_CAP is faction-wide and ignores scope.
+
+**Persistence.** Research items live on `EIFactionDef.research_items` (a typed `Array[EIResearchItem]`,
+each holding `Array[EIResearchEffect]` sub-resources). The editor mutates the cached `EIFactionDef` in
+place (live), and **Save to Core** `ResourceSaver.save()`s the faction's `.tres`
+(`EILibrary.faction_def_path`) + `EILibrary.reload()`s — the same pipeline the Faction Editor uses. New
+accessors: `EILibrary.faction_research_items(faction)` / `research_items_for(faction, building_id, level)`
+/ `research_levels_for(def)`. Missing faction data still falls back to the code default (empty research),
+so "delete `empire_icon/` and the rest works" holds.
+
+> **Deliberate scope (flagged honestly).** This ships the **authoring + Save-to-Core data** only.
+> **In-match application** of these buffs to live units is a follow-up: the existing gear-research
+> pipeline already never applied its bonuses (`EICivProgression.research_changed` has no listener that
+> touches units, and `EIUnit` has no buff/modifier concept). Wiring `EIResearchEffect` → a faction buff
+> accumulator → `EIUnit` (apply on spawn + on research-complete, filtered by scope) is the next step;
+> the data contract above is designed for it (stat effects map to `EIUnit.attack_damage` / `max_hp` /
+> `move_speed` / `attack_range` and new per-unit carry/gather fields; element-proc & keyword grants land
+> once `EIUnit` consumes elements/keywords).
+
 ## Not yet done / follow-ups
 
 - Maps/buildings/abilities as `.tres` resources; EI tuning into a Constants facade

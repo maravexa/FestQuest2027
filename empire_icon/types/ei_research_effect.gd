@@ -1,0 +1,157 @@
+## EIResearchEffect — one tunable faction buff inside an EIResearchItem (Empire Icon research tree).
+##
+## Authored in the Research Tree Editor and saved into the faction's .tres (a sub-resource of an
+## EIResearchItem, itself a sub-resource of EIFactionDef). Each effect names WHAT it changes
+## (effect_type), HOW (operation + magnitude), an optional element / keyword parameter, and WHICH
+## friendly units it applies to (target_scope + card ids / rarity).
+##
+## NOTE: this is the authored data contract only — in-match application of these buffs to live units is
+## a deliberate follow-up (see docs/EMPIRE_ICON.md → "Research Tree Editor"). The values round-trip
+## through Save-to-Core so a faction's buffs are fully tunable now.
+class_name EIResearchEffect
+extends Resource
+
+## What a researched effect changes on the affected units / faction.
+enum EffectType {
+	ATTACK_DAMAGE = 0,   ## flat/scaled attack for the targeted units
+	MELEE_DAMAGE = 1,    ## attack, melee attackers only
+	RANGED_DAMAGE = 2,   ## attack, ranged attackers only
+	SPELL_DAMAGE = 3,    ## attack, spell attackers only
+	MAX_HP = 4,          ## maximum HP
+	DEFENSE = 5,         ## damage reduction / armor
+	MOVE_SPEED = 6,      ## world move speed
+	ATTACK_RANGE = 7,    ## attack reach
+	ATTACK_SPEED = 8,    ## attacks per second
+	CARRY_CAPACITY = 9,  ## resource carry weight per worker
+	GATHER_RATE = 10,    ## harvest units/sec per worker
+	ELEMENT_DAMAGE = 11, ## damage of a specific element (uses `element`)
+	ELEMENT_RESIST = 12, ## resistance to a specific element (uses `element`)
+	GRANT_KEYWORD = 13,  ## grant a combat keyword (uses `keyword`)
+	VISION_RANGE = 14,   ## sight radius
+	POP_CAP = 15,        ## faction population cap (faction-wide; ignores scope)
+	BUILD_SPEED = 16,    ## construction/repair labour rate
+}
+
+## How the magnitude is combined with the base value.
+enum Operation {
+	ADD = 0,       ## base + magnitude (e.g. "+5 carry weight")
+	MULTIPLY = 1,  ## base × magnitude (e.g. "storm damage ×2 = doubled")
+}
+
+## Which friendly units the effect applies to.
+enum TargetScope {
+	ALL_UNITS = 0,       ## every friendly unit of the faction
+	SPECIFIC_UNITS = 1,  ## only units summoned from `target_card_ids`
+	BY_RARITY = 2,       ## only units of `target_rarity` (villager/fighter/hero tier)
+}
+
+@export var effect_type: int = EffectType.ATTACK_DAMAGE
+@export var operation: int = Operation.ADD
+@export var magnitude: float = 1.0
+## Element parameter for ELEMENT_DAMAGE / ELEMENT_RESIST (Constants.ElementType). Ignored otherwise.
+@export var element: int = Constants.ElementType.PHYSICAL
+## Keyword parameter for GRANT_KEYWORD (a Constants.KEYWORDS id). Ignored otherwise.
+@export var keyword: StringName = &""
+## Which friendly units this effect applies to.
+@export var target_scope: int = TargetScope.ALL_UNITS
+## SPECIFIC_UNITS: the unit card ids that receive the buff.
+@export var target_card_ids: Array[StringName] = []
+## BY_RARITY: the Constants.Rarity tier that receives the buff.
+@export var target_rarity: int = Constants.Rarity.COMMON
+
+# ---------------------------------------------------------------------------
+# Static display tables (shared by the editor so its dropdowns stay in sync)
+# ---------------------------------------------------------------------------
+
+const TYPE_NAMES: Dictionary = {
+	EffectType.ATTACK_DAMAGE: "Attack damage",
+	EffectType.MELEE_DAMAGE: "Melee damage",
+	EffectType.RANGED_DAMAGE: "Ranged damage",
+	EffectType.SPELL_DAMAGE: "Spell damage",
+	EffectType.MAX_HP: "Max HP",
+	EffectType.DEFENSE: "Defense / armor",
+	EffectType.MOVE_SPEED: "Move speed",
+	EffectType.ATTACK_RANGE: "Attack range",
+	EffectType.ATTACK_SPEED: "Attack speed",
+	EffectType.CARRY_CAPACITY: "Carry weight",
+	EffectType.GATHER_RATE: "Gather rate",
+	EffectType.ELEMENT_DAMAGE: "Element damage",
+	EffectType.ELEMENT_RESIST: "Element resistance",
+	EffectType.GRANT_KEYWORD: "Grant keyword",
+	EffectType.VISION_RANGE: "Vision range",
+	EffectType.POP_CAP: "Population cap",
+	EffectType.BUILD_SPEED: "Build speed",
+}
+
+const OP_NAMES: Dictionary = {
+	Operation.ADD: "Add (+)",
+	Operation.MULTIPLY: "Multiply (×)",
+}
+
+const SCOPE_NAMES: Dictionary = {
+	TargetScope.ALL_UNITS: "All units",
+	TargetScope.SPECIFIC_UNITS: "Specific units",
+	TargetScope.BY_RARITY: "By unit tier",
+}
+
+
+## True when this effect type needs an element parameter (the element dropdown is shown).
+static func type_needs_element(t: int) -> bool:
+	return t == EffectType.ELEMENT_DAMAGE or t == EffectType.ELEMENT_RESIST
+
+
+## True when this effect type needs a keyword parameter (the keyword dropdown is shown).
+static func type_needs_keyword(t: int) -> bool:
+	return t == EffectType.GRANT_KEYWORD
+
+
+## True when this effect type is faction-wide (POP_CAP) and ignores the per-unit target scope.
+static func type_is_faction_wide(t: int) -> bool:
+	return t == EffectType.POP_CAP
+
+
+## A short human-readable line for the research item summary, e.g. "Storm damage ×2 (all units)".
+func describe() -> String:
+	var label: String = String(TYPE_NAMES.get(effect_type, "Effect"))
+	if EIResearchEffect.type_needs_element(effect_type):
+		label = "%s %s" % [_element_name(element), "damage" if effect_type == EffectType.ELEMENT_DAMAGE else "resist"]
+	elif effect_type == EffectType.GRANT_KEYWORD:
+		return "Grant %s%s" % [String(keyword) if keyword != &"" else "(keyword)", _scope_suffix()]
+	var amount: String
+	if operation == Operation.MULTIPLY:
+		amount = "×%s" % _trim_num(magnitude)
+	else:
+		amount = "+%s" % _trim_num(magnitude)
+	return "%s %s%s" % [label, amount, _scope_suffix()]
+
+
+func _scope_suffix() -> String:
+	if EIResearchEffect.type_is_faction_wide(effect_type):
+		return " (faction)"
+	match target_scope:
+		TargetScope.SPECIFIC_UNITS:
+			return " (%d unit%s)" % [target_card_ids.size(), "" if target_card_ids.size() == 1 else "s"]
+		TargetScope.BY_RARITY:
+			return " (%s)" % _rarity_name(target_rarity)
+		_:
+			return " (all units)"
+
+
+func _trim_num(v: float) -> String:
+	if absf(v - roundf(v)) < 0.001:
+		return str(int(roundf(v)))
+	return "%.2f" % v
+
+
+static func _element_name(e: int) -> String:
+	var keys: Array = Constants.ElementType.keys()
+	if e >= 0 and e < keys.size():
+		return String(keys[e]).capitalize()
+	return "Element"
+
+
+static func _rarity_name(r: int) -> String:
+	var keys: Array = Constants.Rarity.keys()
+	if r >= 0 and r < keys.size():
+		return String(keys[r]).capitalize()
+	return "Tier"
