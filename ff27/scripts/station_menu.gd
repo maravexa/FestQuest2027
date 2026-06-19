@@ -21,6 +21,11 @@ const NONE_HERB: String = ""
 var _mode: String = "craft"
 var _selected_recipe: StringName = &""
 
+## When true the menu is embedded inside another host (the CyberGIRL crafting hub) rather than
+## shown as a standalone full-screen overworld overlay: the dimming catcher and Close button are
+## hidden, ui_cancel is left for the host to handle, and the panel fills the host area.
+var _embedded: bool = false
+
 # Progress state (driven in _process so it runs while the game tree is paused).
 var _busy: bool = false
 var _elapsed: float = 0.0
@@ -38,6 +43,12 @@ var _progress: ProgressBar = null
 var _action_button: Button = null
 var _recipe_buttons: Array[Button] = []
 
+# Layout nodes kept for embedded-mode reconfiguration.
+var _catcher: ColorRect = null
+var _center: CenterContainer = null
+var _panel: PanelContainer = null
+var _close_button: Button = null
+
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -48,22 +59,23 @@ func _init() -> void:
 
 
 func _build_ui() -> void:
-	var catcher := ColorRect.new()
-	catcher.color = Color(0, 0, 0, 0.55)
-	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
-	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(catcher)
+	_catcher = ColorRect.new()
+	_catcher.color = Color(0, 0, 0, 0.55)
+	_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_catcher)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+	_center = CenterContainer.new()
+	_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_center)
 
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.custom_minimum_size = Vector2(660, 460)
 	MenuStyle.apply_popup_panel(panel)
-	center.add_child(panel)
+	_center.add_child(panel)
+	_panel = panel
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -157,12 +169,32 @@ func _build_ui() -> void:
 	_action_button.pressed.connect(_on_action)
 	buttons.add_child(_action_button)
 
-	var close_button := Button.new()
-	close_button.text = "Close"
-	MenuStyle.style_menu_button(close_button, 18, 200, 46)
-	MenuStyle.style_back_button(close_button)
-	close_button.pressed.connect(_close)
-	buttons.add_child(close_button)
+	_close_button = Button.new()
+	_close_button.text = "Close"
+	MenuStyle.style_menu_button(_close_button, 18, 200, 46)
+	MenuStyle.style_back_button(_close_button)
+	_close_button.pressed.connect(_close)
+	buttons.add_child(_close_button)
+
+
+## Reconfigures the menu to live inside another container (the CyberGIRL crafting hub) instead of
+## as a standalone full-screen overworld overlay: hides the dimming catcher and the Close button,
+## stops it consuming ui_cancel (the host owns Back), and lets the panel fill the host area rather
+## than float centred at a fixed size. Call once, after the node is in the tree.
+func set_embedded(value: bool) -> void:
+	if _embedded == value:
+		return
+	_embedded = value
+	if _catcher != null:
+		_catcher.visible = not value
+	if _close_button != null:
+		_close_button.visible = not value
+	if value and _panel != null and _center != null and _panel.get_parent() == _center:
+		_center.visible = false
+		_center.remove_child(_panel)
+		add_child(_panel)
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_panel.custom_minimum_size = Vector2.ZERO
 
 
 ## Opens the menu in the given mode ("craft" or "cook") and shows the current recipes.
@@ -332,7 +364,7 @@ func _close() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or _embedded:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()

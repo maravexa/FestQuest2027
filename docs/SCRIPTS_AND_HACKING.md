@@ -68,6 +68,12 @@ Opened via `SignalBus.open_script_forge_requested` → `overworld_controller._op
 Dev Menu → **Systems** tab adds "Open Script Forge" and "Grant Sample Code Snippets" (seeds a
 testable spread via `ScriptForge.grant_sample_snippets()`).
 
+It is also reachable as the **Scripting** tab of the CyberGIRL Crafting hub
+(`CyberGirlCraftingHub`; see `docs/CRAFTING_AND_COOKING.md`), which reuses this same menu via
+`ScriptForgeMenu.set_embedded(true)` (hides the catcher + Close button, lets the panel fill the
+device screen, and leaves Back/ESC to the hub). The forge keeps its in-progress build across tab
+switches.
+
 ## Datashard loot routing
 
 `DatashardContents` gained `code_snippet_ids` (the new cyber-loot; `hack_ids` kept but deprecated).
