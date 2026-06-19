@@ -803,6 +803,13 @@ the prerequisite list with ✓/✗, and a status line). **Clicking** an availabl
 **blue research donut** still reads item state, and `EICivCommands.update_research_button` /
 `research_subject_item` remain for the donut/legacy callers.
 
+> **Layout invariant (regression-prone):** the tree's `ScrollContainer` is a **direct child of the
+> popup's VBox** with `SIZE_EXPAND_FILL` (the empty-state hint is a sibling, swapped by visibility — not
+> an anchored overlay), and both the frame and that scroll carry a `custom_minimum_size` floor. Hosting
+> the scroll inside a plain-`Control` wrapper positioned only by anchors collapsed it to zero height in
+> the nested match HUD, which shrink-wrapped the framed panel to just its title + tab row ("small panel,
+> no content"). Keep the scroll a direct VBox child with a min-size floor.
+
 A research item is **available** when the faction owns its building at (or above) its level
 (`EIFactionState._owns_building_at_level`; the command center's "level" is the civ level) **AND all of its
 `prerequisites` are researched** (`EIFactionState.prerequisites_met`) — the authored dependency tree is
