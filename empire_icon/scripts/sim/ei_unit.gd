@@ -68,6 +68,9 @@ var _base_armor: int = 0
 var _base_carry_capacity: int = EILibrary.CARRY_CAPACITY
 var _base_gather_rate: float = EILibrary.GATHER_RATE
 var _base_build_rate: float = 1.0
+## Fishing rate baseline (ships only; 0 for land units). The GATHER_RATE research buff scales this too,
+## so "gather rate +X / ×N" speeds up fishing boats — the EI-specific units players asked to be buffable.
+var _base_fish_rate: float = 0.0
 
 # --- runtime ---
 var world = null  # EIWorld (untyped to avoid a cyclic class_name dependency)
@@ -557,6 +560,7 @@ func _capture_base_stats() -> void:
 	_base_carry_capacity = carry_capacity
 	_base_gather_rate = gather_rate
 	_base_build_rate = build_rate
+	_base_fish_rate = fish_rate
 
 
 ## Recompute effective stats from the base values plus the supplied research effects (those whose scope
@@ -585,6 +589,9 @@ func apply_research_buffs(effects: Array) -> void:
 	armor = _buffed_int(_base_armor, add, mul, &"armor", 0)
 	carry_capacity = _buffed_int(_base_carry_capacity, add, mul, &"carry", 1)
 	gather_rate = _buffed_float(_base_gather_rate, add, mul, &"gather", 0.0)
+	# Fishing reuses the GATHER channel, so a "gather rate" buff also speeds a fishing boat's catch
+	# (no-op for land units, whose base fish rate is 0).
+	fish_rate = _buffed_float(_base_fish_rate, add, mul, &"gather", 0.0)
 	build_rate = _buffed_float(_base_build_rate, add, mul, &"build", 0.0)
 	_apply_hp_buff(add, mul)
 
@@ -646,15 +653,20 @@ func _attack_element() -> int:
 	return definition.get_attack_element() if definition != null else Constants.ElementType.PHYSICAL
 
 
-## Whether a (non-faction-wide) research effect's target scope includes this unit.
+## Whether a (non-faction-wide) research effect's target scope includes this unit. Ships have no card
+## definition, so they answer SPECIFIC_UNITS by their ship id (the EI-specific units the picker lists
+## alongside the imported card units); they have no villager/fighter/hero rarity tier, so BY_RARITY
+## never matches them. ALL_UNITS includes everything, ships included.
 func _research_effect_targets_me(e) -> bool:
 	if EIResearchEffect.type_is_faction_wide(e.effect_type):
 		return false
 	match e.target_scope:
 		EIResearchEffect.TargetScope.SPECIFIC_UNITS:
+			if is_ship:
+				return ship_def != null and ship_def.id in e.target_card_ids
 			return definition != null and definition.id in e.target_card_ids
 		EIResearchEffect.TargetScope.BY_RARITY:
-			return definition != null and definition.rarity == e.target_rarity
+			return not is_ship and definition != null and definition.rarity == e.target_rarity
 		_:
 			return true
 

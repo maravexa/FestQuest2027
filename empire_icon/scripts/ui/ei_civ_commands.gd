@@ -124,16 +124,25 @@ static func research_subject_item(st: EIFactionState) -> EIResearchItem:
 	return st.next_research_item()
 
 
-## The profile image for a research item: its source card's art, else an explicit icon path, else null.
+## Cache for explicit research-item icons (icon_path → Texture2D) so the per-frame Research-button
+## refresh doesn't reload a picture off disk each tick. Card art is already cached by CardDatabase.
+static var _icon_cache: Dictionary = {}
+
+## The profile image for a research item: an explicit icon path OVERRIDES the source card art (so a
+## research item can re-skin its picture, and a CUSTOM item — which has no card — can still have one),
+## then the source card's art, else null.
 static func research_item_texture(item: EIResearchItem) -> Texture2D:
 	if item == null:
 		return null
-	if item.source_card_id != &"":
-		var t: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
-		if t != null:
-			return t
 	if item.icon_path != "":
-		return EILibrary.load_image_texture(item.icon_path)
+		if _icon_cache.has(item.icon_path):
+			return _icon_cache[item.icon_path]
+		var t: Texture2D = EILibrary.load_image_texture(item.icon_path)
+		if t != null:
+			_icon_cache[item.icon_path] = t
+			return t
+	if item.source_card_id != &"":
+		return CardDatabase.get_card_texture(item.source_card_id)
 	return null
 
 

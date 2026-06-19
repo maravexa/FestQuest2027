@@ -42,6 +42,15 @@ var _listed_items: Array[EIResearchItem] = []  # parallel to _items_list rows
 var _form_box: VBoxContainer = null
 var _effects_box: VBoxContainer = null
 
+## res:// roots the research-item icon picker scans (the same set the Faction Editor's picker uses) and
+## the directory an uploaded icon is written into. The lazy-loading ImagePickerGrid streams the thumbnails.
+const IMAGE_SCAN_ROOTS: Array[String] = [
+	"res://empire_icon/assets/",
+	"res://assets/",
+	"res://ff27/assets/",
+]
+const THUMBS_DIR: String = "res://empire_icon/assets/thumbs/"
+
 
 ## Standalone entry point (parity with EIFactionEditor); normally launched embedded via EditorTabHost.
 static func open_for(host: Node) -> EIResearchTreeEditor:
@@ -420,7 +429,10 @@ func _show_item_form(item: EIResearchItem) -> void:
 	desc_edit.text_changed.connect(func(t: String) -> void: item.description = t)
 	_form_box.add_child(_labeled("Description", desc_edit))
 
-	# Icon preview (card art when sourced from a card).
+	# Profile image. A picked / uploaded picture OVERRIDES the source card art (and is the ONLY picture a
+	# CUSTOM item has). The shared lazy-loading ImagePickerGrid streams its thumbnails in over a few
+	# frames / off-thread, so the picker never hitches. The preview reflects the current pick.
+	_form_box.add_child(_section("Profile image"))
 	var icon := TextureRect.new()
 	icon.custom_minimum_size = Vector2(0, 140)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -428,10 +440,44 @@ func _show_item_form(item: EIResearchItem) -> void:
 	icon.texture = _item_texture(item)
 	_form_box.add_child(icon)
 
-	# Cost (blank → tier default).
+	var img_note := Label.new()
+	img_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	img_note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	img_note.text = "Pick a picture for this research's icon (overrides the source card art). Custom research has no card, so set its icon here. Upload… imports a new one."
+	_form_box.add_child(img_note)
+
+	# Bound height so the (potentially large) thumbnail grid doesn't dominate the form — it scrolls.
+	var picker_scroll := ScrollContainer.new()
+	picker_scroll.custom_minimum_size = Vector2(0, 200)
+	picker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	picker_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var picker := ImagePickerGrid.new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.configure(IMAGE_SCAN_ROOTS, THUMBS_DIR, "research_%s" % String(item.id))
+	picker.image_selected.connect(func(path: String) -> void:
+		item.icon_path = path
+		if is_instance_valid(icon):
+			icon.texture = _item_texture(item)
+		_set_status("Icon set — Save to Core to persist.", true))
+	picker_scroll.add_child(picker)
+	_form_box.add_child(picker_scroll)
+	picker.set_selected_path(item.icon_path)
+
+	var clear_icon := Button.new()
+	clear_icon.text = "Clear icon (use source card art)" if item.source_card_id != &"" else "Clear icon"
+	clear_icon.pressed.connect(func() -> void:
+		item.icon_path = ""
+		if is_instance_valid(icon):
+			icon.texture = _item_texture(item)
+		if is_instance_valid(picker):
+			picker.set_selected_path("")
+		_set_status("Icon cleared — Save to Core to persist.", true))
+	_form_box.add_child(clear_icon)
+
+	# Cost (blank → tier default). Each resource label is tinted its resource color (EILibrary.RESOURCE_COLORS).
 	_form_box.add_child(_section("Research cost"))
 	for kind: int in EILibrary.ALL_RESOURCES:
-		_form_box.add_child(_labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(item.cost, kind)))
+		_form_box.add_child(_resource_cost_row(item.cost, kind))
 	var cost_hint := Label.new()
 	cost_hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 	cost_hint.text = "Leave all at 0 to use the level default (%s)." % EILibrary.format_cost(item.effective_cost())
@@ -628,7 +674,10 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	return panel
 
 
-## A wrapping grid of CheckBoxes — the faction's unit cards — toggling membership in target_card_ids.
+## A wrapping grid of CheckBoxes toggling membership in target_card_ids. Lists the faction's imported
+## TCG unit cards AND the Empire-Icon-specific water units (the three dock ships) — the ships aren't
+## cards, so this picker is the only place they can be buffed (e.g. "gather rate +N" on the fishing
+## boat). EIUnit._research_effect_targets_me matches a ship by its ship def id.
 func _unit_picker(effect: EIResearchEffect) -> Control:
 	var box := VBoxContainer.new()
 	box.add_child(_mini_label("Units that get this buff:"))
@@ -640,19 +689,36 @@ func _unit_picker(effect: EIResearchEffect) -> Control:
 	if units.is_empty():
 		grid.add_child(_mini_label("(no unit cards for this faction)"))
 	for c: CardDefinition in units:
-		var cb := CheckBox.new()
-		cb.text = c.card_name if c.card_name != "" else String(c.id)
-		cb.button_pressed = c.id in effect.target_card_ids
-		var cid: StringName = c.id
-		cb.toggled.connect(func(on: bool) -> void:
-			if on:
-				if cid not in effect.target_card_ids:
-					effect.target_card_ids.append(cid)
-			else:
-				effect.target_card_ids.erase(cid))
-		grid.add_child(cb)
+		grid.add_child(_target_checkbox(effect, c.id, c.card_name if c.card_name != "" else String(c.id)))
 	box.add_child(grid)
+
+	# Empire-Icon-specific water units (the dock ships): light boat / transport / war ship. Same faction
+	# across the board, so they're listed for every faction's research.
+	var ships: Array[EIShipDef] = EILibrary.ship_defs()
+	if not ships.is_empty():
+		box.add_child(_mini_label("Ships (Empire Icon units):"))
+		var ship_grid := FlowContainer.new()
+		ship_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ship_grid.add_theme_constant_override("h_separation", 10)
+		ship_grid.add_theme_constant_override("v_separation", 4)
+		for s: EIShipDef in ships:
+			ship_grid.add_child(_target_checkbox(effect, s.id, s.display_name if s.display_name != "" else String(s.id)))
+		box.add_child(ship_grid)
 	return box
+
+
+## A checkbox toggling membership of `id` in the effect's target_card_ids (shared by unit cards + ships).
+func _target_checkbox(effect: EIResearchEffect, id: StringName, label: String) -> CheckBox:
+	var cb := CheckBox.new()
+	cb.text = label
+	cb.button_pressed = id in effect.target_card_ids
+	cb.toggled.connect(func(on: bool) -> void:
+		if on:
+			if id not in effect.target_card_ids:
+				effect.target_card_ids.append(id)
+		else:
+			effect.target_card_ids.erase(id))
+	return cb
 
 
 ## After a value-only edit (no structural change), just refresh the header line + the list caption.
@@ -734,12 +800,13 @@ func _faction_unit_cards() -> Array:
 
 
 func _item_texture(item: EIResearchItem) -> Texture2D:
-	if item.source_card_id != &"":
-		var tex: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
-		if tex != null:
-			return tex
+	# An explicit icon OVERRIDES the source card art (and is the only picture a CUSTOM item has).
 	if item.icon_path != "":
-		return EILibrary.load_image_texture(item.icon_path)
+		var t: Texture2D = EILibrary.load_image_texture(item.icon_path)
+		if t != null:
+			return t
+	if item.source_card_id != &"":
+		return CardDatabase.get_card_texture(item.source_card_id)
 	return null
 
 
@@ -822,6 +889,16 @@ func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callab
 	s.value = value
 	s.value_changed.connect(func(v: float) -> void: setter.call(v))
 	return s
+
+
+## A cost row whose LABEL is tinted the resource's color (Food red / Wood green / Stone grey / Metal
+## brown), so the four research-cost fields read at a glance — matching the HUD resource readout.
+func _resource_cost_row(cost: Dictionary, kind: int) -> HBoxContainer:
+	var row := _labeled(String(EILibrary.RESOURCE_NAMES[kind]), _cost_spin(cost, kind))
+	var lbl := row.get_child(0) as Label
+	if lbl != null:
+		lbl.add_theme_color_override("font_color", EILibrary.RESOURCE_COLORS.get(kind, Color.WHITE))
+	return row
 
 
 ## A SpinBox bound to one resource entry of a cost Dictionary (erases the key at 0 so blank = default).
