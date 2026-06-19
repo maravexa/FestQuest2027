@@ -33,6 +33,14 @@ const S25_GUILDS: Array[int] = [
 	Constants.GuildFaction.SHADOW_LEGION,
 ]
 
+## Sentinel faction id for the shared, editable DEFAULT research-tree template (EIResearchTemplate).
+## NOT a playable guild — it exists so the generic template tree shows as its own entry in the editors'
+## faction dropdown, seeds newly-created factions, and is the runtime fallback any faction with no
+## authored research inherits. Persisted (when edited) as data/factions/template.tres.
+const TEMPLATE_FACTION: int = 1000
+## Editor-created custom faction ids start here, above the template sentinel (and the guild enum).
+const FIRST_CUSTOM_FACTION: int = 1001
+
 # Session caches (static — refreshed via reload() after a Save-to-Core).
 static var _buildings_cache: Array[EIBuildingDef] = []
 static var _ships_cache: Array[EIShipDef] = []
@@ -183,28 +191,86 @@ static func _scan_extra_defs(dir: String, type_hint: String, seen: Dictionary) -
 	return out
 
 ## Build the per-faction definition map: an authored .tres override per guild when present, else a
-## code default seeded from the existing constants.
+## code default seeded from the existing constants. Also loads the research-tree template (its own
+## pseudo-faction) and every editor-created custom faction, then BAKES an independent copy of the
+## template tree into any faction with no authored research — so the in-match research popup, the AI
+## research loop, and the level-up gate are never empty for an unauthored faction.
 static func _load_faction_defs() -> Dictionary:
 	var out: Dictionary = {}
+	# The shared, editable research-tree template first (regenerate the code default if an authored
+	# override was somehow saved with an empty tree, so the seed/fallback below always has nodes).
+	var template_def: EIFactionDef = _load_one_faction_def(TEMPLATE_FACTION)
+	if template_def.research_items.is_empty():
+		template_def.research_items = EIResearchTemplate.build()
+	out[TEMPLATE_FACTION] = template_def
+	# The six guilds, then any editor-created custom factions discovered on disk.
 	for faction: int in S25_GUILDS:
-		var path: String = faction_def_path(faction)
-		if ResourceLoader.exists(path):
-			var loaded: EIFactionDef = ResourceLoader.load(path, "EIFactionDef") as EIFactionDef
-			if loaded != null:
-				out[faction] = loaded
-				continue
-		out[faction] = _default_faction_def(faction)
+		out[faction] = _load_one_faction_def(faction)
+	for cid: int in _scan_custom_faction_ids():
+		out[cid] = _load_one_faction_def(cid)
+	# Bake an independent COPY of the template into every non-template faction lacking its own research,
+	# so unauthored factions get a working tree without sharing (and risking mutation of) the template's
+	# instances. Authored factions (non-empty research) keep their own tree untouched.
+	for key in out.keys():
+		if int(key) == TEMPLATE_FACTION:
+			continue
+		var fd: EIFactionDef = out[key]
+		if fd != null and fd.research_items.is_empty():
+			fd.research_items = _duplicate_research_items(template_def.research_items)
 	return out
 
-## A code-default EIFactionDef for a guild, seeded from the game-wide constants + the EI name maps.
+
+## Load one faction's authored .tres override when present, else its code default.
+static func _load_one_faction_def(faction: int) -> EIFactionDef:
+	var path: String = faction_def_path(faction)
+	if ResourceLoader.exists(path):
+		var loaded: EIFactionDef = ResourceLoader.load(path, "EIFactionDef") as EIFactionDef
+		if loaded != null:
+			return loaded
+	return _default_faction_def(faction)
+
+
+## Scan data/factions/ for editor-created custom faction overrides (faction_<id>.tres). The six guilds
+## save under their lowercase key (e.g. imperial_legion.tres) and the template as template.tres, so only
+## genuine custom factions match here.
+static func _scan_custom_faction_ids() -> Array[int]:
+	var ids: Array[int] = []
+	var dir: DirAccess = DirAccess.open(DATA_FACTIONS)
+	if dir == null:
+		return ids
+	dir.list_dir_begin()
+	var fname: String = dir.get_next()
+	while fname != "":
+		if not dir.current_is_dir() and fname.begins_with("faction_") and fname.ends_with(".tres"):
+			var num: String = fname.substr(8, fname.length() - 13)  # strip "faction_" (8) + ".tres" (5)
+			if num.is_valid_int() and not ids.has(int(num)):
+				ids.append(int(num))
+		fname = dir.get_next()
+	dir.list_dir_end()
+	return ids
+
+## A code-default EIFactionDef for a guild, seeded from the game-wide constants + the EI name maps. The
+## template sentinel and editor-created custom factions (no guild constants) get neutral defaults.
 static func _default_faction_def(faction: int) -> EIFactionDef:
 	var d := EIFactionDef.new()
 	d.faction = faction
-	d.display_name = String(Constants.GUILD_DISPLAY_NAMES.get(faction, "Guild %d" % faction))
-	d.fill_color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.5, 0.5, 0.55))
-	d.secondary_color = Constants.GUILD_ALT_COLORS.get(faction, Color(0.7, 0.7, 0.72))
-	d.edge_color = Constants.GUILD_COLORS.get(faction, Color(0.1, 0.1, 0.12))
-	d.art_code = _convention_art_code(faction)
+	if faction == TEMPLATE_FACTION:
+		d.display_name = "Default Template"
+		d.fill_color = Color(0.46, 0.49, 0.55)
+		d.secondary_color = Color(0.62, 0.65, 0.72)
+		d.edge_color = Color(0.12, 0.13, 0.16)
+		d.art_code = "IL"
+		d.building_names = {}
+		d.building_model_overrides = {}
+		d.building_thumb_overrides = {}
+		d.research_items = EIResearchTemplate.build()
+		return d
+	var is_guild: bool = S25_GUILDS.has(faction)
+	d.display_name = String(Constants.GUILD_DISPLAY_NAMES.get(faction, "Faction %d" % (faction - TEMPLATE_FACTION)))
+	d.fill_color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.50, 0.52, 0.58))
+	d.secondary_color = Constants.GUILD_ALT_COLORS.get(faction, Color(0.66, 0.68, 0.74))
+	d.edge_color = Constants.GUILD_COLORS.get(faction, Color(0.12, 0.13, 0.16))
+	d.art_code = _convention_art_code(faction) if is_guild else "IL"
 	d.building_names = {
 		"camp": String(CAMP_NAMES.get(faction, "Camp")),
 		"outpost": String(OUTPOST_NAMES.get(faction, "Outpost")),
@@ -245,11 +311,75 @@ static func faction_secondary_color(faction: int) -> Color:
 	var fd: EIFactionDef = faction_def(faction)
 	return fd.secondary_color if fd != null else Constants.GUILD_ALT_COLORS.get(faction, Color(0.7, 0.7, 0.72))
 
-## Every authored research-tree item for a faction (the canonical Empire Icon tech tree). Lives on the
-## faction's EIFactionDef, so it round-trips through the Faction / Research-Tree editors' Save-to-Core.
+## Every research-tree item for a faction (the canonical Empire Icon tech tree). Lives on the faction's
+## EIFactionDef, so it round-trips through the Faction / Research-Tree editors' Save-to-Core. Unauthored
+## factions have an independent copy of the template tree baked in at load (see _load_faction_defs), so
+## this is never empty in a live match for any real faction.
 static func faction_research_items(faction: int) -> Array:
 	var fd: EIFactionDef = faction_def(faction)
 	return fd.research_items if fd != null else []
+
+## A fresh copy of the generic DEFAULT research tree (EIResearchTemplate). The runtime fallback the
+## editors / loaders seed unauthored factions with; also what the "New Faction" button copies.
+static func default_research_template() -> Array[EIResearchItem]:
+	return EIResearchTemplate.build()
+
+## Deep-copy a list of research items (duplicate(true) so the copy owns independent EIResearchItem +
+## EIResearchEffect instances — editing a seeded faction never mutates the template it came from).
+static func _duplicate_research_items(src: Array) -> Array[EIResearchItem]:
+	var out: Array[EIResearchItem] = []
+	for it in src:
+		if it is EIResearchItem:
+			out.append((it as EIResearchItem).duplicate(true) as EIResearchItem)
+	return out
+
+## Faction ids the Faction / Research-Tree editors list: the editable template first, then the six
+## guilds, then any editor-created custom factions (sorted). The skirmish faction picker is unchanged —
+## custom/template factions are authoring artifacts, not yet playable.
+static func editor_faction_ids() -> Array[int]:
+	_ensure_loaded()
+	var ids: Array[int] = [TEMPLATE_FACTION]
+	ids.append_array(S25_GUILDS)
+	var customs: Array[int] = []
+	for key in _faction_cache.keys():
+		var fid: int = int(key)
+		if fid >= FIRST_CUSTOM_FACTION and not customs.has(fid):
+			customs.append(fid)
+	customs.sort()
+	ids.append_array(customs)
+	return ids
+
+## Create a new editor-authored faction seeded from the current template tree (deep-copied), registered
+## live in the cache so it appears in the editors immediately. Save-to-Core persists it as
+## data/factions/faction_<id>.tres; until then it lives only in this session's cache.
+static func create_custom_faction() -> EIFactionDef:
+	_ensure_loaded()
+	var new_id: int = _next_custom_faction_id()
+	var d := EIFactionDef.new()
+	d.faction = new_id
+	d.display_name = "New Faction %d" % (new_id - TEMPLATE_FACTION)
+	d.fill_color = Color(0.50, 0.52, 0.58)
+	d.secondary_color = Color(0.66, 0.68, 0.74)
+	d.edge_color = Color(0.12, 0.13, 0.16)
+	d.art_code = "IL"
+	d.building_names = {}
+	d.building_model_overrides = {}
+	d.building_thumb_overrides = {}
+	d.research_items = _duplicate_research_items(faction_research_items(TEMPLATE_FACTION))
+	_faction_cache[new_id] = d
+	return d
+
+## The next free custom faction id (above every cached and on-disk custom faction).
+static func _next_custom_faction_id() -> int:
+	var next_id: int = FIRST_CUSTOM_FACTION
+	for key in _faction_cache.keys():
+		var fid: int = int(key)
+		if fid >= next_id:
+			next_id = fid + 1
+	for cid: int in _scan_custom_faction_ids():
+		if cid >= next_id:
+			next_id = cid + 1
+	return next_id
 
 ## The research items attached to one building at one level (the per-building-level "research array").
 static func research_items_for(faction: int, building_id: StringName, level: int) -> Array:
@@ -277,6 +407,7 @@ static func faction_key(faction: int) -> String:
 		Constants.GuildFaction.BARDS_COLLEGE:   return "bards_college"
 		Constants.GuildFaction.GOURMET_GUILD:   return "gourmet_guild"
 		Constants.GuildFaction.SHADOW_LEGION:   return "shadow_legion"
+		TEMPLATE_FACTION:                       return "template"
 		_:                                      return "faction_%d" % faction
 
 ## res:// paths the editor writes overrides to (and the loaders read from).

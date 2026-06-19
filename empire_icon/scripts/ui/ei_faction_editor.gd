@@ -341,12 +341,18 @@ func _build_viewer_scene() -> void:
 
 func _populate_factions() -> void:
 	_faction_opt.clear()
-	for i: int in EILibrary.S25_GUILDS.size():
-		var g: int = EILibrary.S25_GUILDS[i]
+	# The editable "Default Template", the six guilds, then any editor-created custom factions — the same
+	# list the Research Tree Editor shows, so a faction created there can be named / recolored here too.
+	var ids: Array[int] = EILibrary.editor_faction_ids()
+	for i: int in ids.size():
+		var g: int = ids[i]
 		_faction_opt.add_item(EILibrary.faction_def(g).display_name, g)
 		_faction_opt.set_item_metadata(i, g)
-	_faction_opt.selected = 0
-	_faction = EILibrary.S25_GUILDS[0]
+	var sel: int = ids.find(_faction)
+	if sel < 0:
+		_faction = EILibrary.S25_GUILDS[0]
+		sel = ids.find(_faction)
+	_faction_opt.selected = maxi(sel, 0)
 
 
 func _on_faction_selected(idx: int) -> void:
