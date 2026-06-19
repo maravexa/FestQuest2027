@@ -64,24 +64,27 @@ func _process(_delta: float) -> void:
 		return
 	var js: Node = _job_system() if use_threads else null
 	if js != null and js.has_method("submit_streaming"):
-		# Hand the whole batch to the background lane; JobSystem delivers each result to its on_done on
-		# the main thread within its own per-frame budget, so even the decode cost leaves this thread.
-		# `apply` is passed straight through: JobSystem skips it if it's gone invalid (target freed).
-		var jobs: Array[Dictionary] = _queue
-		_queue = []
-		for job: Dictionary in jobs:
+		# Feed the background lane a BOUNDED number of jobs per frame (not the whole queue at once):
+		# each in-flight job holds a decoded result (e.g. a ~1.5 MB card Image) until JobSystem's pump
+		# delivers it, so dumping hundreds at once would spike memory on the 4 GB target. JobSystem
+		# delivers each result to its on_done on the main thread within its own finalize budget; `apply`
+		# is passed straight through (JobSystem skips it when it has gone invalid — target freed).
+		var n: int = 0
+		while not _queue.is_empty() and n < per_frame:
+			var job: Dictionary = _queue.pop_front()
 			js.call("submit_streaming", job["produce"], job["apply"], 0.0)
+			n += 1
 		return
 	# Main-thread fallback: run a few jobs this frame within the wall-clock budget; the rest wait.
 	var start: int = Time.get_ticks_usec()
-	var n: int = 0
-	while not _queue.is_empty() and n < per_frame:
+	var done: int = 0
+	while not _queue.is_empty() and done < per_frame:
 		var job: Dictionary = _queue.pop_front()
 		var produce: Callable = job["produce"]
 		var apply: Callable = job["apply"]
 		var result: Variant = produce.call() if produce.is_valid() else null
 		if apply.is_valid():
 			apply.call(result)
-		n += 1
+		done += 1
 		if float(Time.get_ticks_usec() - start) / 1000.0 >= FRAME_BUDGET_MS:
 			break
