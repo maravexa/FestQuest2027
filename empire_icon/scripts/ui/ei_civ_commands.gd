@@ -109,13 +109,60 @@ static func update_levelup_button(btn: Button, cost_label: RichTextLabel, st: EI
 			EIWidgets.set_cost_label(cost_label, cost, eco)
 
 
-## Refresh a Research button's text/enabled (and optional cost caption) from civ state. No-op on a null
-## button.
+## The research item the Research button represents: the in-progress node while researching, else the
+## next available node it would start (null when nothing is in progress or available). Drives the
+## button's NAME + art so the player sees WHAT they're researching, like a barracks summon entry.
+static func research_subject_item(st: EIFactionState) -> EIResearchItem:
+	if st == null:
+		return null
+	if st.civ.is_researching():
+		var id: StringName = st.civ.researching_item_id()
+		for it in EILibrary.faction_research_items(st.faction):
+			if it != null and it.id == id:
+				return it
+		return null
+	return st.next_research_item()
+
+
+## The profile image for a research item: its source card's art, else an explicit icon path, else null.
+static func research_item_texture(item: EIResearchItem) -> Texture2D:
+	if item == null:
+		return null
+	if item.source_card_id != &"":
+		var t: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
+		if t != null:
+			return t
+	if item.icon_path != "":
+		return EILibrary.load_image_texture(item.icon_path)
+	return null
+
+
+## Show a research item's art as a small left-aligned thumbnail on the Research button. Configures the
+## button's icon sizing once (so the widescreen card art shrinks to a tidy 40px-wide chip instead of
+## rendering at native size), then keeps the texture in sync without needless redraws.
+static func _set_research_icon(btn: Button, tex: Texture2D) -> void:
+	if not btn.has_meta("_research_icon_setup"):
+		btn.set_meta("_research_icon_setup", true)
+		btn.expand_icon = true
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.add_theme_constant_override("icon_max_width", 40)
+	if btn.icon != tex:
+		btn.icon = tex
+
+
+## Refresh a Research button's icon / name / enabled (and optional cost caption) from civ state. The
+## button now shows the research item's profile art + name (not a bare "Research"), like a barracks
+## summon button. No-op on a null button.
 static func update_research_button(btn: Button, cost_label: RichTextLabel, st: EIFactionState, eco: EIEconomy) -> void:
 	if btn == null or not is_instance_valid(btn) or st == null:
 		return
 	var total: int = EILibrary.faction_research_items(st.faction).size()
 	var done: int = st.civ.researched_count()
+	# The item whose name + art the button shows: the in-progress node, else the next available one.
+	var subject: EIResearchItem = research_subject_item(st)
+	var sname: String = subject.display_name if subject != null and subject.display_name != "" else "Research"
+	_set_research_icon(btn, research_item_texture(subject))
+	btn.tooltip_text = "Research  %d / %d researched" % [done, total]
 	# One timed task at a time: while the CC is spawning a villager the button QUEUES the research (it
 	# fires when the villager is done); while it is advancing the civ, research is fully blocked.
 	var hq = st.hq
@@ -125,24 +172,28 @@ static func update_research_button(btn: Button, cost_label: RichTextLabel, st: E
 	# authored items remain locked behind buildings the faction hasn't built/levelled yet.
 	var nothing: bool = st.available_research_items().is_empty()
 	if st.civ.is_researching():
-		_set_btn_title(btn, "Researching… %d%%" % int(st.civ.research_fraction() * 100.0))
+		_set_btn_title(btn, "%s … %d%%" % [sname, int(st.civ.research_fraction() * 100.0)])
 		btn.disabled = true
 	elif st.civ.leveling:
-		_set_btn_title(btn, "Research (%d/%d)" % [done, total])
+		_set_btn_title(btn, sname)
 		btn.disabled = true
 	elif producing or queued:
 		if nothing:
 			_set_btn_title(btn, "Research (%d/%d)" % [done, total])
 			btn.disabled = true
 		elif queued:
-			_set_btn_title(btn, "Queued ✓ Research (tap to cancel)")
+			_set_btn_title(btn, "Queued ✓ %s (tap to cancel)" % sname)
 			btn.disabled = false
 		else:
-			_set_btn_title(btn, "Queue Research (%d/%d)" % [done, total])
+			_set_btn_title(btn, "Queue %s" % sname)
 			btn.disabled = false
 	else:
-		_set_btn_title(btn, "Research (%d/%d)" % [done, total])
-		btn.disabled = nothing
+		if nothing:
+			_set_btn_title(btn, "Nothing to research" if total > 0 else "Research")
+			btn.disabled = true
+		else:
+			_set_btn_title(btn, sname)
+			btn.disabled = false
 	if cost_label != null and is_instance_valid(cost_label):
 		var cost: Dictionary = current_research_cost(st)
 		if cost.is_empty():

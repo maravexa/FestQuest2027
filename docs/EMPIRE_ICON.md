@@ -706,8 +706,12 @@ so "delete `empire_icon/` and the rest works" holds.
 The authored research items are the faction's **live tech tree** (the old gear-card-by-rarity research
 was retired). The single existing research entry points — the bottom-bar **Research** button and the
 command center popup's copy (both `EICivCommands` → the default HQ) — now research the **next available
-research item** (`EIFactionState.next_research_item`), and the in-world **blue research donut** + the
-button's `(done/total)` caption read item state. A research item is **available** when the faction owns
+research item** (`EIFactionState.next_research_item`), and the in-world **blue research donut** reads item
+state. The **Research button itself shows the item's name + profile art** (the source card's art, or its
+explicit icon) as a left-aligned thumbnail — like a barracks summon button — driven by
+`EICivCommands.update_research_button` / `research_subject_item` / `research_item_texture` (the subject is
+the in-progress node while researching, else the next available node); the `(done/total)` count moved to
+the button tooltip. A research item is **available** when the faction owns
 its building at (or above) its level (`EIFactionState._owns_building_at_level`; the command center's
 "level" is the civ level, so its nodes unlock as the civ advances). The civ **level-up is gated** on
 having researched everything currently available (`EIFactionState.can_level_up` — non-blocking when a
