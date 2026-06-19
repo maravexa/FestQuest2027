@@ -400,9 +400,12 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 		var barracks_gap: float = hq.def.footprint + bdef.footprint + 3.0
 		place_building(bdef, guild, is_player, hq_pos + to_hub * barracks_gap, true)
 
-	# Wire civ-tier listeners: each level-up unlocks two god abilities + summons a hero.
+	# Wire civ-tier listeners: each level-up summons a hero, and (only when the faction did NOT author
+	# god-unlock research) reveals the next two god abilities. Research-gated factions instead unlock
+	# their abilities by researching the SPECIAL cards at the command center (EIFactionState).
 	fs.civ.levelup_finished.connect(func(tier: int):
-		fs.god.unlock_for_tier(tier)
+		if not fs.god.research_gated:
+			fs.god.unlock_for_tier(tier)
 		fs.summon_hero_for_tier(tier))
 
 	# A completed research item re-applies the faction's buffs to its whole standing army immediately.

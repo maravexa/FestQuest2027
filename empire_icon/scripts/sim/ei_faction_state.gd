@@ -41,7 +41,9 @@ func configure(faction_id: int, player_owned: bool, hero_deck: Array) -> void:
 	is_player = player_owned
 	_classify_cards()
 	_hero_deck = _resolve_hero_deck(hero_deck)
-	god.init_from_specials(faction, _special_cards)
+	# God abilities are research-gated (start locked, researched at the command center) when the faction
+	# authored god-unlock research; otherwise they fall back to the legacy per-civ-tier reveal.
+	god.init_from_specials(faction, _special_cards, _has_god_unlock_research())
 
 
 func _classify_cards() -> void:
@@ -267,14 +269,48 @@ func apply_research_to_unit(unit) -> void:
 	unit.apply_research_buffs(active_research_effects())
 
 
-## Re-apply research buffs to every friendly unit + refresh the faction-wide effects. Connected to
-## civ.research_changed so a completed research item takes effect immediately on the existing army.
+## Re-apply research buffs to every friendly unit + refresh the faction-wide effects + god-ability
+## unlocks. Connected to civ.research_changed so a completed research item takes effect immediately on
+## the existing army. God unlocks run first (and don't need the world), so they apply even pre-spawn.
 func reapply_research_all() -> void:
+	_apply_god_unlocks()
 	if world == null or not world.has_method("get_units"):
 		return
 	for u in world.get_units(faction):
 		apply_research_to_unit(u)
 	_apply_faction_wide_research()
+
+
+## Research-gated god abilities: for every COMPLETED research item carrying an UNLOCK_GOD_ABILITY effect,
+## reveal the god ability sourced from that item's SPECIAL card. Idempotent (unlock_by_card_id is a set),
+## so re-running on every research_changed is safe.
+func _apply_god_unlocks() -> void:
+	if god == null:
+		return
+	for it in EILibrary.faction_research_items(faction):
+		if it == null or it.source_card_id == &"" or not civ.is_researched(it.id):
+			continue
+		if _item_unlocks_god(it):
+			god.unlock_by_card_id(it.source_card_id)
+
+
+## True when a research item grants a god-ability unlock (carries an UNLOCK_GOD_ABILITY effect).
+func _item_unlocks_god(item) -> bool:
+	if item == null:
+		return false
+	for e in item.effects:
+		if e != null and e.effect_type == EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY:
+			return true
+	return false
+
+
+## True when this faction's research tree contains any god-ability-unlock item (→ god abilities are
+## research-gated; otherwise they fall back to the legacy per-civ-tier reveal).
+func _has_god_unlock_research() -> bool:
+	for it in EILibrary.faction_research_items(faction):
+		if _item_unlocks_god(it):
+			return true
+	return false
 
 
 ## Faction-wide research (POP_CAP, ADD only): recompute the bonus from completed items and apply only

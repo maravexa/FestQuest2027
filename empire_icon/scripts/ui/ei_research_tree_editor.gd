@@ -518,9 +518,24 @@ func _apply_source_card(item: EIResearchItem, card: CardDefinition) -> void:
 	item.source = EIResearchItem.Source.GEAR_CARD if card.card_class == Constants.CardClass.GEAR else EIResearchItem.Source.SPECIAL_CARD
 	item.source_card_id = card.id
 	item.display_name = card.card_name
+	# A SPECIAL becomes a god ability: default its buff to UNLOCK that god ability, so 'research the
+	# special at the command center to gain it' works out of the box (the god abilities start locked).
+	if card.card_class == Constants.CardClass.SPECIAL:
+		_ensure_god_unlock_effect(item)
 	_show_item_form(item)
 	_refresh_list_label(item)
 	_set_status("Populated from %s — Save to Core to persist." % card.card_name, true)
+
+
+## Ensure a SPECIAL-sourced research item carries the UNLOCK_GOD_ABILITY buff (selected by default), so
+## researching it reveals the god ability it was seeded from. Adds one only if the item has none yet.
+func _ensure_god_unlock_effect(item: EIResearchItem) -> void:
+	for e: EIResearchEffect in item.effects:
+		if e != null and e.effect_type == EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY:
+			return
+	var eff := EIResearchEffect.new()
+	eff.effect_type = EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY
+	item.effects.append(eff)
 
 
 # ---------------------------------------------------------------------------
@@ -616,8 +631,8 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 			_after_effect_change(item, idx))
 		box.add_child(_labeled("Keyword", kw_opt))
 
-	# Operation + magnitude (skipped for keyword grants, which have no magnitude).
-	if not EIResearchEffect.type_needs_keyword(effect.effect_type):
+	# Operation + magnitude (skipped for presence-only effects: keyword grants and god-ability unlocks).
+	if EIResearchEffect.type_has_magnitude(effect.effect_type):
 		var op_opt := OptionButton.new()
 		for o: int in EIResearchEffect.Operation.values():
 			var pos: int = op_opt.item_count
@@ -638,7 +653,12 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	# Target scope (faction-wide effects ignore it).
 	if EIResearchEffect.type_is_faction_wide(effect.effect_type):
 		var fw := Label.new()
-		fw.text = "Faction-wide effect (applies to the whole faction)."
+		fw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if effect.effect_type == EIResearchEffect.EffectType.UNLOCK_GOD_ABILITY:
+			var sp: String = item.display_name if item.source_card_id != &"" else "(seed this item from a Special card)"
+			fw.text = "Unlocks the god ability from this item's Special card: %s. God abilities start LOCKED — research this at the Command Center to gain it." % sp
+		else:
+			fw.text = "Faction-wide effect (applies to the whole faction)."
 		fw.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 		box.add_child(fw)
 		return panel
