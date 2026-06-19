@@ -690,11 +690,27 @@ host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEAR
 **Faction Editor** and **Card Editor**.
 
 It authors each faction's **research tree**: **every building at every level holds a research array**.
-The left pane is a **Faction → Building → Level** drill-down with the list of research items for that
-building+level (Add / Remove); the right pane is the selected item's edit form. The research tree is the
-**canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity grouping); building levels
-come from `EILibrary.research_levels_for(def)` — the command center spans the four civ tiers, every other
-building spans its own `1..max_level`.
+The layout is three columns: a small **left controls** pane (Faction + Building pickers, a **Link mode**
+toggle, a Remove button, a rarity-row legend, and Auto-populate), a centre **2D tech-tree canvas**
+(`EIResearchTreeCanvas`, `empire_icon/scripts/ui/ei_research_tree_canvas.gd`), and the right **item edit
+form**. The Level dropdown + flat item list were replaced by the canvas — you now see the whole selected
+building's research at once. The research tree is the **canonical Empire Icon tech tree** (replacing the
+old gear-card-by-rarity grouping); building levels come from `EILibrary.research_levels_for(def)` — the
+command center spans the four civ tiers, every other building spans its own `1..max_level`.
+
+**The canvas** draws four top-to-bottom rows by rarity tier — **Common, Odd, Rare, Exotic** = building
+levels **1→4** — each tinted a *muted* (darkened, semi-transparent) version of its `Constants.RARITY_COLORS`
+shade so it reads as a backdrop, not a vibrant chip. A building's level-N research items render as
+**square buttons** in row N (icon + name); rows beyond the building's level span are dimmed and accept no
+new items. Each row has a **"+"** that adds an item at that level; **clicking a square** selects it for
+the right-hand form. **Dependencies** (`EIResearchItem.prerequisites` — ids of same-building, strictly
+lower-level items) are drawn as **connecting lines** (with an arrow head at the dependent end) behind the
+squares via `Control._draw()` / `draw_line`. Edges are authored two interchangeable ways, kept in sync:
+**Link mode** on the canvas (click a prerequisite square, then a higher-row square, to toggle a line), or
+a **Prerequisites** checklist in the item form. Dependencies are **authoring / visualization metadata for
+now** — stored + drawn + editable, but **not yet enforced** by the in-match research gating
+(`EIFactionState.available_research_items`); removing an item also scrubs its id from every other item's
+`prerequisites` so no dangling edges remain.
 
 Each **research item** (`EIResearchItem`, `empire_icon/types/ei_research_item.gd`) is either authored
 from scratch (**CUSTOM**) or **seeded from an existing GEAR / SPECIAL card** (a card dropdown that, on
