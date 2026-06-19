@@ -28,6 +28,7 @@ var _avail_ids: Dictionary = {}  # id -> true, the currently-available items (re
 var _backdrop: ColorRect = null
 var _building_opt: OptionButton = null
 var _canvas: EIResearchTreeCanvas = null
+var _empty_hint: Label = null
 var _detail: PanelContainer = null
 var _detail_box: VBoxContainer = null
 
@@ -151,6 +152,21 @@ func _build() -> void:
 	_canvas.item_unhovered.connect(_on_item_unhovered)
 	scroll.add_child(_canvas)
 
+	# Empty-state hint, overlaid (centred) over the tree when the selected building has no authored
+	# research yet, so the popup never shows a blank body. A second child of the PanelContainer fills
+	# the same inner rect as `col`; mouse-ignore so it never blocks the switcher / close button beneath
+	# it. Hidden by default; toggled per-building in _refresh().
+	_empty_hint = Label.new()
+	_empty_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_hint.add_theme_font_size_override("font_size", 18)
+	_empty_hint.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
+	_empty_hint.text = "No research has been authored for this building yet.\n\nResearch trees are created in the Research Tree Editor (Auto-populate → Save to Core)."
+	_empty_hint.visible = false
+	frame.add_child(_empty_hint)
+
 
 func _populate_buildings() -> void:
 	if _building_opt == null:
@@ -163,8 +179,11 @@ func _populate_buildings() -> void:
 	for def: EIBuildingDef in EILibrary.building_defs():
 		if def == null or seen.has(def.id):
 			continue
-		# Only list buildings that actually carry research for this faction.
-		if not _faction_building_has_research(faction, def.id):
+		# List buildings that carry authored research for this faction, PLUS the canonical research
+		# hosts (command center + barracks) so the switcher is never empty — even before any research
+		# is authored. Without this an unauthored faction shows a blank dropdown (and the canvas then
+		# renders nothing, so the whole popup looks collapsed instead of filling the screen).
+		if not (_faction_building_has_research(faction, def.id) or def.is_command_center or def.is_barracks):
 			continue
 		seen[def.id] = true
 		_building_opt.add_item(EILibrary.display_name_for(def, faction))
@@ -217,6 +236,9 @@ func _refresh() -> void:
 			_avail_ids[it.id] = true
 	if _canvas != null:
 		_canvas.refresh_states()
+	# Show the empty-state hint when the selected building has no authored research (its tree is bare).
+	if _empty_hint != null:
+		_empty_hint.visible = _building_id != &"" and not _faction_building_has_research(_state.faction, _building_id)
 
 
 ## item (EIResearchItem) -> EIResearchTreeCanvas.NodeState. Uses only public faction state.
