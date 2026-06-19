@@ -49,9 +49,11 @@ const COMP_CHANNELS: Array[StringName] = [
 	&"body.weight", &"body.muscle", &"body.belly",
 ]
 
-## ADDITIVE channels (default 0, range 0..1 — not a centred 0.5 axis): ethnicity/heritage race blendshapes.
+## ADDITIVE channels (default 0, range 0..1 — not a centred 0.5 axis): ethnicity/heritage race blendshapes,
+## plus the elf-ear point (0 = human ear, +1 = full point).
 const ADDITIVE_CHANNELS: Array[StringName] = [
 	&"body.eth_african", &"body.eth_asian", &"body.eth_caucasian",
+	&"face.ear_pointiness",
 ]
 
 ## The master macro channel (rule 1) and its holistic blendshape (rule 4).

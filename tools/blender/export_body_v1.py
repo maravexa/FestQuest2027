@@ -97,6 +97,8 @@ MORPH_SPECS = {
     "mouth_width":    ("targets", ["mouth-scale-horiz-incr"]),
     "lip_fullness":   ("targets", ["mouth-upperlip-volume-incr", "mouth-lowerlip-volume-incr"]),
     "ear_size":       ("targets", ["l-ear-scale-incr", "r-ear-scale-incr"]),
+    # elf ears: the stock MakeHuman "pointed" ear-shape target (both ears). Additive (0 = human, +1 = point).
+    "ear_pointiness": ("targets", ["l-ear-shape-pointed", "r-ear-shape-pointed"]),
     # macro: age is a signed axis (0.5 adult -> +1 old / -1 young).
     "age":            ("macro", "age"),
     # ethnicity: ADDITIVE race blendshapes (0 = the base blend, +1 = full that heritage). Driven additively,

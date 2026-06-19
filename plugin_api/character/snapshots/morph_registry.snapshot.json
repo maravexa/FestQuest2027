@@ -21,6 +21,12 @@
 		{"id": "face.jaw_width", "blend_shape": "jaw_width"},
 		{"id": "face.chin_length", "blend_shape": "chin_length"},
 		{"id": "face.mouth_width", "blend_shape": "mouth_width"},
-		{"id": "face.lip_fullness", "blend_shape": "lip_fullness"}
+		{"id": "face.lip_fullness", "blend_shape": "lip_fullness"},
+		{"id": "face.ear_size", "blend_shape": "ear_size"},
+		{"id": "face.ear_pointiness", "blend_shape": "ear_pointiness"},
+		{"id": "body.age", "blend_shape": "age"},
+		{"id": "body.eth_african", "blend_shape": "eth_african"},
+		{"id": "body.eth_asian", "blend_shape": "eth_asian"},
+		{"id": "body.eth_caucasian", "blend_shape": "eth_caucasian"}
 	]
 }

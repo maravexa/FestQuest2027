@@ -38,6 +38,7 @@ const KEY_TO_CHANNEL: Dictionary = {
 	"face_mouth_width": &"face.mouth_width",
 	"face_lip_fullness": &"face.lip_fullness",
 	"face_ear_size": &"face.ear_size",
+	"face_ear_pointiness": &"face.ear_pointiness",
 	# Ethnicity / heritage (additive).
 	"eth_african": &"body.eth_african",
 	"eth_asian": &"body.eth_asian",

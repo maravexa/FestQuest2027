@@ -153,6 +153,8 @@ const FACE_AXES: Array[Dictionary] = [
 	{"key": "face_mouth_width", "name": "Mouth Width"},
 	{"key": "face_lip_fullness","name": "Lip Fullness"},
 	{"key": "face_ear_size",    "name": "Ear Size"},
+	# Elf ears: ADDITIVE (default 0 = human, 1 = full point) — seeded to 0 via ADDITIVE_BODY_KEYS, not NEUTRAL.
+	{"key": "face_ear_pointiness", "name": "Elf Ears"},
 ]
 
 ## Ethnicity / heritage axes — ADDITIVE (default 0, range 0..1): blend toward each heritage on top of the
@@ -185,7 +187,7 @@ const ALL_BODY_KEYS: Array[String] = [
 
 ## Additive body keys (heritage): default 0 (not NEUTRAL), clamp [0,1]. Kept separate so default_for /
 ## normalize seed them to 0.
-const ADDITIVE_BODY_KEYS: Array[String] = ["eth_african", "eth_asian", "eth_caucasian"]
+const ADDITIVE_BODY_KEYS: Array[String] = ["eth_african", "eth_asian", "eth_caucasian", "face_ear_pointiness"]
 
 
 ## The default cosmetics for a character (used before the player customises them). The Heroine

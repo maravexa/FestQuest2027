@@ -59,6 +59,9 @@ const ENTRIES: Array[Dictionary] = [
 	{"id": &"face.mouth_width", "blend_shape": "mouth_width", "display_name": "Mouth Width", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 	{"id": &"face.lip_fullness", "blend_shape": "lip_fullness", "display_name": "Lip Fullness", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 	{"id": &"face.ear_size", "blend_shape": "ear_size", "display_name": "Ear Size", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
+	# Elf ears: ADDITIVE (default 0 = human round ear; +1 = full pointed "elf" tip). Driven additively (like
+	# ethnicity), so 0 leaves the base ear untouched — see MorphComposer.ADDITIVE_CHANNELS.
+	{"id": &"face.ear_pointiness", "blend_shape": "ear_pointiness", "display_name": "Elf Ears", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},
 	{"id": &"body.age", "blend_shape": "age", "display_name": "Age", "min_value": 0.0, "max_value": 1.0, "default": 0.5, "deprecated": false},
 	# Ethnicity / heritage: ADDITIVE race blendshapes (default 0 = base blend; +1 = full that heritage).
 	{"id": &"body.eth_african", "blend_shape": "eth_african", "display_name": "African", "min_value": 0.0, "max_value": 1.0, "default": 0.0, "deprecated": false},

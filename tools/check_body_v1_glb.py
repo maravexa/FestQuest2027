@@ -19,6 +19,7 @@ REQUIRED = {
     "gender", "shoulder_width", "chest", "bust", "hips", "waist", "weight", "muscle", "belly",
     "brow_height", "brow_width", "eye_size", "eye_spacing", "cheek_fullness", "nose_length",
     "nose_width", "jaw_width", "chin_length", "mouth_width", "lip_fullness",
+    "ear_size", "ear_pointiness",
 }
 SKIN_HINTS = ("skin", "body", "superhero", "face", "head")
 
