@@ -419,6 +419,42 @@ display strings. As part of this, three previously-silent stat mutations now emi
 `bloodlust_triggered`, `bonehunter_triggered`, and `gear_looted` (LOOT gear theft) — so a creature's
 numbers never change without an observable event.
 
+## Card Art Variants (themes)
+
+Each card's art can have optional alternate **variant** images grouped by a **theme**. The implicit
+`default` theme (`CardDatabase.DEFAULT_ART_THEME`) is the base/core art every card already ships with;
+registered themes (`CardDatabase.ART_THEME_DISPLAY_NAMES`, currently `beach` / `halloween`) are
+additive alternate art sets. **Variants change ART ONLY** — never stats, abilities, keywords, or
+economy.
+
+- **On-disk convention.** Themed images live in a same-named subfolder of the season art dir,
+  mirroring the base filename (season prefix stripped): `assets/card_art/s26/halloween/<name>.png`,
+  `assets/card_art/s26/beach/<name>.png`. A card "has" a theme only when a matching image exists; a
+  missing themed image falls back to the base art so a card never renders blank. The placeholder
+  beach (solid blue) / halloween (solid orange) sets ship for the S26 cards only.
+- **CardDatabase API.** `get_card_texture(card_id, theme := DEFAULT_ART_THEME)` — the DEFAULT path is
+  byte-for-byte the original (same `card_id` cache key + ModLoader path); a themed request is cached
+  under a `"theme|card_id"` key. `get_available_art_themes(card_id)` returns DEFAULT plus every
+  registered theme with art on disk (existence-checked, never cache-derived); `card_has_theme_art`,
+  `get_art_theme_display_name`, and `get_registered_art_themes` round out the queries.
+- **CardVariantMgr (autoload).** The player-state layer: which themes are **unlocked** and the
+  **active theme per card**. Persists per-profile (`card_variants.json`, immediate write like
+  CurrencyMgr) and is serialized into save slots by `SaveManager` (`card_variants` key). `default` is
+  always unlocked; `is_theme_unlocked` / `unlock_theme` gate the rest. Until dedicated unlock sources
+  (shop/datashards/achievements) are wired, every registered theme is **seeded unlocked**
+  (`_ensure_registered_unlocked`) so the feature is demonstrable. `get_selectable_themes_for_card`
+  (DEFAULT + unlocked-with-art), `get_active_theme` (self-healing — falls back to DEFAULT if the
+  stored theme lost its unlock or art), and `set_active_theme` are the per-card surface; emits
+  `active_theme_changed`.
+- **Where it shows.** `CardDetailCreaturePanel` resolves the card's active theme
+  (`_active_art_theme` → `/root/CardVariantMgr`, decoupled so the panel still renders without the
+  autoload) when loading its art, so the shop preview, card editor, and any detail view reflect the
+  chosen variant. The board/hand card slots still render base art (a natural future extension).
+- **Shop scroller.** The deck-builder Shop tab's preview adds a ◀ Theme ▶ row (`_theme_row`,
+  `_on_theme_cycle` / `_refresh_theme_scroller`) shown only when the selected card has more than one
+  selectable theme. Cycling sets the card's active theme via `CardVariantMgr` (persisted) and
+  refreshes the preview; the label reads the active theme's display name.
+
 ## Deck Builder
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.

@@ -205,6 +205,12 @@ Rules:
 - Cards without matching images gracefully fall back to guild-colored rectangles; a warning is emitted to the console
 - `CardDatabase.preload_all_textures()` is called at startup to cache all art and prevent pop-in during gameplay
 
+### Card Art Variants (themes)
+- A card's art can have optional alternate **variant** images grouped by **theme** (e.g. `beach`, `halloween`). The implicit `default` theme is the base art every card already ships with.
+- Themed images live in a same-named subfolder of the season art dir, mirroring the base filename: `assets/card_art/s26/halloween/ps_the_muse_hannah.png`, `assets/card_art/s26/beach/ps_the_muse_hannah.png`. A card "has" a theme only when a matching image exists; a missing themed image falls back to the base art.
+- **Variants change ART ONLY** — never stats, abilities, or economy. Registered themes + display names live in `CardDatabase.ART_THEME_DISPLAY_NAMES`; resolve art via `CardDatabase.get_card_texture(card_id, theme)` and discover availability via `get_available_art_themes(card_id)`.
+- `CardVariantMgr` (autoload) owns the player-state layer: which themes are **unlocked** (per-profile, save-slot serialized) and the **active theme per card**. The deck-builder Shop tab's preview shows a ◀ Theme ▶ scroller to flip the selected card between its unlocked themes. See `docs/ICONS_AND_MINIONS.md` → "Card Art Variants".
+
 ## Directory Conventions
 
 - `types/` = Resource class definitions (.gd scripts that define the schema)

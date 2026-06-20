@@ -188,6 +188,7 @@ func save_game(slot: int) -> bool:
 			"screenshot_path": thumb_path,
 		},
 		"card_collection": CardCollectionMgr.serialize(),
+		"card_variants": CardVariantMgr.serialize(),
 		"deck_mgr": DeckMgr.serialize(),
 		"currency": CurrencyMgr.serialize(),
 		"stats": StatsMgr.serialize(),
@@ -242,6 +243,8 @@ func load_game(slot: int) -> bool:
 
 	if data.has("card_collection"):
 		CardCollectionMgr.deserialize(data["card_collection"])
+	if data.has("card_variants"):
+		CardVariantMgr.deserialize(data["card_variants"])
 	if data.has("deck_mgr"):
 		DeckMgr.deserialize(data["deck_mgr"])
 	elif data.get("card_collection", {}).has("player_decks"):
