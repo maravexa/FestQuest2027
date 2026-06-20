@@ -446,10 +446,17 @@ economy.
   (DEFAULT + unlocked-with-art), `get_active_theme` (self-healing — falls back to DEFAULT if the
   stored theme lost its unlock or art), and `set_active_theme` are the per-card surface; emits
   `active_theme_changed`.
-- **Where it shows.** `CardDetailCreaturePanel` resolves the card's active theme
-  (`_active_art_theme` → `/root/CardVariantMgr`, decoupled so the panel still renders without the
-  autoload) when loading its art, so the shop preview, card editor, and any detail view reflect the
-  chosen variant. The board/hand card slots still render base art (a natural future extension).
+- **Where it shows — `CardDatabase.get_active_card_texture(card_id)`.** This is the single resolution
+  point for "draw the chosen variant": it reads the card's active theme from `/root/CardVariantMgr`
+  (decoupled lookup — falls back to DEFAULT base art when the autoload is absent, so tools/tests and
+  pre-variant output are byte-identical) and returns the themed texture. The **live match board**
+  uses it everywhere a card is drawn — creature slots (`card_slot`), hand cards (`hand_card`), and the
+  spawn flash art (`game_board_controller`) — as do the `CardDetailCreaturePanel` previews (shop, card
+  editor, detail views), so a card's art is consistent across the whole match. Identity squares keep
+  using the deck's profile-picture art (a separate avatar concept). The board reads the active theme
+  at slot-population time; since the shop isn't reachable mid-match there's no need to react to
+  `active_theme_changed` live. **Multiplayer:** the active theme is local-only client cosmetic keyed
+  by card id (never relayed), so each client renders its own player's chosen art.
 - **Shop scroller.** The deck-builder Shop tab's preview adds a ◀ Theme ▶ row (`_theme_row`,
   `_on_theme_cycle` / `_refresh_theme_scroller`) shown only when the selected card has more than one
   selectable theme. Cycling sets the card's active theme via `CardVariantMgr` (persisted) and

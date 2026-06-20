@@ -575,15 +575,6 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 # Populate
 # ---------------------------------------------------------------------------
 
-## The active card-art variant theme for a card, read from CardVariantMgr when present. Decoupled via
-## a /root lookup so the panel keeps rendering in isolation (tests, tools) without the autoload, and
-## returns DEFAULT (base art) when absent — byte-identical to pre-variant output.
-func _active_art_theme(card_id: StringName) -> StringName:
-	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
-	if mgr != null and mgr.has_method("get_active_theme"):
-		return mgr.get_active_theme(card_id)
-	return CardDatabase.DEFAULT_ART_THEME
-
 func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Ensure guild accent is set before styling ability cells (in case apply_guild_style wasn't called first)
 	_current_guild_accent = Constants.GUILD_ALT_COLORS.get(card.definition.faction, _current_guild_accent)
@@ -600,7 +591,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Art — resolve the player's active variant theme for this card (variants change art only, so the
 	# DEFAULT theme returns the original base art unchanged).
-	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id, _active_art_theme(card.definition.id))
+	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
 	if texture != null:
 		_art_rect.texture = texture
 		_art_rect.visible = true

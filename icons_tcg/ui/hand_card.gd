@@ -317,8 +317,8 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_guild_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 
-	# Card art
-	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
+	# Card art — resolves the player's active variant theme (DEFAULT == base art).
+	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
 	if texture:
 		_art_rect.texture = texture
 		_art_rect.visible = true

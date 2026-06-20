@@ -346,6 +346,18 @@ func get_available_art_themes(card_id: StringName) -> Array[StringName]:
 			result.append(theme)
 	return result
 
+## Texture for a card using the player's currently-active variant theme (CardVariantMgr). This is the
+## single resolution point for "show the chosen variant" — used by the live match board (creature
+## slots, hand cards, flash art) and the detail-panel previews so a card's art is consistent
+## everywhere it is drawn. Decoupled via a /root lookup: when CardVariantMgr is absent (isolated
+## tools/tests) it falls back to the DEFAULT base art, byte-identical to pre-variant output.
+func get_active_card_texture(card_id: StringName) -> Texture2D:
+	var theme: StringName = DEFAULT_ART_THEME
+	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
+	if mgr != null and mgr.has_method("get_active_theme"):
+		theme = mgr.get_active_theme(card_id)
+	return get_card_texture(card_id, theme)
+
 ## Preloads all card textures into cache. Blocking variant — used by tests/tools.
 ## At runtime the autoload calls _preload_textures_async() instead so startup
 ## does not stall on ~300 texture loads.
