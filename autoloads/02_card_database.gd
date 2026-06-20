@@ -4,6 +4,24 @@ extends Node
 
 const CARD_ART_BASE_PATH := "res://assets/card_art/"
 const CARD_DIR := "res://shared/data/cards/"
+
+# ---------------------------------------------------------------------------
+# Card-art variant themes
+#
+# A card's art can have optional alternate "variant" images grouped by THEME (e.g. Beach, Halloween).
+# The DEFAULT theme is the base/core art every card already ships with — implicit and never listed
+# here. Each registered theme's images live in a same-named subfolder of the season art dir, mirroring
+# the base filename convention (season prefix stripped):
+#     assets/card_art/s26/halloween/ps_the_muse_hannah.png   (s26_ps_the_muse_hannah, Halloween theme)
+#     assets/card_art/s26/beach/ps_the_muse_hannah.png        (s26_ps_the_muse_hannah, Beach theme)
+# A card "has" a theme only when a matching image exists on disk; a missing themed image falls back to
+# the base art. Variants change ART ONLY — never stats, abilities, or economy. Adding a theme is
+# additive: register it here, drop the art in, and it surfaces in the shop preview's theme scroller.
+const DEFAULT_ART_THEME: StringName = &"default"
+const ART_THEME_DISPLAY_NAMES: Dictionary = {
+	&"beach": "Beach",
+	&"halloween": "Halloween",
+}
 # Injected into the PCK at export time by addons/card_manifest. Keep in sync with
 # manifest_export_plugin.gd (CARD_DIR + MANIFEST_PATH).
 const MANIFEST_PATH := "res://shared/data/cards/card_manifest.json"
@@ -221,7 +239,27 @@ func get_cards_by_creature(tag: StringName) -> Array[CardDefinition]:
 ## Returns a Texture2D for the given card id, using convention-based path lookup.
 ## Searches s25/, s26/, s27/ subfolders in order, then the base folder.
 ## Returns null if no image is found; callers should display a guild-colored fallback.
-func get_card_texture(card_id: StringName) -> Texture2D:
+##
+## `theme` selects an art variant: DEFAULT (the base art, the original behavior) or a registered
+## theme (see ART_THEME_DISPLAY_NAMES). A themed image lives in a same-named subfolder; if the card
+## has no art for that theme, this falls back to the base art so the card always renders.
+func get_card_texture(card_id: StringName, theme: StringName = DEFAULT_ART_THEME) -> Texture2D:
+	# DEFAULT theme keeps the original card_id-keyed cache + ModLoader path byte-for-byte unchanged.
+	if theme == &"" or theme == DEFAULT_ART_THEME:
+		return _get_default_texture(card_id)
+
+	var cache_key: StringName = StringName("%s|%s" % [theme, card_id])
+	if cache_key in _texture_cache:
+		return _texture_cache[cache_key]
+	var themed: Texture2D = _load_theme_texture(card_id, theme)
+	if themed == null:
+		# Themed art missing → fall back to the base art so the card never renders blank.
+		themed = _get_default_texture(card_id)
+	_texture_cache[cache_key] = themed
+	return themed
+
+## Base-art lookup (the DEFAULT theme). Preserves the original cache key (card_id) and ModLoader path.
+func _get_default_texture(card_id: StringName) -> Texture2D:
 	if card_id in _texture_cache:
 		return _texture_cache[card_id]
 
@@ -254,6 +292,71 @@ func get_card_texture(card_id: StringName) -> Texture2D:
 	_texture_cache[card_id] = null
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
 	return null
+
+## Loads the themed variant image for a card, or null when none exists on disk (no fallback, no
+## warning — callers decide how to fall back). Not cached here; get_card_texture owns the cache.
+func _load_theme_texture(card_id: StringName, theme: StringName) -> Texture2D:
+	var path: String = _theme_texture_path(card_id, theme)
+	if path == "":
+		return null
+	return load(path) as Texture2D
+
+## The on-disk res:// path of a card's themed art, or "" when no such image exists. Mirrors the base
+## season-folder search but inserts the theme subfolder (e.g. s26/halloween/<filename>.png).
+func _theme_texture_path(card_id: StringName, theme: StringName) -> String:
+	for season_folder: String in ["s25", "s26", "s27"]:
+		var filename: String = str(card_id).trim_prefix(season_folder + "_")
+		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(theme) + "/" + filename + ".png"
+		if ResourceLoader.exists(path):
+			return path
+	return ""
+
+# ---------------------------------------------------------------------------
+# Card-art variant theme queries
+# ---------------------------------------------------------------------------
+
+## All registered (non-default) art themes, in declaration order.
+func get_registered_art_themes() -> Array[StringName]:
+	var result: Array[StringName] = []
+	for key: StringName in ART_THEME_DISPLAY_NAMES.keys():
+		result.append(key)
+	return result
+
+## Human-readable label for a theme (DEFAULT → "Default"). Falls back to a capitalized id for
+## unregistered themes so a mod-supplied theme still shows a sensible name.
+func get_art_theme_display_name(theme: StringName) -> String:
+	if theme == &"" or theme == DEFAULT_ART_THEME:
+		return "Default"
+	return ART_THEME_DISPLAY_NAMES.get(theme, str(theme).capitalize())
+
+## True if the card has a real image for this theme (DEFAULT is always true). Uses an on-disk
+## existence check, NOT the texture cache, so a base-art fallback is never mistaken for themed art.
+func card_has_theme_art(card_id: StringName, theme: StringName) -> bool:
+	if theme == &"" or theme == DEFAULT_ART_THEME:
+		return true
+	return _theme_texture_path(card_id, theme) != ""
+
+## The art themes that actually exist for this card — DEFAULT first, then every registered theme with
+## a matching image. Drives the shop preview's theme scroller (further filtered by unlock state in
+## CardVariantMgr).
+func get_available_art_themes(card_id: StringName) -> Array[StringName]:
+	var result: Array[StringName] = [DEFAULT_ART_THEME]
+	for theme: StringName in ART_THEME_DISPLAY_NAMES.keys():
+		if card_has_theme_art(card_id, theme):
+			result.append(theme)
+	return result
+
+## Texture for a card using the player's currently-active variant theme (CardVariantMgr). This is the
+## single resolution point for "show the chosen variant" — used by the live match board (creature
+## slots, hand cards, flash art) and the detail-panel previews so a card's art is consistent
+## everywhere it is drawn. Decoupled via a /root lookup: when CardVariantMgr is absent (isolated
+## tools/tests) it falls back to the DEFAULT base art, byte-identical to pre-variant output.
+func get_active_card_texture(card_id: StringName) -> Texture2D:
+	var theme: StringName = DEFAULT_ART_THEME
+	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
+	if mgr != null and mgr.has_method("get_active_theme"):
+		theme = mgr.get_active_theme(card_id)
+	return get_card_texture(card_id, theme)
 
 ## Preloads all card textures into cache. Blocking variant — used by tests/tools.
 ## At runtime the autoload calls _preload_textures_async() instead so startup

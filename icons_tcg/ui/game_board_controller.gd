@@ -471,7 +471,7 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	border.add_theme_stylebox_override("panel", border_style)
 	frame.add_child(border)
 
-	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
+	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
 	if texture != null:
 		var art: TextureRect = TextureRect.new()
 		# Square region framed by the card's authored crop (null == centered identity crop), built by

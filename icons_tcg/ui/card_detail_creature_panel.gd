@@ -589,8 +589,9 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	_card_name_label.text = card.definition.card_name
 	_update_living_type_icon(card)
 
-	# Art
-	var texture: Texture2D = CardDatabase.get_card_texture(card.definition.id)
+	# Art — resolve the player's active variant theme for this card (variants change art only, so the
+	# DEFAULT theme returns the original base art unchanged).
+	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
 	if texture != null:
 		_art_rect.texture = texture
 		_art_rect.visible = true

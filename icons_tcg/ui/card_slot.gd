@@ -409,7 +409,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(_card.definition.faction, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(_card.definition.faction, guild_fill)
 	var guild_dark: Color = Constants.GUILD_COLORS.get(_card.definition.faction, Color(0.08, 0.08, 0.12))
-	var texture: Texture2D = CardDatabase.get_card_texture(_card.definition.id)
+	var texture: Texture2D = CardDatabase.get_active_card_texture(_card.definition.id)
 	_guild_accent = guild_accent
 
 	# Card frame border color = guild accent color
