@@ -769,25 +769,42 @@ func acquire_enemy_unit(faction: int, from_pos: Vector3, radius: float):
 	return best
 
 
-## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival.
+## Free list of spent projectiles, reused so continuous ranged/ship/outpost fire doesn't churn nodes.
+var _projectile_pool: Array[EIProjectile] = []
+
+
+## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival. Reuses a pooled
+## bolt when one is free (mesh + color material are shared statically, so this allocates nothing in
+## the common case).
 func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> void:
-	var p := EIProjectile.new()
-	_content_root.add_child(p)
+	var p: EIProjectile
+	if _projectile_pool.is_empty():
+		p = EIProjectile.new()
+		p.recycler = Callable(self, "_recycle_projectile")
+		_content_root.add_child(p)
+	else:
+		p = _projectile_pool.pop_back()
+		p.visible = true
+		p.set_physics_process(true)
 	p.global_position = from_pos
 	p.setup(target, damage, color)
+
+
+## Return a spent bolt to the pool (called by EIProjectile._expire) instead of freeing it.
+func _recycle_projectile(p: EIProjectile) -> void:
+	if not is_instance_valid(p):
+		return
+	p.visible = false
+	p.set_physics_process(false)
+	_projectile_pool.append(p)
 
 
 ## A brief RED "hit spark" sphere at pos — shown wherever a unit or building takes damage so the
 ## player can see combat actually landing (called from EIUnit/EIBuilding.take_hit). Cheap: one
 ## low-poly unshaded sphere that scales up and fades, then frees itself.
 func spawn_hit_spark(pos: Vector3) -> void:
-	var sph := SphereMesh.new()
-	sph.radius = 0.5
-	sph.height = 1.0
-	sph.radial_segments = 8
-	sph.rings = 4
 	var mi := MeshInstance3D.new()
-	mi.mesh = sph
+	mi.mesh = _hit_spark_mesh()  # shared geometry; only the fading material is per-instance
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 0.22, 0.18, 0.85)
@@ -803,6 +820,21 @@ func spawn_hit_spark(pos: Vector3) -> void:
 	tw.tween_property(mi, "scale", Vector3.ONE * 1.6, 0.25)
 	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.25)
 	tw.tween_callback(mi.queue_free)
+
+
+## Shared hit-spark sphere (radius 0.5, low-poly), built once. The spark's material can't be shared
+## (its alpha is tweened per spark, and the Compatibility renderer doesn't support per-instance
+## GeometryInstance3D.transparency), but the geometry is identical every time.
+static var _spark_mesh: SphereMesh = null
+static func _hit_spark_mesh() -> SphereMesh:
+	if _spark_mesh == null:
+		var sph := SphereMesh.new()
+		sph.radius = 0.5
+		sph.height = 1.0
+		sph.radial_segments = 8
+		sph.rings = 4
+		_spark_mesh = sph
+	return _spark_mesh
 
 
 ## Brief floating world text (resource name on harvest, garrison confirmation, etc.).

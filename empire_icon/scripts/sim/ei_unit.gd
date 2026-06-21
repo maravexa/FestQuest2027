@@ -32,6 +32,12 @@ const BUILD_CONTINUE_RADIUS: float = 18.0
 ## stacking on one point. Tuned gentle so workers spread without violent jitter.
 const SEPARATION_RADIUS: float = 1.1
 const SEPARATION_SPEED: float = 2.4
+## Distance past which a primitive unit sheds its inverted-hull outline (the body stays). The outline
+## is a second MeshInstance3D that doubles a primitive unit's draw calls; dropping it far from the
+## camera roughly halves the cost of a distant crowd, and an edge border fading at this range is
+## imperceptible — unlike body pop-in, which is why the body itself is left visible at all distances
+## (EI has no depth fog to hide a hard cut, the reason scenery culling was also disabled).
+const OUTLINE_CULL_DISTANCE: float = 45.0
 
 # --- identity / stats ---
 var definition: CardDefinition = null
@@ -185,6 +191,12 @@ func _build_visual() -> void:
 	# _build_ship_visual(). Harmless for the symmetric primitives (their 180° flip is invisible).
 	_model.rotation.y += PI
 	add_child(_model)
+	# Cull just the inverted-hull outline of distant primitive units (halves their draw calls far from
+	# the camera); the body stays. No-op for humanoid GLB units, which carry no "Outline".
+	var outline := _model.get_node_or_null("Outline") as GeometryInstance3D
+	if outline != null:
+		outline.visibility_range_end = OUTLINE_CULL_DISTANCE
+		outline.visibility_range_end_margin = 6.0
 	# If the card supplies a real humanoid model (CardDefinition.model_scene), drive its baked clips
 	# with the shared HumanoidAnimator. Primitive models have no AnimationPlayer, so attach() returns
 	# null and every animator hook below is skipped — the current primitive units are unaffected.
