@@ -713,11 +713,9 @@ func _ensure_unit_grid() -> void:
 		if not is_instance_valid(u):
 			continue
 		var cell: Vector2i = _cell_of(u.global_position)
-		var arr: Array = _unit_grid.get(cell, null)
-		if arr == null:
-			arr = []
-			_unit_grid[cell] = arr
-		arr.append(u)
+		if not _unit_grid.has(cell):
+			_unit_grid[cell] = []
+		_unit_grid[cell].append(u)
 
 
 ## Living, non-garrisoned LAND units within `radius` of `pos`, excluding `exclude` — for unit-vs-unit
