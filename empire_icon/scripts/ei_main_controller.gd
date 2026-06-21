@@ -172,7 +172,7 @@ func _labeled_row(text: String, control: Control) -> HBoxContainer:
 
 
 func _make_faction_option() -> OptionButton:
-	_faction_opt = OptionButton.new()
+	_faction_opt = ThemedDropdown.make(&"empire_menu")
 	for guild: int in S25_GUILDS:
 		_faction_opt.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Guild %d" % guild), guild)
 	var saved: int = EmpireIconSaveManager.get_faction()
@@ -182,7 +182,7 @@ func _make_faction_option() -> OptionButton:
 
 
 func _make_map_option() -> OptionButton:
-	_map_opt = OptionButton.new()
+	_map_opt = ThemedDropdown.make(&"empire_menu")
 	var i: int = 0
 	for m: Dictionary in EILibrary.maps():
 		_map_opt.add_item(m.get("display_name", "Map"), i)

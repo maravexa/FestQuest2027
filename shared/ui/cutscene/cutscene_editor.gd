@@ -123,7 +123,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	ctx_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	bar.add_child(ctx_label)
 
-	_cutscene_dropdown = OptionButton.new()
+	_cutscene_dropdown = ThemedDropdown.new()
 	_cutscene_dropdown.custom_minimum_size = Vector2(240, 0)
 	_cutscene_dropdown.item_selected.connect(_on_cutscene_selected)
 	bar.add_child(_cutscene_dropdown)
@@ -662,7 +662,7 @@ func _add_text_edit(label_text: String, value: String, setter: Callable) -> void
 
 func _build_option_control(label_text: String, items: PackedStringArray, selected: int) -> OptionButton:
 	var row := _make_field_row(label_text)
-	var opt := OptionButton.new()
+	var opt := ThemedDropdown.new()
 	for item: String in items:
 		opt.add_item(item)
 	if selected >= 0 and selected < opt.item_count:

@@ -319,6 +319,9 @@ func make_default_theme(context_id: StringName) -> UITheme:
 ## Returns {} for contexts with no rich-styled widgets.
 func default_text_styles(context_id: StringName) -> Dictionary:
 	var out: Dictionary = {}
+	# Every context gets a dropdown style so the shared ThemedDropdown component can theme its button
+	# face + popup list from the active theme (and fall back to this code default until committed).
+	out[&"dropdown"] = _dropdown_default()
 	if TITLE_WORDS.has(context_id):
 		var words: Array = TITLE_WORDS[context_id]
 		for i: int in words.size():
@@ -336,6 +339,22 @@ func default_text_styles(context_id: StringName) -> Dictionary:
 		# The DECK button: exotic-rarity purple text + border, brighter amethyst on hover.
 		out[&"deck_button"] = _branded_default(Color("#631EA3"), Color("#631EA3"), Color("#8E44AD"))
 	return out
+
+
+## The code-default dropdown style (the shared ThemedDropdown look). Mirrors MenuStyle's dark-panel
+## tokens — grey cell fill, faint border, gold hover border — so an unthemed dropdown reads unified.
+func _dropdown_default() -> UITextStyle:
+	var s := UITextStyle.new()
+	s.text_color = Color(1.0, 1.0, 1.0, 1.0)
+	s.outline_color = Color(0.0, 0.0, 0.0, 0.8)
+	s.outline_width = 0
+	s.font_size = 0  # 0 = the component's responsive default
+	s.fill_color = Color(0.15, 0.15, 0.2, 0.95)          # MenuStyle bg_cell
+	s.border_color = Color(0.4, 0.4, 0.5, 0.8)           # border_normal
+	s.border_hover_color = Color(1.0, 0.823, 0.29, 1.0)  # accent gold
+	s.border_width = 1
+	s.corner_radius = 6
+	return s
 
 
 ## Builds a branded-button default UITextStyle (grey fill, coloured border that lifts on hover, an
@@ -476,6 +495,10 @@ func _sync_cyberdeck() -> void:
 func _save_active_selection() -> void:
 	var cfg := ConfigFile.new()
 	for ctx: StringName in _active:
+		# Skip the empty context — a ThemedDropdown with no bound context resolves get_theme(&"") (which
+		# caches an &"" entry here); it isn't a real, selectable context, so keep it out of the prefs.
+		if ctx == &"":
+			continue
 		var theme: UITheme = _active[ctx]
 		if theme != null:
 			cfg.set_value(PREFS_SECTION, String(ctx), String(theme.theme_id))

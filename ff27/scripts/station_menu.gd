@@ -132,7 +132,7 @@ func _build_ui() -> void:
 	herb_label.text = "Herb:"
 	herb_label.add_theme_font_size_override("font_size", 14)
 	_herb_row.add_child(herb_label)
-	_herb_option = OptionButton.new()
+	_herb_option = ThemedDropdown.new()
 	_herb_option.custom_minimum_size = Vector2(220, 0)
 	_herb_option.item_selected.connect(func(_i: int) -> void: _refresh_detail())
 	_herb_row.add_child(_herb_option)

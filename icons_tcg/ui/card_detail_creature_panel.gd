@@ -90,8 +90,11 @@ var _editable_wired: bool = false
 ## The card currently shown — inline editors read the BASE field values from its definition (the visible
 ## stat text is effective cur/max, so we can't parse the edit target out of the label).
 var _current_card: TCGCardInstance = null
-## The active transient inline editor overlay (a LineEdit / TextEdit / OptionButton), or null.
+## The active transient inline editor overlay (a LineEdit / TextEdit / ThemedDropdown), or null.
 var _inline_editor: Control = null
+## Which UIThemeMgr context the inline enum/badge ThemedDropdowns follow (the card editor lives under
+## the Icons TCG menu chrome). Settable so this panel can be reused in editable mode elsewhere.
+var inline_dropdown_context: StringName = &"tcg_menu"
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -105,6 +108,8 @@ func _ready() -> void:
 	add_child(_build_detail_vbox())
 	resized.connect(_scale_fonts)
 	call_deferred("_scale_fonts")
+	# ESC-to-cancel for the inline editor is only needed in editable mode; set_editable() turns it on.
+	set_process_unhandled_key_input(false)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -208,6 +213,8 @@ func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
 ## is reported through edit_committed(path, value) for the card editor to apply to the live definition.
 func set_editable(on: bool) -> void:
 	_editable = on
+	# ESC cancels an open inline editor — only listen while editable so read-only consumers stay inert.
+	set_process_unhandled_key_input(on)
 	# Wire the stable editable elements once (the ability cells re-wire their own meta each populate).
 	if on and not _editable_wired:
 		_editable_wired = true
@@ -310,7 +317,9 @@ func _on_ability_meta_clicked(meta: Variant) -> void:
 	if ability != null:
 		current = ability.ability_name if field == "name" else ability.description
 	var kind: String = "text" if field == "name" else "multiline"
-	_begin_inline_edit(StringName("%s.%s" % [slot, field]), kind, anchor, current, [])
+	# Size the editor to the clicked text line (not the whole cell) so it no longer covers the other
+	# line or the corner attack-type badge.
+	_begin_inline_edit(StringName("%s.%s" % [slot, field]), kind, anchor, current, [], _ability_edit_rect(slot, field, anchor))
 
 ## The attack-type corner badge was clicked → open the melee/ranged/spell badge dropdown for that cell's
 ## active ability (gear/special reuse the ATK cell, so resolve the slot from the card class at click time).
@@ -404,10 +413,11 @@ func _attack_type_options() -> Array:
 
 # ── The transient inline editor overlay ───────────────────────────────────────────────────────────
 
-## Spawns an inline editor (LineEdit / TextEdit / OptionButton) positioned over `anchor`, with a golden
-## border. Any open editor is committed first. Commit reports edit_committed(path, value); the editor is
-## a top_level child so it is excluded from container layout and floats over the card.
-func _begin_inline_edit(path: StringName, kind: String, anchor: Control, current: Variant, options: Array) -> void:
+## Spawns an inline editor (LineEdit / TextEdit / ThemedDropdown) sized to the on-card text it replaces
+## and given a golden edit border. `target_rect` (global) overrides the anchor's rect — used so an
+## ability name/description edits over just its text line, not the whole cell. Any open editor commits
+## first. Commit reports edit_committed(path, value); the editor is a top_level child floating over the card.
+func _begin_inline_edit(path: StringName, kind: String, anchor: Control, current: Variant, options: Array, target_rect: Rect2 = Rect2()) -> void:
 	_close_inline_editor(true)
 	if anchor == null:
 		return
@@ -416,9 +426,16 @@ func _begin_inline_edit(path: StringName, kind: String, anchor: Control, current
 	ed.set_meta("edit_kind", kind)
 	ed.top_level = true
 	add_child(ed)
-	var r: Rect2 = anchor.get_global_rect()
+	# A ThemedDropdown themes its face + popup on _ready (the add_child above); stamp the golden edit
+	# border on top so it still reads as "being edited". Text editors are styled here for the first time.
+	_style_inline_editor(ed)
+	# Match the footprint of the text being edited: an explicit target_rect (an ability line) wins; else
+	# the clicked element's own rect. Floors are small + font-relative so a small target (a stat number)
+	# doesn't balloon over its neighbours the way the old fixed 90×24 minimum did.
+	var r: Rect2 = target_rect if target_rect.size.x > 0.0 else anchor.get_global_rect()
+	var min_h: float = float(_inline_font_size()) + 10.0
 	ed.global_position = r.position
-	ed.size = Vector2(maxf(r.size.x, 90.0), maxf(r.size.y, 24.0))
+	ed.size = Vector2(maxf(r.size.x, 44.0), maxf(r.size.y, min_h))
 	_inline_editor = ed
 	ed.grab_focus()
 	if ed is OptionButton:
@@ -432,11 +449,15 @@ func _make_inline_editor(kind: String, current: Variant, options: Array) -> Cont
 			var te: TextEdit = TextEdit.new()
 			te.text = str(current)
 			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-			_style_inline_editor(te)
 			te.focus_exited.connect(func() -> void: _commit_editor_if_current(te))
 			return te
 		"enum", "badge":
-			var ob: OptionButton = OptionButton.new()
+			# The shared themed dropdown: unified popup styling + enforced icon thumbnails (so the
+			# living-type / attack-type glyphs no longer render at full resolution in the list).
+			var ob: ThemedDropdown = ThemedDropdown.new()
+			ob.theme_context = inline_dropdown_context
+			ob.fit_to_longest_item = false
+			ob.clip_text = true
 			for opt: Dictionary in options:
 				var icon: Texture2D = opt.get("icon", null)
 				if kind == "badge" and icon != null:
@@ -447,22 +468,33 @@ func _make_inline_editor(kind: String, current: Variant, options: Array) -> Cont
 				if ob.get_item_id(i) == int(current):
 					ob.selected = i
 					break
-			_style_inline_editor(ob)
-			ob.item_selected.connect(func(_i: int) -> void: _commit_editor_if_current(ob))
-			ob.get_popup().popup_hide.connect(func() -> void: _commit_editor_if_current(ob))
+			# Commit the EXPLICIT id handed to item_selected (rather than re-reading `selected` on a
+			# later popup_hide). Re-reading raced the popup-hide vs selection-update order, so a pick
+			# could commit the OLD value — the "faction dropdown doesn't update on selection" bug.
+			ob.item_selected.connect(func(idx: int) -> void:
+				if idx >= 0:
+					ob.set_meta("picked_id", ob.get_item_id(idx))
+				_commit_editor_if_current(ob))
+			# Dismissing the list with no pick (click-away / ESC) cancels — deferred so a same-frame
+			# pick runs first (and sets picked_id), making this robust to the signal order.
+			ob.get_popup().popup_hide.connect(func() -> void: _on_inline_popup_hide.call_deferred(ob))
 			return ob
 		_:
 			var le: LineEdit = LineEdit.new()
 			le.text = str(current)
-			_style_inline_editor(le)
 			le.text_submitted.connect(func(_t: String) -> void: _commit_editor_if_current(le))
 			le.focus_exited.connect(func() -> void: _commit_editor_if_current(le))
 			return le
 
+## The inline editor font size, proportional to card height (shared by the styling + the size floor).
+func _inline_font_size() -> int:
+	return maxi(11, int(size.y * 0.03))
+
 ## Golden-bordered, dark, readable styling for the inline editor (applied to every relevant theme slot;
-## extra slots a given control doesn't use are simply ignored).
+## extra slots a given control doesn't use are simply ignored). For a ThemedDropdown this overrides the
+## component's themed face with the golden edit border while leaving its themed popup + icon cap intact.
 func _style_inline_editor(ctrl: Control) -> void:
-	ctrl.add_theme_font_size_override("font_size", maxi(11, int(size.y * 0.03)))
+	ctrl.add_theme_font_size_override("font_size", _inline_font_size())
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = Color(0.06, 0.06, 0.09, 0.98)
 	box.border_color = Color("#FFC23B")  # golden highlight border around the element being edited
@@ -479,6 +511,24 @@ func _commit_editor_if_current(ed: Control) -> void:
 	if ed != _inline_editor:
 		return
 	_close_inline_editor(true)
+
+## Cancels (commit=false) when a dropdown popup closes WITHOUT a pick — i.e. the user dismissed the list
+## (clicked away or pressed ESC). Deferred so a same-frame item_selected (a real pick) has already set
+## picked_id; if it did, this is a no-op. Robust regardless of the popup_hide / item_selected order.
+func _on_inline_popup_hide(ed: Control) -> void:
+	if ed == _inline_editor and is_instance_valid(ed) and not ed.has_meta("picked_id"):
+		_close_inline_editor(false)
+
+## ESC discards the open inline edit. Only processed in editable mode while an editor is open
+## (set_editable toggles the listener). The dropdown popup consumes ESC itself (→ popup_hide → cancel),
+## so this primarily covers the LineEdit / TextEdit editors.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _inline_editor == null:
+		return
+	var key: InputEventKey = event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+		_close_inline_editor(false)
+		get_viewport().set_input_as_handled()
 
 func _close_inline_editor(commit: bool) -> void:
 	if _inline_editor == null or not is_instance_valid(_inline_editor):
@@ -500,7 +550,11 @@ func _emit_editor_value(ed: Control) -> void:
 		"multiline":
 			value = (ed as TextEdit).text
 		"enum", "badge":
-			value = (ed as OptionButton).get_selected_id()
+			# Prefer the explicit id captured on selection; fall back to the live selection otherwise.
+			if ed.has_meta("picked_id"):
+				value = int(ed.get_meta("picked_id"))
+			else:
+				value = (ed as OptionButton).get_selected_id()
 		"int":
 			var t: String = (ed as LineEdit).text.strip_edges()
 			if t.is_valid_int():
@@ -509,6 +563,54 @@ func _emit_editor_value(ed: Control) -> void:
 			value = (ed as LineEdit).text
 	if value != null:
 		edit_committed.emit(path, value)
+
+## The on-card footprint for an ability name/description inline edit: one text line at the clicked
+## position for the NAME (kept clear of the corner attack-type badge), or from the clicked line down to
+## the cell bottom for the multiline DESCRIPTION. Sized to the text rather than the whole cell.
+func _ability_edit_rect(slot: String, field: String, cell: Control) -> Rect2:
+	var cell_rect: Rect2 = cell.get_global_rect()
+	var rtl: RichTextLabel = _cell_text_for_slot(slot)
+	var line_h: float = 16.0
+	if rtl != null:
+		line_h = maxf(float(rtl.get_theme_font_size("normal_font_size")), 12.0)
+	var pad: float = 2.0
+	var click_y: float = get_global_mouse_position().y
+	var width: float = cell_rect.size.x - pad * 2.0
+	var top_lo: float = cell_rect.position.y
+	var top_hi: float = cell_rect.position.y + cell_rect.size.y - line_h
+	if field == "name":
+		# Keep clear of the top-right attack-type badge when it is showing.
+		var icon: TextureRect = _attack_icon_for_slot(slot)
+		if icon != null:
+			var bg: Control = icon.get_parent() as Control
+			if bg != null and bg.visible:
+				width -= bg.size.x + pad
+		var n_top: float = clampf(click_y - line_h * 0.5 - pad, top_lo, maxf(top_hi, top_lo))
+		return Rect2(cell_rect.position.x + pad, n_top, maxf(width, 40.0), line_h + pad * 2.0)
+	# Description: from the clicked line down to the cell bottom so the multiline editor has room.
+	var d_top: float = clampf(click_y - line_h * 0.5 - pad, top_lo, maxf(top_hi, top_lo))
+	var d_bottom: float = cell_rect.position.y + cell_rect.size.y - pad
+	return Rect2(cell_rect.position.x + pad, d_top, maxf(width, 40.0), maxf(d_bottom - d_top, line_h + pad * 2.0))
+
+## The RichTextLabel rendering a slot's ability text (for measuring the clicked line height).
+func _cell_text_for_slot(slot: String) -> RichTextLabel:
+	match slot:
+		"atk", "gear", "special":
+			return _atk_ability_text
+		"def":
+			return _def_ability_text
+		"class":
+			return _class_ability_text
+	return null
+
+## The attack-type corner icon for a slot (so the name editor can avoid overlapping it). Null for class.
+func _attack_icon_for_slot(slot: String) -> TextureRect:
+	match slot:
+		"atk", "gear", "special":
+			return _atk_attack_icon
+		"def":
+			return _def_attack_icon
+	return null
 
 # ---------------------------------------------------------------------------
 # Build
@@ -677,6 +779,8 @@ func _build_detail_vbox() -> VBoxContainer:
 	_season_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_season_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_season_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# clip_text so the label never inflates the square badge past its set size if a token runs long.
+	_season_label.clip_text = true
 	_season_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_season_badge_bg.add_child(_season_label)
 
@@ -905,13 +1009,14 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		_living_type_icon_bg.custom_minimum_size = Vector2(lt_box, lt_box)
 		if _living_type_spacer:
 			_living_type_spacer.custom_minimum_size = Vector2(lt_box, 0.0)
-		# Season chip — a wider grey rectangle (fits "S25") at the same height as the living badge,
-		# with its mirror spacer matched to its width so the centered name reads centered overall.
-		var season_w: float = lt_box * 1.7
+		# Season chip — a SQUARE grey badge (same box as the living badge) so the two read as a matched
+		# pair. The season text (S25 / S26 / S27 / MOD) shrinks to fit the square ratio; its mirror
+		# spacer matches the square width so the centered name reads centered across the whole line.
+		var season_w: float = lt_box
 		if _season_badge_bg:
 			_season_badge_bg.custom_minimum_size = Vector2(season_w, lt_box)
 		if _season_label:
-			_season_label.add_theme_font_size_override("font_size", maxi(8, int(float(name_size) * 0.62)))
+			_season_label.add_theme_font_size_override("font_size", maxi(7, int(float(name_size) * 0.46)))
 		if _season_spacer:
 			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)
 

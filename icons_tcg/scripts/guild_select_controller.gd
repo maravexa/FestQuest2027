@@ -296,7 +296,7 @@ func _build_custom_section(vbox: VBoxContainer, is_player: bool) -> void:
 	custom_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
 	vbox.add_child(custom_lbl)
 
-	var dropdown := OptionButton.new()
+	var dropdown := ThemedDropdown.make(&"tcg_menu")
 	# Span the panel width and use a comfortable fixed height so the dropdown matches the
 	# responsive selection buttons above it instead of sitting small and centered.
 	dropdown.custom_minimum_size = Vector2(0, 40)

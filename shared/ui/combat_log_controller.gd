@@ -125,7 +125,7 @@ func _build_ui() -> void:
 	_preview_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top_bar.add_child(_preview_label)
 
-	_filter_btn = OptionButton.new()
+	_filter_btn = ThemedDropdown.new()
 	_filter_btn.custom_minimum_size = Vector2(120, 0)
 	_filter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for f: String in FILTER_OPTIONS:

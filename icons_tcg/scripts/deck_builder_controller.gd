@@ -376,7 +376,7 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_deck_controls_row.add_child(_deck_name_edit)
 
 	# Saved-deck dropdown: selecting an entry loads that deck into the editor.
-	_saved_decks_dropdown = OptionButton.new()
+	_saved_decks_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_saved_decks_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_saved_decks_dropdown.add_theme_font_size_override("font_size", 14)
 	_saved_decks_dropdown.item_selected.connect(_on_saved_deck_chosen)
@@ -1352,7 +1352,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	_editor_controls_row.add_theme_constant_override("separation", 8)
 
 	# Deck picker: choosing an entry loads that shipped deck's .tres into the editor.
-	_deck_picker = OptionButton.new()
+	_deck_picker = ThemedDropdown.make(&"tcg_menu")
 	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_picker.add_theme_font_size_override("font_size", 14)
 	_deck_picker.item_selected.connect(_on_editor_deck_chosen)
