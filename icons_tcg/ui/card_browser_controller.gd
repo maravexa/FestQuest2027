@@ -161,6 +161,14 @@ func _on_mods_reloaded() -> void:
 		child.queue_free()
 	_initialize_pool()
 
+## Public: rebuild the card pool from the current catalogue. Callers that mutate CardDatabase outside
+## the mod-reload signal (e.g. the Card Editor writing a new core card) use this to refresh the grid.
+## Honours any card-source override. No-op before the pool has first initialised (_ready does that).
+func rebuild_pool() -> void:
+	if not _pool_initialized or _card_grid == null:
+		return
+	_on_mods_reloaded()
+
 ## Restrict the grid to an explicit list of CardDefinitions instead of the full catalogue.
 ## An empty list shows an empty grid (a deck with no cards), NOT the full catalogue — once
 ## set, the override stays in effect. Safe to call before the node enters the tree (the
