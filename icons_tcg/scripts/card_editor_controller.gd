@@ -1164,7 +1164,6 @@ func _refresh_card3d_preview() -> void:
 	_v3d_model_root.add_child(_v3d_model)
 	_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
 
-## Updates the "current object" caption from the card's mapped character / model_scene (or the
 ## Frames the orbit camera on a model's bounds (mirrors the EI faction editor's _frame_model).
 func _frame_card3d_model(aabb: AABB) -> void:
 	var diag: float = maxf(aabb.size.length(), 0.5)
