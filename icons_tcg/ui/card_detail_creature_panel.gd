@@ -67,6 +67,7 @@ var _guild_label: Label = null
 var _subclass_label: Label = null
 var _rarity_label: Label = null
 var _name_panel: PanelContainer = null
+var _footer_panel: PanelContainer = null
 var _aura_section: VBoxContainer = null
 var _aura_text: Label = null
 var _last_scaled_height: float = -1.0
@@ -74,27 +75,29 @@ var _art_container_style: StyleBoxFlat = null
 var _current_guild_accent: Color = Color.GRAY
 var _rarity_panel_style: StyleBoxFlat = null
 ## The two top-half regions kept as members so interactive mode can make them clickable (the rest of
-## the clickable regions — name panel, ability cells — are already members above).
+## the clickable regions — name panel, ability cells, footer — are already members above).
 var _stats_area: VBoxContainer = null
 var _art_container: PanelContainer = null
 ## Interactive (editor) mode: when on, the card regions emit region_clicked on a left click.
 var _interactive_regions: bool = false
 var _interactive_wired: bool = false
+## A golden border drawn over the currently-highlighted region (editor only) so the card shows which
+## area the right-hand settings panel is editing. A single top_level overlay repositioned over the
+## region's rect; hidden when no region is highlighted.
+var _region_highlight: Panel = null
+var _highlighted_region: StringName = &""
 
 ## EDITABLE (card-editor) mode — strictly gated; OFF for every read-only consumer (shop / hover /
-## detail views), so their rendering is byte-for-byte unchanged. When ON, the text/stat/footer/badge
-## elements catch left-clicks and open an inline editor (golden border) right on the card; the ability
-## cells wrap their name/description in clickable BBCode meta so those edit in place too.
+## detail views), so their rendering is byte-for-byte unchanged. When ON, the four base-stat numbers
+## catch left-clicks and open a compact inline editor (a stat-coloured textbox + −/+ buttons) right on
+## the card; everything else is edited via the right-hand panel (see set_interactive / region_clicked).
 var _editable: bool = false
 var _editable_wired: bool = false
-## The card currently shown — inline editors read the BASE field values from its definition (the visible
-## stat text is effective cur/max, so we can't parse the edit target out of the label).
+## The card currently shown — the inline stat editor reads the BASE value from its definition (the
+## visible stat text is effective cur/max, so we can't parse the edit target out of the label).
 var _current_card: TCGCardInstance = null
-## The active transient inline editor overlay (a LineEdit / TextEdit / ThemedDropdown), or null.
+## The active transient inline stat editor overlay (the −/+ textbox HBox), or null.
 var _inline_editor: Control = null
-## Which UIThemeMgr context the inline enum/badge ThemedDropdowns follow (the card editor lives under
-## the Icons TCG menu chrome). Settable so this panel can be reused in editable mode elsewhere.
-var inline_dropdown_context: StringName = &"tcg_menu"
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -106,10 +109,27 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_apply_default_style()
 	add_child(_build_detail_vbox())
+	_build_region_highlight()
 	resized.connect(_scale_fonts)
+	resized.connect(_reposition_region_highlight)
 	call_deferred("_scale_fonts")
 	# ESC-to-cancel for the inline editor is only needed in editable mode; set_editable() turns it on.
 	set_process_unhandled_key_input(false)
+
+## Builds the golden region-highlight overlay (a top_level Panel floating over the card, like the
+## inline editor). Hidden until a region is highlighted via set_highlighted_region().
+func _build_region_highlight() -> void:
+	_region_highlight = Panel.new()
+	_region_highlight.top_level = true
+	_region_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_region_highlight.visible = false
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.0)  # transparent fill — only the border reads
+	style.border_color = Color("#FFC23B")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(5)
+	_region_highlight.add_theme_stylebox_override("panel", style)
+	add_child(_region_highlight)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -120,6 +140,10 @@ func _ready() -> void:
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	_populate_card_detail(card, is_hand_card)
 	_populate_aura_info(card, board_state, is_player)
+	# Cell visibility / sizes can shift with the new card (e.g. GEAR hides DEF/CLASS), so re-fit the
+	# region highlight once the new layout settles.
+	if _region_highlight != null:
+		call_deferred("_reposition_region_highlight")
 
 ## Apply guild-themed background and border to this panel.
 ## Call after update_card() when the card's faction changes.
@@ -194,6 +218,7 @@ func _interactive_region_map() -> Dictionary:
 		&"atk": _atk_ability_cell,
 		&"def": _def_ability_cell,
 		&"class": _class_ability_cell,
+		&"footer": _footer_panel,
 	}
 
 func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
@@ -203,30 +228,51 @@ func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
 		region_clicked.emit(region)
 		accept_event()
 
+## Draws the golden highlight border over `region` (one of the _interactive_region_map keys), or
+## clears it when the region is empty/unknown/hidden. The card editor calls this on a region click so
+## the card shows which area the right-hand panel is editing.
+func set_highlighted_region(region: StringName) -> void:
+	_highlighted_region = region
+	_reposition_region_highlight()
+
+## Repositions the highlight overlay over the currently-highlighted region's on-screen rect, or hides
+## it. Re-run on resize and after each card refresh (region rects shift with layout).
+func _reposition_region_highlight() -> void:
+	if _region_highlight == null:
+		return
+	var ctrl: Control = _interactive_region_map().get(_highlighted_region, null) as Control
+	if ctrl == null or not ctrl.is_visible_in_tree():
+		_region_highlight.visible = false
+		return
+	var r: Rect2 = ctrl.get_global_rect()
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		_region_highlight.visible = false
+		return
+	_region_highlight.global_position = r.position
+	_region_highlight.size = r.size
+	_region_highlight.visible = true
+
 # ---------------------------------------------------------------------------
 # Inline editing on the card face (editor only)
 # ---------------------------------------------------------------------------
 
 ## Turn the card face into a live-edit surface (off by default — read-only consumers never call this).
-## Clicking a text / stat / footer element or a badge opens an inline editor with a golden border right
-## on the card; the ability cells' name/description edit via clickable BBCode meta. Each committed edit
-## is reported through edit_committed(path, value) for the card editor to apply to the live definition.
+## Only the four base-stat numbers are inline-editable on the card (a compact, stat-coloured textbox
+## with −/+ step buttons — see _begin_stat_inline_edit). Everything else (name, abilities, identity,
+## footer) is edited via the right-hand settings panel, reached by clicking the card region
+## (set_interactive / region_clicked), so those elements stay mouse-transparent and pass their clicks
+## down to their region container. Each committed stat edit is reported through edit_committed(path, value).
 func set_editable(on: bool) -> void:
 	_editable = on
 	# ESC cancels an open inline editor — only listen while editable so read-only consumers stay inert.
 	set_process_unhandled_key_input(on)
-	# Wire the stable editable elements once (the ability cells re-wire their own meta each populate).
 	if on and not _editable_wired:
 		_editable_wired = true
 		for path: StringName in _editable_targets():
 			var c: Control = _editable_targets()[path]
 			if c != null:
 				c.gui_input.connect(_on_editable_gui_input.bind(path))
-		if _atk_attack_icon != null and _atk_attack_icon.get_parent() != null:
-			_atk_attack_icon.get_parent().gui_input.connect(_on_attack_badge_gui_input.bind("atk"))
-		if _def_attack_icon != null and _def_attack_icon.get_parent() != null:
-			_def_attack_icon.get_parent().gui_input.connect(_on_attack_badge_gui_input.bind("def"))
-	# Toggle hit-testing + cursor on every editable element (and the ability RTLs, for meta clicks).
+	# Toggle hit-testing + cursor on the four stat numbers; the rest of the card face stays transparent.
 	var filter: int = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 	for path: StringName in _editable_targets():
 		var c: Control = _editable_targets()[path]
@@ -234,32 +280,14 @@ func set_editable(on: bool) -> void:
 			c.mouse_filter = filter
 			if on:
 				c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _class_ability_text]:
-		if rtl != null:
-			rtl.mouse_filter = filter
-	for icon: TextureRect in [_atk_attack_icon, _def_attack_icon]:
-		if icon != null:
-			var bg: Control = icon.get_parent() as Control
-			if bg != null:
-				bg.mouse_filter = filter
-				if on:
-					bg.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-## The stable click-to-edit elements keyed by the edit path. (Ability name/description/attack-type are
-## handled separately — they re-render every populate, so they wire their own meta / badge clicks.)
+## The inline click-to-edit elements keyed by the edit path — the four base-stat numbers only.
 func _editable_targets() -> Dictionary:
 	return {
-		&"card_name": _card_name_label,
 		&"hp": _hp_stat,
 		&"attack": _dmg_stat,
 		&"defense": _shd_stat,
 		&"speed": _spd_stat,
-		&"flavor_text": _flavor_text_label,
-		&"subclass": _subclass_label,
-		&"faction": _guild_label,
-		&"card_class": _type_label,
-		&"season": _season_badge_bg,
-		&"living_type": _living_type_icon_bg,
 	}
 
 func _on_editable_gui_input(event: InputEvent, path: StringName) -> void:
@@ -267,232 +295,139 @@ func _on_editable_gui_input(event: InputEvent, path: StringName) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		# Editing a stat also surfaces the base-stats settings + highlight on the right (the whole top
+		# bar reads as one region), so a stat-number click and a top-bar-background click behave alike.
+		region_clicked.emit(&"stats")
 		_open_edit_for_path(path)
 		accept_event()
 
-## Opens the right inline editor for a stable field, seeded from the live definition (so a stat reads its
-## BASE value, not the effective cur/max shown on the card).
+## Opens the compact, stat-coloured inline editor for one of the four base stats, seeded from the live
+## definition's BASE value (the on-card number is the effective cur/max, so it can't be parsed back).
 func _open_edit_for_path(path: StringName) -> void:
 	if _current_card == null:
 		return
 	var d: CardDefinition = _current_card.definition
 	match path:
-		&"card_name":
-			_begin_inline_edit(path, "text", _card_name_label, d.card_name, [])
 		&"hp":
-			_begin_inline_edit(path, "int", _hp_stat, d.hp, [])
+			_begin_stat_inline_edit(path, _hp_stat, d.hp, Constants.STAT_COLORS.hp)
 		&"attack":
-			_begin_inline_edit(path, "int", _dmg_stat, d.attack, [])
+			_begin_stat_inline_edit(path, _dmg_stat, d.attack, Constants.STAT_COLORS.dmg)
 		&"defense":
-			_begin_inline_edit(path, "int", _shd_stat, d.defense, [])
+			_begin_stat_inline_edit(path, _shd_stat, d.defense, Constants.STAT_COLORS.shd)
 		&"speed":
-			_begin_inline_edit(path, "int", _spd_stat, d.speed, [])
-		&"flavor_text":
-			_begin_inline_edit(path, "multiline", _flavor_text_label, d.flavor_text, [])
-		&"subclass":
-			_begin_inline_edit(path, "text", _subclass_label, d.subclass, [])
-		&"faction":
-			_begin_inline_edit(path, "enum", _guild_label, d.faction, _guild_options())
-		&"card_class":
-			_begin_inline_edit(path, "enum", _type_label, d.card_class, _class_options())
-		&"season":
-			_begin_inline_edit(path, "enum", _season_badge_bg, d.season, _season_options())
-		&"living_type":
-			_begin_inline_edit(path, "badge", _living_type_icon_bg, d.living_type, _living_options())
+			_begin_stat_inline_edit(path, _spd_stat, d.speed, Constants.STAT_COLORS.spd)
 
-## A clickable ability name / description (BBCode meta) was clicked → edit it in place over the cell.
-func _on_ability_meta_clicked(meta: Variant) -> void:
-	if not _editable or _current_card == null:
-		return
-	var parts: PackedStringArray = str(meta).split(".")
-	if parts.size() < 2:
-		return
-	var slot: String = parts[0]
-	var field: String = parts[1]
-	var ability: CardAbility = _ability_for_slot(slot)
-	var anchor: Control = _cell_for_slot(slot)
-	if anchor == null:
-		return
-	var current: String = ""
-	if ability != null:
-		current = ability.ability_name if field == "name" else ability.description
-	var kind: String = "text" if field == "name" else "multiline"
-	# Size the editor to the clicked text line (not the whole cell) so it no longer covers the other
-	# line or the corner attack-type badge.
-	_begin_inline_edit(StringName("%s.%s" % [slot, field]), kind, anchor, current, [], _ability_edit_rect(slot, field, anchor))
+# ── The compact base-stat inline editor ───────────────────────────────────────────────────────────
 
-## The attack-type corner badge was clicked → open the melee/ranged/spell badge dropdown for that cell's
-## active ability (gear/special reuse the ATK cell, so resolve the slot from the card class at click time).
-func _on_attack_badge_gui_input(event: InputEvent, which: String) -> void:
-	if not _editable or _current_card == null:
-		return
-	if not (event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
-			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
-		return
-	accept_event()
-	var slot: String = which
-	if which == "atk":
-		match _current_card.definition.card_class:
-			Constants.CardClass.GEAR:
-				slot = "gear"
-			Constants.CardClass.SPECIAL:
-				slot = "special"
-	var ability: CardAbility = _ability_for_slot(slot)
-	var current: int = ability.attack_type if ability != null else Constants.AttackType.MELEE
-	var anchor: Control = null
-	if which == "atk" and _atk_attack_icon != null:
-		anchor = _atk_attack_icon.get_parent() as Control
-	elif _def_attack_icon != null:
-		anchor = _def_attack_icon.get_parent() as Control
-	if anchor == null:
-		return
-	_begin_inline_edit(StringName("%s.attack_type" % slot), "badge", anchor, current, _attack_type_options())
-
-func _ability_for_slot(slot: String) -> CardAbility:
-	if _current_card == null:
-		return null
-	var d: CardDefinition = _current_card.definition
-	match slot:
-		"atk":
-			return d.attack_ability
-		"def":
-			return d.defense_ability
-		"class":
-			return d.class_ability
-		"gear":
-			return d.get_gear_ability()
-		"special":
-			return d.get_special_ability()
-	return null
-
-func _cell_for_slot(slot: String) -> Control:
-	match slot:
-		"atk", "gear", "special":
-			return _atk_ability_cell
-		"def":
-			return _def_ability_cell
-		"class":
-			return _class_ability_cell
-	return null
-
-# ── Option builders (id + text, plus an icon for badge dropdowns) ──────────────────────────────────
-
-func _guild_options() -> Array:
-	var out: Array = []
-	for g: int in Constants.GuildFaction.values():
-		out.append({"id": g, "text": Constants.GUILD_DISPLAY_NAMES.get(g, "Unknown")})
-	return out
-
-func _class_options() -> Array:
-	return [
-		{"id": Constants.CardClass.MINION, "text": "Minion"},
-		{"id": Constants.CardClass.ICON, "text": "Icon"},
-		{"id": Constants.CardClass.GEAR, "text": "Gear"},
-		{"id": Constants.CardClass.SPECIAL, "text": "Special"},
-	]
-
-func _season_options() -> Array:
-	var out: Array = []
-	for s: int in Constants.Season.values():
-		out.append({"id": s, "text": Constants.Season.keys()[s]})
-	return out
-
-func _living_options() -> Array:
-	return [
-		{"id": Constants.LivingType.LIVING, "text": "Living", "icon": Constants.get_living_type_icon(Constants.LivingType.LIVING)},
-		{"id": Constants.LivingType.UNDEAD, "text": "Undead", "icon": Constants.get_living_type_icon(Constants.LivingType.UNDEAD)},
-		{"id": Constants.LivingType.MECH, "text": "Mech", "icon": Constants.get_living_type_icon(Constants.LivingType.MECH)},
-	]
-
-func _attack_type_options() -> Array:
-	return [
-		{"id": Constants.AttackType.MELEE, "text": "Melee", "icon": Constants.get_attack_type_icon(Constants.AttackType.MELEE)},
-		{"id": Constants.AttackType.RANGED, "text": "Ranged", "icon": Constants.get_attack_type_icon(Constants.AttackType.RANGED)},
-		{"id": Constants.AttackType.SPELL, "text": "Spell", "icon": Constants.get_attack_type_icon(Constants.AttackType.SPELL)},
-	]
-
-# ── The transient inline editor overlay ───────────────────────────────────────────────────────────
-
-## Spawns an inline editor (LineEdit / TextEdit / ThemedDropdown) sized to the on-card text it replaces
-## and given a golden edit border. `target_rect` (global) overrides the anchor's rect — used so an
-## ability name/description edits over just its text line, not the whole cell. Any open editor commits
-## first. Commit reports edit_committed(path, value); the editor is a top_level child floating over the card.
-func _begin_inline_edit(path: StringName, kind: String, anchor: Control, current: Variant, options: Array, target_rect: Rect2 = Rect2()) -> void:
+## Spawns the compact stat editor centred over the clicked stat number: a 3-character-wide textbox
+## flanked by −/+ step buttons, all painted in the stat's colour (HP green, DMG red, SHD blue, SPD
+## purple) — so a stat keeps its identity while editing instead of turning white. The buttons step the
+## value by ±1; typing or stepping commits live through edit_committed(path, value). The editor floats
+## as a top_level child over the card; any previously open editor commits first.
+func _begin_stat_inline_edit(path: StringName, anchor: Control, current: Variant, accent: Color) -> void:
 	_close_inline_editor(true)
 	if anchor == null:
 		return
-	var ed: Control = _make_inline_editor(kind, current, options)
-	ed.set_meta("edit_path", path)
-	ed.set_meta("edit_kind", kind)
-	ed.top_level = true
-	add_child(ed)
-	# A ThemedDropdown themes its face + popup on _ready (the add_child above); stamp the golden edit
-	# border on top so it still reads as "being edited". Text editors are styled here for the first time.
-	_style_inline_editor(ed)
-	# Match the footprint of the text being edited: an explicit target_rect (an ability line) wins; else
-	# the clicked element's own rect. Floors are small + font-relative so a small target (a stat number)
-	# doesn't balloon over its neighbours the way the old fixed 90×24 minimum did.
-	var r: Rect2 = target_rect if target_rect.size.x > 0.0 else anchor.get_global_rect()
-	var min_h: float = float(_inline_font_size()) + 10.0
-	ed.global_position = r.position
-	ed.size = Vector2(maxf(r.size.x, 44.0), maxf(r.size.y, min_h))
-	_inline_editor = ed
-	ed.grab_focus()
-	if ed is OptionButton:
-		(ed as OptionButton).show_popup()
-	elif ed is LineEdit:
-		(ed as LineEdit).select_all()
+	var fs: int = _inline_font_size()
+	var le_w: float = maxf(float(fs) * 1.9, 26.0)   # ~three digits wide
+	var btn_w: float = maxf(float(fs) * 1.1, 16.0)
 
-func _make_inline_editor(kind: String, current: Variant, options: Array) -> Control:
-	match kind:
-		"multiline":
-			var te: TextEdit = TextEdit.new()
-			te.text = str(current)
-			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-			te.focus_exited.connect(func() -> void: _commit_editor_if_current(te))
-			return te
-		"enum", "badge":
-			# The shared themed dropdown: unified popup styling + enforced icon thumbnails (so the
-			# living-type / attack-type glyphs no longer render at full resolution in the list).
-			var ob: ThemedDropdown = ThemedDropdown.new()
-			ob.theme_context = inline_dropdown_context
-			ob.fit_to_longest_item = false
-			ob.clip_text = true
-			for opt: Dictionary in options:
-				var icon: Texture2D = opt.get("icon", null)
-				if kind == "badge" and icon != null:
-					ob.add_icon_item(icon, str(opt["text"]), int(opt["id"]))
-				else:
-					ob.add_item(str(opt["text"]), int(opt["id"]))
-			for i: int in ob.item_count:
-				if ob.get_item_id(i) == int(current):
-					ob.selected = i
-					break
-			# Commit the EXPLICIT id handed to item_selected (rather than re-reading `selected` on a
-			# later popup_hide). Re-reading raced the popup-hide vs selection-update order, so a pick
-			# could commit the OLD value — the "faction dropdown doesn't update on selection" bug.
-			ob.item_selected.connect(func(idx: int) -> void:
-				if idx >= 0:
-					ob.set_meta("picked_id", ob.get_item_id(idx))
-				_commit_editor_if_current(ob))
-			# Dismissing the list with no pick (click-away / ESC) cancels — deferred so a same-frame
-			# pick runs first (and sets picked_id), making this robust to the signal order.
-			ob.get_popup().popup_hide.connect(func() -> void: _on_inline_popup_hide.call_deferred(ob))
-			return ob
-		_:
-			var le: LineEdit = LineEdit.new()
-			le.text = str(current)
-			le.text_submitted.connect(func(_t: String) -> void: _commit_editor_if_current(le))
-			le.focus_exited.connect(func() -> void: _commit_editor_if_current(le))
-			return le
+	var box: HBoxContainer = HBoxContainer.new()
+	box.top_level = true
+	box.mouse_filter = Control.MOUSE_FILTER_STOP    # catch clicks so they don't fall through to the card
+	box.add_theme_constant_override("separation", 2)
+	box.set_meta("edit_path", path)
+	box.set_meta("edit_kind", "stat")
+
+	var minus: Button = _make_stat_step_button("-", accent, fs)
+	var le: LineEdit = LineEdit.new()
+	le.text = str(int(current))
+	le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	le.size_flags_vertical = Control.SIZE_FILL
+	le.custom_minimum_size = Vector2(le_w, 0.0)
+	_style_inline_editor(le)
+	le.add_theme_color_override("font_color", accent)  # keep the stat colour while editing (not white)
+	var plus: Button = _make_stat_step_button("+", accent, fs)
+
+	box.add_child(minus)
+	box.add_child(le)
+	box.add_child(plus)
+	box.set_meta("line_edit", le)
+	add_child(box)
+
+	# Size to its content and centre on the stat number it replaces.
+	var r: Rect2 = anchor.get_global_rect()
+	var total_w: float = btn_w * 2.0 + le_w + 2.0 * 2.0
+	var total_h: float = maxf(r.size.y, float(fs) + 10.0)
+	box.size = Vector2(total_w, total_h)
+	box.global_position = Vector2(
+		r.position.x + (r.size.x - total_w) * 0.5,
+		r.position.y + (r.size.y - total_h) * 0.5)
+	minus.custom_minimum_size = Vector2(btn_w, total_h)
+	plus.custom_minimum_size = Vector2(btn_w, total_h)
+
+	_inline_editor = box
+
+	le.text_submitted.connect(func(_t: String) -> void: _commit_editor_if_current(box))
+	# Close (commit) only when focus leaves the WHOLE editor — clicking a step button keeps it open.
+	for c: Control in [minus, le, plus]:
+		c.focus_exited.connect(func() -> void: _maybe_close_stat_editor.call_deferred(box))
+	minus.pressed.connect(func() -> void: _step_stat(box, le, -1))
+	plus.pressed.connect(func() -> void: _step_stat(box, le, 1))
+
+	le.grab_focus()
+	le.select_all()
+
+## A −/+ step button painted in the stat colour, on the same golden-bordered dark chrome as the textbox.
+func _make_stat_step_button(glyph: String, accent: Color, fs: int) -> Button:
+	var b: Button = Button.new()
+	b.text = glyph
+	b.focus_mode = Control.FOCUS_CLICK
+	b.add_theme_font_size_override("font_size", maxi(11, fs))
+	for col: String in ["font_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(col, accent)
+	b.add_theme_color_override("font_hover_color", accent.lightened(0.3))
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.06, 0.09, 0.98)
+	style.border_color = Color("#FFC23B")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(3)
+	for slot_name: String in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(slot_name, style)
+	return b
+
+## Steps the stat in the textbox by `delta` (clamped to 0–99) and commits it live.
+func _step_stat(box: HBoxContainer, le: LineEdit, delta: int) -> void:
+	var v: int = int(le.text) if le.text.strip_edges().is_valid_int() else 0
+	v = clampi(v + delta, 0, 99)
+	le.text = str(v)
+	le.caret_column = le.text.length()
+	var path: StringName = box.get_meta("edit_path", &"")
+	if path != &"":
+		edit_committed.emit(path, v)
+
+## Deferred focus-out check: keeps the stat editor open while focus is still on one of its own controls
+## (so clicking − or + doesn't tear it down), and commits + closes once focus leaves it entirely.
+func _maybe_close_stat_editor(box: Control) -> void:
+	if box != _inline_editor or not is_instance_valid(box):
+		return
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner != null and (focus_owner == box or box.is_ancestor_of(focus_owner)):
+		return
+	_close_inline_editor(true)
+
+## Cancels any open inline editor without committing — called by the card editor before loading a
+## different card so a stale editor can't write the old value onto the freshly loaded one.
+func cancel_inline_edit() -> void:
+	_close_inline_editor(false)
 
 ## The inline editor font size, proportional to card height (shared by the styling + the size floor).
 func _inline_font_size() -> int:
 	return maxi(11, int(size.y * 0.03))
 
-## Golden-bordered, dark, readable styling for the inline editor (applied to every relevant theme slot;
-## extra slots a given control doesn't use are simply ignored). For a ThemedDropdown this overrides the
-## component's themed face with the golden edit border while leaving its themed popup + icon cap intact.
+## Golden-bordered, dark styling for the inline stat textbox (the caller overrides font_color so the
+## stat keeps its own colour). Applied to every relevant theme slot; unused slots are simply ignored.
 func _style_inline_editor(ctrl: Control) -> void:
 	ctrl.add_theme_font_size_override("font_size", _inline_font_size())
 	var box: StyleBoxFlat = StyleBoxFlat.new()
@@ -512,16 +447,8 @@ func _commit_editor_if_current(ed: Control) -> void:
 		return
 	_close_inline_editor(true)
 
-## Cancels (commit=false) when a dropdown popup closes WITHOUT a pick — i.e. the user dismissed the list
-## (clicked away or pressed ESC). Deferred so a same-frame item_selected (a real pick) has already set
-## picked_id; if it did, this is a no-op. Robust regardless of the popup_hide / item_selected order.
-func _on_inline_popup_hide(ed: Control) -> void:
-	if ed == _inline_editor and is_instance_valid(ed) and not ed.has_meta("picked_id"):
-		_close_inline_editor(false)
-
-## ESC discards the open inline edit. Only processed in editable mode while an editor is open
-## (set_editable toggles the listener). The dropdown popup consumes ESC itself (→ popup_hide → cancel),
-## so this primarily covers the LineEdit / TextEdit editors.
+## ESC discards the open inline stat edit. Only processed in editable mode while an editor is open
+## (set_editable toggles the listener).
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _inline_editor == null:
 		return
@@ -540,77 +467,17 @@ func _close_inline_editor(commit: bool) -> void:
 		_emit_editor_value(ed)
 	ed.queue_free()
 
+## Reads the committed value off the open stat editor (its textbox child) and emits it, clamped to 0–99.
 func _emit_editor_value(ed: Control) -> void:
 	var path: StringName = ed.get_meta("edit_path", &"")
-	var kind: String = str(ed.get_meta("edit_kind", "text"))
 	if path == &"":
 		return
-	var value: Variant = null
-	match kind:
-		"multiline":
-			value = (ed as TextEdit).text
-		"enum", "badge":
-			# Prefer the explicit id captured on selection; fall back to the live selection otherwise.
-			if ed.has_meta("picked_id"):
-				value = int(ed.get_meta("picked_id"))
-			else:
-				value = (ed as OptionButton).get_selected_id()
-		"int":
-			var t: String = (ed as LineEdit).text.strip_edges()
-			if t.is_valid_int():
-				value = int(t)
-		_:
-			value = (ed as LineEdit).text
-	if value != null:
-		edit_committed.emit(path, value)
-
-## The on-card footprint for an ability name/description inline edit: one text line at the clicked
-## position for the NAME (kept clear of the corner attack-type badge), or from the clicked line down to
-## the cell bottom for the multiline DESCRIPTION. Sized to the text rather than the whole cell.
-func _ability_edit_rect(slot: String, field: String, cell: Control) -> Rect2:
-	var cell_rect: Rect2 = cell.get_global_rect()
-	var rtl: RichTextLabel = _cell_text_for_slot(slot)
-	var line_h: float = 16.0
-	if rtl != null:
-		line_h = maxf(float(rtl.get_theme_font_size("normal_font_size")), 12.0)
-	var pad: float = 2.0
-	var click_y: float = get_global_mouse_position().y
-	var width: float = cell_rect.size.x - pad * 2.0
-	var top_lo: float = cell_rect.position.y
-	var top_hi: float = cell_rect.position.y + cell_rect.size.y - line_h
-	if field == "name":
-		# Keep clear of the top-right attack-type badge when it is showing.
-		var icon: TextureRect = _attack_icon_for_slot(slot)
-		if icon != null:
-			var bg: Control = icon.get_parent() as Control
-			if bg != null and bg.visible:
-				width -= bg.size.x + pad
-		var n_top: float = clampf(click_y - line_h * 0.5 - pad, top_lo, maxf(top_hi, top_lo))
-		return Rect2(cell_rect.position.x + pad, n_top, maxf(width, 40.0), line_h + pad * 2.0)
-	# Description: from the clicked line down to the cell bottom so the multiline editor has room.
-	var d_top: float = clampf(click_y - line_h * 0.5 - pad, top_lo, maxf(top_hi, top_lo))
-	var d_bottom: float = cell_rect.position.y + cell_rect.size.y - pad
-	return Rect2(cell_rect.position.x + pad, d_top, maxf(width, 40.0), maxf(d_bottom - d_top, line_h + pad * 2.0))
-
-## The RichTextLabel rendering a slot's ability text (for measuring the clicked line height).
-func _cell_text_for_slot(slot: String) -> RichTextLabel:
-	match slot:
-		"atk", "gear", "special":
-			return _atk_ability_text
-		"def":
-			return _def_ability_text
-		"class":
-			return _class_ability_text
-	return null
-
-## The attack-type corner icon for a slot (so the name editor can avoid overlapping it). Null for class.
-func _attack_icon_for_slot(slot: String) -> TextureRect:
-	match slot:
-		"atk", "gear", "special":
-			return _atk_attack_icon
-		"def":
-			return _def_attack_icon
-	return null
+	var le: LineEdit = ed.get_meta("line_edit", null) as LineEdit
+	if le == null:
+		return
+	var t: String = le.text.strip_edges()
+	if t.is_valid_int():
+		edit_committed.emit(path, clampi(int(t), 0, 99))
 
 # ---------------------------------------------------------------------------
 # Build
@@ -932,6 +799,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_rarity_panel_style.content_margin_left = 4
 	_rarity_panel_style.content_margin_right = 4
 	rarity_wrapper.add_theme_stylebox_override("panel", _rarity_panel_style)
+	_footer_panel = rarity_wrapper
 	bottom_half.add_child(rarity_wrapper)
 
 	# Three equal-width columns keep the card type centered while flanking it with the
@@ -1266,11 +1134,9 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rtl.add_theme_font_size_override("normal_font_size", 11)
+	# Mouse-transparent so clicks fall through to the ability cell (its region opens the right-hand
+	# ability settings); ability fields are edited there, not inline on the card.
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Editable mode wraps the ability name/description in [url=…] meta so they catch clicks; the meta
-	# never renders underlined, and no urls are emitted in read-only mode (so the look is unchanged).
-	rtl.meta_underlined = false
-	rtl.meta_clicked.connect(_on_ability_meta_clicked)
 	return rtl
 
 ## Show or hide the ATK/DEF ability cell.
@@ -1311,7 +1177,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	var lines: String
 	if editable_slot:
 		var name_shown: String = ability.ability_name if ability.ability_name != "" else "(name)"
-		lines = "[b]%s[/b]: [url=%s.name]%s[/url]\n" % [label_prefix, slot, name_shown]
+		lines = "[b]%s[/b]: %s\n" % [label_prefix, name_shown]
 	elif ability.ability_name != "":
 		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
 	else:
@@ -1327,7 +1193,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 		lines += " [%d%%]" % ability.elemental_chance
 	if editable_slot:
 		var desc_shown: String = ability.description if ability.description != "" else "(add description…)"
-		lines += "\n[url=%s.description]%s[/url]" % [slot, desc_shown]
+		lines += "\n%s" % desc_shown
 	elif ability.description != "" and ability.description != ability.ability_name:
 		lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines
@@ -1388,7 +1254,7 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		lines += "%s\n" % elem_line
 	if editable_slot:
 		var gear_desc: String = ability.description if (ability != null and ability.description != "") else "(add description…)"
-		lines += "[url=%s.description]%s[/url]" % [slot, gear_desc]
+		lines += gear_desc
 	elif ability != null and ability.description != "":
 		lines += ability.description
 	text_label.bbcode_text = lines.strip_edges()
@@ -1426,9 +1292,9 @@ func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, 
 	var lines: String
 	if editable_slot:
 		var cname: String = ability.ability_name if ability.ability_name != "" else "(name)"
-		lines = "[b]CLASS[/b]: [url=%s.name]%s[/url]" % [slot, cname]
+		lines = "[b]CLASS[/b]: %s" % cname
 		var cdesc: String = ability.description if ability.description != "" else "(add description…)"
-		lines += "\n[url=%s.description]%s[/url]" % [slot, cdesc]
+		lines += "\n%s" % cdesc
 	else:
 		lines = "[b]CLASS[/b]: %s" % ability.ability_name
 		if ability.description != "":

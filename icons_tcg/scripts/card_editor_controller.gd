@@ -30,9 +30,14 @@ const TOP_BAR_CLEARANCE: float = 150.0
 var _preview_definition: CardDefinition
 var _preview_instance: TCGCardInstance
 
-# -- Right-panel top bar (Load card + Assets/Settings switch) --
-var _load_card_btn: MenuButton        # green "Load card" — opens the card-picker popup
-var _card_menu: PopupMenu             # the card picker, hosted by _load_card_btn
+# -- Right-panel top bar (Load card) --
+var _load_card_btn: Button            # green "Load card" — opens the card-grid picker popup
+
+# -- Load-card picker popup (a filtered card grid like the shop / deck builder) --
+const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
+var _card_picker_overlay: Control = null          # full-screen dim + centered popup panel
+var _card_picker_panel: PanelContainer = null     # the centered framed popup (sized on open)
+var _card_picker_browser: CardBrowserController = null
 
 # -- Right-panel bottom action bar (the former top-bar actions) --
 var _save_core_btn: Button
@@ -55,21 +60,24 @@ var _box_3d: PanelContainer             # clickable "3D" box hosting the turntab
 var _asset_grid: AssetPickerGrid        # the shared asset-loader grid (card art in 2D, GLBs in 3D)
 var _asset_mode: int = 0                # 0 = 2D (card art), 1 = 3D (models)
 
-# -- The live edit container's panels (one visible at a time, switched by the top-bar buttons) --
-## The card FACE is now the primary edit surface — name, stats, abilities (name/description),
-## faction/type/subclass, season, living type, and the attack-range badge all edit inline on the card
-## (CardDetailCreaturePanel.set_editable). The right panel holds what isn't on the card face:
-##   ASSETS   — the static 2D/3D selector: row 1 = [2D crop framing | 3D object preview], row 2 = a
-##              shared asset grid that loads card-art images (2D) or 3D-model thumbnails (3D) depending
-##              on which box is selected.
-##   SETTINGS — the full form (identity + stats + abilities + class + flavor); later phases trim this to
-##              the non-face "advanced" fields (element, modifiers, keyword, resistances, rarity, …).
-enum EditMode { ASSETS, SETTINGS }
+# -- The live edit container's panels (one visible at a time, swapped by clicking a card region) --
+## The right "dynamic" panel shows the settings for whatever region was clicked on the card preview
+## (CardDetailCreaturePanel.region_clicked → _on_preview_region_clicked), and the clicked region is
+## highlighted on the card:
+##   STATS    — base stats (HP / DMG / SHD / SPD spinners).            ← top stats bar
+##   ASSETS   — the 2D/3D selector: [2D crop framing | 3D object] + a shared asset grid.  ← card art
+##   IDENTITY — card name + identity (guild/type/rarity/living/season/subclass/tag) + keywords.
+##              ← name row beneath the art, and the type/guild footer bar
+##   ABILITY_ATK / ABILITY_DEF — one stance editor each.              ← the ATK / DEF cells
+##   CLASS    — the class-ability editor + flavor text.                ← the CLASS cell
+## Base stats are ALSO edited inline on the card's top bar (compact stat-coloured textboxes + −/+).
+enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, CLASS }
 var _edit_mode: int = EditMode.ASSETS
-var _mode_settings: ScrollContainer
-# Top-bar panel-switch buttons.
-var _assets_btn: Button
-var _settings_btn: Button
+var _mode_stats: ScrollContainer
+var _mode_identity: ScrollContainer
+var _mode_atk: ScrollContainer
+var _mode_def: ScrollContainer
+var _mode_class: ScrollContainer
 
 ## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
 ## pinned at the bottom so it matches the other card-tooling screens.
@@ -133,11 +141,6 @@ var preselect_card_id: StringName = &""
 ## than standalone: it drops its own ProfileBar top bar and the EditorNavBar bottom bar (the host owns
 ## the chrome) and clears the top margin those needed. Set before add_child() so _ready() sees it.
 var embedded: bool = false
-
-## Entries backing the card picker, parallel to its popup items. The placeholder and the per-group
-## separators carry {"kind": "none"}; selectable entries carry either {"kind": "core", "id": …} for
-## a shipped card or {"kind": "mod", "data": …} for a custom card loaded from cards.json.
-var _picker_entries: Array[Dictionary] = []
 
 # -- Focus editor (authored crop) nodes --
 ## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the crop box drawn
@@ -208,16 +211,18 @@ func _ready() -> void:
 	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
 	_reload_button.pressed.connect(_on_reload_pressed)
 	_clear_button.pressed.connect(_on_clear_pressed)
-	_card_menu.index_pressed.connect(_on_card_chosen)
+	_load_card_btn.pressed.connect(_on_load_card_pressed)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
 	_build_edit_modes()
 	_setup_previews()
-	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
-	_show_edit_mode(EditMode.ASSETS)  # right panel lands on the 2D/3D selector; the card edits inline
+	# The right "dynamic" panel lands on the 2D/3D selector; clicking a card region swaps it. Highlight
+	# the matching region once the card has been laid out (deferred so its rect is valid).
+	_show_edit_mode(EditMode.ASSETS)
+	_card_preview.set_highlighted_region.call_deferred(&"art")
 	# Size the form text to the edit container's first laid-out width (resized keeps it proportional).
 	_apply_responsive_fonts.call_deferred()
 	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
@@ -264,43 +269,22 @@ func _build_layout() -> void:
 		profile_bar.shop_navigation_enabled = false
 		add_child(profile_bar)
 
-## Right-panel TOP bar: the green "Load card" button (its popup IS the card picker) and the small
-## "Card3D" button (switches the live edit container to the 3D-object editor). The card name moved
-## into the IDENTITY edit panel — it is part of the "card identity settings" surfaced by clicking the
-## card name / stats on the preview.
+## Right-panel TOP bar: just the green "Load card" button, which opens the card-grid picker popup
+## (a filtered grid like the shop / deck builder). The right panel's contents are no longer switched
+## from here — clicking a region on the card preview swaps which settings show.
 func _setup_editor_top_bar(parent: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 8)
 
-	# Load card — a MenuButton whose popup is the card picker. Its label stays a fixed green
-	# "Load card" (it never reflects a selection), so it always reads as the load action.
-	_load_card_btn = MenuButton.new()
+	_load_card_btn = Button.new()
 	_load_card_btn.text = "Load card"
-	_load_card_btn.flat = false
 	MenuStyle.style_menu_button(_load_card_btn, 16, 0, 40)
 	# style_menu_button sets SHRINK_CENTER + min size; set EXPAND_FILL after so the button fills the row.
 	_load_card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_load_card_btn.add_theme_color_override(state, Color("#3FBF3F"))
-	_card_menu = _load_card_btn.get_popup()
 	row.add_child(_load_card_btn)
-
-	# Panel switcher: the right panel holds what isn't edited on the card face — the 2D/3D Assets
-	# selector and the Settings form. The card itself is edited inline.
-	_assets_btn = Button.new()
-	_assets_btn.text = "Assets (2D / 3D)"
-	_assets_btn.tooltip_text = "Pick the card's 2D art and 3D object."
-	MenuStyle.style_menu_button(_assets_btn, 15, 0, 40)
-	_assets_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.ASSETS))
-	row.add_child(_assets_btn)
-
-	_settings_btn = Button.new()
-	_settings_btn.text = "Settings"
-	_settings_btn.tooltip_text = "Card settings that aren't edited directly on the card face."
-	MenuStyle.style_menu_button(_settings_btn, 15, 0, 40)
-	_settings_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.SETTINGS))
-	row.add_child(_settings_btn)
 
 	parent.add_child(row)
 
@@ -875,23 +859,19 @@ func _setup_previews() -> void:
 	# through edit_committed for us to apply to the live definition.
 	_card_preview = CardDetailCreaturePanel.new()
 	_preview_host.add_child(_card_preview)
+	# Inline base-stat editing on the card's top bar (compact stat-coloured textboxes + −/+ buttons).
 	_card_preview.set_editable(true)
 	_card_preview.edit_committed.connect(_on_inline_edit_committed)
+	# The "dynamic" right panel: clicking a card region opens that region's settings + highlights it.
+	_card_preview.set_interactive(true)
+	_card_preview.region_clicked.connect(_on_preview_region_clicked)
 
-## Applies an inline edit committed on the card face. Each path drives the matching form widget (still
-## the source of truth for the load / apply / save pipeline) and then re-syncs the whole definition and
-## refreshes, so the inline edit and the right-panel form stay in lockstep. Ability sub-fields
-## ("atk.name", "def.attack_type", …) route through _apply_inline_ability_field.
+## Applies a base-stat edit committed inline on the card's top bar — the only fields edited on the card
+## face. Each drives its form spinner (still the source of truth for the load / apply / save pipeline),
+## then re-syncs the whole definition and refreshes so the inline edit and the right-panel form stay in
+## lockstep. Everything else (name, identity, abilities, class) is edited in the right "dynamic" panel.
 func _on_inline_edit_committed(path: StringName, value: Variant) -> void:
-	var p: String = str(path)
-	if "." in p:
-		_apply_inline_ability_field(p, value)
-		_apply_all_fields()
-		_refresh_all_previews()
-		return
-	match p:
-		"card_name":
-			_name_input.text = str(value)
+	match str(path):
 		"hp":
 			_hp_spin.spin.value = int(value)
 		"attack":
@@ -900,75 +880,28 @@ func _on_inline_edit_committed(path: StringName, value: Variant) -> void:
 			_shd_spin.spin.value = int(value)
 		"speed":
 			_spd_spin.spin.value = int(value)
-		"flavor_text":
-			_flavor_input.text = str(value)
-		"subclass":
-			_subclass_input.text = str(value)
-		"faction":
-			_select_dropdown_by_id(_guild_dropdown, int(value))
-		"card_class":
-			_select_dropdown_by_id(_type_dropdown, int(value))
-		"season":
-			_select_dropdown_by_id(_season_dropdown, int(value))
-		"living_type":
-			_select_dropdown_by_id(_living_dropdown, int(value))
 	_apply_all_fields()
 	_refresh_all_previews()
 
-## Routes an inline ability edit ("<slot>.<field>") to the right widgets. atk/def/class use the existing
-## form widget dicts (so _apply_all_fields picks them up); gear/special have no widgets yet, so they
-## mutate the definition's gear_ability / special_ability directly (full editor + save support: later phase).
-func _apply_inline_ability_field(p: String, value: Variant) -> void:
-	var parts: PackedStringArray = p.split(".")
-	if parts.size() < 2:
-		return
-	var slot: String = parts[0]
-	var field: String = parts[1]
-	var data: Dictionary = _ability_data_for_slot(slot)
-	if data.is_empty():
-		_apply_inline_gear_special(slot, field, value)
-		return
-	match field:
-		"name":
-			data.ability_name_input.text = str(value)
-		"description":
-			data.description_input.text = str(value)
-		"attack_type":
-			_select_dropdown_by_id(data.atk_type, int(value))
-
-## The form widget dict backing a creature ability slot, or {} for gear/special (no widgets yet).
-func _ability_data_for_slot(slot: String) -> Dictionary:
-	match slot:
+## Swaps the right "dynamic" panel to the settings for the clicked card region and highlights that
+## region on the preview. The name row and the type/guild footer both open the IDENTITY settings.
+func _on_preview_region_clicked(region: StringName) -> void:
+	match str(region):
+		"stats":
+			_show_edit_mode(EditMode.STATS)
+		"art":
+			_show_edit_mode(EditMode.ASSETS)
 		"atk":
-			return _atk_data
+			_show_edit_mode(EditMode.ABILITY_ATK)
 		"def":
-			return _def_data
+			_show_edit_mode(EditMode.ABILITY_DEF)
 		"class":
-			return _class_data
-	return {}
-
-## Inline edit of a GEAR / SPECIAL card's ability (no form widgets for these yet) — mutate the live
-## definition's gear_ability / special_ability directly so the preview updates. Save round-trip lands
-## in a later phase along with the Advanced editor for these fields.
-func _apply_inline_gear_special(slot: String, field: String, value: Variant) -> void:
-	var ability: CardAbility = null
-	if slot == "gear":
-		if _preview_definition.gear_ability == null:
-			_preview_definition.gear_ability = CardAbility.new()
-		ability = _preview_definition.gear_ability
-	elif slot == "special":
-		if _preview_definition.special_ability == null:
-			_preview_definition.special_ability = CardAbility.new()
-		ability = _preview_definition.special_ability
-	if ability == null:
-		return
-	match field:
-		"name":
-			ability.ability_name = str(value)
-		"description":
-			ability.description = str(value)
-		"attack_type":
-			ability.attack_type = int(value)
+			_show_edit_mode(EditMode.CLASS)
+		"name", "footer":
+			_show_edit_mode(EditMode.IDENTITY)
+		_:
+			return
+	_card_preview.set_highlighted_region(region)
 
 # ===========================================================================
 # Preview refresh
@@ -1011,30 +944,49 @@ func _update_detail_preview() -> void:
 # Editor form construction
 # ===========================================================================
 
-## Builds the five live-edit mode panels into the container and leaves them hidden — _ready() reveals
-## the default via _show_edit_mode(). Each panel reuses the existing section builders, so the whole
-## load / apply / save pipeline (and every widget reference) is unchanged; only WHERE the sections
-## live moved. IDENTITY/ABILITIES/CLASS are vertical scrolls (their forms can be tall); ART and CARD3D
-## fill the bounded container so their grid / 3D viewport size correctly.
+## Builds the six live-edit mode panels into the container and leaves them hidden — _ready() reveals
+## the default via _show_edit_mode(), and clicking a card region swaps which shows. Each panel reuses
+## the existing section builders, so the whole load / apply / save pipeline (and every widget
+## reference) is unchanged; only WHERE the sections live moved. STATS/IDENTITY/ATK/DEF/CLASS are
+## vertical scrolls (their forms can be tall); ASSETS fills the bounded container so its grid / 3D
+## viewport size correctly. Every section builder must run so _apply_all_fields() finds its widgets.
 func _build_edit_modes() -> void:
-	# SETTINGS — the full form in one scroll. The card face edits most of these inline now (name, stats,
-	# ability names/descriptions, faction/type/subclass, season, living type, attack range); the form
-	# remains the home for the fields that aren't on the card face (element, modifiers, elemental chance,
-	# keyword, resistances, rarity, creature tag). Later phases trim it to just those.
-	var form := _make_scroll_mode()
-	_mode_settings = form.get_parent() as ScrollContainer
-	form.add_child(_build_name_row())
-	form.add_child(_build_stats_section())
-	form.add_child(_build_identity_section())
-	form.add_child(_build_ability_row())
-	form.add_child(_build_keywords_display_section())
-	form.add_child(_build_class_ability_section())
-	form.add_child(_build_flavor_section())
+	# STATS — the base stats (HP / DMG / SHD / SPD). Reached by clicking the card's top bar.
+	var stats_form := _make_scroll_mode()
+	_mode_stats = stats_form.get_parent() as ScrollContainer
+	stats_form.add_child(_build_stats_section())
+
+	# IDENTITY — card name + identity dropdowns + the derived keywords readout. Reached by clicking the
+	# name row beneath the art, or the type/guild footer bar.
+	var id_form := _make_scroll_mode()
+	_mode_identity = id_form.get_parent() as ScrollContainer
+	id_form.add_child(_build_name_row())
+	id_form.add_child(_build_identity_section())
+	id_form.add_child(_build_keywords_display_section())
+
+	# ATK / DEF — one stance editor each. Reached by clicking the matching ability cell.
+	var atk_form := _make_scroll_mode()
+	_mode_atk = atk_form.get_parent() as ScrollContainer
+	var atk_section := _build_ability_section(true)
+	atk_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atk_form.add_child(atk_section)
+
+	var def_form := _make_scroll_mode()
+	_mode_def = def_form.get_parent() as ScrollContainer
+	var def_section := _build_ability_section(false)
+	def_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	def_form.add_child(def_section)
+
+	# CLASS — the class-ability editor + the card's flavor text. Reached by clicking the CLASS cell.
+	var class_form := _make_scroll_mode()
+	_mode_class = class_form.get_parent() as ScrollContainer
+	class_form.add_child(_build_class_ability_section())
+	class_form.add_child(_build_flavor_section())
 
 	# ASSETS — the static 2D/3D selector (crop framing + 3D object on top, the shared asset grid below).
 	_build_assets_panel(_edit_host)
 
-	for panel: Control in [_mode_settings, _mode_assets]:
+	for panel: Control in [_mode_stats, _mode_identity, _mode_atk, _mode_def, _mode_class, _mode_assets]:
 		panel.visible = false
 
 ## A live-edit mode panel: a vertical ScrollContainer (h-scroll disabled so responsive fonts shrink the
@@ -1065,13 +1017,21 @@ func _build_name_row() -> HBoxContainer:
 		_refresh_all_previews())
 	return _make_labeled_row("Name:", _name_input)
 
-## Reveals exactly one live-edit mode panel and hides the rest. Entering ART refreshes the crop editor;
-## entering CARD3D (re)builds the 3D preview and runs the turntable; leaving CARD3D parks the viewport
-## so it stops rendering. The turntable only processes while CARD3D is showing.
+## Reveals exactly one live-edit mode panel and hides the rest. Entering ASSETS refreshes the crop
+## editor and re-applies the active 2D/3D sub-mode (which drives the turntable on/off); leaving ASSETS
+## parks the viewport so it stops rendering. The turntable only processes while ASSETS is showing.
 func _show_edit_mode(mode: int) -> void:
 	_edit_mode = mode
-	if _mode_settings != null:
-		_mode_settings.visible = mode == EditMode.SETTINGS
+	if _mode_stats != null:
+		_mode_stats.visible = mode == EditMode.STATS
+	if _mode_identity != null:
+		_mode_identity.visible = mode == EditMode.IDENTITY
+	if _mode_atk != null:
+		_mode_atk.visible = mode == EditMode.ABILITY_ATK
+	if _mode_def != null:
+		_mode_def.visible = mode == EditMode.ABILITY_DEF
+	if _mode_class != null:
+		_mode_class.visible = mode == EditMode.CLASS
 	if _mode_assets != null:
 		_mode_assets.visible = mode == EditMode.ASSETS
 	if mode == EditMode.ASSETS:
@@ -1428,22 +1388,8 @@ func _build_keywords_display_section() -> VBoxContainer:
 	return section
 
 # ---------------------------------------------------------------------------
-# Ability row — Attack and Defense side-by-side (50/50)
-# ---------------------------------------------------------------------------
-
-func _build_ability_row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var atk := _build_ability_section(true)
-	atk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(atk)
-	var def := _build_ability_section(false)
-	def.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(def)
-	return row
-
-# ---------------------------------------------------------------------------
 # Stance Ability sections
+# (ATK and DEF each live in their own dynamic-panel mode — see _build_edit_modes)
 # ---------------------------------------------------------------------------
 
 func _build_ability_section(is_attack: bool) -> Control:
@@ -1970,8 +1916,8 @@ func _on_save_pressed() -> void:
 		mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_editing_card_id = card_id
-	# Refresh the picker so the MY CARDS group reflects the new/updated custom card.
-	_populate_card_picker()
+	# Refresh the picker grid so it reflects the new/updated custom card.
+	_refresh_card_picker()
 
 	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
@@ -2298,6 +2244,7 @@ func _on_reload_pressed() -> void:
 ## editor becomes a clean slate. Unlike New (which seeds a Basic Attack/Defense template), Clear All
 ## wipes the ability blocks entirely.
 func _on_clear_pressed() -> void:
+	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
 
@@ -2340,6 +2287,7 @@ func _on_clear_pressed() -> void:
 # ===========================================================================
 
 func _on_new_pressed() -> void:
+	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
 	_name_input.text = ""
@@ -2448,90 +2396,137 @@ func _on_delete_pressed() -> void:
 			mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
 
 	_on_new_pressed()
-	# The MY CARDS group changed — rebuild the picker.
-	_populate_card_picker()
+	# The custom-card set changed — rebuild the picker grid.
+	_refresh_card_picker()
 
 # ===========================================================================
-# Card picker — load any card (custom or shipped) into the editor
+# Card picker — a filtered card grid (like the shop / deck builder) that loads
+# any shipped or custom card into the editor.
 # ===========================================================================
 
-## Fills the Load-card popup with the player's custom cards (a "MY CARDS" group) followed by every
-## shipped card grouped by "Season · Guild", each group under a non-selectable separator.
-## _picker_entries is kept index-parallel to the popup items (separators carry {"kind": "none"}), so
-## the popup's index_pressed maps straight onto an entry. select_core_id is accepted for call-site
-## compatibility but unused — the Load button has no persistent selection to restore.
-func _populate_card_picker(_select_core_id: StringName = &"") -> void:
-	_card_menu.clear()
-	_picker_entries.clear()
+## Opens the Load-card picker: a large centered popup hosting a CardBrowserController (the same
+## filterable card grid the shop and deck builder use, complete with the filter buttons) over a dimmed
+## backdrop. Built lazily on first use. Cancels any open inline stat edit first so it can't write onto
+## the card we're about to replace.
+func _on_load_card_pressed() -> void:
+	_card_preview.cancel_inline_edit()
+	_ensure_card_picker()
+	var vp: Vector2 = get_viewport_rect().size
+	_card_picker_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.86)
+	_card_picker_overlay.visible = true
 
-	# MY CARDS group — the player's custom (mod) cards from cards.json.
-	var custom_cards: Array = _load_existing_custom_cards()
-	if not custom_cards.is_empty():
-		_card_menu.add_separator("MY CARDS")
-		_picker_entries.append({"kind": "none"})
-		for card_data: Dictionary in custom_cards:
-			var cname: String = card_data.get("name", card_data.get("id", "?"))
-			_card_menu.add_item("   " + cname)
-			_picker_entries.append({"kind": "mod", "data": card_data})
+## Builds the picker overlay + card browser the first time it's needed (the grid of ~400 cards is
+## expensive, so it isn't instantiated until the user asks to load a card). The browser shows the full
+## catalogue — core cards plus every loaded mod, including the player's custom cards — and its filter
+## bar is lifted into a narrow left column via SideFilterLayout, matching the sandbox card pickers.
+func _ensure_card_picker() -> void:
+	if _card_picker_overlay != null:
+		return
 
-	# Shipped cards, grouped by Season · Guild.
-	var cards: Array[CardDefinition] = []
-	for c: CardDefinition in CardDatabase.get_all_cards():
-		if c.season == Constants.Season.MOD:
-			continue
-		cards.append(c)
-	cards.sort_custom(_compare_core_cards)
+	_card_picker_overlay = Control.new()
+	_card_picker_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_picker_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var last_group: String = ""
-	for c: CardDefinition in cards:
-		var group: String = "%s · %s" % [
-			Constants.Season.keys()[c.season],
-			Constants.GUILD_DISPLAY_NAMES.get(c.faction, "Unknown")]
-		if group != last_group:
-			_card_menu.add_separator(group)
-			_picker_entries.append({"kind": "none"})
-			last_group = group
-		var label: String = c.card_name if not c.card_name.is_empty() else str(c.id)
-		_card_menu.add_item("   " + label)
-		_picker_entries.append({"kind": "core", "id": c.id})
+	# Dim backdrop — clicking it (outside the panel) closes the picker.
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.0, 0.0, 0.0, 0.6)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_close_card_picker())
+	_card_picker_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_picker_overlay.add_child(center)
+
+	_card_picker_panel = PanelContainer.new()
+	MenuStyle.apply_popup_panel(_card_picker_panel)
+	_card_picker_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	center.add_child(_card_picker_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 6)
+	_card_picker_panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Load Card"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color("#3FBF3F"))
+	vbox.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "Close"
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	MenuStyle.style_menu_button(close_btn, 15, 0, 36)
+	close_btn.pressed.connect(_close_card_picker)
+	vbox.add_child(close_btn)
+
+	# The card browser (full catalogue) + its lifted left filter column. A single click loads + closes
+	# (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid + filter column above Close.
+	_card_picker_browser = _CARD_BROWSER_SCENE.instantiate()
+	_card_picker_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_picker_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_picker_browser.card_selected.connect(_on_picker_card_selected)
+	SideFilterLayout.install(vbox, _card_picker_browser, close_btn)
+	_card_picker_browser.set_compact_mode(true)
+
+	add_child(_card_picker_overlay)
+
+func _close_card_picker() -> void:
+	if _card_picker_overlay != null:
+		_card_picker_overlay.visible = false
+
+## Refreshes the picker's grid after a save / delete so new or removed cards show on the next open.
+## No-op until the picker has been built. (Save Mod / Delete also reload the mod, but Save to Core
+## doesn't, so we always rebuild to be safe.)
+func _refresh_card_picker() -> void:
+	if _card_picker_browser != null:
+		_card_picker_browser.rebuild_pool()
+
+## ESC closes the open picker (handled here since the overlay is a plain Control with no script).
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _card_picker_overlay == null or not _card_picker_overlay.visible:
+		return
+	var key: InputEventKey = event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+		_close_card_picker()
+		get_viewport().set_input_as_handled()
+
+## A card was clicked in the picker grid → load it and close.
+func _on_picker_card_selected(card_def: CardDefinition) -> void:
+	if card_def == null:
+		return
+	_load_card_from_browser(card_def)
+	_close_card_picker()
+
+## Routes a card picked from the grid to the right loader. Custom (mod) cards load from their cards.json
+## entry so Delete / Reload / Save Mod keep targeting them; everything else loads from the CardDatabase
+## resource (shipped cards — and any other mod's card, where editing it forks your own custom copy).
+func _load_card_from_browser(card_def: CardDefinition) -> void:
+	var custom_prefix: String = "mod_%s_" % CUSTOM_MOD_ID
+	if String(card_def.id).begins_with(custom_prefix):
+		var raw_id: String = String(card_def.id).substr(custom_prefix.length())
+		for c: Dictionary in _load_existing_custom_cards():
+			if str(c.get("id", "")) == raw_id:
+				_load_card_for_editing(c)
+				return
+	_load_core_card_for_editing(card_def)
 
 ## Programmatically focus the editor on a shipped (core) card by id — loads it for editing. Used by the
-## Empire Icon Faction Editor hand-off (see preselect_card_id).
+## Empire Icon Faction Editor hand-off (see preselect_card_id) and the EditorTabHost's Card Editor tab.
 func select_core_card(id: StringName) -> void:
 	if id == &"":
 		return
-	_populate_card_picker(id)
-	for i: int in _picker_entries.size():
-		var e: Dictionary = _picker_entries[i]
-		if e.get("kind", "none") == "core" and StringName(e.get("id", &"")) == id:
-			_on_card_chosen(i)
-			return
-
-## Sort comparator for the card picker: season, then guild, then card name (natural order).
-func _compare_core_cards(a: CardDefinition, b: CardDefinition) -> bool:
-	if a.season != b.season:
-		return a.season < b.season
-	if a.faction != b.faction:
-		return a.faction < b.faction
-	return a.card_name.naturalnocasecmp_to(b.card_name) < 0
-
-## Loads the card chosen in the picker into the editor (placeholder / separators no-op). Custom
-## entries load from their cards.json data; shipped entries load from the CardDatabase resource.
-func _on_card_chosen(index: int) -> void:
-	if index < 0 or index >= _picker_entries.size():
-		return
-	var entry: Dictionary = _picker_entries[index]
-	match entry.get("kind", "none"):
-		"mod":
-			_load_card_for_editing(entry["data"])
-		"core":
-			var card: CardDefinition = CardDatabase.get_card(entry["id"])
-			if card == null:
-				_set_save_status("Could not load card '%s'." % entry["id"], false)
-				return
-			_load_core_card_for_editing(card)
-		_:
-			pass
+	var card: CardDefinition = CardDatabase.get_card(id)
+	if card != null:
+		_load_core_card_for_editing(card)
 
 ## Populates every editor field from a CardDefinition resource and remembers it as the loaded core
 ## card so "Save to Core" writes back to its .tres in place.
@@ -2704,7 +2699,7 @@ func _on_save_to_core_pressed() -> void:
 	_loaded_core_path = path
 	_loaded_core_id = card.id
 	_editing_card_id = ""
-	_populate_card_picker(card.id)
+	_refresh_card_picker()
 	_set_save_status("Saved core card '%s' → %s" % [card.card_name, path.get_file()], true)
 	push_warning("Card Editor: saved core card '%s' → %s" % [card.card_name, path])
 

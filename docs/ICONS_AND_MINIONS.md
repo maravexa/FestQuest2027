@@ -498,42 +498,60 @@ buttons (so none are dead) — mirroring the in-game `ProfileBar` host.
 **Two panels** (`card_editor_controller.gd`). The **LEFT** panel is the full card-detail preview
 (`CardDetailCreaturePanel`): it fills the body's full height and is only as wide as a 5:7 portrait card
 needs at that height (`_resize_preview_host` sets its `custom_minimum_size.x = height·5/7` on resize, so
-the editor panel claims the rest of the row). The **RIGHT** panel stacks a top bar, the swappable **live
-edit container**, and a bottom action bar.
+the editor panel claims the rest of the row). The **RIGHT** "dynamic" panel stacks a top bar (just the
+Load-card button), the swappable **live edit container**, and a bottom action bar.
 
-**The live edit container is click-driven.** The preview runs in interactive mode
+**The dynamic panel is click-driven.** The preview runs in interactive mode
 (`CardDetailCreaturePanel.set_interactive(true)`, off for every other use of the panel) and emits
-`region_clicked(<region>)` when a card region is left-clicked; `_on_preview_region_clicked` swaps which
-mode panel is shown:
+`region_clicked(<region>)` when a card region is left-clicked. `_on_preview_region_clicked` swaps which
+mode panel shows **and** highlights the clicked region on the card (a golden border drawn by the panel's
+`set_highlighted_region` over the region's rect — a single top_level overlay repositioned on resize / card
+refresh):
 
-| Click on the preview… | …shows live-edit mode | Contents |
+| Click on the preview… | …shows mode | Contents |
 |---|---|---|
-| Card **art** image | ART | crop-framing editor + card-art selection grid |
-| **Stats** bar (top) or **card name** line | IDENTITY | card name + base stats + identity (guild/type/rarity/living/season/subclass/tag) |
-| **ATK** / **DEF** cell | ABILITIES | the two stance editors + the derived-keywords readout |
+| Card **art** image | ASSETS | the 2D crop-framing editor + 3D object box + the shared asset grid |
+| **Stats** bar (top) | STATS | base stats (HP / DMG / SHD / SPD spinners) |
+| **Name** row beneath the art, or the type/guild **footer** bar | IDENTITY | card name + identity (guild/type/rarity/living/season/subclass/tag) + the derived-keywords readout |
+| **ATK** cell | ABILITY_ATK | the attack stance editor |
+| **DEF** cell | ABILITY_DEF | the defense stance editor |
 | **Class** cell | CLASS | class ability + flavor text |
 
-All five mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
-visibility (`_show_edit_mode`), so every form-widget reference stays alive and the whole load / apply /
-save pipeline is unchanged — only *where* the sections live moved. IDENTITY/ABILITIES/CLASS are vertical
-scrolls; ART and CARD3D fill the bounded container. Responsive form fonts scale off `_edit_host` width.
+All six mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
+visibility (`_show_edit_mode`) — every section builder still runs so the whole load / apply / save pipeline
+(and every form-widget reference) is unchanged; only *where* the sections live moved. STATS/IDENTITY/ATK/
+DEF/CLASS are vertical scrolls; ASSETS fills the bounded container. Responsive form fonts scale off
+`_edit_host` width.
 
-**Top bar:** a green **Load card** `MenuButton` (its popup *is* the card picker — `_populate_card_picker`
-fills `_card_menu`, `_picker_entries` stays index-parallel, `index_pressed → _on_card_chosen`; the label
-stays a fixed "Load card") and a small **Card3D** button (→ CARD3D mode). **Bottom bar:** the former
-top-strip actions in a wrapping `FlowContainer` — Save to Core, Save Mod, Reload, Clear All, + New, Delete
-— with the transient save-status line beneath. `_apply_all_fields()` calls `_apply_identity_fields()`
-first so programmatically set identity widgets (loading a card) propagate into the live preview
-definition, not just user edits.
+**Base stats also edit inline on the card.** The four stat numbers on the card's top bar are inline-editable
+(`set_editable(true)`, stats-only): clicking one opens a compact, **stat-coloured** textbox (≈3 characters
+wide, centred on the number) flanked by **−/+** step buttons (also stat-coloured) that step the value by ±1.
+Typing or stepping commits live through `edit_committed(path, value)`; a stat click also surfaces the STATS
+panel + highlight (the whole top bar reads as one region). Everything else on the card face is
+mouse-transparent so clicks fall through to its region container — name/abilities/identity are edited only
+in the dynamic panel.
 
-- **Load card popup** lists the player's custom cards (a "MY CARDS" group) then every shipped (non-`MOD`)
-  card grouped by "Season · Guild" under non-selectable separators, sorted season → guild → name.
-  Choosing a shipped entry runs `_load_core_card_for_editing`, which populates every field from the
-  `CardDefinition` resource (`_load_ability_from_resource` for the stance/class abilities,
-  `CardDatabase.get_card_texture` for the art) and remembers the card's `resource_path` so a later Save to
-  Core writes back to it. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core cards — which carry
-  `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown includes **Mech** for
-  S27 cards.
+**Top bar:** just the green **Load card** button (it opens the card-grid picker — the dynamic panel's
+contents are switched by clicking card regions, not from here). **Bottom bar:** the action buttons in a
+wrapping `FlowContainer` — Save to Core, Save Mod, Reload, Clear All, + New, Delete — with the transient
+save-status line beneath. `_apply_all_fields()` calls `_apply_identity_fields()` first so programmatically
+set identity widgets (loading a card) propagate into the live preview definition, not just user edits.
+
+- **Load card popup** is a **filtered card grid** — the same `CardBrowserController` the shop and deck
+  builder use, complete with the Source/Type/Rarity/Guild/Sort filter buttons — hosted in a large centred
+  popup over a dimmed backdrop (`_ensure_card_picker`, built lazily on first open; ESC / Close / click-away
+  dismiss it; `SideFilterLayout` lifts the filter bar into a narrow left column, matching the sandbox card
+  pickers). It shows the full catalogue — core cards plus every loaded mod, including the player's custom
+  cards. A **single click** loads the card and closes (`_on_picker_card_selected`). Routing
+  (`_load_card_from_browser`): a custom card (id prefixed `mod__custom_cards_`) loads from its `cards.json`
+  entry via `_load_card_for_editing` so Delete / Reload / Save Mod keep targeting it; everything else runs
+  `_load_core_card_for_editing`, which populates every field from the `CardDefinition` resource
+  (`_load_ability_from_resource` for the stance/class abilities, `CardDatabase.get_card_texture` for the
+  art) and remembers the card's `resource_path` so a later Save to Core writes back to it. The grid is
+  rebuilt (`CardBrowserController.rebuild_pool` via `_refresh_card_picker`) after each Save / Delete so new
+  or removed cards appear on the next open. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core
+  cards — which carry `hp=0`/`speed=0` — round-trip without being clamped, and the living-type dropdown
+  includes **Mech** for S27 cards.
 - **Save Mod** (`_on_save_pressed`) writes a per-profile custom mod card to
   `ProfileMgr.get_custom_cards_dir()` (`cards.json` + `mod.json` + art) and hot-reloads it through
   `ModLoader`.
