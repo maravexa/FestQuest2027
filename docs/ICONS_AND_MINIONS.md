@@ -523,6 +523,16 @@ visibility (`_show_edit_mode`) — every section builder still runs so the whole
 DEF/CLASS are vertical scrolls; ASSETS fills the bounded container. Responsive form fonts scale off
 `_edit_host` width.
 
+**Form dropdowns mirror the card's badges.** The IDENTITY **Living** dropdown and each ability section's
+**Type** (attack-type) dropdown carry the same glyphs the card detail view shows — Living/Undead/Mech
+(heart/skull/cog, `Constants.get_living_type_icon`) and Melee/Ranged/Spell (sword/bow/pentagram,
+`Constants.get_attack_type_icon`). Because those glyphs are dark ink built for a *light* badge, the editor
+composites each onto the card's light-grey badge backing (`_make_badge_thumbnail`) before handing it to
+`add_icon_item`, so it reads as a thumbnail on the dark dropdown; `ThemedDropdown` caps the icon size.
+The Guild/Rarity dropdown faces stay tinted to their signature colour; the **element** dropdown faces and
+the resistance **checkbox** labels are element-coloured AND wrapped in a white outline
+(`_apply_element_text_style`) so the dark element colours (POISON is pure black) stay legible.
+
 **Base stats also edit inline on the card.** The four stat numbers on the card's top bar are inline-editable
 (`set_editable(true)`, stats-only): clicking one opens a compact, **stat-coloured** textbox (≈3 characters
 wide, centred on the number) flanked by **−/+** step buttons (also stat-coloured) that step the value by ±1.
@@ -541,7 +551,10 @@ set identity widgets (loading a card) propagate into the live preview definition
   builder use, complete with the Source/Type/Rarity/Guild/Sort filter buttons — hosted in a large centred
   popup over a dimmed backdrop (`_ensure_card_picker`, built lazily on first open; ESC / Close / click-away
   dismiss it; `SideFilterLayout` lifts the filter bar into a narrow left column, matching the sandbox card
-  pickers). It shows the full catalogue — core cards plus every loaded mod, including the player's custom
+  pickers). **The overlay is added to the tree _before_ `SideFilterLayout.install()` runs** — the lift only
+  works once the browser's `_ready()`/`_build_ui()` has built the filter bar, which fires only in-tree; if it
+  ran detached, `get_filter_bar_container()` returns null, the lift no-ops, and the (vertical) filter bar
+  builds full-width across the top of the grid instead. It shows the full catalogue — core cards plus every loaded mod, including the player's custom
   cards. A **single click** loads the card and closes (`_on_picker_card_selected`). Routing
   (`_load_card_from_browser`): a custom card (id prefixed `mod__custom_cards_`) loads from its `cards.json`
   entry via `_load_card_for_editing` so Delete / Reload / Save Mod keep targeting it; everything else runs

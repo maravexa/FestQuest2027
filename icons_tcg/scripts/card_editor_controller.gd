@@ -459,9 +459,15 @@ func _build_assets_panel(parent: Control) -> void:
 ## _make_asset_box returns (a box's header switches the asset mode; its body holds the preview).
 var _box_2d_body: VBoxContainer = null
 var _box_3d_body: VBoxContainer = null
+## A full-box transparent click-catcher per box. STOP while its box is the INACTIVE selection (catches
+## every click to switch to it), IGNORE while active (so the inner preview is editable) — see
+## _apply_asset_box_interactivity. This is what makes clicking anywhere on the inactive box switch modes.
+var _box_2d_catcher: Control = null
+var _box_3d_catcher: Control = null
 
-## Builds one selectable box: a clickable header label over a body container. Clicking the header (or the
-## box background) selects `mode` (0 = 2D, 1 = 3D). Returns the box; its body is stashed in _box_*_body.
+## Builds one selectable box: a clickable header label over a body container, plus a click-catcher
+## overlay. Clicking the box (header or anywhere, via the catcher) selects `mode` (0 = 2D, 1 = 3D).
+## Returns the box; its body is stashed in _box_*_body and its catcher in _box_*_catcher.
 func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelContainer:
 	var box := PanelContainer.new()
 	box.add_theme_stylebox_override("panel", _art_subpanel_style())
@@ -491,10 +497,24 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	header.pressed.connect(func() -> void: _set_asset_mode(mode))
 	body.add_child(header)
 
+	# Click-catcher overlaying the whole box (added last → on top of the body). When this box is the
+	# INACTIVE selection it is set mouse-STOP and swallows every click to switch to this mode, so the
+	# 2D crop overlay / 3D orbit handler underneath can't eat it; while active it is IGNORE so the inner
+	# preview is fully editable. Toggled by _apply_asset_box_interactivity().
+	var catcher := Control.new()
+	catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	catcher.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_set_asset_mode(mode))
+	box.add_child(catcher)
+
 	if mode == 0:
 		_box_2d_body = body
+		_box_2d_catcher = catcher
 	else:
 		_box_3d_body = body
+		_box_3d_catcher = catcher
 	return box
 
 ## A bordered sub-panel stylebox for the asset boxes (matches the old art column's panels).
@@ -512,6 +532,7 @@ func _art_subpanel_style() -> StyleBoxFlat:
 func _set_asset_mode(mode: int) -> void:
 	_asset_mode = mode
 	_highlight_asset_box()
+	_apply_asset_box_interactivity()
 	if _asset_grid != null:
 		if mode == 0:
 			# Card art: the game's cards (their art via CardDatabase) plus raw images; uploads land in the
@@ -543,6 +564,16 @@ func _highlight_asset_box() -> void:
 			style.border_color = Color("#FFC23B")
 			style.set_border_width_all(3)
 		box.add_theme_stylebox_override("panel", style)
+
+## Arms each box's click-catcher: the INACTIVE box's catcher is mouse-STOP (it swallows any click on the
+## box and switches to that mode), the ACTIVE box's catcher is IGNORE (so its inner preview — the 2D crop
+## overlay or the 3D turntable — is editable). Without this the inner preview's own mouse handling ate the
+## click and clicking the inactive box never switched the grid (the "clicking 2D stays stuck on 3D" bug).
+func _apply_asset_box_interactivity() -> void:
+	if _box_2d_catcher != null:
+		_box_2d_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE if _asset_mode == 0 else Control.MOUSE_FILTER_STOP
+	if _box_3d_catcher != null:
+		_box_3d_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE if _asset_mode == 1 else Control.MOUSE_FILTER_STOP
 
 ## A grid cell was chosen: in 2D it becomes the card's art; in 3D it becomes the card's model_scene.
 func _on_asset_entry_selected(entry: AssetEntry) -> void:
@@ -1256,12 +1287,13 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	left_col.add_child(_make_labeled_row("Rarity:", _rarity_dropdown))
 
-	# Living type
+	# Living type — each item carries the same name-line badge the card detail view shows (heart = Living,
+	# skull = Undead, cog = Mech), composited onto its light-grey backing so it reads as a thumbnail.
 	_living_dropdown = ThemedDropdown.new()
-	_living_dropdown.add_item("Living", Constants.LivingType.LIVING)
-	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
+	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.LIVING)), "Living", Constants.LivingType.LIVING)
+	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
-	_living_dropdown.add_item("Mech", Constants.LivingType.MECH)
+	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
 	_reg_option(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
@@ -1451,11 +1483,12 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
 
-	# Attack type
+	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
+	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	data.atk_type = ThemedDropdown.new()
-	data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
-	data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	data.atk_type.add_item("Spell", Constants.AttackType.SPELL)
+	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
@@ -1503,7 +1536,8 @@ func _build_ability_section(is_attack: bool) -> Control:
 	for elem: int in Constants.ElementType.values():
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
-		cb.add_theme_color_override("font_color", Constants.ELEMENT_COLORS.get(elem, Color("#947A66")))
+		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
+		_apply_element_text_style(cb, elem)
 		_reg_font(cb, 22)
 		cb.toggled.connect(func(_on: bool): _apply_ability(is_attack, data); _refresh_all_previews())
 		resist_flow.add_child(cb)
@@ -1590,11 +1624,12 @@ func _build_class_ability_section() -> VBoxContainer:
 	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
 
-	# Attack type
+	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
+	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	_class_data.atk_type = ThemedDropdown.new()
-	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
-	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
-	_class_data.atk_type.add_item("Spell", Constants.AttackType.SPELL)
+	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
@@ -1639,7 +1674,8 @@ func _build_class_ability_section() -> VBoxContainer:
 	for elem: int in Constants.ElementType.values():
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
-		cb.add_theme_color_override("font_color", Constants.ELEMENT_COLORS.get(elem, Color("#947A66")))
+		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
+		_apply_element_text_style(cb, elem)
 		_reg_font(cb, 22)
 		cb.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
 		resist_flow.add_child(cb)
@@ -1724,6 +1760,48 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 # Shared UI builder helpers
 # ===========================================================================
 
+## Background colour of a dropdown badge thumbnail — the same light grey the card detail view paints
+## behind its name-line / attack-type glyphs (Color(0.82, 0.82, 0.82)).
+const BADGE_THUMB_BG: Color = Color(0.82, 0.82, 0.82, 1.0)
+
+## Composites a badge `glyph` onto the same light-grey rounded panel the card detail view draws behind it,
+## so the glyph reads as a dropdown thumbnail. The raw glyphs are black ink on transparency (built to sit
+## on a light badge) — dropped straight into a dropdown item they'd be invisible on the dark fill, so the
+## dropdown badges must reproduce the card's light-grey backing. Returns a square badge texture, or null.
+func _make_badge_thumbnail(glyph: Texture2D) -> Texture2D:
+	if glyph == null:
+		return null
+	var box: int = 64
+	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	# Rounded-rect light-grey background (matches the card detail badge; small radius reads as soft corners).
+	var radius: float = float(box) * 0.18
+	for y: int in box:
+		for x: int in box:
+			if _in_rounded_rect(x, y, box, box, radius):
+				img.set_pixel(x, y, BADGE_THUMB_BG)
+	# Centre the glyph with padding and blend it on (its alpha keeps the dark ink, light-grey shows through).
+	var g: Image = glyph.get_image()
+	if g != null:
+		if g.is_compressed():
+			g.decompress()
+		if g.get_format() != Image.FORMAT_RGBA8:
+			g.convert(Image.FORMAT_RGBA8)
+		var inset: int = int(round(float(box) * 0.14))
+		var target: int = box - inset * 2
+		g.resize(target, target, Image.INTERPOLATE_LANCZOS)
+		img.blend_rect(g, Rect2i(0, 0, target, target), Vector2i(inset, inset))
+	return ImageTexture.create_from_image(img)
+
+## True when pixel (x, y) lies inside a w×h rounded rectangle with corner radius `r` — used to mask the
+## badge thumbnail's corners.
+func _in_rounded_rect(x: int, y: int, w: int, h: int, r: float) -> bool:
+	var fx: float = float(x) + 0.5
+	var fy: float = float(y) + 0.5
+	var cx: float = clampf(fx, r, float(w) - r)
+	var cy: float = clampf(fy, r, float(h) - r)
+	return Vector2(fx - cx, fy - cy).length() <= r
+
 ## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
 ## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
 func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
@@ -1785,9 +1863,23 @@ func _apply_responsive_fonts() -> void:
 		if is_instance_valid(node):
 			node.add_theme_font_size_override("font_size", maxi(8, int(round(float(entry["base"]) * scale))))
 
+## Pixel thickness of the white legibility border drawn around element-coloured text. Several element
+## colours are very dark (POISON is pure black, plus HEX / SANGUINE / SHRED), so without an outline they
+## are unreadable against the dark form background.
+const ELEMENT_TEXT_OUTLINE: int = 3
+
+## Paints `node`'s text in an element's signature colour AND wraps it in a white outline so even the
+## darkest element colours stay legible on the dark form background. Works on any text Control (an
+## OptionButton face or a CheckBox label).
+func _apply_element_text_style(node: Control, element: int) -> void:
+	node.add_theme_color_override("font_color", Constants.ELEMENT_COLORS.get(element, Color("#947A66")))
+	node.add_theme_constant_override("outline_size", ELEMENT_TEXT_OUTLINE)
+	node.add_theme_color_override("font_outline_color", Color.WHITE)
+
 ## Re-paints the color-coded dropdowns to their value's signature color: guild → primary faction
-## fill, rarity → rarity color, each stance/class element → its element color. Called from
-## _refresh_all_previews so it tracks both live edits and programmatic loads.
+## fill, rarity → rarity color, each stance/class element → its element color (with a white outline so
+## dark element colours stay legible). Called from _refresh_all_previews so it tracks both live edits
+## and programmatic loads.
 func _refresh_dynamic_colors() -> void:
 	if _guild_dropdown != null:
 		_guild_dropdown.add_theme_color_override("font_color",
@@ -1798,8 +1890,7 @@ func _refresh_dynamic_colors() -> void:
 	for d: Dictionary in [_atk_data, _def_data, _class_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
-			ob.add_theme_color_override("font_color",
-				Constants.ELEMENT_COLORS.get(ob.get_selected_id(), Color("#947A66")))
+			_apply_element_text_style(ob, ob.get_selected_id())
 
 func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -2468,6 +2559,17 @@ func _ensure_card_picker() -> void:
 	close_btn.pressed.connect(_close_card_picker)
 	vbox.add_child(close_btn)
 
+	# Add the overlay into the tree BEFORE installing the browser. SideFilterLayout.install() lifts the
+	# browser's filter bar into the narrow left column, but that bar only exists once the browser has run
+	# its _ready() / _build_ui() — which only fires when the browser is INSIDE the tree. If we installed
+	# while the overlay was still detached, _build_ui() wouldn't have run, get_filter_bar_container()
+	# would return null, the lift would silently no-op, and the filter bar would later build full-width
+	# across the TOP of the grid (vertical, since the pending flag is set) — i.e. the "filters fill the
+	# whole panel / sidebar shown as a top bar" bug. (This is why the sandbox pickers, whose menu is
+	# already in the tree before install runs, work and this one didn't.)
+	_card_picker_overlay.visible = false
+	add_child(_card_picker_overlay)
+
 	# The card browser (full catalogue) + its lifted left filter column. A single click loads + closes
 	# (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid + filter column above Close.
 	_card_picker_browser = _CARD_BROWSER_SCENE.instantiate()
@@ -2476,8 +2578,6 @@ func _ensure_card_picker() -> void:
 	_card_picker_browser.card_selected.connect(_on_picker_card_selected)
 	SideFilterLayout.install(vbox, _card_picker_browser, close_btn)
 	_card_picker_browser.set_compact_mode(true)
-
-	add_child(_card_picker_overlay)
 
 func _close_card_picker() -> void:
 	if _card_picker_overlay != null:
