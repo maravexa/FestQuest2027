@@ -51,18 +51,21 @@ var _editor_panel: VBoxContainer        # right — top bar / live edit containe
 var _edit_host: Control                 # right — the swappable "live edit container"
 var _art_column: VBoxContainer          # art-mode content (crop framing + art grid)
 
-# -- The live edit container's mode panels (one visible at a time, driven by clicks on the preview) --
-## Clicking a region of the card-detail preview swaps which of these is shown: the card art → ART
-## (crop framing + art grid), the stats bar / name line → IDENTITY (base stats + identity), the
-## ATK/DEF cells → ABILITIES, the class cell → CLASS (class ability + flavor). The Card3D button →
-## CARD3D (the 3D-object preview + picker). Building them all once and toggling visibility keeps every
-## form-widget reference alive, so the whole load / apply / save pipeline is unchanged.
-enum EditMode { IDENTITY, ABILITIES, CLASS, ART, CARD3D }
-var _edit_mode: int = EditMode.IDENTITY
-var _mode_identity: ScrollContainer
-var _mode_abilities: ScrollContainer
-var _mode_class: ScrollContainer
+# -- The live edit container's panels (one visible at a time, switched by the top-bar buttons) --
+## The card FACE is now the primary edit surface — name, stats, abilities (name/description),
+## faction/type/subclass, season, living type, and the attack-range badge all edit inline on the card
+## (CardDetailCreaturePanel.set_editable). The right panel holds what isn't on the card face:
+##   SETTINGS — the full form (identity + stats + abilities + class + flavor); later phases trim this to
+##              the non-face "advanced" fields (element, modifiers, keyword, resistances, rarity, …).
+##   ART      — the 2D selector (crop framing + card-art grid).
+##   CARD3D   — the 3D-object selector (turntable + picker).
+enum EditMode { SETTINGS, ART, CARD3D }
+var _edit_mode: int = EditMode.SETTINGS
+var _mode_settings: ScrollContainer
 var _mode_card3d: VBoxContainer
+# Top-bar panel-switch buttons.
+var _settings_btn: Button
+var _art_btn: Button
 
 ## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
 ## pinned at the bottom so it matches the other card-tooling screens.
@@ -224,7 +227,7 @@ func _ready() -> void:
 	_populate_card_picker()
 	_apply_all_fields()  # sync form defaults into _preview_definition before first render
 	_refresh_all_previews()
-	_show_edit_mode(EditMode.IDENTITY)  # land on base stats + identity by default
+	_show_edit_mode(EditMode.SETTINGS)  # right panel lands on the settings form; the card edits inline
 	# Size the form text to the edit container's first laid-out width (resized keeps it proportional).
 	_apply_responsive_fonts.call_deferred()
 	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
@@ -293,9 +296,25 @@ func _setup_editor_top_bar(parent: VBoxContainer) -> void:
 	_card_menu = _load_card_btn.get_popup()
 	row.add_child(_load_card_btn)
 
+	# Panel switcher: the right panel holds what isn't edited on the card face. Settings (the form) /
+	# 2D Art (crop + art grid) / 3D Object (turntable + picker). The card itself is edited inline.
+	_settings_btn = Button.new()
+	_settings_btn.text = "Settings"
+	_settings_btn.tooltip_text = "Card settings that aren't edited directly on the card face."
+	MenuStyle.style_menu_button(_settings_btn, 15, 0, 40)
+	_settings_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.SETTINGS))
+	row.add_child(_settings_btn)
+
+	_art_btn = Button.new()
+	_art_btn.text = "2D Art"
+	_art_btn.tooltip_text = "Pick the card's 2D art and frame its crop."
+	MenuStyle.style_menu_button(_art_btn, 15, 0, 40)
+	_art_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.ART))
+	row.add_child(_art_btn)
+
 	# Card3D — opens the 3D-object editor in the live edit container.
 	_card3d_btn = Button.new()
-	_card3d_btn.text = "Card3D"
+	_card3d_btn.text = "3D Object"
 	_card3d_btn.tooltip_text = "Edit the 3D object mapped to this card (used by Empire Icon and other 3D layers)."
 	MenuStyle.style_menu_button(_card3d_btn, 15, 0, 40)
 	_card3d_btn.pressed.connect(func() -> void: _show_edit_mode(EditMode.CARD3D))
@@ -787,25 +806,105 @@ func _init_preview_data() -> void:
 func _setup_previews() -> void:
 	# The big card-detail preview is the whole LEFT panel. Use CardDetailCreaturePanel directly (no
 	# gear column needed in the editor); _preview_host (an AspectRatioContainer, 5:7 STRETCH_FIT) keeps
-	# it at the standard portrait shape. Interactive mode makes its regions clickable so the live edit
-	# container follows where the user clicks on the card.
+	# it at the standard portrait shape. Editable mode turns the card face into the live-edit surface:
+	# clicking text/stat/footer/badge elements opens an inline editor right on the card, reported back
+	# through edit_committed for us to apply to the live definition.
 	_card_preview = CardDetailCreaturePanel.new()
 	_preview_host.add_child(_card_preview)
-	_card_preview.set_interactive(true)
-	_card_preview.region_clicked.connect(_on_preview_region_clicked)
+	_card_preview.set_editable(true)
+	_card_preview.edit_committed.connect(_on_inline_edit_committed)
 
-## Maps a click on a card-detail region to the matching live-edit mode (see EditMode):
-##   art image → ART · stats bar / name line → IDENTITY · ATK/DEF cells → ABILITIES · class cell → CLASS.
-func _on_preview_region_clicked(region: StringName) -> void:
-	match region:
-		&"art":
-			_show_edit_mode(EditMode.ART)
-		&"stats", &"name":
-			_show_edit_mode(EditMode.IDENTITY)
-		&"atk", &"def":
-			_show_edit_mode(EditMode.ABILITIES)
-		&"class":
-			_show_edit_mode(EditMode.CLASS)
+## Applies an inline edit committed on the card face. Each path drives the matching form widget (still
+## the source of truth for the load / apply / save pipeline) and then re-syncs the whole definition and
+## refreshes, so the inline edit and the right-panel form stay in lockstep. Ability sub-fields
+## ("atk.name", "def.attack_type", …) route through _apply_inline_ability_field.
+func _on_inline_edit_committed(path: StringName, value: Variant) -> void:
+	var p: String = str(path)
+	if "." in p:
+		_apply_inline_ability_field(p, value)
+		_apply_all_fields()
+		_refresh_all_previews()
+		return
+	match p:
+		"card_name":
+			_name_input.text = str(value)
+		"hp":
+			_hp_spin.spin.value = int(value)
+		"attack":
+			_dmg_spin.spin.value = int(value)
+		"defense":
+			_shd_spin.spin.value = int(value)
+		"speed":
+			_spd_spin.spin.value = int(value)
+		"flavor_text":
+			_flavor_input.text = str(value)
+		"subclass":
+			_subclass_input.text = str(value)
+		"faction":
+			_select_dropdown_by_id(_guild_dropdown, int(value))
+		"card_class":
+			_select_dropdown_by_id(_type_dropdown, int(value))
+		"season":
+			_select_dropdown_by_id(_season_dropdown, int(value))
+		"living_type":
+			_select_dropdown_by_id(_living_dropdown, int(value))
+	_apply_all_fields()
+	_refresh_all_previews()
+
+## Routes an inline ability edit ("<slot>.<field>") to the right widgets. atk/def/class use the existing
+## form widget dicts (so _apply_all_fields picks them up); gear/special have no widgets yet, so they
+## mutate the definition's gear_ability / special_ability directly (full editor + save support: later phase).
+func _apply_inline_ability_field(p: String, value: Variant) -> void:
+	var parts: PackedStringArray = p.split(".")
+	if parts.size() < 2:
+		return
+	var slot: String = parts[0]
+	var field: String = parts[1]
+	var data: Dictionary = _ability_data_for_slot(slot)
+	if data.is_empty():
+		_apply_inline_gear_special(slot, field, value)
+		return
+	match field:
+		"name":
+			data.ability_name_input.text = str(value)
+		"description":
+			data.description_input.text = str(value)
+		"attack_type":
+			_select_dropdown_by_id(data.atk_type, int(value))
+
+## The form widget dict backing a creature ability slot, or {} for gear/special (no widgets yet).
+func _ability_data_for_slot(slot: String) -> Dictionary:
+	match slot:
+		"atk":
+			return _atk_data
+		"def":
+			return _def_data
+		"class":
+			return _class_data
+	return {}
+
+## Inline edit of a GEAR / SPECIAL card's ability (no form widgets for these yet) — mutate the live
+## definition's gear_ability / special_ability directly so the preview updates. Save round-trip lands
+## in a later phase along with the Advanced editor for these fields.
+func _apply_inline_gear_special(slot: String, field: String, value: Variant) -> void:
+	var ability: CardAbility = null
+	if slot == "gear":
+		if _preview_definition.gear_ability == null:
+			_preview_definition.gear_ability = CardAbility.new()
+		ability = _preview_definition.gear_ability
+	elif slot == "special":
+		if _preview_definition.special_ability == null:
+			_preview_definition.special_ability = CardAbility.new()
+		ability = _preview_definition.special_ability
+	if ability == null:
+		return
+	match field:
+		"name":
+			ability.ability_name = str(value)
+		"description":
+			ability.description = str(value)
+		"attack_type":
+			ability.attack_type = int(value)
 
 # ===========================================================================
 # Preview refresh
@@ -854,24 +953,19 @@ func _update_detail_preview() -> void:
 ## live moved. IDENTITY/ABILITIES/CLASS are vertical scrolls (their forms can be tall); ART and CARD3D
 ## fill the bounded container so their grid / 3D viewport size correctly.
 func _build_edit_modes() -> void:
-	# IDENTITY — card name + base stats + identity settings (surfaced by clicking the stats / name).
-	var id_form := _make_scroll_mode()
-	_mode_identity = id_form.get_parent() as ScrollContainer
-	id_form.add_child(_build_name_row())
-	id_form.add_child(_build_stats_section())
-	id_form.add_child(_build_identity_section())
-
-	# ABILITIES — the ATK + DEF stance editors side by side, plus the derived-keywords readout.
-	var atk_form := _make_scroll_mode()
-	_mode_abilities = atk_form.get_parent() as ScrollContainer
-	atk_form.add_child(_build_ability_row())
-	atk_form.add_child(_build_keywords_display_section())
-
-	# CLASS — the class ability + the flavor text.
-	var cls_form := _make_scroll_mode()
-	_mode_class = cls_form.get_parent() as ScrollContainer
-	cls_form.add_child(_build_class_ability_section())
-	cls_form.add_child(_build_flavor_section())
+	# SETTINGS — the full form in one scroll. The card face edits most of these inline now (name, stats,
+	# ability names/descriptions, faction/type/subclass, season, living type, attack range); the form
+	# remains the home for the fields that aren't on the card face (element, modifiers, elemental chance,
+	# keyword, resistances, rarity, creature tag). Later phases trim it to just those.
+	var form := _make_scroll_mode()
+	_mode_settings = form.get_parent() as ScrollContainer
+	form.add_child(_build_name_row())
+	form.add_child(_build_stats_section())
+	form.add_child(_build_identity_section())
+	form.add_child(_build_ability_row())
+	form.add_child(_build_keywords_display_section())
+	form.add_child(_build_class_ability_section())
+	form.add_child(_build_flavor_section())
 
 	# ART — the crop-framing editor + the card-art selection grid (the old left art column).
 	_setup_art_column(_edit_host)
@@ -879,7 +973,7 @@ func _build_edit_modes() -> void:
 	# CARD3D — the 3D-object preview + the Select Object picker.
 	_build_card3d_mode()
 
-	for panel: Control in [_mode_identity, _mode_abilities, _mode_class, _art_column, _mode_card3d]:
+	for panel: Control in [_mode_settings, _art_column, _mode_card3d]:
 		panel.visible = false
 
 ## A live-edit mode panel: a vertical ScrollContainer (h-scroll disabled so responsive fonts shrink the
@@ -915,12 +1009,8 @@ func _build_name_row() -> HBoxContainer:
 ## so it stops rendering. The turntable only processes while CARD3D is showing.
 func _show_edit_mode(mode: int) -> void:
 	_edit_mode = mode
-	if _mode_identity != null:
-		_mode_identity.visible = mode == EditMode.IDENTITY
-	if _mode_abilities != null:
-		_mode_abilities.visible = mode == EditMode.ABILITIES
-	if _mode_class != null:
-		_mode_class.visible = mode == EditMode.CLASS
+	if _mode_settings != null:
+		_mode_settings.visible = mode == EditMode.SETTINGS
 	if _art_column != null:
 		_art_column.visible = mode == EditMode.ART
 	if _mode_card3d != null:
