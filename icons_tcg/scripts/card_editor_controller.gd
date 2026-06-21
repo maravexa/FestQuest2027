@@ -1998,6 +1998,11 @@ func _definition_to_json(card_id: String) -> Dictionary:
 		json["defense_ability"] = _ability_to_json(_preview_definition.defense_ability)
 	if _preview_definition.class_ability:
 		json["class_ability"] = _ability_to_json(_preview_definition.class_ability)
+	# GEAR / SPECIAL cards' driving ability (edited inline on the card). ModLoader re-reads these keys.
+	if _preview_definition.gear_ability:
+		json["gear_ability"] = _ability_to_json(_preview_definition.gear_ability)
+	if _preview_definition.special_ability:
+		json["special_ability"] = _ability_to_json(_preview_definition.special_ability)
 
 	# Authored crop framing — write the block only when one exists, keeping
 	# unframed cards' JSON clean (omitted == centered identity crop).
@@ -2041,6 +2046,33 @@ func _ability_to_json(ability: CardAbility) -> Dictionary:
 		"elemental_chance": ability.elemental_chance,
 		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
 	}
+
+## Rebuilds a CardAbility from a cards.json ability block (the reverse of _ability_to_json) — used for
+## the GEAR / SPECIAL abilities, which have no form widgets. Returns null for an empty/missing block.
+func _ability_from_json(d: Dictionary) -> CardAbility:
+	if d == null or d.is_empty():
+		return null
+	var a := CardAbility.new()
+	a.ability_name = d.get("name", "")
+	a.description = d.get("description", "")
+	var kw: String = d.get("keyword", "")
+	a.keyword = StringName(kw) if kw != "" else &""
+	a.damage_modifier = int(d.get("damage_modifier", 0))
+	a.shield_modifier = int(d.get("shield_modifier", 0))
+	a.speed_modifier = int(d.get("speed_modifier", 0))
+	a.health_modifier = int(d.get("health_modifier", 0))
+	var at: String = d.get("attack_type", "MELEE")
+	if ModLoader.ATTACK_TYPE_MAP.has(at):
+		a.attack_type = ModLoader.ATTACK_TYPE_MAP[at]
+	var el: String = d.get("element", "PHYSICAL")
+	if ModLoader.ELEMENT_MAP.has(el):
+		a.element = ModLoader.ELEMENT_MAP[el]
+	a.elemental_chance = int(d.get("elemental_chance", 0))
+	a.elemental_resistances.clear()
+	for r: Variant in d.get("elemental_resistances", []):
+		if ModLoader.ELEMENT_MAP.has(str(r)):
+			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
+	return a
 
 # ===========================================================================
 # File I/O helpers
@@ -2132,6 +2164,10 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 	# Class ability — always present
 	_load_ability_data(card_data.get("class_ability", {}), _class_data)
+
+	# GEAR / SPECIAL abilities (no form widgets) — carry them on the preview definition.
+	_preview_definition.gear_ability = _ability_from_json(card_data.get("gear_ability", {}))
+	_preview_definition.special_ability = _ability_from_json(card_data.get("special_ability", {}))
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
@@ -2287,6 +2323,9 @@ func _on_clear_pressed() -> void:
 	_preview_definition.model_scene = null
 	_preview_definition.model_shape = 0
 	_preview_definition.model_character_id = &""
+	# Clear the GEAR / SPECIAL driving abilities (no form widgets back them).
+	_preview_definition.gear_ability = null
+	_preview_definition.special_ability = null
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2364,6 +2403,9 @@ func _on_new_pressed() -> void:
 	_preview_definition.model_scene = null
 	_preview_definition.model_shape = 0
 	_preview_definition.model_character_id = &""
+	# Fresh card → no GEAR / SPECIAL driving ability yet.
+	_preview_definition.gear_ability = null
+	_preview_definition.special_ability = null
 
 	_apply_all_fields()
 	_refresh_all_previews()
@@ -2511,6 +2553,10 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_load_ability_from_resource(card_def.attack_ability, _atk_data)
 	_load_ability_from_resource(card_def.defense_ability, _def_data)
 	_load_ability_from_resource(card_def.class_ability, _class_data)
+	# GEAR / SPECIAL abilities have no form widgets — carry them on the preview definition so the GEAR /
+	# SPECIAL cell renders the real ability and inline edits + saves round-trip them.
+	_preview_definition.gear_ability = card_def.gear_ability
+	_preview_definition.special_ability = card_def.special_ability
 
 	_flavor_input.text = card_def.flavor_text
 
@@ -2626,6 +2672,10 @@ func _on_save_to_core_pressed() -> void:
 	card.attack_ability = _merge_ability_from_ui(card.attack_ability, _atk_data)
 	card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
 	card.class_ability = _merge_ability_from_ui(card.class_ability, _class_data)
+	# GEAR / SPECIAL driving abilities are edited inline on the card (no widgets), so write them straight
+	# from the preview definition (carries the loaded ability + any inline edits).
+	card.gear_ability = _preview_definition.gear_ability
+	card.special_ability = _preview_definition.special_ability
 
 	# Recompute keywords from whatever abilities survived the merge.
 	var kws: Array[StringName] = []
