@@ -39,6 +39,9 @@ var _card_name_label: Label = null
 var _living_type_icon: TextureRect = null
 var _living_type_icon_bg: PanelContainer = null
 var _living_type_spacer: Control = null
+var _season_badge_bg: PanelContainer = null
+var _season_label: Label = null
+var _season_spacer: Control = null
 var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
 var _atk_ability_cell: PanelContainer = null
@@ -319,6 +322,31 @@ func _build_detail_vbox() -> VBoxContainer:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_panel.add_child(name_row)
 
+	# Season badge: a grey chip docked at the far LEFT of the name line showing S25 / S26 / S27 in
+	# black text (mirroring the Living badge on the right). Same light-grey background as the Living /
+	# attack-type icons. Its width is set in _scale_fonts(). The name stays centered because the two
+	# mirror spacers below balance both badges (left spacer ↔ living badge, right spacer ↔ season chip).
+	_season_badge_bg = PanelContainer.new()
+	_season_badge_bg.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_season_badge_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_season_badge_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var season_bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	season_bg_style.bg_color = Color(0.82, 0.82, 0.82, 0.9)
+	season_bg_style.set_corner_radius_all(3)
+	season_bg_style.set_content_margin_all(2)
+	_season_badge_bg.add_theme_stylebox_override("panel", season_bg_style)
+	_season_badge_bg.visible = false
+	name_row.add_child(_season_badge_bg)
+
+	_season_label = Label.new()
+	_season_label.add_theme_color_override("font_color", Color.BLACK)
+	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_season_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_season_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_season_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_season_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_badge_bg.add_child(_season_label)
+
 	# Left spacer mirrors the Living Type badge's width so the centered name stays
 	# centered in the full line rather than in the leftover space beside the icon.
 	# Width is matched to the badge in _scale_fonts(); visibility tracks the badge.
@@ -342,9 +370,19 @@ func _build_detail_vbox() -> VBoxContainer:
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(_card_name_label)
 
-	# Living Type badge: heart glyph for Living, skull glyph for Undead. Light-grey background
-	# panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures and
-	# Mech. Square size set in _scale_fonts(). Sits flush against the right edge of the name line.
+	# Right spacer mirrors the season chip's width so the centered name stays centered across the full
+	# line (the left spacer above mirrors the living badge). Width set in _scale_fonts(); visibility
+	# tracks the season chip.
+	_season_spacer = Control.new()
+	_season_spacer.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_season_spacer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_season_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_spacer.visible = false
+	name_row.add_child(_season_spacer)
+
+	# Living Type badge: heart glyph for Living, skull glyph for Undead, cog for Mech. Light-grey
+	# background panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures
+	# with no subclass glyph. Square size set in _scale_fonts(). Sits flush against the right edge.
 	_living_type_icon_bg = PanelContainer.new()
 	_living_type_icon_bg.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_living_type_icon_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -534,6 +572,15 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		_living_type_icon_bg.custom_minimum_size = Vector2(lt_box, lt_box)
 		if _living_type_spacer:
 			_living_type_spacer.custom_minimum_size = Vector2(lt_box, 0.0)
+		# Season chip — a wider grey rectangle (fits "S25") at the same height as the living badge,
+		# with its mirror spacer matched to its width so the centered name reads centered overall.
+		var season_w: float = lt_box * 1.7
+		if _season_badge_bg:
+			_season_badge_bg.custom_minimum_size = Vector2(season_w, lt_box)
+		if _season_label:
+			_season_label.add_theme_font_size_override("font_size", maxi(8, int(float(name_size) * 0.62)))
+		if _season_spacer:
+			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)
 
 	# Ability text (RichTextLabel uses normal_font_size)
 	var ability_size: int = int(card_height * 0.022)
@@ -588,6 +635,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Card name
 	_card_name_label.text = card.definition.card_name
 	_update_living_type_icon(card)
+	_update_season_badge(card)
 
 	# Art — resolve the player's active variant theme for this card (variants change art only, so the
 	# DEFAULT theme returns the original base art unchanged).
@@ -638,6 +686,19 @@ func _update_living_type_icon(card: TCGCardInstance) -> void:
 	_living_type_icon_bg.visible = tex != null
 	if _living_type_spacer != null:
 		_living_type_spacer.visible = tex != null
+
+## Sets the season chip at the far left of the name line (S25 / S26 / S27 / MOD). Its mirror spacer's
+## visibility tracks the chip so the centered card name stays centered across the whole line.
+func _update_season_badge(card: TCGCardInstance) -> void:
+	if _season_label == null or _season_badge_bg == null:
+		return
+	var season: int = card.definition.season
+	var keys: Array = Constants.Season.keys()
+	var label: String = str(keys[season]) if season >= 0 and season < keys.size() else ""
+	_season_label.text = label
+	_season_badge_bg.visible = label != ""
+	if _season_spacer != null:
+		_season_spacer.visible = label != ""
 
 func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
 	if board_state == null or _aura_section == null:
